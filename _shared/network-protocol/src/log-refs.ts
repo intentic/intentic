@@ -5,7 +5,7 @@ import { type ExternalRef, formatExternal, formatReference, parseExternal, parse
 
 /* THE STRICT LOG'S REFERENCES (intentic-network/2), kept for the parked ledger (`@intentic/network-ledger`), whose log
    accounts are `inp://<address>`, and for the network extension's version 2 node until it moves to envelopes. They name
-   an author by the host its identity document is served at, which intentic-network/3 no longer does:
+   an author by the host its identity document is served at, which envelopes stopped doing in intentic-network/3:
    - `inp://<address>`                    an author's log;
    - `inp://<address>/<seq>/<leaf hex>`   one entry of it, by position and leaf hash;
    - `inp://<address>/<Type>/<rkey>`      a record in it by key.
@@ -76,7 +76,7 @@ export interface ReadRef {
 
 const categoryOf = (kind: string): RefCategory => (kind === "author" ? "author" : kind === "blob" ? "blob" : "content");
 
-// A reference of either version: intentic-network/3's first, the strict log's otherwise.
+// A reference of either version: an envelope's forms first (refs.ts), the strict log's otherwise.
 export const readRef = (uri: string, cid?: string): ReadRef | undefined => {
     const current = parseReference(uri, cid);
     if (current !== undefined) {

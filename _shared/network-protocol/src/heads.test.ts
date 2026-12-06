@@ -1,4 +1,6 @@
 import { keyIdOf } from "./author-id.js";
+import { buildEnvelope, checkServed, huskOf } from "./envelope.js";
+import { keyLogWith, record } from "./envelope.testing.js";
 import {
     type AuthorHeads,
     clipHeads,
@@ -15,9 +17,9 @@ import {
     RangesSchema,
     spotCheck,
     unionRanges,
+    type Weight,
 } from "./heads.js";
-import { at, authorFor, deviceKeyOf, keySetFor, logOf, signerFor } from "./identity.testing.js";
-import { nextStatement, signStatement } from "./key-log.js";
+import { at, authorFor, deviceKeyOf, keySetFor, signerFor, verify } from "./identity.testing.js";
 
 const A = `ik${"a".repeat(52)}`;
 const B = `ik${"b".repeat(52)}`;
@@ -106,14 +108,65 @@ describe("heads and coverage", () => {
 
     it("cuts a key's counts to the bound it left the key log with", async () => {
         const alice = keySetFor("alice");
-        const laptop = keySetFor("alice laptop");
-        const author = keyIdOf(alice.public.hsig) ?? "";
-        const { genesis, log } = await authorFor(alice);
-        const add = await signStatement(nextStatement(log.state, at(1), { op: "add", key: deviceKeyOf(laptop), signer: author }), signerFor(alice));
-        const removal = await signStatement(nextStatement(logOf(author, [genesis, add]).state, at(2), { op: "remove", key: author, upTo: 30, sealedUpTo: 0, signer: author }), signerFor(alice));
-        const state = logOf(author, [genesis, add, removal]).state;
-        const heads = headsOf([...counts(author, author, range(1, 50)), ...counts(author, K2, [1])])[0];
-        expect(heads === undefined ? undefined : clipHeads(heads, state)).toEqual({ author, keys: [{ key: author, max: 30, held: [[1, 30]] }] });
+        const key = keyIdOf(alice.public.hsig) ?? "";
+        const { log } = await authorFor(alice);
+        const { author } = log.state;
+        const state = keyLogWith(log.state, { [key]: { key: deviceKeyOf(alice), removed: { upTo: 30, sealedUpTo: 0 } } });
+        const heads = headsOf([...counts(author, key, range(1, 50)), ...counts(author, K2, [1])])[0];
+        expect(heads === undefined ? undefined : clipHeads(heads, state)).toEqual({ author, keys: [{ key, max: 30, held: [[1, 30]] }] });
+    });
+
+    it("counts a husk as held, so a holder that honours a deletion ranks with one that ignores it", async () => {
+        const alice = keySetFor("alice");
+        const signer = keyIdOf(alice.public.hsig) ?? "";
+        const { log } = await authorFor(alice);
+        const { author } = log.state;
+        const post = (n: number) => buildEnvelope({ author, signer, n, at: at(n), record: record("SocialMediaPosting", { identifier: `post${n}`, text: "hello" }) }, signerFor(alice));
+        const [first, second] = [await post(1), await post(2)];
+        // One holder dropped the first post's content and serves its husk, which still verifies; the other kept it whole.
+        const honours = [huskOf(first), second];
+        const ignores = [first, second];
+        expect(honours.every((served) => checkServed(served, log.state, verify).ok)).toBe(true);
+        const heads = (served: readonly { readonly head: (typeof first)["head"] }[]) => headsOf(served.map((each) => each.head));
+        expect(heads(honours)).toEqual(heads(ignores));
+        expect(heads(honours)).toEqual([{ author, keys: [{ key: signer, max: 2, held: [[1, 2]] }] }]);
+        expect(coverageOf(heads(honours), heads(ignores), [author]).ratio).toBe(1);
+    });
+
+    it("weighs each envelope as the reader says, so one that holds what matters outranks one that holds more", () => {
+        const most = headsOf(counts(A, K1, range(1, 9)));
+        const prized = headsOf(counts(A, K1, [8, 9, 10]));
+        const known = mergeHeads(most, prized);
+        const holders = [
+            { holder: "most", heads: most },
+            { holder: "prized", heads: prized },
+        ];
+        expect(rankHolders(holders, known, [A]).map((holder) => holder.holder)).toEqual(["most", "prized"]);
+        // Count 10 of this key is worth a hundred of the others, as an envelope FairShares were burnt on would be.
+        const weight: Weight = (author, signer, from, to) => to - from + 1 + (author === A && signer === K1 && from <= 10 && to >= 10 ? 99 : 0);
+        const ranked = rankHolders(holders, known, [A], weight);
+        expect(ranked.map((holder) => holder.holder)).toEqual(["prized", "most"]);
+        expect(ranked.map((holder) => holder.coverage)).toMatchObject([
+            { held: 102, known: 109 },
+            { held: 9, known: 109 },
+        ]);
+        expect(coverageOf(most, known, [A], (_author, _signer, from, to) => to - from + 1)).toEqual(coverageOf(most, known, [A]));
+    });
+
+    it("asks a weight once per range, never once per count, however high a holder claims a key goes", () => {
+        const top = Number.MAX_SAFE_INTEGER;
+        const inflated: readonly AuthorHeads[] = [{ author: A, keys: [{ key: K1, max: top, held: [[1, 5], [7, top]] }] }];
+        const asked: [number, number][] = [];
+        const weight: Weight = (_author, _signer, from, to) => {
+            asked.push([from, to]);
+            return 2 * (to - from + 1);
+        };
+        const coverage = coverageOf(inflated, [], [A], weight);
+        expect(asked).toEqual([[1, 5], [7, top], [1, top]]);
+        expect(coverage).toMatchObject({ held: 2 * (top - 1), known: 2 * top });
+        // Below zero counts as nothing, and without a weight every count is one, as before.
+        expect(coverageOf(inflated, [], [A], () => -1)).toMatchObject({ held: 0, known: 0, ratio: 1 });
+        expect(coverageOf(inflated, [], [A])).toMatchObject({ held: top - 1, known: top });
     });
 });
 

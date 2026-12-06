@@ -134,18 +134,23 @@ export const createRoles = (deps: RolesDeps) => {
     let timer: NodeJS.Timeout | undefined;
     let passing: Promise<void> | undefined;
 
-    // One pass of every role's work, each part's failure logged and the rest still run.
+    // One pass of every role's work, each part's failure logged and the rest still run. It starts by reading this
+    // sandbox's identity again, so a rotation of its s2s key is handed over as soon as a pass sees it (self.ts): the
+    // daemon keeps only the latest vouch, and one missed between two passes cannot be followed.
     const pass = async (signal: AbortSignal, pull: boolean): Promise<void> => {
+        if (deps.self.author() !== undefined) {
+            await deps.self.ensure(true).catch((error: Error) => deps.log(`intentic-network/4: this sandbox's key set did not follow its identity: ${error.message}`));
+        }
         if (pull) {
-            await client.sync(signal).catch((error: Error) => deps.log(`intentic-network/3: the shelters were not reached: ${error.message}`));
+            await client.sync(signal).catch((error: Error) => deps.log(`intentic-network/4: the shelters were not reached: ${error.message}`));
         }
         await guide.crawl(signal).then(
             () => {
                 crawledAt = deps.now();
             },
-            (error: Error) => deps.log(`intentic-network/3: the guide's pass failed: ${error.message}`),
+            (error: Error) => deps.log(`intentic-network/4: the guide's pass failed: ${error.message}`),
         );
-        await registry.sync(signal).catch((error: Error) => deps.log(`intentic-network/3: the registry's pass failed: ${error.message}`));
+        await registry.sync(signal).catch((error: Error) => deps.log(`intentic-network/4: the registry's pass failed: ${error.message}`));
     };
 
     return {
@@ -173,7 +178,7 @@ export const createRoles = (deps: RolesDeps) => {
         // Right before the sandbox sleeps: what the shelters lack, pushed within the time left.
         beforeSleep: async (deadline: number): Promise<void> => {
             const left = Math.max(1000, Math.min(deadline - deps.now() - 1000, SLEEP_PUSH_MAX_MS));
-            await client.pushAll(AbortSignal.timeout(left)).catch((error: Error) => deps.log(`intentic-network/3: the shelters were not brought up to date before sleep: ${error.message}`));
+            await client.pushAll(AbortSignal.timeout(left)).catch((error: Error) => deps.log(`intentic-network/4: the shelters were not brought up to date before sleep: ${error.message}`));
         },
         start: (): void => {
             const run = (): void => {

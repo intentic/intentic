@@ -3,7 +3,7 @@ import { EXTENSION_SUITE_DOMAIN, type SuiteCheck, type SuiteVerifier, toBase64Ur
 import { type ExtensionSignDomain, extensionSignDomain, extensionSignDomainParts, rootVerify, type SignDomain, s2sVerify } from "@intentic/sandbox-contract/s2s";
 import type { S2sRecoveryKeysV2, S2sRootSig } from "@intentic/sandbox-contract/schemas/s2s";
 
-/* THE SIGNATURE SUITE intentic-network/3 HANDS ITS CHECKS TO, built from what an extension may import of the contract
+/* THE SIGNATURE SUITE intentic-network/4 HANDS ITS CHECKS TO, built from what an extension may import of the contract
    (`@intentic/sandbox-contract/s2s`; its `crypto` subpath is not part of the extension wire). The protocol asks for raw
    bytes under a suite domain:
    - `s2s/2:ext`: the message is `ext:intentic.network/<purpose>\n` and the payload's canonical JSON, exactly what
@@ -13,8 +13,8 @@ import type { S2sRecoveryKeysV2, S2sRootSig } from "@intentic/sandbox-contract/s
      domain verifies as it is.
    Anything else is false.
 
-   A check that passed is remembered (`rememberingVerifier`): every delivery, push and read checks its author's whole key log
-   again, and each hsig/1 check costs milliseconds, so without it a sender holding a long key log here could make each
+   A check that passed is remembered (`rememberingVerifier`): every delivery, push and read checks its author's whole key set
+   again, and each hsig/1 check costs milliseconds, so without it a sender holding a large key set here could make each
    request it pays a few milliseconds of work for cost this node a second. */
 
 const NEWLINE = 10;
@@ -41,7 +41,7 @@ const extMessage = (message: Uint8Array): { readonly domain: ExtensionSignDomain
 
 // rootVerify, typed for an extension's domain too. Its type names only the core's own domains, while at run time it puts
 // an extension's domain line in front exactly as s2sVerify does (sign.ts `suiteMessage`), which is how a recovery key
-// signs an intentic-network/3 statement. A method signature takes it without a cast.
+// signs an intentic-network/4 statement. A method signature takes it without a cast.
 interface RootVerifier {
     verify(domain: SignDomain | ExtensionSignDomain, message: Uint8Array, sig: S2sRootSig, keys: S2sRecoveryKeysV2): boolean;
 }

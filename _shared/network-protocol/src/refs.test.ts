@@ -2,7 +2,7 @@ import { canonicalJson, fromBase64, fromBase64Url, toBase64, toBase64Url } from 
 import { formatRef, parseRef, readRef } from "./log-refs.js";
 import { blobUri, formatReference, parseReference, referenceField, referenceOf } from "./refs.js";
 
-const AUTHOR = `ik${"a".repeat(52)}`;
+const AUTHOR = `ia${"a".repeat(52)}`;
 const ID = "ab".repeat(32);
 
 describe("references", () => {
@@ -20,6 +20,8 @@ describe("references", () => {
             "inp://alice.example",
             `inp://alice.example/${ID}`,
             `inp://${AUTHOR.toUpperCase()}`,
+            // A key id is not an author id: an author is named by its inception, never by one of its keys.
+            `inp://ik${"a".repeat(52)}`,
             `inp://${AUTHOR}/${ID.slice(2)}`,
             `inp://${AUTHOR}/post/1`,
             `inp://${AUTHOR}/7/${ID}`,

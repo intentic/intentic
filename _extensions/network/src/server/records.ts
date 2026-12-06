@@ -78,13 +78,14 @@ export const RecordSchema = z.object({
 export type NetworkRecord = z.infer<typeof RecordSchema>;
 
 // HOW A SIGNATURE WAS CHECKED. `https` is no signature at all: the record is only as good as the site that served it.
-// `intentic-log` is a sandbox's v1 or v2 log entry under its signed checkpoint; `intentic-envelope` an intentic-network/3
-// envelope checked on its own against its author's key log.
+// `intentic-log` is a sandbox's v1 or v2 log entry under its signed checkpoint; `intentic-envelope` an intentic-network/4
+// envelope checked on its own against its author's key set (`key-set`; an item an intentic-network/3 read stored says
+// `key-log`, its author's key log then).
 const ProofSchemeSchema = z.enum(["nostr-schnorr", "atlas-falcon1024", "atproto-repo", "intentic-log", "intentic-envelope", "https"]);
 // One step of a check, structured so the view can word it in the reader's language. `value` is what the step was about
 // (a hash, a key, a revision, a domain), shown beside it.
 const ProofCheckSchema = z.object({
-    check: z.enum(["content-hash", "signature", "repo-inclusion", "log-inclusion", "key-log", "witnesses", "handle", "domain"]),
+    check: z.enum(["content-hash", "signature", "repo-inclusion", "log-inclusion", "key-log", "key-set", "witnesses", "handle", "domain"]),
     ok: z.boolean(),
     value: z.string().max(4096).optional(),
 });

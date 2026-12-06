@@ -105,6 +105,7 @@
             "repo-inclusion": "Im Repository des Autors",
             "log-inclusion": "Im Log der Sandbox",
             "key-log": "Schlüssel-Log des Autors",
+            "key-set": "Schlüsselsatz des Autors",
             "witnesses": "Zeugen",
             "handle": "Handle verweist zurück",
             "domain": "Domain bürgt für den Schlüssel"
@@ -151,7 +152,8 @@
             "atlas": "Atlas",
             "intentic": "Sandbox",
             "intentic2": "Sandbox (v2)",
-            "intentic3": "Sandbox (v3)"
+            "intentic3": "Sandbox (v3, wartet)",
+            "intentic4": "Autor (v4)"
         },
         "placeholder": {
             "rss": "https://example.com/feed.xml",
@@ -242,6 +244,9 @@
         "author": "Andere folgen dieser Sandbox über ihre Autoren-ID: {author}",
         "withdrawn": "(zurückgezogen)",
         "tombstone": "(Rückzug)",
+        "deleteAction": "(Rückzug)",
+        "huskWithdrawn": "(zurückgezogen; Inhalt entfernt)",
+        "huskReplaced": "(ersetzt; Inhalt entfernt)",
         "withdrawNote": "#{seq} zurückgezogen · {when}",
         "cosigned": "mit Passkey freigegeben",
         "withdraw": "Zurückziehen",
@@ -250,6 +255,12 @@
         "removedNote": "{key} zurückgenommen · {when}",
         "replaced": "inzwischen ersetzt",
         "earlier": {
+            "v3": {
+                "label": "Früherer v3-Autor ({count}) | Früherer v3-Autor ({count})",
+                "title": "Der intentic-network/3-Autor",
+                "note": "Was diese Sandbox als ihr intentic-network/3-Autor veröffentlicht hat, bevor sie zu intentic-network/4 wechselte. Es bleibt lesbar; Neues wird dort nicht mehr geschrieben.",
+                "author": "Ihre intentic-network/3-Autoren-ID: {author}"
+            },
             "v2": {
                 "label": "Früheres v2-Log ({count}) | Früheres v2-Log ({count})",
                 "title": "Das intentic-network/2-Log",
@@ -278,7 +289,7 @@
     "peers": {
         "follow": "Einer Sandbox folgen",
         "addressPlaceholder": "ihre Adresse: ein Sandbox-Host oder ihre eigene Domain",
-        "authorPlaceholder": "eine Autoren-ID (ik…), ein Sandbox-Host oder ihre eigene Domain",
+        "authorPlaceholder": "eine Autoren-ID (ia…), ein Sandbox-Host oder ihre eigene Domain",
         "followButton": "Folgen",
         "title": "Gefolgte Sandboxen",
         "completeness": "{verified} von {declared} Einträgen geprüft",
@@ -304,16 +315,17 @@
         "protocolLabel": "Welche Version",
         "protocol": {
             "1": "v1-Log (älter)",
-            "3": "v3"
+            "4": "v4"
         },
         "protocolHint": {
             "1": "Für eine Sandbox, die nur im älteren Log veröffentlicht hat. Ihr Schlüssel wird beim ersten Kontakt festgehalten; jeder Eintrag und Checkpoint danach wird damit geprüft, und eine umgeschriebene Geschichte fällt auf.",
-            "3": "Die Umschläge des Autors werden von seinem eigenen Knoten und den Knoten gelesen, die sie halten, und jeder wird gegen das Schlüssel-Log des Autors geprüft."
+            "4": "Die Umschläge des Autors werden von seinem eigenen Knoten und den Knoten gelesen, die sie halten, und jeder wird gegen den Schlüsselsatz des Autors geprüft."
         },
         "version": {
             "1": "v1",
             "2": "v2-Log",
-            "3": "v3"
+            "3": "v3, wartet",
+            "4": "v4"
         },
         "rankedHeld": "hält {held} von {known}",
         "rankedVia": "genannt von {guide}",
@@ -347,7 +359,7 @@
         "awakeNote": "Rollen laufen beim geplanten Lesen und alle paar Minuten, solange diese Sandbox wach ist.",
         "guides": "Guides, die diese Sandbox beim Lesen fragt (Hosts oder Türadressen)",
         "refused": "Abgelehnt (eine pro Zeile: Autor-ID oder inp:-Referenz, ein Label-Wort, eine Notiz)",
-        "refusedPlaceholder": "ik… spam postet überall denselben Link",
+        "refusedPlaceholder": "ia… spam postet überall denselben Link",
         "shelter": {
             "name": "Shelter",
             "what": "nimmt Pushes der zugelassenen Autoren an und hält ihren Posteingang, während sie schlafen",

@@ -105,6 +105,7 @@
             "repo-inclusion": "Dans le dépôt de l’auteur",
             "log-inclusion": "Dans le journal de la sandbox",
             "key-log": "Journal des clés de l’auteur",
+            "key-set": "Jeu de clés de l’auteur",
             "witnesses": "Témoins",
             "handle": "L’identifiant renvoie au signataire",
             "domain": "Le domaine garantit la clé"
@@ -151,7 +152,8 @@
             "atlas": "Atlas",
             "intentic": "Sandbox",
             "intentic2": "Sandbox (v2)",
-            "intentic3": "Sandbox (v3)"
+            "intentic3": "Sandbox (v3, en attente)",
+            "intentic4": "Auteur (v4)"
         },
         "placeholder": {
             "rss": "https://example.com/feed.xml",
@@ -242,6 +244,9 @@
         "author": "D’autres suivent ce sandbox par son identifiant d’auteur : {author}",
         "withdrawn": "(retiré)",
         "tombstone": "(retrait)",
+        "deleteAction": "(retrait)",
+        "huskWithdrawn": "(retiré ; contenu supprimé)",
+        "huskReplaced": "(remplacé ; contenu supprimé)",
         "withdrawNote": "a retiré #{seq} · {when}",
         "cosigned": "approuvé avec une passkey",
         "withdraw": "Retirer",
@@ -250,6 +255,12 @@
         "removedNote": "a retiré {key} · {when}",
         "replaced": "remplacé depuis",
         "earlier": {
+            "v3": {
+                "label": "Ancien auteur v3 ({count}) | Ancien auteur v3 ({count})",
+                "title": "L’auteur intentic-network/3",
+                "note": "Ce que ce sandbox a publié comme auteur intentic-network/3 avant de passer à intentic-network/4. Cela reste lisible ; rien de nouveau n’y est écrit.",
+                "author": "Son identifiant d’auteur intentic-network/3 : {author}"
+            },
             "v2": {
                 "label": "Ancien journal v2 ({count}) | Ancien journal v2 ({count})",
                 "title": "Le journal intentic-network/2",
@@ -278,7 +289,7 @@
     "peers": {
         "follow": "Suivre un sandbox",
         "addressPlaceholder": "son adresse : un hôte de sandbox ou son propre domaine",
-        "authorPlaceholder": "un identifiant d’auteur (ik…), un hôte de sandbox ou son propre domaine",
+        "authorPlaceholder": "un identifiant d’auteur (ia…), un hôte de sandbox ou son propre domaine",
         "followButton": "Suivre",
         "title": "Sandboxes suivis",
         "completeness": "{verified} entrées sur {declared} vérifiées",
@@ -304,16 +315,17 @@
         "protocolLabel": "Quelle version",
         "protocol": {
             "1": "journal v1 (ancien)",
-            "3": "v3"
+            "4": "v4"
         },
         "protocolHint": {
             "1": "Pour un sandbox qui n’a publié que dans l’ancien journal. Sa clé est épinglée au premier contact ; chaque entrée et checkpoint ensuite est vérifié avec elle, et une histoire réécrite est détectée.",
-            "3": "Les enveloppes de l’auteur sont lues depuis son propre nœud et les nœuds qui les gardent, chacune vérifiée avec le journal des clés de l’auteur."
+            "4": "Les enveloppes de l’auteur sont lues depuis son propre nœud et les nœuds qui les gardent, chacune vérifiée avec le jeu de clés de l’auteur."
         },
         "version": {
             "1": "v1",
             "2": "journal v2",
-            "3": "v3"
+            "3": "v3, en attente",
+            "4": "v4"
         },
         "rankedHeld": "détient {held} sur {known}",
         "rankedVia": "nommé par {guide}",
@@ -347,7 +359,7 @@
         "awakeNote": "Les rôles tournent lors de la lecture programmée et toutes les quelques minutes tant que ce sandbox est éveillé.",
         "guides": "Guides que ce sandbox interroge quand il lit (hôtes ou adresses de portes)",
         "refused": "Refusés (un par ligne : id d’auteur ou référence inp:, un mot d’étiquette, une note)",
-        "refusedPlaceholder": "ik… spam publie le même lien partout",
+        "refusedPlaceholder": "ia… spam publie le même lien partout",
         "shelter": {
             "name": "Abri",
             "what": "accepte les envois des auteurs qu’il admet et garde leur boîte de réception pendant qu’ils dorment",

@@ -1,15 +1,18 @@
 import type { IdentityReach } from "@intentic/extension-api";
 import {
-    checkKeyLog,
+    ancestryOf,
+    authorIdOf,
+    checkKeySet,
     fail,
-    genesisStatement,
-    type KeyLogState,
+    handoverStatement,
+    type HandoverBody,
+    inceptionStatement,
+    type KeySet,
+    type KeySetState,
     type KeyStatement,
-    type KeyStatementBody,
     keyIdOf,
     keyInForce,
     keysInForce,
-    nextStatement,
     type PayloadSigner,
     pass,
     RecoveryFingerprintSchema,
@@ -19,31 +22,39 @@ import {
     vouchFromDocument,
 } from "@intentic/network-protocol";
 import type { S2sSignature, SandboxIdentity, SandboxIdentityV2 } from "@intentic/sandbox-contract/schemas/s2s";
+import { heldKeySet, mergeKeySet } from "./key-sets.js";
 import type { NodeStore } from "./node-store.js";
 import { suiteVerify } from "./suite-verify.js";
 
-/* THIS SANDBOX AS AN AUTHOR. Its author id is the key id of the s2s/2 key it held when the node first wrote: a genesis
-   statement that key signs, kept once (node3_self), naming the sandbox's recovery key by the `isr2:` fingerprint its
-   identity document publishes, when it has one (the document carries nothing more of it). Every later check reads the
-   sandbox's identity document and asks whether the key it signs with now is in force in that key log:
+/* THIS SANDBOX AS AN AUTHOR. Its author id is the hash of an inception statement (`ia…`, authorIdOf) the sandbox's s2s/2
+   key signed when the node first wrote, kept once (node4_self) and naming the sandbox's recovery key by the `isr2:`
+   fingerprint its identity document publishes, when it has one (the document carries nothing more of it). Every later
+   check reads the sandbox's identity document and asks whether the key it signs with now is in force in that key set:
    - it is: the device signs with it;
-   - it is not, and the document's `prev` is an s2s/2 vouch by a key in force here: the log takes a vouch statement the
-     new key signs, which removes the vouching key at the counts it reached, so the author stays the same;
-   - it is not, and the `prev` is the vouch of the recovery key the log names (the owner recovered the sandbox): the
-     same, removing every key of this sandbox still in force at the counts this node reached with it, so whatever a
-     thief signed with a stolen key past them is void;
-   - otherwise (a recovery key the log does not name, two rotations between checks, an s2s/1 document): the node writes
-     nothing and says why, rather than start a new author on its own. */
+   - it is not, and the document's `prev` is an s2s/2 vouch by a key of this set: the set takes a `handover` the new key
+     signs, wrapping that vouch, by which the new key takes the old one's place, and the old one keeps what it signed up
+     to the counts this node reached with it (`retires`);
+   - it is not, and the `prev` is the vouch of the recovery key the inception names (the owner recovered the sandbox):
+     the same, the new key coming in at the top, the handover removing every key of this sandbox still in force at the
+     counts this node reached with it (`removes`), so whatever a thief signed with a stolen key past them is void;
+   - otherwise the node writes nothing and says why, rather than start a new author on its own: an s2s/1 document, a
+     recovery key the inception does not name, or a missed rotation. The daemon keeps only the latest vouch, so a
+     rotation this node never saw (two between two of its checks) leaves the new key's handover waiting on a key the set
+     never took in, and only the sandbox's recovery (its recovery key's vouch, handed over as above) brings it back.
+   A rotation is handed over as soon as the node sees it: at the next write, delivery or signed page, and at every pass
+   of the roles poll (roles.ts), so two rotations in a row are both followed unless both fall between two passes. */
 
 const KEPT_MS = 60_000;
 
 export interface Self {
     readonly author: string;
-    readonly state: KeyLogState;
-    readonly chain: readonly KeyStatement[];
+    readonly set: KeySet;
+    readonly state: KeySetState;
     // The device key this sandbox signs with now, and the document that names it.
     readonly signer: string;
     readonly document: SandboxIdentityV2;
+    // What a push or a delivery carries so a node holding none of the set reads the signer in (ancestryOf).
+    readonly ancestry: readonly KeyStatement[];
 }
 
 export interface SelfDeps {
@@ -66,7 +77,7 @@ export const deviceSigner =
         const sig = hsigOf(signed.sig);
         const document = v2Of(signed.document);
         if (sig === undefined || document === undefined) {
-            throw new Error(`this sandbox signed under s2s/1; intentic-network/3 signs with s2s/2 keys only`);
+            throw new Error(`this sandbox signed under s2s/1; intentic-network/4 signs with s2s/2 keys only`);
         }
         if (keyIdOf(document.keys.hsig) !== expected) {
             throw new RotatedError();
@@ -82,39 +93,55 @@ export class RotatedError extends Error {
 
 const isoOf = (at: number): string => new Date(at).toISOString();
 
-// A key leaving at the last counts this node reached with it.
-const leaving = (store: NodeStore, author: string, key: string): Removal => ({ key, upTo: store.lastCount(author, key, `public`), sealedUpTo: store.lastCount(author, key, `sealed`) });
+// The counts a key that leaves keeps: the last ones this node reached with it on each lane.
+const boundsOf = (store: NodeStore, state: KeySetState, key: string) => ({
+    upTo: store.lastCount(state.author, key, `public`),
+    sealedUpTo: store.lastCount(state.author, key, `sealed`),
+    keysUpTo: state.counts.get(key) ?? 0,
+});
 
-// The most keys one vouch statement removes (key-log.ts).
+// The most earlier keys one recovery handover removes (key-statement.ts HANDOVER_REMOVES_MAX).
 const REMOVES_MAX = 8;
 
-// The vouch statement that carries the author onto `document`'s key, or why the log cannot follow it.
-const rotation = (store: NodeStore, at: number, state: KeyLogState, document: SandboxIdentityV2): Verdict<KeyStatementBody> => {
+// The handover that carries the author onto `document`'s key, or why the set cannot follow it.
+const handover = (store: NodeStore, at: number, state: KeySetState, document: SandboxIdentityV2): Verdict<HandoverBody> => {
     const vouched = vouchFromDocument(document);
     if (vouched === undefined) {
-        return fail(`this sandbox's s2s key changed and its identity document carries no s2s/2 vouch from the key before; the key log cannot follow it`);
+        return fail(`this sandbox's s2s key changed and its identity document carries no s2s/2 vouch from the key before; the key set cannot follow it`);
     }
+    const base = { author: state.author, at: isoOf(at), key: vouched.key, vouch: vouched.vouch };
     if (vouched.vouch.by === `recovery`) {
         if (state.recovery?.fingerprint !== vouched.vouch.fingerprint) {
-            const named = state.recovery === undefined ? `which names no recovery key` : `which names another recovery key`;
-            return fail(`this sandbox's s2s key was replaced by its recovery key ${vouched.vouch.fingerprint}, and this author's key log was started ${named}; the key log cannot follow it`);
+            const named = state.recovery === undefined ? `whose inception names no recovery key` : `whose inception names another recovery key`;
+            return fail(`this sandbox's s2s key was replaced by its recovery key ${vouched.vouch.fingerprint}, and this author was started ${named}; the key set cannot follow it`);
         }
         const own = keysInForce(state).filter((record) => record.key.sandbox === document.sandbox);
-        const removes = own.slice(0, REMOVES_MAX).map((record) => leaving(store, state.author, record.id));
-        return pass(nextStatement(state, isoOf(at), { op: `vouch`, key: vouched.key, vouch: vouched.vouch, removes }));
+        const removes: Removal[] = own.slice(0, REMOVES_MAX).map((record) => ({ key: record.id, ...boundsOf(store, state, record.id) }));
+        return pass(handoverStatement({ ...base, removes }));
     }
     const voucher = keyIdOf(vouched.vouch.keys.hsig) ?? ``;
-    if (keyInForce(state, voucher) === undefined) {
-        return fail(`this sandbox's s2s key changed more than once since the node last wrote (the key that vouched for the new one is not in this author's key log); the key log cannot follow it`);
+    if (!state.keys.has(voucher)) {
+        return fail(
+            `this sandbox's s2s key changed more than once since the node last saw it: the identity document keeps only the latest vouch, from a key this author's key set never took in; only a recovery of the sandbox can bring its key back in`,
+        );
     }
-    return pass(nextStatement(state, isoOf(at), { op: `vouch`, key: vouched.key, vouch: vouched.vouch, removes: [leaving(store, state.author, voucher)] }));
+    return pass(handoverStatement({ ...base, retires: boundsOf(store, state, voucher) }));
 };
 
-// The recovery key a genesis names: the `isr2:` fingerprint the document publishes, or none (an s2s/1 `isr1:` one is
-// not read by intentic-network/3).
+// The recovery key an inception names: the `isr2:` fingerprint the document publishes, or none (an s2s/1 `isr1:` one is
+// not read by intentic-network/4).
 const recoveryOf = (document: SandboxIdentityV2): string | undefined => {
     const fingerprint = RecoveryFingerprintSchema.safeParse(document.recovery);
     return fingerprint.success ? fingerprint.data : undefined;
+};
+
+// This sandbox's own key set as held; it always verifies, since the node keeps only what does.
+const ownSet = (store: NodeStore, author: string): KeySet => {
+    const set = heldKeySet(store, author);
+    if (!set.ok) {
+        throw new Error(`this sandbox's own key set does not verify: ${set.reason}`);
+    }
+    return set.value;
 };
 
 export const createSelf = (deps: SelfDeps) => {
@@ -123,50 +150,56 @@ export const createSelf = (deps: SelfDeps) => {
     let problem: string | undefined;
     let running: Promise<Self> | undefined;
 
-    const checked = (author: string, statements: readonly KeyStatement[]): { readonly state: KeyLogState; readonly chain: readonly KeyStatement[] } => {
-        const log = checkKeyLog(author, statements, suiteVerify, { genesis: store.genesisOf(author) });
-        if (!log.ok) {
-            throw new Error(`this sandbox's own key log does not verify: ${log.reason}`);
-        }
-        return log.value;
-    };
-
-    const genesis = async (document: SandboxIdentityV2, signer: string): Promise<string> => {
+    const inception = async (document: SandboxIdentityV2, signer: string): Promise<string> => {
         const key = { hsig: document.keys.hsig, hkem: document.keys.hkem, sandbox: document.sandbox };
         const recovery = recoveryOf(document);
-        const body = recovery === undefined ? genesisStatement({ key, at: isoOf(deps.now()) }) : genesisStatement({ key, recovery, at: isoOf(deps.now()) });
+        const at = isoOf(deps.now());
+        const body = recovery === undefined ? inceptionStatement({ key, at }) : inceptionStatement({ key, recovery, at });
         const statement = await signStatement(body, deviceSigner(deps.identity, signer));
-        checked(signer, [statement]);
-        store.setSelf(signer, statement, deps.now());
-        deps.log(`intentic-network/3: this sandbox is author ${signer}`);
-        return signer;
+        const author = authorIdOf(body);
+        const set = checkKeySet(author, [statement], suiteVerify);
+        if (!set.ok) {
+            throw new Error(`this sandbox's inception does not verify: ${set.reason}`);
+        }
+        store.setSelf(author, statement, deps.now());
+        deps.log(`intentic-network/4: this sandbox is author ${author}`);
+        return author;
+    };
+
+    // The handover onto the key the document names, signed by that key, kept once it brings the key in.
+    const handOver = async (set: KeySet, document: SandboxIdentityV2, signer: string): Promise<KeySet> => {
+        const next = handover(store, deps.now(), set.state, document);
+        if (!next.ok) {
+            throw new Error(next.reason);
+        }
+        const statement = await signStatement(next.value, deviceSigner(deps.identity, signer));
+        const tried = checkKeySet(set.state.author, [...set.used, statement], suiteVerify);
+        if (!tried.ok || keyInForce(tried.value.state, signer) === undefined) {
+            throw new Error(`the key set did not take this sandbox's new s2s key`);
+        }
+        const merged = mergeKeySet(store, set.state.author, [statement], deps.now());
+        if (!merged.ok) {
+            throw new Error(`this sandbox's own key set does not verify: ${merged.reason}`);
+        }
+        deps.log(`intentic-network/4: author ${set.state.author} now signs with ${signer}`);
+        return merged.value;
     };
 
     const resolve = async (): Promise<Self> => {
         const document = v2Of(await deps.identity.document());
         if (document === undefined) {
-            throw new Error(`this sandbox's identity is s2s/1; intentic-network/3 signs with s2s/2 keys only`);
+            throw new Error(`this sandbox's identity is s2s/1; intentic-network/4 signs with s2s/2 keys only`);
         }
         const signer = keyIdOf(document.keys.hsig);
         if (signer === undefined) {
             throw new Error(`this sandbox's identity document names no hsig/1 key`);
         }
-        const author = store.selfAuthor() ?? (await genesis(document, signer));
-        let log = checked(author, store.statements(author));
-        if (keyInForce(log.state, signer) === undefined) {
-            const next = rotation(store, deps.now(), log.state, document);
-            if (!next.ok) {
-                throw new Error(next.reason);
-            }
-            const statement = await signStatement(next.value, deviceSigner(deps.identity, signer));
-            log = checked(author, [...log.chain, statement]);
-            if (keyInForce(log.state, signer) === undefined) {
-                throw new Error(`the key log did not take this sandbox's new s2s key`);
-            }
-            store.addStatements(author, [statement], deps.now());
-            deps.log(`intentic-network/3: author ${author} now signs with ${signer}`);
+        const author = store.selfAuthor() ?? (await inception(document, signer));
+        let set = ownSet(store, author);
+        if (keyInForce(set.state, signer) === undefined) {
+            set = await handOver(set, document, signer);
         }
-        return { author, state: log.state, chain: log.chain, signer, document };
+        return { author, set, state: set.state, signer, document, ancestry: ancestryOf(set, signer) ?? [] };
     };
 
     // This sandbox as an author now: kept a minute, one check at a time.
@@ -197,7 +230,7 @@ export const createSelf = (deps: SelfDeps) => {
         author: (): string | undefined => store.selfAuthor(),
         // Why the node cannot write, from the last check, or undefined.
         problem: (): string | undefined => problem,
-        // The own key log as served: every statement held.
+        // The own key set as served: every statement held.
         statements: (): readonly KeyStatement[] => {
             const author = store.selfAuthor();
             return author === undefined ? [] : store.statements(author);

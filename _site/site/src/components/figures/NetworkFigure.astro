@@ -4,7 +4,7 @@
    is signed or travelling, and the three state marks of NetworkTag.astro wherever a picture mixes states.
    Every word comes from site-content/network.ts; the figures that are numbers (a record's hash, what a like weighs, a
    holder's coverage, a like's key) are worked out here from the protocol's own rules rather than typed. The source is
-   _shared/network-protocol/README.md (intentic-network/3). */
+   _shared/network-protocol/README.md (intentic-network/4). */
 import { createHash } from "node:crypto";
 import { network, type NetworkLayerId, type NetworkState } from "@intentic/site-content/network";
 import { ICON, glyph } from "./big-picture-art";
@@ -91,9 +91,21 @@ const base32 = (bytes: Uint8Array): string => {
     }
     return bits > 0 ? out + BASE32[(value << (5 - bits)) & 31] : out;
 };
-/** An hsig/1 public key is 2624 bytes; a key id is `ik` + base32(SHA-256(domain ‖ key)). A stand-in key of that size. */
+/** An hsig/1 public key is 2624 bytes; these stand-in keys let the figures use the real hash rules. */
+const keyBytesOf = (seed: string): Buffer => Buffer.alloc(2624, seed);
+/** A key id is `ik` + base32(SHA-256(domain ‖ key)). */
 const keyIdOf = (seed: string): string =>
-    `ik${base32(sha256(Buffer.concat([Buffer.from("intentic-network/3 key hsig/1\n"), Buffer.alloc(2624, seed)])))}`;
+    `ik${base32(sha256(Buffer.concat([Buffer.from("intentic-network/4 key hsig/1\n"), keyBytesOf(seed)])))}`;
+/** An author id is `ia` + base32(SHA-256(domain ‖ canonical inception statement without its signature)). */
+const authorIdOf = (seed: string): string => {
+    const inception = {
+        v: 4,
+        op: "inception",
+        key: { hsig: keyBytesOf(seed).toString("base64url") },
+        at: "2026-12-05T10:00:00.000Z",
+    };
+    return `ia${base32(sha256(Buffer.concat([Buffer.from("intentic-network/4 author\n"), Buffer.from(canonical(inception))])))}`;
+};
 const bytesOf = (value: Json): number => Buffer.byteLength(canonical(value));
 const sizeText = (bytes: number): string => (bytes >= 1000 ? `${(bytes / 1000).toFixed(1)} KB` : `${bytes} B`);
 
@@ -103,18 +115,16 @@ const bodyHash = `${sha256(canonical(envelope.record.fields)).toString("hex").sl
 const recordJson = Object.entries(envelope.record.fields);
 
 const weigh = envelope.weigh;
-const adaId = keyIdOf("Ada");
+const adaId = authorIdOf("Ada");
 /** A post's record key: its type and a 13-character time id. */
 const likedPost = `inp://${adaId}/SocialMediaPosting/3m2k7xq4vb2aa`;
 const like = { "@context": "https://schema.org", "@type": "LikeAction", object: { "@id": likedPost } };
 const likeHead = {
-    v: 3,
+    v: 4,
     author: adaId,
     signer: keyIdOf("Ada's sandbox"),
     n: 43,
     at: "2026-12-05T10:12:00.000Z",
-    op: "put",
-    key: `LikeAction/${sha256(likedPost).toString("hex").slice(0, 32)}`,
     body: sha256(canonical(like)).toString("hex"),
 };
 const weighRows = [
@@ -131,7 +141,7 @@ const cutoffCells = Array.from({ length: cutoff.signed }, (_, index) => (index +
 const counts = words.counts;
 const countRange = Array.from({ length: counts.max }, (_, index) => index + 1);
 const holds = (held: readonly (readonly [number, number])[], n: number): boolean => held.some(([from, to]) => n >= from && n <= to);
-const cellOf = (held: boolean, n: number): string => (!held ? "gap" : counts.erased.some((erased) => erased === n) ? "erased" : "held");
+const cellOf = (held: boolean, n: number): string => (!held ? "gap" : counts.husks.some((husk) => husk === n) ? "husk" : "held");
 const holderRows = counts.holders.map((holder) => {
     const cells = countRange.map((n) => holds(holder.held, n));
     const heldCount = cells.filter(Boolean).length;
@@ -186,7 +196,6 @@ const STATE_TITLE = { today: "Works today", protocol: "Not in nodes yet", planne
                                     <span class="nw-seq">
                                         {entry.device}·{entry.n}
                                     </span>
-                                    <span class:list={["nw-op", entry.op === "del" && "nw-op-del"]}>{entry.op}</span>
                                     <span class="nw-type">{entry.type}</span>
                                 </li>
                             ))}
@@ -274,11 +283,10 @@ const STATE_TITLE = { today: "Works today", protocol: "Not in nodes yet", planne
                             <span class="nw-author-id-note">{words.identity.idNote}</span>
                         </span>
                     </span>
-                    <span class="nw-eyebrow">{words.identity.logTitle}</span>
+                    <span class="nw-eyebrow">{words.identity.setTitle}</span>
                     <ol class="nw-statements">
-                        {words.identity.statements.map((statement, index) => (
+                        {words.identity.statements.map((statement) => (
                             <li class:list={["nw-statement", `nw-statement-${statement.op}`]}>
-                                <span class="nw-statement-place">{index}</span>
                                 <span class="nw-statement-body">
                                     <span class="nw-statement-top">
                                         <code class="nw-statement-op">{statement.op}</code>
@@ -372,7 +380,7 @@ const STATE_TITLE = { today: "Works today", protocol: "Not in nodes yet", planne
                                 <div class:list={["nw-field", row.field === "body" && "nw-field-lit"]}>
                                     <dt>{row.field}</dt>
                                     <dd>
-                                        <code class:list={["nw-field-value", row.field === "op" && "nw-op"]}>{row.field === "body" ? bodyHash : row.value}</code>
+                                        <code class="nw-field-value">{row.field === "body" ? bodyHash : row.value}</code>
                                         {"note" in row && <span class="nw-field-note">{row.note}</span>}
                                     </dd>
                                 </div>
@@ -434,7 +442,6 @@ const STATE_TITLE = { today: "Works today", protocol: "Not in nodes yet", planne
                                 <span class="nw-seq">
                                     {row.device}·{row.n}
                                 </span>
-                                <span class="nw-op">{row.op}</span>
                                 <span class="nw-version-at">at {row.at}</span>
                                 <span class:list={["nw-verdict", "current" in row ? "nw-verdict-ok" : "nw-verdict-quiet"]}>
                                     {"current" in row && <span set:html={glyph(MORE.check, 13, 2.3)} />}
@@ -486,7 +493,7 @@ const STATE_TITLE = { today: "Works today", protocol: "Not in nodes yet", planne
                         </span>
                     </div>
                     <span class="nw-cell-legend">
-                        {(["held", "gap", "erased"] as const).map((kind) => (
+                        {(["held", "gap", "husk"] as const).map((kind) => (
                             <span>
                                 <span class:list={["nw-cell", `nw-cell-${kind}`]} aria-hidden="true" />
                                 {counts.legend[kind]}
@@ -809,9 +816,7 @@ const STATE_TITLE = { today: "Works today", protocol: "Not in nodes yet", planne
                                 <span class="nw-mini-log">
                                     <span class="nw-mini-row" />
                                     <span class="nw-mini-row" />
-                                    <span class="nw-mini-row nw-mini-row-lit">
-                                        <span class="nw-op">put</span> Comment
-                                    </span>
+                                    <span class="nw-mini-row nw-mini-row-lit">Comment</span>
                                 </span>
                             )}
                             {index === 1 && (
@@ -1179,7 +1184,6 @@ const STATE_TITLE = { today: "Works today", protocol: "Not in nodes yet", planne
         font-weight: 600;
     }
     .nw-seq,
-    .nw-op,
     .nw-json,
     .nw-author-address,
     .nw-field dt,
@@ -1202,14 +1206,6 @@ const STATE_TITLE = { today: "Works today", protocol: "Not in nodes yet", planne
     .nw-seq {
         color: var(--color-subtle);
         font-size: 0.66rem;
-    }
-    .nw-op {
-        color: var(--nw-gold);
-        font-size: 0.68rem;
-        font-weight: 600;
-    }
-    .nw-op-del {
-        color: var(--nw-no);
     }
     .nw-type {
         overflow: hidden;
@@ -1565,7 +1561,7 @@ const STATE_TITLE = { today: "Works today", protocol: "Not in nodes yet", planne
         outline: 1.5px dashed var(--color-line-strong);
         outline-offset: -1.5px;
     }
-    .nw-cell-erased {
+    .nw-cell-husk {
         background: repeating-linear-gradient(135deg, color-mix(in oklab, var(--color-content) 34%, transparent) 0 1.5px, transparent 1.5px 3.5px);
         box-shadow: inset 0 0 0 1px color-mix(in oklab, var(--color-content) 34%, transparent);
     }
@@ -1597,7 +1593,7 @@ const STATE_TITLE = { today: "Works today", protocol: "Not in nodes yet", planne
         color: var(--color-subtle);
     }
 
-    /* ── A key is the identity: the author's id, its key log, what is in force and where to find it ─────────────── */
+    /* ── The inception names the author: its id, key set, keys in force and locators ────────────────────────────── */
     .nw-keys {
         display: grid;
         grid-template-columns: minmax(0, 1.35fr) minmax(0, 1fr);
@@ -1637,9 +1633,8 @@ const STATE_TITLE = { today: "Works today", protocol: "Not in nodes yet", planne
         color: var(--color-muted);
         font-size: 0.74rem;
     }
-    /* The chain: each statement names the one before it. */
+    /* The statements are a set: no position or link to a predecessor is drawn. */
     .nw-statements {
-        position: relative;
         display: flex;
         flex-direction: column;
         gap: 0.45rem;
@@ -1647,37 +1642,11 @@ const STATE_TITLE = { today: "Works today", protocol: "Not in nodes yet", planne
         padding: 0;
         list-style: none;
     }
-    .nw-statements::before {
-        position: absolute;
-        top: 1rem;
-        bottom: 1rem;
-        left: 0.75rem;
-        border-left: 1.5px solid var(--nw-line);
-        content: "";
-    }
     .nw-statement {
-        display: grid;
-        grid-template-columns: 1.5rem minmax(0, 1fr);
-        align-items: center;
-        gap: 0.6rem;
+        display: block;
     }
-    .nw-statement-place {
-        position: relative;
-        display: grid;
-        place-items: center;
-        border-radius: 999px;
-        background: var(--color-canvas);
-        box-shadow: 0 0 0 1.5px var(--nw-line);
-        width: 1.5rem;
-        height: 1.5rem;
-        color: var(--color-subtle);
-        font-size: 0.7rem;
-        font-variant-numeric: tabular-nums;
-    }
-    .nw-statement-genesis .nw-statement-place {
-        background: var(--nw-gold);
-        box-shadow: none;
-        color: var(--color-canvas);
+    .nw-statement-inception .nw-statement-body {
+        box-shadow: inset 0 0 0 1.5px var(--nw-gold);
     }
     .nw-statement-body {
         display: flex;
@@ -1873,9 +1842,6 @@ const STATE_TITLE = { today: "Works today", protocol: "Not in nodes yet", planne
         font-size: 0.72rem;
         overflow-wrap: anywhere;
     }
-    .nw .nw-field-value.nw-op {
-        color: var(--nw-gold);
-    }
     .nw-field-note {
         color: var(--color-subtle);
         font-size: 0.7rem;
@@ -1946,7 +1912,7 @@ const STATE_TITLE = { today: "Works today", protocol: "Not in nodes yet", planne
         font-size: 0.74rem;
         line-height: 1.4;
     }
-    /* One current version: two puts at one record key, the later one current. */
+    /* One current version: two records with one identifier, the later one current. */
     .nw-versions {
         display: flex;
         flex-direction: column;
@@ -1957,7 +1923,7 @@ const STATE_TITLE = { today: "Works today", protocol: "Not in nodes yet", planne
     }
     .nw-version {
         display: grid;
-        grid-template-columns: 4.4rem 1.8rem minmax(0, 1fr) auto;
+        grid-template-columns: 4.4rem minmax(0, 1fr) auto;
         align-items: center;
         gap: 0.5rem;
         border-radius: 10px;

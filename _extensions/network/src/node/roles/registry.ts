@@ -11,7 +11,7 @@ import type { RoleStore, ScopeWhy } from "./role-store.js";
 
 /* THE REGISTRY: it keeps the authors in its scope, read from wherever they are held, verified, and serves and indexes
    them like everything else it holds. With `roleRegistry` on, the scope is:
-   - every intentic-network/3 author this sandbox follows;
+   - every intentic-network/4 author this sandbox follows;
    - the authors `registryAuthors` names (an author id as it is; a host or domain resolved to the author whose node it is);
    - the authors this sandbox shelters (what they push is their sync);
    - the authors the guides (the `guides` setting, and this sandbox's own guide) list with a type `registryTypes` names or a
@@ -19,8 +19,8 @@ import type { RoleStore, ScopeWhy } from "./role-store.js";
    An author the owner refused is out of scope. Each pass (the poll, and every 15 minutes) syncs the scoped authors not
    synced for longest, up to 32: one read as a follower reads (client/read-author.ts), its own nodes, its shelters and the
    registries the guides name, ranked by coverage after spot checks, each filling the gaps the ones before left; every
-   envelope verified against the key log before it is kept. What each read found, from where, and what fell short is kept
-   (node3_scope) for the Roles tab. The catalog then lists them with their heads and gaps, its types and languages, and
+   envelope verified against the key set before it is kept. What each read found, from where, and what fell short is kept
+   (node4_scope) for the Roles tab. The catalog then lists them with their heads and gaps, its types and languages, and
    the holders it read from as `peers`. Not built yet: holding the stream door open to each holder for what arrives
    between passes; a pass catches up instead. */
 
@@ -83,7 +83,7 @@ const scopeOf = async (deps: RegistryDeps, settings: RoleSettings, signal: Abort
         if (located.ok) {
             entries.push({ author: located.value.author, why: `named` });
         } else {
-            deps.log(`intentic-network/3: the registry could not find ${locator}: ${located.reason}`);
+            deps.log(`intentic-network/4: the registry could not find ${locator}: ${located.reason}`);
         }
     }
     entries.push(...(await deps.sheltered()).map((author): Entry => ({ author, why: `sheltered` })));

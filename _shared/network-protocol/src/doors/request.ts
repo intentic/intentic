@@ -23,7 +23,7 @@ const DOOR_PATH = /^[a-z][a-z0-9/-]{0,63}$/u;
 
 export const RequestSchema = z
     .object({
-        v: z.literal(3),
+        v: z.literal(4),
         method: z.enum(["GET", "POST"]),
         path: z.string().regex(DOOR_PATH, "a door's path, relative to the mount"),
         holder: AuthorIdSchema.describe("The author id of the holder the request is for."),
@@ -54,7 +54,7 @@ export interface RequestDraft {
 
 export const buildRequest = async (draft: RequestDraft, sign: PayloadSigner): Promise<SignedRequest> => {
     const { method, path, holder, author, signer, at, nonce, rest } = draft;
-    const request: Request = { v: 3, method, path, holder, author, signer, at, nonce, body: bodyDigestOf(rest) };
+    const request: Request = { v: 4, method, path, holder, author, signer, at, nonce, body: bodyDigestOf(rest) };
     return { request, sig: await sign(SIGN_PURPOSES.request, request) };
 };
 

@@ -23,14 +23,15 @@ export interface PeerAccess {
     readonly discover: (settings: Settings, query: { readonly type?: string | undefined; readonly keyword?: string | undefined }, signal: AbortSignal) => Promise<DiscoverHitView[]>;
 }
 
-// This sandbox's intentic-network/3 author, as the composer, `network_publish` and the Published tab reach it
+// This sandbox's intentic-network/4 author, as the composer, `network_publish` and the Published tab reach it
 // (node/node-service.ts): every write filed through the node's policy, so a post waits for a person's yes. `earlier` is
-// the intentic-network/2 log it published to before, read-only (node/earlier-v2.ts).
+// what it published before, read-only: as an intentic-network/3 author (node/earlier/earlier-v3.ts) and to its
+// intentic-network/2 log (node/earlier/earlier-v2.ts).
 export interface NodeAccess {
     readonly publish: (input: Publication) => Promise<Filed>;
     readonly retract: (id: string) => Promise<Filed>;
     readonly overview: () => Omit<Publishing, `earlier`> | Promise<Omit<Publishing, `earlier`>>;
-    readonly earlier: () => Publishing[`earlier`][`v2`];
+    readonly earlier: () => Omit<Publishing[`earlier`], `v1`>;
     // The author's shelters set (door addresses), as a `Person/self` filed for a yes.
     readonly setShelters: (urls: readonly string[]) => Promise<Filed>;
     // The Roles tab, and the roles' work (node/roles/roles.ts), run in the poll.
@@ -58,7 +59,7 @@ export interface NetworkServiceDeps {
 const publishingOf = async (deps: Pick<NetworkServiceDeps, `publisher` | `node`>): Promise<Publishing> => {
     const [current, earlier] = await Promise.all([deps.node.overview(), deps.publisher.overview()]);
     const { waiting, ...v1 } = earlier;
-    return { ...current, waiting: [...current.waiting, ...waiting], earlier: { v2: deps.node.earlier(), v1 } };
+    return { ...current, waiting: [...current.waiting, ...waiting], earlier: { ...deps.node.earlier(), v1 } };
 };
 
 export const createService = (deps: NetworkServiceDeps) => {
@@ -121,11 +122,11 @@ export const createService = (deps: NetworkServiceDeps) => {
             return store.source(source.id) ?? source;
         },
         removeSource: (id: string): void => store.remove(id),
-        // A publication as an intentic-network/3 envelope, the withdrawal of one, or of an entry of the v1 log, filed in the
+        // A publication as an intentic-network/4 envelope, the withdrawal of one, or of an entry of the v1 log, filed in the
         // approvals queue: nothing is published or taken back until a person approves it.
         draftPublish: async (input: DraftInput): Promise<Filed> => {
-            const { type, text, headline, url, inLanguage, keywords } = DraftInputSchema.parse(input);
-            return deps.node.publish({ type, text, headline, url, inLanguage, keywords });
+            const { type, text, headline, url, inLanguage, keywords, identifier } = DraftInputSchema.parse(input);
+            return deps.node.publish({ type, text, headline, url, inLanguage, keywords, identifier });
         },
         draftRetract: (id: string): Promise<Filed> => deps.node.retract(id),
         setShelters: (urls: readonly string[]): Promise<Filed> => deps.node.setShelters(urls),

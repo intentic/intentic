@@ -25,6 +25,8 @@ export const DraftInputSchema = z.object({
     url: z.url().max(4096).optional(),
     inLanguage: z.string().max(35).optional(),
     keywords: z.array(z.string().trim().min(1).max(60)).max(12).default([]),
+    // A new version of an intentic-network/4 record of this author's, by its identifier (node/build.ts Publication).
+    identifier: z.string().regex(/^[A-Za-z0-9._~:-]{1,128}$/u).optional(),
 });
 export type DraftInput = z.input<typeof DraftInputSchema>;
 

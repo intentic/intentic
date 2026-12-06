@@ -3,7 +3,7 @@ import { type DeliverySchema, EnvelopeSchema, type KeyStatement, KeyStatementSch
 import { z } from "zod";
 import { type HolderView, HolderViewSchema } from "../../wire.js";
 
-/* THE ROLES' TABLES (role-schema.ts ROLES_MIGRATION), behind one class over the extension's database: a shelter's inbox
+/* THE ROLES' TABLES (role-schema.ts ROLES4_MIGRATION), behind one class over the extension's database: a shelter's inbox
    and the nonces of the signed requests it took, this author's shelters as it last reached them, a registry's scope, a
    guide's holders and their verified catalog pages, and a reader's spot checks. */
 
@@ -89,19 +89,19 @@ export class RoleStore {
     holdDelivery(recipient: string, id: string, envelope: string, statements: readonly KeyStatement[] | undefined, at: number): boolean {
         const carried = statements === undefined || statements.length === 0 ? null : JSON.stringify(statements);
         const result = this.db
-            .prepare(`INSERT OR IGNORE INTO node3_inbox(recipient, id, envelope, statements, bytes, receivedAt) VALUES (?, ?, ?, ?, ?, ?)`)
+            .prepare(`INSERT OR IGNORE INTO node4_inbox(recipient, id, envelope, statements, bytes, receivedAt) VALUES (?, ?, ?, ?, ?, ?)`)
             .run(recipient, id, envelope, carried, envelope.length + (carried?.length ?? 0), at);
         return result.changes > 0;
     }
 
     inboxSize(recipient: string): { readonly count: number; readonly bytes: number } {
-        return Count.parse(this.db.prepare(`SELECT COUNT(*) AS count, COALESCE(SUM(bytes), 0) AS bytes FROM node3_inbox WHERE recipient = ?`).get(recipient));
+        return Count.parse(this.db.prepare(`SELECT COUNT(*) AS count, COALESCE(SUM(bytes), 0) AS bytes FROM node4_inbox WHERE recipient = ?`).get(recipient));
     }
 
     // Deliveries waiting for an author, oldest first, after a place in the inbox.
     inboxPage(recipient: string, after: number, limit: number): HeldDelivery[] {
         return this.db
-            .prepare(`SELECT seq, id, envelope, statements, receivedAt FROM node3_inbox WHERE recipient = ? AND seq > ? ORDER BY seq LIMIT ?`)
+            .prepare(`SELECT seq, id, envelope, statements, receivedAt FROM node4_inbox WHERE recipient = ? AND seq > ? ORDER BY seq LIMIT ?`)
             .all(recipient, after, limit)
             .map((raw) => {
                 const row = InboxRowSchema.parse(raw);
@@ -113,18 +113,18 @@ export class RoleStore {
 
     // The deliveries an author acknowledged, dropped; how many were.
     ack(recipient: string, ids: readonly string[]): number {
-        return ids.reduce((sum, id) => sum + Number(this.db.prepare(`DELETE FROM node3_inbox WHERE recipient = ? AND id = ?`).run(recipient, id).changes), 0);
+        return ids.reduce((sum, id) => sum + Number(this.db.prepare(`DELETE FROM node4_inbox WHERE recipient = ? AND id = ?`).run(recipient, id).changes), 0);
     }
 
     // How many deliveries wait for each author.
     waiting(): Map<string, number> {
-        const rows = this.db.prepare(`SELECT recipient, COUNT(*) AS count FROM node3_inbox GROUP BY recipient`).all();
+        const rows = this.db.prepare(`SELECT recipient, COUNT(*) AS count FROM node4_inbox GROUP BY recipient`).all();
         return new Map(rows.map((raw) => z.object({ recipient: z.string(), count: z.number() }).parse(raw)).map((row) => [row.recipient, row.count]));
     }
 
     // The bytes of an author's envelopes this node holds: what a shelter bounds per author.
     heldBytes(author: string): number {
-        const row = this.db.prepare(`SELECT COALESCE(SUM(LENGTH(envelope)), 0) AS bytes FROM node3_envelopes WHERE author = ?`).get(author);
+        const row = this.db.prepare(`SELECT COALESCE(SUM(LENGTH(envelope)), 0) AS bytes FROM node4_envelopes WHERE author = ?`).get(author);
         return z.object({ bytes: z.number() }).parse(row).bytes;
     }
 
@@ -132,21 +132,21 @@ export class RoleStore {
 
     // Whether a request's nonce is new within the window; it is remembered for the window either way.
     takeNonce(nonce: string, now: number, windowMs: number): boolean {
-        this.db.prepare(`DELETE FROM node3_nonces WHERE at < ?`).run(now - windowMs * 2);
-        return this.db.prepare(`INSERT OR IGNORE INTO node3_nonces(nonce, at) VALUES (?, ?)`).run(nonce, now).changes > 0;
+        this.db.prepare(`DELETE FROM node4_nonces WHERE at < ?`).run(now - windowMs * 2);
+        return this.db.prepare(`INSERT OR IGNORE INTO node4_nonces(nonce, at) VALUES (?, ?)`).run(nonce, now).changes > 0;
     }
 
     // ---- this author's own shelters
 
     shelters(): ShelterState[] {
         return this.db
-            .prepare(`SELECT * FROM node3_shelters ORDER BY url`)
+            .prepare(`SELECT * FROM node4_shelters ORDER BY url`)
             .all()
             .map((row) => ShelterRowSchema.parse(row));
     }
 
     shelter(url: string): ShelterState | undefined {
-        const row = this.db.prepare(`SELECT * FROM node3_shelters WHERE url = ?`).get(url);
+        const row = this.db.prepare(`SELECT * FROM node4_shelters WHERE url = ?`).get(url);
         return row === undefined ? undefined : ShelterRowSchema.parse(row);
     }
 
@@ -155,7 +155,7 @@ export class RoleStore {
         const before = this.shelter(url) ?? { url, holder: null, held: 0, known: 0, pushedAt: null, pulledAt: null, pulled: 0, error: null };
         const next = { ...before, ...found };
         this.db
-            .prepare(`INSERT INTO node3_shelters(url, holder, held, known, pushedAt, pulledAt, pulled, error) VALUES (?, ?, ?, ?, ?, ?, ?, ?)
+            .prepare(`INSERT INTO node4_shelters(url, holder, held, known, pushedAt, pulledAt, pulled, error) VALUES (?, ?, ?, ?, ?, ?, ?, ?)
                 ON CONFLICT(url) DO UPDATE SET holder = excluded.holder, held = excluded.held, known = excluded.known, pushedAt = excluded.pushedAt,
                 pulledAt = excluded.pulledAt, pulled = excluded.pulled, error = excluded.error`)
             .run(url, next.holder, next.held, next.known, next.pushedAt, next.pulledAt, next.pulled, next.error);
@@ -163,22 +163,22 @@ export class RoleStore {
 
     // Shelters no longer listed in this author's profile, forgotten.
     keepShelters(urls: readonly string[]): void {
-        this.db.prepare(`DELETE FROM node3_shelters WHERE url NOT IN (SELECT value FROM json_each(?))`).run(JSON.stringify(urls));
+        this.db.prepare(`DELETE FROM node4_shelters WHERE url NOT IN (SELECT value FROM json_each(?))`).run(JSON.stringify(urls));
     }
 
     // ---- a registry's scope
 
     // The authors in scope now, each with why: the rest are forgotten (their envelopes stay, as any holder's may).
     setScope(entries: readonly { readonly author: string; readonly why: ScopeWhy }[]): void {
-        this.db.prepare(`DELETE FROM node3_scope WHERE author NOT IN (SELECT value FROM json_each(?))`).run(JSON.stringify(entries.map((entry) => entry.author)));
+        this.db.prepare(`DELETE FROM node4_scope WHERE author NOT IN (SELECT value FROM json_each(?))`).run(JSON.stringify(entries.map((entry) => entry.author)));
         for (const entry of entries) {
-            this.db.prepare(`INSERT INTO node3_scope(author, why) VALUES (?, ?) ON CONFLICT(author) DO UPDATE SET why = excluded.why`).run(entry.author, entry.why);
+            this.db.prepare(`INSERT INTO node4_scope(author, why) VALUES (?, ?) ON CONFLICT(author) DO UPDATE SET why = excluded.why`).run(entry.author, entry.why);
         }
     }
 
     scoped(): Scoped[] {
         return this.db
-            .prepare(`SELECT * FROM node3_scope ORDER BY author`)
+            .prepare(`SELECT * FROM node4_scope ORDER BY author`)
             .all()
             .map((raw) => {
                 const row = ScopeRowSchema.parse(raw);
@@ -187,23 +187,23 @@ export class RoleStore {
     }
 
     synced(author: string, at: number, holders: readonly HolderView[], problem: string | null): void {
-        this.db.prepare(`UPDATE node3_scope SET syncedAt = ?, holders = ?, problem = ? WHERE author = ?`).run(at, JSON.stringify(holders), problem, author);
+        this.db.prepare(`UPDATE node4_scope SET syncedAt = ?, holders = ?, problem = ? WHERE author = ?`).run(at, JSON.stringify(holders), problem, author);
     }
 
     // ---- a guide's holders and pages
 
     // A holder the guide heard of; one it knew already keeps how it first heard. Whether it was new.
     heard(url: string, via: HeardVia, at: number): boolean {
-        return this.db.prepare(`INSERT OR IGNORE INTO guide3_holders(url, via, addedAt) VALUES (?, ?, ?)`).run(url, via, at).changes > 0;
+        return this.db.prepare(`INSERT OR IGNORE INTO guide4_holders(url, via, addedAt) VALUES (?, ?, ?)`).run(url, via, at).changes > 0;
     }
 
     guideKnows(url: string): boolean {
-        return this.db.prepare(`SELECT 1 FROM guide3_holders WHERE url = ?`).get(url) !== undefined;
+        return this.db.prepare(`SELECT 1 FROM guide4_holders WHERE url = ?`).get(url) !== undefined;
     }
 
     guideHolders(): GuideHolder[] {
         return this.db
-            .prepare(`SELECT * FROM guide3_holders ORDER BY addedAt, url`)
+            .prepare(`SELECT * FROM guide4_holders ORDER BY addedAt, url`)
             .all()
             .map((raw) => {
                 const row = GuideHolderRowSchema.parse(raw);
@@ -215,17 +215,17 @@ export class RoleStore {
     // it could not be read, which leaves the pages before as they were.
     fetched(url: string, at: number, read: { readonly holder: string; readonly roles: readonly Role[]; readonly pages: readonly { readonly offset: number; readonly page: SignedCatalogPage }[] } | { readonly problem: string }): void {
         if (`problem` in read) {
-            this.db.prepare(`UPDATE guide3_holders SET fetchedAt = ?, problem = ? WHERE url = ?`).run(at, read.problem, url);
+            this.db.prepare(`UPDATE guide4_holders SET fetchedAt = ?, problem = ? WHERE url = ?`).run(at, read.problem, url);
             return;
         }
-        this.db.prepare(`UPDATE guide3_holders SET holder = ?, roles = ?, fetchedAt = ?, problem = NULL WHERE url = ?`).run(read.holder, JSON.stringify(read.roles), at, url);
-        this.db.prepare(`DELETE FROM guide3_pages WHERE url = ?`).run(url);
-        this.db.prepare(`DELETE FROM guide3_entries WHERE url = ?`).run(url);
+        this.db.prepare(`UPDATE guide4_holders SET holder = ?, roles = ?, fetchedAt = ?, problem = NULL WHERE url = ?`).run(read.holder, JSON.stringify(read.roles), at, url);
+        this.db.prepare(`DELETE FROM guide4_pages WHERE url = ?`).run(url);
+        this.db.prepare(`DELETE FROM guide4_entries WHERE url = ?`).run(url);
         for (const { offset, page } of read.pages) {
-            this.db.prepare(`INSERT INTO guide3_pages(url, offset, page) VALUES (?, ?, ?)`).run(url, offset, JSON.stringify(page));
+            this.db.prepare(`INSERT INTO guide4_pages(url, offset, page) VALUES (?, ?, ?)`).run(url, offset, JSON.stringify(page));
             for (const entry of page.catalog.authors) {
                 this.db
-                    .prepare(`INSERT OR REPLACE INTO guide3_entries(url, offset, author, types, languages) VALUES (?, ?, ?, ?, ?)`)
+                    .prepare(`INSERT OR REPLACE INTO guide4_entries(url, offset, author, types, languages) VALUES (?, ?, ?, ?, ?)`)
                     .run(url, offset, entry.author, JSON.stringify(entry.types ?? page.catalog.types ?? []), JSON.stringify(entry.languages ?? page.catalog.languages ?? []));
             }
         }
@@ -248,7 +248,7 @@ export class RoleStore {
             args.push(match.lang);
         }
         return this.db
-            .prepare(`SELECT DISTINCT p.url, p.offset, p.page FROM guide3_entries e JOIN guide3_pages p ON p.url = e.url AND p.offset = e.offset
+            .prepare(`SELECT DISTINCT p.url, p.offset, p.page FROM guide4_entries e JOIN guide4_pages p ON p.url = e.url AND p.offset = e.offset
                 ${where.length === 0 ? `` : `WHERE ${where.join(` AND `)}`} ORDER BY p.url, p.offset LIMIT ?`)
             .all(...args, limit)
             .map((raw) => {
@@ -259,11 +259,11 @@ export class RoleStore {
 
     // How many authors the pages kept of one holder list.
     authorsAt(url: string): number {
-        return z.object({ count: z.number() }).parse(this.db.prepare(`SELECT COUNT(*) AS count FROM guide3_entries WHERE url = ?`).get(url)).count;
+        return z.object({ count: z.number() }).parse(this.db.prepare(`SELECT COUNT(*) AS count FROM guide4_entries WHERE url = ?`).get(url)).count;
     }
 
     guideCounts(): { readonly holders: number; readonly pages: number; readonly authors: number } {
-        const row = this.db.prepare(`SELECT (SELECT COUNT(*) FROM guide3_holders) AS holders, (SELECT COUNT(*) FROM guide3_pages) AS pages, (SELECT COUNT(DISTINCT author) FROM guide3_entries) AS authors`).get();
+        const row = this.db.prepare(`SELECT (SELECT COUNT(*) FROM guide4_holders) AS holders, (SELECT COUNT(*) FROM guide4_pages) AS pages, (SELECT COUNT(DISTINCT author) FROM guide4_entries) AS authors`).get();
         return z.object({ holders: z.number(), pages: z.number(), authors: z.number() }).parse(row);
     }
 
@@ -271,14 +271,14 @@ export class RoleStore {
 
     recordCheck(check: SpotChecked): void {
         this.db
-            .prepare(`INSERT INTO node3_checks(url, author, checkedAt, asked, missed) VALUES (?, ?, ?, ?, ?)
+            .prepare(`INSERT INTO node4_checks(url, author, checkedAt, asked, missed) VALUES (?, ?, ?, ?, ?)
                 ON CONFLICT(url, author) DO UPDATE SET checkedAt = excluded.checkedAt, asked = excluded.asked, missed = excluded.missed`)
             .run(check.url, check.author, check.checkedAt, check.asked, JSON.stringify(check.missed));
     }
 
     // The last spot check of each holder for an author.
     checks(author: string): Map<string, SpotChecked> {
-        const rows = this.db.prepare(`SELECT * FROM node3_checks WHERE author = ?`).all(author);
+        const rows = this.db.prepare(`SELECT * FROM node4_checks WHERE author = ?`).all(author);
         return new Map(
             rows.map((raw) => {
                 const row = CheckRowSchema.parse(raw);
@@ -289,7 +289,7 @@ export class RoleStore {
 
     // Holders that failed a spot check of any author: what loses rank at this reader.
     failed(): Set<string> {
-        const rows = this.db.prepare(`SELECT DISTINCT url FROM node3_checks WHERE missed <> '[]'`).all();
+        const rows = this.db.prepare(`SELECT DISTINCT url FROM node4_checks WHERE missed <> '[]'`).all();
         return new Set(rows.map((raw) => z.object({ url: z.string() }).parse(raw).url));
     }
 }

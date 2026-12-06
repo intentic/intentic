@@ -1,6 +1,7 @@
 import { randomInt } from "node:crypto";
 import {
-    checkRecord,
+    checkProfile,
+    DELETE_ACTION,
     formatReference,
     type NetworkRecord,
     parseReference,
@@ -11,15 +12,16 @@ import {
     referenceOf,
     SCHEMA_ORG,
     SELF,
-    targetRkey,
     timeRkey,
 } from "@intentic/network-protocol";
 import { z } from "zod";
 import type { EnvelopeChoice } from "./writer.js";
 
-/* THE RECORDS THIS NODE WRITES, built to their profiles (records.ts in the protocol), and the keys they live at: a like,
-   a share or a follow at the key its target derives, a comment at a time id, the catalog at `DataCatalog/self`. Each
-   names what it is about by an intentic-network/3 reference (refs.ts): an author by its author id, a record by key. */
+/* THE RECORDS THIS NODE WRITES, built to their profiles (records.ts in the protocol). The key each lives at is derived
+   from its data (`keyOf`): a like, a share or a follow at the key its target derives, a post, an article or a comment at
+   the time id it carries as `identifier`, the catalog at `DataCatalog/self`, and a DeleteAction at the key it takes
+   down. Each names what it is about by an intentic-network/4 reference (refs.ts): an author by its author id, a record
+   by key. */
 
 export const REACTIONS = [`like`, `share`, `follow`] as const;
 export type Reaction = (typeof REACTIONS)[number];
@@ -51,13 +53,18 @@ export const reactionTarget = (reaction: Reaction, uri: string): Reference => {
     return ref;
 };
 
-const reactionKey = (reaction: Reaction, target: Reference): string => recordKey(TYPE_OF[reaction], targetRkey(formatReference(target)));
-
-export const reactionChoice = (reaction: Reaction, target: Reference): EnvelopeChoice & { readonly record: NetworkRecord } => ({
-    op: `put`,
-    key: reactionKey(reaction, target),
+export const reactionChoice = (reaction: Reaction, target: Reference): EnvelopeChoice => ({
     record: { "@context": SCHEMA_ORG, "@type": TYPE_OF[reaction], object: referenceField(target) },
 });
+
+// A DeleteAction of one of this author's records by key: what withdraws a post and undoes a like, a share or a follow.
+// Every version at the key goes, and a later copy of one never stands again.
+export const deleteChoice = (author: string, key: string): EnvelopeChoice => ({
+    record: { "@context": SCHEMA_ORG, "@type": DELETE_ACTION, object: referenceField({ kind: `record`, author, key }) },
+});
+
+// A new time id: the `identifier` of a post, an article or a comment, its rkey.
+const newIdentifier = (now: number): string => timeRkey(now, randomInt(1024));
 
 // A comment as it is assembled: its thread and language only when known. A type alias, not an interface, so it reads as
 // the open record it becomes.
@@ -67,6 +74,7 @@ type CommentDraft = {
     readonly text: string;
     readonly parentItem: ReturnType<typeof referenceField>;
     readonly datePublished: string;
+    readonly identifier: string;
     isPartOf?: ReturnType<typeof referenceField>;
     inLanguage?: string;
 };
@@ -81,20 +89,25 @@ export interface CommentInput {
 }
 
 export const commentChoice = (input: CommentInput): EnvelopeChoice => {
-    const record: CommentDraft = { "@context": SCHEMA_ORG, "@type": `Comment`, text: input.text, parentItem: referenceField(input.parent), datePublished: new Date(input.now).toISOString() };
+    const record: CommentDraft = {
+        "@context": SCHEMA_ORG,
+        "@type": `Comment`,
+        identifier: newIdentifier(input.now),
+        text: input.text,
+        parentItem: referenceField(input.parent),
+        datePublished: new Date(input.now).toISOString(),
+    };
     if (input.thread !== undefined) {
         record.isPartOf = referenceField(input.thread);
     }
     if (input.inLanguage !== undefined) {
         record.inLanguage = input.inLanguage;
     }
-    return { op: `put`, key: recordKey(`Comment`, timeRkey(input.now, randomInt(1024))), record };
+    return { record };
 };
 
 export const postChoice = (text: string, now: number): EnvelopeChoice => ({
-    op: `put`,
-    key: recordKey(`SocialMediaPosting`, timeRkey(now, randomInt(1024))),
-    record: { "@context": SCHEMA_ORG, "@type": `SocialMediaPosting`, text, datePublished: new Date(now).toISOString() },
+    record: { "@context": SCHEMA_ORG, "@type": `SocialMediaPosting`, identifier: newIdentifier(now), text, datePublished: new Date(now).toISOString() },
 });
 
 // What a post, an article or a blog post is written from: the composer's fields, or `network_publish`'s.
@@ -105,6 +118,8 @@ export interface Publication {
     readonly url?: string | undefined;
     readonly inLanguage?: string | undefined;
     readonly keywords?: readonly string[] | undefined;
+    // The rkey of a publication of this author's to edit: the new version replaces it at its key.
+    readonly identifier?: string | undefined;
 }
 
 // A record's opening line, cut to `max`: what a list names it by when it has no headline.
@@ -117,6 +132,7 @@ const openingOf = (text: string, max: number): string => {
 type PublicationDraft = {
     readonly "@context": typeof SCHEMA_ORG;
     readonly "@type": Publication[`type`];
+    readonly identifier: string;
     readonly datePublished: string;
     text?: string;
     headline?: string;
@@ -128,11 +144,11 @@ type PublicationDraft = {
 
 const isHttps = (value: string): boolean => URL.canParse(value) && new URL(value).protocol === `https:`;
 
-// A publication as a record of its profile, at a time id: a post keeps its words as `text`, an article or a blog post
+// A publication as a record of its profile, at a new time id (or at `identifier`, to edit one already published): a post keeps its words as `text`, an article or a blog post
 // takes a headline (its first line when none was given) and its words as `articleBody`. A record its profile refuses is
 // refused here, before anyone is asked to approve it.
-export const publicationChoice = (input: Publication, now: number): EnvelopeChoice & { readonly record: NetworkRecord } => {
-    const record: PublicationDraft = { "@context": SCHEMA_ORG, "@type": input.type, datePublished: new Date(now).toISOString() };
+export const publicationChoice = (input: Publication, now: number): EnvelopeChoice => {
+    const record: PublicationDraft = { "@context": SCHEMA_ORG, "@type": input.type, identifier: input.identifier ?? newIdentifier(now), datePublished: new Date(now).toISOString() };
     if (input.type === `SocialMediaPosting`) {
         record.text = input.text;
     } else {
@@ -149,12 +165,11 @@ export const publicationChoice = (input: Publication, now: number): EnvelopeChoi
     if (input.inLanguage !== undefined && input.inLanguage.length >= 2) {
         record.inLanguage = input.inLanguage;
     }
-    const key = recordKey(input.type, timeRkey(now, randomInt(1024)));
-    const checked = checkRecord(key, record);
+    const checked = checkProfile(record);
     if (!checked.ok) {
         throw new Error(checked.reason);
     }
-    return { op: `put`, key, record };
+    return { record };
 };
 
 // The words a list names a record by: its headline, a post's or a comment's opening, a name, else what an action is of.

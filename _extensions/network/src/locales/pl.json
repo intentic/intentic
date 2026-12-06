@@ -105,6 +105,7 @@
             "repo-inclusion": "W repozytorium autora",
             "log-inclusion": "W dzienniku sandboxa",
             "key-log": "Log kluczy autora",
+            "key-set": "Zestaw kluczy autora",
             "witnesses": "Świadkowie",
             "handle": "Nazwa konta wskazuje z powrotem",
             "domain": "Domena poświadcza klucz"
@@ -151,7 +152,8 @@
             "atlas": "Atlas",
             "intentic": "Sandbox",
             "intentic2": "Sandbox (v2)",
-            "intentic3": "Sandbox (v3)"
+            "intentic3": "Sandbox (v3, oczekuje)",
+            "intentic4": "Autor (v4)"
         },
         "placeholder": {
             "rss": "https://example.com/feed.xml",
@@ -242,6 +244,9 @@
         "author": "Inni obserwują ten sandbox po jego identyfikatorze autora: {author}",
         "withdrawn": "(wycofane)",
         "tombstone": "(wycofanie)",
+        "deleteAction": "(wycofanie)",
+        "huskWithdrawn": "(wycofane; treść usunięta)",
+        "huskReplaced": "(zastąpione; treść usunięta)",
         "withdrawNote": "wycofano #{seq} · {when}",
         "cosigned": "zatwierdzone passkeyem",
         "withdraw": "Wycofaj",
@@ -250,6 +255,12 @@
         "removedNote": "cofnięto {key} · {when}",
         "replaced": "później zastąpione",
         "earlier": {
+            "v3": {
+                "label": "Wcześniejszy autor v3 ({count}) | Wcześniejszy autor v3 ({count}) | Wcześniejszy autor v3 ({count})",
+                "title": "Autor intentic-network/3",
+                "note": "To, co ten sandbox opublikował jako autor intentic-network/3 przed przejściem na intentic-network/4. Pozostaje to czytelne; nic nowego nie jest tam zapisywane.",
+                "author": "Jego identyfikator autora intentic-network/3: {author}"
+            },
             "v2": {
                 "label": "Wcześniejszy log v2 ({count}) | Wcześniejszy log v2 ({count}) | Wcześniejszy log v2 ({count})",
                 "title": "Log intentic-network/2",
@@ -278,7 +289,7 @@
     "peers": {
         "follow": "Obserwuj sandbox",
         "addressPlaceholder": "jego adres: host sandboxa lub jego własna domena",
-        "authorPlaceholder": "identyfikator autora (ik…), host sandboxa lub jego własna domena",
+        "authorPlaceholder": "identyfikator autora (ia…), host sandboxa lub jego własna domena",
         "followButton": "Obserwuj",
         "title": "Obserwowane sandboxy",
         "completeness": "zweryfikowano {verified} z {declared} wpisów",
@@ -304,16 +315,17 @@
         "protocolLabel": "Która wersja",
         "protocol": {
             "1": "log v1 (starszy)",
-            "3": "v3"
+            "4": "v4"
         },
         "protocolHint": {
             "1": "Dla sandboxa, który publikował tylko w starszym logu. Jego klucz jest przypinany przy pierwszym kontakcie; każdy kolejny wpis i checkpoint jest z nim sprawdzany, a przepisana historia zostaje wykryta.",
-            "3": "Koperty autora są czytane z jego własnego węzła i z węzłów, które je przechowują, a każda jest sprawdzana z logiem kluczy autora."
+            "4": "Koperty autora są czytane z jego własnego węzła i z węzłów, które je przechowują, a każda jest sprawdzana z zestawem kluczy autora."
         },
         "version": {
             "1": "v1",
             "2": "log v2",
-            "3": "v3"
+            "3": "v3, oczekuje",
+            "4": "v4"
         },
         "rankedHeld": "ma {held} z {known}",
         "rankedVia": "wskazany przez {guide}",
@@ -347,7 +359,7 @@
         "awakeNote": "Role działają przy zaplanowanym odczycie i co kilka minut, dopóki ten sandbox nie śpi.",
         "guides": "Przewodniki, które ten sandbox pyta przy czytaniu (hosty lub adresy drzwi)",
         "refused": "Odrzuceni (jeden w wierszu: id autora lub odnośnik inp:, słowo etykiety, notatka)",
-        "refusedPlaceholder": "ik… spam wszędzie wkleja ten sam link",
+        "refusedPlaceholder": "ia… spam wszędzie wkleja ten sam link",
         "shelter": {
             "name": "Schronienie",
             "what": "przyjmuje wysyłki od dopuszczonych autorów i trzyma ich skrzynkę, gdy śpią",

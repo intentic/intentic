@@ -1,28 +1,31 @@
 import {
+    ancestryOf,
     type CheckedEnvelope,
     checkEnvelope,
-    checkEnvelopeErasures,
     checkPow,
     type DeliverBodySchema,
+    deletionOf,
     deliverySubject,
     edgesOf,
     envelopeId,
+    keyOf,
     type KeyStatement,
     parseReference,
 } from "@intentic/network-protocol";
 import type { z } from "zod";
-import { heldKeyLog } from "./key-logs.js";
+import { heldKeySet, mergeKeySet } from "./key-sets.js";
 import type { NodeStore } from "./node-store.js";
 import type { SelfAuthor } from "./self.js";
 import { suiteVerify } from "./suite-verify.js";
 
-/* POST v3/deliver, INTO THIS AUTHOR'S INBOX: anyone may hand this node an envelope about its author, as a notify was in
+/* POST v4/deliver, INTO THIS AUTHOR'S INBOX: anyone may hand this node an envelope about its author, as a notify was in
    intentic-network/2, and it is kept and indexed only when:
    - it is addressed to this node's author and carries the work the catalog asks for, over the holder, the recipient and
      the envelope's id;
-   - it verifies against its own author's key log, from what this node holds and the statements the delivery carries;
-   - it concerns this author: its record names this author or one of its records, or it is a newer version, or an
-     erasure, of something of the sender's this node already holds;
+   - it verifies against its own author's key set, read from what this node holds and the statements the delivery
+     carries (the signer's way in from the inception, `ancestryOf`, so a node that holds none of the set reads it whole);
+   - it concerns this author: its record names this author or one of its records, or it is a newer version or a
+     DeleteAction of something of the sender's this node already holds;
    - its sender has not delivered too often this minute.
    A delivery already held is accepted again with nothing written. A sealed envelope is refused: it is not opened yet.
    When this node is a shelter (roles/shelter.ts), a delivery for an author it shelters is checked the same way, against
@@ -34,10 +37,11 @@ export type DeliverOutcome =
     | { readonly ok: true; readonly id: string; readonly stored: boolean }
     | { readonly ok: false; readonly status: 400 | 403 | 404 | 422 | 429 | 503; readonly error: string; readonly pow?: number | undefined; readonly retryAfterS?: number | undefined };
 
-// A checked delivery: the envelope verified against its author's key log, and that log's chain.
+// A checked delivery: the envelope verified against its author's key set, and the statements that read its signer in
+// from nothing (what an inbox item carries on).
 export interface VerifiedDelivery {
     readonly checked: CheckedEnvelope;
-    readonly chain: readonly KeyStatement[];
+    readonly statements: readonly KeyStatement[];
 }
 
 // Where a delivery for another author goes when this node shelters that author.
@@ -72,16 +76,20 @@ const senderLimit = (perMinute: number) => {
     };
 };
 
-// Whether an envelope of `sender` concerns `own`: its record names it, or this node already holds the key it changes or a
-// slot it erases.
+// Whether an envelope of `sender` concerns `own`: its record names it, or this node already holds a version at the key
+// it is a version at (or takes down), or the envelope a DeleteAction names.
 const concerns = (store: NodeStore, own: string, body: Pick<DeliverBody, `envelope`>): boolean => {
     const { head, record } = body.envelope;
-    const named = (record === undefined ? [] : edgesOf(record)).some((edge) => {
+    if (record === undefined) {
+        return false;
+    }
+    const named = edgesOf(record).some((edge) => {
         const ref = parseReference(edge.target);
         return ref !== undefined && (ref.kind === `author` || ref.kind === `envelope` || ref.kind === `record`) && ref.author === own;
     });
-    const erasesHeld = (head.erases ?? []).some((erasure) => store.served(head.author, erasure.signer, erasure.lane === `sealed` ? `sealed` : `public`, erasure.n, erasure.n).length > 0);
-    return named || store.holdsKey(head.author, head.key) || erasesHeld;
+    const key = keyOf(record);
+    const deletion = deletionOf(record);
+    return named || (key !== undefined && store.holdsKey(head.author, key)) || (deletion?.kind === `envelope` && store.held(deletion.id)?.author === head.author);
 };
 
 // Why a delivery is not for this node as it stands (missing work, sealed where that is not taken, the recipient's own),
@@ -96,25 +104,23 @@ const addressProblem = (deps: DeliverDeps, holder: string, body: DeliverBody, id
     return body.envelope.head.author === body.to ? refuse(400, `an author's own envelopes are not delivered to it`) : undefined;
 };
 
-// The envelope checked against its author's key log, and that log's chain; or the refusal saying why not. A sealed
-// envelope cannot be read for whom it concerns, so it is taken as concerning the recipient it was sent to.
+// The envelope checked against its author's key set, and the statements that read its signer in; or the refusal saying
+// why not. A sealed envelope cannot be read for whom it concerns, so it is taken as concerning the recipient it was
+// sent to.
 export const verifiedOf = (store: NodeStore, recipient: string, body: Pick<DeliverBody, `envelope` | `statements`>): VerifiedDelivery | DeliverOutcome => {
     const { head } = body.envelope;
-    const log = heldKeyLog(store, head.author, body.statements ?? []);
-    if (!log.ok) {
-        return refuse(422, `its author's key log does not verify: ${log.reason}`);
+    const set = heldKeySet(store, head.author, body.statements ?? []);
+    if (!set.ok) {
+        return refuse(422, `its author's key set does not verify: ${set.reason}`);
     }
-    const checked = checkEnvelope(body.envelope, log.value.state, suiteVerify);
+    const checked = checkEnvelope(body.envelope, set.value.state, suiteVerify);
     if (!checked.ok) {
         return refuse(422, `the envelope does not verify: ${checked.reason}`);
     }
     if (head.lane !== `sealed` && !concerns(store, recipient, body)) {
         return refuse(422, `the envelope does not concern ${recipient}`);
     }
-    const erasable = checkEnvelopeErasures(body.envelope, (erasure) =>
-        store.served(head.author, erasure.signer, erasure.lane === `sealed` ? `sealed` : `public`, erasure.n, erasure.n).flatMap((served) => (`head` in served ? [served] : [])),
-    );
-    return erasable.ok ? { checked: checked.value, chain: log.value.chain } : refuse(422, erasable.reason);
+    return { checked: checked.value, statements: ancestryOf(set.value, head.signer) ?? [] };
 };
 
 // A delivery for an author this node shelters: checked as one for its own author would be, then held for that author.
@@ -162,7 +168,7 @@ export const createDelivery = (deps: DeliverDeps) => {
             return refuse(429, `${sender} delivered to this node too often; slow down`, { retryAfterS: 60 });
         }
         deps.store.transaction(() => {
-            deps.store.addStatements(sender, verified.chain, deps.now());
+            mergeKeySet(deps.store, sender, verified.statements, deps.now());
             deps.store.accept(verified.checked, { via: `deliver`, receivedAt: deps.now() });
         });
         return { ok: true, id, stored: true };

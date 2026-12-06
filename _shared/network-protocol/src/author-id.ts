@@ -2,21 +2,23 @@ import { sha256 } from "@noble/hashes/sha2.js";
 import { z } from "zod";
 import { canonicalBytes, concatBytes, fromBase64Url, type Json, utf8 } from "./bytes.js";
 
-/* WHO SIGNS, AND THE BYTES THEY SIGN (intentic-network/3). An author is named by a public key, never by a host: its
-   author id is the key id of its genesis key, the first device key that signed for it. A host or a domain only says
+/* WHO SIGNS, AND THE BYTES THEY SIGN (intentic-network/4). An author is named by what started it, never by a host or by
+   one key: its author id is `ia` and the lowercase base32 of SHA-256 over a label and the canonical JSON of its
+   inception statement, the statement its first device key signed (keys/key-statement.ts). A host or a domain only says
    where an author's data can be fetched.
 
-   Every key id, author ids included, is `ik` and the lowercase base32 of SHA-256 over a label, the suite's name and the
-   raw public key: 54 characters of a-z and 2-7, so it fits a URI authority and a DNS label (`inp://<author id>`).
+   A key id is `ik` and the lowercase base32 of SHA-256 over a label, the suite's name and the raw public key. Both are
+   54 characters of a-z and 2-7, so they fit a URI authority and a DNS label (`inp://<author id>`), and the two
+   prefixes keep an author from ever being read as a key.
 
-   Every signature in intentic-network/3 is the one a sandbox already makes for an extension, `api.identity.sign(purpose,
+   Every signature in intentic-network/4 is the one a sandbox already makes for an extension, `api.identity.sign(purpose,
    payload)`: hsig/1 (Ed25519 and ML-DSA-87) under the suite domain `s2s/2:ext`, over `ext:intentic.network/<purpose>\n`
    followed by the payload's canonical JSON (`@intentic/sandbox-contract/s2s` extension-sign.ts). This package spells
    those bytes; it never holds a key nor runs a curve. A host hands in a `SuiteVerifier` (the suite's verify, over raw
    bytes) and, to write, a `PayloadSigner`. */
 
-export const NETWORK_PROTOCOL = "intentic-network/3";
-// The extension id every intentic-network/3 signature names in its domain.
+export const NETWORK_PROTOCOL = "intentic-network/4";
+// The extension id every intentic-network/4 signature names in its domain.
 export const NETWORK_EXTENSION = "intentic.network";
 // The hsig suite domain an extension's signature is made under, and the one an s2s key-set vouch is made under.
 export const EXTENSION_SUITE_DOMAIN = "s2s/2:ext";
@@ -25,7 +27,8 @@ export const VOUCH_SUITE_DOMAIN = "s2s/2:identity-prev";
 // What each signed payload is for: the purpose in `ext:intentic.network/<purpose>`.
 export const SIGN_PURPOSES = {
     envelope: "envelope",
-    keyLog: "key-log",
+    keySet: "key-set",
+    keyAccept: "key-accept",
     request: "request",
     catalog: "catalog",
     label: "label",
@@ -41,8 +44,9 @@ export const HKEM_PUBLIC_BYTES = 1600;
 
 export const KEY_ID = /^ik[a-z2-7]{52}$/u;
 export const KeyIdSchema = z.string().regex(KEY_ID, "a key id is ik and 52 base32 characters");
-// An author id is its genesis key's key id: one spelling for both.
-export const AuthorIdSchema = KeyIdSchema;
+// An author id is the hash of its inception statement, under a prefix of its own.
+export const AUTHOR_ID = /^ia[a-z2-7]{52}$/u;
+export const AuthorIdSchema = z.string().regex(AUTHOR_ID, "an author id is ia and 52 base32 characters");
 
 const BASE32 = "abcdefghijklmnopqrstuvwxyz234567";
 // RFC 4648 base32 in lowercase without padding, the alphabet s2s fingerprints use.
@@ -76,7 +80,8 @@ export const SigSchema = z
     .max(Math.ceil((HSIG_ROOT_SIG_BYTES * 4) / 3))
     .refine((text) => [HSIG_SIG_BYTES, HSIG_ROOT_SIG_BYTES].includes(fromBase64Url(text)?.length ?? 0), { message: "a signature: hsig/1 or hsig-root/1 bytes in base64url" });
 
-const KEY_LABEL = "intentic-network/3 key ";
+const KEY_LABEL = "intentic-network/4 key ";
+const AUTHOR_LABEL = "intentic-network/4 author\n";
 
 // The key id of an hsig/1 public key (base64url), or undefined for one that is not.
 export const keyIdOf = (hsig: string): string | undefined => {
@@ -84,7 +89,11 @@ export const keyIdOf = (hsig: string): string | undefined => {
     return raw?.length === HSIG_PUBLIC_BYTES ? `ik${toBase32(sha256(concatBytes(utf8(`${KEY_LABEL}hsig/1\n`), raw)))}` : undefined;
 };
 
-// A device key as the key log records it: the hsig/1 key it signs with, the hkem/1 key a sealed record reaches it under,
+// The author id of an inception statement: the hash of what it says, never of its signature, which hsig/1 makes anew on
+// every signing. So an author cannot be given a second inception: another one is another author.
+export const authorIdOf = (inception: Json): string => `ia${toBase32(sha256(concatBytes(utf8(AUTHOR_LABEL), canonicalBytes(inception))))}`;
+
+// A device key as the key set records it: the hsig/1 key it signs with, the hkem/1 key a sealed record reaches it under,
 // the s2s sandbox it belongs to (which an s2s vouch names), and a name a person reads.
 export const DeviceKeySchema = z
     .object({
@@ -96,11 +105,11 @@ export const DeviceKeySchema = z
     .catchall(z.json());
 export type DeviceKey = z.infer<typeof DeviceKeySchema>;
 
-// A recovery key: an s2s/2 recovery key's public half (hsig-root/1), named at genesis, kept offline.
+// A recovery key: an s2s/2 recovery key's public half (hsig-root/1), named at inception, kept offline.
 export const RecoveryKeySchema = z.object({ hsigRoot: HsigRootKeySchema }).catchall(z.json());
 export type RecoveryKey = z.infer<typeof RecoveryKeySchema>;
-// An s2s/2 recovery key's fingerprint (`isr2:`), all an s2s/2 identity document says of it: a genesis may name the
-// recovery key by it alone, and the key itself is shown later by the statement that first uses it.
+// An s2s/2 recovery key's fingerprint (`isr2:`), all an s2s/2 identity document says of it: an inception may name the
+// recovery key by it alone, and the key itself is shown later by a statement that carries it.
 export const RecoveryFingerprintSchema = z.string().regex(/^isr2:[a-z2-7]{52}$/u, "a recovery key's fingerprint is isr2: and 52 base32 characters");
 
 // s2s/2's fingerprints, computed the way `@intentic/sandbox-contract/s2s` keys.ts does, so a vouch it made is read here.

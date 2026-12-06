@@ -5,238 +5,187 @@ import { AtSchema, AuthorIdSchema, KeyIdSchema, NETWORK_PROTOCOL, type PayloadSi
 import { type KeyLogState, keyStatus, type Lane } from "./key-log.js";
 import { readRef } from "./log-refs.js";
 import { edgesOf } from "./record-edges.js";
-import { RecordKeySchema } from "./record-key.js";
-import { checkRecord, isConsensusTier, type NetworkRecord, RecordSchema } from "./records.js";
-import { checkSealedKey, type Sealed, SealedSchema } from "./sealed.js";
+import { checkRecord, type NetworkRecord, RecordSchema } from "./records.js";
+import { type Sealed, SealedSchema } from "./sealed.js";
 import { fail, pass, type Verdict } from "./verdict.js";
 
-/* THE ENVELOPE: the one wrapper intentic-network/3 carries. One envelope holds one operation on one record key of one
-   author, signed on its own by one of the author's device keys, so anyone holding it and the author's key log verifies
-   it: no checkpoint, no proof, no trust in whoever served it.
+/* THE ENVELOPE: the one wrapper intentic-network/4 carries, and a thin one (Atlas's model). It says who signed one
+   schema.org record and when, and nothing about what the record means: it names no operation and no record key. Whether
+   the record replaces an earlier one, takes one down, likes or follows something is read from the record itself
+   (records.ts, envelope-state.ts). One of the author's device keys signs each envelope on its own, so anyone holding it
+   and the author's key log verifies it: no checkpoint, no proof, no trust in whoever served it.
 
    `head` is exactly what the device signs (`api.identity.sign("envelope", head)`):
    - who: `author` (the author id) and `signer` (the device key's id);
    - the count: `n`, the signer's own counter on its lane, 1, 2, 3…; the public lane by default, `lane: "sealed"` for a
-     sealed record, so the public count never shows private volume;
+     sealed record, so the public count never shows private volume. A removed key's work is cut off by this count
+     (key-log.ts), and how complete a holder is is measured in it (heads.ts);
    - when: `at`, the device's clock, which only orders versions of a record;
-   - what: `op` (`put` or `del`), the record `key`, and for a put `body`, the SHA-256 of the record's (or the sealed
-     record's) canonical JSON, which travels beside the head as `record` or `sealed`;
-   - `erases`: earlier envelopes of this author, by signer, count and lane, whose content holders delete.
-   Signing the body's digest rather than the body keeps the signed payload small whatever the record weighs.
+   - what: `body`, the SHA-256 of the canonical JSON of the record, or sealed record, that travels beside the head as
+     `record` or `sealed`. Signing the digest rather than the record keeps the signed payload small whatever it weighs.
 
-   The envelope's id is the SHA-256 of the canonical `{ head, sig }`. A holder that erased an envelope serves a stub in
-   its place, `{ erased: { author, signer, n, lane? }, by: <eraser's id> }`, which carries none of the content and is
-   explained by the eraser: the gap in the count is accounted for. */
+   The envelope's id is the SHA-256 of the canonical `{ head, sig }`.
+
+   A HUSK is an envelope without what it carried: `{ head, sig }` alone. A holder that dropped an envelope's content (a
+   later version replaced it, a DeleteAction covers it, or the holder's own policy) may keep and serve the husk. The
+   signature is over the head, so a husk verifies on its own and has the envelope's id: its count is accounted for, and
+   nothing of the record is left. */
 
 export const ENVELOPE_MAX_BYTES = 512 * 1024;
 export const HEAD_MAX_BYTES = 4 * 1024;
-export const ERASES_MAX = 64;
 
 const Count = z.number().int().min(1).max(Number.MAX_SAFE_INTEGER);
 export const EnvelopeIdSchema = z.string().regex(HEX32, "an envelope id is SHA-256 hex");
-const SealedLane = z.literal("sealed").exactOptional().describe("The sealed lane; absent for the public one.");
-
-// An earlier envelope named for erasure: by the key that signed it, its count and its lane.
-export const ErasureSchema = z.object({ signer: KeyIdSchema, n: Count, lane: SealedLane }).catchall(z.json());
-export type Erasure = z.infer<typeof ErasureSchema>;
-
-const laneName = (lane: "sealed" | undefined): Lane => (lane === "sealed" ? "sealed" : "public");
-const sameSlot = (left: { readonly signer: string; readonly n: number; readonly lane?: "sealed" | undefined }, right: typeof left): boolean =>
-    left.signer === right.signer && left.n === right.n && laneName(left.lane) === laneName(right.lane);
 
 export const EnvelopeHeadSchema = z
     .object({
-        v: z.literal(3),
+        v: z.literal(4),
         author: AuthorIdSchema,
         signer: KeyIdSchema,
         n: Count.describe("The signer's count on this lane, from 1."),
-        lane: SealedLane,
+        lane: z.literal("sealed").exactOptional().describe("The sealed lane; absent for the public one."),
         at: AtSchema.describe("When the device signed it: its clock, which orders versions of a record and nothing else."),
-        op: z.enum(["put", "del"]),
-        key: RecordKeySchema,
-        body: z.string().regex(HEX32).exactOptional().describe("A put's: SHA-256 hex of the canonical record, or sealed record, it carries."),
-        erases: z.array(ErasureSchema).min(1).max(ERASES_MAX).exactOptional(),
+        body: z.string().regex(HEX32).describe("SHA-256 hex of the canonical record, or sealed record, it was signed with."),
     })
-    .catchall(z.json())
-    .superRefine((head, context) => {
-        if ((head.op === "put") !== (head.body !== undefined)) {
-            context.addIssue({ code: "custom", message: "a put names its body's digest and a del names none" });
-        }
-        const erases = head.erases ?? [];
-        if (erases.some((erasure, at) => sameSlot(erasure, head) || erases.findIndex((other) => sameSlot(other, erasure)) !== at)) {
-            context.addIssue({ code: "custom", message: "erases names other envelopes, each once" });
-        }
-    });
+    .catchall(z.json());
 export type EnvelopeHead = z.infer<typeof EnvelopeHeadSchema>;
 
+const signed = { head: EnvelopeHeadSchema, sig: SigSchema.describe("The signer's hsig/1 signature over the head, for the purpose `envelope`.") };
+const none = z.undefined().optional();
+
+// A full envelope carries what its head signed: a record on the public lane, a sealed record on the sealed lane.
 export const EnvelopeSchema = z
-    .object({
-        head: EnvelopeHeadSchema,
-        sig: SigSchema.describe("The signer's hsig/1 signature over the head, for the purpose `envelope`."),
-        record: RecordSchema.optional().describe("A public put's record."),
-        sealed: SealedSchema.optional().describe("A sealed put's record, sealed to its recipients."),
-    })
-    .superRefine(({ head, record, sealed }, context) => {
-        const carried = head.op === "del" ? "none" : head.lane === "sealed" ? "sealed" : "record";
-        if ((record !== undefined) !== (carried === "record") || (sealed !== undefined) !== (carried === "sealed")) {
-            context.addIssue({ code: "custom", message: "a del carries nothing, a public put its record, a sealed put its sealed record" });
-        }
-    });
+    .union([
+        z.object({ ...signed, record: RecordSchema.describe("The record, on the public lane."), sealed: none }),
+        z.object({ ...signed, sealed: SealedSchema.describe("The record sealed to its recipients, on the sealed lane."), record: none }),
+    ])
+    .refine(({ head, sealed }) => (sealed !== undefined) === (head.lane === "sealed"), { message: "a record rides the public lane and a sealed record the sealed lane" });
 export type Envelope = z.infer<typeof EnvelopeSchema>;
 
-// What a holder serves in place of an envelope it erased.
-export const ErasedSchema = z.object({
-    erased: z.object({ author: AuthorIdSchema, signer: KeyIdSchema, n: Count, lane: SealedLane }),
-    by: EnvelopeIdSchema.describe("The id of the envelope that erased it."),
-});
-export type Erased = z.infer<typeof ErasedSchema>;
-export const ServedEnvelopeSchema = z.union([EnvelopeSchema, ErasedSchema]);
+// What is left of an envelope whose holder dropped its content: the signed head.
+export const HuskSchema = z.object({ ...signed, record: none, sealed: none });
+export type Husk = z.infer<typeof HuskSchema>;
+
+// What a holder serves at a count or for an id: the envelope, or its husk.
+export const ServedEnvelopeSchema = z.union([EnvelopeSchema, HuskSchema]);
 export type ServedEnvelope = z.infer<typeof ServedEnvelopeSchema>;
 
-export const envelopeId = (envelope: Pick<Envelope, "head" | "sig">): string => toHex(sha256(canonicalBytes({ head: envelope.head, sig: envelope.sig })));
+export const isHusk = (served: ServedEnvelope): served is Husk => served.record === undefined && served.sealed === undefined;
+// The husk a holder keeps once it drops an envelope's content.
+export const huskOf = (served: ServedEnvelope): Husk => ({ head: served.head, sig: served.sig });
+
+export const envelopeId = (envelope: Pick<ServedEnvelope, "head" | "sig">): string => toHex(sha256(canonicalBytes({ head: envelope.head, sig: envelope.sig })));
 export const bodyDigest = (carried: NetworkRecord | Sealed): string => toHex(sha256(canonicalBytes(carried)));
-export const laneOf = (head: Pick<EnvelopeHead, "lane">): Lane => laneName(head.lane);
+export const laneOf = (head: Pick<EnvelopeHead, "lane">): Lane => (head.lane === "sealed" ? "sealed" : "public");
 
 // WRITING. The device builds the head from what it holds (its next count on the lane, its clock) and signs it.
-export interface EnvelopeDraft {
+interface Signing {
     readonly author: string;
     readonly signer: string;
     readonly n: number;
     readonly at: string;
-    readonly key: string;
-    readonly op: "put" | "del";
-    readonly record?: NetworkRecord;
-    readonly sealed?: Sealed;
-    readonly delLane?: Lane;
-    readonly erases?: readonly Erasure[];
 }
+export type EnvelopeDraft = Signing & ({ readonly record: NetworkRecord; readonly sealed?: undefined } | { readonly sealed: Sealed; readonly record?: undefined });
 
 export const envelopeHead = (draft: EnvelopeDraft): EnvelopeHead => {
-    const carried = draft.op === "put" ? (draft.record ?? draft.sealed) : undefined;
-    const sealedLane = draft.sealed !== undefined || (draft.op === "del" && draft.delLane === "sealed");
-    const head: EnvelopeHead = { v: 3, author: draft.author, signer: draft.signer, n: draft.n, at: draft.at, op: draft.op, key: draft.key };
-    if (sealedLane) {
-        head.lane = "sealed";
-    }
-    if (carried !== undefined) {
-        head.body = bodyDigest(carried);
-    }
-    if (draft.erases !== undefined && draft.erases.length > 0) {
-        head.erases = draft.erases.map((erasure) => ({ ...erasure }));
-    }
-    return head;
+    const { author, signer, n, at } = draft;
+    return draft.sealed === undefined ? { v: 4, author, signer, n, at, body: bodyDigest(draft.record) } : { v: 4, author, signer, n, lane: "sealed", at, body: bodyDigest(draft.sealed) };
 };
 
 export const buildEnvelope = async (draft: EnvelopeDraft, sign: PayloadSigner): Promise<Envelope> => {
     const head = envelopeHead(draft);
     const sig = await sign(SIGN_PURPOSES.envelope, head);
-    if (draft.op === "del") {
-        return { head, sig };
-    }
     return draft.sealed === undefined ? { head, sig, record: draft.record } : { head, sig, sealed: draft.sealed };
 };
 
 /* APPROVAL. A host that lets a person approve an envelope before its device signs it (a sandbox's approvals queue) shows
    them a digest of what will be signed, leaving out what the device only takes at signing (its key, count and clock):
-   `approvalDigest`. The head may carry the host's proof of that yes as `cosign`, an unknown field to this version and so
-   inside what the device signs. A reader that knows its form checks it over `approvalDigest(head)`; one that does not
-   still verifies the envelope. */
+   `approvalDigest`. What is approved is the record itself, through its digest, so nothing about its meaning can change
+   between the yes and the signature. The head may carry the host's proof of that yes as `cosign`, an unknown field to
+   this version and so inside what the device signs. A reader that knows its form checks it over `approvalDigest(head)`;
+   one that does not still verifies the envelope. */
 export const APPROVAL_FIELD = "cosign";
 
-// What a person approves: the head without its key, count and clock.
-interface Approved {
-    readonly protocol: typeof NETWORK_PROTOCOL;
-    readonly kind: "envelope";
-    readonly author: string;
-    readonly op: EnvelopeHead["op"];
-    readonly key: string;
-    body?: string;
-    lane?: "sealed";
-    erases?: Erasure[];
-}
-
-export const approvalDigest = (head: Pick<EnvelopeHead, "author" | "op" | "key" | "body" | "lane" | "erases">): string => {
-    const approved: Approved = { protocol: NETWORK_PROTOCOL, kind: "envelope", author: head.author, op: head.op, key: head.key };
-    if (head.body !== undefined) {
-        approved.body = head.body;
-    }
-    if (head.lane !== undefined) {
-        approved.lane = head.lane;
-    }
-    if (head.erases !== undefined && head.erases.length > 0) {
-        approved.erases = head.erases.map((erasure) => (erasure.lane === undefined ? { signer: erasure.signer, n: erasure.n } : { signer: erasure.signer, n: erasure.n, lane: erasure.lane }));
-    }
-    return toHex(sha256(canonicalBytes(approved)));
+export const approvalDigest = (head: Pick<EnvelopeHead, "author" | "body" | "lane">): string => {
+    const approved = { protocol: NETWORK_PROTOCOL, kind: "envelope", author: head.author, body: head.body };
+    return toHex(sha256(canonicalBytes(head.lane === undefined ? approved : { ...approved, lane: head.lane })));
 };
 
 export interface CheckedEnvelope {
+    readonly kind: "envelope";
     readonly id: string;
     readonly envelope: Envelope;
     readonly lane: Lane;
 }
+export interface CheckedHusk {
+    readonly kind: "husk";
+    readonly id: string;
+    readonly husk: Husk;
+    readonly lane: Lane;
+}
 
-// Why what a put carries is not what its head signed, or undefined: the digest matches, a record fits its key and
-// profile and names authors and envelopes in intentic-network/3's forms, a sealed record sits at a record key.
-const carriedProblem = ({ head, record, sealed }: Envelope): string | undefined => {
-    const carried = record ?? sealed;
-    if (carried === undefined) {
-        return undefined;
-    }
-    if (bodyDigest(carried) !== head.body) {
-        return "what it carries is not the body it signed";
-    }
-    const checked = record === undefined ? checkSealedKey(head.key) : checkRecord(head.key, record);
-    if (!checked.ok) {
-        return checked.reason;
-    }
-    const strict = record === undefined ? undefined : edgesOf(record).find((edge) => readRef(edge.target)?.strictLog === true);
-    return strict === undefined ? undefined : `its ${strict.rel} names a host (${strict.target}); an envelope names authors by author id`;
-};
-
-// Whether `envelope` is what its author signed: its size, a signer the key log added and whose bound covers this count,
-// its signature, and what it carries.
-export const checkEnvelope = (envelope: Envelope, state: KeyLogState, verify: SuiteVerifier): Verdict<CheckedEnvelope> => {
-    const { head } = envelope;
-    if (canonicalBytes(head).length > HEAD_MAX_BYTES || canonicalBytes(envelope).length > ENVELOPE_MAX_BYTES) {
-        return fail(`the envelope is over its size limit (head ${HEAD_MAX_BYTES / 1024} KB, all ${ENVELOPE_MAX_BYTES / 1024} KB)`);
+// Why a head is not its author's, or undefined: within its size, by the author whose key log was given, signed by a key
+// the log added and whose bound covers this count, with a signature that verifies. All a husk has to show.
+const headProblem = ({ head, sig }: Pick<ServedEnvelope, "head" | "sig">, state: KeyLogState, verify: SuiteVerifier): string | undefined => {
+    if (canonicalBytes(head).length > HEAD_MAX_BYTES) {
+        return `its head is over ${HEAD_MAX_BYTES / 1024} KB`;
     }
     if (head.author !== state.author) {
-        return fail(`it is by ${head.author}, not by the author whose key log was given (${state.author})`);
+        return `it is by ${head.author}, not by the author whose key log was given (${state.author})`;
     }
     const lane = laneOf(head);
     const status = keyStatus(state, head.signer, lane, head.n);
     const signer = state.keys.get(head.signer);
     if (status === "unknown" || signer === undefined) {
-        return fail("it is signed by a key the author's key log never added");
+        return "it is signed by a key the author's key log never added";
     }
     if (status === "void") {
-        return fail(`its signer left the author's key log before count ${head.n} on the ${lane} lane`);
+        return `its signer left the author's key log before count ${head.n} on the ${lane} lane`;
     }
-    if (!verifyPayload({ verify, suite: "hsig/1", publicKey: signer.key.hsig, purpose: SIGN_PURPOSES.envelope, payload: head, sig: envelope.sig })) {
-        return fail("its signature does not verify");
-    }
-    const problem = carriedProblem(envelope);
-    return problem === undefined ? pass({ id: envelopeId(envelope), envelope, lane }) : fail(problem);
+    return verifyPayload({ verify, suite: "hsig/1", publicKey: signer.key.hsig, purpose: SIGN_PURPOSES.envelope, payload: head, sig }) ? undefined : "its signature does not verify";
 };
 
-// The stub a holder serves for an envelope `eraser` erased.
-export const stubOf = (envelope: Envelope, eraserId: string): Erased => {
-    const { author, signer, n, lane } = envelope.head;
-    return { erased: lane === undefined ? { author, signer, n } : { author, signer, n, lane }, by: eraserId };
-};
-
-// Whether a stub is explained: `eraser` (checked) is the envelope it says, of the same author, and names its slot.
-export const checkErased = (stub: Erased, eraser: CheckedEnvelope): Verdict<Erased> => {
-    const { head } = eraser.envelope;
-    if (eraser.id !== stub.by || head.author !== stub.erased.author) {
-        return fail("the stub names another eraser");
+// Why what an envelope carries is not what its head signed, or undefined: the digest matches, and a record is one its
+// author may sign (records.ts) that names authors and envelopes in this version's forms. A sealed record shows a holder
+// nothing more to check; its recipients check what they open (sealed.ts).
+const carriedProblem = (envelope: Envelope): string | undefined => {
+    const { head, record } = envelope;
+    if (bodyDigest(envelope.sealed === undefined ? envelope.record : envelope.sealed) !== head.body) {
+        return "what it carries is not the body it signed";
     }
-    return (head.erases ?? []).some((erasure) => sameSlot(erasure, stub.erased)) ? pass(stub) : fail(`its eraser does not name count ${stub.erased.n} of ${stub.erased.signer}`);
+    if (record === undefined) {
+        return undefined;
+    }
+    const checked = checkRecord(record, head.author);
+    if (!checked.ok) {
+        return checked.reason;
+    }
+    const strict = edgesOf(record).find((edge) => readRef(edge.target)?.strictLog === true);
+    return strict === undefined ? undefined : `its ${strict.rel} names a host (${strict.target}); an envelope names authors by author id`;
 };
 
-// Whether the envelopes an eraser names are ones it may erase, among those the checker holds for each slot: never a
-// consensus-tier record. A holder checks it before it erases; a reader that kept one checks it too.
-export const checkEnvelopeErasures = (eraser: Envelope, held: (erasure: Erasure) => readonly Envelope[]): Verdict<Envelope> => {
-    const named = (eraser.head.erases ?? []).find((erasure) => held(erasure).some((envelope) => envelope.head.author === eraser.head.author && envelope.record !== undefined && isConsensusTier(envelope.record)));
-    return named === undefined ? pass(eraser) : fail(`it erases count ${named.n} of ${named.signer}, which is on the consensus tier`);
+const bytesOf = (envelope: Envelope): number => {
+    const { head, sig } = envelope;
+    return canonicalBytes(envelope.sealed === undefined ? { head, sig, record: envelope.record } : { head, sig, sealed: envelope.sealed }).length;
 };
+
+// Whether `envelope` is what its author signed: its size, its head (a signer the key log added and whose bound covers
+// this count, its signature), and what it carries.
+export const checkEnvelope = (envelope: Envelope, state: KeyLogState, verify: SuiteVerifier): Verdict<CheckedEnvelope> => {
+    if (bytesOf(envelope) > ENVELOPE_MAX_BYTES) {
+        return fail(`the envelope is over ${ENVELOPE_MAX_BYTES / 1024} KB`);
+    }
+    const problem = headProblem(envelope, state, verify) ?? carriedProblem(envelope);
+    return problem === undefined ? pass({ kind: "envelope", id: envelopeId(envelope), envelope, lane: laneOf(envelope.head) }) : fail(problem);
+};
+
+// Whether a husk is the head its author signed. It shows that the author's device signed at this count, and nothing of
+// what it signed.
+export const checkHusk = (husk: Husk, state: KeyLogState, verify: SuiteVerifier): Verdict<CheckedHusk> => {
+    const problem = headProblem(husk, state, verify);
+    return problem === undefined ? pass({ kind: "husk", id: envelopeId(husk), husk: huskOf(husk), lane: laneOf(husk.head) }) : fail(problem);
+};
+
+// What a holder served, checked as what it is, saying which: an envelope or a husk.
+export const checkServed = (served: ServedEnvelope, state: KeyLogState, verify: SuiteVerifier): Verdict<CheckedEnvelope | CheckedHusk> =>
+    isHusk(served) ? checkHusk(served, state, verify) : checkEnvelope(served, state, verify);

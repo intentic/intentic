@@ -3,7 +3,7 @@ import { buildCatalogPage, CATALOG_PAGE_MAX, type CatalogEntry, type CatalogPage
 import type { NodeStore } from "./node-store.js";
 import { deviceSigner, type SelfAuthor } from "./self.js";
 
-/* THIS NODE'S SIGNED CATALOG (`GET v3/catalog`): what it holds, page by page, each page signed by this sandbox's device
+/* THIS NODE'S SIGNED CATALOG (`GET v4/catalog`): what it holds, page by page, each page signed by this sandbox's device
    key as the holder. The node's own author comes first, then every author it holds envelopes of (followed, or
    delivered here), each with its heads and the types and languages it holds of it, so a reader sees the gaps before it
    asks. It says `registry` always (it serves the read doors and the index over what it keeps), and `shelter` and `guide`
@@ -91,7 +91,7 @@ export const createCatalog = (deps: CatalogDeps) => {
         const self = await deps.self.ensure();
         const listed = authors.slice(offset, offset + CATALOG_PAGE_MAX);
         const catalog: CatalogPage = {
-            v: 3,
+            v: 4,
             holder: self.author,
             signer: self.signer,
             url: `https://${self.document.host}${DOOR_MOUNT}`,

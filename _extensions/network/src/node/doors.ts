@@ -10,6 +10,7 @@ import {
     formatReference,
     HeadsQuerySchema,
     INDEX_PAGE_MAX,
+    KEYS_PAGE_MAX,
     KeysQuerySchema,
     LabelsQuerySchema,
     parseReference,
@@ -25,16 +26,17 @@ import type { After, IndexRow, NodeStore } from "./node-store.js";
 import type { RoleDoors } from "./roles/roles.js";
 import type { DoorAnswer } from "./roles/shelter.js";
 
-/* THE NODE'S PUBLIC DOORS, every read door of the protocol's `DOORS` and `deliver`, under `v3/`
-   (`contributes.publicRoutes`, served at /door/intentic.network/v3/<door> to anyone, behind the sandbox's own window):
-   key logs, envelopes by count range and by id, heads, the live stream, a record by key, the index over what references
-   a target (refs, counts, search), the signed catalog and the labels it publishes about what the owner refused. They
+/* THE NODE'S PUBLIC DOORS, every read door of the protocol's `DOORS` and `deliver`, under `v4/`
+   (`contributes.publicRoutes`, served at /door/intentic.network/v4/<door> to anyone, behind the sandbox's own window):
+   key sets a page at a time, envelopes by count range and by id (each whole, or its husk where this node dropped its
+   content), heads, the live stream, the latest version at a record key, the index over what references a target
+   (refs, counts, search), the signed catalog and the labels it publishes about what the owner refused. They
    answer over every author this node holds, its own and those it followed or was delivered, so it is a holder like any
    other. Every query is read with the protocol's own schema and every answer is in its shape. The roles add `push` and
    `inbox` (a shelter's, roles/shelter.ts) and `guide/search` and `guide/announce` (a guide's, roles/guide.ts), each
    refusing with 404 while its role is off. What writes verifies before it keeps anything. `blob` is not served yet. */
 
-const V3 = `v3`;
+const V4 = `v4`;
 const CORS = { "access-control-allow-origin": `*` };
 
 export interface DoorDeps {
@@ -105,8 +107,18 @@ const holderDoors = (deps: DoorDeps) =>
         if (!query.ok) {
             return query.response;
         }
-        const statements = deps.store.statements(query.value.author);
-        return statements.length === 0 ? problem(404, `this node holds no key log of ${query.value.author}`) : json(asJson({ author: query.value.author, statements }), 200, 30);
+        const { author, cursor } = query.value;
+        const statements = deps.store.statements(author);
+        const from = cursor === undefined ? 0 : Number.parseInt(cursor, 10);
+        if (statements.length === 0) {
+            return problem(404, `this node holds no key set of ${author}`);
+        }
+        if (!Number.isSafeInteger(from) || from < 0 || from >= statements.length) {
+            return problem(400, `no such page of ${author}'s key set`);
+        }
+        const to = from + KEYS_PAGE_MAX;
+        const page = { author, statements: statements.slice(from, to) };
+        return json(asJson(to < statements.length ? { ...page, cursor: String(to) } : page), 200, 30);
     },
     [`GET ${DOORS.envelopes}`]: (request) => {
         const query = queryOf(request, EnvelopesQuerySchema);
@@ -205,10 +217,10 @@ export const nodeDoorOf = (deps: DoorDeps): PublicRouteHandler => {
     const doors = new Map(Object.entries({ ...holderDoors(deps), ...indexDoors(deps), ...roleDoors(deps.roles) }));
     return async (request) => {
         const path = new URL(request.url).pathname.replace(/^\/+/u, ``);
-        if (!path.startsWith(`${V3}/`)) {
+        if (!path.startsWith(`${V4}/`)) {
             return undefined;
         }
-        const door = doors.get(`${request.method} ${path.slice(V3.length + 1)}`);
+        const door = doors.get(`${request.method} ${path.slice(V4.length + 1)}`);
         return door === undefined ? undefined : door(request);
     };
 };

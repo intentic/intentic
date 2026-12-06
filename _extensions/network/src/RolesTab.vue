@@ -1,4 +1,4 @@
-<!-- The holder roles this sandbox plays for others on intentic-network/3, each off until the owner turns it on: a shelter
+<!-- The holder roles this sandbox plays for others on intentic-network/4, each off until the owner turns it on: a shelter
      (the write target and inbox of the authors it admits, so they can sleep), a registry (the authors it keeps, read from
      wherever they are held, with their gaps), a guide (the holders whose signed catalogs it read, and how it heard of
      them). Below each, what it holds now; above, the guides this sandbox asks as a reader and the authors it refuses. -->

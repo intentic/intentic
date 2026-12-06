@@ -68,7 +68,7 @@ const harness = (verify?: VerifyItem): Harness => {
         poller,
         publisher,
         // These suites read; the v2 log they would publish to is node/'s suites' to cover.
-        node: { publish: async () => ({ kind: `unchanged`, reason: `not here` }), retract: async () => ({ kind: `unchanged`, reason: `not here` }), overview: async () => ({ size: 0, published: [], shelters: [], waiting: [] }), earlier: () => ({ size: 0, published: [] }), setShelters: async () => ({ kind: `unchanged`, reason: `not here` }), roles: async () => NO_ROLES, rolesPoll: async () => {} },
+        node: { publish: async () => ({ kind: `unchanged`, reason: `not here` }), retract: async () => ({ kind: `unchanged`, reason: `not here` }), overview: async () => ({ size: 0, published: [], shelters: [], waiting: [] }), earlier: () => ({ v3: { size: 0, published: [] }, v2: { size: 0, published: [] } }), setShelters: async () => ({ kind: `unchanged`, reason: `not here` }), roles: async () => NO_ROLES, rolesPoll: async () => {} },
         peers: { views: () => [], release: () => undefined, discover: async () => [] },
         settings,
         startCurator: async () => {

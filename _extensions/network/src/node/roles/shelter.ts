@@ -1,7 +1,6 @@
 import {
     canonicalJson,
     checkEnvelope,
-    checkEnvelopeErasures,
     envelopeId,
     InboxBodySchema,
     type Json,
@@ -13,6 +12,7 @@ import {
 import { z } from "zod";
 import { resolveLocator } from "../authors.js";
 import type { DeliverBody, DeliverOutcome, VerifiedDelivery } from "../deliver.js";
+import { mergeKeySet } from "../key-sets.js";
 import type { NodeNet } from "../node-net.js";
 import type { NodeStore } from "../node-store.js";
 import type { SelfAuthor } from "../self.js";
@@ -25,8 +25,9 @@ import { checkSigned } from "./signed.js";
 /* THE SHELTER: the write target and inbox of the authors it admits, so they can sleep. With `roleShelter` on it admits
    the authors `shelterAuthors` names (an author id as it is; a host or domain resolved to the author whose node it is,
    kept ten minutes). Admission by rent is for later. For those authors:
-   - `POST push` takes their own envelopes and new statements of their key logs, under a request the author signed;
-     each envelope is checked against the key log before it is kept, and refused one by one, saying why;
+   - `POST push` takes their own envelopes and new statements of their key sets, under a request the author signed;
+     each envelope is checked against the key set before it is kept, and refused one by one, saying why; what an
+     author's records take down or replace is husked here as any holder husks it (node-store.ts);
    - the read doors serve what they pushed while they sleep, as every holder serves what it holds;
    - `POST deliver` for one of them is held in its inbox (and, when public, kept and indexed, so replies show while the
      author sleeps) until the author pulls it with `POST inbox`, a signed request, and acknowledges it;
@@ -97,10 +98,6 @@ const takePushed = (deps: ShelterDeps, author: string, envelope: z.infer<typeof 
     if (!checked.ok) {
         return checked.reason;
     }
-    const erasable = checkEnvelopeErasures(envelope, (erasure) => node.served(author, erasure.signer, laneOf(erasure), erasure.n, erasure.n).flatMap((each) => (`head` in each ? [each] : [])));
-    if (!erasable.ok) {
-        return erasable.reason;
-    }
     if (!node.has(checked.value.id) && roles.heldBytes(author) + canonicalJson(envelope).length > SHELTER_LIMITS.authorBytes) {
         return `this shelter holds as much of ${author} as it keeps for one author`;
     }
@@ -131,20 +128,23 @@ const pushDoor = async ({ deps, admissionProblem }: Gate, raw: Json): Promise<Do
     if (!signed.ok) {
         return refusal(401, signed.reason);
     }
-    const chain = new Set(signed.value.log.chain.map(statementId));
-    deps.node.addStatements(author, signed.value.log.chain, deps.now());
+    const merged = mergeKeySet(deps.node, author, body.data.statements ?? [], deps.now());
+    const set = merged.ok ? merged.value : signed.value.set;
+    const used = new Set(set.used.map(statementId));
+    const dropped = new Map(set.dropped.map((each) => [each.id, each]));
     const accepted: string[] = [];
     const refused: { id: string; reason: string }[] = [];
     for (const statement of body.data.statements ?? []) {
         const id = statementId(statement);
-        if (chain.has(id)) {
+        if (used.has(id)) {
             accepted.push(id);
         } else {
-            refused.push({ id, reason: `it is not part of ${author}'s key log as it stands` });
+            const why = dropped.get(id);
+            refused.push({ id, reason: (why === undefined ? `it is not part of ${author}'s key set as it stands` : `${why.kind}: ${why.reason}`).slice(0, 500) });
         }
     }
     for (const envelope of body.data.envelopes) {
-        const why = takePushed(deps, author, envelope, signed.value.log.state);
+        const why = takePushed(deps, author, envelope, set.state);
         if (why === undefined) {
             accepted.push(envelopeId(envelope));
         } else {
@@ -192,13 +192,13 @@ const holdDelivery = (deps: ShelterDeps, body: DeliverBody, verified: VerifiedDe
     }
     const sender = body.envelope.head.author;
     const stored = node.transaction(() => {
-        node.addStatements(sender, verified.chain, deps.now());
+        mergeKeySet(node, sender, verified.statements, deps.now());
         if (laneOf(body.envelope.head) === `public`) {
             node.accept(verified.checked, { via: `deliver`, receivedAt: deps.now() });
         }
-        // One its sender already erased is accounted for: its words are not held for the author.
-        const { signer, n } = body.envelope.head;
-        return node.erasureOf(sender, signer, laneOf(body.envelope.head), n) === undefined && roles.holdDelivery(body.to, id, envelope, body.statements, deps.now());
+        // One its sender already took down or replaced, as this node holds its records, is not held for the author.
+        const gone = node.held(id)?.husk === true || node.deletionNaming(sender, id);
+        return !gone && roles.holdDelivery(body.to, id, envelope, verified.statements, deps.now());
     });
     return { ok: true, id, stored };
 };

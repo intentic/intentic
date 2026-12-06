@@ -3,7 +3,7 @@ import {
     checkCatalogPage,
     DOOR_MOUNT,
     fail,
-    type KeyLog,
+    type KeySet,
     type KeyStatement,
     KeysAnswerSchema,
     locatorBinds,
@@ -15,24 +15,27 @@ import {
 } from "@intentic/network-protocol";
 import type { SandboxIdentityV2 } from "@intentic/sandbox-contract/schemas/s2s";
 import type { z } from "zod";
-import { heldKeyLog } from "./key-logs.js";
+import { mergeKeySet } from "./key-sets.js";
 import type { NodeNet } from "./node-net.js";
 import type { NodeStore } from "./node-store.js";
 import { v2Of } from "./self.js";
 import { suiteVerify } from "./suite-verify.js";
 
-/* WHO AN AUTHOR IS AND WHERE ITS ENVELOPES ARE. An author is its author id; its key log says which device keys sign for
-   it, and every holder serves that log (`GET keys`), so a reader merges what holders hand it and keeps what verifies
-   (key-log.ts settles forks). A host is only a locator: a host or a domain resolved the s2s way is this author's own node
-   when its catalog is signed by the author, it serves the author's key log, and the s2s identity document it serves names
-   a key in force in that log. Then reads go, in order, to:
+/* WHO AN AUTHOR IS AND WHERE ITS ENVELOPES ARE. An author is its author id (`ia…`, the hash of its inception); its key
+   set says which device keys sign for it, and every holder serves that set a page at a time (`GET keys`), so a reader
+   pages each to the end, merges what holders hand it and keeps what a holder keeps (key-sets.ts). A host is only a
+   locator: a host or a domain resolved the s2s way is this author's own node when its catalog is signed by the author,
+   it serves the author's key set, and the s2s identity document it serves names a key in force in that set. Then reads
+   go, in order, to:
    - the author's own node (every locator proven here);
    - the shelters its `Person/self` lists, as this node holds that record;
    - any further holders the caller knows of.
    Every read goes through NodeNet, behind the public-host guard. */
 
 export const PERSON_KEY = recordKey(`Person`, SELF);
-const KEY_LOG_HOLDERS_MAX = 4;
+const KEY_SET_HOLDERS_MAX = 4;
+// The most pages of one author's set read from one holder: KEY_SET_MAX at KEYS_PAGE_MAX a page.
+const KEY_PAGES_MAX = 16;
 
 // Where a holder's doors are: a host and the path they are mounted at, and the https address both make.
 export interface Holder {
@@ -87,24 +90,48 @@ export interface AuthorsDeps {
     readonly now: () => number;
 }
 
-// An author's key log from the statements this node holds and those the holders serve; the winning chain kept here.
-export const keyLogFrom = async (deps: AuthorsDeps, author: string, holders: readonly Holder[], signal: AbortSignal): Promise<Verdict<KeyLog>> => {
-    const fetched: KeyStatement[] = [];
+// Every statement of an author's set one holder serves, page after page, or why not.
+export const keysAt = async (deps: { readonly net: Pick<NodeNet, `get`> }, holder: Holder, author: string, signal: AbortSignal): Promise<Verdict<KeyStatement[]>> => {
+    const statements: KeyStatement[] = [];
+    let cursor: string | undefined;
+    for (let page = 0; page < KEY_PAGES_MAX; page++) {
+        const answer = await readDoor(deps.net, holder, `keys`, { author, cursor }, KeysAnswerSchema, signal);
+        if (!answer.ok) {
+            return statements.length === 0 ? answer : pass(statements);
+        }
+        if (answer.value.author !== author) {
+            return fail(`${holder.url} answered with another author's key set`);
+        }
+        statements.push(...answer.value.statements);
+        cursor = answer.value.cursor;
+        if (cursor === undefined) {
+            break;
+        }
+    }
+    return pass(statements);
+};
+
+// An author's key set from the statements this node holds and those the holders serve, kept here as a holder keeps it.
+// Each holder's statements are merged as they come, so one reading takes what this node keeps and one holder's pages,
+// never every holder's at once (checkKeySet reads at most KEY_SET_MAX * 4). What came before any inception verified
+// here waits for the next holder's.
+export const keySetFrom = async (deps: AuthorsDeps, author: string, holders: readonly Holder[], signal: AbortSignal): Promise<Verdict<KeySet>> => {
+    let waiting: KeyStatement[] = [];
     const problems: string[] = [];
-    for (const holder of holders.slice(0, KEY_LOG_HOLDERS_MAX)) {
-        const answer = await readDoor(deps.net, holder, `keys`, { author }, KeysAnswerSchema, signal);
-        if (answer.ok && answer.value.author === author) {
-            fetched.push(...answer.value.statements);
-        } else if (!answer.ok) {
+    for (const holder of holders.slice(0, KEY_SET_HOLDERS_MAX)) {
+        const answer = await keysAt(deps, holder, author, signal);
+        if (answer.ok) {
+            const merged = mergeKeySet(deps.store, author, [...waiting, ...answer.value], deps.now());
+            waiting = merged.ok ? [] : [...waiting, ...answer.value];
+        } else {
             problems.push(answer.reason);
         }
     }
-    const log = heldKeyLog(deps.store, author, fetched);
-    if (!log.ok) {
-        return fail(problems.length === 0 ? `${author}'s key log does not verify: ${log.reason}` : `${author}'s key log could not be read: ${problems.join(`; `)}`);
+    const set = mergeKeySet(deps.store, author, waiting, deps.now());
+    if (!set.ok) {
+        return fail(problems.length === 0 ? `${author}'s key set does not verify: ${set.reason}` : `${author}'s key set could not be read: ${problems.join(`; `)}`);
     }
-    deps.store.addStatements(author, log.value.chain, deps.now());
-    return log;
+    return set;
 };
 
 // An author's own node, proven at a locator.
@@ -114,10 +141,10 @@ export interface Located {
     readonly address: string;
     readonly host: string;
     readonly document: SandboxIdentityV2;
-    readonly log: KeyLog;
+    readonly set: KeySet;
 }
 
-// What a host or a domain is a locator for: the author its catalog is signed by, checked against the key log it serves
+// What a host or a domain is a locator for: the author its catalog is signed by, checked against the key set it serves
 // and the s2s identity document it serves. The locator is kept for that author once it binds.
 export const resolveLocator = async (deps: AuthorsDeps, address: string, signal: AbortSignal): Promise<Verdict<Located>> => {
     const resolved = await deps.net.resolve(address);
@@ -126,27 +153,27 @@ export const resolveLocator = async (deps: AuthorsDeps, address: string, signal:
     }
     const document = v2Of(resolved.document);
     if (document === undefined) {
-        return fail(`${resolved.address} serves an s2s/1 identity; intentic-network/3 authors sign with s2s/2 keys`);
+        return fail(`${resolved.address} serves an s2s/1 identity; intentic-network/4 authors sign with s2s/2 keys`);
     }
     const holder = holderAt(resolved.host);
     const catalog = await readDoor(deps.net, holder, `catalog`, {}, CatalogAnswerSchema, signal);
     if (!catalog.ok) {
-        return fail(`${resolved.address} serves no intentic-network/3 catalog (${catalog.reason})`);
+        return fail(`${resolved.address} serves no intentic-network/4 catalog (${catalog.reason})`);
     }
     const author = catalog.value.page.catalog.holder;
-    const log = await keyLogFrom(deps, author, [holder], signal);
-    if (!log.ok) {
-        return log;
+    const set = await keySetFrom(deps, author, [holder], signal);
+    if (!set.ok) {
+        return set;
     }
-    const page = checkCatalogPage(catalog.value.page, log.value.state, suiteVerify);
+    const page = checkCatalogPage(catalog.value.page, set.value.state, suiteVerify);
     if (!page.ok) {
         return fail(`${resolved.address}'s catalog is not signed by ${author}: ${page.reason}`);
     }
-    if (!locatorBinds(log.value.state, document.keys)) {
-        return fail(`the identity ${resolved.address} serves names no key in force in ${author}'s key log, so it is not that author's node`);
+    if (!locatorBinds(set.value.state, document.keys)) {
+        return fail(`the identity ${resolved.address} serves names no key in force in ${author}'s key set, so it is not that author's node`);
     }
     deps.store.bindLocator(author, resolved.host, deps.now());
-    return pass({ author, address: resolved.address, host: resolved.host, document, log: log.value });
+    return pass({ author, address: resolved.address, host: resolved.host, document, set: set.value });
 };
 
 // Where to read an author: its own node, its shelters, then the extra holders given; each once.

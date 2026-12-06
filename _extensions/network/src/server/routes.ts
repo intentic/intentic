@@ -79,7 +79,7 @@ const pressesOf = (service: NetworkService) =>
             const item = id === undefined ? undefined : await service.verifyItem(id, request.signal);
             return item === undefined ? json({ error: `no item with that id` }, 404) : json(item);
         },
-        // Files the draft of an intentic-network/3 envelope in the approvals queue and answers its id: the person approves it there.
+        // Files the draft of an intentic-network/4 envelope in the approvals queue and answers its id: the person approves it there.
         "POST publish": async ({ request }) => {
             const input = PublishRequestSchema.safeParse(await bodyOf(request));
             if (!input.success) {

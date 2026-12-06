@@ -33,7 +33,7 @@ export const createLabels = (deps: LabelsDeps) => {
         const at = deps.now();
         const labels = new Map<string, SignedLabel>();
         for (const refusal of refusalsOf(text).slice(0, 100)) {
-            const label: Label = { v: 3, holder: self.author, signer: self.signer, at: new Date(at).toISOString(), subject: refusal.subject, value: refusal.value };
+            const label: Label = { v: 4, holder: self.author, signer: self.signer, at: new Date(at).toISOString(), subject: refusal.subject, value: refusal.value };
             if (refusal.note !== undefined) {
                 label.note = refusal.note;
             }

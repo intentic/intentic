@@ -5,9 +5,9 @@ import { AddSourceSchema, CurateSchema, FeedQuerySchema, ItemSchema, SearchSchem
 import { afterClause, type Clause, cursorAfter, KIND_COUNTS, orderClause, scopeClause } from "./feed-query.js";
 import { BridgeItemSchema, OriginalSchema, ProofSchema, type BridgeItem, type NetworkRecord, type Proof } from "./records.js";
 import { IDENTITY_KEPT_LONGEST_MS, IDENTITY_KEPT_MS } from "./verify/identity-cache.js";
-import { NODE3_MIGRATION, NODE_MIGRATION } from "../node/schema.js";
-import { FOLLOW3_MIGRATION, FOLLOW_MIGRATION } from "../node/follow/follow-store.js";
-import { ROLES_MIGRATION } from "../node/roles/role-schema.js";
+import { NODE3_MIGRATION, NODE4_MIGRATION, NODE_MIGRATION } from "../node/schema.js";
+import { FOLLOW3_MIGRATION, FOLLOW4_MIGRATION, FOLLOW_MIGRATION } from "../node/follow/follow-store.js";
+import { ROLES4_MIGRATION, ROLES_MIGRATION } from "../node/roles/role-schema.js";
 
 // Each migration once, in order (`PRAGMA user_version` counts them); store.test.ts opens a database at an earlier version.
 export const MIGRATIONS = [
@@ -82,6 +82,14 @@ export const MIGRATIONS = [
     // 2026-12-05: what this sandbox keeps as a shelter, a registry or a guide, and as a client of theirs
     // (node/roles/role-schema.ts).
     ROLES_MIGRATION,
+    // 2026-12-06: the intentic-network/4 node (node/schema.ts), in tables of its own: v3 data is not carried over (author
+    // ids changed), and the v3 tables above stay, the sandbox's own v3 envelopes listed read-only
+    // (node/earlier/earlier-v3.ts).
+    NODE4_MIGRATION,
+    // 2026-12-06: the intentic-network/4 authors this sandbox follows (node/follow/follow-store.ts).
+    FOLLOW4_MIGRATION,
+    // 2026-12-06: the roles' tables for intentic-network/4 (node/roles/role-schema.ts).
+    ROLES4_MIGRATION,
 ] as const;
 
 type Row = Record<string, SQLOutputValue>;

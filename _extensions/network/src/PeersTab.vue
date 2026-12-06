@@ -1,7 +1,7 @@
-<!-- The authors and sandboxes this one follows, by an author's intentic-network/3 envelopes or a sandbox's older
-     intentic-network/1 log (and a v2 log the backend has not moved to v3 yet): how far each is backed (L0–L3), how much
-     of it is held or verified and witnessed, which device keys have gaps or signed twice at one count, and any held one
-     with why; follow a new one by author id or address, or find one through the guides this sandbox trusts. -->
+<!-- The authors and sandboxes this one follows, by an author's intentic-network/4 envelopes or a sandbox's older
+     intentic-network/1 log (and a v2 log or v3 author the backend has not moved to v4 yet): how far each is backed
+     (L0–L3), how much of it is held or verified and witnessed, which device keys have gaps or signed twice at one count,
+     and any held one with why; follow a new one by author id or address, or find one through the guides this sandbox trusts. -->
 <script setup lang="ts">
 import { Button, Row, RowGroup, RowNote, SegmentedControl, StatusBadge, timeAgo, ui, useNow } from "@intentic/extension-ui";
 import { computed, ref } from "vue";
@@ -15,18 +15,18 @@ const { peers, canWrite, busy, hits, searching } = defineProps<{
     hits: readonly DiscoverHitView[] | undefined;
     searching: boolean;
 }>();
-// What a follow reads: an author's intentic-network/3 envelopes, or a sandbox's intentic-network/1 log. Nothing new is
-// followed as `intentic2`: the backend moves those sources to v3 by itself.
-type FollowKind = `intentic3` | `intentic`;
+// What a follow reads: an author's intentic-network/4 envelopes, or a sandbox's intentic-network/1 log. Nothing new is
+// followed as `intentic2` or `intentic3`: the backend moves those sources to v4 by itself when their locator proves one.
+type FollowKind = `intentic4` | `intentic`;
 const emit = defineEmits<{ follow: [address: string, kind: FollowKind]; release: [sourceId: string]; search: [type: string, keyword: string] }>();
 const now = useNow();
 
 const address = ref(``);
 const keyword = ref(``);
 const type = ref(``);
-const kind = ref<FollowKind>(`intentic3`);
+const kind = ref<FollowKind>(`intentic4`);
 const kinds = computed(() => [
-    { value: `intentic3` as const, label: t(`peers.protocol.3`) },
+    { value: `intentic4` as const, label: t(`peers.protocol.4`) },
     { value: `intentic` as const, label: t(`peers.protocol.1`) },
 ]);
 
@@ -40,12 +40,12 @@ const follow = (target: string, as: FollowKind = kind.value): void => {
 
 const levelVariant = (level: PeerView[`level`]): `success` | `info` | `neutral` => (level >= 2 ? `success` : level === 1 ? `info` : `neutral`);
 
-// A v3 author is counted in envelopes: `verified` is how many this node holds, `declared` the sum of each device key's
-// highest count known. A v1 or v2 log is counted in entries verified against the checkpoint it signed.
+// A v4 author is counted in envelopes: `verified` is how many this node holds, `declared` the sum of each device key's
+// highest count known. A v1 log, or a v2/v3 source still waiting to move, is counted in entries verified against its checkpoint.
 const describe = (peer: PeerView): string => {
     const parts = [
         peer.address,
-        peer.protocol === 3 ? t(`peers.holds`, { held: peer.verified, known: peer.declared }) : t(`peers.completeness`, { verified: peer.verified, declared: peer.declared }),
+        peer.protocol === 4 ? t(`peers.holds`, { held: peer.verified, known: peer.declared }) : t(`peers.completeness`, { verified: peer.verified, declared: peer.declared }),
     ];
     if (peer.witnesses > 0) {
         parts.push(t(`peers.witnessed`, { count: peer.witnessed, of: peer.witnesses }));
@@ -59,14 +59,14 @@ const describe = (peer: PeerView): string => {
     return parts.join(` · `);
 };
 
-// A v3 author's device keys worth a line: one with a gap (fewer envelopes held than its highest count) or flagged (two
+// A v4 author's device keys worth a line: one with a gap (fewer envelopes held than its highest count) or flagged (two
 // envelopes at one count: a cloned or stolen key; both are kept). Shown, not judged: the author stays followed.
 type CoverageKey = NonNullable<PeerView[`coverage`]>[number];
 const notableKeys = (peer: PeerView): readonly CoverageKey[] => (peer.coverage ?? []).filter((entry) => entry.flagged || entry.held < entry.max);
 const anyFlagged = (peer: PeerView): boolean => (peer.coverage ?? []).some((entry) => entry.flagged);
 const shortKey = (key: string): string => (key.length > 16 ? `${key.slice(0, 12)}…` : key);
 
-// The holders a v3 read weighed, best coverage first: each one's role, what it held of the author, whether the read took
+// The holders a v4 read weighed, best coverage first: each one's role, what it held of the author, whether the read took
 // anything from it, and a failed spot check (it ranks last here from then on).
 type Ranked = NonNullable<PeerView[`ranked`]>[number];
 const hostOf = (url: string): string => (URL.canParse(url) ? new URL(url).host : url);
@@ -91,10 +91,10 @@ const vouchWords = (peer: PeerView): string =>
             <RowNote variant="block"><div class="flex flex-col gap-2">
                 <SegmentedControl v-model="kind" :options="kinds" size="xs" :aria-label="t(`peers.protocolLabel`)" />
                 <div class="flex flex-wrap gap-2">
-                    <input v-model="address" :class="ui.input({ size: `sm` }, `min-w-64 flex-1`)" :placeholder="kind === `intentic3` ? t(`peers.authorPlaceholder`) : t(`peers.addressPlaceholder`)" spellcheck="false" @keydown.enter="follow(address)" />
+                    <input v-model="address" :class="ui.input({ size: `sm` }, `min-w-64 flex-1`)" :placeholder="kind === `intentic4` ? t(`peers.authorPlaceholder`) : t(`peers.addressPlaceholder`)" spellcheck="false" @keydown.enter="follow(address)" />
                     <Button :label="t(`peers.followButton`)" size="small" tier="accent" :loading="busy" :disabled="address.trim() === ``" @click="follow(address)" />
                 </div>
-                <p class="text-2xs text-subtle">{{ t(`peers.protocolHint.${kind === `intentic3` ? 3 : 1}`) }}</p>
+                <p class="text-2xs text-subtle">{{ t(`peers.protocolHint.${kind === `intentic4` ? 4 : 1}`) }}</p>
             </div></RowNote>
         </RowGroup>
 
@@ -107,12 +107,12 @@ const vouchWords = (peer: PeerView): string =>
                     <StatusBadge v-else-if="peer.state === `held`" variant="warning" :label="t(`peers.held`)" size="sm" />
                     <StatusBadge v-if="anyFlagged(peer)" variant="warning" :label="t(`peers.flagged`)" size="sm" />
                 </template>
-                <template v-if="canWrite && peer.state !== `ok` && peer.protocol !== 3" #control>
+                <template v-if="canWrite && peer.state !== `ok` && peer.protocol !== 4" #control>
                     <Button :label="t(`peers.release`)" size="small" tier="quiet" :disabled="busy" @click="emit(`release`, peer.sourceId)" />
                 </template>
-                <template v-if="peer.problem !== null || peer.vouches.length > 0 || peer.protocol === 3" #below>
+                <template v-if="peer.problem !== null || peer.vouches.length > 0 || peer.protocol === 4" #below>
                     <p v-if="peer.problem !== null" :class="[`text-2xs`, peer.state === `ok` ? `text-warning` : `text-danger`]">{{ peer.problem.replace(/\.?$/u, `.`) }}{{ peer.hasEvidence ? ` ${t(`peers.evidenceKept`)}` : `` }}</p>
-                    <template v-if="peer.protocol === 3">
+                    <template v-if="peer.protocol === 4">
                         <ul v-if="(peer.ranked ?? []).length > 0" class="flex flex-col gap-0.5" :aria-label="t(`peers.rankedLabel`)">
                             <li v-for="holder in peer.ranked" :key="holder.url" class="flex flex-wrap items-center gap-1.5 break-all text-2xs text-muted">
                                 <span>{{ rankedWords(holder) }}</span>

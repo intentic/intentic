@@ -9,8 +9,9 @@ import { createPoller, settingsOf } from "./poller.js";
 import { createPublisher } from "./publisher.js";
 import { createNode } from "../node/node.js";
 import { createNodeNet } from "../node/node-net.js";
-import { earlierV2 } from "../node/earlier-v2.js";
-import { heldKeyLog } from "../node/key-logs.js";
+import { earlierV2 } from "../node/earlier/earlier-v2.js";
+import { earlierV3 } from "../node/earlier/earlier-v3.js";
+import { heldKeySet } from "../node/key-sets.js";
 import { nodeSettingsOf } from "../node/policy.js";
 import { peerDoorOf } from "../peers/peer-doors.js";
 import { createFollowing } from "./following.js";
@@ -51,7 +52,7 @@ export const activateServer = (api: ExtensionServerApi): ServerActivation => {
     const settings = async () => settingsOf(await api.settings.get());
     const list = (text: string): readonly string[] => text.split(/[\s,]+/u).map((word) => word.trim()).filter((word) => word !== ``);
     const nodeNet = createNodeNet();
-    // The intentic-network/3 node (src/node/), beside v1 and apart from it: its own tables, its doors under v3/, its tools
+    // The intentic-network/4 node (src/node/), beside v1 and apart from it: its own tables, its doors under v4/, its tools
     // and its drafts, which the shared tool list, approvals hand-over and public doors below reach first.
     const node = createNode({
         db: store.db,
@@ -75,7 +76,7 @@ export const activateServer = (api: ExtensionServerApi): ServerActivation => {
         verifyStored(item, {
             atproto: { ...checkNet, cache: store, now: Date.now, signal },
             pinnedIdentity: following.pinnedIdentity,
-            keyLog: (author) => heldKeyLog(node.store, author),
+            keySet: (author) => heldKeySet(node.store, author),
             nostr: { relays: relaysOf((await settings()).nostrRelays) },
             now: Date.now,
         });
@@ -94,7 +95,7 @@ export const activateServer = (api: ExtensionServerApi): ServerActivation => {
         store,
         poller,
         publisher,
-        node: { ...node.service, ...node.access, earlier: () => earlierV2(store.db) },
+        node: { ...node.service, ...node.access, earlier: () => ({ v3: earlierV3(store.db), v2: earlierV2(store.db) }) },
         peers: following.access,
         settings,
         startCurator: (current, caller) => startCurator(api.daemon, current, caller),

@@ -8,12 +8,13 @@ import {
     fail,
     formatReference,
     IndexPageSchema,
-    type KeyLogState,
+    keyOf,
+    type KeySetState,
     parseReference,
     pass,
     type Verdict,
 } from "@intentic/network-protocol";
-import { type AuthorsDeps, type Holder, holdersOf, keyLogFrom, readDoor } from "./authors.js";
+import { type AuthorsDeps, type Holder, holdersOf, keySetFrom, readDoor } from "./authors.js";
 import type { NodeStore } from "./node-store.js";
 import type { SelfAuthor } from "./self.js";
 import { suiteVerify } from "./suite-verify.js";
@@ -21,7 +22,7 @@ import { suiteVerify } from "./suite-verify.js";
 /* WHAT REFERENCES A TARGET, as the agent's `network_thread` reads it. A target of this node's own author is answered from
    its own index (every envelope in it was verified when it was taken). Another author's target is asked of that
    author's holders (its own node first, where deliveries about it gather, then its shelters), and every envelope one
-   hands out is checked here against its own author's key log, from this node's store or that holder's `keys` door,
+   hands out is checked here against its own author's key set, from this node's store or that holder's `keys` door,
    before its words are shown: an index can leave things out, never put words in someone's mouth. Items that do not
    verify, or do not reference the target, are left out and named. */
 
@@ -57,10 +58,10 @@ const local = (store: NodeStore, target: string, rel: EdgeRel | undefined, limit
     return { target, where: `this sandbox`, counts: store.counts(target), items, leftOut: [] };
 };
 
-// Each item's author's key log, read once per thread: this node's, merged with what the holder that answered serves.
-const keyLogs = (deps: ThreadDeps, holder: Holder, signal: AbortSignal) => {
-    const known = new Map<string, Promise<Verdict<KeyLogState>>>();
-    return (author: string): Promise<Verdict<KeyLogState>> => {
+// Each item's author's key set, read once per thread: this node's, merged with what the holder that answered serves.
+const keySets = (deps: ThreadDeps, holder: Holder, signal: AbortSignal) => {
+    const known = new Map<string, Promise<Verdict<KeySetState>>>();
+    return (author: string): Promise<Verdict<KeySetState>> => {
         const found = known.get(author);
         if (found !== undefined) {
             return found;
@@ -68,24 +69,24 @@ const keyLogs = (deps: ThreadDeps, holder: Holder, signal: AbortSignal) => {
         if (known.size >= AUTHORS_MAX) {
             return Promise.resolve(fail(`more authors than one read checks`));
         }
-        const reading = keyLogFrom(deps, author, [holder], signal).then((log) => (log.ok ? pass(log.value.state) : fail<KeyLogState>(log.reason)));
+        const reading = keySetFrom(deps, author, [holder], signal).then((set) => (set.ok ? pass(set.value.state) : fail<KeySetState>(set.reason)));
         known.set(author, reading);
         return reading;
     };
 };
 
-const checked = async (logOf: ReturnType<typeof keyLogs>, envelope: Envelope, target: string): Promise<Verdict<ThreadItem>> => {
+const checked = async (setOf: ReturnType<typeof keySets>, envelope: Envelope, target: string): Promise<Verdict<ThreadItem>> => {
     const id = envelopeId(envelope);
-    const where = `${envelope.head.author} ${envelope.head.key}`;
+    const where = `${envelope.head.author} ${(envelope.record === undefined ? undefined : keyOf(envelope.record)) ?? id}`;
     const rels = relsOf(envelope, target);
     if (rels.length === 0) {
         return fail(`${where}: it does not reference the target`);
     }
-    const log = await logOf(envelope.head.author);
-    if (!log.ok) {
-        return fail(`${where}: ${log.reason}`);
+    const set = await setOf(envelope.head.author);
+    if (!set.ok) {
+        return fail(`${where}: ${set.reason}`);
     }
-    const verdict = checkEnvelope(envelope, log.value, suiteVerify);
+    const verdict = checkEnvelope(envelope, set.value, suiteVerify);
     return verdict.ok ? pass({ id, envelope, rels }) : fail(`${where}: ${verdict.reason}`);
 };
 
@@ -102,8 +103,8 @@ const remote = async (deps: ThreadDeps, author: string, target: string, rel: Edg
             continue;
         }
         const counts = await readDoor(deps.net, holder, `index/counts`, { target }, CountsSchema, signal);
-        const logOf = keyLogs(deps, holder, signal);
-        const results = await Promise.all(page.value.items.map((envelope) => checked(logOf, envelope, target)));
+        const setOf = keySets(deps, holder, signal);
+        const results = await Promise.all(page.value.items.map((envelope) => checked(setOf, envelope, target)));
         return {
             target,
             where: holder.url,

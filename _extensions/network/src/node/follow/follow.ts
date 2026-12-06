@@ -1,4 +1,4 @@
-import { approvalDigest, flaggedKeys, KEY_ID, type KeyLog, type KeyLogState, sizeOf, clipRanges, rangesOf } from "@intentic/network-protocol";
+import { AUTHOR_ID, approvalDigest, clipRanges, flaggedKeys, type KeySet, type KeySetState, rangesOf, sizeOf } from "@intentic/network-protocol";
 import { PasskeyCosignSchema, verifyPasskeyCosign } from "@intentic/sandbox-contract/s2s";
 import { z } from "zod";
 import type { BridgeItem } from "../../server/records.js";
@@ -10,21 +10,23 @@ import { readAuthor } from "../client/read-author.js";
 import type { NodeNet } from "../node-net.js";
 import type { NodeStore } from "../node-store.js";
 import { RoleStore } from "../roles/role-store.js";
-import { itemOf, nativeIdOf, type Signer } from "./follow-items.js";
+import { itemOf, type Signer } from "./follow-items.js";
 import type { Followed, FollowStore } from "./follow-store.js";
 import type { HoldersRead } from "./read.js";
 
-/* FOLLOWING AN intentic-network/3 AUTHOR (a source of kind `intentic3`), by its author id or by a locator. A locator (a
-   host or a domain) is resolved each read and its catalog, key log and s2s identity document checked (authors.ts
+/* FOLLOWING AN intentic-network/4 AUTHOR (a source of kind `intentic4`), by its author id or by a locator. A locator (a
+   host or a domain) is resolved each read and its catalog, key set and s2s identity document checked (authors.ts
    `resolveLocator`); the source keeps the author it first found, and a locator that later answers as another author is
    said, not followed. Then, each read:
-   - its key log, merged from what this node holds and what its holders serve;
+   - its key set, merged from what this node holds and what its holders serve;
    - its envelopes, from its holders (its own node, the shelters its profile lists, any other holder known, and the
      registries the guides in the `guides` setting name) ranked by coverage after spot checks (client/read-author.ts),
-     every one checked against the key log, the gaps one leaves filled by the next (read.ts);
+     every one checked against the key set, the gaps one leaves filled by the next (read.ts), and settled as the
+     author's records say (node-store.ts): what a later version replaced or a DeleteAction covers is kept as a husk;
    - coverage per device key, counts held of the highest count shown verified, and the keys a duplicate count flags;
-   - in one transaction, each record key whose current version changed since the last read becomes a feed item, or
-     leaves the feed when its version is a del, was erased, or is one the feed does not draw.
+   - in one transaction, each reference whose record changed since the last read (a record key, or a one-off's
+     envelope) becomes a feed item, or leaves the feed when nothing stands there any more (a DeleteAction took it down)
+     or what stands is one the feed does not draw.
    Nothing holds the source: what falls short is said on its row in the Peers tab. */
 
 export interface FollowRead {
@@ -62,7 +64,7 @@ interface Who {
 // The author a source follows: its address when that is an author id, else what its locator proves, or the author
 // pinned before when the locator cannot be checked now or answers as another.
 const whoIs = async (deps: FollowDeps, source: Source, pinned: Followed | undefined, signal: AbortSignal): Promise<Who> => {
-    if (KEY_ID.test(source.address)) {
+    if (AUTHOR_ID.test(source.address)) {
         return { author: source.address };
     }
     const located = await resolveLocator({ store: deps.node, net: deps.net, now: deps.now }, source.address, signal);
@@ -79,7 +81,7 @@ const whoIs = async (deps: FollowDeps, source: Source, pinned: Followed | undefi
 };
 
 // Per device key: the counts held of the highest count shown verified, and whether a duplicate count flags it.
-const coverageOf = (node: NodeStore, author: string, state: KeyLogState): CoverageKey[] => {
+const coverageOf = (node: NodeStore, author: string, state: KeySetState): CoverageKey[] => {
     const flagged = flaggedKeys(node.duplicates(author));
     const maxes = new Map(node.heads(author).keys.map((head) => [head.key, head.max]));
     return [...state.keys.keys()].map((key) => {
@@ -88,9 +90,9 @@ const coverageOf = (node: NodeStore, author: string, state: KeyLogState): Covera
     });
 };
 
-// How many of the author's current authored records carry a passkey co-signature that verifies over what was approved.
-const countCosigned = async (node: NodeStore, author: string, state: KeyLogState): Promise<{ readonly cosigned: number; readonly records: number }> => {
-    const records = node.currentPuts(author, AUTHORED, COSIGN_CHECKED_MAX);
+// How many of the author's authored records that stand carry a passkey co-signature that verifies over what was approved.
+const countCosigned = async (node: NodeStore, author: string, state: KeySetState): Promise<{ readonly cosigned: number; readonly records: number }> => {
+    const records = node.currentRecords(author, AUTHORED, COSIGN_CHECKED_MAX);
     let cosigned = 0;
     for (const { envelope } of records) {
         const cosign = PasskeyCosignSchema.safeParse(envelope?.head[`cosign`]);
@@ -102,15 +104,16 @@ const countCosigned = async (node: NodeStore, author: string, state: KeyLogState
     return { cosigned, records: records.length };
 };
 
-// What changed in the feed since `since`: each touched key's current record as an item, or its native id gone.
+// What changed in the feed since `since`: the record that stands at each touched reference as an item, or the item at
+// that reference gone.
 const feedChanges = (node: NodeStore, author: string, since: number, signer: Signer): FollowRead => {
     const items: BridgeItem[] = [];
     const removed: string[] = [];
-    for (const key of node.touchedSince(author, since)) {
-        const current = node.current(author, key);
-        const item = current?.envelope === undefined ? undefined : itemOf(signer, { id: current.id, envelope: current.envelope, via: current.via });
+    for (const ref of node.touchedSince(author, since)) {
+        const standing = node.standing(ref);
+        const item = standing?.envelope === undefined ? undefined : itemOf(signer, { id: standing.id, envelope: standing.envelope, via: standing.via }, ref);
         if (item === undefined) {
-            removed.push(nativeIdOf(author, key));
+            removed.push(ref);
         } else {
             items.push(item);
         }
@@ -127,15 +130,15 @@ interface Weighed {
     readonly problems: readonly string[];
 }
 
-const keep = async (deps: FollowDeps, source: Source, who: Who, log: KeyLog, { read, holders, problems: found }: Weighed): Promise<FollowRead> => {
+const keep = async (deps: FollowDeps, source: Source, who: Who, set: KeySet, { read, holders, problems: found }: Weighed): Promise<FollowRead> => {
     const { node } = deps;
     const pinned = deps.follows.followed(source.id);
     // What arrives from here on (a delivery while this read commits) is a change of the next read; what arrived before
     // is in this one's.
     const at = deps.now();
     const name = nameOf(node, who.author, who, pinned);
-    const changes = feedChanges(node, who.author, pinned?.readFrom ?? 0, { author: who.author, followed: source.address, name, statements: log.chain.length, at });
-    const counted = await countCosigned(node, who.author, log.state);
+    const changes = feedChanges(node, who.author, pinned?.readFrom ?? 0, { author: who.author, followed: source.address, name, statements: set.used.length, at });
+    const counted = await countCosigned(node, who.author, set.state);
     const problems = [...(who.problem === undefined ? [] : [who.problem]), ...read.problems, ...found].slice(0, PROBLEMS_SHOWN);
     const committed = deps.store.transaction(() => {
         if (!deps.store.source(source.id)?.enabled || deps.follows.followed(source.id)?.author !== who.author) {
@@ -146,7 +149,7 @@ const keep = async (deps: FollowDeps, source: Source, who: Who, log: KeyLog, { r
         deps.follows.synced(
             source.id,
             {
-                coverage: coverageOf(node, who.author, log.state),
+                coverage: coverageOf(node, who.author, set.state),
                 holders: read.answered,
                 ranked: holders,
                 problem: problems.length === 0 ? null : problems.join(`; `).slice(0, 1000),
@@ -172,5 +175,5 @@ export const followAuthor = async (deps: FollowDeps, source: Source, signal: Abo
         deps.follows.setProblem(source.id, read.problems.slice(0, PROBLEMS_SHOWN).join(`; `).slice(0, 1000));
         throw new Error(read.problems.join(`; `) || `no holder of ${who.author} answered`);
     }
-    return keep(deps, source, who, found.log, found);
+    return keep(deps, source, who, found.set, found);
 };

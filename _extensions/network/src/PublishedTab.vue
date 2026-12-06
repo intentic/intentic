@@ -1,8 +1,8 @@
 <!-- What this sandbox publishes: write a post, an article or a blog post (it goes to Approvals first), see what waits
-     for a yes, the intentic-network/3 envelopes its author signed and where anyone reads and verifies them (its signed
+     for a yes, the intentic-network/4 envelopes its author signed and where anyone reads and verifies them (its signed
      catalog), its shelters (where what it publishes is pushed so it can be read while this sandbox sleeps, and where what
-     it is sent waits), withdraw one, and the logs it published to before: the intentic-network/2 log, read-only, and the
-     intentic-network/1 log, whose entries can still be withdrawn. -->
+     it is sent waits), withdraw one, and what it published before: its intentic-network/3 author and intentic-network/2
+     log, read-only, and the intentic-network/1 log, whose entries can still be withdrawn. -->
 <script setup lang="ts">
 import { Button, InfoHint, Row, RowGroup, RowNote, SegmentedControl, StatusBadge, timeAgo, ui, useNow } from "@intentic/extension-ui";
 import { computed, ref } from "vue";
@@ -58,22 +58,48 @@ const submit = (): void => {
     keywords.value = ``;
 };
 
-// An envelope of the current author, or an entry of the v2 log before it: both read alike, by the number each carries
-// (an envelope's count on its device key, an entry's position).
-type Entry = Pick<PublishedEntry, `key` | `type` | `op` | `headline` | `at` | `erased` | `current`>;
+// The current author's v4 envelopes; the earlier v3 author and v2 log keep their old operation and erasure shape.
 type V2Entry = Publishing[`earlier`][`v2`][`published`][number];
+type V3Entry = Publishing[`earlier`][`v3`][`published`][number];
+type EarlierEntry = Pick<V3Entry, `key` | `type` | `op` | `headline` | `at` | `erased` | `current`>;
 type V1Entry = Publishing[`earlier`][`v1`][`published`][number];
 
-const titleOf = (row: Entry): string => {
+const titleOf = (row: PublishedEntry): string => {
+    if (row.type === `DeleteAction`) {
+        return t(`published.deleteAction`);
+    }
+    if (row.husk) {
+        return row.deleted ? t(`published.huskWithdrawn`) : t(`published.huskReplaced`);
+    }
+    return row.headline ?? row.type;
+};
+const titleOfEarlier = (row: EarlierEntry): string => {
     if (row.op === `del`) {
         return t(`published.tombstone`);
     }
     return row.erased ? t(`published.withdrawn`) : (row.headline ?? row.type);
 };
 
-// A withdrawal reads as the v1 log's does: the put it took back (the next older put at its key, in a list newest
-// first) by number, when that one is listed, else its key.
-const describeIn = <T extends Entry>(rows: readonly T[], index: number, numberOf: (row: T) => number): string => {
+const describe = (index: number): string => {
+    const row = publishing.published[index];
+    if (row === undefined) {
+        return ``;
+    }
+    const when = timeAgo(Date.parse(row.at), { now: now.value });
+    if (row.type === `DeleteAction`) {
+        // Newest first: the version a withdrawal names is the next older row at the same record key, when it is listed.
+        const taken = row.key === null ? undefined : publishing.published.slice(index + 1).find((other) => other.key === row.key);
+        return taken === undefined
+            ? t(`published.removedNote`, { key: row.deletes ?? row.key ?? row.id, when })
+            : t(`published.withdrawNote`, { seq: taken.n, when });
+    }
+    const replaced = row.current || row.husk ? `` : ` · ${t(`published.replaced`)}`;
+    return `#${row.n} · ${row.type} · ${when}${replaced}`;
+};
+
+// A withdrawal in either earlier log reads as the v1 log's does: the put it took back (the next older put at its key,
+// in a list newest first) by number, when that one is listed, else its key.
+const describeEarlierIn = <T extends EarlierEntry>(rows: readonly T[], index: number, numberOf: (row: T) => number): string => {
     const row = rows[index];
     if (row === undefined) {
         return ``;
@@ -86,8 +112,8 @@ const describeIn = <T extends Entry>(rows: readonly T[], index: number, numberOf
     const replaced = row.current || row.erased ? `` : ` · ${t(`published.replaced`)}`;
     return `#${numberOf(row)} · ${row.type} · ${when}${replaced}`;
 };
-const describe = (index: number): string => describeIn(publishing.published, index, (row) => row.n);
-const describeV2 = (index: number): string => describeIn<V2Entry>(publishing.earlier.v2.published, index, (row) => row.seq);
+const describeV3 = (index: number): string => describeEarlierIn<V3Entry>(publishing.earlier.v3.published, index, (row) => row.n);
+const describeV2 = (index: number): string => describeEarlierIn<V2Entry>(publishing.earlier.v2.published, index, (row) => row.seq);
 
 const describeV1 = (row: V1Entry): string => {
     const when = timeAgo(Date.parse(row.publishedAt), { now: now.value });
@@ -156,12 +182,27 @@ const describeV1 = (row: V1Entry): string => {
                 <template #meta>
                     <StatusBadge v-if="row.cosigned" variant="success" :label="t(`published.cosigned`)" size="sm" />
                 </template>
-                <template v-if="canWrite && row.current && AUTHORED.has(row.type)" #control>
+                <template v-if="canWrite && row.current && !row.husk && row.type !== `DeleteAction` && AUTHORED.has(row.type)" #control>
                     <Button :label="t(`published.withdraw`)" size="small" tier="quiet" :disabled="busy" @click="emit(`retract`, row.id)" />
                 </template>
             </Row>
             <RowNote v-if="publishing.published.length === 0">{{ t(`published.empty`) }}</RowNote>
             <RowNote v-if="publishing.author"><span class="break-all">{{ t(`published.author`, { author: publishing.author }) }}</span></RowNote>
+        </RowGroup>
+
+        <RowGroup v-if="publishing.earlier.v3.size > 0" :label="t(`published.earlier.v3.label`, { count: publishing.earlier.v3.size }, publishing.earlier.v3.size)">
+            <template #info>
+                <InfoHint :label="t(`published.earlier.v3.title`)">
+                    <span class="block text-sm font-medium text-content">{{ t(`published.earlier.v3.title`) }}</span>
+                    <span class="mt-1 block text-xs text-muted">{{ t(`published.earlier.v3.note`) }}</span>
+                </InfoHint>
+            </template>
+            <Row v-for="(row, index) in publishing.earlier.v3.published" :key="row.id" :title="titleOfEarlier(row)" :description="describeV3(index)">
+                <template #meta>
+                    <StatusBadge v-if="row.cosigned" variant="success" :label="t(`published.cosigned`)" size="sm" />
+                </template>
+            </Row>
+            <RowNote v-if="publishing.earlier.v3.author"><span class="break-all">{{ t(`published.earlier.v3.author`, { author: publishing.earlier.v3.author }) }}</span></RowNote>
         </RowGroup>
 
         <RowGroup v-if="publishing.earlier.v2.size > 0" :label="t(`published.earlier.v2.label`, { count: publishing.earlier.v2.size }, publishing.earlier.v2.size)">
@@ -171,7 +212,7 @@ const describeV1 = (row: V1Entry): string => {
                     <span class="mt-1 block text-xs text-muted">{{ t(`published.earlier.v2.note`) }}</span>
                 </InfoHint>
             </template>
-            <Row v-for="(row, index) in publishing.earlier.v2.published" :key="row.seq" :title="titleOf(row)" :description="describeV2(index)">
+            <Row v-for="(row, index) in publishing.earlier.v2.published" :key="row.seq" :title="titleOfEarlier(row)" :description="describeV2(index)">
                 <template #meta>
                     <StatusBadge v-if="row.cosigned" variant="success" :label="t(`published.cosigned`)" size="sm" />
                 </template>

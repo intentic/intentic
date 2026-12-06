@@ -2,8 +2,8 @@ import { fromBase64, fromHex, sameBytes } from "./bytes.js";
 import { type Checkpoint, type CheckpointFacts, type CheckpointVerifier, checkCheckpoint } from "./log-checkpoint.js";
 import { type Entry, entryLeaf, type ServedEntry } from "./log-entry.js";
 import { type Hash, rootOf, verifyConsistency, verifyInclusion } from "./merkle.js";
-import { checkRecord, isConsensusTier } from "./records.js";
-import { checkSealedKey } from "./sealed.js";
+import { parseRecordKey, SELF } from "./record-key.js";
+import { checkProfile, isConsensusTier, keyOf, keyRuleOf, type NetworkRecord } from "./records.js";
 import { fail, pass, type Verdict } from "./verdict.js";
 
 /* WHAT A READER CHECKS WITHOUT TRUSTING WHOEVER SERVED IT. Three questions, each answered from what was fetched, with no
@@ -25,6 +25,37 @@ export interface CheckedEntry {
     readonly entry?: Entry | undefined;
 }
 
+// The strict log names a record's key in its entry, where an envelope derives it from the record (records.ts keyOf). So
+// an entry's key has to be one its record may sit at: of the record's type, `self` for a type an author has one of and
+// for no other, and for an action taken once per target the key that target derives. A sealed record shows only its key.
+const keyProblem = (key: string, record: NetworkRecord): string | undefined => {
+    const parsed = parseRecordKey(key);
+    if (parsed?.type === "Sealed") {
+        return "a Sealed/ key holds sealed records only";
+    }
+    if (parsed === undefined || parsed.type !== record["@type"]) {
+        return `a ${record["@type"]} cannot live at ${key}`;
+    }
+    const { type, rkey } = parsed;
+    const rule = keyRuleOf(type);
+    if (rule === "self") {
+        return rkey === SELF ? undefined : `an author has one ${type}, at ${type}/${SELF}`;
+    }
+    if (rkey === SELF) {
+        return `${type}/${SELF} is kept for the types an author has one of`;
+    }
+    return rule !== "target" || keyOf(record) === key ? undefined : `a ${type} lives at the key its target derives (${keyOf(record) ?? `${type}/?`})`;
+};
+
+const checkEntryRecord = (key: string, record: NetworkRecord): Verdict<NetworkRecord> => {
+    const profiled = checkProfile(record);
+    if (!profiled.ok) {
+        return profiled;
+    }
+    const problem = keyProblem(key, record);
+    return problem === undefined ? profiled : fail(problem);
+};
+
 export const checkServedEntry = (served: ServedEntry): Verdict<CheckedEntry> => {
     if ("erased" in served) {
         const leaf = fromHex(served.leaf);
@@ -34,8 +65,8 @@ export const checkServedEntry = (served: ServedEntry): Verdict<CheckedEntry> => 
     if (entry.seq !== served.seq) {
         return fail(`entry ${served.seq} says it is entry ${entry.seq}`);
     }
-    if (entry.op === "put") {
-        const record = entry.record === undefined ? checkSealedKey(entry.key) : checkRecord(entry.key, entry.record);
+    if (entry.op === "put" && entry.record !== undefined) {
+        const record = checkEntryRecord(entry.key, entry.record);
         if (!record.ok) {
             return fail(`entry ${served.seq}: ${record.reason}`);
         }

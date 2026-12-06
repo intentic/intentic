@@ -19,7 +19,7 @@ import { createSelf } from "./self.js";
 import { streamDoor } from "./stream.js";
 import { createWriter } from "./writer.js";
 
-/* THE intentic-network/3 NODE, whole: this sandbox as an author (its key log), its envelope writer, the store of every
+/* THE intentic-network/4 NODE, whole: this sandbox as an author (its key set), its envelope writer, the store of every
    author's envelopes it holds, its doors, its outbox and its tools, built from what the extension API hands the backend
    (the database the extension already keeps, `api.identity` to sign as the sandbox's device key, the approvals door, the
    settings) and a network seam. server.ts wires it in at one place; nothing here reaches the feed reader, the v1 log or

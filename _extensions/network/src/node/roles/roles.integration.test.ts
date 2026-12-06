@@ -4,6 +4,7 @@ import { z } from "zod";
 import { DOOR, fakeInternet, type Host } from "../fake-door.testing.js";
 import { approve, cleanUp, clock, followIn, itemsOf, readSource, type Sandbox, sandboxAt } from "../sandbox.testing.js";
 import { checkPageAt } from "../client/holders.js";
+import { mergeKeySet } from "../key-sets.js";
 import { deviceSigner } from "../self.js";
 
 /* THE THREE HOLDER ROLES AND THE CLIENT SIDE, on one fake internet (fake-door.testing.ts): an author pushes to its shelter
@@ -16,10 +17,12 @@ import { deviceSigner } from "../self.js";
 
 afterAll(cleanUp);
 
-const ROOT = `${DOOR}/v3/`;
+const ROOT = `${DOOR}/v4/`;
 const urlOf = (host: string): string => `https://${host}${ROOT}`;
 const signal = (): AbortSignal => AbortSignal.timeout(30_000);
 const authorOf = (sandbox: Sandbox): string => sandbox.node.self.author() ?? ``;
+// The device key a sandbox signs with now, as it last checked.
+const signerOf = (sandbox: Sandbox): string => sandbox.node.self.known()?.signer ?? ``;
 
 const internetOf = () => {
     const hosts = new Map<string, Host>();
@@ -42,10 +45,10 @@ const post = async (author: Sandbox, text: string): Promise<string> => {
 
 // A node's own doors, but with one count of its author left out of every page of envelopes it serves.
 const withholding = (sandbox: Sandbox, n: number) => async (request: Request) => {
-    if (new URL(request.url).pathname !== `/v3/envelopes`) {
+    if (new URL(request.url).pathname !== `/v4/envelopes`) {
         return undefined;
     }
-    const answer = await sandbox.node.door(request, { route: `v3/envelopes`, at: Date.now(), proofOfWork: undefined });
+    const answer = await sandbox.node.door(request, { route: `v4/envelopes`, at: Date.now(), proofOfWork: undefined });
     const page = z.object({ envelopes: z.array(z.looseObject({ head: z.looseObject({ n: z.number() }).optional() })) }).parse(await answer?.json());
     return Response.json({ envelopes: page.envelopes.filter((each) => each.head?.n !== n) });
 };
@@ -64,7 +67,7 @@ describe(`a shelter`, () => {
         await post(a, `Before the follower came`);
         const author = authorOf(a);
         expect(a.node.roles.client.links()).toMatchObject([{ url: urlOf(`s.test`), holder: authorOf(shelter), error: null }]);
-        expect(shelter.node.store.heldCounts(author, author)).toEqual(a.node.store.heldCounts(author, author));
+        expect(shelter.node.store.heldCounts(author, signerOf(a))).toEqual(a.node.store.heldCounts(author, signerOf(a)));
 
         // B follows A while it is awake, and so learns its shelter from its profile.
         const source = followIn(b, `a.test`);
@@ -118,7 +121,7 @@ describe(`a shelter`, () => {
         internet.down.add(`a.test`);
         const deliveries: Json[] = [];
         internet.overrides.set(`s.test`, async (request) => {
-            if (new URL(request.url).pathname === `/v3/deliver`) {
+            if (new URL(request.url).pathname === `/v4/deliver`) {
                 deliveries.push(z.json().parse(await request.json()));
             }
             return undefined;
@@ -135,7 +138,7 @@ describe(`a shelter`, () => {
         expect(b.node.queue.outbox().map((each) => each.outcome)).toEqual([`delivered to ${urlOf(`s.test`)}`, `delivered to ${urlOf(`s.test`)}`]);
         expect(inbox()).not.toContain(`Said and taken back`);
 
-        // The same delivery coming again after its eraser: its slot is accounted for, so its words are not held.
+        // The same delivery coming again after its DeleteAction: the shelter holds it as deleted, so its words are not held.
         expect(await net.post(`s.test`, `${ROOT}deliver`, delivery ?? null, signal())).toMatchObject({ status: 200 });
         expect(inbox()).not.toContain(`Said and taken back`);
     });
@@ -150,7 +153,7 @@ describe(`a shelter`, () => {
 
         const pushOf = async (from: Sandbox, change: { readonly at?: number; readonly nonce?: string; readonly alter?: boolean } = {}): Promise<Record<string, Json>> => {
             const self = await from.node.self.ensure();
-            const envelopes = z.array(z.json()).parse(JSON.parse(JSON.stringify(from.node.store.served(self.author, self.author, `public`, 1, 10))));
+            const envelopes = z.array(z.json()).parse(JSON.parse(JSON.stringify(from.node.store.served(self.author, self.signer, `public`, 1, 10))));
             const rest = { envelopes, statements: z.array(z.json()).parse(JSON.parse(JSON.stringify(from.node.store.statements(self.author)))) };
             const nonce = change.nonce ?? randomBytes(16).toString(`hex`);
             const request = await buildRequest({ method: `POST`, path: `push`, holder, author: self.author, signer: self.signer, at: new Date(change.at ?? clock.at).toISOString(), nonce, rest }, deviceSigner(from.identity, self.signer));
@@ -168,7 +171,7 @@ describe(`a shelter`, () => {
         expect(await push(await pushOf(a, { nonce }))).toMatchObject({ status: 200, body: { refused: [] } });
         expect(await push(await pushOf(a, { nonce }))).toMatchObject({ status: 401 });
         expect((await net.post(`s.test`, `${ROOT}inbox`, { limit: 10 }, signal())).status).toBe(400);
-        expect(shelter.node.store.heldCounts(authorOf(x), authorOf(x))).toEqual([]);
+        expect(shelter.node.store.heldCounts(authorOf(x), signerOf(x))).toEqual([]);
 
         // With the role off, the doors say this sandbox is no shelter.
         shelter.settings[`roleShelter`] = false;
@@ -190,14 +193,14 @@ describe(`a registry`, () => {
         // Another registry keeps A1 whole; a guide reads its catalog and the shelter's.
         const q = at(`q.test`, { roleRegistry: true, registryAuthors: `a1.test` });
         await q.node.access.rolesPoll(signal());
-        expect(q.node.store.heldCounts(author1, author1)).toEqual(a1.node.store.heldCounts(author1, author1));
+        expect(q.node.store.heldCounts(author1, signerOf(a1))).toEqual(a1.node.store.heldCounts(author1, signerOf(a1)));
         const guide = at(`g.test`, { roleGuide: true, guideSeeds: `q.test s1.test` });
         await guide.node.access.rolesPoll(signal());
 
         // A1 sleeps, its shelter lost a count, and A2's node leaves its first post out of every page.
         internet.down.add(`a1.test`);
         const lostN = a1.node.store.held(lost)?.n ?? 0;
-        s1.store.db.prepare(`DELETE FROM node3_envelopes WHERE author = ? AND n = ?`).run(author1, lostN);
+        s1.store.db.prepare(`DELETE FROM node4_envelopes WHERE author = ? AND n = ?`).run(author1, lostN);
         const firstN = a2.node.store.held(first)?.n ?? 0;
         internet.overrides.set(`a2.test`, withholding(a2, firstN));
 
@@ -205,7 +208,7 @@ describe(`a registry`, () => {
         await registry.node.access.rolesPoll(signal());
         const roles = await registry.node.access.roles();
         expect(roles.registry.authors.map((each) => [each.author, each.why])).toEqual(expect.arrayContaining([[author1, `named`], [author2, `named`]]));
-        expect(registry.node.store.heldCounts(author1, author1)).toEqual(a1.node.store.heldCounts(author1, author1));
+        expect(registry.node.store.heldCounts(author1, signerOf(a1))).toEqual(a1.node.store.heldCounts(author1, signerOf(a1)));
         expect(registry.node.store.held(lost)).toMatchObject({ via: urlOf(`q.test`) });
         const synced1 = roles.registry.authors.find((each) => each.author === author1);
         expect(synced1?.holders.map((each) => [each.url, each.role, each.via])).toEqual(
@@ -219,10 +222,10 @@ describe(`a registry`, () => {
         const catalog = await catalogOf(net, `r.test`);
         const heads = new Map(catalogHeads(catalog).map((each) => [each.author, each.keys]));
         const [key1] = heads.get(author1) ?? [];
-        expect(key1).toMatchObject({ key: author1, held: [[1, key1?.max ?? 0]] });
+        expect(key1).toMatchObject({ key: signerOf(a1), held: [[1, key1?.max ?? 0]] });
         const [key2] = heads.get(author2) ?? [];
         expect(gapsOf(key2?.held ?? [], key2?.max ?? 0)).toEqual([[firstN, firstN]]);
-        expect(roles.registry.authors.find((each) => each.author === author2)?.gaps).toEqual([{ key: author2, ranges: [[firstN, firstN]] }]);
+        expect(roles.registry.authors.find((each) => each.author === author2)?.gaps).toEqual([{ key: signerOf(a2), ranges: [[firstN, firstN]] }]);
         expect(catalog.peers).toEqual(expect.arrayContaining([urlOf(`q.test`)]));
         // The shelter's own catalog shows the count it lost.
         const shelterKeys = (await catalogOf(net, `s1.test`)).authors.find((entry) => entry.author === author1)?.keys[0];
@@ -251,11 +254,11 @@ describe(`a guide`, () => {
         const liarSelf = await liar.node.self.ensure();
         const claim = catalogHeads(await catalogOf(net, `q1.test`)).filter((each) => each.author === author);
         internet.overrides.set(`q3.test`, async (request) => {
-            if (new URL(request.url).pathname !== `/v3/catalog`) {
+            if (new URL(request.url).pathname !== `/v4/catalog`) {
                 return undefined;
             }
             const page = await buildCatalogPage(
-                { v: 3, holder: liarSelf.author, signer: liarSelf.signer, url: urlOf(`q3.test`), roles: [`registry`], at: new Date(clock.at).toISOString(), authors: claim.map((each) => ({ author: each.author, keys: [...each.keys] })) },
+                { v: 4, holder: liarSelf.author, signer: liarSelf.signer, url: urlOf(`q3.test`), roles: [`registry`], at: new Date(clock.at).toISOString(), authors: claim.map((each) => ({ author: each.author, keys: [...each.keys] })) },
                 deviceSigner(liar.identity, liarSelf.signer),
             );
             return Response.json({ page });
@@ -291,14 +294,14 @@ describe(`a guide`, () => {
         const author = authorOf(a);
         const honest = at(`q1.test`, { roleRegistry: true, registryAuthors: `a.test` });
         await honest.node.access.rolesPoll(signal());
-        // The liar's key log reaches the honest registry (as any delivery from it would bring it), so the registry serves it.
+        // The liar's key set reaches the honest registry (as any delivery from it would bring it), so the registry serves it.
         const liar = at(`q3.test`);
         const liarSelf = await liar.node.self.ensure();
-        honest.node.store.addStatements(liarSelf.author, liarSelf.chain, clock.at);
+        expect(mergeKeySet(honest.node.store, liarSelf.author, liarSelf.ancestry, clock.at).ok).toBe(true);
         const held: [number, number][] = [[1, 500]];
-        const claim = { author, keys: [{ key: author, max: 500, held }] };
+        const claim = { author, keys: [{ key: signerOf(a), max: 500, held }] };
         const forged = await buildCatalogPage(
-            { v: 3, holder: liarSelf.author, signer: liarSelf.signer, url: urlOf(`q1.test`), roles: [`registry`], at: new Date(clock.at).toISOString(), authors: [claim] },
+            { v: 4, holder: liarSelf.author, signer: liarSelf.signer, url: urlOf(`q1.test`), roles: [`registry`], at: new Date(clock.at).toISOString(), authors: [claim] },
             deviceSigner(liar.identity, liarSelf.signer),
         );
         const b = at(`b.test`);

@@ -1,4 +1,4 @@
-import { CatalogAnswerSchema, DeliverAnswerSchema, deliverySubject, type Json, RefusalSchema, STATEMENTS_CARRIED_MAX, solvePow } from "@intentic/network-protocol";
+import { ancestryOf, CatalogAnswerSchema, DeliverAnswerSchema, deliverySubject, type Json, RefusalSchema, solvePow } from "@intentic/network-protocol";
 import { z } from "zod";
 import { doorAt, type Holder, inboxesOf, readDoor } from "./authors.js";
 import type { NodeNet, PostAnswer } from "./node-net.js";
@@ -9,8 +9,8 @@ import type { SelfAuthor } from "./self.js";
 /* DELIVERIES OF THIS AUTHOR'S ENVELOPES TO THE AUTHORS THEY CONCERN (publishing.ts says whom), as notifies were in
    intentic-network/2 but kept until they land: each is a row of the outbox, tried at its time. A try goes to the
    recipient's shelters, as its `Person/self` held here lists them, or to its own node (a locator proven here) when it
-   lists none, and posts `deliver` with the envelope, this author's key log (up to the 16 statements a delivery carries)
-   and the proof of work the holder's catalog asks for. Then:
+   lists none, and posts `deliver` with the envelope, the statements of this author's key set that read its signer in
+   from the inception (`ancestryOf`, at most 32), and the proof of work the holder's catalog asks for. Then:
    - 200: done;
    - 429 or 503: tried again when its Retry-After says, else on the backoff;
    - 404: tried again a few times (a shelter that does not know the author yet), then given up;
@@ -60,7 +60,7 @@ const triedBy = (row: OutboxRow, holder: Holder, answer: PostAnswer): Tried => {
 const tryHolder = async (deps: OutboxDeps, row: OutboxRow, holder: Holder, signal: AbortSignal): Promise<Tried> => {
     const held = deps.store.held(row.envelope);
     if (held?.envelope === undefined) {
-        return { done: true, outcome: `erased`, error: `the envelope was erased before it was delivered` };
+        return { done: true, outcome: `dropped`, error: `the envelope's content was dropped before it was delivered (a DeleteAction or a later version took it); only its husk is left` };
     }
     const catalog = await readDoor(deps.net, holder, `catalog`, {}, CatalogAnswerSchema, signal);
     if (!catalog.ok) {
@@ -72,7 +72,7 @@ const tryHolder = async (deps: OutboxDeps, row: OutboxRow, holder: Holder, signa
     }
     const self = await deps.self.ensure();
     const pow = solvePow(deliverySubject({ holder: catalog.value.page.catalog.holder, to: row.recipient, id: row.envelope }), bits);
-    const body = asJson({ to: row.recipient, envelope: held.envelope, statements: self.chain.slice(0, STATEMENTS_CARRIED_MAX), pow });
+    const body = asJson({ to: row.recipient, envelope: held.envelope, statements: ancestryOf(self.set, held.envelope.head.signer) ?? self.ancestry, pow });
     const answer = await deps.net.post(holder.host, doorAt(holder, `deliver`), body, signal).catch((error: Error) => error);
     return answer instanceof Error ? { done: false, error: `${holder.url} did not answer: ${answer.message}` } : triedBy(row, holder, answer);
 };
@@ -87,7 +87,7 @@ const settle = (deps: OutboxDeps, row: OutboxRow, tried: Tried): void => {
     }
     if (row.attempts + 1 >= TRIES_MAX || now - row.createdAt >= AGE_MAX_MS) {
         queue.settleDelivery(row.id, { done: true, at: now, outcome: `gave up`, error: tried.error });
-        deps.log(`intentic-network/3: gave up delivering ${row.envelope} to ${row.recipient}: ${tried.error}`);
+        deps.log(`intentic-network/4: gave up delivering ${row.envelope} to ${row.recipient}: ${tried.error}`);
         return;
     }
     queue.settleDelivery(row.id, { done: false, nextAt: now + (tried.retryAfterMs ?? backoffMs(row.attempts)), error: tried.error });
@@ -140,7 +140,7 @@ export const createOutbox = (deps: OutboxDeps) => {
     // One pass at a time; the next is scheduled for when the earliest delivery waits.
     const run = (): Promise<void> => {
         running ??= runOnce()
-            .catch((error: Error) => deps.log(`intentic-network/3: the outbox stopped a pass: ${error.message}`))
+            .catch((error: Error) => deps.log(`intentic-network/4: the outbox stopped a pass: ${error.message}`))
             .finally(() => {
                 running = undefined;
                 schedule();

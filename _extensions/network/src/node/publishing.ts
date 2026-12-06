@@ -1,11 +1,12 @@
 import { randomBytes } from "node:crypto";
 import type { ApprovedAction, ApprovedActionOutcome } from "@intentic/extension-api";
-import { approvalDigest, bodyDigest, canonicalJson, type Edge, edgesOf, type Json, parseReference } from "@intentic/network-protocol";
+import { approvalDigest, bodyDigest, canonicalJson, deletionOf, type Edge, edgesOf, type Json, keyOf, parseReference } from "@intentic/network-protocol";
 import { verifyPasskeyCosign } from "@intentic/sandbox-contract/s2s";
 import { z } from "zod";
 import { EXTENSION_ID } from "../log/entry.js";
 import type { ApprovalItem } from "../server/publisher.js";
 import { CATALOG_KEY, catalogRecord, catalogTypes, recordUri } from "./build.js";
+import { envelopeRef } from "./node-store.js";
 import type { Choice, NodeDraft, NodeQueue } from "./node-queue.js";
 import type { NodeStore } from "./node-store.js";
 import { kindOf, type NodeSettings, routeOf } from "./policy.js";
@@ -13,11 +14,11 @@ import type { SelfAuthor } from "./self.js";
 import type { EnvelopeChoice, Writer } from "./writer.js";
 
 /* HOW A CHOICE BECOMES AN ENVELOPE (policy.ts says which way): written now, or filed in the approvals queue as a draft
-   whose digest is the protocol's `approvalDigest` of exactly what will be signed (the author, the op, the key, the
-   record's digest and what it erases; the device adds its key, count and clock at signing), and written once a person's
-   yes reaches `perform`: the passkey co-signature checked over that digest and carried in the head as its `cosign`.
-   After every write each other author the envelope concerns (whom its record names, or whom the version it replaced
-   named) gets a delivery (outbox.ts), and the catalog is rewritten when the set of types this author holds changed. */
+   whose digest is the protocol's `approvalDigest` of exactly what will be signed (the author and the record's digest;
+   the device adds its key, count and clock at signing), and written once a person's yes reaches `perform`: the passkey
+   co-signature checked over that digest and carried in the head as its `cosign`. After every write each other author
+   the envelope concerns (whom its record names, or whom the record it replaced or took down named) gets a delivery
+   (outbox.ts), and the catalog is rewritten when the set of types this author holds changed. */
 
 export interface PublishingDeps {
     readonly store: NodeStore;
@@ -42,8 +43,7 @@ const asJson = <T>(value: T): Json => z.json().parse(JSON.parse(JSON.stringify(v
 const refused = (error: string): ApprovedActionOutcome => ({ outcome: `refused`, error });
 
 // What a person approves: the protocol's digest of what the device will sign for this author.
-const choiceDigest = (author: string, choice: Choice): string =>
-    approvalDigest({ author, op: choice.op, key: choice.key, body: choice.op === `put` && choice.record !== undefined ? bodyDigest(choice.record) : undefined, erases: choice.erases === undefined ? undefined : [...choice.erases] });
+const choiceDigest = (author: string, choice: Choice): string => approvalDigest({ author, body: bodyDigest(choice.record) });
 
 // The other authors a write concerns: whom its record names, and whom the version it replaced named.
 const recipientsOf = (own: string, edges: readonly Edge[]): string[] => {
@@ -71,13 +71,19 @@ const approvalProblem = async (draft: NodeDraft, action: ApprovedAction, author:
     return check.ok ? undefined : `the passkey co-signature does not verify: ${check.reason}`;
 };
 
-// A choice that would change nothing: the same record already at its key, or nothing left to remove.
+// A choice that would change nothing: the same record already at its key, or a DeleteAction of what is gone already.
 const unchangedBy = (store: NodeStore, author: string, choice: Choice): Unchanged | undefined => {
-    const current = store.current(author, choice.key);
-    if (choice.op === `del`) {
-        return current === undefined || current.op === `del` ? { kind: `unchanged`, reason: `nothing is at ${choice.key} any more` } : undefined;
+    const deletion = deletionOf(choice.record);
+    if (deletion?.kind === `record`) {
+        return store.currentRecord(author, deletion.key) === undefined ? { kind: `unchanged`, reason: `nothing is at ${deletion.key} any more` } : undefined;
     }
-    const same = current?.op === `put` && canonicalJson(current.envelope?.record) === canonicalJson(choice.record);
+    if (deletion?.kind === `envelope`) {
+        const held = store.held(deletion.id);
+        return held === undefined || held.husk ? { kind: `unchanged`, reason: `envelope ${deletion.id} is not held any more` } : undefined;
+    }
+    const key = keyOf(choice.record);
+    const current = key === undefined ? undefined : store.current(author, key);
+    const same = current !== undefined && canonicalJson(current.envelope?.record) === canonicalJson(choice.record);
     return same ? { kind: `unchanged`, reason: `that is already published`, id: current.id } : undefined;
 };
 
@@ -91,33 +97,34 @@ export const createPublishing = (deps: PublishingDeps) => {
             return;
         }
         const current = await deps.settings();
-        await writer.append({ op: `put`, key: CATALOG_KEY, record: catalogRecord(types, current.catalogKeywords, current.catalogLanguages) });
+        await writer.append({ record: catalogRecord(types, current.catalogKeywords, current.catalogLanguages) });
     };
 
     const commit = async (choice: EnvelopeChoice): Promise<Filed & { readonly kind: `written` }> => {
         const written = await writer.append(choice);
-        const { head, record } = written.checked.envelope;
-        const recipients = recipientsOf(head.author, [...(record === undefined ? [] : edgesOf(record)), ...written.replaced]);
+        const { head } = written.checked.envelope;
+        const key = keyOf(choice.record);
+        const recipients = recipientsOf(head.author, [...edgesOf(choice.record), ...written.replaced]);
         if (recipients.length > 0) {
             deps.deliver(written.checked.id, recipients);
         }
-        if (kindOf(choice.key) !== `catalog`) {
+        if (kindOf(key) !== `catalog`) {
             await keepCatalog(head.author).catch((error: Error) => deps.log(`the catalog record was not rewritten: ${error.message}`));
         }
         deps.written?.();
-        return { kind: `written`, id: written.checked.id, uri: recordUri(head.author, head.key) };
+        return { kind: `written`, id: written.checked.id, uri: key === undefined ? envelopeRef(head.author, written.checked.id) : recordUri(head.author, key) };
     };
 
     const fileDraft = async (author: string, choice: Choice, settings: NodeSettings, summary: string, details: string): Promise<Filed> => {
         const digest = choiceDigest(author, choice);
-        const draft: NodeDraft = { id: `network3-${randomBytes(6).toString(`hex`)}`, choice, digest, cosign: settings.requirePasskey ? `required` : `offered`, createdAt: deps.now() };
+        const draft: NodeDraft = { id: `network4-${randomBytes(6).toString(`hex`)}`, choice, digest, cosign: settings.requirePasskey ? `required` : `offered`, createdAt: deps.now() };
         queue.saveDraft(draft);
         await deps.fileApproval({
             id: draft.id,
             kind: `action`,
             summary: summary.slice(0, 200),
             details: `${details}\n\nDigest: \`${digest}\``,
-            instructions: `Nothing for an agent to do: the Network extension signs and publishes this as an intentic-network/3 envelope itself once it is approved.`,
+            instructions: `Nothing for an agent to do: the Network extension signs and publishes this as an intentic-network/4 envelope itself once it is approved.`,
             performer: { extension: EXTENSION_ID, digest },
             cosign: draft.cosign,
             status: `proposed`,
@@ -130,9 +137,10 @@ export const createPublishing = (deps: PublishingDeps) => {
         // A choice through the policy: refused when it is the node's own to write, nothing when it changes nothing.
         file: async (choice: Choice, summary: string, details: string): Promise<Filed> => {
             const settings = await deps.settings();
-            const route = routeOf(choice, settings);
+            const key = keyOf(choice.record);
+            const route = routeOf(key, settings);
             if (route === `node-only`) {
-                throw new Error(`${choice.key} is kept by the node itself`);
+                throw new Error(`${key ?? choice.record[`@type`]} is kept by the node itself`);
             }
             const { author } = await deps.self.ensure();
             const unchanged = unchangedBy(store, author, choice);

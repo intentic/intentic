@@ -105,6 +105,7 @@
             "repo-inclusion": "In the author's repository",
             "log-inclusion": "In the sandbox's log",
             "key-log": "Author's key log",
+            "key-set": "Author's key set",
             "witnesses": "Witnesses",
             "handle": "Handle points back",
             "domain": "Domain vouches for the key"
@@ -151,7 +152,8 @@
             "atlas": "Atlas",
             "intentic": "Sandbox",
             "intentic2": "Sandbox (v2)",
-            "intentic3": "Sandbox (v3)"
+            "intentic3": "Sandbox (v3, waiting)",
+            "intentic4": "Author (v4)"
         },
         "placeholder": {
             "rss": "https://example.com/feed.xml",
@@ -242,6 +244,9 @@
         "author": "Others follow this sandbox by its author id: {author}",
         "withdrawn": "(withdrawn)",
         "tombstone": "(withdrawal)",
+        "deleteAction": "(withdrawal)",
+        "huskWithdrawn": "(withdrawn; content removed)",
+        "huskReplaced": "(replaced; content removed)",
         "withdrawNote": "withdrew #{seq} · {when}",
         "cosigned": "approved with a passkey",
         "withdraw": "Withdraw",
@@ -250,6 +255,12 @@
         "removedNote": "took back {key} · {when}",
         "replaced": "replaced since",
         "earlier": {
+            "v3": {
+                "label": "Earlier v3 author ({count}) | Earlier v3 author ({count})",
+                "title": "The intentic-network/3 author",
+                "note": "What this sandbox published as its intentic-network/3 author before it moved to intentic-network/4. It stays readable; nothing new is written to it.",
+                "author": "Its intentic-network/3 author id: {author}"
+            },
             "v2": {
                 "label": "Earlier v2 log ({count}) | Earlier v2 log ({count})",
                 "title": "The intentic-network/2 log",
@@ -278,7 +289,7 @@
     "peers": {
         "follow": "Follow a sandbox",
         "addressPlaceholder": "its address: a sandbox host or its own domain",
-        "authorPlaceholder": "an author id (ik…), a sandbox host or its own domain",
+        "authorPlaceholder": "an author id (ia…), a sandbox host or its own domain",
         "followButton": "Follow",
         "title": "Followed sandboxes",
         "completeness": "{verified} of {declared} entries verified",
@@ -304,16 +315,17 @@
         "protocolLabel": "Which version",
         "protocol": {
             "1": "v1 log (older)",
-            "3": "v3"
+            "4": "v4"
         },
         "protocolHint": {
             "1": "For a sandbox that has only published to the older log. Its key is pinned on first contact; every entry and checkpoint after is checked against it, and a rewritten history is caught.",
-            "3": "Its author's envelopes are read from its own node and the holders it names, each checked against the author's key log."
+            "4": "Its author's envelopes are read from its own node and the holders it names, each checked against the author's key set."
         },
         "version": {
             "1": "v1",
             "2": "v2 log",
-            "3": "v3"
+            "3": "v3, waiting",
+            "4": "v4"
         },
         "rankedHeld": "holds {held} of {known}",
         "rankedVia": "named by {guide}",
@@ -347,7 +359,7 @@
         "awakeNote": "Roles run in the scheduled read and every few minutes while this sandbox is awake.",
         "guides": "Guides this sandbox asks when it reads (hosts or door addresses)",
         "refused": "Refused (one per line: author id or inp: reference, a label word, a note)",
-        "refusedPlaceholder": "ik… spam posts the same link everywhere",
+        "refusedPlaceholder": "ia… spam posts the same link everywhere",
         "shelter": {
             "name": "Shelter",
             "what": "takes pushes from the authors it admits and holds their inbox while they sleep",

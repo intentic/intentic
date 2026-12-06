@@ -26,7 +26,7 @@ const SourcesArgsSchema = z.discriminatedUnion(`action`, [
     z.object({ action: z.literal(`list`) }),
     z.object({
         action: z.literal(`add`),
-        kind: SourceKindSchema.describe(`rss (RSS, Atom or JSON Feed URL), bluesky (handle or DID), nostr (npub or hex key), atlas (registry URL), intentic3 (an intentic-network/3 author, by its author id ik… or its host or domain), intentic (another sandbox's older intentic-network/1 log, by its host or domain).`),
+        kind: SourceKindSchema.describe(`rss (RSS, Atom or JSON Feed URL), bluesky (handle or DID), nostr (npub or hex key), atlas (registry URL), intentic4 (an intentic-network/4 author, by its author id ia… or its host or domain), intentic (another sandbox's older intentic-network/1 log, by its host or domain).`),
         address: z.string().min(1).max(4096),
         label: z.string().max(200).optional(),
         schemaType: RecordTypeSchema.optional().describe(`For atlas: the schema.org type to read from the registry.`),
@@ -37,7 +37,7 @@ const SourcesArgsSchema = z.discriminatedUnion(`action`, [
 // SourcesArgsSchema flattened to one object, every field but `action` optional, as the model is shown it.
 const SourcesInputSchema = z.object({
     action: z.enum([`list`, `add`, `remove`, `enable`]).describe(`list the sources; add one (kind, address); remove one (id); enable or disable one (id, enabled).`),
-    kind: SourceKindSchema.optional().describe(`For add: rss (RSS, Atom or JSON Feed URL), bluesky (handle or DID), nostr (npub or hex key), atlas (registry URL), intentic3 (an intentic-network/3 author, by its author id ik… or its host or domain), intentic (another sandbox's older intentic-network/1 log, by its host or domain).`),
+    kind: SourceKindSchema.optional().describe(`For add: rss (RSS, Atom or JSON Feed URL), bluesky (handle or DID), nostr (npub or hex key), atlas (registry URL), intentic4 (an intentic-network/4 author, by its author id ia… or its host or domain), intentic (another sandbox's older intentic-network/1 log, by its host or domain).`),
     address: z.string().min(1).max(4096).optional().describe(`For add: the feed URL, handle, key or registry URL.`),
     label: z.string().max(200).optional().describe(`For add: the name to show for it.`),
     schemaType: RecordTypeSchema.optional().describe(`For add with atlas: the schema.org type to read from the registry.`),
@@ -49,6 +49,11 @@ const PublishArgsSchema = PublishRequestSchema.extend({
     type: z.enum([`SocialMediaPosting`, `Article`, `BlogPosting`]).default(`SocialMediaPosting`).describe(`A short post, or a longer article or blog post.`),
     headline: z.string().trim().max(300).optional().describe(`The title; for a post, leave out and the text's start is used.`),
     text: z.string().trim().min(1).max(20_000).describe(`Exactly the words to publish, as the owner wants them.`),
+    identifier: z
+        .string()
+        .regex(/^[A-Za-z0-9._~:-]{1,128}$/u)
+        .optional()
+        .describe(`Only to edit something this sandbox published before: its identifier, the last part of its reference (inp://<author id>/<Type>/<identifier>). The new version replaces it for every reader. Leave out for something new.`),
 });
 
 // An input schema as tools/list shows it: what the model may send, a defaulted field optional. An object at its root,
@@ -116,7 +121,7 @@ export const toolsOf = (service: NetworkService): readonly ToolDefinition[] => [
     },
     {
         name: `network_publish`,
-        description: `Propose publishing a post, an article or a blog post as this sandbox's public intentic-network/3 author. It does NOT publish: it files an item in the approvals queue that the owner approves (optionally with a passkey), and only then does the Network extension sign it as an envelope with the sandbox's device key. Use only when the owner asked for something to be published, with the words they want.`,
+        description: `Propose publishing a post, an article or a blog post as this sandbox's public intentic-network/4 author, or a new version of one it published before. It does NOT publish: it files an item in the approvals queue that the owner approves (optionally with a passkey), and only then does the Network extension sign it as an envelope with the sandbox's device key. Use only when the owner asked for something to be published, with the words they want.`,
         effect: `write`,
         inputSchema: listed(PublishArgsSchema),
         call: async (args) => {

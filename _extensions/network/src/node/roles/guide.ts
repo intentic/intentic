@@ -10,7 +10,6 @@ import {
     GUIDE_PAGE_MAX,
     GuideSearchQuerySchema,
     type Json,
-    KeysAnswerSchema,
     mergeHeads,
     pass,
     type SignedCatalogPage,
@@ -18,8 +17,8 @@ import {
     type Verdict,
 } from "@intentic/network-protocol";
 import { z } from "zod";
-import { type Holder, holderOfUrl, readDoor } from "../authors.js";
-import { heldKeyLog } from "../key-logs.js";
+import { type Holder, holderOfUrl, keysAt, readDoor } from "../authors.js";
+import { heldKeySet } from "../key-sets.js";
 import type { NodeNet } from "../node-net.js";
 import type { NodeStore } from "../node-store.js";
 import type { SelfAuthor } from "../self.js";
@@ -33,7 +32,7 @@ import type { DoorAnswer } from "./shelter.js";
      announcement (`POST guide/announce`, which carries no trust, only the proof of work its catalog asks for), and the
      `peers` every catalog page it read names (gossip);
    - each pass (the poll, and every 30 minutes a holder) it reads a holder's catalog from the holder itself, page by page
-     (up to 8), checks every page against the holder's own key log read there, and keeps the pages that check out and
+     (up to 8), checks every page against the holder's own key set read there, and keeps the pages that check out and
      whose `url` is where it read them; a holder that fails keeps its last good pages and the problem is shown;
    - `GET guide/search` answers by author, type, language or words with the pages kept, best coverage first: for an author,
      each page's coverage of that author against what all the pages together claim; otherwise how many counts of the
@@ -87,19 +86,19 @@ const fetchPages = async (deps: GuideDeps, holder: Holder, signal: AbortSignal):
     return pass(pages);
 };
 
-// Why the pages do not stand for the holder at `url`, checked against the key log it serves for itself; undefined when
+// Why the pages do not stand for the holder at `url`, checked against the key set it serves for itself; undefined when
 // they do.
 const pagesProblem = async (deps: GuideDeps, holder: Holder, author: string, pages: readonly Fetched[], signal: AbortSignal): Promise<string | undefined> => {
-    const keys = await readDoor(deps.net, holder, `keys`, { author }, KeysAnswerSchema, signal);
+    const keys = await keysAt(deps, holder, author, signal);
     if (!keys.ok) {
-        return `its key log could not be read there: ${keys.reason}`;
+        return `its key set could not be read there: ${keys.reason}`;
     }
-    const log = heldKeyLog(deps.node, author, keys.value.statements);
-    if (!log.ok) {
-        return `its key log does not verify: ${log.reason}`;
+    const set = heldKeySet(deps.node, author, keys.value);
+    if (!set.ok) {
+        return `its key set does not verify: ${set.reason}`;
     }
     for (const { page } of pages) {
-        const checked = checkCatalogPage(page, log.value.state, suiteVerify);
+        const checked = checkCatalogPage(page, set.value.state, suiteVerify);
         if (!checked.ok) {
             return `a catalog page does not verify: ${checked.reason}`;
         }
@@ -110,7 +109,7 @@ const pagesProblem = async (deps: GuideDeps, holder: Holder, author: string, pag
     return undefined;
 };
 
-// One holder's catalog read from the holder, every page checked against the key log it serves for itself.
+// One holder's catalog read from the holder, every page checked against the key set it serves for itself.
 const readCatalog = async (deps: GuideDeps, url: string, signal: AbortSignal): Promise<Read> => {
     const holder = holderOfUrl(url);
     if (holder === undefined) {

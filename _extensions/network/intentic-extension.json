@@ -96,7 +96,7 @@
             {
                 "key": "interactions",
                 "type": "enum",
-                "title": "Likes, shares and follows (intentic-network/3)",
+                "title": "Likes, shares and follows (intentic-network/4)",
                 "enum": [
                     "approve",
                     "auto"
@@ -138,7 +138,7 @@
             {
                 "key": "guides",
                 "type": "string",
-                "title": "Guides to search (sandbox addresses or door addresses, one a line): for intentic-network/1 logs, and for who holds an intentic-network/3 author",
+                "title": "Guides to search (sandbox addresses or door addresses, one a line): for intentic-network/1 logs, and for who holds an intentic-network/4 author",
                 "default": ""
             },
             {
@@ -168,7 +168,7 @@
             {
                 "key": "roleShelter",
                 "type": "boolean",
-                "title": "Be a shelter (intentic-network/3): take pushes from the authors below, serve them while they sleep and hold their inbox",
+                "title": "Be a shelter (intentic-network/4): take pushes from the authors below, serve them while they sleep and hold their inbox",
                 "default": false
             },
             {
@@ -180,7 +180,7 @@
             {
                 "key": "roleRegistry",
                 "type": "boolean",
-                "title": "Be a registry (intentic-network/3): keep, index and serve the authors this sandbox follows and those below, and sign a catalog of them",
+                "title": "Be a registry (intentic-network/4): keep, index and serve the authors this sandbox follows and those below, and sign a catalog of them",
                 "default": false
             },
             {
@@ -204,7 +204,7 @@
             {
                 "key": "roleGuide",
                 "type": "boolean",
-                "title": "Be a guide (intentic-network/3): collect registries' signed catalogs and answer who holds what",
+                "title": "Be a guide (intentic-network/4): collect registries' signed catalogs and answer who holds what",
                 "default": false
             },
             {
@@ -323,7 +323,7 @@
                 "dailyMax": 20000
             },
             {
-                "path": "v3/keys",
+                "path": "v4/keys",
                 "methods": [
                     "GET"
                 ],
@@ -331,7 +331,7 @@
                 "dailyMax": "none"
             },
             {
-                "path": "v3/envelopes",
+                "path": "v4/envelopes",
                 "methods": [
                     "GET"
                 ],
@@ -339,7 +339,7 @@
                 "dailyMax": "none"
             },
             {
-                "path": "v3/envelopes/ids",
+                "path": "v4/envelopes/ids",
                 "methods": [
                     "GET"
                 ],
@@ -347,7 +347,7 @@
                 "dailyMax": "none"
             },
             {
-                "path": "v3/heads",
+                "path": "v4/heads",
                 "methods": [
                     "GET"
                 ],
@@ -355,7 +355,7 @@
                 "dailyMax": "none"
             },
             {
-                "path": "v3/stream",
+                "path": "v4/stream",
                 "methods": [
                     "GET"
                 ],
@@ -363,7 +363,7 @@
                 "dailyMax": 5000
             },
             {
-                "path": "v3/record",
+                "path": "v4/record",
                 "methods": [
                     "GET"
                 ],
@@ -371,7 +371,7 @@
                 "dailyMax": "none"
             },
             {
-                "path": "v3/blob",
+                "path": "v4/blob",
                 "methods": [
                     "GET"
                 ],
@@ -379,7 +379,7 @@
                 "dailyMax": "none"
             },
             {
-                "path": "v3/index/refs",
+                "path": "v4/index/refs",
                 "methods": [
                     "GET"
                 ],
@@ -387,7 +387,7 @@
                 "dailyMax": 20000
             },
             {
-                "path": "v3/index/counts",
+                "path": "v4/index/counts",
                 "methods": [
                     "GET"
                 ],
@@ -395,7 +395,7 @@
                 "dailyMax": "none"
             },
             {
-                "path": "v3/index/search",
+                "path": "v4/index/search",
                 "methods": [
                     "GET"
                 ],
@@ -403,7 +403,7 @@
                 "dailyMax": 10000
             },
             {
-                "path": "v3/catalog",
+                "path": "v4/catalog",
                 "methods": [
                     "GET"
                 ],
@@ -411,7 +411,7 @@
                 "dailyMax": "none"
             },
             {
-                "path": "v3/labels",
+                "path": "v4/labels",
                 "methods": [
                     "GET"
                 ],
@@ -419,7 +419,7 @@
                 "dailyMax": "none"
             },
             {
-                "path": "v3/deliver",
+                "path": "v4/deliver",
                 "methods": [
                     "POST"
                 ],
@@ -428,7 +428,7 @@
                 "bodyMax": 1048576
             },
             {
-                "path": "v3/push",
+                "path": "v4/push",
                 "methods": [
                     "POST"
                 ],
@@ -437,7 +437,7 @@
                 "bodyMax": 1048576
             },
             {
-                "path": "v3/inbox",
+                "path": "v4/inbox",
                 "methods": [
                     "POST"
                 ],
@@ -446,7 +446,7 @@
                 "bodyMax": 65536
             },
             {
-                "path": "v3/guide/search",
+                "path": "v4/guide/search",
                 "methods": [
                     "GET"
                 ],
@@ -454,7 +454,7 @@
                 "dailyMax": 10000
             },
             {
-                "path": "v3/guide/announce",
+                "path": "v4/guide/announce",
                 "methods": [
                     "POST"
                 ],

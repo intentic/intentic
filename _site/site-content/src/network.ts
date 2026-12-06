@@ -1,8 +1,8 @@
 // The words of /docs/network/: the intentic-network protocol, told in pictures (site/src/components/figures/
 // NetworkFigure.astro draws every part). Short on purpose: each picture carries the idea, and these are its labels.
 //
-// THE SOURCE is the protocol's own page, _shared/network-protocol/README.md (intentic-network/3), and what one sandbox
-// runs today is the "intentic-network/3 node" section of _extensions/network/README.md with its "Not built yet" list.
+// THE SOURCE is the protocol's own page, _shared/network-protocol/README.md (intentic-network/4), and what one sandbox
+// runs today is the "intentic-network/4 node" section of _extensions/network/README.md with its "Not built yet" list.
 // Change a claim here only with those two in hand. The page keeps three states apart and every part says which one it
 // is in: what a sandbox's node does today, what the protocol defines that nodes do not do yet, and the roadmap.
 
@@ -26,56 +26,56 @@ export const networkStates = {
 /** The spec's public home. The page links nowhere else into the code. */
 export const NETWORK_SPEC_URL = "https://github.com/intentic/intentic/tree/main/_shared/network-protocol";
 
-/* Illustrative author ids, shortened. A real one is `ik` and 52 more characters of a-z2-7. */
-const ADA = "ik5qmr…";
-const BEN = "ikb7wd…";
+/* Illustrative author ids, shortened. A real one is `ia` and 52 more characters of a-z2-7. */
+const ADA = "ia5qmr…";
+const BEN = "iab7wd…";
 
 export const network = {
-    lead: "intentic-network/3 is how sandboxes publish to each other without a central server. An author is a public key, every record travels in an envelope one of its devices signed on its own, and shelters, registries and guides hold and find them.",
+    lead: "intentic-network/4 is how sandboxes publish to each other without a central server. An author is named by the hash of its inception statement, every record travels in a thin envelope one of its devices signed on its own, and shelters, registries and guides hold and find them.",
 
     hero: {
-        label: "Ada's sandbox and phone each sign envelopes and number them with their own counts. Ben's sandbox does the same. Shelters and registries hold them. A reader checks each envelope against its author's key log, without trusting whoever served it.",
+        label: "Ada's sandbox and phone each sign envelopes and number them with their own counts. Ben's sandbox does the same. Shelters and registries hold them. A reader checks each envelope against its author's key set, without trusting whoever served it.",
         authors: [
             {
                 name: "Ada",
                 id: `inp://${ADA}`,
-                keys: "key log: 2 device keys",
+                keys: "key set: 2 device keys",
                 envelopes: [
-                    { device: "sandbox", n: 41, op: "put", type: "SocialMediaPosting" },
-                    { device: "phone", n: 12, op: "put", type: "Comment" },
-                    { device: "sandbox", n: 42, op: "del", type: "LikeAction" },
+                    { device: "sandbox", n: 41, type: "SocialMediaPosting" },
+                    { device: "phone", n: 12, type: "Comment" },
+                    { device: "sandbox", n: 42, type: "DeleteAction" },
                 ],
             },
             {
                 name: "Ben",
                 id: `inp://${BEN}`,
-                keys: "key log: 1 device key",
+                keys: "key set: 1 device key",
                 envelopes: [
-                    { device: "sandbox", n: 7, op: "put", type: "Comment" },
-                    { device: "sandbox", n: 8, op: "put", type: "LikeAction" },
-                    { device: "sandbox", n: 9, op: "put", type: "Legislation" },
+                    { device: "sandbox", n: 7, type: "Comment" },
+                    { device: "sandbox", n: 8, type: "LikeAction" },
+                    { device: "sandbox", n: 9, type: "Legislation" },
                 ],
             },
         ] satisfies readonly {
             name: "Ada" | "Ben";
             id: string;
             keys: string;
-            envelopes: readonly { device: string; n: number; op: "put" | "del"; type: string }[];
+            envelopes: readonly { device: string; n: number; type: string }[];
         }[],
         relay: "Shelters and registries hold them",
         reader: "Any reader",
-        checks: ["key log", "signature", "record"],
+        checks: ["key set", "signature", "record"],
     },
 
     status: {
         title: "What runs today",
         line: "The protocol is ahead of the nodes. Every part of this page carries one of these marks.",
-        label: "Three columns. Works today: envelopes and key logs that follow a rotation or a recovery, posts and reactions, delivery to the author's node or its shelter, refs, counts and search, following an author across its holders, shelters, registries and guides, ranking holders by coverage with spot checks, messages between sandboxes. Not in nodes yet: more device keys, sealing, blobs and labels. Planned: identity verification, witnessing, FairShares, ranking registries by burn, governance.",
+        label: "Three columns. Works today: envelopes and key sets that follow a rotation or a recovery, posts and reactions, delivery to the author's node or its shelter, refs, counts and search, following an author across its holders, shelters, registries and guides, ranking holders by coverage with spot checks, messages between sandboxes. Not in nodes yet: more device keys, sealing, blobs and labels. Planned: identity verification, witnessing, FairShares, ranking registries by burn, governance.",
         columns: [
             {
                 state: "today",
                 items: [
-                    "Envelopes signed by the sandbox's key, and its key log through rotations and recovery",
+                    "Envelopes signed by the sandbox's key, and its key set through rotations and recovery",
                     "Posts, comments, likes, shares, follows",
                     "Replies delivered to the author's own node",
                     "Refs, counts and search over what a node holds",
@@ -101,21 +101,21 @@ export const network = {
     },
 
     identity: {
-        title: "A key is the identity",
-        line: "An author is named by its first device key and keeps that name whatever keys come and go. Its key log adds and removes device keys, every change authorised by a key already in force or by an offline recovery key. A host is only where an author can be found.",
+        title: "The inception names the author",
+        line: "An author's id is the hash of its inception statement and stays the same whatever keys come and go. Its key set holds signed statements with no order of their own. Together they form an authority tree. A key adds keys below itself and removes only itself and keys below it. The offline recovery key can remove any key. A host is only where an author can be found.",
         tag: { state: "today", text: "Works today: a sandbox's own key, its rotations, and a recovery by its recovery key" } satisfies NetworkTag,
         tagLater: { state: "protocol", text: "Not in nodes yet: more devices" } satisfies NetworkTag,
-        label: "Ada's key log. Genesis names her sandbox's key, and its id becomes her author id for good. Her phone is added, then removed at count 17, and a rotation of her sandbox's key is vouched in. Her name stays the same; the hosts that serve her are only locators.",
+        label: "Ada's key set. The inception names her sandbox key, and the hash of that statement becomes her author id for good. Her phone is added below the sandbox key, then removed at count 17. A handover brings in the rotated sandbox key at the old key's place. The statements may arrive in any order. Her name stays the same; the hosts that serve her are only locators.",
         author: "Ada",
         id: `inp://${ADA}`,
-        idNote: "her genesis key's id, for good",
-        logTitle: "Ada's key log",
+        idNote: "the hash of her inception statement, for good",
+        setTitle: "Ada's key set",
         statements: [
-            { op: "genesis", key: "sandbox key", by: "signed by itself" },
-            { op: "add", key: "phone key", by: "signed by the sandbox key" },
+            { op: "inception", key: "sandbox key", by: "signed by itself" },
+            { op: "add", key: "phone key", by: "added by the sandbox key, accepted by the phone key" },
             { op: "remove", key: "phone key", by: "signed by the sandbox key", bound: "keeps counts 1 to 17" },
-            { op: "vouch", key: "new sandbox key", by: "an s2s rotation", bound: "retires the old one at its last count" },
-        ] satisfies readonly { op: "genesis" | "add" | "remove" | "vouch"; key: string; by: string; bound?: string }[],
+            { op: "handover", key: "new sandbox key", by: "signed by the new key, with the old key's s2s vouch", bound: "takes the old key's place" },
+        ] satisfies readonly { op: "inception" | "add" | "remove" | "handover"; key: string; by: string; bound?: string }[],
         inForce: { title: "In force now", keys: ["new sandbox key"] },
         locators: {
             title: "Where to find her",
@@ -133,38 +133,37 @@ export const network = {
             void: "18 on are void",
             line: "A removed key keeps what it signed up to its count, and anything above is void, so a stolen key is cut off without a clock it could lie about.",
         },
-        conflict: "Where two statements claim one place, the recovery key's wins, then a removal, so a thief racing the owner loses.",
+        conflict: "A key removes only itself and keys below it. The recovery key can remove any. Two statements at one count are both void.",
     },
 
     envelope: {
         title: "Every envelope is signed on its own",
-        line: "An envelope carries one record, or its deletion, signed by one of the author's device keys. Anyone holding it and the author's key log can check it, with no checkpoint, no proof and no trust in whoever served it.",
+        line: "An envelope carries one schema.org record, including a DeleteAction, signed by one of the author's device keys. Anyone holding it and the author's key set can check it, with no checkpoint, no proof and no trust in whoever served it.",
         tag: { state: "today" } satisfies NetworkTag,
-        label: "An envelope. Its head names the author, the device key that signed it, that key's count, the time, the operation, the record key and the record's hash. Then the signature, then the record. A reader checks that the signer was in force at that count, the signature, and that the record matches the hash and fits its type.",
+        label: "An envelope. Its head names the protocol version, the author, the device key that signed it, that key's count, the time and the record's hash. It names no operation and no record key. Then the signature, then the record. A reader checks that the signer was in force at that count, the signature, and that the record matches the hash, fits its type and derives its key.",
         head: {
             title: "head",
             seal: "signed by one device key",
             rows: [
+                { field: "v", value: "4" },
                 { field: "author", value: ADA, note: "who" },
                 { field: "signer", value: "ikd2xa…", note: "which device key" },
                 { field: "n", value: "42", note: "that key's count" },
                 { field: "at", value: "2026-12-05T10:12:00.000Z", note: "orders versions" },
-                { field: "op", value: "put" },
-                { field: "key", value: "SocialMediaPosting/3m2…", note: "the record key" },
                 { field: "body", note: "the record's hash" },
             ] satisfies readonly { field: string; value?: string; note?: string }[],
         },
         sig: { title: "sig", value: "hsig/1: Ed25519 + ML-DSA-87" },
         record: {
             title: "record",
-            fields: { "@context": "https://schema.org", "@type": "SocialMediaPosting", text: "First light on the ridge." },
+            fields: { "@context": "https://schema.org", "@type": "SocialMediaPosting", identifier: "3m2k7xq4vb2aa", text: "First light on the ridge." },
         },
         checks: {
             title: "A reader checks",
             items: [
-                "The signer is in force at count 42, in Ada's key log",
+                "The signer is in force at count 42, in Ada's key set",
                 "The signature covers the head",
-                "The record hashes to body and fits its type",
+                "The record hashes to body, fits its type and derives its key",
             ],
         },
         id: "Its id is the hash of head and signature, the same wherever it is held.",
@@ -180,11 +179,11 @@ export const network = {
         },
         versions: {
             title: "One current version per record",
-            line: "Of every version signed at one record key, from any device, the later signed time wins. A del means there is none. An erasure asks holders to delete earlier envelopes, and leaves a stub in their place.",
+            line: "A record's key comes from its data. Signing the same identifier again creates a later version, and the later signed time wins. A DeleteAction at that key is the version that says there is no record. Holders drop deleted or replaced content and may keep a signed husk, so the count still answers.",
             rows: [
-                { device: "phone", n: 12, op: "put", at: "10:02", verdict: "older version" },
-                { device: "sandbox", n: 43, op: "put", at: "10:05", verdict: "current", current: true },
-            ] satisfies readonly { device: string; n: number; op: "put" | "del"; at: string; verdict: string; current?: true }[],
+                { device: "phone", n: 12, at: "10:02", verdict: "older version" },
+                { device: "sandbox", n: 43, at: "10:05", verdict: "current", current: true },
+            ] satisfies readonly { device: string; n: number; at: string; verdict: string; current?: true }[],
         },
     },
 
@@ -193,10 +192,10 @@ export const network = {
         line: "Each device key numbers its envelopes 1, 2, 3… on its own, so devices never coordinate. Registries may drop data. A count no holder has shown is a gap: a reason to ask another holder, never to refuse an envelope. Readers prefer the holders that cover the most.",
         tag: { state: "today", text: "Works today: gaps filled from other holders, duplicates flagged" } satisfies NetworkTag,
         tagLater: { state: "today", text: "Works today: ranking holders by coverage, spot checks" } satisfies NetworkTag,
-        label: "Counts 1 to 12 of Ada's sandbox key at three holders. The shelter holds all twelve, registry A lacks 5 and 6, registry B stops at 8. Count 3 was erased and counts as held. Merged, a reader has every count. Ranked by coverage, the shelter comes first.",
+        label: "Counts 1 to 12 of Ada's sandbox key at three holders. The shelter holds all twelve, registry A lacks 5 and 6, registry B stops at 8. Count 3's content was dropped, but its signed husk counts as held. Merged, a reader has every count. Ranked by coverage, the shelter comes first.",
         keyName: "Ada's sandbox key, counts 1 to 12",
         max: 12,
-        erased: [3],
+        husks: [3],
         holders: [
             { name: "Shelter", held: [[1, 12]] },
             { name: "Registry A", held: [[1, 4], [7, 12]] },
@@ -204,8 +203,8 @@ export const network = {
         ] satisfies readonly { name: string; held: readonly (readonly [number, number])[] }[],
         merged: "Merged",
         mergedNote: "every count, from any holder",
-        legend: { held: "held", gap: "gap", erased: "erased: a stub, counted" },
-        rank: { title: "Ranked by coverage", later: "Burn weighting comes later." },
+        legend: { held: "held", gap: "gap", husk: "husk: content dropped, counted" },
+        rank: { title: "Ranked by coverage", later: "A weight hook lets FairShares burn weigh coverage once the ledger is live." },
         notes: [
             "A holder's highest count is believed only once some holder has served the envelope at it, so nobody can make the rest look incomplete.",
             "A reader spot-checks counts a holder's signed catalog claims. One it cannot produce is a signed lie.",
@@ -286,12 +285,12 @@ export const network = {
         title: "Sealed records",
         line: "A record can be encrypted to its recipients' devices. Any holder relays it. Only a recipient can open it.",
         tag: { state: "protocol", text: "Not in nodes yet: they relay sealed envelopes, but cannot seal or open one" } satisfies NetworkTag,
-        label: "Ada seals a record: a fresh key encrypts it, and that key is wrapped once for each of Ben's two devices and once for Cleo's. The sealed envelope sits with her public ones, any holder relays it, Ben and Cleo open it, everyone else sees ciphertext.",
+        label: "Ada seals a record: a fresh key encrypts it, and that key is wrapped once for each of Ben's two devices and once for Cleo's. The sealed envelope travels on its own lane, any holder relays it, Ben and Cleo open it, everyone else sees ciphertext.",
         author: "Ada",
         steps: [
             { name: "Encrypt", line: "a fresh content key", how: "AES-256-GCM" },
             { name: "Wrap the key", line: "one slot per recipient device, up to 64", how: "hkem/1: X25519 + ML-KEM-1024" },
-            { name: "Bind it", line: "to its author and record key, so a copy elsewhere won't open" },
+            { name: "Bind it", line: "to its author and the sealed lane, so a copy elsewhere won't open" },
         ],
         slots: [
             { name: "Ben", device: "sandbox" },
@@ -305,7 +304,7 @@ export const network = {
         ciphertext: "ciphertext",
         hidden: {
             title: "Hidden",
-            items: ["What it says", "Its type, filed under Sealed/<rkey>", "Who it is for, when slots carry no hint"],
+            items: ["What it says", "Its type and record key", "Who it is for, when slots carry no hint"],
         },
         public: {
             title: "Still public",
@@ -317,7 +316,7 @@ export const network = {
 
     roles: {
         title: "Shelters, registries and guides",
-        line: "Three roles, from Atlas, and one node may play several. A guide answers with registries' own signed catalog pages, which a reader checks against each registry's key log, so a guide can leave a registry out but never speak for one.",
+        line: "Three roles, from Atlas, and one node may play several. A guide answers with registries' own signed catalog pages, which a reader checks against each registry's key set, so a guide can leave a registry out but never speak for one.",
         tag: { state: "today", text: "Registry: each node, for the authors it follows" } satisfies NetworkTag,
         tagLater: { state: "today", text: "Shelters and guides: work today, off until the owner turns them on" } satisfies NetworkTag,
         label: "Three roles. A shelter takes an author's own pushes and holds deliveries in its inbox. A registry pulls authors from shelters and other registries, indexes them and signs a catalog. A guide indexes those catalogs. A reader asks a guide, checks the signed pages it gets, and reads from the registry with the best coverage.",
@@ -346,7 +345,7 @@ export const network = {
         ] satisfies readonly { id: "shelter" | "registry" | "guide"; name: string; does: string; doors: readonly string[]; tag: NetworkTag }[],
         ask: {
             title: "A reader looking for Ada",
-            steps: ["asks a guide", "gets registries' own signed catalog pages", "checks each against that registry's key log", "reads from the best coverage, and spot-checks"],
+            steps: ["asks a guide", "gets registries' own signed catalog pages", "checks each against that registry's key set", "reads from the best coverage, and spot-checks"],
         },
     },
 
@@ -355,22 +354,22 @@ export const network = {
         line: "A reply is an envelope its writer signs. It is delivered to the post's author, whose node checks it before keeping anything, the way Webmention works.",
         tag: { state: "today", text: "Works today: delivered to the author's own node" } satisfies NetworkTag,
         tagLater: { state: "today", text: "Works today: the inbox at a shelter" } satisfies NetworkTag,
-        label: "Ben signs a comment on Ada's post and delivers it to Ada's inbox, or to her node. It is checked against Ben's key log before anything is kept, and the thread under her post is Ada's.",
+        label: "Ben signs a comment on Ada's post and delivers it to Ada's inbox, or to her node. It is checked against Ben's key set before anything is kept, and the thread under her post is Ada's.",
         steps: [
             { who: "ben", name: "Ben replies", line: "A Comment in an envelope his own device signs, pointing at Ada's post." },
-            { who: "ben", name: "It is delivered", line: "To Ada's inbox at her shelter, or to her node, with his key log and a small proof of work.", code: "POST deliver { to, envelope, statements, pow }" },
-            { who: "ada", name: "It is checked", line: "Against Ben's key log: the signer, the signature, and a reference to one of Ada's records." },
+            { who: "ben", name: "It is delivered", line: "To Ada's inbox at her shelter, or to her node, with his key set and a small proof of work.", code: "POST deliver { to, envelope, statements, pow }" },
+            { who: "ada", name: "It is checked", line: "Against Ben's key set: the signer, the signature, and a reference to one of Ada's records." },
             { who: "ada", name: "The thread is Ada's", line: "Her node holds it and can show it. No global index needed." },
         ] satisfies readonly { who: "ada" | "ben"; name: string; line: string; code?: string }[],
-        checks: ["key log", "signature", "reference"],
+        checks: ["key set", "signature", "reference"],
         refused: "A delivery that does not verify, or names none of her records, leaves nothing behind.",
     },
 
     indexes: {
         title: "Indexes find and count",
-        line: "An index gathers envelopes across authors to find, count and search. Every answer is a list of envelopes, each checked against its own author's key log, so an index can leave things out but cannot invent them.",
+        line: "An index gathers envelopes across authors to find, count and search. Every answer is a list of envelopes, each checked against its own author's key set, so an index can leave things out but cannot invent them.",
         tag: { state: "today", text: "Works today: each node, over every author it holds" } satisfies NetworkTag,
-        label: "Three authors' envelopes feed an index. It answers refs, counts and search with envelopes. The reader checks each against its author's key log: one left out goes unseen, one invented fails.",
+        label: "Three authors' envelopes feed an index. It answers refs, counts and search with envelopes. The reader checks each against its author's key set: one left out goes unseen, one invented fails.",
         authors: ["Ada", "Ben", "Cleo"],
         catalog: "holds the authors and types it chooses",
         index: "Index",
@@ -456,7 +455,7 @@ export const network = {
         ] satisfies readonly { id: string; name: string; took: readonly string[]; later?: string }[],
         took: "Taken",
         later: "Later",
-        name: "intentic-network/3",
+        name: "intentic-network/4",
         dropped: {
             title: "Dropped",
             items: [
@@ -474,9 +473,9 @@ export const network = {
         title: "Roadmap",
         line: "Registries come first, then identity verification, then witnessing and FairShares. Money, personhood and law wait for one consensus tier that witnesses certify, with no blockchain: specified, and parked until identity verification is done.",
         tag: { state: "planned", text: "Parked: the ledger, witnessing, FairShares, identity verification" } satisfies NetworkTag,
-        label: "Layers from the bottom: envelopes and key logs, and on them shelters, registries and guides, which work today; then identity verification, witnessing, and on it FairShares, ranking by burn and governance, all planned.",
+        label: "Layers from the bottom: envelopes and key sets, and on them shelters, registries and guides, which work today; then identity verification, witnessing, and on it FairShares, ranking by burn and governance, all planned.",
         layers: [
-            { id: "envelopes", name: "Envelopes and key logs", as: "signed one by one, checked with the key log", state: "today" },
+            { id: "envelopes", name: "Envelopes and key sets", as: "signed one by one, checked with the key set", state: "today" },
             { id: "roles", name: "Shelters, registries, guides", as: "hold, sync, index and find", state: "today" },
             { id: "identity", name: "Identity verification", as: "a listed verifier attests one unique person, with no personal data", state: "planned" },
             { id: "witnessing", name: "Witnessing", as: "registries certify each account's entries, so none has two histories", state: "planned" },

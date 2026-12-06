@@ -14,7 +14,7 @@ import type { PeerStore } from "./peer-store.js";
    reads a consistency proof from the log's own door and cosigns only a checkpoint that extends the last one it cosigned.
    So a log that shows two readers two different histories cannot get both cosigned by the same witness, and a reader
    who gathers cosignatures from witnesses it trusts knows it was shown the history they saw. Only intentic-network/1
-   logs are cosigned: intentic-network/3 has no single history to witness. */
+   logs are cosigned: intentic-network/4 has no single history to witness. */
 
 export const WITNESS_PURPOSE = `witness.cosign`;
 // How many logs one witness keeps state for, so a flood of addresses costs bounded disk.

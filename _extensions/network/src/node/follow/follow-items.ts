@@ -6,11 +6,11 @@ import { type BridgeItem, type NetworkRecord as FeedRecord, RecordSchema as Feed
    so the feed draws it with the bodies `feed/variants.ts` already has. The record is read into the feed's schema.org
    shape, never signed again: a post or a comment keeps its words, an article its headline and body, a type the protocol
    gives no profile to and that names itself shows as a work; likes, follows, profiles and catalogs are not feed items.
-   The proof says what the follower checked (the envelope's signature by a device key the author's key log holds in
+   The proof says what the follower checked (the envelope's signature by a device key the author's key set holds in
    force at its count), and the original is the envelope itself, which anyone re-checks with the protocol's
-   `checkEnvelope` against that key log. */
+   `checkEnvelope` against that key set. */
 
-const FEED_PUBLISHER = `intentic.network/3`;
+const FEED_PUBLISHER = `intentic.network/4`;
 
 // Who stands behind an author's records, as far as the follower verified.
 export interface Signer {
@@ -19,7 +19,7 @@ export interface Signer {
     readonly followed: string;
     // The name the author claims (its Person/self, else the identity document its locator served, else its id).
     readonly name: string;
-    // How many statements its key log has, as checked.
+    // How many statements its key set rests on, as checked.
     readonly statements: number;
     readonly at: number;
 }
@@ -31,8 +31,8 @@ export interface HeldItem {
     readonly via: string;
 }
 
-// One feed item per record key: an edit replaces it in place, and a del or an erasure removes it.
-export const nativeIdOf = (author: string, key: string): string => formatReference({ kind: `record`, author, key });
+// One feed item per reference a record stands at (node-store.ts refOf): its key's, so a new version replaces the item in
+// place and a DeleteAction removes it, or a one-off's envelope reference.
 
 const Text = z.string().trim().min(1);
 const Iso = z.iso.datetime();
@@ -125,10 +125,11 @@ const feedRecordOf = (record: NetworkRecord, signer: Signer, envelopeUri: string
     return parsed.success ? parsed.data : undefined;
 };
 
-// One verified envelope as a feed item, or undefined when its record is no feed item.
-export const itemOf = (signer: Signer, held: HeldItem): BridgeItem | undefined => {
+// One verified envelope as the feed item at `nativeId` (the reference it stands at), or undefined when its record is no
+// feed item.
+export const itemOf = (signer: Signer, held: HeldItem, nativeId: string): BridgeItem | undefined => {
     const { head, record } = held.envelope;
-    if (head.op !== `put` || record === undefined) {
+    if (record === undefined) {
         return undefined;
     }
     const feed = feedRecordOf(record, signer, formatReference({ kind: `envelope`, author: head.author, id: held.id }), head.at);
@@ -137,16 +138,16 @@ export const itemOf = (signer: Signer, held: HeldItem): BridgeItem | undefined =
     }
     const checks: ProofCheck[] = [
         { check: `signature`, ok: true, value: head.signer },
-        { check: `key-log`, ok: true, value: String(signer.statements) },
+        { check: `key-set`, ok: true, value: String(signer.statements) },
     ];
     return {
-        nativeId: nativeIdOf(head.author, head.key),
+        nativeId,
         record: feed,
         proof: {
             status: `verified`,
             scheme: `intentic-envelope`,
             signer: head.signer,
-            // The author is its genesis key: the key log ties the device key that signed to it.
+            // The author is the hash of its inception: the key set ties the device key that signed to it.
             binding: { kind: `key`, value: head.author, verified: true },
             via: held.via.slice(0, 500),
             checks,

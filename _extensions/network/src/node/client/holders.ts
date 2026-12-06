@@ -3,14 +3,12 @@ import {
     CatalogAnswerSchema,
     type CatalogPage,
     checkCatalogPage,
-    checkEnvelope,
-    checkErased,
+    checkServed,
     EnvelopesPageSchema,
     fail,
     GuideSearchAnswerSchema,
     type KeyHead,
-    type KeyLogState,
-    KeysAnswerSchema,
+    type KeySetState,
     missedCounts,
     type ServedEnvelope,
     type SignedCatalogPage,
@@ -20,8 +18,8 @@ import {
     type Verdict,
 } from "@intentic/network-protocol";
 import type { HolderView } from "../../wire.js";
-import { type Holder, holderAt, holderOfUrl, PERSON_KEY, readDoor } from "../authors.js";
-import { heldKeyLog } from "../key-logs.js";
+import { type Holder, holderAt, holderOfUrl, keysAt, PERSON_KEY, readDoor } from "../authors.js";
+import { heldKeySet } from "../key-sets.js";
 import type { NodeNet } from "../node-net.js";
 import type { NodeStore } from "../node-store.js";
 import type { GuidePage, RoleStore } from "../roles/role-store.js";
@@ -29,15 +27,16 @@ import { suiteVerify } from "../suite-verify.js";
 
 /* WHERE A READER READS AN AUTHOR, AND IN WHAT ORDER. The candidates are the author's own nodes (locators proven here),
    the shelters its `Person/self` lists, any holder the caller adds, and the registries the guides name. A guide's answer
-   is trusted for nothing: each page it hands over is checked against the key log of the registry that signed it, read
+   is trusted for nothing: each page it hands over is checked against the key set of the registry that signed it, read
    from that registry itself. Then:
    - every candidate's claim is weighed: a registry's by its signed catalog entry, any other's by the heads its door
-     answers, cut to the author's key log;
-   - a few counts each registry claims are asked of it (some drawn at random, and always the highest it claims, where an
-     inflated claim sits) and checked; a count it cannot back with an envelope or an explained stub is a failed spot
-     check, kept here (node3_checks), and a holder that failed one ranks last at this reader from then on, its claims left
-     out of what is known;
-   - candidates are ranked by coverage of the author against the merged heads (heads.ts rankHolders), failed ones last.
+     answers, cut to the author's key set;
+   - a few counts each registry claims are asked of it (some drawn at random, and always the highest it claims to hold,
+     where an inflated claim sits) and checked; a count it cannot back with an envelope or a husk that verifies at that
+     count is a failed spot check, kept here (node4_checks), and a holder that failed one ranks last at this reader from
+     then on; what it backs is kept, verified;
+   - candidates are ranked by coverage of the author against the highest counts this node was shown, verified, never a
+     max a holder only names (rank.ts, heads.ts rankHolders), failed ones last.
    The read then goes down that order, each holder filling the gaps the ones before it left (follow/read.ts). */
 
 const GUIDE_ANSWER_LIMIT = 20;
@@ -70,7 +69,7 @@ export interface FinderDeps {
     readonly now: () => number;
 }
 
-// A catalog page checked against the key log of the holder that signed it, read from that holder. A page someone else
+// A catalog page checked against the key set of the holder that signed it, read from that holder. A page someone else
 // handed on (a guide) must also be by the holder that answers at its address, as that holder's own catalog says there:
 // otherwise one holder could sign a page naming another's address, and its false claims would fail that one's spot
 // checks. `readThere` is a page read from its own address already.
@@ -79,21 +78,21 @@ export const checkPageAt = async (deps: Pick<FinderDeps, `node` | `net`>, page: 
     if (holder === undefined) {
         return fail(`it names no https address for its doors`);
     }
-    const keys = await readDoor(deps.net, holder, `keys`, { author: page.catalog.holder }, KeysAnswerSchema, signal);
+    const keys = await keysAt(deps, holder, page.catalog.holder, signal);
     if (!keys.ok) {
-        return fail(`its holder's key log could not be read there: ${keys.reason}`);
+        return fail(`its holder's key set could not be read there: ${keys.reason}`);
     }
-    const log = heldKeyLog(deps.node, page.catalog.holder, keys.value.statements);
-    if (!log.ok) {
-        return fail(`its holder's key log does not verify: ${log.reason}`);
+    const set = heldKeySet(deps.node, page.catalog.holder, keys.value);
+    if (!set.ok) {
+        return fail(`its holder's key set does not verify: ${set.reason}`);
     }
-    const checked = checkCatalogPage(page, log.value.state, suiteVerify);
+    const checked = checkCatalogPage(page, set.value.state, suiteVerify);
     if (!checked.ok || readThere) {
         return checked;
     }
     const own = await readDoor(deps.net, holder, `catalog`, {}, CatalogAnswerSchema, signal);
     const there = own.ok ? own.value.page : undefined;
-    return there !== undefined && there.catalog.holder === page.catalog.holder && there.catalog.url === page.catalog.url && checkCatalogPage(there, log.value.state, suiteVerify).ok
+    return there !== undefined && there.catalog.holder === page.catalog.holder && there.catalog.url === page.catalog.url && checkCatalogPage(there, set.value.state, suiteVerify).ok
         ? checked
         : fail(`the holder answering at ${page.catalog.url} is not ${page.catalog.holder}, which signed the page`);
 };
@@ -145,7 +144,7 @@ export const createFinder = (deps: FinderDeps) => {
         for (const { page, via, checked } of named.filter((each, at) => named.findIndex((other) => other.page.catalog.url === each.page.catalog.url) === at)) {
             const verdict = checked ? { ok: true as const, value: page.catalog } : await checkPageAt(deps, page, signal);
             if (!verdict.ok) {
-                problems.push(`${via} named ${page.catalog.url}, whose catalog does not check out against its own key log: ${verdict.reason}`);
+                problems.push(`${via} named ${page.catalog.url}, whose catalog does not check out against its own key set: ${verdict.reason}`);
                 continue;
             }
             const candidate = candidateOf(verdict.value, author, via);
@@ -191,36 +190,32 @@ export const mergeCandidates = (...lists: readonly (readonly Candidate[])[]): Ca
 };
 
 export interface RankDeps {
-    readonly node: NodeStore;
-    readonly roles: RoleStore;
+    readonly node: Pick<NodeStore, `heads` | `accept` | `acceptHusk`>;
+    readonly roles: Pick<RoleStore, `failed` | `recordCheck`>;
     readonly net: Pick<NodeNet, `get`>;
     readonly now: () => number;
 }
 
-// One served item, when it backs a count asked of a key: an envelope that verifies at that count, or a stub whose eraser
-// (held here or served by the holder) names that slot.
-const backs = async (deps: RankDeps, holder: Holder, state: KeyLogState, key: string, count: number, served: ServedEnvelope, signal: AbortSignal): Promise<boolean> => {
-    if (`head` in served) {
-        const checked = served.head.signer === key && served.head.n === count ? checkEnvelope(served, state, suiteVerify) : undefined;
-        if (checked?.ok === true) {
-            deps.node.accept(checked.value, { via: holder.url, receivedAt: deps.now() });
-        }
-        return checked?.ok === true;
-    }
-    if (served.erased.signer !== key || served.erased.n !== count) {
+// One served item, when it backs a count asked of a key: an envelope, or a husk, that verifies at that count. A husk is
+// as good as the envelope here: it shows the holder took the count, and what it dropped was its to drop.
+const backs = (deps: RankDeps, holder: Holder, state: KeySetState, key: string, count: number, served: ServedEnvelope): boolean => {
+    const checked = served.head.signer === key && served.head.n === count ? checkServed(served, state, suiteVerify) : undefined;
+    if (checked?.ok !== true) {
         return false;
     }
-    const held = deps.node.held(served.by)?.envelope;
-    const fetched = held === undefined ? await readDoor(deps.net, holder, `envelopes/ids`, { ids: served.by }, EnvelopesPageSchema, signal) : undefined;
-    const eraser = held ?? (fetched?.ok === true ? fetched.value.envelopes.find((each) => `head` in each) : undefined);
-    const checked = eraser === undefined || !(`head` in eraser) ? undefined : checkEnvelope(eraser, state, suiteVerify);
-    return checked?.ok === true && checkErased(served, checked.value).ok;
+    const meta = { via: holder.url, receivedAt: deps.now() };
+    if (checked.value.kind === `husk`) {
+        deps.node.acceptHusk(checked.value, meta);
+    } else {
+        deps.node.accept(checked.value, meta);
+    }
+    return true;
 };
 
 const lastHeld = (head: KeyHead): number | undefined => head.held.at(-1)?.[1];
 
 // A spot check of what a holder claims of an author: counts it says it holds, asked of it and checked.
-export const spotCheckClaim = async (deps: RankDeps, holder: Holder, state: KeyLogState, claim: AuthorHeads, signal: AbortSignal): Promise<{ readonly asked: number; readonly missed: readonly number[] }> => {
+export const spotCheckClaim = async (deps: RankDeps, holder: Holder, state: KeySetState, claim: AuthorHeads, signal: AbortSignal): Promise<{ readonly asked: number; readonly missed: readonly number[] }> => {
     const keys = claim.keys.toSorted((a, b) => sizeOf(b.held) - sizeOf(a.held)).slice(0, SPOT_CHECKED_KEYS);
     let asked = 0;
     const missed: number[] = [];
@@ -231,7 +226,7 @@ export const spotCheckClaim = async (deps: RankDeps, holder: Holder, state: KeyL
         for (const count of counts) {
             const page = await readDoor(deps.net, holder, `envelopes`, { author: claim.author, key: head.key, from: count, to: count }, EnvelopesPageSchema, signal);
             for (const served of page.ok ? page.value.envelopes : []) {
-                if (await backs(deps, holder, state, head.key, count, served, signal)) {
+                if (backs(deps, holder, state, head.key, count, served)) {
                     backed.push({ n: count });
                 }
             }

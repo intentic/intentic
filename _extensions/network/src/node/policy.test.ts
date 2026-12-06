@@ -8,21 +8,22 @@ const LIKE = `LikeAction/${`a`.repeat(32)}`;
 test(`authored content always waits for a yes`, () => {
     for (const key of [`SocialMediaPosting/3mabc2222222a`, `Article/3mabc2222222a`, `BlogPosting/3mabc2222222a`, `Comment/3mabc2222222a`, `Person/self`]) {
         expect(kindOf(key)).toBe(`authored`);
-        expect(routeOf({ key }, { interactions: `auto` })).toBe(`approve`);
+        expect(routeOf(key, { interactions: `auto` })).toBe(`approve`);
     }
 });
 
 test(`reactions and their undoing follow the interactions setting, a yes by default`, () => {
     for (const key of [LIKE, `ShareAction/${`b`.repeat(32)}`, `FollowAction/${`c`.repeat(32)}`]) {
         expect(kindOf(key)).toBe(`interaction`);
-        expect(routeOf({ key }, nodeSettingsOf({}))).toBe(`approve`);
-        expect(routeOf({ key }, { interactions: `auto` })).toBe(`auto`);
+        expect(routeOf(key, nodeSettingsOf({}))).toBe(`approve`);
+        expect(routeOf(key, { interactions: `auto` })).toBe(`auto`);
     }
 });
 
-test(`the catalog is the node's own, and an unknown type waits for a yes`, () => {
-    expect(routeOf({ key: `DataCatalog/self` }, { interactions: `auto` })).toBe(`node-only`);
-    expect(routeOf({ key: `Event/3mabc2222222a` }, { interactions: `auto` })).toBe(`approve`);
+test(`the catalog is the node's own, and an unknown type or a one-off waits for a yes`, () => {
+    expect(routeOf(undefined, { interactions: `auto` })).toBe(`approve`);
+    expect(routeOf(`DataCatalog/self`, { interactions: `auto` })).toBe(`node-only`);
+    expect(routeOf(`Event/3mabc2222222a`, { interactions: `auto` })).toBe(`approve`);
 });
 
 test(`settings the owner set wrong read as their defaults`, () => {

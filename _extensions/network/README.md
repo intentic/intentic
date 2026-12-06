@@ -98,16 +98,17 @@ curatedAt }`. The id is SHA-256 of the source id and native id.
 - **`proof`** is what was checked:
   - `status`: `verified`, `failed`, `pending` (signed, not checked yet) or `unsigned`.
   - `scheme`: `nostr-schnorr`, `atlas-falcon1024`, `atproto-repo`, `intentic-log` (a v1 or v2 log entry),
-    `intentic-envelope` (an intentic-network/3 envelope), or `https` for no signature at all.
+    `intentic-envelope` (an intentic-network/4 envelope), or `https` for no signature at all.
   - `signer`: the key, DID or fingerprint that signed.
   - `binding`: what ties the signer to the name on the card, as `{ kind: key | domain | handle | sandbox, value,
     verified, level? }`.
   - `via`: who relayed it.
-  - `checks`: one entry per step, each `content-hash`, `signature`, `repo-inclusion`, `log-inclusion`, `key-log`,
-    `witnesses`, `handle` or `domain`, with `ok` and the value it was about. The view words each step itself.
+  - `checks`: one entry per step, each `content-hash`, `signature`, `repo-inclusion`, `log-inclusion`, `key-set` (or
+    `key-log`, on an item an intentic-network/3 read stored), `witnesses`, `handle` or `domain`, with `ok` and the value
+    it was about. The view words each step itself.
   - `detail` and `checkedAt`.
 - **`original`** is the source's own payload as it arrived: the Nostr event, the Atlas envelope, the ATProto record's
-  repository proof (`{ uri, cid, did, rev, car }`), the sandbox's signed log entry, the intentic-network/3 envelope. RSS
+  repository proof (`{ uri, cid, did, rev, car }`), the sandbox's signed log entry, the intentic-network/4 envelope. RSS
   has none. "Verify again" and
   `reverify` run the check once more on it, so a record can be checked by anyone who holds it, not only when it was
   read.
@@ -235,8 +236,9 @@ root. Tests use saved fixtures and injected transports, with no live network.
 
 ## Publishing: the `intentic-network/1` log
 
-New posts and articles go to the sandbox's intentic-network/3 author (see **Publishing** under intentic-network/3 node);
-from 2026-12-04 to 2026-12-05 they went to an intentic-network/2 log, now read only. This log stays as it was: its doors
+New posts and articles go to the sandbox's intentic-network/4 author (see **Publishing** under intentic-network/4 node).
+From 2026-12-04 to 2026-12-05 they went to an intentic-network/2 log, and until 2026-12-06 to an intentic-network/3
+author, both now read only. This log stays as it was: its doors
 still serve every entry, the Published tab lists its entries under Earlier and can still withdraw one, and a draft
 already waiting in the queue is still written into it.
 
@@ -290,14 +292,15 @@ sequenceDiagram
 
 The draft reaches the queue through the daemon's own `POST /approvals` (declared in `permissions.daemon`), filed as
 `proposed`: that door refuses a program's token any `approved`, so only a person's yes moves it on. Settings for publishing: `requirePasskey` (a plain yes no longer publishes), `authorName`, `catalogKeywords`,
-`catalogLanguages`. `network_publish` filed v1 drafts until 2026-12-04; it now writes intentic-network/3 envelopes.
+`catalogLanguages`. `network_publish` filed v1 drafts until 2026-12-04; it now writes intentic-network/4 envelopes.
 
 ## Following other sandboxes
 
 A source of kind `intentic` is another sandbox's intentic-network/1 log, by its host or its own domain (`src/peers/`).
-A source of kind `intentic3` is an intentic-network/3 author (see **Following authors** under intentic-network/3 node),
-and one of kind `intentic2` an old v2 log that is moved to `intentic3` on its next read. The Peers tab follows either
-`intentic3` or `intentic`, v3 by default, and shows each one's version. `src/server/following.ts` wires the readers
+A source of kind `intentic4` is an intentic-network/4 author (see **Following authors** under intentic-network/4 node).
+One of kind `intentic2` (an old v2 log) or `intentic3` (an old v3 author) is moved to `intentic4` on its next read.
+The Peers tab follows either `intentic4` or `intentic`, v4 by default, and shows each one's version, with a v2 or v3
+source that is still waiting to move and why. `src/server/following.ts` wires the readers
 together.
 
 - **Pinning.** Its address is resolved as the s2s layer does (`_intentic.<domain>` TXT, then `/s2s/identity`, verified),
@@ -314,7 +317,7 @@ together.
   that log before, reads a consistency proof from the log's own door and cosigns (`ext:intentic.network/witness.cosign`
   over `{ origin, size, root, cosignedAt }`) only a checkpoint that extends the last one. A reader asks the witnesses in
   its `witnesses` setting after each sync and counts the cosignatures that verify. A log cannot show two readers two
-  histories and get both cosigned by one witness. It cosigns v1 checkpoints only: intentic-network/3 has no checkpoints.
+  histories and get both cosigned by one witness. It cosigns v1 checkpoints only: intentic-network/4 has no checkpoints.
 - **Mirrors** (`mirrorMode`, off by default): `mirror/<fingerprint base32>/log/checkpoint|log/entries|identity` serve a
   verified copy of a followed log in good standing, the origin's shapes, so a reader can sync while the origin sleeps
   and still verify against the origin's keys.
@@ -339,17 +342,19 @@ statement) was planned and is not built; nor is pushing a mirror to outside stor
 mirror or guide mode is turned on by default for hosted sandboxes, someone should weigh what serving other people's
 content means for moderation (the EU Digital Services Act's hosting duties).
 
-## intentic-network/3 node
+## intentic-network/4 node
 
-The node of [`@intentic/network-protocol`](../../_shared/network-protocol) lives in `src/node/`. Its author is a public
-key: `inp://<author id>`, the id of the genesis key of a key log whose device keys sign. The sandbox's own author's
-genesis key is its s2s/2 key. Each record travels in an envelope that one device key signed on its own, at the next
-count of that key, and is named by the hash of its signed head. A host is only where an author can be found. The node
-holds its own author's envelopes and those of every author it follows or was delivered, and serves them all, so it is a
-holder like any other. It shares nothing with the v1 log but the database file, the public-host guard
-(`src/net/public.ts`), the s2s address resolution (`src/peers/net.ts`) and the approvals door. `server.ts` wires it in at
-one place: its tools join the tool list, its drafts are tried first in the approvals hand-over, and its doors are tried
-first among the public routes.
+The node of [`@intentic/network-protocol`](../../_shared/network-protocol) lives in `src/node/`. Its author is
+`inp://<author id>`, where the author id (`ia…`) is the hash of the inception statement that started its key set. Device
+keys come into the set and leave it by signed statements. The sandbox's own author's inception brings in its s2s/2 key.
+Each record travels in an envelope that one device key signed on its own, at the next count of that key, and is named by
+the hash of its signed head. A record's key (`<Type>/<rkey>`) comes from its data: a post, an article, a blog post or a
+comment carries its rkey as `identifier`, a like, a share or a follow is keyed by its target, and a profile or a catalog
+is `self`. A host is only where an author can be found. The node holds its own author's envelopes and those of every
+author it follows or was delivered, and serves them all, so it is a holder like any other. It shares nothing with the v1
+log but the database file, the public-host guard (`src/net/public.ts`), the s2s address resolution (`src/peers/net.ts`)
+and the approvals door. `server.ts` wires it in at one place: its tools join the tool list, its drafts are tried first
+in the approvals hand-over, and its doors are tried first among the public routes.
 
 ```mermaid
 sequenceDiagram
@@ -357,71 +362,93 @@ sequenceDiagram
   participant A as A's node
   participant R as Any reader
   B->>B: sign Comment (parentItem inp://a/SocialMediaPosting/<rkey>) at B's next count
-  B->>A: POST v3/deliver { to: a, envelope, statements, pow }
-  A->>A: check B's key log, the envelope, an edge to one of A's records
-  R->>A: GET v3/index/refs?target=inp://a/SocialMediaPosting/<rkey>
-  R->>B: GET v3/keys?author=b
-  R->>R: checkEnvelope each item against its own author's key log
+  B->>A: POST v4/deliver { to: a, envelope, statements: B's signer from its inception, pow }
+  A->>A: check B's key set, the envelope, an edge to one of A's records
+  R->>A: GET v4/index/refs?target=inp://a/SocialMediaPosting/<rkey>
+  R->>B: GET v4/keys?author=b (paged)
+  R->>R: checkEnvelope each item against its own author's key set
 ```
 
-- **Tables** (migration 8, `src/node/schema.ts`, all prefixed `node3_`): every envelope held, by author, device key,
-  lane and count, with where it came from (`node3_envelopes`, its JSON NULL once erased); the slots erased and by which
-  envelope (`node3_erasures`); key logs (`node3_statements`) and the highest count seen per device key (`node3_heads`);
-  the reverse index of current public records (`node3_edges`) and their words (`node3_texts`, FTS5 where SQLite has it);
-  drafts waiting for a yes (`node3_drafts`); the sandbox's own author (`node3_self`); hosts proven to be an author's own
-  node (`node3_locators`); and deliveries waiting (`node3_outbox`). Migration 9 (`src/node/follow/follow-store.ts`) adds
-  `follow3_authors`, one row per followed author. The v2 tables above them (`node_*`, `follow_authors`,
-  `follow_entries`) are kept as they were and only read. Migration 10 (`src/node/roles/role-schema.ts`) adds the
-  roles' tables: a shelter's inbox (`node3_inbox`) and the nonces of signed requests it took (`node3_nonces`), this
-  author's shelters as last reached (`node3_shelters`), a registry's scope (`node3_scope`), a guide's holders and their
-  checked catalog pages (`guide3_holders`, `guide3_pages`, `guide3_entries`), a reader's spot checks (`node3_checks`),
-  and the holders each followed author's last read weighed (`follow3_authors.ranked`).
-- **Key log** (`self.ts`). On first use the node signs a genesis statement with the sandbox's current s2s/2 key, and
-  that key's id becomes the author id for good. The genesis names the sandbox's recovery key by the `isr2:` fingerprint
-  its identity document publishes, when it has one. When the sandbox rotates its s2s key and the new identity
-  document's `prev` vouches for it by key, the node adds a statement that brings in the new key and retires the old one
-  at the last count it used, so the author stays the same. When the owner recovers the sandbox and the `prev` is the
-  vouch of the recovery key the genesis named, the node does the same, retiring every key of this sandbox still in
-  force at the last count it used. The log is checked again at most once a minute, and at once when a signature comes
-  back from a key the node did not expect.
-- **Writer** (`writer.ts`). One envelope at a time, behind a lock. It checks the record against its profile, builds the
-  head (the device key's next count, a signed time later than the author's last, the record's digest, what it erases,
-  and a person's passkey co-signature as `cosign` when there is one), and signs it through
-  `api.identity.sign("envelope", head)`. It checks the result as any reader would, against the author's own key log,
-  then keeps it, its erasures and its index in one transaction. A signature that fails writes nothing. One that came
-  back from a new key is thrown away, and the envelope is written again once the key log has followed.
+- **Tables** (migration 11, `src/node/schema.ts`, all prefixed `node4_`): every envelope held, by author, device key,
+  lane and count, with its record key, the envelope a DeleteAction names, whether only its husk is left and which
+  DeleteAction covered it, and where it came from (`node4_envelopes`); key statements, in the order the set used them
+  (`node4_statements`), and the highest count seen per device key (`node4_heads`); the reverse index of the public
+  records that stand (`node4_edges`) and their words (`node4_texts`, FTS5 where SQLite has it); drafts waiting for a yes
+  (`node4_drafts`); the sandbox's own author (`node4_self`); hosts proven to be an author's own node
+  (`node4_locators`); and deliveries waiting (`node4_outbox`). Migration 12 (`src/node/follow/follow-store.ts`) adds
+  `follow4_authors`, one row per followed author. Migration 13 (`src/node/roles/role-schema.ts`) adds the roles'
+  tables: a shelter's inbox (`node4_inbox`) and the nonces of signed requests it took (`node4_nonces`), this author's
+  shelters as last reached (`node4_shelters`), a registry's scope (`node4_scope`), a guide's holders and their checked
+  catalog pages (`guide4_holders`, `guide4_pages`, `guide4_entries`) and a reader's spot checks (`node4_checks`). The v3
+  tables (`node3_*`, `follow3_authors`, `guide3_*`) and the v2 ones (`node_*`, `follow_authors`, `follow_entries`) are
+  kept as they were. v3 data is not carried into v4, since author ids changed. It is only read: the sandbox's own v3
+  envelopes under Earlier, and a followed v3 author's host when its source moves (below).
+- **Key set** (`self.ts`, `key-sets.ts`). On first use the node signs an inception with the sandbox's current s2s/2
+  key, and the inception's hash becomes the author id for good. The inception names the sandbox's recovery key by the
+  `isr2:` fingerprint its identity document publishes, when it has one. When the sandbox rotates its s2s key and the
+  new identity document's `prev` vouches for it by a key in the set, the node writes a handover that the new key signs.
+  The handover wraps that vouch and retires the old key at the counts it reached (`retires`), so the author stays the
+  same. When the owner recovers the sandbox and the `prev` is the vouch of the recovery key the inception named, the
+  node writes the same handover. This one removes every key of this sandbox still in force, at the counts this node
+  reached with it (`removes`, at most 8). A rotation is handed over as soon as the node sees it. That happens at the
+  next write, delivery or signed page, and at every pass of the roles poll (`roles.ts`). So two rotations in a row are
+  both followed unless both fall between two passes. The daemon keeps only the latest vouch, so a rotation the node
+  never saw leaves the new key vouched for by a key the set never took in. The node then writes nothing and says so,
+  and only a recovery of the sandbox brings its key back in. The set is checked again at most once a minute, and at
+  once when a signature comes back from a key the node did not expect. For any author, the node keeps the statements
+  `checkKeySet` used, the void ones, plus up to 64 that wait on one it lacks, and at most 1024 in all. Of each it keeps
+  the copy whose signature `checkKeySet` verified, or, when none could be checked yet, the copy it already held: a
+  statement's id leaves its signature out, so another holder can serve it under one that does not verify, and that copy
+  never replaces a good one.
+- **Writer** (`writer.ts`). One envelope at a time, behind a lock. It checks the record with `checkRecord` (its profile,
+  and that a work carries its `identifier`). It builds the head `{ v: 4, author, signer, n, at, body }`: the device
+  key's next count, a signed time later than the author's last, the record's digest, and a person's passkey co-signature
+  as `cosign` when there is one. It signs the head through `api.identity.sign("envelope", head)`. It checks the result
+  as any reader would, against the author's own key set, then keeps it and settles its key in one transaction. A
+  signature that fails writes nothing. One that came back from a new key is thrown away, and the envelope is written
+  again once the key set has followed.
+- **Settling** (`node-store.ts`). Each envelope taken in, written or received, settles the records around it with the
+  protocol's `stateOf`: the versions at its key, the envelope a DeleteAction names, and the DeleteActions that name any
+  of them. The latest version at a key stands (the later `at`, ties to the greater id). A DeleteAction by key takes down
+  every version at that key it is later than. A DeleteAction by envelope takes down a one-off. The node drops the
+  content of what is deleted and of what a later version superseded, keeping each one's husk (`{ head, sig }`), which
+  still verifies and keeps its count accounted for. It keeps DeleteActions and consensus-tier records
+  (`additionalType: intentic-ledger/1`) whole. The index follows what stands, and a shelter's inbox drops a delivery
+  whose content went.
 - **Policy** (`policy.ts`, `publishing.ts`):
-  - Authored content (`SocialMediaPosting`, `Article`, `BlogPosting`, `Comment`, `Person`) waits for a person's yes in
-    the approvals queue. Its queue item id starts `network3-`, and its digest is the protocol's `approvalDigest` of
-    exactly what will be signed: the author, op, key, record digest and erasures. A passkey co-signature is offered, or
-    required when `requirePasskey` is on, and is checked over that digest before the envelope is signed.
+  - Authored content (`SocialMediaPosting`, `Article`, `BlogPosting`, `Comment`, `Person`), and any DeleteAction of it,
+    waits for a person's yes in the approvals queue. Its queue item id starts `network4-`. Its digest is the
+    protocol's `approvalDigest({ author, body })` over exactly the record that will be signed. A passkey co-signature
+    is offered, or required when `requirePasskey` is on, and is checked over that digest before the envelope is signed.
   - Likes, shares and follows, and taking one back, follow the `interactions` setting: `approve` (the default) files
-    them the same way, and `auto` writes them at once.
+    them the same way, and `auto` writes them at once. Taking one back is a DeleteAction of its key.
   - `DataCatalog/self` is the node's own. It is rewritten by itself whenever the set of types the author holds changes,
     with keywords and languages from `catalogKeywords` and `catalogLanguages`.
-  - Any other type waits for a yes. A choice that changes nothing (the same record already at its key, a del of
-    nothing) files nothing.
+  - Any other type waits for a yes. A choice that changes nothing (the same record already at its key, a DeleteAction
+    of nothing) files nothing.
 - **Publishing** (`build.ts`, `node-service.ts`). The composer in Settings › Network › Published and `network_publish`
   write a `SocialMediaPosting` (its text), an `Article` or a `BlogPosting` (a headline, or the opening line when there
-  is none, a body and an https link), with keywords and a language. Each goes through the policy above. The Published
-  tab lists the author's envelopes newest first, without the catalog, with a link to the signed catalog. Withdraw on a
-  current post or article files a `del` that erases every version held at that key (`POST /x/<id>/retract/<envelope
-  id>`). An erased envelope leaves only a stub: its author, key, count and the envelope that erased it.
-- **Earlier** (`earlier-v2.ts`). What the sandbox published to its intentic-network/2 log is listed under Earlier, read
-  only: nothing new is written to it, and its doors are gone. The v1 log follows it, still served and still
-  withdrawable.
+  is none, a body and an https link), with keywords and a language, at a new time id. Given an `identifier`
+  (`network_publish`, `POST /x/<id>/publish`), they write a new version at that key instead, which replaces it for
+  every reader. Each goes through the policy above. The Published tab lists the author's envelopes newest first,
+  without the catalog, with a link to the signed catalog. Withdraw on a current post or article files a DeleteAction of
+  its key (`POST /x/<id>/retract/<envelope id>`). Every version at that key keeps only its husk, here and at every
+  holder that takes the DeleteAction.
+- **Earlier** (`earlier/`). What the sandbox published as its intentic-network/3 author, and
+  before that to its intentic-network/2 log, is listed under Earlier, read only: nothing new is written to either, and
+  their doors are gone. The v1 log follows them, still served and still withdrawable.
 - **Doors** (`doors.ts`, `catalog.ts`, `stream.ts`, `deliver.ts`). Every read door of the protocol is served under
-  `/door/intentic.network/v3/` and declared in the manifest. Queries are read with the protocol's schemas and answered
+  `/door/intentic.network/v4/` and declared in the manifest. Queries are read with the protocol's schemas and answered
   in its shapes, over every author the node holds:
 
   | Door | Limits (per caller a minute, a day) |
   | --- | --- |
-  | `GET keys?author=`, `envelopes?author=&key=&from=&to=` (a page of counts, erased slots as stubs), `envelopes/ids?ids=`, `heads?authors=` | 120, no day cap |
-  | `GET stream`: server-sent `envelope` and `keys` events as the node takes them; ten minutes a stream, a comment every 25 s, at most 32 at once | 10, 5000 |
-  | `GET record?author=&key=`: the envelope now at a key | 120, no day cap |
+  | `GET keys?author=&cursor=` (the key set, 64 statements a page, 404 when none is held), `envelopes?author=&key=&from=&to=` (a page of counts, each whole or as its husk), `envelopes/ids?ids=`, `heads?authors=` (husks counted as held) | 120, no day cap |
+  | `GET stream`: server-sent `envelope` (whole or a husk) and `keys` events as the node takes them; ten minutes a stream, a comment every 25 s, at most 32 at once | 10, 5000 |
+  | `GET record?author=&key=`: the latest version at a key, a record or the DeleteAction that took it down | 120, no day cap |
   | `GET blob` (answers 404: no blobs yet), `labels?subject=` (the labels this holder signed about authors the owner refused) | 60, no day cap |
   | `GET index/refs?target=&rel=&cursor=&limit=`: envelopes, oldest first | 60, 20000 |
-  | `GET index/counts?target=`: current records per relation (`<Type>.<property>`, e.g. `Comment.parentItem`) | 120, no day cap |
+  | `GET index/counts?target=`: records that stand, per relation (`<Type>.<property>`, e.g. `Comment.parentItem`) | 120, no day cap |
   | `GET index/search?q=&type=&lang=&author=&cursor=&limit=`: envelopes, newest first | 30, 10000 |
   | `GET catalog?cursor=&author=`: the signed catalog, `registry` and whichever other roles are on, 128 authors a page, the own author first | 60, no day cap |
   | `POST deliver`: a body of at most 1 MB, a solved proof of work, and 20 a minute per sender counted by the node | 30, 5000 |
@@ -434,68 +461,75 @@ sequenceDiagram
   changed (or the roles did), at most every 30 s. It names the proof of work `deliver` asks (16 bits by default), and
   `guide/announce` asks when the guide is on (16 bits). A role's doors answer 404 while the role is off. No door is
   declared `wakes` (see Not built yet), so a shelter should be a sandbox that stays awake.
-- **Deliver intake** (`deliver.ts`). A delivery names its recipient, carries the envelope and the sender's key log (at
-  most 16 statements), and a proof of work over the holder, the recipient and the envelope's id. The node takes
-  deliveries for its own author, and for the authors it shelters (see Roles). It checks the work, the key log and the envelope against it, and that the
-  envelope concerns its author: the record names the author or one of its records, or it is a newer version, or an
-  erasure, of something of the sender's the node already holds. Only then does it keep the statements and the envelope
-  with its index, in one transaction. A sender over its rate gets 429 with `Retry-After`. An envelope already held is
-  accepted again with nothing written, and a sealed one is refused.
-- **Outbox** (`outbox.ts`). After a write whose record names another author, or that replaces a version that did, the
-  envelope is queued for each such author. A delivery goes to the shelters that author's `Person/self` lists, else to
-  its own node as proven by its locator. It is retried with a back-off from 30 s to 6 h, honouring `Retry-After` on a
-  429 or 503, and given up after 20 tries, 7 days, or three 404s. The proof of work is solved locally, refused above 22
-  bits. Every request goes through the public-host guard.
+- **Deliver intake** (`deliver.ts`). A delivery names its recipient and carries the envelope and the sender's
+  statements that read its signer in from the inception (`ancestryOf`, at most 32). It also carries a proof of work
+  over the holder, the recipient and the envelope's id. So a node that holds none of the sender's key set still checks
+  it. The node takes deliveries for its own author, and for the authors it shelters (see Roles). It checks the work, the
+  key set and the envelope against it. It also checks that the envelope concerns its author: the record names the
+  author or one of its records, or it is a newer version or a DeleteAction of something of the sender's the node
+  already holds. Only then does it merge the statements and keep the envelope, settled, in one transaction. A sender
+  over its rate gets 429 with `Retry-After`. An envelope already held is accepted again with nothing written, and a
+  sealed one is refused.
+- **Outbox** (`outbox.ts`). After a write whose record names another author, or that replaces or deletes a version that
+  did, the envelope is queued for each such author, with the statements that read its signer in. A delivery goes to the
+  shelters that author's `Person/self` lists, else to its own node as proven by its locator. It is retried with a
+  back-off from 30 s to 6 h, honouring `Retry-After` on a 429 or 503, and given up after 20 tries, 7 days, or three
+  404s. The proof of work is solved locally, refused above 22 bits. Every request goes through the public-host guard.
 - **Tools** (`node-tools.ts`):
-  - `network_react` (`action`: like, share or follow; `target`; `undo`);
+  - `network_react` (`action`: like, share or follow; `target`; `undo`, which files a DeleteAction of the action's key);
   - `network_comment` (`text`, `parentItem`, `inLanguage`; the comment joins the parent's thread, `isPartOf`, when the
     parent is a comment this node holds);
   - `network_thread` (`target`, `rel` as `<Type>.<property>`, `limit`). It reads this node's own index for its own
     records. For another author's record it asks that author's holders, and checks every envelope against its own
-    author's key log before showing its words; what does not verify is left out and named. Thread text is fenced as
+    author's key set before showing its words; what does not verify is left out and named. Thread text is fenced as
     outside data, as `src/server/fence.ts` does.
-- **Following authors** (`src/node/follow/`, a source of kind `intentic3`, read by the poller like any source), by its
+- **Following authors** (`src/node/follow/`, a source of kind `intentic4`, read by the poller like any source), by its
   author id or by a locator (a sandbox host or its own domain):
   - *Locator* (`authors.ts` `resolveLocator`). The address is resolved the s2s way. The node then reads the catalog
-    there, the key log of the author that signed it, and checks that the s2s identity document names a key in force in
-    that log. The source keeps the author it first found. A locator that later answers as another author is reported
-    on the source, not followed.
+    there and the key set of the author that signed it, page by page from the `keys` door (at most 16 pages). It checks
+    that the s2s identity document names a key in force in that set. The source keeps the author it first found. A
+    locator that later answers as another author is reported on the source, not followed.
   - *Holders* (`src/node/client/`). The candidates are the author's own nodes (proven locators), the shelters its
     `Person/self` lists, any extra holder given, and the registries the guides in the `guides` setting name for it (and
-    this sandbox's own guide, when it is one). A guide's answer is trusted for nothing: each catalog page it hands over
-    is checked against the key log of the registry that signed it, read from that registry, and that registry's own
-    catalog must name the same holder at the same address, so no holder can pin its claims on another's address. The
-    key log is merged from what this node holds and what the holders serve, and checked, the genesis held here standing
-    against any other (the protocol's genesis rule); a node keeps one chain per author, the one the check settled on.
+    this sandbox's own guide, when it is one). A guide's answer is trusted for nothing. Each catalog page it hands over
+    is checked against the key set of the registry that signed it, read from that registry. That registry's own catalog
+    must name the same holder at the same address, so no holder can pin its claims on another's address. The author's
+    key set is merged from what this node holds and what up to four holders serve, and checked with `checkKeySet`.
   - *Ranking and spot checks* (`client/rank.ts`, `client/holders.ts`). Each candidate's claim of the author is weighed:
-    a registry's by its signed catalog entry, any other's by its `heads` door, cut to the key log. Up to three
-    registries' claims are spot-checked: on the two keys they claim most of, two counts drawn at random and always the
-    highest they claim, each asked of them and checked (an envelope that verifies at that count, or a stub its eraser
-    explains). A registry that cannot back a count has failed: the check is kept (`node3_checks`), it ranks last at
-    this reader from then on and its claims are left out of what is known. The candidates are read in order of
-    coverage against the merged heads (`rankHolders`), and the Peers tab shows each one: its role, what it holds of
-    what is known, the guide that named it, whether it answered, whether the read took anything from it, and its spot
-    check.
-  - *Reading* (`read.ts`). From each holder, its heads for the author, cut to the key log. Then, per device key, the
-    counts this node lacks among those the holder holds, page by page. Every envelope is checked against the key log
-    before it is kept, and every stub against the envelope that erased it. A later holder fills the gaps an earlier one
-    left. At most 2000 envelopes a read.
+    a registry's by its signed catalog entry, any other's by its `heads` door, cut to the key set. The ranking and the
+    coverage take an optional `weight` (the protocol's `Weight`: what a range of counts is worth); nothing passes one
+    yet, so every count weighs the same. Up to three registries' claims are spot-checked: on the two keys they claim most of, two counts drawn at random and always the highest they claim. Each
+    count is asked of them and checked: an envelope or a husk that verifies at that count backs it. A registry that
+    cannot back a count has failed. The check is kept (`node4_checks`), and the registry ranks last at this reader from
+    then on. What is known is only what was shown: per key, the highest count this node holds verified, the counts the
+    spot checks fetched included. No claim raises it, and each claim's max is cut to that or to the last count the claim
+    says it holds, so a holder naming a huge max neither makes the others look incomplete nor costs the reader a thing.
+    The candidates are read in order of coverage against that (`rankHolders`). The Peers tab shows each one: its role, what it holds of what is known, the guide that named
+    it, whether it answered, whether the read took anything from it, and its spot check.
+  - *Reading* (`read.ts`). From each holder, its heads for the author, cut to the key set. Then, per device key, the
+    counts this node lacks among those the holder holds, page by page. Each one served is checked against the key set
+    with `checkServed` before it is kept, a husk by its signed head since its content is gone. A later holder fills the
+    gaps an earlier one left. At most 2000 envelopes a read.
   - *Duplicates.* Up to four counts this node already held are asked again of each holder. Another envelope at a count
     held is kept beside the first, and the device key shows as flagged. Nothing holds the source: it stays on and is
     read as before.
-  - *Coverage*, per device key: the counts held of the highest count seen, and whether it is flagged. The Peers tab
-    shows it with the holders that answered. A gap is shown, not judged.
-  - *Commit.* In one transaction, each record key whose current version changed since the last read becomes a feed
-    item, or leaves the feed when its version is a del, was erased, or is a type the feed does not draw.
-  - *Feed items* (`follow-items.ts`): one per record key, its native id the record reference
-    `inp://<author>/<Type>/<rkey>`, which is also what likes and comments name. The proof's scheme is
-    `intentic-envelope`: the device key that signed it, bound to the author id, with checks for the signature and the
-    key log. The original is the envelope, so Verify again re-checks it against the key log as the node holds it then
-    (`src/server/verify/reverify.ts`).
-  - *Moving v2 sources* (`migrate.ts`). A source of kind `intentic2` is moved on its next read: when its address proves
-    an author as above, it becomes `intentic3` under the same id, keeping its label, switch, items and curation. One
-    that cannot move stays `intentic2`, and its read fails saying why, on its source and on its Peers row when it has
-    one. Adding a source as `intentic2` adds it as `intentic3`.
+  - *Coverage*, per device key: the counts held, husks included, of the highest count seen, and whether it is flagged.
+    The Peers tab shows it with the holders that answered. A gap is shown, not judged.
+  - *Commit.* In one transaction, each reference whose standing record changed since the last read becomes a feed item.
+    It leaves the feed when nothing stands there any more (a DeleteAction took it down) or its record is a type the feed
+    does not draw. A version at the same key replaces the item.
+  - *Feed items* (`follow-items.ts`): one per reference, its native id the reference the record stands at
+    (`inp://<author>/<Type>/<rkey>`, or `inp://<author>/<envelope id>` for a one-off), which is also what likes and
+    comments name. The proof's scheme is `intentic-envelope`: the device key that signed it, bound to the author id,
+    with checks for the signature and the key set (`key-set`). The original is the envelope, so Verify again re-checks it
+    against the key set as the node holds it then (`src/server/verify/reverify.ts`).
+  - *Moving v2 and v3 sources* (`migrate.ts`). A source of kind `intentic2` or `intentic3` is moved on its next read.
+    Its locator is its address, or, for a v3 source followed by its old `ik…` author id, the host its v3 row says it
+    was found at. When that locator proves a v4 author as above, the source becomes `intentic4` under the same id,
+    keeping its label, switch, items and curation. One that cannot move stays as it is, and its read fails saying why,
+    on its source and on its Peers row. A v3 source with neither a host nor a domain cannot move, since an `ik…` id
+    names nothing in v4: the owner follows it again by its host, domain or new author id. Adding a source as
+    `intentic2` or `intentic3` adds it as `intentic4`, and an `ik…` address is refused, saying why.
 
 ### Roles (`src/node/roles/`)
 
@@ -508,93 +542,104 @@ content. Until then they stay off by default.
 - **Shelter** (`shelter.ts`, `roleShelter`, `shelterAuthors`). It admits the authors `shelterAuthors` names: an author
   id as it is, a host or domain resolved to the author whose node it is (kept ten minutes; one that cannot be checked
   keeps the author it resolved to before). Admission by rent is for later. For an admitted author:
-  - `POST push` takes its own envelopes and new statements of its key log under a request it signed for this shelter
+  - `POST push` takes its own envelopes, with the key statements it carries, under a request it signed for this shelter
     (`signed.ts`: method, path, this holder, within five minutes, a nonce never seen, the body digest, a signer in
-    force). Each envelope is checked against the key log and refused one by one, saying why. An unadmitted author gets
-    403, an unsigned or malformed body 400, a request that fails 401.
+    force). The statements are merged into the author's key set, and each envelope is checked against it and refused
+    one by one, saying why. A push carries whole envelopes only: what the author dropped to a husk reaches the shelter
+    as the DeleteAction or later version that settles it there. An unadmitted author gets 403, an unsigned or malformed
+    body 400, a request that fails 401.
   - The read doors serve what it pushed while it sleeps, and the catalog marks it `shelter: true`.
   - `POST deliver` for it is checked as a delivery to this node would be, then held in its inbox (and kept and indexed
     when public, so replies show while it sleeps) until it pulls with `POST inbox`, a signed request, and acknowledges
-    the ids, which the shelter then drops. A delivery its sender erases leaves the inbox when the eraser reaches the
-    shelter, and one that arrives after its eraser is not held.
+    the ids, which the shelter then drops. A delivery whose sender deletes it leaves the inbox when the DeleteAction
+    reaches the shelter, and one that arrives after its DeleteAction is not held.
   - Bounds: 64 MB of envelopes per author (a push past it is refused), 1000 deliveries or 16 MB per inbox (a delivery
     past it gets 429 with an hour's `Retry-After`).
 - **Registry** (`registry.ts`, `roleRegistry`, `registryAuthors`, `registryTypes`, `registryLanguages`). Its scope is
-  every intentic-network/3 author this sandbox follows, the authors `registryAuthors` names, the authors it shelters,
+  every intentic-network/4 author this sandbox follows, the authors `registryAuthors` names, the authors it shelters,
   and up to 50 authors per word that the guides list with a type or language it names (each page checked against its
   own registry first). Each pass, up to 32 authors not synced for 15 minutes (or whose last sync failed) are read as a
   follower reads them (above): every holder ranked, spot-checked and read in order, each filling the gaps the ones
-  before left, every envelope verified against the key log before it is kept. A sheltered author's pushes are its sync.
-  The catalog then lists them with their heads and gaps, the registry's types and languages, and the holders it read
-  from as `peers`. The Roles tab shows each author, why it is in scope, what is held of what is known, its gaps, and
-  every holder the sync weighed.
+  before left, everything served checked before it is kept. A sheltered author's pushes are its sync. The catalog then
+  lists them with their heads and gaps, the registry's types and languages, and the holders it read from as `peers`.
+  The Roles tab shows each author, why it is in scope, what is held of what is known, its gaps, and every holder the
+  sync weighed.
 - **Guide** (`guide.ts`, `roleGuide`, `guideSeeds`). It hears of holders three ways, so no single list is where
   discovery starts: its seed list, an announcement (`POST guide/announce`, which pays proof of work over
   `{ door: "announce", holder, url }` and carries no trust), and the `peers` of every catalog page it read (gossip).
-  It keeps up to 1000 holders: past that, gossip adds none and an announcement of a holder it does not know gets 503. Each pass it reads up to 16 holders not read for 30 minutes, from the holder itself, up to 8 pages
-  each, and keeps a holder's pages only when every one checks against the key log that holder serves for itself and
-  names the address it was read at; one that fails keeps its last good pages and shows the problem. `GET guide/search`
-  answers by author, type, language or words with those signed pages, best coverage first: for an author, each page's
-  coverage of it against what all the pages together claim; otherwise how many counts of the matching authors a page
-  claims. Its own catalog says `guide` and names its best holders as `peers`.
+  It keeps up to 1000 holders: past that, gossip adds none and an announcement of a holder it does not know gets 503.
+  Each pass it reads up to 16 holders not read for 30 minutes, from the holder itself, up to 8 pages each. It keeps a
+  holder's pages only when every one checks against the key set that holder serves for itself and names the address it
+  was read at; one that fails keeps its last good pages and shows the problem. `GET guide/search` answers by author,
+  type, language or words with those signed pages, best coverage first: for an author, each page's coverage of it
+  against what all the pages together claim; otherwise how many counts of the matching authors a page claims. Its own
+  catalog says `guide` and names its best holders as `peers`.
 - **Refused** (`labels.ts`, `refused`). One line per author (or any `inp:` reference) with a label word and a note.
   A refused author's push and sync are refused, it is listed on no catalog page, and the label, signed by this
   sandbox's device key as holder, rides on the refusal and is served at `GET labels`.
 - **This author's shelters** (`client/shelter-client.ts`). Settings › Network › Published names them, first preferred;
   saving files this author's `Person/self` with them as `ContactPoint`s of type `shelter` (its other fields and contact
   points kept), for a person's yes like any profile change. After every write, and in `api.sleep.beforeSleep` right
-  before a hosted sandbox sleeps, each shelter is asked what it holds (`heads`, `keys`) and what it lacks is pushed (up
-  to 64 envelopes and under 900 KB a request, with the key log statements it lacks), under a request this sandbox's
-  device key signs for that shelter, whose catalog is checked against its own key log first. In the poll the "Read
-  Network sources" automation fires, each shelter's inbox is pulled, every delivery checked against its sender's key log
-  and kept, and acknowledged. The Published tab shows each shelter: what it holds of what this author has, when it was
-  last pushed to and pulled from, and what went wrong.
-- **When the work runs** (`roles.ts`): in that poll (the shelters, then the guide's pass, then the registry's), on
-  Run now in the Roles tab, and every five minutes while the backend runs (the guide's and registry's passes, each
-  gated by its own gap).
+  before a hosted sandbox sleeps, each shelter is asked what it holds (`heads`, `keys`). What it lacks is pushed: up
+  to 64 envelopes and under 900 KB a request, with the key statements it lacks, at most 32 a request. Each request is
+  signed by this sandbox's device key for that shelter, whose catalog is checked against its own key set first. In the
+  poll the "Read Network sources" automation fires, each shelter's inbox is pulled, every delivery checked against its
+  sender's key set and kept, and acknowledged. The Published tab shows each shelter: what it holds of what this author
+  has, when it was last pushed to and pulled from, and what went wrong.
+- **When the work runs** (`roles.ts`): in that poll (this author's key set first, so a rotation is handed over, then the
+  shelters, the guide's pass and the registry's), on Run now in the Roles tab, and every five minutes while the backend
+  runs (the guide's and registry's passes, each gated by its own gap).
 
 Suites, all behind `fake-door.testing.ts`, which lets through only the routes the manifest declares:
-- `node.integration.test.ts`: A posts on a person's yes. B follows A by its host and comments (on a yes) and likes (on
-  its own); B's outbox delivers both, and A counts and serves them. Both thread tools see them. A withdraws the post,
-  and B's next read drops it from the feed and erases its copy. A delivery A's door refuses with 503 and
-  `Retry-After` is tried again after it, until accepted.
+- `node.integration.test.ts`: A posts on a person's yes. B follows A by its host. A edits the post by its identifier,
+  and B's feed item is replaced. B comments (on a yes), rotates its s2s key, and likes (on its own). B's outbox delivers
+  both, and A, which held none of B's statements, reads B's signer in from what each delivery carries. A counts and
+  serves them, and both thread tools see them. B takes its like back, and the count drops. A withdraws the post: A and
+  B keep only husks, B's feed drops it, and B's coverage still counts every count. A delivery A's door refuses with 503
+  and `Retry-After` is tried again after it, until accepted.
 - `follow/follow.integration.test.ts`: a count A's own node withholds is filled from another holder. A second envelope
   at a count, signed with A's key, flags the key without holding the source. A rotation of A's s2s key keeps the
-  author, and Verify again passes over both keys. So does a recovery through A's recovery key, B verifying the lost
-  key's envelope and the new key's. An `intentic2` source moves to `intentic3`, and one that cannot says why.
+  author, and Verify again passes over both keys. Two rotations with a pass of the roles between them are both
+  followed, and two with none between them stop the writer, saying why. A recovery through A's recovery key keeps the
+  author too, B verifying the lost key's envelope and the new key's. `intentic2` and `intentic3` sources move to
+  `intentic4`, and one that cannot says why.
 - `publish.integration.test.ts`: the composer's round trip through the real activation, read back and verified from the
-  public doors alone, including withdrawal, the catalog, an altered approval, a forged co-signature and a required
-  passkey. `writer.integration.test.ts` covers erasure, a failed signer and one record per key, `policy.test.ts` the
-  policy, and `wiring.integration.test.ts` the real activation.
+  public doors alone, including an edit by identifier, withdrawal, the catalog, an altered approval, a forged
+  co-signature and a required passkey. `writer.integration.test.ts` covers DeleteActions and husks, edits, heads, the
+  consensus tier, a failed signer, undoing a like, key statements waiting on one not held, and which copy of a
+  statement is kept (one whose signature verifies, never traded for one that does not). `client/rank.test.ts` covers
+  ranking against shown maxima only. `policy.test.ts` covers
+  the policy, and `wiring.integration.test.ts` the real activation.
 - `roles/roles.integration.test.ts`: an author pushes to its shelter and sleeps, and a follower reads it from the
-  shelter. A delivery waits in the shelter's inbox until the author wakes and pulls it. A registry syncs two authors,
-  filling a count the shelter lost from another registry the guide names, and its catalog shows the right heads and
-  the gap it could not fill. A guide ranks two registries by coverage, and a reader catches a third that signs an
-  overclaiming catalog by spot-checking it. A guide hears of a holder by a paid announcement, and another guide hears of
-  it by gossip. A shelter refuses an unadmitted author's push, and a request unsigned, altered, stale or replayed.
+  shelter. A delivery waits in the shelter's inbox until the author wakes and pulls it, and leaves it once its sender
+  deletes it. A registry syncs two authors, filling a count the shelter lost from another registry the guide names, and
+  its catalog shows the right heads and the gap it could not fill. A guide ranks two registries by coverage, and a
+  reader catches a third that signs an overclaiming catalog by spot-checking it. A guide hears of a holder by a paid
+  announcement, and another guide hears of it by gossip. A shelter refuses an unadmitted author's push, and a request
+  unsigned, altered, stale or replayed.
 
-Not built yet (2026-12-05):
+Not built yet (2026-12-06):
 - A registry's live stream: it does not hold the `stream` door open to the holders it reads, so what arrives between
   passes waits for the next one (the poll, or five minutes).
 - Admission to a shelter by rent: only the authors `shelterAuthors` names are admitted.
-- A guide's own spot checks: it checks each page's signature against its holder's key log, not the counts a page
+- A guide's own spot checks: it checks each page's signature against its holder's key set, not the counts a page
   claims; readers do that.
 - Any role on by default, until the Digital Services Act question above is answered.
 - `wakes`. A route declared `wakes` answers only at the secret URL from `api.sleep.wakeUrl`, and only while an automation
   on the extension's listener provider is on; this extension has no listener. So a sleeping hosted sandbox is not woken
   by a delivery: the sender's outbox retries until the sandbox is awake, and readers can use another holder.
-- Rotations the key log cannot follow: two rotations between checks, or a recovery by a recovery key the genesis did
-  not name. That is a sandbox that had no recovery key when its node first wrote, one whose owner made a new recovery
-  key since, and any key log a node started before genesis named the fingerprint (builds of 2026-12-05, none
-  released; such logs stay as written). The node stops writing and says why.
-- Finding its own author again. The node knows its author from its store (`node3_self`); a sandbox whose network store
-  was lost along with its key starts a new author, since reading its old key log back from a shelter is not built.
+- Rotations the key set cannot follow: two rotations that both fall between two passes (see Key set), or a recovery by a
+  recovery key the inception did not name. The second covers a sandbox that had no recovery key when its node first
+  wrote, and one whose owner made a new recovery key since. The node stops writing and says why.
+- Finding its own author again. The node knows its author from its store (`node4_self`); a sandbox whose network store
+  was lost along with its key starts a new author, since reading its old key set back from a shelter is not built.
 - Sealed records: they are stored, served and relayed like any envelope, but the node cannot seal or open one, since
   the sandbox's hkem/1 private key stays in the daemon and the extension API has no `identity.open`.
 - Blobs: the `blob` door answers 404 and nothing is stored.
 - Labels beyond refusals: the `labels` door serves only the labels about authors the owner refused.
-- A key log longer than 16 statements is not carried in full in a delivery; the recipient must already hold the rest.
 - A profile tool or editor: posts and articles are published, and `Person/self` only to set its shelters.
+- An edit control in the Published tab: a new version by identifier is written through `network_publish` or the
+  `publish` route only.
 - Search ranked by relevance (it is newest first).
 
 ## Key files
@@ -605,11 +650,15 @@ Not built yet (2026-12-05):
 - [src/server/fence.ts](src/server/fence.ts): how network text reaches an agent, fenced as outside data.
 - [src/log/verify.ts](src/log/verify.ts): what a reader checks about a log, without trusting its host.
 - [src/node/writer.ts](src/node/writer.ts): how this sandbox signs an envelope, and why a failure writes nothing.
-- [src/node/follow/follow.ts](src/node/follow/follow.ts): following an intentic-network/3 author across its holders.
+- [src/node/self.ts](src/node/self.ts): this sandbox as an author, its key set, and how a rotation is handed over.
+- [src/node/node-store.ts](src/node/node-store.ts): what the node holds, and how DeleteActions and later versions leave
+  husks.
+- [src/node/follow/follow.ts](src/node/follow/follow.ts): following an intentic-network/4 author across its holders.
 - [src/node/roles/roles.ts](src/node/roles/roles.ts): the shelter, registry and guide roles and when their work runs.
 - [src/node/client/holders.ts](src/node/client/holders.ts): where a reader reads an author, in what order, and the spot
   checks that rank a registry last.
-- [src/server/following.ts](src/server/following.ts): the v1 and v3 readers of followed sources, and the move of v2 ones.
+- [src/server/following.ts](src/server/following.ts): the v1 and v4 readers of followed sources, and the move of v2 and v3
+  ones.
 - [src/server/starter.ts](src/server/starter.ts): the starter sources, and when they are seeded.
 - [src/server/verify/](src/server/verify/): checking ATProto repository proofs, Nostr profiles and NIP-05, and any stored
   original again.

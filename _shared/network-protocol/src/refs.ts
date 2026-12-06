@@ -1,10 +1,10 @@
 import { sha256 } from "@noble/hashes/sha2.js";
 import { z } from "zod";
 import { fromBase64, fromHex, HEX32, toBase64, toHex } from "./bytes.js";
-import { KEY_ID } from "./author-id.js";
+import { AUTHOR_ID } from "./author-id.js";
 import { parseRecordKey } from "./record-key.js";
 
-/* HOW ONE RECORD POINTS AT ANOTHER (intentic-network/3). A reference is written in the record itself, inside what the
+/* HOW ONE RECORD POINTS AT ANOTHER (intentic-network/4). A reference is written in the record itself, inside what the
    author signed, as schema.org writes a link to a thing it does not embed: `{ "@id": "<uri>" }`. Atlas kept its links
    (`linksTo`) beside the signed envelope, so a registry could add or drop them; here they are part of the record.
 
@@ -12,7 +12,9 @@ import { parseRecordKey } from "./record-key.js";
    - `inp://<author id>`                    an author: what a follow or a mention names;
    - `inp://<author id>/<envelope id>`      one envelope exactly: its id is the hash of what was signed, so the reference
                                             cannot be pointed at another version (ATProto's uri + cid in one);
-   - `inp://<author id>/<Type>/<rkey>`      a record by key, whatever its latest version: weaker, for a profile.
+   - `inp://<author id>/<Type>/<rkey>`      a record by key, whatever its latest version: weaker, for a profile. The key
+                                            is the one the record's own data derives (`keyOf` in records.ts).
+   A DeleteAction names what its author takes down with the last two: a record by key, or one envelope.
    Other networks are referenced by their own URIs, so a comment or a like can be about a bridged post too:
    `at://<did>/<collection>/<rkey>` (with the record's CID beside it, `{ "@id", "cid" }`), `nostr:<event id hex>`, and
    any `https://` address. An index keys what points at a thing by the reference's URI as `formatReference` spells it.
@@ -94,7 +96,7 @@ export const blobUri = (bytes: Uint8Array): string => formatExternal({ kind: "bl
 
 const parseInp = (uri: string): Reference | undefined => {
     const [author = "", ...rest] = uri.slice("inp://".length).split("/");
-    if (!KEY_ID.test(author)) {
+    if (!AUTHOR_ID.test(author)) {
         return undefined;
     }
     const [first = "", second = ""] = rest;

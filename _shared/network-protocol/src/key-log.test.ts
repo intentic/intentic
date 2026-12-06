@@ -1,326 +1,443 @@
-import { signIdentity, vouchFor } from "@intentic/sandbox-contract/s2s";
-import { KEY_ID, keyIdOf } from "./author-id.js";
-import { at, authorFor, deviceKeyOf, keySetFor, logOf, recoveryKeyFor, recoverySignerFor, signerFor, T0, verify } from "./identity.testing.js";
+import { AUTHOR_ID, authorIdOf, KEY_ID } from "./author-id.js";
+import { addKey, at, authorFor, deviceKeyOf, handoverOf, keyIdFor, keySetFor, logOf, removeKey, signerFor, verify } from "./identity.testing.js";
+import { addAt, inForce, removeAt, why } from "./keys/key-set.testing.js";
 import {
-    checkKeyLog,
-    genesisStatement,
-    type KeyLog,
+    ancestryOf,
+    authorOf,
+    checkKeySet,
+    inceptionStatement,
+    KEY_PATH_MAX,
+    type KeySet,
     type KeyStatement,
-    keysInForce,
+    KeyStatementBodySchema,
+    keyInForce,
     keysInForceAt,
     keyStatus,
     locatorBinds,
-    nextStatement,
+    removeStatement,
+    signedBy,
     signStatement,
     statementId,
-    vouchFromDocument,
-    VouchSchema,
 } from "./key-log.js";
 
-const SANDBOX = "sbx-alice";
 const alice = keySetFor("alice");
 const laptop = keySetFor("alice laptop");
 const phone = keySetFor("alice phone");
-const rotated = keySetFor("alice rotated");
+const tablet = keySetFor("alice tablet");
+const watch = keySetFor("alice watch");
 const thief = keySetFor("thief");
-const recovery = recoveryKeyFor("alice");
-const ALICE = keyIdOf(alice.public.hsig) ?? "";
-const LAPTOP = keyIdOf(laptop.public.hsig) ?? "";
-const T0_MS = Date.parse(T0);
+const ALICE = keyIdFor(alice);
+const LAPTOP = keyIdFor(laptop);
+const PHONE = keyIdFor(phone);
+const TABLET = keyIdFor(tablet);
+const WATCH = keyIdFor(watch);
+const THIEF = keyIdFor(thief);
 
-const facts = { sandbox: SANDBOX, name: "Alice", host: "alice.box.example", domains: [], issuedAt: T0_MS };
-// The documents the daemon serves after a rotation by key, and after a recovery: their `prev` is what the log reads.
-const rotatedDoc = signIdentity(facts, rotated, vouchFor(SANDBOX, rotated, { by: "key", keySet: alice }, T0_MS + 60_000));
-const recoveredDoc = signIdentity(facts, rotated, vouchFor(SANDBOX, rotated, { by: "recovery", recovery }, T0_MS + 60_000));
+// Everything a reading says, in a spelling two readings can be compared by.
+const said = (set: KeySet) => ({
+    keys: [...set.state.keys.values()].toSorted((left, right) => (left.id < right.id ? -1 : 1)),
+    recovery: set.state.recovery,
+    flagged: [...set.state.flagged].toSorted(),
+    counts: [...set.state.counts].toSorted(),
+    used: set.used.map(statementId).toSorted(),
+    dropped: set.dropped,
+});
+// The same items in another order, the same one every run.
+const shuffled = <T>(items: readonly T[], seed: number): T[] => {
+    const out = [...items];
+    let state = seed;
+    for (let index = out.length - 1; index > 0; index -= 1) {
+        state = (state * 1_103_515_245 + 12_345) % 2_147_483_648;
+        const other = state % (index + 1);
+        const here = out[index];
+        const there = out[other];
+        if (here !== undefined && there !== undefined) {
+            out[index] = there;
+            out[other] = here;
+        }
+    }
+    return out;
+};
 
-const append = async (log: KeyLog, signer: Parameters<typeof signStatement>[1], next: Parameters<typeof nextStatement>[2], seconds: number): Promise<KeyStatement> =>
-    signStatement(nextStatement(log.state, at(seconds), next), signer);
-
-describe("an author's key log", () => {
-    it("names the author by its genesis key, in a spelling that fits a URI authority", async () => {
-        const { log } = await authorFor(alice, { sandbox: SANDBOX });
-        expect(ALICE).toMatch(KEY_ID);
-        expect(log.state.author).toBe(ALICE);
-        expect(keysInForce(log.state).map((record) => record.id)).toEqual([ALICE]);
+describe("an author's inception", () => {
+    it("names the author by the hash of the statement, in a spelling that fits a URI authority", async () => {
+        const { inception, author, log } = await authorFor(alice);
+        expect(author).toMatch(AUTHOR_ID);
+        expect(author).not.toMatch(KEY_ID);
+        expect(author).toBe(authorIdOf(inception.statement));
+        expect(log.state.author).toBe(author);
+        expect(inForce(log)).toEqual([ALICE]);
+        expect(log.state.keys.get(ALICE)?.path).toEqual([statementId(inception)]);
         expect(locatorBinds(log.state, alice.public)).toBe(true);
         expect(locatorBinds(log.state, laptop.public)).toBe(false);
     });
 
-    it("refuses a genesis another key signed, and a log with no genesis", async () => {
-        const { genesis } = await authorFor(alice);
-        const forged = await signStatement(genesis.statement, signerFor(thief));
-        expect(checkKeyLog(ALICE, [forged], verify)).toEqual({ ok: false, reason: `no genesis statement of ${ALICE} verifies` });
-        expect(checkKeyLog(ALICE, [], verify).ok).toBe(false);
+    it("makes a second inception by the same key another author", async () => {
+        const { inception, author } = await authorFor(alice);
+        const second = await signStatement(inceptionStatement({ key: deviceKeyOf(alice), at: at(1) }), signerFor(alice));
+        const other = authorOf(second.statement);
+        expect(other).not.toBe(author);
+        expect(inForce(logOf(other, [second]))).toEqual([ALICE]);
+        // Under the first author it is another author's statement: nothing to choose between, and nothing changes.
+        const both = logOf(author, [second, inception]);
+        expect(why(both, second)).toBe("invalid: it is a statement of another author");
+        expect(said(both).keys).toEqual(said(logOf(author, [inception])).keys);
+        expect(checkKeySet(author, [second], verify)).toEqual({ ok: false, reason: `no inception statement of ${author} verifies` });
     });
 
-    it("adds and removes device keys, a removal keeping what the key signed up to its bounds", async () => {
-        const { genesis, log } = await authorFor(alice);
-        const add = await append(log, signerFor(alice), { op: "add", key: deviceKeyOf(laptop), signer: ALICE }, 10);
-        const withLaptop = logOf(ALICE, [genesis, add]);
-        const remove = await append(withLaptop, signerFor(laptop), { op: "remove", key: ALICE, upTo: 10, sealedUpTo: 2, signer: LAPTOP }, 20);
-        const after = logOf(ALICE, [remove, add, genesis]);
-        expect(after.chain.map((signed) => signed.statement.op)).toEqual(["genesis", "add", "remove"]);
-        expect(keysInForce(after.state).map((record) => record.id)).toEqual([LAPTOP]);
-        expect([keyStatus(after.state, ALICE, "public", 10), keyStatus(after.state, ALICE, "public", 11)]).toEqual(["ok", "void"]);
-        expect([keyStatus(after.state, ALICE, "sealed", 2), keyStatus(after.state, ALICE, "sealed", 3)]).toEqual(["ok", "void"]);
-        expect(keyStatus(after.state, keyIdOf(thief.public.hsig) ?? "", "public", 1)).toBe("unknown");
-        expect(keysInForceAt(after.state, at(15)).map((record) => record.id).toSorted()).toEqual([ALICE, LAPTOP].toSorted());
-        expect(keysInForceAt(after.state, at(25)).map((record) => record.id)).toEqual([LAPTOP]);
-    });
-
-    it("drops statements by a key it never added, by a removed key, signed earlier than the one before, or changed", async () => {
-        const { genesis, log } = await authorFor(alice);
-        const stranger = await append(log, signerFor(thief), { op: "add", key: deviceKeyOf(thief), signer: keyIdOf(thief.public.hsig) ?? "" }, 10);
-        expect(logOf(ALICE, [genesis, stranger]).dropped).toEqual([{ id: statementId(stranger), reason: "it is signed by a key the log never added" }]);
-
-        const selfRemoval = await append(log, signerFor(alice), { op: "remove", key: ALICE, upTo: 3, sealedUpTo: 0, signer: ALICE }, 10);
-        const removed = logOf(ALICE, [genesis, selfRemoval]);
-        const late = await append(removed, signerFor(alice), { op: "add", key: deviceKeyOf(laptop), signer: ALICE }, 20);
-        expect(logOf(ALICE, [genesis, selfRemoval, late]).dropped).toEqual([{ id: statementId(late), reason: "it is signed by a removed key" }]);
-
-        const backdated = await signStatement({ ...nextStatement(log.state, at(10), { op: "add", key: deviceKeyOf(laptop), signer: ALICE }), at: "2026-12-05T09:00:00.000Z" }, signerFor(alice));
-        expect(logOf(ALICE, [genesis, backdated]).dropped[0]?.reason).toBe("it is signed earlier than the statement before it");
-
-        const add = await append(log, signerFor(alice), { op: "add", key: deviceKeyOf(laptop), signer: ALICE }, 10);
-        const changed = { ...add, statement: { ...add.statement, key: deviceKeyOf(phone) } };
-        expect(logOf(ALICE, [genesis, changed]).dropped[0]?.reason).toBe("its signature does not verify");
-    });
-
-    it("lets only the recovery key name its successor", async () => {
-        const { genesis, log } = await authorFor(alice, { recovery });
-        const bySelf = await signStatement({ ...nextStatement(log.state, at(10), { op: "recovery", recovery: recoveryKeyFor("other").public }), signer: ALICE }, signerFor(alice));
-        expect(logOf(ALICE, [genesis, bySelf]).dropped[0]?.reason).toBe("only the recovery key names its successor");
+    it("refuses an inception another key signed, and gives one statement signed twice one id", async () => {
+        const { inception, author } = await authorFor(alice);
+        const forged = await signStatement(inception.statement, signerFor(thief));
+        expect(checkKeySet(author, [forged], verify).ok).toBe(false);
+        expect(checkKeySet(author, [], verify).ok).toBe(false);
+        const again = await signStatement(inception.statement, signerFor(alice));
+        expect(again.sig).not.toBe(inception.sig);
+        expect(statementId(again)).toBe(statementId(inception));
+        expect(logOf(author, [inception, again, forged]).used).toHaveLength(1);
     });
 });
 
-describe("rotation through the s2s identity document", () => {
-    it("adds the successor the document's prev vouches for, and retires the voucher at its last count", async () => {
-        const { genesis, log } = await authorFor(alice, { sandbox: SANDBOX });
-        const fromDoc = vouchFromDocument(rotatedDoc);
-        expect(fromDoc?.vouch.by).toBe("key");
-        if (fromDoc === undefined) {
-            return;
-        }
-        const vouch = await append(log, signerFor(rotated), { op: "vouch", ...fromDoc, removes: [{ key: ALICE, upTo: 41, sealedUpTo: 3 }] }, 60);
-        const after = logOf(ALICE, [genesis, vouch]);
-        expect(after.dropped).toEqual([]);
-        expect(keysInForce(after.state).map((record) => record.id)).toEqual([keyIdOf(rotated.public.hsig)]);
-        expect(locatorBinds(after.state, rotatedDoc.keys)).toBe(true);
-        expect(locatorBinds(after.state, alice.public)).toBe(false);
-        expect([keyStatus(after.state, ALICE, "public", 41), keyStatus(after.state, ALICE, "public", 42)]).toEqual(["ok", "void"]);
-        // The author id stays the genesis key's: rotation never renames an author.
-        expect(after.state.author).toBe(ALICE);
+describe("the tree of an author's keys", () => {
+    it("hangs each key under the key that added it, with the added key's consent", async () => {
+        const { inception, author, log } = await authorFor(alice);
+        const addLaptop = await addKey(log, alice, laptop, 10);
+        const addPhone = await addAt(author, laptop, 1, phone);
+        const set = logOf(author, [addPhone, addLaptop, inception]);
+        expect(inForce(set)).toEqual([ALICE, LAPTOP, PHONE].toSorted());
+        expect(set.state.keys.get(LAPTOP)).toMatchObject({ parent: ALICE, added: { at: at(10), statement: statementId(addLaptop) } });
+        expect(set.state.keys.get(PHONE)).toMatchObject({ parent: LAPTOP, path: [inception, addLaptop, addPhone].map(statementId) });
+        expect(set.used.map(statementId)).toEqual([inception, addLaptop, addPhone].map(statementId));
+        expect(set.state.counts.get(ALICE)).toBe(1);
+
+        // A key given a parent it did not accept is not added: the accept names the parent.
+        const forced = await addAt(author, alice, 2, tablet, { accepts: LAPTOP });
+        expect(why(logOf(author, [inception, addLaptop, forced]), forced)).toBe("invalid: the key it adds did not accept this parent");
+        // A statement by a key the set does not bring in waits for the rest of the set.
+        const early = logOf(author, [inception, addPhone]);
+        expect(why(early, addPhone)).toBe("pending: its signer is not a key this set holds");
+        expect(inForce(early)).toEqual([ALICE]);
     });
 
-    it("refuses a vouch for another sandbox, by a key not in force, or wrapped by another key", async () => {
-        const { genesis, log } = await authorFor(alice, { sandbox: SANDBOX });
-        const fromDoc = vouchFromDocument(rotatedDoc);
-        if (fromDoc === undefined) {
-            throw new Error("the rotated document carries a vouch");
-        }
-        const elsewhere = await append(log, signerFor(rotated), { op: "vouch", key: { ...fromDoc.key, sandbox: "sbx-other" }, vouch: fromDoc.vouch }, 60);
-        expect(logOf(ALICE, [genesis, elsewhere]).dropped[0]?.reason).toBe("the vouch is for another sandbox than the vouching key's");
+    it("lets a key remove itself and the keys below it, never one above it or beside it", async () => {
+        const { inception, author } = await authorFor(alice);
+        const tree = [inception, await addAt(author, alice, 1, laptop), await addAt(author, alice, 2, tablet), await addAt(author, laptop, 1, phone)];
+        const all = [ALICE, LAPTOP, PHONE, TABLET].toSorted();
+        const refused = "void: its signer may remove only itself and the keys below it";
 
-        const stranger = vouchFor(SANDBOX, rotated, { by: "key", keySet: thief }, T0_MS);
-        const byStranger = await append(log, signerFor(rotated), { op: "vouch", key: fromDoc.key, vouch: VouchSchema.parse(stranger) }, 60);
-        expect(logOf(ALICE, [genesis, byStranger]).dropped[0]?.reason).toBe("the vouching key is not in force");
+        const upward = await removeAt(author, phone, 1, { key: LAPTOP });
+        const toTheRoot = await removeAt(author, tablet, 1, { key: ALICE });
+        const sideways = await removeAt(author, tablet, 2, { key: PHONE });
+        const sibling = await removeAt(author, tablet, 3, { key: LAPTOP });
+        const tried = logOf(author, [...tree, upward, toTheRoot, sideways, sibling]);
+        expect(inForce(tried)).toEqual(all);
+        expect([upward, toTheRoot, sideways, sibling].map((each) => why(tried, each))).toEqual([refused, refused, refused, refused]);
 
-        const wrapped = await signStatement(nextStatement(log.state, at(60), { op: "vouch", ...fromDoc }), signerFor(alice));
-        expect(logOf(ALICE, [genesis, wrapped]).dropped[0]?.reason).toBe("its signature does not verify");
+        const byParent = await removeAt(author, laptop, 2, { key: PHONE });
+        expect(inForce(logOf(author, [...tree, byParent]))).toEqual([ALICE, LAPTOP, TABLET].toSorted());
+        const byGrandparent = await removeAt(author, alice, 3, { key: PHONE });
+        expect(inForce(logOf(author, [...tree, byGrandparent]))).toEqual([ALICE, LAPTOP, TABLET].toSorted());
+        const itself = await removeAt(author, tablet, 1, { key: TABLET, keysUpTo: 1 });
+        expect(inForce(logOf(author, [...tree, itself]))).toEqual([ALICE, LAPTOP, PHONE].toSorted());
+    });
+
+    it("keeps what a removed key signed up to its bounds on each lane, and voids the rest", async () => {
+        const { inception, author, log } = await authorFor(alice);
+        const addLaptop = await addKey(log, alice, laptop, 10);
+        const addPhone = await addAt(author, laptop, 1, phone);
+        const addWatch = await addAt(author, laptop, 2, watch);
+        const dropPhone = await removeAt(author, laptop, 3, { key: PHONE });
+        const remove = await removeKey(logOf(author, [inception, addLaptop]), alice, { key: LAPTOP, upTo: 5, sealedUpTo: 2, keysUpTo: 1 }, 20);
+        const set = logOf(author, [inception, addLaptop, addPhone, addWatch, dropPhone, remove]);
+
+        // The phone, added at the laptop's count 1, stays: a removed key's earlier grants stand. The watch, added at
+        // count 2, never counts, and neither does the removal the laptop signed at count 3.
+        expect(inForce(set)).toEqual([ALICE, PHONE].toSorted());
+        expect(set.state.keys.has(WATCH)).toBe(false);
+        expect(why(set, addWatch)).toBe("void: its signer left the set at a lower count");
+        expect(why(set, dropPhone)).toBe("void: its signer left the set at a lower count");
+        expect(set.state.keys.get(LAPTOP)?.removed).toEqual({ at: at(20), upTo: 5, sealedUpTo: 2, keysUpTo: 1, by: [statementId(remove)], successor: undefined });
+        expect(keyInForce(set.state, LAPTOP)).toBeUndefined();
+
+        expect(keyStatus(set.state, LAPTOP, "public", 5)).toBe("ok");
+        expect(keyStatus(set.state, LAPTOP, "public", 6)).toBe("void");
+        expect(keyStatus(set.state, LAPTOP, "sealed", 2)).toBe("ok");
+        expect(keyStatus(set.state, LAPTOP, "sealed", 3)).toBe("void");
+        expect(keyStatus(set.state, PHONE, "public", 1_000)).toBe("ok");
+        expect(keyStatus(set.state, THIEF, "public", 1)).toBe("unknown");
+        // By signed times, for showing a moment in the past: the laptop from its add at 10 s to its removal at 20 s.
+        expect(keysInForceAt(set.state, at(0)).map((record) => record.id)).toEqual([ALICE]);
+        expect(keysInForceAt(set.state, at(15)).map((record) => record.id).toSorted()).toEqual([ALICE, LAPTOP, PHONE].toSorted());
+        expect(keysInForceAt(set.state, at(25)).map((record) => record.id).toSorted()).toEqual([ALICE, PHONE].toSorted());
+    });
+
+    it("holds the lowest bound on each lane when a key is removed more than once", async () => {
+        const { inception, author } = await authorFor(alice);
+        const addLaptop = await addAt(author, alice, 1, laptop);
+        const byParent = await removeAt(author, alice, 2, { key: LAPTOP, upTo: 5, sealedUpTo: 9, keysUpTo: 4 });
+        const itself = await removeAt(author, laptop, 2, { key: LAPTOP, upTo: 7, sealedUpTo: 3, keysUpTo: 2 });
+        const removed = logOf(author, [inception, addLaptop, itself, byParent]).state.keys.get(LAPTOP)?.removed;
+        expect(removed).toMatchObject({ upTo: 5, sealedUpTo: 3, keysUpTo: 2 });
+        expect([...(removed?.by ?? [])].toSorted()).toEqual([byParent, itself].map(statementId).toSorted());
+        // Removing only ever takes away: a later, wider removal gives nothing back.
+        const wider = await removeAt(author, alice, 3, { key: LAPTOP, upTo: 100, sealedUpTo: 100, keysUpTo: 100 });
+        expect(logOf(author, [inception, addLaptop, itself, byParent, wider]).state.keys.get(LAPTOP)?.removed).toMatchObject({ upTo: 5, sealedUpTo: 3, keysUpTo: 2 });
+    });
+
+    it("refuses a self-removal that would cut off the statement that makes it", async () => {
+        const { author } = await authorFor(alice);
+        const body = removeStatement({ author, signer: LAPTOP, n: 3, at: at(1), key: LAPTOP, upTo: 0, sealedUpTo: 0, keysUpTo: 2 });
+        expect(KeyStatementBodySchema.safeParse(body).success).toBe(false);
+        expect(KeyStatementBodySchema.safeParse({ ...body, keysUpTo: 3 }).success).toBe(true);
+        expect(KeyStatementBodySchema.safeParse({ ...body, keysUpTo: 3, keeps: [] }).success).toBe(false);
     });
 });
 
-describe("conflicts", () => {
-    it("lets the branch that leads to the recovery key win over a thief's, whatever its ids", async () => {
-        const { genesis, log } = await authorFor(alice, { sandbox: SANDBOX, recovery });
-        // The thief holds alice's key: it adds its own and removes nothing the owner can see coming.
-        const stolen = await append(log, signerFor(alice), { op: "add", key: deviceKeyOf(thief), signer: ALICE }, 30);
-        const thiefLog = logOf(ALICE, [genesis, stolen]);
-        const entrench = await append(thiefLog, signerFor(thief), { op: "remove", key: ALICE, upTo: 0, sealedUpTo: 0, signer: keyIdOf(thief.public.hsig) ?? "" }, 31);
-        // The owner recovers from genesis: the daemon's recovery vouch for a fresh key, which also cuts the stolen key off.
-        const fromDoc = vouchFromDocument(recoveredDoc);
-        if (fromDoc === undefined) {
-            throw new Error("the recovered document carries a vouch");
-        }
-        const recover = await append(log, signerFor(rotated), { op: "vouch", ...fromDoc, removes: [{ key: ALICE, upTo: 12, sealedUpTo: 0 }] }, 90);
-        const settled = logOf(ALICE, [genesis, stolen, entrench, recover]);
-        expect(settled.chain.map(statementId)).toEqual([statementId(genesis), statementId(recover)]);
-        expect(settled.dropped.map((dropped) => dropped.id).toSorted()).toEqual([statementId(stolen), statementId(entrench)].toSorted());
-        expect(keysInForce(settled.state).map((record) => record.id)).toEqual([keyIdOf(rotated.public.hsig)]);
-        expect(keyStatus(settled.state, ALICE, "public", 12)).toBe("ok");
+describe("a signer against itself", () => {
+    it("voids both statements a signer made at one count, and flags the signer", async () => {
+        const { inception, author } = await authorFor(alice);
+        const one = await addAt(author, alice, 1, laptop);
+        const other = await addAt(author, alice, 1, thief);
+        const next = await addAt(author, alice, 2, tablet);
+        const set = logOf(author, [inception, one, other, next]);
+        expect(inForce(set)).toEqual([ALICE, TABLET].toSorted());
+        expect(why(set, one)).toBe("void: its signer signed two statements at count 1");
+        expect(why(set, other)).toBe("void: its signer signed two statements at count 1");
+        expect([...set.state.flagged]).toEqual([ALICE]);
+        expect(set.state.counts.get(ALICE)).toBe(2);
+        // The same statement under two signatures is one statement.
+        const resigned = await signStatement(one.statement, signerFor(alice));
+        const once = logOf(author, [inception, one, resigned]);
+        expect(inForce(once)).toEqual([ALICE, LAPTOP].toSorted());
+        expect(once.state.flagged.size).toBe(0);
     });
 
-    it("lets a removal beat an addition racing it for the same place", async () => {
-        const { genesis, log } = await authorFor(alice);
-        const add = await append(log, signerFor(alice), { op: "add", key: deviceKeyOf(laptop), signer: ALICE }, 10);
-        const two = logOf(ALICE, [genesis, add]);
-        const addPhone = await append(two, signerFor(alice), { op: "add", key: deviceKeyOf(phone), signer: ALICE }, 20);
-        const removeAlice = await append(two, signerFor(laptop), { op: "remove", key: ALICE, upTo: 7, sealedUpTo: 0, signer: LAPTOP }, 21);
-        const settled = logOf(ALICE, [genesis, add, addPhone, removeAlice]);
-        expect(settled.chain.at(-1)).toEqual(removeAlice);
-        expect(settled.dropped).toEqual([{ id: statementId(addPhone), reason: `it is on a branch that lost the fork at place 2 to ${statementId(removeAlice)}` }]);
+    it("keeps a copy of each statement under a signature that verifies, whichever copy came first", async () => {
+        const { inception, author } = await authorFor(alice);
+        const one = await addAt(author, alice, 1, laptop);
+        const other = await addAt(author, alice, 1, thief);
+        // `one` under `other`'s signature: the same statement, so the same id, under a signature that does not verify.
+        const forged = { statement: one.statement, sig: other.sig };
+        expect(statementId(forged)).toBe(statementId(one));
+        const copyOf = (set: KeySet) => set.dropped.find((each) => each.id === statementId(one));
+        for (const order of [
+            [inception, forged, one, other],
+            [inception, one, other, forged],
+        ]) {
+            expect(copyOf(logOf(author, order))).toMatchObject({ kind: "void", copy: one });
+            expect(logOf(author, order.filter((each) => each !== other)).used).toContainEqual(one);
+        }
+        expect(copyOf(logOf(author, [inception, forged]))).toEqual({ id: statementId(one), kind: "invalid", reason: "its signature does not verify" });
     });
 
-    it("otherwise keeps the lower statement id, and a device signs its loser again after the winner", async () => {
-        const { genesis, log } = await authorFor(alice);
-        const addLaptop = await append(log, signerFor(alice), { op: "add", key: deviceKeyOf(laptop), signer: ALICE }, 10);
-        const addPhone = await append(log, signerFor(alice), { op: "add", key: deviceKeyOf(phone), signer: ALICE }, 10);
-        const [winner, loser] = [addLaptop, addPhone].toSorted((a, b) => (statementId(a) < statementId(b) ? -1 : 1));
-        if (winner === undefined || loser === undefined) {
-            throw new Error("two statements");
-        }
-        const settled = logOf(ALICE, [genesis, addPhone, addLaptop]);
-        expect(settled.chain.at(-1)).toEqual(winner);
-        const again = await signStatement(nextStatement(settled.state, at(11), { op: "add", key: loser.statement.op === "add" ? loser.statement.key : deviceKeyOf(phone), signer: ALICE }), signerFor(alice));
-        expect(keysInForce(logOf(ALICE, [genesis, addPhone, addLaptop, again]).state)).toHaveLength(3);
+    it("lets the key above repair it: a removal that names what to keep", async () => {
+        const { inception, author } = await authorFor(alice);
+        const addLaptop = await addAt(author, alice, 1, laptop);
+        // The laptop is copied: its thief signs at a count the laptop already used, and at the next.
+        const addPhone = await addAt(author, laptop, 1, phone);
+        const addThief = await addAt(author, laptop, 1, thief);
+        const addWatch = await addAt(author, laptop, 2, watch);
+        const broken = logOf(author, [inception, addLaptop, addPhone, addThief, addWatch]);
+        expect(inForce(broken)).toEqual([ALICE, LAPTOP, WATCH].toSorted());
+        expect([...broken.state.flagged]).toEqual([LAPTOP]);
+
+        const remove = await removeAt(author, alice, 2, { key: LAPTOP, upTo: 3, keysUpTo: 2, keeps: [statementId(addPhone)] });
+        const repaired = logOf(author, [inception, addLaptop, addPhone, addThief, addWatch, remove]);
+        expect(inForce(repaired)).toEqual([ALICE, PHONE].toSorted());
+        expect(why(repaired, addThief)).toBe("void: its signer was removed keeping other statements");
+        expect(why(repaired, addWatch)).toBe("void: its signer was removed keeping other statements");
+        expect(repaired.state.flagged.size).toBe(0);
+    });
+
+    it("gives no place to a key that signed its way into two", async () => {
+        const { inception, author } = await authorFor(alice);
+        const tree = [inception, await addAt(author, alice, 1, laptop), await addAt(author, alice, 2, tablet)];
+        const underLaptop = await addAt(author, laptop, 1, phone);
+        const underTablet = await addAt(author, tablet, 1, phone);
+        const byPhone = await addAt(author, phone, 1, watch);
+        const set = logOf(author, [...tree, underLaptop, underTablet, byPhone]);
+        expect(inForce(set)).toEqual([ALICE, LAPTOP, TABLET].toSorted());
+        expect(why(set, underLaptop)).toBe("void: the key it brings in signed its way into two places, and holds none");
+        expect(why(set, byPhone)).toBe("pending: its signer signed its way into two places, and holds none");
+        expect([...set.state.flagged]).toEqual([PHONE]);
+        // Added twice by one parent it is in one place.
+        const again = await addAt(author, laptop, 2, phone);
+        expect(inForce(logOf(author, [...tree, underLaptop, again]))).toEqual([ALICE, LAPTOP, PHONE, TABLET].toSorted());
     });
 });
 
-describe("a second genesis", () => {
-    // The owner's log: its genesis names the sandbox's recovery key by fingerprint, then the laptop retires the genesis key.
-    const ownersLog = async () => {
-        const { genesis, log } = await authorFor(alice, { sandbox: SANDBOX, recovery, fingerprintOnly: true });
-        const add = await append(log, signerFor(alice), { op: "add", key: deviceKeyOf(laptop), signer: ALICE }, 10);
-        const retire = await append(logOf(ALICE, [genesis, add]), signerFor(laptop), { op: "remove", key: ALICE, upTo: 3, sealedUpTo: 0, signer: LAPTOP }, 20);
-        return { genesis, owned: [genesis, add, retire] };
+describe("where a key stands", () => {
+    const stranger = keySetFor("stranger");
+    const desk = keySetFor("alice desk");
+    const DESK = keyIdFor(desk);
+    const NEARER = "void: the key it brings in stands nearer the top by another way in";
+    const NOTHING = { upTo: 0, sealedUpTo: 0, keysUpTo: 0 };
+    // What a reading says of the keys, to compare readings that differ only in what they left out.
+    const placed = (set: KeySet) => ({ keys: said(set).keys, flagged: said(set).flagged });
+
+    it("leaves the thief of a removed key no way in that unplaces it or the keys below it", async () => {
+        const { inception, author } = await authorFor(alice);
+        const addLaptop = await addAt(author, alice, 1, laptop);
+        const addPhone = await addAt(author, laptop, 1, phone);
+        const keeps = signedBy(logOf(author, [inception, addLaptop, addPhone]), LAPTOP);
+        const honest = [inception, addLaptop, addPhone, await removeAt(author, alice, 2, { key: LAPTOP, upTo: 5, sealedUpTo: 5, keysUpTo: 1, keeps })];
+        const before = logOf(author, honest);
+        expect(keyStatus(before.state, LAPTOP, "public", 2)).toBe("ok");
+        expect(keyStatus(before.state, PHONE, "public", 1)).toBe("ok");
+
+        // The laptop accepts a parent nobody brought in; it is wrapped in a handover a key outside the set vouched for; it
+        // adds the thief's key and is added under it; it hands its place to itself.
+        const dangling = await addAt(author, thief, 1, laptop);
+        const throwaway = await handoverOf(author, "sbx-laptop", laptop, stranger, 60, { retires: NOTHING });
+        const down = await addAt(author, laptop, 2, thief);
+        const itself = await handoverOf(author, "sbx-laptop", laptop, laptop, 61, { retires: NOTHING });
+        for (const moves of [[dangling], [throwaway], [down, dangling], [itself], [dangling, throwaway, down, itself]]) {
+            const after = logOf(author, [...honest, ...moves]);
+            expect(placed(after)).toEqual(placed(before));
+            expect(keyStatus(after.state, LAPTOP, "public", 2)).toBe("ok");
+            expect(keyStatus(after.state, PHONE, "public", 1)).toBe("ok");
+        }
+        const all = [...honest, dangling, throwaway, down, itself];
+        const set = logOf(author, all);
+        expect([dangling, throwaway, down, itself].map((each) => why(set, each))).toEqual([
+            "pending: its signer is not a key this set holds",
+            "pending: the key that vouches for it is not a key this set holds",
+            "void: its signer was removed keeping other statements",
+            "void: the key that vouches for it was removed keeping other statements",
+        ]);
+        for (let seed = 1; seed <= 10; seed += 1) {
+            expect(said(logOf(author, shuffled(all, seed)))).toEqual(said(set));
+        }
+    });
+
+    it("ignores a way in further from the top than the one a key stands at, so no cycle reaches back up", async () => {
+        const { inception, author } = await authorFor(alice);
+        const tree = [inception, await addAt(author, alice, 1, laptop), await addAt(author, laptop, 1, phone)];
+        // A key in force adds a key, which adds it back; and it hands its place to itself.
+        const down = await addAt(author, laptop, 2, thief);
+        const back = await addAt(author, thief, 1, laptop);
+        const itself = await handoverOf(author, "sbx-laptop", laptop, laptop, 61, { retires: NOTHING });
+        const set = logOf(author, [...tree, down, back, itself]);
+        expect(inForce(set)).toEqual([ALICE, LAPTOP, PHONE, THIEF].toSorted());
+        expect(set.state.keys.get(LAPTOP)?.parent).toBe(ALICE);
+        expect(set.state.keys.get(THIEF)?.parent).toBe(LAPTOP);
+        expect(keyStatus(set.state, LAPTOP, "public", 1_000)).toBe("ok");
+        expect(why(set, back)).toBe(NEARER);
+        expect(why(set, itself)).toBe(NEARER);
+        expect(set.state.flagged.size).toBe(0);
+    });
+
+    it("places a key at its nearest way in, and nowhere when two at that distance name two places, in any order", async () => {
+        const { inception, author } = await authorFor(alice);
+        const tree = [inception, await addAt(author, alice, 1, laptop), await addAt(author, alice, 2, tablet), await addAt(author, laptop, 1, phone), await addAt(author, tablet, 1, watch)];
+        // The phone, under the laptop, also accepts the watch, a key as deep as itself: that way in is one deeper.
+        const deeper = await addAt(author, watch, 1, phone);
+        // The desk accepts the laptop and the tablet, side by side.
+        const underLaptop = await addAt(author, laptop, 2, desk);
+        const underTablet = await addAt(author, tablet, 2, desk);
+        const all = [...tree, deeper, underLaptop, underTablet];
+        const set = logOf(author, all);
+        expect(inForce(set)).toEqual([ALICE, LAPTOP, PHONE, TABLET, WATCH].toSorted());
+        expect(set.state.keys.get(PHONE)?.parent).toBe(LAPTOP);
+        expect(why(set, deeper)).toBe(NEARER);
+        expect(why(set, underLaptop)).toBe("void: the key it brings in signed its way into two places, and holds none");
+        expect(why(set, underTablet)).toBe("void: the key it brings in signed its way into two places, and holds none");
+        expect([...set.state.flagged]).toEqual([DESK]);
+        for (let seed = 1; seed <= 25; seed += 1) {
+            expect(said(logOf(author, shuffled(all, seed)))).toEqual(said(set));
+        }
+    });
+
+    it("lets a key above both of a key's places settle where it stands, as it removes it", async () => {
+        const { inception, author } = await authorFor(alice);
+        const tree = [inception, await addAt(author, alice, 1, laptop), await addAt(author, alice, 2, tablet)];
+        const underLaptop = await addAt(author, laptop, 1, phone);
+        const underTablet = await addAt(author, tablet, 1, phone);
+        // The laptop is above only one of them, so it cannot claim the phone on its own.
+        const byLaptop = await removeAt(author, laptop, 2, { key: PHONE, upTo: 5, keeps: [statementId(underLaptop)] });
+        const claimed = logOf(author, [...tree, underLaptop, underTablet, byLaptop]);
+        expect(inForce(claimed)).toEqual([ALICE, LAPTOP, TABLET].toSorted());
+        expect([...claimed.state.flagged]).toEqual([PHONE]);
+        // The root is above both.
+        const byRoot = await removeAt(author, alice, 3, { key: PHONE, upTo: 5, keeps: [statementId(underLaptop)] });
+        const set = logOf(author, [...tree, underLaptop, underTablet, byRoot]);
+        expect(set.state.keys.get(PHONE)).toMatchObject({ parent: LAPTOP, removed: { upTo: 5, by: [statementId(byRoot)] } });
+        expect(keyStatus(set.state, PHONE, "public", 5)).toBe("ok");
+        expect(why(set, underTablet)).toBe("void: the key it brings in was removed keeping another of its ways in");
+        expect(set.state.flagged.size).toBe(0);
+    });
+});
+
+describe("a key set as a set", () => {
+    const built = async () => {
+        const { inception, author } = await authorFor(alice);
+        const statements = [
+            inception,
+            await addAt(author, alice, 1, laptop),
+            await addAt(author, alice, 2, tablet),
+            await addAt(author, laptop, 1, phone),
+            await addAt(author, laptop, 2, watch),
+            await addAt(author, laptop, 2, thief),
+            await addAt(author, phone, 1, thief),
+            await removeAt(author, alice, 3, { key: LAPTOP, upTo: 4, sealedUpTo: 1, keysUpTo: 1 }),
+            await removeAt(author, tablet, 1, { key: PHONE }),
+            await removeAt(author, phone, 2, { key: PHONE, upTo: 9, keysUpTo: 2 }),
+            await removeAt(author, thief, 1, { key: ALICE }),
+        ];
+        return { author, statements };
     };
 
-    // A thief holding the retired genesis key signs a genesis of its own for the same author, at whatever time makes its id
-    // fall on the side of the owner's that it wants.
-    const forkedGenesis = async (owners: KeyStatement, side: "lower" | "higher", recoveryNamed?: { readonly hsigRoot: string }): Promise<KeyStatement> => {
-        for (let seconds = 1; seconds < 256; seconds++) {
-            const key = deviceKeyOf(alice, SANDBOX);
-            const body = recoveryNamed === undefined ? genesisStatement({ key, at: at(-seconds) }) : genesisStatement({ key, recovery: recoveryNamed, at: at(-seconds) });
-            const signed = await signStatement(body, signerFor(alice));
-            if ((statementId(signed) < statementId(owners)) === (side === "lower")) {
-                return signed;
-            }
+    it("reads the same state whatever order the statements arrive in", async () => {
+        const { author, statements } = await built();
+        const expected = said(logOf(author, statements));
+        // The thief's key accepted two parents, but the laptop's add of it is void (the laptop signed two statements at
+        // that count): it stands at the one way in that does, under the phone, and may remove nothing above it.
+        expect(expected.keys.map((record) => record.id)).toEqual([ALICE, LAPTOP, PHONE, TABLET, THIEF].toSorted());
+        expect(expected.keys.find((record) => record.id === THIEF)?.parent).toBe(PHONE);
+        expect(expected.flagged).toEqual([LAPTOP]);
+        for (let seed = 1; seed <= 25; seed += 1) {
+            expect(said(logOf(author, shuffled(statements, seed)))).toEqual(expected);
         }
-        throw new Error("no time gave an id on that side");
-    };
-
-    it("never wins on a recovery key of its own, which only its own genesis names", async () => {
-        const { genesis, owned } = await ownersLog();
-        const thiefRecovery = recoveryKeyFor("thief");
-        // An id that loses to the owner's genesis, so only the thief's recovery key could carry its branch.
-        const forked = await forkedGenesis(genesis, "higher", thiefRecovery.public);
-        const entrench = await append(logOf(ALICE, [forked]), recoverySignerFor(thiefRecovery), { op: "add", key: deviceKeyOf(thief), signer: "recovery" }, 30);
-        const settled = logOf(ALICE, [...owned, forked, entrench]);
-        expect(settled.chain).toEqual(owned);
-        expect(keysInForce(settled.state).map((record) => record.id)).toEqual([LAPTOP]);
-        expect(settled.dropped.map((dropped) => dropped.id).toSorted()).toEqual([statementId(forked), statementId(entrench)].toSorted());
-        expect(settled.dropped[0]?.reason).toContain("second genesis");
-        // A real hsig-root/1 (SLH-DSA) signature by the thief's recovery key takes seconds, well past the default timeout.
-    }, 60_000);
-
-    it("never displaces the genesis a reader already holds, whatever its id", async () => {
-        const { genesis, owned } = await ownersLog();
-        const forked = await forkedGenesis(genesis, "lower");
-        const entrench = await append(logOf(ALICE, [forked]), signerFor(alice), { op: "add", key: deviceKeyOf(thief), signer: ALICE }, 30);
-        const held = checkKeyLog(ALICE, [forked, entrench, ...owned], verify, { genesis: statementId(genesis) });
-        expect(held.ok && held.value.chain).toEqual(owned);
-        // A reader holding no genesis yet cannot tell the two apart from the statements alone: the lower id stands, and the
-        // other is listed as a second genesis.
-        const fresh = logOf(ALICE, [...owned, forked, entrench]);
-        expect(fresh.chain).toEqual([forked, entrench]);
-        expect(fresh.dropped.find((dropped) => dropped.id === statementId(genesis))?.reason).toContain("second genesis");
-    });
-});
-
-describe("a recovery key signing a statement itself", () => {
-    it("removes a key without any device, and only the named recovery key may", async () => {
-        const { genesis, log } = await authorFor(alice, { recovery });
-        const removal = await append(log, recoverySignerFor(recovery), { op: "remove", key: ALICE, upTo: 5, sealedUpTo: 0, signer: "recovery" }, 30);
-        const after = logOf(ALICE, [genesis, removal]);
-        expect(keysInForce(after.state)).toEqual([]);
-        const { genesis: bare } = await authorFor(alice);
-        expect(logOf(ALICE, [bare, { ...removal, statement: { ...removal.statement, prev: statementId(bare) } }]).dropped[0]?.reason).toBe(
-            "it is signed by a recovery key, and the log names none",
-        );
-        // A real hsig-root/1 (SLH-DSA) signature by the recovery key takes seconds, well past the default timeout.
-    }, 60_000);
-});
-
-describe("a recovery key the genesis names by its fingerprint alone", () => {
-    const recoveryVouch = () => {
-        const fromDoc = vouchFromDocument(recoveredDoc);
-        if (fromDoc?.vouch.by !== "recovery") {
-            throw new Error("the recovered document carries the recovery key's vouch");
-        }
-        return fromDoc;
-    };
-
-    it("follows a recovery the recovery key vouched for, and knows the key from then on", async () => {
-        const { genesis, log } = await authorFor(alice, { sandbox: SANDBOX, recovery, fingerprintOnly: true });
-        expect(genesis.statement).toMatchObject({ op: "genesis", recovery: recovery.fingerprint });
-        expect(log.state.recovery).toEqual({ fingerprint: recovery.fingerprint });
-
-        const recover = await append(log, signerFor(rotated), { op: "vouch", ...recoveryVouch(), removes: [{ key: ALICE, upTo: 12, sealedUpTo: 0 }] }, 90);
-        const after = logOf(ALICE, [genesis, recover]);
-        expect(after.dropped).toEqual([]);
-        expect(after.state.author).toBe(ALICE);
-        expect(keysInForce(after.state).map((record) => record.id)).toEqual([keyIdOf(rotated.public.hsig)]);
-        expect(after.state.recovery).toEqual({ fingerprint: recovery.fingerprint, hsigRoot: recovery.public.hsigRoot });
+        expect(said(logOf(author, statements.toReversed()))).toEqual(expected);
+        expect(said(logOf(author, [...statements, ...statements]))).toEqual(expected);
     });
 
-    it("refuses a recovery vouch whose key has another fingerprint, and anything else the recovery key signs before it shows the key", async () => {
-        const { genesis, log } = await authorFor(alice, { sandbox: SANDBOX, recovery: recoveryKeyFor("other"), fingerprintOnly: true });
-        const recover = await append(log, signerFor(rotated), { op: "vouch", ...recoveryVouch() }, 90);
-        expect(logOf(ALICE, [genesis, recover]).dropped).toEqual([{ id: statementId(recover), reason: "the vouch is by a recovery key the log does not name" }]);
-
-        const { genesis: bare, log: bareLog } = await authorFor(alice, { sandbox: SANDBOX });
-        const recoverBare = await append(bareLog, signerFor(rotated), { op: "vouch", ...recoveryVouch() }, 90);
-        expect(logOf(ALICE, [bare, recoverBare]).dropped[0]?.reason).toBe("the vouch is by a recovery key, and the log names none");
-
-        // The log cannot check a signature by a key it knows only by fingerprint: the signer is refused before its signature
-        // is read, so these carry a device's signature rather than seconds of hsig-root/1.
-        const { genesis: named, log: namedLog } = await authorFor(alice, { recovery, fingerprintOnly: true });
-        const removal = await append(namedLog, signerFor(alice), { op: "remove", key: ALICE, upTo: 5, sealedUpTo: 0, signer: "recovery" }, 30);
-        expect(logOf(ALICE, [named, removal]).dropped[0]?.reason).toBe("it is signed by a recovery key the log knows only by its fingerprint, and does not show the key");
-        const successor = await append(namedLog, signerFor(alice), { op: "recovery", recovery: recoveryKeyFor("other").public }, 30);
-        expect(logOf(ALICE, [named, successor]).dropped[0]?.reason).toBe("it is signed by a recovery key the log knows only by its fingerprint, and the key it names has another");
+    it("lists the statements it rests on so that each comes after the ones it rests on", async () => {
+        const { author, statements } = await built();
+        const { used } = logOf(author, shuffled(statements, 7));
+        expect(used[0]?.statement.op).toBe("inception");
+        // Any page of them, read alone from the start, leaves nothing waiting for a statement it has not got.
+        for (let length = 1; length <= used.length; length += 1) {
+            const page = logOf(author, used.slice(0, length));
+            expect(page.dropped.filter((each) => each.kind === "pending")).toEqual([]);
+            expect(page.used).toHaveLength(length);
+        }
     });
 
-    it("lets the recovery branch win over a thief's, whatever its ids", async () => {
-        const { genesis, log } = await authorFor(alice, { sandbox: SANDBOX, recovery, fingerprintOnly: true });
-        const stolen = await append(log, signerFor(alice), { op: "add", key: deviceKeyOf(thief), signer: ALICE }, 30);
-        const entrench = await append(logOf(ALICE, [genesis, stolen]), signerFor(thief), { op: "remove", key: ALICE, upTo: 0, sealedUpTo: 0, signer: keyIdOf(thief.public.hsig) ?? "" }, 31);
-        const recover = await append(log, signerFor(rotated), { op: "vouch", ...recoveryVouch(), removes: [{ key: ALICE, upTo: 12, sealedUpTo: 0 }] }, 90);
-        const settled = logOf(ALICE, [entrench, recover, stolen, genesis]);
-        expect(settled.chain.map(statementId)).toEqual([statementId(genesis), statementId(recover)]);
-        expect(settled.dropped.map((dropped) => dropped.id).toSorted()).toEqual([statementId(stolen), statementId(entrench)].toSorted());
-        expect(keysInForce(settled.state).map((record) => record.id)).toEqual([keyIdOf(rotated.public.hsig)]);
+    it("verifies a signer from its inception and the statements on its way in, and nothing else", async () => {
+        const { author, statements } = await built();
+        const set = logOf(author, statements);
+        const carried = ancestryOf(set, PHONE) ?? [];
+        expect(carried.map((signed) => signed.statement.op)).toEqual(["inception", "add", "add"]);
+        expect(carried.length).toBeLessThanOrEqual(KEY_PATH_MAX);
+        const alone = logOf(author, carried);
+        expect(alone.dropped).toEqual([]);
+        expect(alone.state.keys.get(PHONE)?.key).toEqual(deviceKeyOf(phone));
+        expect(keyStatus(alone.state, PHONE, "public", 1)).toBe("ok");
+        expect(ancestryOf(set, WATCH)).toBeUndefined();
     });
 
-    it("lets the owner's newer recovery beat a thief who replays an older recovery's vouch at an earlier place", async () => {
-        const { genesis, log } = await authorFor(alice, { sandbox: SANDBOX, recovery, fingerprintOnly: true });
-        const first = recoveryVouch();
-        const recover = await append(log, signerFor(rotated), { op: "vouch", ...first, removes: [{ key: ALICE, upTo: 12, sealedUpTo: 0 }] }, 90);
-        // The key the first recovery brought in is stolen, so the owner recovers again, onto a fresh key.
-        const again = keySetFor("alice recovered again");
-        const second = vouchFromDocument(signIdentity(facts, again, vouchFor(SANDBOX, again, { by: "recovery", recovery }, T0_MS + 600_000)));
-        if (second === undefined) {
-            throw new Error("the document carries the recovery key's vouch");
+    it("never counts a key further from the inception than a push can carry", async () => {
+        const { inception, author } = await authorFor(alice);
+        const chain = [alice, ...Array.from({ length: KEY_PATH_MAX }, (_, index) => keySetFor(`alice deep ${index}`))];
+        const adds: KeyStatement[] = [];
+        for (const [index, parent] of chain.slice(0, -1).entries()) {
+            adds.push(await addAt(author, parent, 1, chain[index + 1] ?? parent));
         }
-        const recoverAgain = await append(logOf(ALICE, [genesis, recover]), signerFor(again), { op: "vouch", ...second, removes: [{ key: keyIdOf(rotated.public.hsig) ?? "", upTo: 4, sealedUpTo: 0 }] }, 600);
-        // The thief wraps the first recovery's vouch again at the same place, at whatever time gives it the lower id.
-        let replayed = await append(log, signerFor(rotated), { op: "vouch", ...first, removes: [{ key: ALICE, upTo: 0, sealedUpTo: 0 }] }, 91);
-        for (let seconds = 92; statementId(replayed) > statementId(recover); seconds++) {
-            replayed = await append(log, signerFor(rotated), { op: "vouch", ...first, removes: [{ key: ALICE, upTo: 0, sealedUpTo: 0 }] }, seconds);
-        }
-        const entrench = await append(logOf(ALICE, [genesis, replayed]), signerFor(rotated), { op: "add", key: deviceKeyOf(thief), signer: keyIdOf(rotated.public.hsig) ?? "" }, 700);
-        const settled = logOf(ALICE, [genesis, replayed, entrench, recover, recoverAgain]);
-        expect(settled.chain).toEqual([genesis, recover, recoverAgain]);
-        expect(keysInForce(settled.state).map((record) => record.id)).toEqual([keyIdOf(again.public.hsig)]);
-        // A real hsig-root/1 (SLH-DSA) signature for the second recovery's vouch takes seconds, past the default timeout.
-    }, 60_000);
-
-    it("learns the key from a recovery statement that names that very key, signed by it", async () => {
-        const { genesis, log } = await authorFor(alice, { recovery, fingerprintOnly: true });
-        const shown = await append(log, recoverySignerFor(recovery), { op: "recovery", recovery: recovery.public }, 30);
-        const after = logOf(ALICE, [genesis, shown]);
-        expect(after.dropped).toEqual([]);
-        expect(after.state.recovery).toEqual({ fingerprint: recovery.fingerprint, hsigRoot: recovery.public.hsigRoot });
-        // A real hsig-root/1 signature by the recovery key takes seconds.
+        const set = logOf(author, [inception, ...adds]);
+        const deepest = keyIdFor(chain.at(-2) ?? alice);
+        expect(set.state.keys.size).toBe(KEY_PATH_MAX);
+        expect(ancestryOf(set, deepest)).toHaveLength(KEY_PATH_MAX);
+        expect(why(set, adds.at(-1) ?? inception)).toBe(`void: the key it brings in would need more than ${KEY_PATH_MAX} statements to be verified from the inception`);
+        // Signs once for every statement of the longest path a key may have.
     }, 60_000);
 });

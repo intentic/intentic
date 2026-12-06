@@ -9,7 +9,8 @@ import { fail, pass, type Verdict } from "../verdict.js";
 /* WHAT A HOLDER SAYS IT HOLDS, AND WHAT IT REFUSES, signed by the holder (itself an author, with a key log of its own).
 
    A CATALOG is paged: each page is signed on its own and lists up to CATALOG_PAGE_MAX authors, each with its per-key
-   heads (the highest count and the counts held, so the gaps show), and the types and languages held of it. A guide
+   heads (the highest count and the counts held, husks included, so the gaps show), and the types and languages held of
+   it. A guide
    indexes registries' catalogs and answers a search with the registries' own signed pages, so a reader checks each
    claim against the registry's key log and trusts the guide for nothing; a registry that lies in its page is caught by
    a spot check and has signed the lie.
@@ -43,7 +44,7 @@ export type CatalogEntry = z.infer<typeof CatalogEntrySchema>;
 
 export const CatalogPageSchema = z
     .object({
-        v: z.literal(3),
+        v: z.literal(4),
         holder: AuthorIdSchema,
         signer: KeyIdSchema,
         url: z.string().max(2048).refine(isHttpsBase, { message: "the https address its doors are mounted at, ending in /" }),
@@ -95,7 +96,7 @@ export const catalogHeads = (page: CatalogPage): readonly AuthorHeads[] => page.
 // holder concludes, as a short lowercase word: `spam`, `illegal`, `impersonation`, `nsfw`, or one of its own.
 export const LabelSchema = z
     .object({
-        v: z.literal(3),
+        v: z.literal(4),
         holder: AuthorIdSchema,
         signer: KeyIdSchema,
         at: AtSchema,

@@ -6,15 +6,16 @@ import { PeerStateSchema, WitnessedSchema } from "../../peers/peer-store.js";
 import { type CoverageKey, CoverageKeySchema, type HolderView, HolderViewSchema } from "../../wire.js";
 import type { FollowedLog } from "../../peers/peer-view.js";
 
-/* THE AUTHORS THIS SANDBOX FOLLOWS, ON DISK. An intentic-network/3 author is a source of kind `intentic3`; its row
-   (follow3_authors, migration 9 of server/store.ts) holds the author id, the locator it was found at with the s2s
-   identity document served there when it was followed by one, why the last read fell short, the coverage per device key
-   and the holders the last read heard from, how many of its records carry a passkey co-signature that verifies, and the
-   time its last read started (what the next one counts changes from). Its envelopes are the node's
-   (node3_envelopes), kept as any holder keeps them.
+/* THE AUTHORS THIS SANDBOX FOLLOWS, ON DISK. An intentic-network/4 author is a source of kind `intentic4`; its row
+   (follow4_authors, FOLLOW4_MIGRATION in server/store.ts) holds the author id, the locator it was found at with the s2s
+   identity document served there when it was followed by one, why the last read fell short, the coverage per device key,
+   the holders the last read heard from and every holder it weighed, how many of its records carry a passkey
+   co-signature that verifies, and the time its last read started (what the next one counts changes from). Its envelopes
+   are the node's (node4_envelopes), kept as any holder keeps them.
 
-   The intentic-network/2 rows (follow_authors, follow_entries, migration 7) are no longer written: a v2 source moves to
-   v3 (migrate.ts), and one that cannot stays listed from what its row last said. Nothing is deleted. */
+   The intentic-network/3 rows (follow3_authors) and the intentic-network/2 ones (follow_authors, follow_entries) are no
+   longer written: such a source moves to v4 on its next read (migrate.ts), and one that cannot stays listed from what
+   its row last said. Nothing is deleted. */
 
 export const FOLLOW_MIGRATION = `CREATE TABLE follow_authors (
         sourceId TEXT PRIMARY KEY REFERENCES sources(id) ON DELETE CASCADE, address TEXT NOT NULL, host TEXT NOT NULL,
@@ -35,6 +36,13 @@ export const FOLLOW3_MIGRATION = `CREATE TABLE follow3_authors (
     );
     CREATE INDEX follow3_authors_author ON follow3_authors(author);`;
 
+export const FOLLOW4_MIGRATION = `CREATE TABLE follow4_authors (
+        sourceId TEXT PRIMARY KEY REFERENCES sources(id) ON DELETE CASCADE, author TEXT NOT NULL, host TEXT, document TEXT,
+        name TEXT, problem TEXT, coverage TEXT NOT NULL DEFAULT '[]', holders TEXT NOT NULL DEFAULT '[]', ranked TEXT NOT NULL DEFAULT '[]',
+        cosigned INTEGER NOT NULL DEFAULT 0, records INTEGER NOT NULL DEFAULT 0, readFrom INTEGER NOT NULL DEFAULT 0, syncedAt INTEGER
+    );
+    CREATE INDEX follow4_authors_author ON follow4_authors(author);`;
+
 type Row = Record<string, SQLOutputValue>;
 
 export interface Followed {
@@ -48,7 +56,7 @@ export interface Followed {
     readonly problem: string | null;
     readonly coverage: readonly CoverageKey[];
     readonly holders: readonly string[];
-    // Every holder the last read weighed, best coverage first (roles-schema.ts adds the column).
+    // Every holder the last read weighed, best coverage first.
     readonly ranked: readonly HolderView[];
     readonly cosigned: number;
     // Its current records the feed draws, of which `cosigned` carry a passkey co-signature.
@@ -97,6 +105,9 @@ const followedOf = (raw: Row): Followed => {
     };
 };
 
+// The columns of a followed author's row, v4's and v3's alike (follow3_authors got `ranked` from ROLES_MIGRATION).
+const FOLLOWED_COLUMNS = `f.sourceId, s.address, f.author, f.host, f.document, f.name, COALESCE(s.lastError, f.problem) AS problem, f.coverage, f.holders, f.ranked, f.cosigned, f.records, f.readFrom, f.syncedAt`;
+
 // A v2 source not moved yet, as its row last said (its pinned identity, its checkpoint): what the Peers tab lists.
 const V2RowSchema = z.object({
     sourceId: z.string(),
@@ -117,37 +128,52 @@ export class FollowStore {
     constructor(private readonly db: DatabaseSync) {}
 
     followed(sourceId: string): Followed | undefined {
-        const row = this.db.prepare(`SELECT f.*, s.address FROM follow3_authors f JOIN sources s ON s.id = f.sourceId WHERE f.sourceId = ?`).get(sourceId);
+        const row = this.db.prepare(`SELECT f.*, s.address FROM follow4_authors f JOIN sources s ON s.id = f.sourceId WHERE f.sourceId = ?`).get(sourceId);
         return row === undefined ? undefined : followedOf(row);
     }
 
     all(): Followed[] {
-        return this.db.prepare(`SELECT f.*, s.address FROM follow3_authors f JOIN sources s ON s.id = f.sourceId WHERE s.kind = 'intentic3' ORDER BY s.address`).all().map(followedOf);
+        return this.db.prepare(`SELECT f.*, s.address FROM follow4_authors f JOIN sources s ON s.id = f.sourceId WHERE s.kind = 'intentic4' ORDER BY s.address`).all().map(followedOf);
     }
 
     // The author a source follows, and where it was found when that was by a locator.
     pin(sourceId: string, author: string, located?: { readonly host: string; readonly document: SandboxIdentityV2 }): void {
         this.db
-            .prepare(`INSERT INTO follow3_authors(sourceId, author, host, document) VALUES (?, ?, ?, ?)
+            .prepare(`INSERT INTO follow4_authors(sourceId, author, host, document) VALUES (?, ?, ?, ?)
                 ON CONFLICT(sourceId) DO UPDATE SET author = excluded.author, host = COALESCE(excluded.host, host), document = COALESCE(excluded.document, document)`)
             .run(sourceId, author, located?.host ?? null, located === undefined ? null : JSON.stringify(located.document));
     }
 
     synced(sourceId: string, sync: FollowSync, at: number): void {
         this.db
-            .prepare(`UPDATE follow3_authors SET coverage = ?, holders = ?, ranked = ?, problem = ?, name = COALESCE(?, name), cosigned = ?, records = ?, readFrom = ?, syncedAt = ? WHERE sourceId = ?`)
+            .prepare(`UPDATE follow4_authors SET coverage = ?, holders = ?, ranked = ?, problem = ?, name = COALESCE(?, name), cosigned = ?, records = ?, readFrom = ?, syncedAt = ? WHERE sourceId = ?`)
             .run(JSON.stringify(sync.coverage), JSON.stringify(sync.holders), JSON.stringify(sync.ranked), sync.problem, sync.name, sync.cosigned, sync.records, sync.readFrom, at, sourceId);
     }
 
     setProblem(sourceId: string, problem: string | null): void {
-        this.db.prepare(`UPDATE follow3_authors SET problem = ? WHERE sourceId = ?`).run(problem, sourceId);
+        this.db.prepare(`UPDATE follow4_authors SET problem = ? WHERE sourceId = ?`).run(problem, sourceId);
     }
 
-    // The pinned s2s identity of a source of either version, for a press of Verify.
+    // The intentic-network/3 sources still waiting to move, as their rows last said; the source's last error says why.
+    waitingV3(): Followed[] {
+        return this.db.prepare(`SELECT ${FOLLOWED_COLUMNS} FROM follow3_authors f JOIN sources s ON s.id = f.sourceId WHERE s.kind = 'intentic3' ORDER BY s.address`).all().map(followedOf);
+    }
+
+    // Where a v3 source found its author, when it was by a locator: what it may move to v4 by.
+    v3Host(sourceId: string): string | undefined {
+        const row = this.db.prepare(`SELECT host FROM follow3_authors WHERE sourceId = ?`).get(sourceId);
+        return z.object({ host: z.string().nullable() }).optional().parse(row)?.host ?? undefined;
+    }
+
+    // The pinned s2s identity of a source of any version, for a press of Verify.
     document(sourceId: string): SandboxIdentity | undefined {
-        const v3 = this.followed(sourceId)?.document;
-        if (v3 !== undefined && v3 !== null) {
-            return v3;
+        const v4 = this.followed(sourceId)?.document;
+        if (v4 !== undefined && v4 !== null) {
+            return v4;
+        }
+        const v3 = this.db.prepare(`SELECT document FROM follow3_authors WHERE sourceId = ? AND document IS NOT NULL`).get(sourceId);
+        if (v3 !== undefined) {
+            return SandboxIdentitySchema.safeParse(JSON.parse(z.object({ document: z.string() }).parse(v3).document)).data;
         }
         const row = this.db.prepare(`SELECT document FROM follow_authors WHERE sourceId = ?`).get(sourceId);
         return row === undefined ? undefined : SandboxIdentitySchema.safeParse(JSON.parse(z.object({ document: z.string() }).parse(row).document)).data;

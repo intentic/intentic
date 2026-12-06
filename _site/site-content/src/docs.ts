@@ -105,7 +105,7 @@ export const docsBook: Book = {
                             meta: {
                                 title: "The intentic network: keys, envelopes, shelters and registries · intentic docs",
                                 description:
-                                    "How intentic-network/3 works: authors named by keys, envelopes each device signs, gaps that show, shelters, registries and guides. What runs today, and next.",
+                                    "How intentic-network/4 works: authors named by the hash of their inception statement, envelopes each device signs, gaps that show, shelters, registries and guides. What runs today, and next.",
                                 datePublished: "2026-12-05",
                             },
                         },

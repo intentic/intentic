@@ -1,4 +1,4 @@
-// intentic-network/3, imported as `@intentic/network-protocol`. Pure: no I/O, no keys, no host. The README is the spec.
+// intentic-network/4, imported as `@intentic/network-protocol`. Pure: no I/O, no keys, no host. The README is the spec.
 export * from "./author-id.js";
 export * from "./bytes.js";
 export * from "./doors/catalog.js";

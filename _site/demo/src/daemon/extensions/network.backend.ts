@@ -4,10 +4,11 @@ import { COOP_AUTHOR, COOP_PHONE, FEED_IDS, type FeedEnvelope, feedEnvelopes, ve
 
 // The Network extension's backend namespace (its src/server/routes.ts): acme-shop reads Bluesky, Lobsters, a few feeds,
 // an Atlas registry, a Nostr key, two other sandboxes' intentic-network/1 logs, one of which was caught rewriting its
-// history, a cooperative's intentic-network/3 envelopes (read from two holders, one device key with a gap), and a depot's
-// intentic-network/2 log the backend could not move to v3 yet, so it is no longer read. It publishes as its own v3
-// author (an article it edited, a post approved with a passkey, a post it withdrew), after two entries to its v2 log and
-// one post to its v1 log. The feed's envelopes, one of every state a card can be in, are network.feed.ts's. Adding a
+// history, a cooperative's intentic-network/4 envelopes (read from two holders, one device key with a gap), a depot's
+// intentic-network/2 log and a grid operator's intentic-network/3 author the backend could not move to v4 yet, so they
+// are no longer read. It publishes as its own v4 author (an article it edited, its first version now a husk, a post
+// approved with a passkey, a post it withdrew, a husk and the DeleteAction that took it down), after posts as its v3
+// author, two entries to its v2 log and one post to its v1 log. The feed's envelopes, one of every state a card can be in, are network.feed.ts's. Adding a
 // source, refreshing, paging the feed, opening an envelope, checking one again, publishing or withdrawing answers as the
 // backend would.
 const NETWORK = `/x/intentic.network`;
@@ -17,18 +18,24 @@ const HOUR = 60 * MINUTE;
 const now = (): number => Date.now();
 const iso = (ago: number): string => new Date(now() - ago).toISOString();
 
-// acme-shop's own author id (`ik` and 52 base32 characters), and the cooperative's second device key.
-const ACME_AUTHOR = `ikiobepcnf27kps7izanqpygtfzmpo3bnaguwmnvywvof4ugxfjyvl`;
+// acme-shop's own author id (`ia` and 52 base32 characters, the hash of its inception), the v3 author it published as
+// before (`ik…`, a key id), and the cooperative's second device key.
+const ACME_AUTHOR = `iaiobepcnf27kps7izanqpygtfzmpo3bnaguwmnvywvof4ugxfjyvl`;
+const ACME_V3_AUTHOR = `ikiobepcnf27kps7izanqpygtfzmpo3bnaguwmnvywvof4ugxfjyvl`;
 const COOP_LAPTOP = `ikli5fmafef4ek32pa75vqjcq3hc2r7s2u3fab6oh6t3bk6frmkyy4`;
 // The authors the Roles tab shows: a shelter acme-shop pushes to, its staff and a heat cooperative it holds for others,
 // and one it refused.
-const SHELTER_AUTHOR = `ik6lzo3aryrii6gpibv7lhqwjmywkwa3ywfsmunjergemrkrvbsmrr`;
-const STAFF_AUTHOR = `ikvo2mfy6upmzih3naakotb7smwlc7u2apcuylljhvnscgegxypgsd`;
-const HEAT_AUTHOR = `ikbgi3cjxgghi32o55t73eg6f4rfbqbjyzd7admb4cgli737vni42x`;
-const SPAM_AUTHOR = `iketxxco2illgptyikwdsrwpw5rdyimeinaqicmo7i55tvnhmrzreg`;
+const SHELTER_AUTHOR = `ia6lzo3aryrii6gpibv7lhqwjmywkwa3ywfsmunjergemrkrvbsmrr`;
+const STAFF_AUTHOR = `iavo2mfy6upmzih3naakotb7smwlc7u2apcuylljhvnscgegxypgsd`;
+const HEAT_AUTHOR = `iabgi3cjxgghi32o55t73eg6f4rfbqbjyzd7admb4cgli737vni42x`;
+const SPAM_AUTHOR = `iaetxxco2illgptyikwdsrwpw5rdyimeinaqicmo7i55tvnhmrzreg`;
 
-// Why the depot's v2 source has not moved to v3, as the backend says it (node/follow/migrate.ts).
-const DEPOT_WAITING = `this intentic-network/2 source cannot move to intentic-network/3 yet: depot.energy.example serves no intentic-network/3 catalog (no such door)`;
+// Why the depot's v2 source and the grid operator's v3 one have not moved to v4, as the backend says it
+// (node/follow/migrate.ts): the depot serves no v4 catalog yet, and the grid operator was followed by its v3 author id
+// alone, which names nothing in v4.
+const DEPOT_WAITING = `this intentic-network/2 source cannot move to intentic-network/4 yet: depot.energy.example serves no intentic-network/4 catalog (no such door)`;
+const GRID_V3_AUTHOR = `ikujzdegxdncf32epf3dhodzdocis2jhtlgmxgedn73u55xtplpft7`;
+const GRID_WAITING = `this intentic-network/3 source follows the author id ${GRID_V3_AUTHOR}, which an intentic-network/4 author does not keep (its id starts with ia…), and no host or domain is known to find it by: follow it again by its host, domain or new author id`;
 
 const source = (id: string, kind: string, address: string, label: string, polledAgo: number, lastError: string | null = null, icon: string | null = null) => ({
     id,
@@ -56,16 +63,17 @@ let sources = [
     source(`s-nostr`, `nostr`, `7e7e9c42a91bfef19fa929e5fda1b72e0ebc1a4c1141673e2794234d86addf4e`, `fiatjaf`, 12 * MINUTE),
     source(`s-mirror`, `intentic`, `sandbox-k3v9.sbx.example`, `Grid watch`, 40 * MINUTE),
     source(`s-blog`, `rss`, `https://old-blog.example/rss`, `Old blog`, 2 * HOUR, `Source returned HTTP 404`),
-    source(`s-coop`, `intentic3`, `coop.energy.example`, `Energy cooperative`, 7 * MINUTE),
+    source(`s-coop`, `intentic4`, `coop.energy.example`, `Energy cooperative`, 7 * MINUTE),
     source(`s-depot`, `intentic2`, `depot.energy.example`, `Energy depot`, 25 * MINUTE, DEPOT_WAITING),
+    source(`s-grid`, `intentic3`, GRID_V3_AUTHOR, `Grid operator`, 3 * HOUR, GRID_WAITING),
 ];
 
 // Every holder the last read of the cooperative weighed, best coverage first: its own node, a registry the guide named
 // (spot check passed), and one that claimed a count it could not back, ranked last.
 const COOP_RANKED = [
-    { url: `https://coop.energy.example/door/intentic.network/v3/`, role: `own`, held: 17, known: 18, answered: true, used: true },
-    { url: `https://mirror.coop.example/door/intentic.network/v3/`, role: `registry`, via: `https://guide.coop.example/door/intentic.network/v3/`, held: 16, known: 18, answered: true, used: true, check: `passed` },
-    { url: `https://cheap-index.example/door/intentic.network/v3/`, role: `registry`, via: `https://guide.coop.example/door/intentic.network/v3/`, held: 18, known: 18, answered: true, used: false, check: `failed`, missed: [12] },
+    { url: `https://coop.energy.example/door/intentic.network/v4/`, role: `own`, held: 17, known: 18, answered: true, used: true },
+    { url: `https://mirror.coop.example/door/intentic.network/v4/`, role: `registry`, via: `https://guide.coop.example/door/intentic.network/v4/`, held: 16, known: 18, answered: true, used: true, check: `passed` },
+    { url: `https://cheap-index.example/door/intentic.network/v4/`, role: `registry`, via: `https://guide.coop.example/door/intentic.network/v4/`, held: 18, known: 18, answered: true, used: false, check: `failed`, missed: [12] },
 ];
 
 const peers = () => [
@@ -111,11 +119,11 @@ const peers = () => [
         coverage: [],
         holders: [],
     },
-    // A v3 author: `declared` is the sum of its device keys' highest counts known, `verified` the envelopes held; its
+    // A v4 author: `declared` is the sum of its device keys' highest counts known, `verified` the envelopes held; its
     // phone's twelfth envelope is not held yet (a gap, shown, not judged).
     {
         sourceId: `s-coop`,
-        protocol: 3,
+        protocol: 4,
         address: `coop.energy.example`,
         name: `Energy cooperative`,
         fingerprint: COOP_AUTHOR,
@@ -135,11 +143,16 @@ const peers = () => [
             { key: COOP_PHONE, held: 11, max: 12, flagged: false },
             { key: COOP_LAPTOP, held: 6, max: 6, flagged: false },
         ],
-        holders: [`https://coop.energy.example/door/intentic.network/v3/`, `https://mirror.coop.example/door/intentic.network/v3/`],
+        holders: [`https://coop.energy.example/door/intentic.network/v4/`, `https://mirror.coop.example/door/intentic.network/v4/`],
         // Every holder the last read weighed, best coverage first.
         ranked: COOP_RANKED,
     },
-    // A v2 source the backend could not move to v3 yet: no longer read, listed as its last v2 read left it, with why it
+    ...waitingPeers(),
+];
+
+// The sources the backend could not move to v4 yet, listed as their last read left them.
+const waitingPeers = () => [
+    // A v2 source the backend could not move to v4 yet: no longer read, listed as its last v2 read left it, with why it
     // has not moved (its source's last error).
     {
         sourceId: `s-depot`,
@@ -162,20 +175,50 @@ const peers = () => [
         coverage: [],
         holders: [],
     },
+    // A v3 author followed by its v3 id alone: nothing in v4 answers to that id, so it waits, saying why, until the
+    // owner follows it again by its host.
+    {
+        sourceId: `s-grid`,
+        protocol: 3,
+        address: GRID_V3_AUTHOR,
+        name: `Grid operator`,
+        fingerprint: GRID_V3_AUTHOR,
+        state: `ok`,
+        problem: GRID_WAITING,
+        domainVerified: false,
+        passkeyShare: 0,
+        vouches: [],
+        level: 0,
+        declared: 0,
+        verified: 0,
+        witnessed: 0,
+        witnesses: 0,
+        hasEvidence: false,
+        syncedAt: now() - 3 * HOUR,
+        coverage: [],
+        holders: [],
+    },
 ];
 
 let waiting: { id: string; kind: string; headline: string; createdAt: number; cosign: string }[] = [];
 
-// acme-shop's v3 envelopes as the Published tab lists them, newest first, by envelope id and count on its device key
-// (the catalog the node keeps by itself left out): the article edited once, a post approved with a passkey, and a post
-// withdrawn (its words erased, the del that took it back after it).
+// acme-shop's v4 envelopes as the Published tab lists them, newest first, by envelope id and count on its device key
+// (count 6, its catalog, left out): an article edited once (its first version a husk now, replaced), a post approved
+// with a passkey, and a post withdrawn (its husk, and the DeleteAction at its key that took it down).
 const published = [
-    { id: `d7646be87d2738f48fe1c09af719ef8653ecc050503931c79f0d461c8eba401d`, n: 5, key: `SocialMediaPosting/3mc2r8wq5n2c`, type: `SocialMediaPosting`, op: `del`, headline: null, at: iso(2 * HOUR), erased: false, current: false, cosigned: false },
-    { id: `109103fdff6106c54eba93df8febe0999994d52bd5ba84215c8d79c34fa02da7`, n: 4, key: `SocialMediaPosting/3mc2r8wq5n2c`, type: `SocialMediaPosting`, op: `put`, headline: null, at: iso(5 * HOUR), erased: true, current: false, cosigned: false },
-    { id: `92611c8d66290045e3dfccfe82123ab09c3c6aa61cdbc77f34822373a9cef575`, n: 3, key: `Article/3mbq2v7hd5e2c`, type: `Article`, op: `put`, headline: `Why acme-shop publishes its supplier audits`, at: iso(20 * HOUR), erased: false, current: true, cosigned: false },
-    { id: `223393339629f2e7bb7db3656264f9362fb39b51765e2b14f2e1229f599ac27c`, n: 2, key: `SocialMediaPosting/3mbx7q2kz4a2c`, type: `SocialMediaPosting`, op: `put`, headline: `Our storage spec is open: read it and tell us what breaks`, at: iso(26 * HOUR), erased: false, current: true, cosigned: true },
-    { id: `9baf5ad99770cec0828e64de23e200f229b7f9d632899d1231a0cde98e743d23`, n: 1, key: `Article/3mbq2v7hd5e2c`, type: `Article`, op: `put`, headline: `Why acme-shop publishes its audits`, at: iso(4 * 24 * HOUR), erased: false, current: false, cosigned: false },
+    { id: `d7646be87d2738f48fe1c09af719ef8653ecc050503931c79f0d461c8eba401d`, n: 5, key: `SocialMediaPosting/3mc2r8wq5n2c`, type: `DeleteAction`, headline: null, at: iso(2 * HOUR), deletes: `inp://${ACME_AUTHOR}/SocialMediaPosting/3mc2r8wq5n2c`, husk: false, deleted: false, current: true, cosigned: false },
+    { id: `109103fdff6106c54eba93df8febe0999994d52bd5ba84215c8d79c34fa02da7`, n: 4, key: `SocialMediaPosting/3mc2r8wq5n2c`, type: `SocialMediaPosting`, headline: null, at: iso(5 * HOUR), deletes: null, husk: true, deleted: true, current: false, cosigned: false },
+    { id: `92611c8d66290045e3dfccfe82123ab09c3c6aa61cdbc77f34822373a9cef575`, n: 3, key: `Article/3mbq2v7hd5e2c`, type: `Article`, headline: `Why acme-shop publishes its supplier audits`, at: iso(20 * HOUR), deletes: null, husk: false, deleted: false, current: true, cosigned: false },
+    { id: `223393339629f2e7bb7db3656264f9362fb39b51765e2b14f2e1229f599ac27c`, n: 2, key: `SocialMediaPosting/3mbx7q2kz4a2c`, type: `SocialMediaPosting`, headline: `Our storage spec is open: read it and tell us what breaks`, at: iso(26 * HOUR), deletes: null, husk: false, deleted: false, current: true, cosigned: true },
+    { id: `9baf5ad99770cec0828e64de23e200f229b7f9d632899d1231a0cde98e743d23`, n: 1, key: `Article/3mbq2v7hd5e2c`, type: `Article`, headline: null, at: iso(4 * 24 * HOUR), deletes: null, husk: true, deleted: false, current: false, cosigned: false },
 ];
+
+// The v3 author it published as before v4 (read-only now, under its old `ik…` id): a post and the profile.
+const earlierV3 = [
+    { id: `5b0f7a3c9e1d42b68f0a7c3e5d9b1f4a6c8e0d2b4f6a8c0e2d4b6f8a0c2e4d6b`, n: 2, key: `SocialMediaPosting/3ma6t2kq9w4c`, type: `SocialMediaPosting`, op: `put`, headline: `Battery recycling partners, listed`, at: iso(8 * 24 * HOUR), erased: false, current: true, cosigned: false },
+    { id: `e3c1a5b7d9f2e4c6a8b0d2f4e6a8c0b2d4f6e8a0c2b4d6f8e0a2c4b6d8f0a2c4`, n: 1, key: `Person/self`, type: `Person`, op: `put`, headline: `acme-shop`, at: iso(9 * 24 * HOUR), erased: false, current: true, cosigned: false },
+];
+
 // The v2 log it published to before (its catalog entry, seq 1, left out), read-only now, and the v1 log before that.
 const earlierV2 = [
     { seq: 2, key: `SocialMediaPosting/3m9z4kq2wv7c`, type: `SocialMediaPosting`, op: `put`, headline: `Supplier audit, first round: what we found`, at: iso(12 * 24 * HOUR), erased: false, current: true, cosigned: true },
@@ -185,14 +228,14 @@ const earlierV1 = [{ seq: 0, type: `SocialMediaPosting`, headline: `acme-shop is
 
 // The shelters acme-shop's profile names, first preferred: one up to date, one that refused the last push.
 const shelters = [
-    { url: `https://shelter.coop.example/door/intentic.network/v3/`, holder: SHELTER_AUTHOR, held: 6, known: 6, pushedAt: now() - 3 * MINUTE, pulledAt: now() - 30 * MINUTE, pulled: 2, error: null },
-    { url: `https://backup-shelter.example/door/intentic.network/v3/`, holder: null, held: 4, known: 6, pushedAt: now() - 2 * HOUR, pulledAt: null, pulled: 0, error: `https://backup-shelter.example/door/intentic.network/v3/push refused: this shelter does not admit ${ACME_AUTHOR}` },
+    { url: `https://shelter.coop.example/door/intentic.network/v4/`, holder: SHELTER_AUTHOR, held: 6, known: 6, pushedAt: now() - 3 * MINUTE, pulledAt: now() - 30 * MINUTE, pulled: 2, error: null },
+    { url: `https://backup-shelter.example/door/intentic.network/v4/`, holder: null, held: 4, known: 6, pushedAt: now() - 2 * HOUR, pulledAt: null, pulled: 0, error: `https://backup-shelter.example/door/intentic.network/v4/push refused: this shelter does not admit ${ACME_AUTHOR}` },
 ];
 
 // The roles acme-shop plays for others: a shelter for two authors, a registry keeping the cooperative (one gap) and the
 // authors the guide lists in Polish. Its guide role is off.
 const roles = () => ({
-    catalogUrl: `https://acme-shop.sbx.example/door/intentic.network/v3/catalog`,
+    catalogUrl: `https://acme-shop.sbx.example/door/intentic.network/v4/catalog`,
     shelter: {
         on: settings.roleShelter,
         authors: [
@@ -218,23 +261,24 @@ const roles = () => ({
                 holders: COOP_RANKED,
                 problem: null,
             },
-            { author: HEAT_AUTHOR, name: `Heat cooperative`, why: `language`, held: 8, known: 8, gaps: [], syncedAt: now() - 12 * MINUTE, holders: [{ url: `https://heat.coop.example/door/intentic.network/v3/`, role: `own`, held: 8, known: 8, answered: true, used: true }], problem: null },
+            { author: HEAT_AUTHOR, name: `Heat cooperative`, why: `language`, held: 8, known: 8, gaps: [], syncedAt: now() - 12 * MINUTE, holders: [{ url: `https://heat.coop.example/door/intentic.network/v4/`, role: `own`, held: 8, known: 8, answered: true, used: true }], problem: null },
         ],
         syncedAt: now() - 7 * MINUTE,
     },
     guide: { on: settings.roleGuide, holders: [], authors: 0, pages: 0, crawledAt: null },
-    guides: [`https://guide.coop.example/door/intentic.network/v3/`],
+    guides: [`https://guide.coop.example/door/intentic.network/v4/`],
     refused: [{ subject: `inp://${SPAM_AUTHOR}`, value: `spam`, note: `posts the same link everywhere` }],
 });
 
 const publishing = () => ({
     size: published.length,
     author: ACME_AUTHOR,
-    catalogUrl: `https://acme-shop.sbx.example/door/intentic.network/v3/catalog`,
+    catalogUrl: `https://acme-shop.sbx.example/door/intentic.network/v4/catalog`,
     published,
     shelters,
     waiting,
     earlier: {
+        v3: { size: earlierV3.length, author: ACME_V3_AUTHOR, published: earlierV3 },
         v2: { size: earlierV2.length, published: earlierV2 },
         v1: { size: earlierV1.length, catalogUrl: `https://acme-shop.sbx.example/door/intentic.network/catalog`, published: earlierV1 },
     },
@@ -397,7 +441,7 @@ export const networkBackend = {
     },
     // The demo routes by exact path, so each envelope or entry that can be withdrawn is a route of its own.
     ...Object.fromEntries([
-        ...published.filter((row) => row.current).map((row) => [`POST ${NETWORK}/retract/${row.id}`, withdrawal(row.headline ?? row.key)]),
+        ...published.filter((row) => row.current && !row.husk && row.type !== `DeleteAction`).map((row) => [`POST ${NETWORK}/retract/${row.id}`, withdrawal(row.headline ?? row.key)]),
         ...earlierV1.map((row) => [`POST ${NETWORK}/withdraw/${row.seq}`, withdrawal(row.headline)]),
     ]),
     // Naming shelters files the profile for a yes, as the backend does; running the roles' work answers the snapshot.

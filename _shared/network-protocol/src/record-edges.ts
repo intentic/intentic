@@ -12,7 +12,11 @@ import { RefFieldSchema } from "./refs.js";
    An edge's `rel` is `<Type>.<property>`: the record's type and the property holding the reference (the nearest one, for
    a reference inside a nested object). That is precise enough to count ("how many LikeAction.object point at this
    post") and needs no table of names. Every index derives the same edges, so two that saw the same envelopes agree, and
-   a reader can recompute any answer from the envelopes it is handed. */
+   a reader can recompute any answer from the envelopes it is handed.
+
+   An index files the records that stand (`liveRecords` in envelope-state.ts). A DeleteAction's `object` is a reference
+   like any other, so `edgesOf` reads an edge from it too, but a DeleteAction is never a record that stands, so no index
+   lists it among what points at a thing. */
 
 // A relation's name: `<Type>.<property>`, e.g. `Comment.parentItem`, matching REL.
 export type EdgeRel = string;

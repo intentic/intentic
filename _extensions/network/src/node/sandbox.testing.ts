@@ -45,7 +45,7 @@ export interface Sandbox {
 // suite stays quick. With `recovery`, its identity publishes a recovery key it can `recover` with (testIdentity).
 export const sandboxAt = (host: string, hosts: Map<string, Host>, net: NodeNet, settings: Record<string, string | boolean> = {}, options: { readonly recovery?: boolean } = {}): Sandbox => {
     const values = { ...settings };
-    const dir = mkdtempSync(join(tmpdir(), `network-v3-`));
+    const dir = mkdtempSync(join(tmpdir(), `network-v4-`));
     dirs.push(dir);
     const store = new NetworkStore(join(dir, `network.sqlite`));
     const identity = testIdentity(host, host.split(`.`)[0], options);
@@ -82,8 +82,8 @@ export const approve = async (at: Sandbox, filed: Filed): Promise<string> => {
     return outcome.result?.replace(/^envelope /u, ``) ?? ``;
 };
 
-// A source of kind `intentic3` the reader follows, and one read of it with the follower.
-export const followIn = (reader: Sandbox, address: string): Source => reader.store.add({ kind: `intentic3`, address, label: address }, clock.at);
+// A source of kind `intentic4` the reader follows, and one read of it with the follower.
+export const followIn = (reader: Sandbox, address: string): Source => reader.store.add({ kind: `intentic4`, address, label: address }, clock.at);
 export const readSource = (reader: Sandbox, net: NodeNet, source: Source, extra: readonly Holder[] = []): Promise<FollowRead> =>
     followAuthor({ store: reader.store, follows: reader.follows, node: reader.node.store, net, extraHolders: () => extra, finder: reader.node.roles.finder, roles: reader.node.roles.roles, now }, source, AbortSignal.timeout(20_000));
 

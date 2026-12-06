@@ -105,6 +105,7 @@
             "repo-inclusion": "En el repositorio del autor",
             "log-inclusion": "En el registro de la sandbox",
             "key-log": "Registro de claves del autor",
+            "key-set": "Conjunto de claves del autor",
             "witnesses": "Testigos",
             "handle": "El usuario apunta de vuelta",
             "domain": "El dominio respalda la clave"
@@ -151,7 +152,8 @@
             "atlas": "Atlas",
             "intentic": "Sandbox",
             "intentic2": "Sandbox (v2)",
-            "intentic3": "Sandbox (v3)"
+            "intentic3": "Sandbox (v3, en espera)",
+            "intentic4": "Autor (v4)"
         },
         "placeholder": {
             "rss": "https://example.com/feed.xml",
@@ -242,6 +244,9 @@
         "author": "Otros siguen este sandbox por su id de autor: {author}",
         "withdrawn": "(retirado)",
         "tombstone": "(retirada)",
+        "deleteAction": "(retirada)",
+        "huskWithdrawn": "(retirado; contenido eliminado)",
+        "huskReplaced": "(reemplazado; contenido eliminado)",
         "withdrawNote": "retiró #{seq} · {when}",
         "cosigned": "aprobado con passkey",
         "withdraw": "Retirar",
@@ -250,6 +255,12 @@
         "removedNote": "retiró {key} · {when}",
         "replaced": "reemplazado después",
         "earlier": {
+            "v3": {
+                "label": "Autor v3 anterior ({count}) | Autor v3 anterior ({count})",
+                "title": "El autor de intentic-network/3",
+                "note": "Lo que este sandbox publicó como su autor de intentic-network/3 antes de pasar a intentic-network/4. Sigue siendo legible; ya no se escribe nada nuevo en él.",
+                "author": "Su id de autor de intentic-network/3: {author}"
+            },
             "v2": {
                 "label": "Registro v2 anterior ({count}) | Registro v2 anterior ({count})",
                 "title": "El registro intentic-network/2",
@@ -278,7 +289,7 @@
     "peers": {
         "follow": "Seguir un sandbox",
         "addressPlaceholder": "su dirección: un host de sandbox o su propio dominio",
-        "authorPlaceholder": "un id de autor (ik…), un host de sandbox o su propio dominio",
+        "authorPlaceholder": "un id de autor (ia…), un host de sandbox o su propio dominio",
         "followButton": "Seguir",
         "title": "Sandboxes seguidos",
         "completeness": "{verified} de {declared} entradas verificadas",
@@ -304,16 +315,17 @@
         "protocolLabel": "Qué versión",
         "protocol": {
             "1": "registro v1 (anterior)",
-            "3": "v3"
+            "4": "v4"
         },
         "protocolHint": {
             "1": "Para un sandbox que solo ha publicado en el registro anterior. Su clave se fija en el primer contacto; cada entrada y checkpoint posterior se comprueba con ella, y una historia reescrita se detecta.",
-            "3": "Los sobres del autor se leen de su propio nodo y de los nodos que los guardan, y cada uno se comprueba con el registro de claves del autor."
+            "4": "Los sobres del autor se leen de su propio nodo y de los nodos que los guardan, y cada uno se comprueba con el conjunto de claves del autor."
         },
         "version": {
             "1": "v1",
             "2": "registro v2",
-            "3": "v3"
+            "3": "v3, en espera",
+            "4": "v4"
         },
         "rankedHeld": "guarda {held} de {known}",
         "rankedVia": "nombrado por {guide}",
@@ -347,7 +359,7 @@
         "awakeNote": "Los roles se ejecutan en la lectura programada y cada pocos minutos mientras este sandbox está despierto.",
         "guides": "Guías a las que este sandbox pregunta al leer (hosts o direcciones de puertas)",
         "refused": "Rechazados (uno por línea: id de autor o referencia inp:, una etiqueta, una nota)",
-        "refusedPlaceholder": "ik… spam publica el mismo enlace en todas partes",
+        "refusedPlaceholder": "ia… spam publica el mismo enlace en todas partes",
         "shelter": {
             "name": "Refugio",
             "what": "acepta los envíos de los autores que admite y guarda su bandeja mientras duermen",

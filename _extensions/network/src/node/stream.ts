@@ -1,7 +1,7 @@
 import { type KeyStatement, type ServedEnvelope, STREAM_EVENTS } from "@intentic/network-protocol";
 
-/* GET v3/stream: server-sent events as this node takes them, `event: envelope` with the envelope as its data and
-   `event: keys` with `{ author, statement }` for a statement of a key log, for the authors asked (`authors=a,b`) or
+/* GET v4/stream: server-sent events as this node takes them, `event: envelope` with the envelope (or a husk) as its data
+   and `event: keys` with `{ author, statement }` for a statement of a key set, for the authors asked (`authors=a,b`) or
    every author it holds. Nothing is replayed on open: a reader compares heads first, then listens. The sandbox's public
    door hands the backend's answer on as it is written (the daemon's proxy forwards the response body as a stream), so
    the events reach the reader as they happen. Bounded: a stream lasts ten minutes, then the reader reconnects
@@ -18,7 +18,6 @@ export interface StreamDeps {
 
 const HEADERS = { "content-type": `text/event-stream; charset=utf-8`, "cache-control": `no-store`, "access-control-allow-origin": `*`, "x-accel-buffering": `no` };
 
-const authorOf = (served: ServedEnvelope): string => (`head` in served ? served.head.author : served.erased.author);
 
 export const streamDoor = ({ onEnvelope, onStatement, lifetimeMs = 10 * 60_000, keepaliveMs = 25_000, maxOpen = 32 }: StreamDeps) => {
     let open = 0;
@@ -43,7 +42,7 @@ export const streamDoor = ({ onEnvelope, onStatement, lifetimeMs = 10 * 60_000, 
                     }
                 };
                 const disposeEnvelopes = onEnvelope((served) => {
-                    if (wanted(authorOf(served))) {
+                    if (wanted(served.head.author)) {
                         write(`event: ${STREAM_EVENTS.envelope}\ndata: ${JSON.stringify(served)}\n\n`);
                     }
                 });

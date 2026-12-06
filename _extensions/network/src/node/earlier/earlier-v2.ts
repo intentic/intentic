@@ -1,7 +1,7 @@
 import type { DatabaseSync } from "node:sqlite";
 import { z } from "zod";
-import type { V2PublishedEntry, V2Publishing } from "../wire.js";
-import { headlineOf } from "./build.js";
+import type { V2PublishedEntry, V2Publishing } from "../../wire.js";
+import { headlineOf } from "../build.js";
 
 /* WHAT THIS SANDBOX PUBLISHED TO ITS intentic-network/2 LOG, before the node moved to intentic-network/3 (schema.ts
    NODE_MIGRATION): listed read-only under "Earlier" in the Published tab. Nothing writes these tables any more and no

@@ -1,8 +1,8 @@
-import { DOOR_MOUNT, KEY_ID } from "@intentic/network-protocol";
+import { AUTHOR_ID, DOOR_MOUNT } from "@intentic/network-protocol";
 import { normalizeAddress } from "@intentic/sandbox-contract/s2s";
 import { z } from "zod";
 
-/* WHAT THIS SANDBOX DOES FOR OTHERS ON intentic-network/3, as the owner set it (`contributes.settings`), every role off
+/* WHAT THIS SANDBOX DOES FOR OTHERS ON intentic-network/4, as the owner set it (`contributes.settings`), every role off
    until the owner turns it on:
    - a SHELTER takes `push` from the authors `shelterAuthors` names and holds `deliver`ies for them until they pull;
    - a REGISTRY keeps, indexes and serves the authors this sandbox follows, those `registryAuthors` names, and those the
@@ -44,7 +44,7 @@ export const wordsOf = (text: string): string[] => [
 // An author id written as itself or as `inp://<author id>`, or undefined for anything else.
 const authorIdOf = (word: string): string | undefined => {
     const id = word.trim().replace(/^inp:\/\//u, ``).replace(/\/$/u, ``);
-    return KEY_ID.test(id) ? id : undefined;
+    return AUTHOR_ID.test(id) ? id : undefined;
 };
 
 // Who a list of authors names: author ids as they are, and sandbox hosts or domains to resolve (a locator).

@@ -8,8 +8,8 @@ import {
     fail,
     HeadsAnswerSchema,
     InboxAnswerSchema,
+    isHusk,
     type Json,
-    KeysAnswerSchema,
     type KeyStatement,
     pass,
     PushAnswerSchema,
@@ -22,8 +22,9 @@ import {
 } from "@intentic/network-protocol";
 import { z } from "zod";
 import type { ShelterLink } from "../../wire.js";
-import { doorAt, type Holder, holderOfUrl, PERSON_KEY, readDoor } from "../authors.js";
+import { doorAt, type Holder, holderOfUrl, keysAt, PERSON_KEY, readDoor } from "../authors.js";
 import { verifiedOf } from "../deliver.js";
+import { mergeKeySet } from "../key-sets.js";
 import type { NodeNet } from "../node-net.js";
 import type { NodeStore } from "../node-store.js";
 import type { RoleStore } from "../roles/role-store.js";
@@ -33,13 +34,14 @@ import { checkPageAt } from "./holders.js";
 /* THIS AUTHOR AND ITS SHELTERS, the ones its `Person/self` lists (first preferred), so it can sleep:
    - after every write, and right before the sandbox sleeps (`api.sleep.beforeSleep`), each shelter is asked what it
      holds of this author (`heads`, `keys`), and whatever it lacks is pushed (`push`: up to 64 envelopes and under 900 KB a
-     request, the sandbox door's ceiling being 1 MB, with the statements of the key log it lacks), under a request this
-     sandbox's device key signs for that shelter;
+     request, the sandbox door's ceiling being 1 MB, with the statements of the key set it lacks, at most 32 a request,
+     in the order they rest on each other), under a request this sandbox's device key signs for that shelter. Only whole
+     envelopes are pushed (a write door carries no husk): a count this node holds only as a husk stays a gap there;
    - when awake, in the poll the "Read Network sources" automation runs, each shelter's inbox is pulled (`inbox`, a signed
-     request), every delivery checked against its sender's key log and kept as a delivery to this node would be, and
+     request), every delivery checked against its sender's key set and kept as a delivery to this node would be, and
      acknowledged so the shelter drops it.
-   A shelter is known by its signed catalog, checked against its own key log, before anything is signed for it. What each
-   shelter holds, when it was last reached, and what went wrong, is kept (node3_shelters) for the Published tab. */
+   A shelter is known by its signed catalog, checked against its own key set, before anything is signed for it. What each
+   shelter holds, when it was last reached, and what went wrong, is kept (node4_shelters) for the Published tab. */
 
 const PUSH_ENVELOPES = 64;
 const PUSH_BYTES = 900 * 1024;
@@ -65,7 +67,7 @@ const sheltersListed = (node: NodeStore, author: string): Holder[] => {
     return person === undefined ? [] : sheltersOf(person.record).flatMap((url) => holderOfUrl(url) ?? []);
 };
 
-// The shelter's author id, from its catalog checked against its own key log and mounted where it was asked.
+// The shelter's author id, from its catalog checked against its own key set and mounted where it was asked.
 const holderIdOf = async (deps: ShelterClientDeps, shelter: Holder, signal: AbortSignal): Promise<Verdict<string>> => {
     const catalog = await readDoor(deps.net, shelter, `catalog`, {}, CatalogAnswerSchema, signal);
     if (!catalog.ok) {
@@ -78,15 +80,15 @@ const holderIdOf = async (deps: ShelterClientDeps, shelter: Holder, signal: Abor
     return checked.ok ? pass(checked.value.holder) : fail(`${shelter.url}'s catalog does not check out: ${checked.reason}`);
 };
 
-// What a shelter lacks of this author: the statements of its key log, and the envelopes at counts it does not hold.
+// What a shelter lacks of this author: the statements of its key set, and the envelopes at counts it does not hold.
 const missingAt = async (deps: ShelterClientDeps, self: Self, shelter: Holder, signal: AbortSignal): Promise<Verdict<{ readonly statements: KeyStatement[]; readonly envelopes: Envelope[]; readonly held: number; readonly known: number }>> => {
     const heads = await readDoor(deps.net, shelter, `heads`, { authors: self.author }, HeadsAnswerSchema, signal);
     if (!heads.ok) {
         return heads;
     }
-    const keys = await deps.net.get(shelter.host, doorAt(shelter, `keys`, { author: self.author }), signal);
-    const theirs = new Set((KeysAnswerSchema.safeParse(keys.body).data?.statements ?? []).map(statementId));
-    const statements = self.chain.filter((statement) => !theirs.has(statementId(statement))).slice(0, STATEMENTS_CARRIED_MAX);
+    const keys = await keysAt(deps, shelter, self.author, signal);
+    const theirs = new Set((keys.ok ? keys.value : []).map(statementId));
+    const statements = self.set.used.filter((statement) => !theirs.has(statementId(statement)));
     const theirHeads = new Map((heads.value.heads.find((each) => each.author === self.author)?.keys ?? []).map((head) => [head.key, head.held]));
     const envelopes: Envelope[] = [];
     let held = 0;
@@ -98,14 +100,14 @@ const missingAt = async (deps: ShelterClientDeps, self: Self, shelter: Holder, s
             if (rangesHave(theirHeads.get(key) ?? [], count)) {
                 held += 1;
             } else {
-                envelopes.push(...deps.node.served(self.author, key, `public`, count, count).flatMap((served) => (`head` in served ? [served] : [])));
+                envelopes.push(...deps.node.served(self.author, key, `public`, count, count).flatMap((served) => (isHusk(served) ? [] : [served])));
             }
         }
     }
     return pass({ statements, envelopes, held, known });
 };
 
-// One push as it is filled: the statements ride in the first.
+// One push as it is filled: the statements ride in the first ones, at most STATEMENTS_CARRIED_MAX each.
 interface Batch {
     statements?: KeyStatement[];
     envelopes: Envelope[];
@@ -114,8 +116,13 @@ interface Batch {
 
 // The envelopes cut into pushes a shelter takes at once, each as the rest of the body its request signs.
 const batchesOf = (statements: readonly KeyStatement[], envelopes: readonly Envelope[]): Record<string, Json>[] => {
-    const batches: Batch[] = [];
-    let current: Batch = statements.length === 0 ? { envelopes: [], bytes: 0 } : { statements: [...statements], envelopes: [], bytes: canonicalJson(statements).length };
+    const chunks: KeyStatement[][] = [];
+    for (let at = 0; at < statements.length; at += STATEMENTS_CARRIED_MAX) {
+        chunks.push(statements.slice(at, at + STATEMENTS_CARRIED_MAX));
+    }
+    const last = chunks.pop();
+    const batches: Batch[] = chunks.map((chunk) => ({ statements: chunk, envelopes: [], bytes: 0 }));
+    let current: Batch = last === undefined ? { envelopes: [], bytes: 0 } : { statements: last, envelopes: [], bytes: canonicalJson(last).length };
     for (const envelope of envelopes) {
         const size = canonicalJson(envelope).length;
         if (current.envelopes.length > 0 && (current.envelopes.length >= PUSH_ENVELOPES || current.bytes + size > PUSH_BYTES)) {
@@ -167,7 +174,7 @@ const pushTo = async (deps: ShelterClientDeps, self: Self, shelter: Holder, sign
         }
         problems.push(...parsed.data.refused.slice(0, 3).map((each) => `${shelter.url} refused ${each.id.slice(0, 12)}…: ${each.reason}`));
     }
-    // What it holds now, asked again: a pushed eraser accounts for the slot it erased too.
+    // What it holds now, asked again.
     const after = await missingAt(deps, self, shelter, signal);
     const counted = after.ok ? after.value : missing.value;
     reached({ holder: holder.value, held: counted.held, known: counted.known, pushedAt: deps.now(), error: problems.length === 0 ? null : problems.join(`; `).slice(0, 1000) });
@@ -186,12 +193,12 @@ const takeDeliveries = (deps: ShelterClientDeps, self: Self, shelter: Holder, it
         const verified = verifiedOf(deps.node, self.author, item);
         if (`checked` in verified) {
             deps.node.transaction(() => {
-                deps.node.addStatements(item.envelope.head.author, verified.chain, deps.now());
+                mergeKeySet(deps.node, item.envelope.head.author, verified.statements, deps.now());
                 deps.node.accept(verified.checked, { via: shelter.url, receivedAt: deps.now() });
             });
             kept += 1;
         } else if (!verified.ok) {
-            deps.log(`intentic-network/3: dropped a delivery from ${shelter.url}: ${verified.error}`);
+            deps.log(`intentic-network/4: dropped a delivery from ${shelter.url}: ${verified.error}`);
         }
     }
     return { ack: items.map((item) => item.id), kept };
@@ -261,7 +268,7 @@ export const createShelterClient = (deps: ShelterClientDeps) => {
             running = (async () => {
                 do {
                     again = false;
-                    await pushAll(AbortSignal.timeout(PUSH_DEADLINE_MS)).catch((error: Error) => deps.log(`intentic-network/3: pushing to the shelters failed: ${error.message}`));
+                    await pushAll(AbortSignal.timeout(PUSH_DEADLINE_MS)).catch((error: Error) => deps.log(`intentic-network/4: pushing to the shelters failed: ${error.message}`));
                 } while (again);
             })().finally(() => {
                 running = undefined;

@@ -2,39 +2,41 @@ import { gcm } from "@noble/ciphers/aes.js";
 import { sha256 } from "@noble/hashes/sha2.js";
 import { randomBytes } from "@noble/hashes/utils.js";
 import { z } from "zod";
+import { NETWORK_PROTOCOL } from "./author-id.js";
 import { canonicalBytes, concatBytes, fromBase64, fromBase64Url, toBase64, toHex, utf8 } from "./bytes.js";
 import { type KeyLogState, keysInForce } from "./key-log.js";
-import { parseRecordKey, recordKey } from "./record-key.js";
 import { checkRecord, isConsensusTier, type NetworkRecord, RecordSchema } from "./records.js";
-import { fail, pass, type Verdict } from "./verdict.js";
+import { fail, type Verdict } from "./verdict.js";
 
 /* A SEALED RECORD: a record only its recipients can read, carried in an envelope that any holder relays, mirrors and
    stores, none of which can open it (Atlas's encrypted envelope, kept, and made multi-recipient).
 
    KEM-DEM. A fresh 32-byte content key encrypts the record's canonical JSON under AES-256-GCM. For each recipient the
    host's KEM (hkem/1: X25519 and ML-KEM-1024 together) makes a one-time key, which wraps the content key. Both the body
-   and every wrap are bound to the context `{ protocol, author, key }` (the author id and the record key), so a sealed
-   record copied into another author's envelope, or to another key, does not open. An author is reached through every
-   device key in force that names an hkem/1 key (`recipientsOf`).
+   and every wrap are bound to the context `{ protocol, author, lane: "sealed" }`, so a sealed record copied into another
+   author's envelope does not open. An author is reached through every device key in force that names an hkem/1 key
+   (`recipientsOf`).
 
    Who it is for may be hidden. A recipient slot may carry `to`, a hint derived from the recipient's public key, so the
    recipient finds its slot at once. Anyone who holds that public key can compute the hint too, so a sender who must
-   not reveal the recipient leaves it out and the recipient tries the slots without one. The type may be hidden as
-   well: under the key `Sealed/<rkey>` nobody but a recipient learns what the record is. Under any other key the type
-   is public and the opened record must be of it.
+   not reveal the recipient leaves it out and the recipient tries the slots without one.
 
-   What stays public either way: that the author wrote something, when, how large, and to how many. Sealed envelopes are
-   counted on their own lane, so the public count never shows them. Traffic that must hide even that goes on the direct
-   plane (the README).
+   What it is stays hidden always. The envelope names no type and no key, so a holder learns neither. A recipient opens
+   the record and derives its key from its data like any reader (`keyOf`), so a sealed vote is still one vote per
+   question and a sealed edit still replaces what it edits. Taking a sealed record down is a sealed DeleteAction, which
+   only its recipients can read and apply.
+
+   What stays public: that the author wrote something, when, how large, and to how many. Sealed envelopes are counted on
+   their own lane, so the public count never shows them. Traffic that must hide even that goes on the direct plane (the
+   README).
 
    The KEM is the host's (`SealKem`, `OpenKem`): this package never holds a private key nor a curve. */
 
 export const SEAL_SUITE = "hkem/1";
-export const SEALED_TYPE = "Sealed";
 // Past this many recipients, seal a group key to the members once and seal records to the group (the README).
 export const RECIPIENTS_MAX = 64;
-const SEAL_INFO = "intentic-network/3 seal";
-const HINT_LABEL = "intentic-network/3 recipient\u0000";
+const SEAL_INFO = `${NETWORK_PROTOCOL} seal`;
+const HINT_LABEL = `${NETWORK_PROTOCOL} recipient\u0000`;
 const KEY_BYTES = 32;
 const NONCE_BYTES = 12;
 // Each wrapping key is used once, for one 32-byte content key, so its nonce may be fixed.
@@ -70,8 +72,8 @@ export interface SealRecipient {
     readonly hidden?: boolean;
 }
 
-// What a sealed record is bound to: this protocol, the author whose envelope carries it, and the record key it sits at.
-const contextOf = (author: string, key: string): Uint8Array => canonicalBytes({ protocol: "intentic-network/3", author, key });
+// What a sealed record is bound to: this protocol, the author whose envelope carries it, and the sealed lane it rides.
+const contextOf = (author: string): Uint8Array => canonicalBytes({ protocol: NETWORK_PROTOCOL, author, lane: "sealed" });
 
 // The recipients that reach an author: each of its device keys in force that names an hkem/1 key, hint hidden or not.
 export const recipientsOf = (state: KeyLogState, hidden = false): readonly SealRecipient[] =>
@@ -86,7 +88,6 @@ export const recipientHint = (publicKey: Uint8Array): string => toHex(sha256(con
 export const sealRecord = (input: {
     readonly record: NetworkRecord;
     readonly author: string;
-    readonly key: string;
     readonly recipients: readonly SealRecipient[];
     readonly kem: SealKem;
     readonly random?: (length: number) => Uint8Array;
@@ -98,7 +99,7 @@ export const sealRecord = (input: {
     if (input.recipients.length === 0 || input.recipients.length > RECIPIENTS_MAX) {
         throw new RangeError(`a sealed record has 1 to ${RECIPIENTS_MAX} recipients`);
     }
-    const context = contextOf(input.author, input.key);
+    const context = contextOf(input.author);
     const contentKey = random(KEY_BYTES);
     const nonce = random(NONCE_BYTES);
     const body = gcm(contentKey, nonce, context).encrypt(canonicalBytes(input.record));
@@ -147,22 +148,15 @@ const contentKeyOf = (sealed: Sealed, context: Uint8Array, open: OpenKem, public
     return undefined;
 };
 
-// The key the opened record is checked at: the entry's own, or, under `Sealed/<rkey>`, the record's type at that rkey.
-const keyFor = (key: string, record: NetworkRecord): string => {
-    const parsed = parseRecordKey(key);
-    return parsed?.type === SEALED_TYPE ? recordKey(record["@type"], parsed.rkey) : key;
-};
-
 // The record inside, for a recipient holding the key pair `open` stands for (and its public key, to find its hinted
-// slot), checked against the key it sits at as any record is.
+// slot), checked as any record its author may sign. The recipient derives its key from it (`keyOf`).
 export const openSealed = (input: {
     readonly sealed: Sealed;
     readonly author: string;
-    readonly key: string;
     readonly open: OpenKem;
     readonly publicKey?: Uint8Array;
 }): Verdict<NetworkRecord> => {
-    const context = contextOf(input.author, input.key);
+    const context = contextOf(input.author);
     const contentKey = contentKeyOf(input.sealed, context, input.open, input.publicKey);
     if (contentKey === undefined) {
         return fail("the record is not sealed to this key, or was changed");
@@ -177,9 +171,5 @@ export const openSealed = (input: {
     if (record !== undefined && isConsensusTier(record)) {
         return fail("a consensus-tier record is never sealed");
     }
-    return record === undefined ? fail("the sealed body is not a schema.org record") : checkRecord(keyFor(input.key, record), record);
+    return record === undefined ? fail("the sealed body is not a schema.org record") : checkRecord(record, input.author);
 };
-
-// Whether a sealed record may sit at `key` before anyone opens it: any key but a singleton's or a target's rule is
-// checked once it is open, since only its recipients see what it is.
-export const checkSealedKey = (key: string): Verdict<string> => (parseRecordKey(key) === undefined ? fail(`${key} is not a record key`) : pass(key));

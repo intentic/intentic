@@ -72,7 +72,7 @@ const onAdd = (kind: Source[`kind`], address: string, label: string): void => ad
                 :busy="busy || release.isPending.value"
                 :hits="discover.data.value"
                 :searching="discover.isPending.value"
-                @follow="(address: string, kind: `intentic` | `intentic3`) => add.mutate({ kind, address, label: `` })"
+                @follow="(address: string, kind: `intentic` | `intentic4`) => add.mutate({ kind, address, label: `` })"
                 @release="(sourceId: string) => release.mutate(sourceId)"
                 @search="(type: string, keyword: string) => discover.mutate({ type, keyword })"
             />
