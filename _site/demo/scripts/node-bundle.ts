@@ -4,7 +4,7 @@
 
 import { join } from "node:path";
 import { fileURLToPath, pathToFileURL } from "node:url";
-import { build } from "vite";
+import { build, defaultServerConditions } from "vite";
 
 const DEMO_ROOT = fileURLToPath(new URL(`..`, import.meta.url));
 
@@ -80,6 +80,8 @@ export const bundle = async (out: string, entries: Readonly<Record<string, strin
         logLevel: `error`,
         publicDir: false,
         ssr: { noExternal: true, target: `node` },
+        // The Node bundle runs after install, so its workspace dependencies need their source exports.
+        environments: { ssr: { resolve: { conditions: [`@intentic/src`, ...defaultServerConditions] } } },
         build: {
             ssr: true,
             outDir: out,
