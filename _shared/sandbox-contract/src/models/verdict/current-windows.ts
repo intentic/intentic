@@ -56,7 +56,7 @@ export const usageAt = (usage: AccountUsage | undefined, now: number): AccountUs
         return undefined;
     }
     const windows = currentWindows(usage, now);
-    if (windows.length === 0) {
+    if (windows.length === 0 && (usage.unavailableModels === undefined || usage.unavailableModels === "none")) {
         return undefined;
     }
     return windows.length === usage.windows.length && windows.every((window, index) => window === usage.windows[index]) ? usage : { ...usage, windows };

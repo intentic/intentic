@@ -5229,7 +5229,7 @@
                 "requirement": "Google sign-in",
                 "requirementNeeded": "Google sign-in",
                 "requirementObject": "Google sign-in",
-                "runs": "Gemini, Claude and GPT-OSS under Claude Code"
+                "runs": "models included in your Antigravity plan"
             },
             "grok": {
                 "requirement": "SuperGrok subscription",

@@ -5229,7 +5229,7 @@
                 "requirement": "Google-Anmeldung",
                 "requirementNeeded": "Google-Anmeldung",
                 "requirementObject": "Google-Anmeldung",
-                "runs": "Gemini, Claude und GPT-OSS unter Claude Code"
+                "runs": "die Modelle Ihres Antigravity-Tarifs"
             },
             "grok": {
                 "requirement": "SuperGrok-Abo",

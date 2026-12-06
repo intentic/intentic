@@ -634,7 +634,7 @@ export const createCliProxyClient = (params: {
                     if (stale !== undefined) {
                         await resetQuota(stale);
                     }
-                    return { windows: read.usage.windows };
+                    return { windows: read.usage.windows, unavailableModels: read.usage.unavailableModels };
                 },
             }));
         },

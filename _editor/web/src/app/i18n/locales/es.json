@@ -5229,7 +5229,7 @@
                 "requirement": "Inicio de sesión de Google",
                 "requirementNeeded": "inicio de sesión de Google",
                 "requirementObject": "inicio de sesión de Google",
-                "runs": "Gemini, Claude y GPT-OSS con Claude Code"
+                "runs": "los modelos incluidos en tu plan de Antigravity"
             },
             "grok": {
                 "requirement": "Suscripción a SuperGrok",

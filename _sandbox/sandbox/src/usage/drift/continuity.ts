@@ -2,18 +2,21 @@ import type { AccountUsage, UsageWindow } from "@intentic/sandbox-contract/schem
 import { gatesModel, uncoveredModels, windowLive } from "@intentic/sandbox-contract/models/plan-pools";
 import type { Logger } from "pino";
 import type { AccountUsageStore } from "../account-usage.js";
-import type { HeadroomTarget } from "../headroom.js";
+import type { HeadroomReading, HeadroomTarget } from "../headroom.js";
 
 // What a new reading of an account makes of the one it replaces. Upstream answers change shape without notice, and a
 // reading that silently loses a pool reads exactly like one whose pool was never there: this is where such a loss stays
 // visible instead.
 
-// Pools the previous reading named that this one does not, still inside their window: what a provider stopped reporting.
+// Pools the previous reading named that this one omits, while their window is open and their models are still available.
 export const missingPools = (previous: AccountUsage | undefined, next: AccountUsage, now: number = Date.now()): UsageWindow[] => {
     const named = new Set(next.windows.map((window) => window.kind));
-    return (previous?.windows ?? []).filter(
-        (window) => !named.has(window.kind) && window.lapsedAt === undefined && windowLive(window, previous?.measuredAt ?? 0, now),
-    );
+    const unavailableModels = next.unavailableModels ?? previous?.unavailableModels ?? "none";
+    return (previous?.windows ?? []).filter((window) => {
+        const gates = window.gates;
+        const retired = gates !== "all" && gates !== "none" && gates.models.every((id) => gatesModel(unavailableModels, { id }));
+        return !retired && !named.has(window.kind) && window.lapsedAt === undefined && windowLive(window, previous?.measuredAt ?? 0, now);
+    });
 };
 
 // A reading whose source vouches that it names every pool (`whole`) carries forward each pool the previous one named and
@@ -29,7 +32,15 @@ export const continueReading = (previous: AccountUsage | undefined, next: Accoun
         (id) => !windows.some((window) => gatesModel(window.gates, { id })),
     );
     const { uncovered: _stated, ...rest } = next;
-    return uncovered === undefined || uncovered.length === 0 ? { ...rest, windows } : { ...rest, windows, uncovered };
+    const unavailableModels = next.unavailableModels ?? previous?.unavailableModels;
+    const usage: AccountUsage = { ...rest, windows };
+    if (uncovered !== undefined && uncovered.length > 0) {
+        usage.uncovered = uncovered;
+    }
+    if (unavailableModels !== undefined) {
+        usage.unavailableModels = unavailableModels;
+    }
+    return usage;
 };
 
 // A swept reading, checked against the models its account serves and against the reading it replaces. A model no pool
@@ -38,7 +49,7 @@ export const continueReading = (previous: AccountUsage | undefined, next: Accoun
 export const sweptReadings = (deps: {
     readonly store: Pick<AccountUsageStore, "read">;
     readonly logger: Logger;
-}): ((target: HeadroomTarget, windows: readonly UsageWindow[]) => Promise<AccountUsage>) => {
+}): ((target: HeadroomTarget, reading: HeadroomReading) => Promise<AccountUsage>) => {
     const said = new Map<string, string>();
     const sayUncovered = (target: HeadroomTarget, uncovered: readonly string[]): void => {
         if ((said.get(target.key) ?? "") === uncovered.join(", ")) {
@@ -52,12 +63,20 @@ export const sweptReadings = (deps: {
             );
         }
     };
-    return async (target, windows) => {
-        const usage: AccountUsage = { windows: [...windows], measuredAt: Date.now() };
-        const uncovered = uncoveredModels(windows, await servedModels(target, deps.logger));
+    return async (target, reading) => {
+        const now = Date.now();
+        const previous = target.whole === true ? (await deps.store.read())[target.key] : undefined;
+        const { windows, unavailableModels: stated } = reading;
+        const usage: AccountUsage = { windows: [...windows], measuredAt: now };
+        if (stated !== undefined) {
+            usage.unavailableModels = stated;
+        }
+        const unavailableModels = stated ?? previous?.unavailableModels ?? "none";
+        const served = (await servedModels(target, deps.logger)).filter((model) => !gatesModel(unavailableModels, model));
+        const uncovered = uncoveredModels(windows, served);
         sayUncovered(target, uncovered);
         // Only a pool newly gone: one already marked missing was said when it went.
-        const gone = target.whole === true ? missingPools((await deps.store.read())[target.key], usage) : [];
+        const gone = target.whole === true ? missingPools(previous, usage, now) : [];
         for (const pool of gone.filter((window) => window.missingSince === undefined)) {
             deps.logger.warn(
                 { account: target.key, provider: target.provider, pool: pool.kind, label: pool.label, lastUtilization: pool.utilization },

@@ -31,26 +31,49 @@ export const googleBucketPeriod = (stated: string | undefined, bucketId: string,
 
 // The model families Google meters apart, as googleGates names them. A model naming neither (the editor's tab
 // completion, an internal chat model) is no pool a turn here spends.
-export const GOOGLE_FAMILIES = [
-    { key: "gemini", label: "Gemini models", gates: googleGates("gemini") },
-    { key: "3p", label: "Claude and GPT models", gates: googleGates("claude") },
+export const GOOGLE_THIRD_PARTY_GATES = googleGates("claude");
+const GEMINI = { key: "gemini", label: "Gemini models", gates: googleGates("gemini") } as const;
+const GOOGLE_FAMILIES = [
+    GEMINI,
+    { key: "3p", label: "Claude and GPT models", gates: GOOGLE_THIRD_PARTY_GATES },
 ] as const;
 
 type GoogleFamily = (typeof GOOGLE_FAMILIES)[number];
 
-// As much of the per-model view as a pool needs. A model whose quota is malformed is skipped, never read as spent: a
-// missing fraction means zero left (below), so a fraction that failed to parse must not fall through to that.
+// Disabled rows advertise paid models in the picker. They can appear on an account whose quota summary still lists
+// third-party windows. Malformed rows leave access unknown.
 export const GoogleModelsSchema = z.object({
     models: z.record(
         z.string(),
         z
             .object({
+                disabled: z.boolean().optional(),
                 quotaInfo: z.object({ remainingFraction: z.number().optional(), resetTime: z.string().optional() }).optional().catch(undefined),
             })
-            .catch({}),
+            .optional()
+            .catch(undefined),
     ),
 });
 export type GoogleModels = z.infer<typeof GoogleModelsSchema>;
+
+export const isThirdPartyGooglePool = (window: UsageWindow): boolean => sameGates(window.gates, GOOGLE_THIRD_PARTY_GATES);
+
+export const thirdPartyGoogleAccess = ({ models }: GoogleModels): boolean | undefined => {
+    const listed = Object.entries(models);
+    const thirdParty = listed
+        .filter(([id]) => sameGates(googleGates(id), GOOGLE_THIRD_PARTY_GATES))
+        .map(([, model]) => model);
+    if (thirdParty.some((model) => model !== undefined && model.disabled !== true)) {
+        return true;
+    }
+    if (thirdParty.length > 0) {
+        return thirdParty.every((model) => model?.disabled === true) ? false : undefined;
+    }
+    // A readable Gemini-only catalog can also omit third-party rows entirely.
+    return listed.some(([id, model]) => model?.quotaInfo !== undefined && model.disabled !== true && sameGates(googleGates(id), GEMINI.gates))
+        ? false
+        : undefined;
+};
 
 // How long a per-model reading's window runs. The view states no length, but it reads the weekly allowance: Claude's
 // `resetTime` there is the instant the summary's `3p-weekly` bucket resets (drift/answers, 2026-10-19), and an untouched
@@ -64,8 +87,9 @@ const MODEL_VIEW_PERIOD_S = 7 * 86_400;
 // the fullest could ever bind.
 const familyPool = (models: GoogleModels["models"], family: GoogleFamily): UsageWindow | undefined => {
     let fullest: { remaining: number; resetsAt: number | undefined } | undefined;
-    for (const [id, { quotaInfo }] of Object.entries(models)) {
-        if (quotaInfo === undefined || !sameGates(googleGates(id), family.gates)) {
+    for (const [id, model] of Object.entries(models)) {
+        const quotaInfo = model?.quotaInfo;
+        if (quotaInfo === undefined || model?.disabled === true || !sameGates(googleGates(id), family.gates)) {
             continue;
         }
         const resetsAt = resetFromIso(quotaInfo.resetTime);
@@ -89,9 +113,7 @@ const familyPool = (models: GoogleModels["models"], family: GoogleFamily): Usage
     return fullest.resetsAt === undefined ? pool : { ...pool, resetsAt: fullest.resetsAt };
 };
 
-// Each model's own `quotaInfo`, the reading the Antigravity app draws its meters from, one pool per family. The quota
-// summary names pools and is read first; this stands in for a family it leaves out, which since October 2026 is Gemini
-// on every account.
+// Each enabled model's `quotaInfo` fills in a family the quota summary leaves out.
 export const googleModelsUsage = (models: GoogleModels, measuredAt: number = Date.now()): AccountUsage | undefined => {
     const windows = GOOGLE_FAMILIES.flatMap((family) => familyPool(models.models, family) ?? []);
     return windows.length === 0 ? undefined : { windows, measuredAt };

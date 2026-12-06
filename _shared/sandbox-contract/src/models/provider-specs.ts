@@ -225,14 +225,14 @@ export const PROVIDER_SPECS = [
         },
     },
     {
-        // Labelled for the account (Google), not the model family: this channel vends Claude and GPT-OSS beside Gemini.
+        // Labelled for the account (Google), since the models depend on the Antigravity plan.
         id: "gemini",
         label: "Google",
         vendor: "Google",
         accountLabel: "Google",
         destination: "Google",
         brand: "gemini",
-        access: { kind: "free", requirement: "Google sign-in", runs: "Gemini, Claude and GPT-OSS under Claude Code" },
+        access: { kind: "free", requirement: "Google sign-in", runs: "models included in your Antigravity plan" },
         // antigravity is Google's own agent product, the name CLIProxyAPI files this credential under.
         auth: { kind: "translator", cliProxy: "antigravity" },
         planLimits: true,

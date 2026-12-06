@@ -609,6 +609,13 @@ test("a translator's per-model bench holds its account spent on that model alone
     expect(serviceStates(accounts, [refusal({ kind: "auth", account: "a", at: now })], { id: "claude-opus-4-6-thinking" }, now).get("a")).toMatchObject({ kind: "blocked", fix: "reconnect" });
 });
 
+test("Google's disabled models stay off the account's plan when it has no quota reading", () => {
+    const now = Date.parse("2026-12-06T22:00:00Z");
+    const facts: ServiceFacts = { account: "free", usage: { windows: [], measuredAt: now, unavailableModels: { models: ["claude", "gpt"] } } };
+    expect(serviceStates([facts], [], { id: "claude-opus-5-5" }, now).get("free")).toMatchObject({ kind: "blocked", fix: "plan" });
+    expect(serviceStates([facts], [], { id: "gemini-4-hydrogen" }, now).get("free")).toEqual({ kind: "unknown" });
+});
+
 test("an unnamed turn takes the most room, then an unmeasured account, then a spent one, and a blocked one only when that is all", () => {
     const entry = (id: string, state: AccountState) => ({ id, state });
     const blocked: AccountState = { kind: "blocked", fix: "admin", reason: "no seat" };

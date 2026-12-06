@@ -1,9 +1,12 @@
 import type { AccountUsage, ModelCooldown, UsageWindow, WindowGates } from "@intentic/sandbox-contract/schemas/providers/plan-limits";
 import type { KeyedProvider } from "@intentic/sandbox-contract/schemas/providers/provider-subscriptions";
 import { reportsPlanLimits } from "@intentic/sandbox-contract/models/agent-catalog";
-import { GOOGLE_FAMILIES, GoogleModelsSchema, googleBucketPeriod, googleGates, googleModelsUsage, sameGates } from "./google/model-pools.js";
+import {
+    GOOGLE_THIRD_PARTY_GATES, GoogleModelsSchema, googleBucketPeriod, googleGates, googleModelsUsage,
+    isThirdPartyGooglePool, sameGates, thirdPartyGoogleAccess,
+} from "./google/model-pools.js";
 import { asNumber, asRecord, asString, clampPercent, readFailure, resetFromIso, statedPeriod } from "./payload.js";
-import { parseJsonOr } from "@intentic/base/json";
+import { type JsonValue, parseJsonOr } from "@intentic/base/json";
 import { type ApiAnswer, apiCall } from "./translator-api-call.js";
 import type { AnswerWatch } from "./drift/answer-vocabulary.js";
 import { RETRY_HORIZON_S } from "./reset-sentences.js";
@@ -422,10 +425,17 @@ interface GoogleRead {
     readonly watch?: AnswerWatch | undefined;
 }
 
-// One Google read across its hosts. The first refusal is the one kept: every host is the same service, and the first is
-// the one Google points at.
-const googleRead = async (read: GoogleRead, method: "retrieveUserQuotaSummary" | "fetchAvailableModels"): Promise<TranslatorUsageRead> => {
-    let refused: TranslatorUsageRead | undefined;
+const failedRead = (error: Error | undefined) => ({
+    failure: error?.name === "TimeoutError" ? "the provider did not answer in time" : "the translator did not answer",
+});
+
+// Google's preferred host goes first. Keep its failure if no host answers with a usable payload.
+const googleRead = async <T>(
+    read: GoogleRead,
+    method: "retrieveUserQuotaSummary" | "fetchAvailableModels",
+    parse: (payload: JsonValue) => T | undefined,
+): Promise<{ readonly value: T } | { readonly failure: string }> => {
+    let refused: { readonly failure: string } | undefined;
     for (const host of GOOGLE_HOSTS) {
         const answer = await apiCall({
             ...read,
@@ -438,18 +448,14 @@ const googleRead = async (read: GoogleRead, method: "retrieveUserQuotaSummary" |
                 "User-Agent": GOOGLE_USER_AGENT,
             },
             data: JSON.stringify({ project: read.project }),
-        });
-        const usage = usageOr(answer, (payload) => {
-            if (method === "retrieveUserQuotaSummary") {
-                return geminiUsageFromPayload(payload, read.measuredAt);
+        }).catch(() => failedRead(read.signal.reason instanceof Error ? read.signal.reason : undefined));
+        if ("payload" in answer) {
+            const value = parse(answer.payload);
+            if (value !== undefined) {
+                return { value };
             }
-            const parsed = GoogleModelsSchema.safeParse(payload);
-            return parsed.success ? googleModelsUsage(parsed.data, read.measuredAt) : undefined;
-        });
-        if ("usage" in usage) {
-            return usage;
         }
-        refused ??= usage;
+        refused ??= "failure" in answer ? answer : { failure: NO_POOLS };
     }
     return refused ?? { failure: NO_POOLS };
 };
@@ -468,21 +474,27 @@ const compareSources = (summary: readonly UsageWindow[], perModel: readonly Usag
     }
 };
 
-// The quota summary names each family's pool. A family it leaves out (Gemini, on every account since October 2026) is
-// read off the per-model view instead; without it the account showed only its spent Claude and GPT pool, which read as
-// the whole account spent while Gemini still had room.
+// The summary can report full third-party buckets while the same account's model list marks Claude disabled (Paid Pro).
+// Ask both endpoints on every read. The model list confirms access and fills in quota for families missing from the summary.
 const readGoogleUsage = async (read: GoogleRead): Promise<TranslatorUsageRead> => {
-    const summary = await googleRead(read, "retrieveUserQuotaSummary");
-    const named = "usage" in summary ? summary.usage.windows : [];
-    const covered = (gates: WindowGates): boolean => named.some((window) => window.gates === "all" || sameGates(window.gates, gates));
-    if (GOOGLE_FAMILIES.every((family) => covered(family.gates))) {
-        return summary;
-    }
-    const models = await googleRead(read, "fetchAvailableModels");
-    const perModel = "usage" in models ? models.usage.windows : [];
+    const [summary, modelList] = await Promise.all([
+        googleRead(read, "retrieveUserQuotaSummary", (payload) => geminiUsageFromPayload(payload, read.measuredAt)),
+        googleRead(read, "fetchAvailableModels", (payload) => GoogleModelsSchema.safeParse(payload).data),
+    ]);
+    const models = "value" in modelList ? modelList.value : undefined;
+    const access = models === undefined ? undefined : thirdPartyGoogleAccess(models);
+    const named = ("value" in summary ? summary.value.windows : []).filter((window) => access === true || !isThirdPartyGooglePool(window));
+    const perModel = models === undefined ? [] : (googleModelsUsage(models, read.measuredAt)?.windows ?? []);
     compareSources(named, perModel, read.watch);
-    const filled = perModel.filter((window) => !covered(window.gates));
-    return filled.length === 0 ? summary : { usage: { windows: [...named, ...filled], measuredAt: read.measuredAt } };
+    const filled = perModel.filter((pool) => !named.some((window) => window.gates === "all" || sameGates(window.gates, pool.gates)));
+    const usage: AccountUsage = { windows: [...named, ...filled], measuredAt: read.measuredAt };
+    if (access !== undefined) {
+        usage.unavailableModels = access ? "none" : GOOGLE_THIRD_PARTY_GATES;
+    }
+    if (usage.windows.length > 0 || usage.unavailableModels !== undefined) {
+        return { usage };
+    }
+    return "failure" in summary ? summary : "failure" in modelList ? modelList : { failure: NO_POOLS };
 };
 
 const codexAccountId = (file: TranslatorAuthFile): string | undefined => {
@@ -547,6 +559,6 @@ export const fetchTranslatorUsage = async (params: {
     } catch (error) {
         // Quota is an enhancement to the connection list, never a reason to hide the account itself; but a read that
         // throws the same way every sweep is still a number that stopped moving, so it says so.
-        return { failure: error instanceof Error && error.name === "TimeoutError" ? "the provider did not answer in time" : "the translator did not answer" };
+        return failedRead(error instanceof Error ? error : undefined);
     }
 };

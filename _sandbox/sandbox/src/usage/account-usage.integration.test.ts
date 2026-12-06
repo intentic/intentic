@@ -37,6 +37,26 @@ test("a recorded snapshot survives a fresh store over the same path", async () =
     expect(await fileAccountUsageStore(path).read()).toEqual({ "acct-1": usage });
 });
 
+test("an account's disabled model family retires its prior quota windows immediately", async () => {
+    const { store, path } = tempStore();
+    const account = "gemini:account.json";
+    const gemini = window({ kind: "google:gemini-weekly", gates: { models: ["gemini"] } });
+    const unavailableModels = { models: ["claude", "gpt"] };
+    const old = [
+        window({ kind: "google:3p-weekly", gates: unavailableModels, missingSince: NOW / 1000 - 60 }),
+        window({ kind: "google:3p-5h", gates: unavailableModels }),
+    ];
+    await store.record(account, snapshot({ windows: [gemini, ...old] }));
+    await store.record(account, snapshot({ windows: [], unavailableModels }), { whole: true });
+    expect((await fileAccountUsageStore(path).read())[account]?.windows).toEqual([
+        { ...gemini, missingSince: expect.any(Number) },
+    ]);
+    await store.record(account, snapshot({ windows: [gemini] }), { whole: true });
+    expect((await store.read())[account]?.unavailableModels).toEqual(unavailableModels);
+    await store.record(account, snapshot({ windows: [gemini, ...old], unavailableModels: "none" }), { whole: true });
+    expect((await store.read())[account]?.windows).toEqual([gemini, ...old]);
+});
+
 test("snapshots for several accounts are kept side by side", async () => {
     const { store } = tempStore();
     await store.record("acct-1", snapshot({ windows: [window({ utilization: 10 })] }));

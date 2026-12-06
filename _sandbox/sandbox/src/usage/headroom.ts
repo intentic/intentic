@@ -1,5 +1,5 @@
 import { SingleFlight, within } from "@intentic/base/async";
-import type { AccountUsage, UsageContradiction, UsageWindow } from "@intentic/sandbox-contract/schemas/providers/plan-limits";
+import type { AccountUsage, UsageContradiction, UsageWindow, WindowGates } from "@intentic/sandbox-contract/schemas/providers/plan-limits";
 import type { ModelRef } from "@intentic/sandbox-contract/models/plan-pools";
 import type { AgentProvider } from "@intentic/sandbox-contract/schemas/agent";
 import type { Logger } from "pino";
@@ -14,6 +14,8 @@ import { createFailureTracker } from "../retry/failure-backoff.js";
 
 export interface HeadroomReading {
     readonly windows: readonly UsageWindow[];
+    // Models the provider explicitly disabled for this account. Retires their saved windows even without a new quota figure.
+    readonly unavailableModels?: WindowGates | undefined;
     // Endpoint's own stay-away on a 429, in ms; must not be retried on the next trigger while it holds.
     readonly retryAfterMs?: number;
     // Why a read that found nothing failed, in the provider's words. Optional because every failure is recorded whether
@@ -25,7 +27,7 @@ export interface HeadroomTarget {
     // Account's key in the shared store: a Claude account id, or `${provider}:${authFile}` for a routed one.
     readonly key: string;
     readonly provider: AgentProvider;
-    // Never throws for an ordinary failure; an empty window list means "could not read", keeps the last snapshot.
+    // An empty window list without an availability verdict keeps the last snapshot.
     readonly read: () => Promise<HeadroomReading>;
     // This endpoint's own read budget: the shortest interval a background trigger may re-read it at, whatever
     // freshness that trigger asked for. A re-measure someone is watching (`maxAgeMs: 0`) is not held to it.
@@ -246,10 +248,9 @@ export const createHeadroomService = (deps: {
                     await readFailed(target, reading.failure ?? "the provider is rate-limiting reads", until);
                     return;
                 }
-                // A failed read leaves the last snapshot standing; an empty list would misread as "no limits".
-                if (reading.windows.length > 0) {
+                if (reading.windows.length > 0 || reading.unavailableModels !== undefined) {
                     succeeded(target);
-                    await record(target.provider, target.key, await swept(target, reading.windows), target.whole === true);
+                    await record(target.provider, target.key, await swept(target, reading), target.whole === true);
                     return;
                 }
                 await readFailed(target, reading.failure ?? "the provider gave no reading");

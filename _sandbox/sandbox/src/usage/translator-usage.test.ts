@@ -470,7 +470,7 @@ test("a family the quota summary leaves out is read off the per-model view, and 
     ]);
 });
 
-test("a summary naming every family is the whole reading, and a failed per-model read leaves it as it was", async () => {
+test("a summary naming both families still requires the account's model list", async () => {
     const both = {
         groups: [
             { displayName: "Gemini models", buckets: [{ bucketId: "gemini-weekly", remainingFraction: 0.5 }] },
@@ -479,23 +479,52 @@ test("a summary naming every family is the whole reading, and a failed per-model
     };
     const asked: string[] = [];
     const full = await fetchTranslatorUsage({
-        fetchFn: proxiedGoogle({ retrieveUserQuotaSummary: { status: 200, body: both } }, asked),
+        fetchFn: proxiedGoogle({ retrieveUserQuotaSummary: { status: 200, body: both }, fetchAvailableModels: { status: 200, body: PER_MODEL } }, asked),
         managementUrl: "http://proxy",
         managementToken: "t",
         provider: "gemini",
         file: GOOGLE_FILE,
     });
-    expect(asked).toEqual(["retrieveUserQuotaSummary"]);
+    expect(asked).toEqual(["retrieveUserQuotaSummary", "fetchAvailableModels"]);
     expect("usage" in full ? full.usage.windows.map((window) => window.kind) : full).toEqual(["google:gemini-weekly", "google:3p-weekly"]);
 
     const partial = await fetchTranslatorUsage({
-        fetchFn: proxiedGoogle({ retrieveUserQuotaSummary: { status: 200, body: SUMMARY_WITHOUT_GEMINI } }, []),
+        fetchFn: proxiedGoogle({ retrieveUserQuotaSummary: { status: 200, body: both } }, []),
         managementUrl: "http://proxy",
         managementToken: "t",
         provider: "gemini",
         file: GOOGLE_FILE,
     });
-    expect("usage" in partial ? partial.usage.windows.map((window) => window.kind) : partial).toEqual(["google:3p-weekly"]);
+    expect(partial).toEqual({ usage: expect.objectContaining({ windows: [expect.objectContaining({ kind: "google:gemini-weekly" })] }) });
+});
+
+test("Google's disabled Claude rows rule out the full third-party week and session reported for the account", async () => {
+    const read = await fetchTranslatorUsage({
+        fetchFn: proxiedGoogle({
+            retrieveUserQuotaSummary: { status: 200, body: { groups: [
+                { displayName: "Gemini Models", buckets: [{ bucketId: "gemini-weekly", remainingFraction: 0 }] },
+                { displayName: "Claude and GPT models", buckets: [
+                    { bucketId: "3p-weekly", remainingFraction: 1 },
+                    { bucketId: "3p-5h", remainingFraction: 1 },
+                ] },
+            ] } },
+            fetchAvailableModels: { status: 200, body: { models: {
+                "gemini-4-hydrogen-sonar": { quotaInfo: { remainingFraction: 0 } },
+                "claude-sonnet-5-5-disabled": { disabled: true, tagTitle: "Paid Pro" },
+                "claude-opus-5-5-disabled": { disabled: true, tagTitle: "Paid Pro", quotaInfo: { remainingFraction: 1 } },
+            } } },
+        }, []),
+        managementUrl: "http://proxy",
+        managementToken: "t",
+        provider: "gemini",
+        file: GOOGLE_FILE,
+    });
+    expect(read).toEqual({
+        usage: expect.objectContaining({
+            windows: [expect.objectContaining({ kind: "google:gemini-weekly", utilization: 100 })],
+            unavailableModels: { models: ["claude", "gpt"] },
+        }),
+    });
 });
 
 // A summary that answers nothing usable no longer leaves the account unread when the per-model view answers.

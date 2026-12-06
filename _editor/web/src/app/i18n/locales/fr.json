@@ -5229,7 +5229,7 @@
                 "requirement": "Connexion Google",
                 "requirementNeeded": "Connexion Google",
                 "requirementObject": "Connexion Google",
-                "runs": "Gemini, Claude et GPT-OSS sous Claude Code"
+                "runs": "les modèles inclus dans votre offre Antigravity"
             },
             "grok": {
                 "requirement": "abonnement SuperGrok",

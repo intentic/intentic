@@ -5229,7 +5229,7 @@
                 "requirement": "Logowanie przez Google",
                 "requirementNeeded": "logowania przez Google",
                 "requirementObject": "logowanie przez Google",
-                "runs": "Gemini, Claude i GPT-OSS w Claude Code"
+                "runs": "modele dostępne w Twoim planie Antigravity"
             },
             "grok": {
                 "requirement": "Subskrypcja SuperGrok",

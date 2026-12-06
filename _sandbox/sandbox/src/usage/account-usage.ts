@@ -1,5 +1,5 @@
 import { type AccountUsage, AccountUsageSchema, type UsageContradiction, type UsageUnread } from "@intentic/sandbox-contract/schemas/providers/plan-limits";
-import { bindingWindow, type ModelRef, currentWindows } from "@intentic/sandbox-contract/models/plan-pools";
+import { bindingWindow, type ModelRef, currentWindows, usageAt } from "@intentic/sandbox-contract/models/plan-pools";
 import { z } from "zod";
 import { at, pinDefault } from "../store/evolution/conversions.js";
 import { defineDocument } from "../store/evolution/documents.js";
@@ -64,11 +64,10 @@ export const fileAccountUsageStore = (path: string): AccountUsageStore => {
             // Utilization only climbs within a window, so a reading is a valid floor until `resetsAt` (or, with none
             // published, its own length). Past it the pool is kept as lapsed at the floor of 0, not dropped: dropping it
             // is how an account whose re-reads kept failing lost its five-hour row within hours while the weekly stayed.
-            return Object.fromEntries(
-                Object.entries(await file.read())
-                    .map(([id, usage]): [string, AccountUsage] => [id, { ...usage, windows: currentWindows(usage, now) }])
-                    .filter(([, usage]) => usage.windows.length > 0),
-            );
+            return Object.fromEntries(Object.entries(await file.read()).flatMap(([id, usage]) => {
+                const current = usageAt(usage, now);
+                return current === undefined ? [] : [[id, current]];
+            }));
         },
         record: async (account, usage, options) => {
             await file.update((current) => ({ ...current, [account]: continueReading(current[account], usage, options?.whole === true) }));

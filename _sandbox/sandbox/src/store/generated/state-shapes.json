@@ -287,6 +287,10 @@
     {
       "type": "{ contradicted?: { at: number; model: string }; measuredAt: number; uncovered?: string[]; unread?: { reason: string; since: number }; windows: ({ gates: \"all\" | \"none\" | { models: string[] }; kind: string; label?: string; lapsedAt?: number; missingSince?: number; periodSeconds?: number; resetsAt?: number; rounded?: boolean; utilization: number })[] }",
       "since": "v1.428.0"
+    },
+    {
+      "type": "{ contradicted?: { at: number; model: string }; measuredAt: number; unavailableModels?: \"all\" | \"none\" | { models: string[] }; uncovered?: string[]; unread?: { reason: string; since: number }; windows: ({ gates: \"all\" | \"none\" | { models: string[] }; kind: string; label?: string; lapsedAt?: number; missingSince?: number; periodSeconds?: number; resetsAt?: number; rounded?: boolean; utilization: number })[] }",
+      "since": "unreleased"
     }
   ],
   "history:activity.jsonl": [

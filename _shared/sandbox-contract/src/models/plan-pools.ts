@@ -205,7 +205,7 @@ const pinRefusal = (usage: AccountUsage | undefined, refusal: ProviderRefusal, m
  */
 export const judgedReading = (usage: AccountUsage | undefined, standing: RefusalsOnFile, model?: ModelRef): AccountUsage | undefined =>
     standing
-        .filter((refusal) => refusal.kind === "limit")
+        .filter((refusal) => refusal.kind === "limit" && (refusal.model === undefined || !gatesModel(usage?.unavailableModels ?? "none", { id: refusal.model })))
         .toSorted((left, right) => left.at - right.at)
         .reduce<AccountUsage | undefined>((reading, refusal) => pinRefusal(reading, refusal, model, usage), usage);
 
@@ -300,7 +300,9 @@ export const serviceStates = (
     return new Map(
         current.map((facts) => [
             facts.account,
-            model !== undefined && excluded(facts) ? offPlanState(model) : serviceState(facts, standing(facts.account), model, now),
+            model !== undefined && (excluded(facts) || gatesModel(facts.usage?.unavailableModels ?? "none", model))
+                ? offPlanState(model)
+                : serviceState(facts, standing(facts.account), model, now),
         ]),
     );
 };

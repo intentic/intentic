@@ -586,6 +586,25 @@ describe(`a pool nobody picks among`, () => {
         expect(entry?.rows[0]?.percent).toBe(20);
     });
 
+    it(`shows only Gemini for a Google account with disabled Claude models and an old Claude cooldown`, () => {
+        translatorAccounts.value = {
+            ...NO_ROUTED,
+            gemini: [{
+                name: `free`,
+                label: `free@example.com`,
+                usage: {
+                    measuredAt: NOW - 60_000,
+                    unavailableModels: { models: [`claude`, `gpt`] },
+                    windows: [{ kind: `google:gemini-weekly`, utilization: 28, resetsAt: after(20_000), gates: { models: [`gemini`] } }],
+                },
+                cooldowns: [{ model: `claude-opus-5-5`, until: after(300_000) }],
+            }],
+        };
+        expect(chatCapacity([], NOW, { provider: `gemini`, account: `free` }).providers[0]?.rows[0]?.lanes.map((lane) => lane.kind)).toEqual([
+            `google:gemini-weekly`,
+        ]);
+    });
+
     it(`caps a choosable list at three rows and counts the rest`, () => {
         providerAccounts.value = {
             claude: [1, 2, 3, 4, 5].map((index) => claude({ id: `a${index}`, label: `a${index}@example.com`, usage: usage(index * 5) })),

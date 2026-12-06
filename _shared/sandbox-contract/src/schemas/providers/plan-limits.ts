@@ -77,11 +77,11 @@ export const UsageContradictionSchema = z.object({
     model: z.string().describe("The model the answered turn ran on."),
 });
 export type UsageContradiction = z.infer<typeof UsageContradictionSchema>;
-// Every window kept, not just the binding one, since which pool binds changes between turns. Utilization only climbs
-// within a window, so a stale reading is still a valid floor. `measuredAt` is epoch ms — windows are seconds.
+// Which pool binds can change between turns. Measurements use epoch milliseconds and window timestamps use seconds.
 export const AccountUsageSchema = z.object({
     windows: z.array(UsageWindowSchema),
     measuredAt: z.number(),
+    unavailableModels: WindowGatesSchema.optional().describe("Models explicitly disabled for this account. `none` clears an earlier restriction."),
     unread: UsageUnreadSchema.optional().describe(
         "Present while re-reading this account keeps failing: these windows are the last reading that succeeded, and `measuredAt` will not move until a read succeeds again.",
     ),

@@ -1,4 +1,4 @@
-import { GoogleModelsSchema, googleModelsUsage } from "./model-pools.js";
+import { GoogleModelsSchema, googleModelsUsage, thirdPartyGoogleAccess } from "./model-pools.js";
 
 // Google's per-model view as `fetchAvailableModels` answered it on 2026-10-19, trimmed to the fields a pool reads: every
 // Gemini model shares one fraction, Claude and GPT-OSS carry a reset and no fraction (proto3 drops the zero), and the
@@ -19,6 +19,13 @@ const read = (payload: unknown) => {
     const parsed = GoogleModelsSchema.safeParse(payload);
     return parsed.success ? googleModelsUsage(parsed.data, 1_000) : undefined;
 };
+
+test("a Gemini-only catalog establishes access, while empty and malformed catalogs leave it unknown", () => {
+    const gemini = { "gemini-4-hydrogen-sonar": { quotaInfo: { remainingFraction: 1 } } };
+    expect(thirdPartyGoogleAccess(GoogleModelsSchema.parse({ models: gemini }))).toBe(false);
+    expect(thirdPartyGoogleAccess(GoogleModelsSchema.parse({ models: {} }))).toBeUndefined();
+    expect(thirdPartyGoogleAccess(GoogleModelsSchema.parse({ models: { ...gemini, "claude-opus-5-5": "malformed" } }))).toBeUndefined();
+});
 
 test("reads one pool per model family off Google's per-model view, a missing fraction on a metered model as none left", () => {
     expect(read(PER_MODEL)).toEqual({

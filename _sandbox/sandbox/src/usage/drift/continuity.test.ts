@@ -75,16 +75,16 @@ test("a swept reading names the models no pool covers, and says each gap once", 
     const swept = sweptReadings({ store: { read: async () => Object.fromEntries(stored) }, logger });
     const served = target({ served: async () => [{ id: "claude-opus-4-6-thinking" }, { id: "gemini-3.8-flash-high" }] });
 
-    const first = await swept(served, [THIRD_PARTY]);
+    const first = await swept(served, { windows: [THIRD_PARTY] });
     expect(first.uncovered).toEqual(["gemini-3.8-flash-high"]);
     expect(written).toEqual([expect.stringContaining("serves models no pool in its reading covers"), expect.stringContaining("stopped reporting a pool")]);
 
     // The same gaps on the next sweep are not said again: the pool is marked missing by now.
     stored.set("gemini:a.json", { windows: [THIRD_PARTY, { ...GEMINI, missingSince: NOW / 1000 }], measuredAt: NOW });
-    await swept(served, [THIRD_PARTY]);
+    await swept(served, { windows: [THIRD_PARTY] });
     expect(written).toHaveLength(2);
 
     // A model list that cannot be read costs the check, never the reading.
-    const unlisted = await swept(target({ key: "gemini:b.json", served: async () => { throw new Error("proxy down"); } }), [THIRD_PARTY]);
+    const unlisted = await swept(target({ key: "gemini:b.json", served: async () => { throw new Error("proxy down"); } }), { windows: [THIRD_PARTY] });
     expect(unlisted).not.toHaveProperty("uncovered");
 });
