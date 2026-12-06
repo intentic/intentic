@@ -1,4 +1,4 @@
-import { join } from "node:path";
+import { join, sep } from "node:path";
 import { watch, type FSWatcher } from "chokidar";
 import type { Logger } from "pino";
 import { Coalescer } from "@intentic/base/async";
@@ -98,11 +98,20 @@ export const createRefWatch = (
         if (watchers.has(repo)) {
             return;
         }
-        // `ignoreInitial`: chokidar otherwise reports every existing ref as an `add` at boot. No depth limit: a branch
-        // name may hold any number of slashes (`refs/remotes/origin/agent/<name>`, `dependabot/npm_and_yarn/…`), and a
-        // refs tree is small.
-        const watcher = watch(watchPaths(dirs), { ignoreInitial: true });
-        watcher.on("all", (_event, path) => batcher.add({ repo, conversation: conversationOfRef(refNameOf(dirs, path)) }));
+        // Keep a watch on the parent even when Git removes or replaces a ref directory. Watching that directory
+        // directly can leave the watch on its old inode and miss writes in the replacement.
+        const roots = [...new Set([dirs.gitDir, dirs.commonDir])];
+        const parents = new Set([...roots, join(dirs.gitDir, "logs")]);
+        const paths = watchPaths(dirs);
+        const prefixes = paths.map((path) => `${path}${sep}`);
+        const watches = (path: string): boolean => paths.includes(path) || prefixes.some((prefix) => path.startsWith(prefix));
+        // Per-directory watches let the filter skip whole trees like objects/. Ref names can nest without a depth limit.
+        const watcher = watch(roots, { backend: "native", ignoreInitial: true, ignored: (path) => !parents.has(path) && !watches(path) });
+        watcher.on("all", (_event, path) => {
+            if (watches(path)) {
+                batcher.add({ repo, conversation: conversationOfRef(refNameOf(dirs, path)) });
+            }
+        });
         watcher.on("error", (error) => logger?.warn({ err: error, repo }, "ref watch error"));
         watchers.set(repo, watcher);
     };

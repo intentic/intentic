@@ -1,4 +1,5 @@
 import { execFile } from "node:child_process";
+import { mkdirSync, renameSync } from "node:fs";
 import { mkdir, mkdtemp, rm, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
@@ -136,6 +137,27 @@ test("refs recreated after the watched directory was removed are reported", asyn
     await waitFor(() => batches.length > 0);
     await settle();
     batches.length = 0;
+    await git(root, ["update-ref", "refs/heads/recreated", "HEAD"]);
+    await waitFor(() => batches.length > 0);
+    expect(batches[0]).toEqual(["root"]);
+});
+
+test("loose refs are reported after replacing the refs directory in the same tick", async () => {
+    const root = await workspace();
+    const batches = watchRoot(root);
+    await attached(batches, probeBranch(root));
+    await git(root, ["checkout", "--detach"]);
+    await settle();
+    batches.length = 0;
+
+    const refs = join(root, ".git", "refs");
+    renameSync(refs, join(root, "old-refs"));
+    // The old watch can mistake its own rename for a change to this same-named child.
+    mkdirSync(join(refs, "refs"), { recursive: true });
+    await waitFor(() => batches.length > 0);
+    await settle();
+    batches.length = 0;
+
     await git(root, ["update-ref", "refs/heads/recreated", "HEAD"]);
     await waitFor(() => batches.length > 0);
     expect(batches[0]).toEqual(["root"]);
