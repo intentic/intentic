@@ -183,6 +183,11 @@ pub enum TerminalClientMessage {
     /// [`MEDIA_TOKEN_GRACE_SECONDS`] past the newest one's expiry. The sandbox's own terminal is opened with a ticket and
     /// ignores it (2026-11-20).
     Token { token: String },
+    /// Force quit what the pane runs in front: SIGKILL to the terminal's foreground process group and what it started,
+    /// the shell itself spared (2026-12-07). What the editor's "Force quit" sends after a Ctrl+C the program is slow to
+    /// honour. A connected computer's terminal acts on it where it can read the foreground group (Linux, macOS); netd's
+    /// own terminal ignores it, since the sandbox's tabs force quit through the daemon (`system.forceQuitTerminal`).
+    Kill,
 }
 
 /// What a terminal socket sends as JSON text; the pane's own bytes travel as binary messages.
@@ -219,6 +224,16 @@ pub enum TerminalServerMessage {
     /// older netd need.
     Answers {
         queries: Vec<String>,
+    },
+    /// What the pane runs in front, by its process name, or none at the shell's prompt (2026-12-07). Sent when it
+    /// changes and to a viewer as it joins, by a connected computer's terminal that can read the foreground group; what
+    /// the editor's busy dot, close and "Stopping…" read for a tab with no daemon listing behind it. A browser that never
+    /// hears it knows nothing of what runs there, which is what netd (whose tabs the daemon lists) and an older remoted
+    /// leave it at.
+    Foreground {
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        #[ts(optional)]
+        command: Option<String>,
     },
 }
 

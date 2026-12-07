@@ -6,6 +6,7 @@
 
 pub mod deflate;
 pub mod outbox;
+pub mod procs;
 pub mod screen;
 pub mod session;
 pub mod shell;

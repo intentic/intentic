@@ -14652,6 +14652,7 @@
             "esc": "Esc",
             "find": "Buscar",
             "findInTerminal": "Buscar en el terminal",
+            "forceQuit": "Forzar salida",
             "fullScrollback": "Historial completo…",
             "hidePanel": "Ocultar panel",
             "isntRunning": "no está en marcha.",
@@ -14660,7 +14661,6 @@
             "kill": "Terminar",
             "killAll": "Terminar todos",
             "killAllTerminals": "Terminar todos los terminales",
-            "killAnyway": "Terminar de todos modos",
             "killInactive": "Terminar los inactivos",
             "killTerminal": "Terminar el terminal",
             "killTerminalRunning": "Terminar el terminal, ejecutando {command}",
@@ -14720,13 +14720,18 @@
             "numbered": "Terminal {position}",
             "readOnlyLogs": "Registros de solo lectura"
         },
-        "killPlan": {
-            "busyBody": "Esto detiene lo que está haciendo. El historial de desplazamiento se pierde con él y no se puede deshacer. | Esto detiene lo que están haciendo. El historial de desplazamiento se pierde con ellos y no se puede deshacer.",
-            "killBusyMany": "¿Terminar {count} terminal ocupado? | ¿Terminar {count} terminales ocupados?",
-            "killBusyOne": "¿Terminar el terminal que ejecuta {command}?",
-            "killRunningMany": "¿Terminar {count} terminal en marcha? | ¿Terminar {count} terminales en marcha?",
-            "killRunningOne": "¿Terminar el terminal en marcha?",
-            "runningBody": "Terminarlos detiene lo que estén ejecutando. El historial de desplazamiento se pierde con ellos."
+        "closePlan": {
+            "closedMany": "{count} terminal cerrado | {count} terminales cerrados",
+            "closedOne": "Cerrado: {what}",
+            "tooLate": "No se pudo recuperar: ya había terminado | No se pudieron recuperar {count}: ya habían terminado"
+        },
+        "terminalStops": {
+            "exited": "Salió con {code}",
+            "forceQuit": "Forzar salida",
+            "forceQuitHint": "Matar ya",
+            "forced": "Salida forzada · {seconds} s",
+            "stopped": "Detenido · {seconds} s",
+            "stopping": "Deteniendo… {seconds} s"
         },
         "panelWait": {
             "noSuchSession": "Nada en este sandbox se ejecuta con ese nombre: se inició fuera de él o ya se ha detenido.",

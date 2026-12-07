@@ -10,10 +10,10 @@ import { isNoTmuxServer } from "../terminal/tmux-server.js";
 
 // Push feed for state with no file on disk: tmux sessions, panel servers, sockets, browsers, child turns.
 // - announced: the daemon calls publishRuntimeChange itself when it changes something (seams/runtime-feed.ts)
-// - announced from the shell: zsh hooks report a command starting or finishing via prompt-signal.ts
+// - announced from the shell: zsh and bash hooks report a command starting or finishing via prompt-signal.ts
 // - sampled: nothing announces a pane dying or a port opening, so a sampler polls and diffs
 // All three land in the same throttle; a shell's prompt signal as a milestone (seams/runtime-feed.ts), since the busy dot
-// and the kill confirm wait on it.
+// waits on it, and with it the Force quit a tab offers while its program is slow to stop.
 
 // How often the sampled half polls; matches the managed-process sweep panel start→healthy already moves on.
 const SAMPLE_MS = 2000;
@@ -31,9 +31,12 @@ export interface RuntimeProbes {
 const ACTIVITY_BUCKET_MS = 10_000;
 
 // Terminals list minus tmux-external fields, plus whether a foreground command is running, so a shell prompt alone
-// doesn't look unchanged. Busy is a flag, not the command word, so process churn doesn't push every sample.
+// doesn't look unchanged. Busy is a flag, not the command word, so process churn doesn't push every sample. A closed
+// session waiting out its undo (terminal/ending/terminal-close.ts) is left out as the list leaves it out: its output is
+// nobody's news.
 export const paneFingerprint = (stdout: string): string =>
     [...paneStates(stdout)]
+        .filter(([, { closeAt }]) => closeAt === undefined)
         .map(([name, { live, exitCode, activityAt, liveCommand }]) =>
             [
                 name,
@@ -157,10 +160,10 @@ export const createRuntimeSampler = (probes: RuntimeProbes = defaultRuntimeProbe
 
 const sampler = createRuntimeSampler();
 
-// zsh hooks report a command's start and prompt-return, the one transition tmux itself doesn't expose; held for as long
+// Shell hooks report a command's start and prompt-return, the one transition tmux itself doesn't expose; held for as long
 // as anything is subscribed. A milestone, not a change: a command's start opens the terminals window, and its end, a
-// moment later, would otherwise wait out the whole second of it. Only an interactive zsh fires the hooks (a person's
-// shell, a panel's); an agent's panes run bash, so this is typing pace, not chatter.
+// moment later, would otherwise wait out the whole second of it. Only an interactive shell fires the hooks (a person's
+// zsh or bash, a panel's zsh); an agent's panes run a non-interactive bash, so this is typing pace, not chatter.
 let unwatchPrompts: (() => void) | undefined;
 // The /events connections subscribed here; the sampler runs while there is one.
 let listeners = 0;

@@ -2003,6 +2003,19 @@
             "token"
           ],
           "type": "object"
+        },
+        {
+          "description": "Force quit what the pane runs in front: SIGKILL to the terminal's foreground process group and what it started,\nthe shell itself spared (2026-12-07). What the editor's \"Force quit\" sends after a Ctrl+C the program is slow to\nhonour. A connected computer's terminal acts on it where it can read the foreground group (Linux, macOS); netd's\nown terminal ignores it, since the sandbox's tabs force quit through the daemon (`system.forceQuitTerminal`).",
+          "properties": {
+            "type": {
+              "const": "kill",
+              "type": "string"
+            }
+          },
+          "required": [
+            "type"
+          ],
+          "type": "object"
         }
       ],
       "title": "TerminalClientMessage"
@@ -2104,6 +2117,25 @@
           "required": [
             "type",
             "queries"
+          ],
+          "type": "object"
+        },
+        {
+          "description": "What the pane runs in front, by its process name, or none at the shell's prompt (2026-12-07). Sent when it\nchanges and to a viewer as it joins, by a connected computer's terminal that can read the foreground group; what\nthe editor's busy dot, close and \"Stopping…\" read for a tab with no daemon listing behind it. A browser that never\nhears it knows nothing of what runs there, which is what netd (whose tabs the daemon lists) and an older remoted\nleave it at.",
+          "properties": {
+            "command": {
+              "type": [
+                "string",
+                "null"
+              ]
+            },
+            "type": {
+              "const": "foreground",
+              "type": "string"
+            }
+          },
+          "required": [
+            "type"
           ],
           "type": "object"
         }

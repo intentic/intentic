@@ -126,9 +126,10 @@ export const setTerminalMeta = (name: string, patch: TerminalMeta): void => {
     persist();
 };
 
-// Drops meta for `web-*` sessions absent from `listed`; other names are kept regardless of state.
-export const pruneTerminalMeta = (listed: ReadonlySet<string>): void => {
-    const entries = Object.entries(metas.value).filter(([name]) => !name.startsWith(`web-`) || listed.has(name));
+// Drops meta for `web-*` sessions `kept` says are gone (absent from the list, and not closed with a way back); other
+// names are kept regardless of state.
+export const pruneTerminalMeta = (kept: (name: string) => boolean): void => {
+    const entries = Object.entries(metas.value).filter(([name]) => !name.startsWith(`web-`) || kept(name));
     if (entries.length !== Object.keys(metas.value).length) {
         metas.value = Object.fromEntries(entries);
         persist();

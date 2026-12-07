@@ -12,7 +12,6 @@ import { systemContract } from "@intentic/sandbox-contract/contracts/system.cont
 import { AGENT_SESSION_PREFIX, agentSessionName, JOB_SESSION_PREFIX, PANEL_SESSION_PREFIX, WEB_SESSION_PREFIX } from "@intentic/sandbox-contract/session-names";
 import { errorMessage } from "@intentic/base/errors";
 import { implement, ORPCError } from "@orpc/server";
-import { forkedExec } from "@intentic/base/git";
 import { cachedAsync } from "@intentic/base/held";
 import type { Caller } from "../auth/auth.js";
 import type { Principal } from "../auth/principal.js";
@@ -25,21 +24,17 @@ import type { OrpcContext } from "../app-env.js";
 import { extensionProcessIndex } from "../extensions/extension-processes.js";
 import type { ManagedProcesses } from "../processes/managed-processes.js";
 import { serviceSession } from "../processes/service-processes.js";
-import { freshPanes, panesChanged } from "../terminal/pane-listing.js";
+import { freshPanes } from "../terminal/pane-listing.js";
 import { foreground, paneStates, SHELL } from "../terminal/pane-state.js";
-import { publishRuntimeChange, runtimeGeneration } from "../seams/runtime-feed.js";
+import { runtimeGeneration } from "../seams/runtime-feed.js";
 import { subscribeFileFrames } from "./file-frames.js";
 import { subscribeRefChanges } from "../git/remote/ref-watch.js";
 import { subscribeRuntimeChanges } from "./runtime-watch.js";
 import { registerPresence, subscribePresence, updatePresence } from "./presence.js";
 import { subscribeCapacityFrames } from "../usage/serviceability/capacity-frames.js";
-import {
-    captureScrollback,
-    isValidSessionName,
-    jobSessionLabel,
-    SERVICE_SESSION_PREFIX,
-} from "../terminal/terminal-session.js";
-import { settleTerminalHelpFor, terminalHelpFor } from "../terminal/terminal-help.js";
+import { jobSessionLabel } from "../terminal/terminal-session.js";
+import { terminalHelpFor } from "../terminal/terminal-help.js";
+import { createTerminalRoutes } from "../terminal/terminals.routes.js";
 import { isNoTmuxServer } from "../terminal/tmux-server.js";
 import { projectDirOf } from "./project-dir.js";
 import { latestVersion } from "./updates/version-check.js";
@@ -295,7 +290,14 @@ const listTerminals = async (services: Services): Promise<TerminalsList> => {
             return session === undefined ? [] : [session];
         }),
     );
-    const sessions = [...states].flatMap(([name, { command, live, exitCode, activityAt, liveCommand }]): TerminalsList["sessions"] => {
+    // Closes waiting out their undo, hidden from every window (terminal/ending/terminal-close.ts); a deadline whose
+    // timer this run lost (set before a restart) is taken up from here.
+    const closing = new Map<string, number>();
+    const sessions = [...states].flatMap(([name, { command, live, exitCode, activityAt, liveCommand, closeAt }]): TerminalsList["sessions"] => {
+        if (closeAt !== undefined) {
+            closing.set(name, closeAt);
+            return [];
+        }
         // Every row carries its activity clock, exit status, and a command if busy; `running` differs per
         // kind.
         const busy = foreground(liveCommand);
@@ -339,6 +341,7 @@ const listTerminals = async (services: Services): Promise<TerminalsList> => {
         }
         return [];
     });
+    services.terminalCloses.notice(closing);
     return { sessions: [...sessions, ...serviceRows] };
 };
 
@@ -508,7 +511,8 @@ export const createSystemRoutes = (services: Services) => {
         //   one-shot run (install, checks, a scaffold) as kind "job", since it is work that ends rather than a server
         // - agent-*: the agent's own Bash terminals, running while a turn is in flight or any pane is alive
         // - job-*: the terminal runner's user-triggered flows
-        // Anything else stays hidden; no tmux server yet reads as an empty list, not an error.
+        // Anything else stays hidden, and so does a session closed with an undo still open
+        // (terminal/ending/terminal-close.ts); no tmux server yet reads as an empty list, not an error.
         // Every open window re-reads this list on the same `terminals` frame, and each read forks tmux: one listing answers
         // the whole wave. Keyed by the domain's publish count, so a read that follows an announced change never gets a
         // listing taken before it; a change nobody announced is the sampler's to publish, within its two seconds.
@@ -528,43 +532,8 @@ export const createSystemRoutes = (services: Services) => {
         }),
         // The three `system.*Device*` procedures are implemented in hosts/devices.routes.ts, beside the devices they
         // act on, and merged into this object by router.ts; the wire shape is the same either way.
-        // Destroys one session. The name is validated before it reaches the `kill-session` argv, guarding against
-        // something like `-C` being read as a flag; killing an already-gone session is a silent no-op.
-        killTerminal: i.killTerminal.handler(async ({ input }) => {
-            if (!isValidSessionName(input.name)) {
-                throw new ORPCError("BAD_REQUEST", { message: `invalid session name: ${input.name}` });
-            }
-            // Stopped through the process manager so `current` unmaps at once, not after the sweep; stop() kills
-            // lingering.
-            if (input.name.startsWith(PANEL_SESSION_PREFIX)) {
-                services.processes.stop(input.name.slice(PANEL_SESSION_PREFIX.length));
-                return { ok: true };
-            }
-            // A service row's name is its log view, not a tmux session; killing it means stopping the service.
-            if (input.name.startsWith(SERVICE_SESSION_PREFIX)) {
-                services.serviceProcesses.stop(input.name.slice(SERVICE_SESSION_PREFIX.length));
-                return { ok: true };
-            }
-            // `=` forces an exact target match, a bare `-t web-a` would prefix-match `web-ab` once `web-a` is gone.
-            await forkedExec("tmux", ["kill-session", "-t", `=${input.name}`]).catch(() => undefined);
-            panesChanged();
-            // An agent parked on a prompt is waiting on a person; killing the session must tell it the terminal is
-            // gone.
-            settleTerminalHelpFor(input.name);
-            // Announced rather than left to the sampler: a deliberate close should vanish from every tab at once.
-            publishRuntimeChange("terminals");
-            return { ok: true };
-        }),
-        // The pane's history as text; same name guard as kill above, since this also reaches a `capture-pane -t` argv.
-        terminalScrollback: i.terminalScrollback.handler(async ({ input }) => {
-            if (!isValidSessionName(input.name)) {
-                throw new ORPCError("BAD_REQUEST", { message: `invalid session name: ${input.name}` });
-            }
-            const captured = await captureScrollback(input.name, input.lines);
-            if (captured === undefined) {
-                throw new ORPCError("NOT_FOUND", { message: `no such session: ${input.name}` });
-            }
-            return { name: input.name, ...captured };
-        }),
+        // What a person does to one terminal: kill, close with an undo, reopen, force quit, read back
+        // (terminal/terminals.routes.ts).
+        ...createTerminalRoutes(services),
     };
 };

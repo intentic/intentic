@@ -1,11 +1,15 @@
-// Gesture wiring and menu rows only: selection, labels and the kill question are pinned in panel/*.test.ts.
+// Gesture wiring, menu rows, the close receipt and the stop on a pill: selection, labels, the undo window and the stop's
+// course are pinned in panel/*.test.ts.
 import "@intentic/testing/dom";
 import PrimeVue from "primevue/config";
 import { IconStub } from "@intentic/ui/testing";
 import { type App, computed, createApp, h, nextTick, ref } from "vue";
 import { commands } from "../../../workbench/commands/useCommands";
 import { setTerminalMeta, terminalMeta } from "../../../models/terminal/terminalMeta";
+import { useTerminalPanel } from "../../../models/terminal/useTerminalPanel";
+import { useNotifications } from "../../../workbench/notifications/notifications";
 import TerminalStrip from "./TerminalStrip.vue";
+import { dropStop, noteTyped, settleStops } from "./terminalStops";
 import type { TerminalTab } from "../useTerminal";
 
 const minutesAgo = (minutes: number): number => Date.now() - minutes * 60_000;
@@ -29,7 +33,9 @@ afterEach(async () => {
     await new Promise((resolve) => setTimeout(resolve));
     for (const name of [`a`, `b`, `c`, `d`]) {
         setTerminalMeta(name, { label: undefined, color: undefined, icon: undefined });
+        dropStop(name);
     }
+    useNotifications().dismissReceipt();
 });
 
 const settle = async (): Promise<void> => {
@@ -50,7 +56,9 @@ const stage = async (over: { readOnly?: boolean; groups?: string[][]; order?: Te
         unsplit: jest.fn((_name: string) => undefined),
         newTab: jest.fn(),
         splitTab: over.readOnly === true ? undefined : jest.fn((_name: string) => undefined),
-        killTabs: over.readOnly === true ? undefined : jest.fn((_names: string[]) => undefined),
+        closeTabs: over.readOnly === true ? undefined : jest.fn((names: string[]) => names),
+        reopenTabs: over.readOnly === true ? undefined : jest.fn(async (names: string[]) => names),
+        forceQuit: over.readOnly === true ? undefined : jest.fn((_name: string) => undefined),
     };
     const host = document.createElement(`div`);
     document.body.append(host);
@@ -101,7 +109,55 @@ describe(`pressing a pill`, () => {
         const renamed = pill(host, `a`);
         await press(renamed, `dblclick`);
         await press(renamed, `auxclick`, { button: 1 });
-        expect(tabs.killTabs).not.toHaveBeenCalled();
+        expect(tabs.closeTabs).not.toHaveBeenCalled();
+    });
+});
+
+describe(`closing`, () => {
+    const receipt = () => useNotifications().receipt.value;
+
+    it(`closes a busy pill at once, and its receipt's Undo brings it back focused`, async () => {
+        const { tabs, host } = await stage({ order: [shell(`a`), shell(`b`, { command: `cargo` })], groups: [[`a`], [`b`]] });
+        host.querySelector<HTMLElement>(`[aria-label="Kill terminal, running cargo"]`)!.click();
+        await settle();
+        expect(tabs.closeTabs?.mock.calls).toEqual([[[`b`]]]);
+        expect(document.querySelector(`[role="alertdialog"], [role="dialog"]`)).toBeNull();
+        expect({ title: receipt()?.title, actions: receipt()?.actions?.map((action) => action.label) }).toEqual({ title: `Closed cargo`, actions: [`Undo`] });
+
+        await receipt()?.actions?.[0]?.run();
+        expect(tabs.reopenTabs?.mock.calls).toEqual([[[`b`]]]);
+        expect(useTerminalPanel().requested.value?.name).toBe(`b`);
+    });
+
+    it(`counts a bulk close, and names an idle one by its pill`, async () => {
+        const { tabs } = await stage();
+        runCommand(`terminal.killAll`);
+        expect(tabs.closeTabs?.mock.calls).toEqual([[[`a`, `b`, `c`, `d`]]]);
+        expect(receipt()?.title).toBe(`Closed 4 terminals`);
+        runCommand(`terminal.kill`);
+        expect(receipt()?.title).toBe(`Closed a`);
+    });
+});
+
+describe(`a stop on a pill`, () => {
+    it(`says it is stopping after Ctrl+C, offers Force quit at a second one, and says how long it took`, async () => {
+        const cargo = shell(`a`, { command: `cargo` });
+        const { tabs, host } = await stage({ order: [cargo, shell(`b`)], groups: [[`a`], [`b`]] });
+        noteTyped(cargo, `\u0003`);
+        await settle();
+        expect(pill(host, `a`).textContent).toContain(`Stopping… 0s`);
+        expect(pill(host, `a`).textContent).not.toContain(`Force quit`);
+
+        noteTyped(cargo, `\u0003`);
+        await settle();
+        const force = [...pill(host, `a`).querySelectorAll(`button`)].find((button) => button.textContent?.trim() === `Force quit`);
+        force!.click();
+        expect(tabs.forceQuit?.mock.calls).toEqual([[`a`]]);
+
+        // Noting the force quit is the tabs' own (tabEnds.ts); the pill says what the stop says.
+        settleStops([shell(`a`)]);
+        await settle();
+        expect(pill(host, `a`).textContent).toMatch(/Stopped · \d\.\ds/);
     });
 });
 

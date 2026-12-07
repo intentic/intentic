@@ -70,6 +70,26 @@ test("system.terminals: the windows one frame sends to re-read share a tmux list
     expect(listings()).toBe(2);
 });
 
+// A closed terminal waiting out its undo carries its deadline on the session, and every window's list leaves it out.
+test("system.terminals leaves out a session waiting out a close's undo", async () => {
+    const bin = mkdtempSync(join(tmpdir(), "terminals-tmux-"));
+    writeFileSync(join(bin, "tmux"), `#!/bin/sh\nprintf 'web-a\\t0\\t\\t1700000000\\tzsh\\t\\nweb-b\\t0\\t\\t1700000000\\tcargo\\t1700000010000\\n'\n`, { mode: 0o755 });
+    stubEnv("PATH", `${bin}:${process.env["PATH"] ?? ""}`);
+    const client = clientFor(createApp(services()));
+
+    expect((await client.system.terminals()).sessions.map((session) => session.name)).toEqual(["web-a"]);
+});
+
+test("system.closeTerminal answers when the terminal will be ended, and refuses a service row, which has no undo", async () => {
+    const client = clientFor(createApp(services()));
+    const before = Date.now();
+    const { closeAt } = await client.system.closeTerminal({ name: "web-a" });
+    expect(closeAt).toBeGreaterThanOrEqual(before + 10_000);
+    expect(closeAt).toBeLessThanOrEqual(Date.now() + 10_000);
+    await expect(client.system.closeTerminal({ name: "svc-gateway" })).rejects.toThrow(/stopped rather than closed/);
+    await expect(client.system.closeTerminal({ name: "-C" })).rejects.toThrow(/invalid session name/);
+});
+
 test("system.usage folds the LEDGER (all-time, never pruned) per provider+account and skips unattributed turns", async () => {
     const client = clientFor(
         createApp(

@@ -4,7 +4,7 @@ import { z } from "zod";
 import { activeSandboxId } from "../../app/storage/activeSandbox";
 import { storedJson, storedValue, storeJson, storeValue } from "../../app/storage/browserStorage";
 import { addPendingTerminal, dropPendingTerminal, refreshTerminals } from "../../models/terminal/terminalsQuery";
-import { isWork, KINDS, pruneTerminalMeta } from "../../models/terminal/terminalMeta";
+import { isWork, KINDS } from "../../models/terminal/terminalMeta";
 import {
     createTerminalSession,
     disposeTerminalSession,
@@ -23,6 +23,9 @@ import { useSkin } from "../../skins/useSkin";
 import { optionIsMeta } from "./terminalEditKeys";
 import { createTerminalReveals } from "./terminalReveals";
 import { onScreen } from "../../workbench/window/onScreen";
+import { unclosed } from "./panel/closeLedger";
+import { noteTyped, settleStops } from "./panel/terminalStops";
+import { type EndingSource, type TabEnds, tabEnds } from "./panel/tabEnds";
 
 // Multi-tab terminal state for the terminal panel: an instance per surface over one shared session cache. `kind` gates
 // restart and the background-process split: process sessions tab only as log views, agent/job only once revealed.
@@ -43,16 +46,19 @@ export interface TerminalTab {
     readonly processName?: string;
     // What's running right now, absent at a bare prompt; the only thing that tells an idle shell from a live build.
     readonly command?: string;
+    // How the pane's last program ended, once it has; absent while it runs.
+    readonly exitCode?: number;
 }
 
-export interface TerminalTabsSource {
+// A close with Undo and a Force quit are panel/tabEnds.ts's.
+export interface TerminalTabsSource extends EndingSource {
     readonly list: () => Promise<TerminalTab[]>;
     readonly create?: () => string;
-    // Resolves once the shared list has settled; never rejects, since a failed kill is the source's to reconcile.
-    readonly kill?: (name: string) => Promise<void>;
     // Where a tab dials when not the sandbox's own tmux (models/terminal/deviceTerminals.ts, runnerTerminals.ts); its end.
     readonly door?: (tab: TerminalTab) => TerminalDoor | undefined;
     readonly ended?: (name: string) => void;
+    // A reactive read of what it lists beyond the daemon's list (a computer's foreground program); a change relists.
+    readonly changes?: () => readonly string[];
 }
 
 // Shared session cache, one xterm+socket per name; disposed only when a session deliberately ends, or with the
@@ -79,7 +85,7 @@ everySession(useTextSize().scale, retypeTerminalSession);
 everySession([useTheme().scheme, useSkin().skin, optionIsMeta], retintTerminalSession);
 everySession(onScreen, tellTerminalPresence);
 
-export interface TerminalTabs {
+export interface TerminalTabs extends TabEnds {
     readonly order: Ref<TerminalTab[]>;
     // Strip order: ordered groups of session names; every name here is a session that exists.
     readonly groups: ComputedRef<string[][]>;
@@ -115,8 +121,6 @@ export interface TerminalTabs {
     readonly newTab?: (cwd?: string) => void;
     // Opens a fresh shell inside the named session's group, splitting the pane.
     readonly splitTab?: (name: string) => void;
-    // Ends sessions, one or a whole selection; the only way out, so a kill always goes through the panel's confirm.
-    readonly killTabs?: (names: string[]) => void;
     readonly restart?: () => void;
 }
 
@@ -187,11 +191,13 @@ export const createTerminalTabs = (source: TerminalTabsSource, storageKey: strin
     const sessionOf = (tab: TerminalTab, cwd?: string): TerminalSession => {
         const cached = cache.value.get(tab.name);
         if (cached !== undefined) {
-            // Sessions outlive the instance that created them; rebind so this instance's list gets the exit.
+            // Sessions outlive the instance that created them; rebind so this instance's list gets the exit and the keys.
             cached.onExit = endSession;
+            cached.onTyped = typed;
             return cached;
         }
         const session = createTerminalSession(tab.name, endSession, KINDS[tab.kind].logs, container, cwd, source.door?.(tab));
+        session.onTyped = typed;
         cache.value.set(tab.name, session);
         return session;
     };
@@ -264,13 +270,14 @@ export const createTerminalTabs = (source: TerminalTabsSource, storageKey: strin
             return;
         }
         answered = ticket;
-        pruneTerminalMeta(new Set(listed.map((tab) => tab.name)));
-        processes.value = listed.filter((tab) => KINDS[tab.kind].logs);
-        revealed.forgetGone(listed, pending.value);
+        const kept = unclosed(listed);
+        processes.value = kept.filter((tab) => KINDS[tab.kind].logs);
+        revealed.forgetGone(kept, pending.value);
         // Before the filter, so a session that just finished loses its reveal in time for this same list.
-        retireFinished(listed);
-        const tabs = listed.filter((tab) => !hiddenFromStrip(tab));
+        retireFinished(kept);
+        const tabs = kept.filter((tab) => !hiddenFromStrip(tab));
         order.value = tabs;
+        settleStops(tabs);
         // This daemon has now said what's running, so an empty strip means it, not 'still asking'.
         answer.value = `arrived`;
         reconcileGroups(tabs);
@@ -279,7 +286,7 @@ export const createTerminalTabs = (source: TerminalTabsSource, storageKey: strin
         }
         const tabbed = new Set(tabs.map((tab) => tab.name));
         // Standing wait's other end: opens whatever was pending, via its log view if it turned out to be a process.
-        if (pending.value !== undefined && listed.some((tab) => tab.name === pending.value)) {
+        if (pending.value !== undefined && kept.some((tab) => tab.name === pending.value)) {
             const arrived = pending.value;
             pending.value = undefined;
             if (processes.value.some((process) => process.name === arrived)) {
@@ -425,8 +432,8 @@ export const createTerminalTabs = (source: TerminalTabsSource, storageKey: strin
     };
 
     // A session ended (tab close or the daemon's exit frame): dispose it, drop the tab, and focus a neighbour or hand
-    // off to onEmpty.
-    const endSession = (name: string): void => {
+    // off to onEmpty. A close that can be taken back keeps what the source holds of it (a computer's tab, a runner's).
+    const endSession = (name: string, closing = false): void => {
         viewedProcesses.delete(name);
         revealed.delete(name);
         // Waiting on the session that just ended is waiting for nothing.
@@ -435,7 +442,9 @@ export const createTerminalTabs = (source: TerminalTabsSource, storageKey: strin
         }
         // This name is spent either way; a lingering claim would keep it in the shared list and the rail's count.
         dropPendingTerminal(name);
-        source.ended?.(name);
+        if (!closing) {
+            source.ended?.(name);
+        }
         const session = cache.value.get(name);
         if (session !== undefined) {
             disposeTerminalSession(session);
@@ -505,6 +514,9 @@ export const createTerminalTabs = (source: TerminalTabsSource, storageKey: strin
             void refresh().catch(() => undefined);
         }
     };
+
+    // What the person typed into a tab: a Ctrl+C reaching a busy one starts its stop (panel/terminalStops.ts).
+    const typed = (name: string, data: string): void => noteTyped(order.value.find((tab) => tab.name === name), data);
 
     // Routes programmatic input through xterm's own input handler, reusing the socket wiring a keystroke uses.
     const sendInput = (data: string): void => {
@@ -608,20 +620,8 @@ export const createTerminalTabs = (source: TerminalTabsSource, storageKey: strin
         persistGroups();
         mount(tab.name);
     };
-    // Ends one tab: kills the tmux session, then drops its client state; a process log view only hides, since stopping
-    // it is the popover's job.
-    const endTab = (name: string): void => {
-        if (!viewedProcesses.has(name)) {
-            void kill(name);
-        }
-        endSession(name);
-    };
-    // Kills a pill or a whole selection; endSession refocuses as the set shrinks.
-    const killTabs = (names: string[]): void => {
-        for (const name of names) {
-            endTab(name);
-        }
-    };
+    // Closes with Undo and Force quit; a process's log view only hides, since stopping it is the popover's job.
+    const ends = tabEnds({ source: { ...source, kill }, endSession, refresh, viewing: viewedProcesses, sessionOf: terminalSessionOf });
     // Restarts the active shell: kills its session and opens a fresh one in its place, same group and slot.
     const restart = (): void => {
         const name = activeName.value;
@@ -661,7 +661,7 @@ export const createTerminalTabs = (source: TerminalTabsSource, storageKey: strin
         unsplit,
         newTab,
         splitTab,
-        killTabs,
+        ...ends,
         restart,
     };
 };

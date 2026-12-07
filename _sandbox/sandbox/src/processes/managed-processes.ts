@@ -9,7 +9,8 @@ import { publishRuntimeChange } from "../seams/runtime-feed.js";
 import { freshPanes, panesChanged, recentPanes, SHARED_LISTING_MS } from "../terminal/pane-listing.js";
 import { paneLines, SHELL } from "../terminal/pane-state.js";
 import { watchPromptSignals } from "../terminal/prompt-signal.js";
-import { isNoTmuxServer, isNoTmuxTarget } from "../terminal/tmux-server.js";
+import { sessionPanePids } from "../terminal/ending/session-kill.js";
+import { isNoTmuxServer } from "../terminal/tmux-server.js";
 import { withSavedPanels } from "./panel-records.js";
 import { applyWorkload, type WorkloadClass } from "../workload/workload-class.js";
 
@@ -101,15 +102,7 @@ export const launchEnv = (spec: ProcessSpec & { port: number }, path: string): R
 // session alone hangs up the shell's foreground job and nothing else: a turbo task or a `bun test` worker sits in a
 // process group of its own and kept running after its check was stopped, beside the next run of the same check.
 const endPanes = async (session: string): Promise<void> => {
-    const listed = await forkedExec("tmux", ["list-panes", "-s", "-t", `=${session}:`, "-F", "#{pane_pid}"]).catch((error: unknown) => {
-        // A session that is not there has no panes to end, and no tmux server means no sessions at all.
-        if (isNoTmuxTarget(error)) {
-            return undefined;
-        }
-        throw error;
-    });
-    const leaders = (listed?.stdout ?? "").split("\n").map(Number).filter((pid) => Number.isInteger(pid) && pid > 0);
-    await Promise.all(leaders.map((leader) => endSession(leader)));
+    await Promise.all((await sessionPanePids(session)).map((leader) => endSession(leader)));
 };
 
 const defaultRunner: ProcessRunner = {
@@ -150,7 +143,7 @@ const defaultRunner: ProcessRunner = {
     endLeftovers: endPanes,
     // One call for all sessions; pane_current_command at the prompt is how a oneShot's completion is seen. A shell exit
     // destroys the session, reporting as absence; no tmux server means no sessions. The listing is the runtime
-    // sampler's too (pane-listing.ts): PANE_FORMAT's first field is the session, its last the pane's command.
+    // sampler's too (pane-listing.ts), parsed by paneLines.
     states: async (recent) => {
         const states = new Map<string, string>();
         const listed = await (recent === true ? recentPanes(SHARED_LISTING_MS) : freshPanes()).catch((error: unknown) => {

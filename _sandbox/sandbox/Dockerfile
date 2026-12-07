@@ -121,7 +121,17 @@ RUN printf '%s\n' \
     && printf '%s\n' \
         'if [ -n "${INTENTIC_LOGIN_PATH:-}" ]; then PATH="$INTENTIC_LOGIN_PATH"; else PATH="/opt/sandbox/heavy-shims:/usr/local/share/pnpm/bin:/usr/local/cargo/bin:$PATH"; fi' \
         'export PATH' \
-        > /etc/profile.d/00-intentic-path.sh
+        > /etc/profile.d/00-intentic-path.sh \
+# The zsh busy-dot hook above, for an interactive bash (one a person starts in a tab): PROMPT_COMMAND says a prompt was
+# reached and PS0 that a command is starting, through the same file, so the dot clears with the prompt rather than at
+# the sampler's next pass. An element of its own in PROMPT_COMMAND survives an rc assigning the variable afresh, the hook
+# keeps $? for the prompt, and a missing /run/intentic/shell stays silent. Debian's bash.bashrc returns before this for
+# a non-interactive shell, so an agent's `bash <runner>` never runs it.
+    && printf '%s\n' \
+        '_intentic_prompt_signal() { local s=$?; { : >| /run/intentic/shell/prompt; } 2>/dev/null; return $s; }' \
+        '[[ " ${PROMPT_COMMAND[*]-} " == *" _intentic_prompt_signal "* ]] || PROMPT_COMMAND[19]=_intentic_prompt_signal' \
+        '[[ ${PS0-} == *_intentic_prompt_signal* ]] || PS0="${PS0-}\$(_intentic_prompt_signal)"' \
+        >> /etc/bash.bashrc
 # The daemon runs the app's `pnpm dev` (dev-server.ts) and turns run `pnpm install` in /work, so this stage
 # needs its own pnpm — the build stage's does not carry over. Installed natively rather than through corepack,
 # the same way and for the same reasons as _tools/ci-base/Dockerfile: pnpm 12 is a Rust binary that needs no

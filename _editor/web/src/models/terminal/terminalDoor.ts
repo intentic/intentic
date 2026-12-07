@@ -1,4 +1,4 @@
-import type { TerminalClientMessage } from "@intentic/sandbox-contract/browser-wire";
+import type { TerminalClientMessage, TerminalServerMessage } from "@intentic/sandbox-contract/browser-wire";
 
 // WHERE A TERMINAL SESSION'S SOCKET DIALS (features/terminal/terminalSession.ts). The sandbox's own tmux sessions on /system/terminal by
 // default; a door for a pane that lives elsewhere and speaks the same protocol (a connected computer's shell on
@@ -22,6 +22,11 @@ export interface TerminalDoor {
     readonly address: (params: TerminalParams) => Promise<TerminalAddress | undefined>;
     // The socket opened: what the door says on it from here (a renewed token) goes through `send`.
     readonly opened?: (send: (message: TerminalClientMessage) => void) => void;
+    // Every message the far end sends, for what only it says (a computer's terminal's `foreground`).
+    readonly heard?: (message: TerminalServerMessage) => void;
+    // Kills what the pane runs in front, where the far end takes that on the socket (`{type: "kill"}`); said on the
+    // open socket, and dropped while none is open.
+    readonly forceQuit?: () => void;
     readonly dispose?: () => void;
 }
 

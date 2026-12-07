@@ -240,11 +240,20 @@ describe(`a terminal on a WebTransport stream`, () => {
             `{"type":"grid","cols":"80","rows":24}`,
             `{"type":"grid","cols":80,"rows":24}`,
             `{"type":"pong"}`,
+            // A connected computer's word on what runs in front of its shell, and on its being back at the prompt.
+            `{"type":"foreground","command":"cargo"}`,
+            `{"type":"foreground"}`,
+            `{"type":"foreground","command":7}`,
         ];
         await far.answer.write(joined(await switching(head), ...messages.map((message) => serverFrame(1, utf8.encode(message)))));
         await far.answer.write(closeFrame(1000, ``));
         await closed;
-        expect(received).toEqual([{ type: `grid`, cols: 80, rows: 24 }, { type: `pong` }]);
+        expect(received).toEqual([
+            { type: `grid`, cols: 80, rows: 24 },
+            { type: `pong` },
+            { type: `foreground`, command: `cargo` },
+            { type: `foreground` },
+        ]);
         expect(log).toEqual([`open`, `closed 1000 `]);
         channel.close();
     });

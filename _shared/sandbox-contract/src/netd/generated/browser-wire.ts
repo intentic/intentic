@@ -164,12 +164,12 @@ export type SelectMenu = { options: Array<SelectEntry>, selected: number, rect: 
 /**
  * What the browser sends on a terminal socket, each a JSON text message.
  */
-export type TerminalClientMessage = { "type": "input", data: string, } | { "type": "resize", cols: number, rows: number, } | { "type": "away" } | { "type": "ping" } | { "type": "token", token: string, };
+export type TerminalClientMessage = { "type": "input", data: string, } | { "type": "resize", cols: number, rows: number, } | { "type": "away" } | { "type": "ping" } | { "type": "token", token: string, } | { "type": "kill" };
 
 /**
  * What a terminal socket sends as JSON text; the pane's own bytes travel as binary messages.
  */
-export type TerminalServerMessage = { "type": "grid", cols: number, rows: number, } | { "type": "exit", code: number, reason?: string, } | { "type": "pong" } | { "type": "deflate" } | { "type": "answers", queries: Array<string>, };
+export type TerminalServerMessage = { "type": "grid", cols: number, rows: number, } | { "type": "exit", code: number, reason?: string, } | { "type": "pong" } | { "type": "deflate" } | { "type": "answers", queries: Array<string>, } | { "type": "foreground", command?: string, };
 
 /**
  * Where netd's tunnel stands.

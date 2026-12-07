@@ -2,7 +2,8 @@
 //! `TerminalClientMessage` in, `TerminalServerMessage` and the pane's bytes as binary messages out, `deflate=1` and
 //! `away=1` in the query), so the editor's terminal client opens one unchanged but for its URL. What a viewer may do is
 //! its token's: a read-only one watches and what it types is dropped, and nobody's typing reaches the program while the
-//! person at the computer has paused people's input or the uplink's terminal switch is off.
+//! person at the computer has paused people's input or the uplink's terminal switch is off. A force quit (`kill`) is
+//! typing's power, gated the same way; what runs in front (`foreground`) is sent to every viewer, watchers included.
 //!
 //! An open socket outlives its token by castd's grace (`MEDIA_TOKEN_GRACE_SECONDS`): each fresh token the editor holds
 //! is sent on the socket as browser-wire's `{"type":"token","token":"…"}`, and one whose newest token expired longer ago
@@ -226,6 +227,16 @@ where
                     }
                     continue;
                 }
+                Taken::Foreground(command) => {
+                    if sink
+                        .send(text(&TerminalServerMessage::Foreground { command }))
+                        .await
+                        .is_err()
+                    {
+                        return;
+                    }
+                    continue;
+                }
                 Taken::Bytes(bytes) => {
                     let message = match deflater.as_mut() {
                         Some(deflater) => Bytes::from(deflater.message(&bytes)),
@@ -340,6 +351,12 @@ where
                     reading.controls.input(data.into_bytes());
                 }
             }
+            // Force quit is typing's power: a watcher's is dropped, and so is anyone's while typing is held.
+            Ok(TerminalClientMessage::Kill) => {
+                if !reading.read_only && reading.gate.input_allowed() {
+                    reading.controls.kill();
+                }
+            }
             Ok(TerminalClientMessage::Resize { cols, rows }) => {
                 if cols > 0 && rows > 0 {
                     reading.controls.resize(cols, rows);
@@ -375,6 +392,27 @@ mod tests {
         revocation.revoke(DROPPED);
         revocation.revoke(EXPIRED);
         assert_eq!(revocation.code(), Some(DROPPED));
+    }
+
+    #[test]
+    fn a_force_quit_and_what_runs_in_front_read_and_write_as_browser_wires_own_messages() {
+        assert!(matches!(
+            serde_json::from_str(r#"{"type":"kill"}"#),
+            Ok(TerminalClientMessage::Kill)
+        ));
+        let said = |command: Option<&str>| {
+            let Message::Text(said) = text(&TerminalServerMessage::Foreground {
+                command: command.map(str::to_owned),
+            }) else {
+                panic!("a server message is text");
+            };
+            said.to_string()
+        };
+        assert_eq!(
+            said(Some("sleep")),
+            r#"{"type":"foreground","command":"sleep"}"#
+        );
+        assert_eq!(said(None), r#"{"type":"foreground"}"#);
     }
 
     #[test]

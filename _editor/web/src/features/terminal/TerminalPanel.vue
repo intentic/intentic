@@ -77,13 +77,17 @@ const closeTip = computed((): Tip => ({
 const findKeys = { previous: formatChord(`Shift+Enter`, isApplePlatform()), next: formatChord(`Enter`, isApplePlatform()) };
 
 // Sessions change with no client action; watching the shared list catches what imperative relists miss. Keyed on every
-// field the strip decides with: `command` drives the busy dot and the kill confirm, and with `activityAt` the inactive
+// field the strip decides with: `command` drives the busy dot and the stop after Ctrl+C, and with `activityAt` the inactive
 // sweep. Keyed on name and running alone, a shell back at its prompt (the daemon's push frame from the zsh hook) kept its
-// last command until some other session started or ended. A dropped refresh is the strip's own to retry, and nothing
-// here awaits it.
+// last command until some other session started or ended. What the source lists beyond that list moves on its own too
+// (a computer saying what its shell now runs). A dropped refresh is the strip's own to retry, and nothing here awaits it.
 const listed = useTerminalsQuery();
 watch(
-    () => listed.sessions.value.map((session) => `${session.name}:${session.running}:${session.command ?? ``}:${session.activityAt}`).join(`\n`),
+    () =>
+        [
+            ...listed.sessions.value.map((session) => `${session.name}:${session.running}:${session.command ?? ``}:${session.activityAt}`),
+            ...(source.changes?.() ?? []),
+        ].join(`\n`),
     () => void tabs.refresh().catch(() => undefined),
 );
 // Reachability regained catches an outage longer than the refused-list retries cover: an unreachable daemon reports no

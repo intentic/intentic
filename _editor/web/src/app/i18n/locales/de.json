@@ -14652,6 +14652,7 @@
             "esc": "Esc",
             "find": "Suchen",
             "findInTerminal": "Im Terminal suchen",
+            "forceQuit": "Sofort beenden",
             "fullScrollback": "Kompletter Verlauf…",
             "hidePanel": "Panel ausblenden",
             "isntRunning": "läuft nicht.",
@@ -14660,7 +14661,6 @@
             "kill": "Beenden",
             "killAll": "Alle beenden",
             "killAllTerminals": "Alle Terminals beenden",
-            "killAnyway": "Trotzdem beenden",
             "killInactive": "Inaktive beenden",
             "killTerminal": "Terminal beenden",
             "killTerminalRunning": "Terminal beenden, führt {command} aus",
@@ -14720,13 +14720,18 @@
             "numbered": "Terminal {position}",
             "readOnlyLogs": "Nur-Lese-Logs"
         },
-        "killPlan": {
-            "busyBody": "Das stoppt, was es gerade tut. Der Verlauf geht mit verloren, und es gibt kein Rückgängig. | Das stoppt, was sie gerade tun. Der Verlauf geht mit verloren, und es gibt kein Rückgängig.",
-            "killBusyMany": "{count} beschäftigtes Terminal beenden? | {count} beschäftigte Terminals beenden?",
-            "killBusyOne": "Das Terminal beenden, in dem {command} läuft?",
-            "killRunningMany": "{count} laufendes Terminal beenden? | {count} laufende Terminals beenden?",
-            "killRunningOne": "Das laufende Terminal beenden?",
-            "runningBody": "Wenn Sie sie beenden, endet alles, was darin läuft. Der Verlauf geht mit verloren."
+        "closePlan": {
+            "closedMany": "{count} Terminal geschlossen | {count} Terminals geschlossen",
+            "closedOne": "{what} geschlossen",
+            "tooLate": "Nicht mehr zurückzuholen: es war schon beendet | {count} nicht mehr zurückzuholen: sie waren schon beendet"
+        },
+        "terminalStops": {
+            "exited": "Beendet mit {code}",
+            "forceQuit": "Sofort beenden",
+            "forceQuitHint": "Sofort beenden",
+            "forced": "Sofort beendet · {seconds} s",
+            "stopped": "Gestoppt · {seconds} s",
+            "stopping": "Wird gestoppt… {seconds} s"
         },
         "panelWait": {
             "noSuchSession": "Unter diesem Namen läuft nichts in dieser Sandbox, es wurde außerhalb gestartet, oder es ist schon beendet.",

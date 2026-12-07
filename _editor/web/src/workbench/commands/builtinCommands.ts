@@ -315,6 +315,8 @@ export const BUILTIN_COMMANDS = {
     },
     // Unbound: tidying is occasional, and a chord for it would sit one slip from the one that kills your shell.
     "terminal.killInactive": { title: () => t(`terminal.terminalPanel.killInactive`), category: TERMINAL, icon: `trash` },
+    // Unbound: a second Ctrl+C in the pane already offers it on the pill. Acts on the focused tab, while it runs something.
+    "terminal.forceQuit": { title: () => t(`terminal.terminalPanel.forceQuit`), category: TERMINAL, icon: `stop` },
 
     // The agents board (boardCommands.ts). An archive says nothing, so it undoes by reflex; `when` hands the chord back
     // with nothing to undo or in a field. The filter is unbound: Mod+F is the browser's.

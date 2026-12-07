@@ -79,6 +79,20 @@ it(`holds a receipt for as long as the pointer is on it`, async () => {
     expect(receipt.value).toBeUndefined();
 });
 
+// A closed terminal's Undo works for ten seconds; a card gone at seven would take the way back with it.
+it(`stands a receipt for as long as it asks, when its action has a deadline of its own`, async () => {
+    jest.useFakeTimers();
+    const { report, receipt } = useNotifications();
+    await mountHost();
+
+    report({ title: `Closed cargo`, lasts: 9_500 });
+    await nextTick();
+    await advanceTimersByTimeAsync(9_000);
+    expect(receipt.value?.title).toBe(`Closed cargo`);
+    await advanceTimersByTimeAsync(600);
+    expect(receipt.value).toBeUndefined();
+});
+
 it(`updates a network-backed condition without inserting a probe card`, async () => {
     const message = ref(`Connecting`);
     release = hold(`network-test`, () => ({ kind: `condition`, title: message.value }));

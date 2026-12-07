@@ -1,7 +1,15 @@
 import { sandboxRef } from "@intentic/extension-api";
 import { useLayout } from "../../workbench/window/useLayout";
-import { killTerminal, listTerminals } from "./terminalsQuery";
-import { closeDeviceTerminal, deviceDoorFor, deviceTerminalTabs, forgetDeviceTerminal, isDeviceTab } from "./deviceTerminals";
+import { closeTerminal, forceQuitTerminal, killTerminal, listTerminals, reopenTerminal, UNDO_MS } from "./terminalsQuery";
+import {
+    closeDeviceTerminal,
+    closeDeviceTerminalLater,
+    deviceDoorFor,
+    deviceTerminalTabs,
+    forgetDeviceTerminal,
+    isDeviceTab,
+    keepDeviceTerminal,
+} from "./deviceTerminals";
 import type { TerminalTabsSource } from "../../features/terminal/useTerminal";
 import { uuid } from "../../lib/uuid";
 import { forgetRunnerTerminal, holdRunnerTerminal, runnerDoorFor, runnerTerminalTabs } from "./runnerTerminals";
@@ -15,6 +23,24 @@ import { isRunnerTab } from "./runnerTabNames";
 // the sandbox's own, dialled through their own door, and closed on their computer when their tab is. Then the sessions on
 // the runners conversations run on that this browser has open (runnerTerminals.ts): closing one only forgets it, since
 // the session is the runner's and its agent may still be using it.
+//
+// Every close can be taken back for a few seconds (features/terminal/panel/closeLedger.ts): the daemon holds a closed
+// session until its own deadline, this browser holds a computer's close until UNDO_MS has passed, and a runner's tab is
+// simply held again.
+
+// A sandbox session's close, which the daemon ends at the deadline it answers.
+const closeSandboxTerminal = async (name: string): Promise<number> => {
+    try {
+        return await closeTerminal(name);
+    } catch (error) {
+        // allow(compat-untagged): the close route ships after v1.443.0, in a release not yet tagged to name here
+        // A daemon from before the close route answers 404: the × ends the session outright there, as it always did.
+        console.warn(`terminal ${name}: close refused, killing it instead`, error);
+        await killTerminal(name);
+        return Date.now();
+    }
+};
+
 export const globalTerminalSource: TerminalTabsSource = {
     list: async () => [...(await listTerminals()), ...deviceTerminalTabs(), ...runnerTerminalTabs()],
     create: () => `web-${uuid().slice(0, 8)}`,
@@ -35,7 +61,29 @@ export const globalTerminalSource: TerminalTabsSource = {
             console.error(`terminal ${name}: kill failed`, error);
         }
     },
+    close: async (name) => {
+        if (isRunnerTab(name)) {
+            forgetRunnerTerminal(name);
+            return Date.now() + UNDO_MS;
+        }
+        if (isDeviceTab(name)) {
+            closeDeviceTerminalLater(name, UNDO_MS);
+            return Date.now() + UNDO_MS;
+        }
+        return closeSandboxTerminal(name);
+    },
+    reopen: async (name) => {
+        if (isRunnerTab(name)) {
+            holdRunnerTerminal(name);
+            return true;
+        }
+        return isDeviceTab(name) ? keepDeviceTerminal(name) : reopenTerminal(name);
+    },
+    // A computer's tab says it on its own socket (deviceTerminals.ts); this is the sandbox's own.
+    forceQuit: forceQuitTerminal,
     door: (tab) => (tab.kind === `runner` ? runnerDoorFor(tab) : deviceDoorFor(tab)),
+    // What the source lists beyond the daemon's own list, read reactively: what each computer says runs in front.
+    changes: () => deviceTerminalTabs().map((tab) => `${tab.name}:${tab.command ?? ``}`),
     ended: (name) => (isRunnerTab(name) ? forgetRunnerTerminal(name) : forgetDeviceTerminal(name)),
 };
 

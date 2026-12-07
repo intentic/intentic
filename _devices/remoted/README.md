@@ -152,7 +152,8 @@ elsewhere. On Windows `pwsh` where it is installed (on PATH or under Program Fil
 - **The socket is netd's terminal protocol exactly**: browser-wire's `TerminalClientMessage` in, `TerminalServerMessage`
   and the pane's bytes as binary messages out, `cols`, `rows`, `away=1` and `deflate=1` in the query, `ping`/`pong`, 45 s
   and 90 s silence rules, so the editor's terminal client opens one unchanged but for its URL. It also takes
-  `{"type":"token","token":"…"}`: a fresh token keeping the socket's own access moves its expiry on.
+  `{"type":"token","token":"…"}`: a fresh token keeping the socket's own access moves its expiry on, and `kill`, and
+  sends `foreground` (2026-12-07, both below), which netd's own terminal does not.
 - **Tokens** are castd's format ([`src/token.rs`](src/token.rs), castd's test vector holds the two equal) with `s =
   terminal/<session>`, signed under the uplink's media key; `ro: true` makes a watcher, whose typing is dropped and whose
   size bounds nothing. A socket outlives its newest token by `MEDIA_TOKEN_GRACE_SECONDS` (600 s) and is then closed with
@@ -172,6 +173,32 @@ elsewhere. On Windows `pwsh` where it is installed (on PATH or under Program Fil
   the snapshot; the cost is that a scroll region and the title are not re-sent.
 - A program's exit ends the terminal, its viewers sent `exit` with its code; output still on its way is waited for until
   the pseudo-terminal is quiet 200 ms, 2 s at most (a ConPTY reader ends only once the pseudo-console is closed).
+- **What runs in front** (Linux, [`src/term/procs.rs`](src/term/procs.rs)): the hub reads the terminal's foreground
+  process group (`tcgetpgrp` on the pseudo-terminal) 100 ms after output arrives and every second while anyone watches,
+  never with nobody attached. When it is not the shell's own group, browser-wire's `{"type":"foreground","command"}`
+  names its leader (`/proc/<pgid>/comm`, or a member's once the leader has exited); at the prompt `command` is absent.
+  Sent to every viewer, watchers included, when it changes, and to each viewer as it joins, after its snapshot. Windows'
+  ConPTY has no foreground group to read, so it is never sent there and the editor knows no more than an older remoted
+  tells it; macOS, not a platform remoted ships for, not yet either.
+- **Force quit** (`{"type":"kill"}`, Linux): SIGKILL to the foreground group and to every process of the shell's
+  session descending from one of its members (a worker that made a group of its own), read before anything is
+  signalled, since a killed parent's children are init's at once; the shell is spared. From a viewer that may type
+  only: a watcher's is dropped as its typing is, and so is anyone's while typing is paused or switched off. Nothing at
+  the prompt, nothing on Windows.
+- **A terminal ended ends what its shell started** (Linux): deleted, its switch turned off, its uplink removed or
+  remoted stopping, every process of the shell's kernel session (the shell is a session leader, so its pid is the
+  session's id) is sent SIGTERM alongside the shell's SIGHUP (a stopped one SIGCONT too, so it hears it), and whatever
+  is left 3 s later SIGKILL. On a thread of its own, so the viewers' `exit` comes as soon as before. remoted stopping
+  waits for it within its 2 s end and kills what is left then, since the agent kills a remoted still running 3 s after
+  asking it to leave. A process that left with a `setsid` of its own (a daemon) is spared, and a shell ending by itself
+  (`exit`) ends nothing more than it did. Windows: unchanged, closing the pseudo-console ends its console's processes.
+
+(2026-12-07) Why the last three: after a Ctrl+C the editor could not tell whether the program had stopped, closing a tab
+left processes running, and a program slow to honour Ctrl+C could not be forced. portable-pty's kill is a SIGHUP to the
+shell alone, and the kernel then hangs up only the foreground group, so background jobs (`cmd &`), a dev server whose
+launcher had exited and turbo's workers outlived the tab. The editor's "Stopping…", Force quit and undoable close read
+`foreground` and send `kill`. Rejected: killing only the foreground group (a worker in a group of its own survives),
+and only the shell's process group on close (every background job is a group of its own).
 
 (2026-11-20) Rejected: one remoted per sandbox link (the design's `--sandbox-url` alone). A PC is linked to many
 sandboxes, and two daemons would each hold the screen and its input in phase 2; one process with an uplink per link keeps

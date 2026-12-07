@@ -63,6 +63,9 @@ interface BootChainStep {
 const sweepStaleSessions = async ({ logger, services }: BootRun): Promise<void> => {
     // A server that outlived the last daemon (or that netd started) still hands every new pane netd's sockets.
     await prepareTmuxServer(logger, { SSH_AUTH_SOCK: services.sshAgent.owner });
+    // Terminals closed inside their undo's grace when the last daemon stopped (terminal/ending/terminal-close.ts):
+    // armed again, or ended now when due; a closed panel is ended before the adoptions below could take it back.
+    await services.terminalCloses.resume();
     // A session that could not be adopted is swept as stale below, so the refusal is said, not dropped.
     const adopted = (key: string): Promise<boolean> =>
         services.processes.adopt(key, {}).catch((error: unknown) => {

@@ -47,7 +47,10 @@ import {
     ReopenBrowserPageInputSchema,
     SubagentsListSchema,
     SystemDesktopSchema,
+    TerminalCloseSchema,
+    TerminalForceQuitSchema,
     TerminalNameParamSchema,
+    TerminalReopenSchema,
     TerminalScrollbackQuerySchema,
     TerminalScrollbackSchema,
     TerminalsListSchema,
@@ -320,6 +323,36 @@ export const systemContract = {
         })
         .input(TerminalNameParamSchema)
         .output(OkSchema),
+    // The panel's ×: hidden now, ended at `closeAt` unless reopened, the ending the same as killTerminal's.
+    closeTerminal: systemRoute
+        .route({
+            method: "POST",
+            path: "/system/terminals/{name}/close",
+            summary: "Close a terminal, with undo",
+            description:
+                "Takes a terminal off every list at once and ends it a few seconds later, unless it is reopened first. Until then whatever runs in it keeps running, untouched, so closing a busy terminal needs no question beforehand: the answer is Undo afterwards.",
+        })
+        .input(TerminalNameParamSchema)
+        .output(TerminalCloseSchema),
+    reopenTerminal: systemRoute
+        .route({
+            method: "POST",
+            path: "/system/terminals/{name}/reopen",
+            summary: "Undo closing a terminal",
+            description: "Brings back a terminal closed moments ago, as it was, if it has not been ended yet.",
+        })
+        .input(TerminalNameParamSchema)
+        .output(TerminalReopenSchema),
+    forceQuitTerminal: systemRoute
+        .route({
+            method: "POST",
+            path: "/system/terminals/{name}/force-quit",
+            summary: "Force quit what a terminal runs",
+            description:
+                "Kills the program running in front in a terminal, and whatever it started, without waiting for it to shut down. The shell stays, back at its prompt. For a program still busy stopping after Ctrl+C.",
+        })
+        .input(TerminalNameParamSchema)
+        .output(TerminalForceQuitSchema),
     // Scrollback as selectable text; the live view is a tmux alternate screen, with nothing in the page to select.
     terminalScrollback: systemRoute
         .route({

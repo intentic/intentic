@@ -72,6 +72,8 @@ const ServerMessageSchema: z.ZodType<TerminalServerMessage> = z.discriminatedUni
     z.object({ type: z.literal(`grid`), cols: cells, rows: cells }),
     z.object({ type: z.literal(`deflate`) }),
     z.object({ type: z.literal(`answers`), queries: z.array(z.string().max(64)).max(256) }),
+    // A connected computer's terminal naming what runs in front of its shell; no command at the prompt.
+    z.object({ type: z.literal(`foreground`), command: z.string().max(256).optional() }),
 ]);
 
 const parse = (text: string): TerminalServerMessage | undefined => {

@@ -202,6 +202,8 @@ struct Viewer {
     grids: Vec<(u16, u16)>,
     exit: Option<Value>,
     inflate: Option<flate2::Decompress>,
+    // Each `foreground` it was told: what runs in front, none at the prompt.
+    foregrounds: Vec<Option<String>>,
 }
 
 impl Viewer {
@@ -212,6 +214,7 @@ impl Viewer {
             grids: Vec::new(),
             exit: None,
             inflate: None,
+            foregrounds: Vec::new(),
         }
     }
 
@@ -257,6 +260,9 @@ impl Viewer {
                     }
                     Some("deflate") => self.inflate = Some(flate2::Decompress::new(false)),
                     Some("exit") => self.exit = Some(message),
+                    Some("foreground") => self
+                        .foregrounds
+                        .push(message["command"].as_str().map(str::to_owned)),
                     _ => {}
                 }
                 true
@@ -309,6 +315,16 @@ impl Viewer {
         let wanted = row.to_owned();
         self.until(&format!("a row {row:?}"), move |viewer| {
             viewer.rows().contains(&wanted)
+        })
+        .await;
+    }
+
+    /// Reads until the newest `foreground` says `command` (None: the prompt). Linux's alone says it.
+    #[cfg(target_os = "linux")]
+    async fn until_front(&mut self, command: Option<&str>) {
+        let wanted = command.map(str::to_owned);
+        self.until(&format!("{command:?} in front"), move |viewer| {
+            viewer.foregrounds.last() == Some(&wanted)
         })
         .await;
     }
@@ -758,6 +774,209 @@ async fn a_terminal_outlives_its_uplink_dropping_and_a_refused_or_withdrawn_upli
     drop(remoted.child.stdin.take());
     let ended = tokio::time::timeout(PATIENCE, remoted.child.wait()).await;
     assert!(ended.is_ok(), "remoted outlived its stdin");
+}
+
+// Whether a process with exactly this command line runs on this computer (a zombie's is empty: it does not).
+#[cfg(target_os = "linux")]
+fn running(argv: &[&str]) -> bool {
+    let wanted: Vec<u8> = argv.iter().flat_map(|arg| arg.bytes().chain([0])).collect();
+    std::fs::read_dir("/proc")
+        .unwrap()
+        .filter_map(Result::ok)
+        .any(|entry| std::fs::read(entry.path().join("cmdline")).is_ok_and(|line| line == wanted))
+}
+
+// Waits up to `within` for `holds`.
+#[cfg(target_os = "linux")]
+async fn eventually(what: &str, within: Duration, holds: impl Fn() -> bool) {
+    let deadline = tokio::time::Instant::now() + within;
+    while !holds() {
+        assert!(
+            tokio::time::Instant::now() < deadline,
+            "not within {within:?}: {what}"
+        );
+        tokio::time::sleep(Duration::from_millis(50)).await;
+    }
+}
+
+// A terminal open with a typist at its prompt.
+#[cfg(target_os = "linux")]
+async fn opened(uplink: &Uplink, session: &str) -> Viewer {
+    let (status, created) = uplink
+        .call("POST", "/terminals", Some(json!({ "session": session })))
+        .await;
+    assert_eq!(status, 201, "{created}");
+    let mut typist = uplink
+        .viewer(
+            session,
+            &format!("token={}", viewer_token(session, false, 60_000)),
+        )
+        .await
+        .expect("the typist's token opens the terminal");
+    typist.until_ready("ready").await;
+    typist
+}
+
+// (2026-12-07) What the editor's busy dot, "Stopping…" and Force quit read and send: `foreground` as a viewer joins and
+// whenever what runs in front changes, and `kill`, which ends it and what it started and spares the shell.
+#[cfg(target_os = "linux")]
+#[tokio::test(flavor = "multi_thread")]
+async fn a_terminal_says_what_runs_in_front_and_force_quits_it() {
+    let sandbox = Sandbox::start().await;
+    let mut remoted = Remoted::start(&config(sandbox.port, 1, true)).await;
+    let uplink = sandbox.next_uplink().await;
+    remoted.until_uplink("up").await;
+    let mut typist = opened(&uplink, "t-front").await;
+    assert!(
+        !typist.foregrounds.is_empty(),
+        "a joining viewer was not told what runs in front"
+    );
+    typist.until_front(None).await;
+
+    // A program in front, said to the typist and to a watcher joining, after its screen.
+    typist.type_line("sleep 3011").await;
+    typist.until_front(Some("sleep")).await;
+    let mut watcher = uplink
+        .viewer(
+            "t-front",
+            &format!("token={}", viewer_token("t-front", true, 60_000)),
+        )
+        .await
+        .unwrap();
+    watcher.until_front(Some("sleep")).await;
+    assert_eq!(watcher.foregrounds.len(), 1, "{:?}", watcher.foregrounds);
+
+    // A watcher's force quit is dropped, as its typing is; the typist's ends it, and the prompt is back in front.
+    watcher.send(json!({ "type": "kill" })).await;
+    tokio::time::sleep(Duration::from_millis(1500)).await;
+    assert!(running(&["sleep", "3011"]), "a watcher's kill ended it");
+    typist.send(json!({ "type": "kill" })).await;
+    typist.until_front(None).await;
+    watcher.until_front(None).await;
+    eventually("the force-quit sleep gone", Duration::from_secs(5), || {
+        !running(&["sleep", "3011"])
+    })
+    .await;
+    typist.until_ready("after-the-kill").await;
+
+    // At the prompt a kill is nothing: the shell is spared.
+    typist.send(json!({ "type": "kill" })).await;
+    typist.until_ready("after-a-kill-at-the-prompt").await;
+
+    // Ctrl+C: what the editor sends first, the prompt back in front once the program honoured it.
+    typist.type_line("sleep 3013").await;
+    typist.until_front(Some("sleep")).await;
+    typist
+        .send(json!({ "type": "input", "data": "\u{3}" }))
+        .await;
+    typist.until_front(None).await;
+
+    // What the program in front started in a group of its own (job control in a script) goes with it.
+    if std::path::Path::new("/bin/bash").is_file() {
+        typist
+            .type_line("/bin/bash -c 'set -m; sleep 3012 & wait'")
+            .await;
+        typist.until_front(Some("bash")).await;
+        eventually("the worker running", PATIENCE, || {
+            running(&["sleep", "3012"])
+        })
+        .await;
+        typist.send(json!({ "type": "kill" })).await;
+        typist.until_front(None).await;
+        eventually(
+            "the program's own group's worker gone",
+            Duration::from_secs(5),
+            || !running(&["sleep", "3012"]),
+        )
+        .await;
+    }
+    typist.until_ready("still-the-same-shell").await;
+    drop(remoted.child.stdin.take());
+}
+
+// (2026-12-07) A closed terminal ends what its shell started, not only the shell: a background job (a group of its own),
+// a program whose launcher exited (init's now, still in the shell's session), and one that ignores SIGTERM and SIGHUP,
+// killed after the patience. The viewers' `exit` waits for none of it.
+#[cfg(target_os = "linux")]
+#[tokio::test(flavor = "multi_thread")]
+async fn closing_a_terminal_ends_everything_its_shell_started() {
+    let sandbox = Sandbox::start().await;
+    let mut remoted = Remoted::start(&config(sandbox.port, 1, true)).await;
+    let uplink = sandbox.next_uplink().await;
+    remoted.until_uplink("up").await;
+    let mut typist = opened(&uplink, "t-close").await;
+    typist.type_line("sleep 3021 &").await;
+    typist.type_line("sh -c 'sleep 3022 &'").await;
+    typist
+        .type_line("sh -c 'trap \"\" TERM HUP; exec sleep 3023' &")
+        .await;
+    eventually("all three running", PATIENCE, || {
+        running(&["sleep", "3021"]) && running(&["sleep", "3022"]) && running(&["sleep", "3023"])
+    })
+    .await;
+
+    let deleted = tokio::time::Instant::now();
+    let (status, _) = uplink.call("DELETE", "/terminals/t-close", None).await;
+    assert_eq!(status, 200);
+    typist
+        .until("the exit", |viewer| viewer.exit.is_some())
+        .await;
+    assert!(
+        deleted.elapsed() < Duration::from_millis(2500),
+        "the exit took {:?}",
+        deleted.elapsed()
+    );
+    eventually(
+        "the ones that heed SIGTERM gone",
+        Duration::from_secs(2),
+        || !running(&["sleep", "3021"]) && !running(&["sleep", "3022"]),
+    )
+    .await;
+    assert!(
+        running(&["sleep", "3023"]),
+        "the one ignoring SIGTERM went before its SIGKILL"
+    );
+    eventually(
+        "the one ignoring SIGTERM killed after the patience",
+        Duration::from_secs(5),
+        || !running(&["sleep", "3023"]),
+    )
+    .await;
+    drop(remoted.child.stdin.take());
+}
+
+// (2026-12-07) remoted stopping ends what its terminals started too, within its own end's patience.
+#[cfg(target_os = "linux")]
+#[tokio::test(flavor = "multi_thread")]
+async fn stopping_remoted_ends_what_its_terminals_started() {
+    let sandbox = Sandbox::start().await;
+    let mut remoted = Remoted::start(&config(sandbox.port, 1, true)).await;
+    let uplink = sandbox.next_uplink().await;
+    remoted.until_uplink("up").await;
+    let mut typist = opened(&uplink, "t-stop").await;
+    typist.type_line("sleep 3031 &").await;
+    typist
+        .type_line("sh -c 'trap \"\" TERM HUP; exec sleep 3032' &")
+        .await;
+    eventually("both running", PATIENCE, || {
+        running(&["sleep", "3031"]) && running(&["sleep", "3032"])
+    })
+    .await;
+    let stopped = tokio::time::Instant::now();
+    drop(remoted.child.stdin.take());
+    let ended = tokio::time::timeout(PATIENCE, remoted.child.wait()).await;
+    assert!(ended.is_ok(), "remoted outlived its stdin");
+    assert!(
+        stopped.elapsed() < Duration::from_secs(3),
+        "remoted took {:?} to stop",
+        stopped.elapsed()
+    );
+    eventually(
+        "nothing its terminal started left",
+        Duration::from_secs(2),
+        || !running(&["sleep", "3031"]) && !running(&["sleep", "3032"]),
+    )
+    .await;
 }
 
 // Numbers for the README, not a pass/fail: `cargo test --test terminal -- --ignored --nocapture measure`.

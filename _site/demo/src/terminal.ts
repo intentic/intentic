@@ -1,4 +1,5 @@
 import type { TerminalServerMessage } from "@intentic/sandbox-contract/browser-wire";
+import { openShell } from "./daemon/machine/terminals";
 import { jobScript } from "./daemon/workspace/jobs";
 import type { DemoSession, DemoSocket } from "./transport";
 
@@ -38,6 +39,7 @@ const bytes = (text: string): ArrayBuffer => new TextEncoder().encode(text).buff
 export const terminalSession: DemoSession = (socket: DemoSocket) => {
     let elapsed = 0;
     const session = new URL(socket.url).searchParams.get(`session`) ?? ``;
+    openShell(session);
     for (const line of jobScript(session) ?? SCRIPT) {
         elapsed += line.after;
         setTimeout(() => socket.emit(bytes(line.text)), elapsed);

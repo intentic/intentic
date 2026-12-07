@@ -1,8 +1,9 @@
 import { mkdirSync, watch } from "node:fs";
 
 // A shell reaching a prompt again is the one transition tmux never announces; our .zshrc's preexec/precmd hooks touch
-// one tmpfs file, and this watcher turns that into the same `terminals` frame a spawn or kill publishes. The sampler
-// still covers everything else (agent sessions, dev servers, killed panes) that only changes when polled.
+// one tmpfs file, as an interactive bash's PROMPT_COMMAND and PS0 do (the image's /etc/bash.bashrc), and this watcher
+// turns that into the same `terminals` frame a spawn or kill publishes. The sampler still covers everything else (agent
+// sessions, whose runner is a non-interactive bash, dev servers, killed panes) that only changes when polled.
 
 // Watched as a directory: inotify follows an inode, so a replaced file would silently stop the feed.
 export const PROMPT_SIGNAL_DIR = "/run/intentic/shell";

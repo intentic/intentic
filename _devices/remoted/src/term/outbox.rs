@@ -24,6 +24,9 @@ struct Queue {
     delivery: Delivery,
     ended: Option<(i32, Option<String>)>,
     grid: Option<(u16, u16)>,
+    // What runs in front, latest first, and how many queued bytes go before it: it is sent where it was said, after the
+    // output (a snapshot) queued ahead of it.
+    foreground: Option<(Option<String>, usize)>,
 }
 
 pub struct Outbox {
@@ -36,6 +39,8 @@ pub struct Outbox {
 pub enum Taken {
     Grid(u16, u16),
     Bytes(Bytes),
+    /// What runs in front of the shell, none at its prompt.
+    Foreground(Option<String>),
     /// Drained after a stall: the socket asks the hub for a snapshot.
     Resync,
     Ended(i32, Option<String>),
@@ -50,6 +55,7 @@ impl Default for Outbox {
                 delivery: Delivery::Live,
                 ended: None,
                 grid: None,
+                foreground: None,
             }),
             ready: Notify::new(),
         }
@@ -73,6 +79,7 @@ impl Outbox {
             if queue.bytes.len() > OUTBOX_HIGH {
                 queue.bytes = BytesMut::new();
                 queue.delivery = Delivery::Stalled;
+                queue.foreground_now();
             }
         });
     }
@@ -81,8 +88,21 @@ impl Outbox {
     pub fn snapshot(&self, snapshot: &[u8]) {
         self.with(|queue| {
             queue.bytes.clear();
+            queue.foreground_now();
             queue.bytes.extend_from_slice(snapshot);
             queue.delivery = Delivery::Live;
+        });
+    }
+
+    /// What runs in front changed (or a viewer joined): sent after what is queued now. A newer one replaces one not yet
+    /// sent, in its place.
+    pub fn foreground(&self, command: Option<String>) {
+        self.with(|queue| {
+            let ahead = match queue.foreground.take() {
+                Some((_, ahead)) => ahead,
+                None => queue.bytes.len(),
+            };
+            queue.foreground = Some((command, ahead));
         });
     }
 
@@ -103,8 +123,16 @@ impl Outbox {
         if let Some((cols, rows)) = queue.grid.take() {
             return Taken::Grid(cols, rows);
         }
+        if let Some((_, 0)) = queue.foreground {
+            let (command, _) = queue.foreground.take().expect("just matched");
+            return Taken::Foreground(command);
+        }
         if !queue.bytes.is_empty() {
-            let length = queue.bytes.len().min(max);
+            let mut length = queue.bytes.len().min(max);
+            if let Some((_, ahead)) = queue.foreground.as_mut() {
+                length = length.min(*ahead);
+                *ahead -= length;
+            }
             return Taken::Bytes(queue.bytes.split_to(length).freeze());
         }
         if let Some((code, reason)) = queue.ended.clone() {
@@ -119,6 +147,15 @@ impl Outbox {
 
     pub async fn changed(&self) {
         self.ready.notified().await;
+    }
+}
+
+impl Queue {
+    // The bytes it was to follow are gone (dropped, or replaced by a snapshot): it goes first.
+    fn foreground_now(&mut self) {
+        if let Some((_, ahead)) = self.foreground.as_mut() {
+            *ahead = 0;
+        }
     }
 }
 
@@ -152,5 +189,27 @@ mod tests {
         assert_eq!(outbox.take(2), Taken::Bytes(Bytes::from_static(b"ab")));
         assert_eq!(outbox.take(2), Taken::Bytes(Bytes::from_static(b"c")));
         assert_eq!(outbox.take(2), Taken::Ended(0, None));
+    }
+
+    #[test]
+    fn what_runs_in_front_follows_the_bytes_queued_before_it_and_the_newest_wins() {
+        let outbox = Outbox::default();
+        outbox.snapshot(b"screen");
+        outbox.foreground(Some("sleep".into()));
+        outbox.output(b"+live");
+        outbox.foreground(Some("vim".into()));
+        assert_eq!(outbox.take(4), Taken::Bytes(Bytes::from_static(b"scre")));
+        assert_eq!(outbox.take(64), Taken::Bytes(Bytes::from_static(b"en")));
+        assert_eq!(outbox.take(64), Taken::Foreground(Some("vim".into())));
+        assert_eq!(outbox.take(64), Taken::Bytes(Bytes::from_static(b"+live")));
+        outbox.foreground(None);
+        assert_eq!(outbox.take(64), Taken::Foreground(None));
+        assert_eq!(outbox.take(64), Taken::Nothing);
+        // A snapshot replacing the queue sends it first.
+        outbox.output(b"old");
+        outbox.foreground(Some("top".into()));
+        outbox.snapshot(b"new");
+        assert_eq!(outbox.take(64), Taken::Foreground(Some("top".into())));
+        assert_eq!(outbox.take(64), Taken::Bytes(Bytes::from_static(b"new")));
     }
 }

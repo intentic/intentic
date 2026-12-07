@@ -41,11 +41,39 @@ export const parentOf = (stat: string): number | undefined => {
     return stat === "" || !Number.isInteger(parent) ? undefined : parent;
 };
 
-/** Every process in the session `leader` leads, the leader itself excluded. */
-const sessionMembers = async (leader: number, procRoot = "/proc"): Promise<number[]> => {
+// The fields of a /proc/<pid>/stat line that place a process in its terminal: its name, its parent, its process group,
+// its session, and its terminal's foreground process group (tpgid, the field after tty_nr; -1 with no terminal). Read
+// past the LAST ")" as `sessionOf` reads it; the comm is what sits between the first "(" and that one.
+export interface ProcStat {
+    readonly comm: string;
+    readonly ppid: number;
+    readonly pgrp: number;
+    readonly session: number;
+    readonly tpgid: number;
+}
+
+export const statOf = (stat: string): ProcStat | undefined => {
+    const open = stat.indexOf("(");
+    const close = stat.lastIndexOf(")");
+    if (open < 0 || close < open) {
+        return undefined;
+    }
+    const fields = stat
+        .slice(close + 1)
+        .trim()
+        .split(/\s+/u);
+    const [ppid, pgrp, session, tpgid] = [1, 2, 3, 5].map((index) => Number(fields[index]));
+    if (ppid === undefined || pgrp === undefined || session === undefined || tpgid === undefined || ![ppid, pgrp, session, tpgid].every(Number.isInteger)) {
+        return undefined;
+    }
+    return { comm: stat.slice(open + 1, close), ppid, pgrp, session, tpgid };
+};
+
+/** Every process in the session `leader` leads, the leader itself excluded unless `withLeader`. */
+const sessionMembers = async (leader: number, procRoot = "/proc", withLeader = false): Promise<number[]> => {
     const members: number[] = [];
     for (const pid of await pidsOf(procRoot)) {
-        if (pid === leader) {
+        if (pid === leader && !withLeader) {
             continue;
         }
         if (sessionOf(await procFile(join(procRoot, String(pid), "stat"))) === leader) {
@@ -73,8 +101,19 @@ const signal = (pids: readonly number[], name: NodeJS.Signals): void => {
  * for any exit. SIGTERM first; whatever is still there after the grace gets SIGKILL. Answers whether anything was
  * signalled at all.
  */
-export const endSession = async (leader: number, procRoot = "/proc", graceMs = TERM_GRACE_MS): Promise<boolean> => {
-    const first = await sessionMembers(leader, procRoot);
+export const endSession = (leader: number, procRoot = "/proc", graceMs = TERM_GRACE_MS): Promise<boolean> => endMembers(leader, procRoot, graceMs, false);
+
+/**
+ * Ends everything left of a terminal session tmux has already closed, the pane's own first process included: what
+ * killing a session leaves behind is whatever ignored the hangup (a `nohup`ed server, a worker in a group of its own,
+ * a shell that traps HUP). The leader counts only while it still leads a session of its own number, so a pid reused
+ * since by an ordinary process is never taken for it. Same SIGTERM, grace, SIGKILL as `endSession`.
+ */
+export const endWholeSession = (leader: number, procRoot = "/proc", graceMs = TERM_GRACE_MS): Promise<boolean> =>
+    endMembers(leader, procRoot, graceMs, true);
+
+const endMembers = async (leader: number, procRoot: string, graceMs: number, withLeader: boolean): Promise<boolean> => {
+    const first = await sessionMembers(leader, procRoot, withLeader);
     if (first.length === 0) {
         return false;
     }
@@ -83,7 +122,7 @@ export const endSession = async (leader: number, procRoot = "/proc", graceMs = T
     let left = first;
     while (left.length > 0 && Date.now() < deadline) {
         await sleep(POLL_MS, { unref: true });
-        left = await sessionMembers(leader, procRoot);
+        left = await sessionMembers(leader, procRoot, withLeader);
     }
     signal(left, "SIGKILL");
     return true;

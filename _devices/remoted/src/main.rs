@@ -33,7 +33,8 @@ usage:
 Status lines (JSON, one per change) go to stdout; the log goes to stderr (RUST_LOG, default info).
 ";
 
-// What the person closing remoted waits for its terminals' programs to be told.
+// What the person closing remoted waits for its terminals' programs to be told, and for what they started to end after
+// its SIGTERM: whatever is left then is killed (the agent kills a remoted still running 3 s after asking it to leave).
 const END_PATIENCE: Duration = Duration::from_secs(2);
 
 struct Args {
@@ -203,12 +204,15 @@ async fn run(args: Args, first: config::Config) -> i32 {
     let _ = tokio::task::spawn_blocking(move || screens.stop_all()).await;
     let deadline = tokio::time::Instant::now() + END_PATIENCE;
     while (daemon.terminals.count() > 0
+        || remoted::term::procs::ending() > 0
         || daemon.hearing.streams() > 0
         || daemon.seeing.streams() > 0)
         && tokio::time::Instant::now() < deadline
     {
         tokio::time::sleep(Duration::from_millis(50)).await;
     }
+    // What the terminals started and did not leave on SIGTERM in time: killed now, since the exit would end its wait.
+    let _ = tokio::task::spawn_blocking(remoted::term::procs::end_now).await;
     status.write_last(std::io::stdout());
     code
 }

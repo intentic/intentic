@@ -1,5 +1,5 @@
 <script setup lang="ts">
-import { ConfirmDialog, ContextMenu, Icon, type IconName, Modal, ui, vMiddleclick } from "@intentic/ui";
+import { ContextMenu, Icon, type IconName, Modal, ui, useNow, vMiddleclick } from "@intentic/ui";
 import { t } from "@intentic/ui/i18n";
 import type { MenuItem } from "primevue/menuitem";
 import { computed, onBeforeUnmount, onMounted, ref } from "vue";
@@ -7,19 +7,37 @@ import { focusInput } from "@intentic/ui/inline-rename";
 import { clickIntent, useMultiSelect } from "../../../lib/multiSelect";
 import { commandShortcut, registerCommand, tipWithShortcut } from "../../../workbench/commands/useCommands";
 import { KINDS, setTerminalMeta, TERMINAL_COLORS, TERMINAL_ICONS, type TerminalColor, terminalMeta } from "../../../models/terminal/terminalMeta";
+import { useTerminalPanel } from "../../../models/terminal/useTerminalPanel";
+import { useNotifications } from "../../../workbench/notifications/notifications";
 import type { useTerminalFloating } from "../terminalFloating";
 import { inactiveTerminals } from "../terminalSweep";
-import type { TerminalTabs } from "../useTerminal";
-import { hasWork, killAsks, killQuestion } from "./killPlan";
+import type { TerminalTab, TerminalTabs } from "../useTerminal";
+import { UNDO_MS } from "../../../models/terminal/terminalsQuery";
+import { closedTitle, hasWork, sessionsIn } from "./closePlan";
 import { panelCommands } from "./panelCommands";
+import PillStop from "./PillStop.vue";
 import { clearedLabel, cycled, iconFor, labelFor, segmentColor, stripIndex, tooltipFor } from "./stripSegments";
+import { type StopView, stopView, terminalStops } from "./terminalStops";
 
-// Every kill goes through `requestKill`, so each route to it (×, middle-click, menu, chord) asks the same question.
+// Every close goes through `close`, so each route to it (×, middle-click, menu, chord, Kill all, the sweep) closes at
+// once and says the same receipt, with Undo in place of a question beforehand.
 
 const { tabs, floating, vertical, offersWindow = true } = defineProps<{
     tabs: Pick<
         TerminalTabs,
-        `order` | `groups` | `answer` | `remembered` | `activeName` | `switchTab` | `joinTabs` | `unsplit` | `newTab` | `splitTab` | `killTabs`
+        | `order`
+        | `groups`
+        | `answer`
+        | `remembered`
+        | `activeName`
+        | `switchTab`
+        | `joinTabs`
+        | `unsplit`
+        | `newTab`
+        | `splitTab`
+        | `closeTabs`
+        | `reopenTabs`
+        | `forceQuit`
     >;
     floating: Pick<ReturnType<typeof useTerminalFloating>, `floats` | `toggle`>;
     vertical: boolean;
@@ -27,7 +45,7 @@ const { tabs, floating, vertical, offersWindow = true } = defineProps<{
     offersWindow?: boolean;
 }>();
 
-const { order, groups, activeName, switchTab, joinTabs, unsplit, newTab, splitTab, killTabs } = tabs;
+const { order, groups, activeName, switchTab, joinTabs, unsplit, newTab, splitTab, closeTabs, reopenTabs, forceQuit } = tabs;
 const tabByName = computed(() => new Map(order.value.map((tab) => [tab.name, tab])));
 const positions = computed(() => stripIndex(groups.value));
 const segmentLabel = (name: string): string => labelFor(name, tabByName.value.get(name), positions.value.get(name));
@@ -67,40 +85,55 @@ const killable = computed(() => order.value.filter((tab) => !KINDS[tab.kind].log
 // The sweep's clock, stamped when a menu opens or a sweep fires, so the row's count and the kill agree without a ticker.
 const sweepNow = ref(Date.now());
 const inactive = computed(() => inactiveTerminals(order.value, { now: sweepNow.value, focused: activeName.value }));
-// The names a confirm dialog stands over: a busy session, or a bulk kill the gesture never named.
-const pendingKill = ref<string[]>();
-const killPrompt = computed(() => killQuestion(order.value, pendingKill.value ?? []));
 
-const kill = (names: string[]): void => {
-    killTabs?.(names);
+const { report, warn } = useNotifications();
+const { openFocused } = useTerminalPanel();
+// What the receipt calls a terminal that ran nothing: its own name, else "Terminal 2".
+const calledOf = (tab: TerminalTab): string => terminalMeta(tab.name).label ?? clearedLabel(tab, positions.value.get(tab.name));
+// Brings back what a receipt names, focused (and the panel reopened, when closing its last tab put it away); what had
+// already ended is said rather than left to look like a press that did nothing.
+const undo = async (names: string[]): Promise<void> => {
+    const back = (await reopenTabs?.(names)) ?? [];
+    const lost = names.length - back.length;
+    if (lost > 0) {
+        warn(t(`terminal.closePlan.tooLate`, { count: lost }, lost));
+    }
+    if (back[0] !== undefined) {
+        openFocused(back[0]);
+    }
+};
+const close = (names: string[]): void => {
+    if (closeTabs === undefined || names.length === 0) {
+        return;
+    }
+    // Named before they go, as their pills said it; a close of nothing but log views says nothing.
+    const sessions = sessionsIn(order.value, names);
+    const title = sessions.length === 0 ? undefined : closedTitle(sessions, calledOf);
+    const back = closeTabs(names);
     selecting.clear();
-};
-const requestKill = (names: string[]): void => {
-    if (killTabs === undefined || names.length === 0) {
+    if (title === undefined) {
         return;
     }
-    if (killAsks(order.value, names)) {
-        pendingKill.value = names;
-        return;
-    }
-    kill(names);
-};
-const confirmKill = (): void => {
-    if (pendingKill.value !== undefined) {
-        kill(pendingKill.value);
-    }
-    pendingKill.value = undefined;
+    report(back.length === 0 ? { title } : { title, lasts: UNDO_MS, actions: [{ label: t(`ui.action.undo`), run: () => undo(back) }] });
 };
 const sweepInactive = (): void => {
-    if (killTabs === undefined) {
-        return;
-    }
     sweepNow.value = Date.now();
-    const names = inactive.value.map((tab) => tab.name);
-    if (names.length > 0) {
-        kill(names);
-    }
+    close(inactive.value.map((tab) => tab.name));
 };
+
+// After a Ctrl+C: each pill's stop, on a clock that runs only while one stands.
+const stops = computed(() => terminalStops());
+const now = useNow(() => Object.keys(stops.value).length > 0, 250);
+const stopOf = (name: string): StopView | undefined => stopView(stops.value[name], now.value);
+// Force quit acts only on a tab that runs something: at its prompt there is nothing in front to kill.
+const forceQuitBusy =
+    forceQuit === undefined
+        ? undefined
+        : (name: string): void => {
+              if (hasWork(tabByName.value.get(name))) {
+                  forceQuit(name);
+              }
+          };
 
 // A pill's label edits in place: Enter commits, Esc cancels, blur commits, and an empty name resets to the default.
 const renamingName = ref<string | undefined>(undefined);
@@ -120,7 +153,7 @@ const commitRename = (): void => {
 // A middle-click is the pill's × pressed, and does nothing where the strip offers no kill or the pill is being renamed.
 const middleKill = (name: string): void => {
     if (renamingName.value !== name) {
-        requestKill([name]);
+        close([name]);
     }
 };
 
@@ -177,18 +210,18 @@ const onBarContextMenu = (event: MouseEvent): void => {
 const stripItems = computed<MenuItem[]>(() => {
     const items: MenuItem[] = [];
     // Above kill-all, as the narrower option.
-    if (killTabs !== undefined && inactive.value.length > 0) {
+    if (closeTabs !== undefined && inactive.value.length > 0) {
         items.push({
             label: t(`terminal.terminalStrip.killInactive`, { count: inactive.value.length }, inactive.value.length),
             shortcut: commandShortcut(`terminal.killInactive`),
             command: sweepInactive,
         });
     }
-    if (killTabs !== undefined && killable.value.length > 0) {
+    if (closeTabs !== undefined && killable.value.length > 0) {
         items.push({
             label: t(`terminal.terminalPanel.killAllTerminals`),
             shortcut: commandShortcut(`terminal.killAll`),
-            command: () => requestKill(killable.value),
+            command: () => close(killable.value),
         });
     }
     if (offersWindow) {
@@ -217,7 +250,7 @@ const selectionItems = (): MenuItem[] => {
         shortcut: commandShortcut(`terminal.join`),
         command: joinSelected,
     };
-    if (killTabs === undefined) {
+    if (closeTabs === undefined) {
         return [join];
     }
     return [
@@ -226,7 +259,7 @@ const selectionItems = (): MenuItem[] => {
         {
             label: t(`terminal.terminalPanel.killTerminals`, { count: names.length }),
             shortcut: commandShortcut(`terminal.kill`),
-            command: () => requestKill(names),
+            command: () => close(names),
         },
     ];
 };
@@ -256,19 +289,23 @@ const pillItems = (name: string, group: readonly string[]): MenuItem[] => {
             command: () => openCustomize(name, `icon`),
         },
     ];
-    if (killTabs === undefined) {
+    if (closeTabs === undefined) {
         return items;
     }
     return [
         ...items,
+        // Offered while a Ctrl+C is under way, as on the pill: the program is slow to let go.
+        ...(forceQuitBusy !== undefined && stopOf(name)?.kind === `stopping`
+            ? [{ label: t(`terminal.terminalStops.forceQuit`), shortcut: commandShortcut(`terminal.forceQuit`), command: () => forceQuitBusy(name) }]
+            : []),
         { separator: true },
         {
             label: KINDS[tabByName.value.get(name)?.kind ?? `shell`].logs
                 ? t(`terminal.terminalStrip.closeLogView`)
                 : t(`terminal.terminalPanel.killTerminal`),
             shortcut: commandShortcut(`terminal.kill`),
-            // Through requestKill like any kill: a menu row knows no more about a busy session than the ×.
-            command: () => requestKill([name]),
+            // Through `close` like any kill, so it says the same receipt as the ×.
+            command: () => close([name]),
         },
     ];
 };
@@ -299,12 +336,13 @@ onMounted(() => {
         beginRename,
         openCustomize,
         joinSelected,
-        requestKill,
+        close,
         sweepInactive,
         cycleTab,
         unsplit,
         splitTab,
-        canKill: killTabs !== undefined,
+        forceQuit: forceQuitBusy,
+        canKill: closeTabs !== undefined,
     }).map((entry) => registerCommand(entry));
 });
 onBeforeUnmount(() => {
@@ -382,11 +420,18 @@ onBeforeUnmount(() => {
                             class="min-w-0 max-w-24 shrink truncate font-mono text-[0.6rem] text-muted"
                             >{{ tabByName.get(name)?.command }}</span
                         >
-                        <span v-if="hasWork(tabByName.get(name))" class="size-1.5 shrink-0 rounded-full bg-link" aria-hidden="true"></span>
+                        <!-- After Ctrl+C the stop stands in for the busy dot: stopping, then briefly how it ended. -->
+                        <PillStop
+                            v-if="stopOf(name) !== undefined"
+                            :view="stopOf(name)!"
+                            :can-force="forceQuitBusy !== undefined"
+                            @force-quit="forceQuitBusy?.(name)"
+                        />
+                        <span v-else-if="hasWork(tabByName.get(name))" class="size-1.5 shrink-0 rounded-full bg-link" aria-hidden="true"></span>
                         <span
-                            v-if="killTabs !== undefined && renamingName !== name"
+                            v-if="closeTabs !== undefined && renamingName !== name"
                             class="relative flex h-3 w-3 shrink-0 items-center justify-center"
-                            @click.stop="requestKill([name])"
+                            @click.stop="close([name])"
                             :aria-label="
                                 hasWork(tabByName.get(name))
                                     ? t(`terminal.terminalPanel.killTerminalRunning`, { command: tabByName.get(name)?.command })
@@ -434,24 +479,6 @@ onBeforeUnmount(() => {
         </div>
 
         <ContextMenu ref="menu" :model="menuItems" :min-width="14" />
-
-        <!-- Confirm shown only when there's something to lose: a busy session, or a bulk kill the gesture never named. -->
-        <ConfirmDialog
-            :open="pendingKill !== undefined"
-            :header="killPrompt.header"
-            :description="killPrompt.body"
-            :confirm-label="t(`terminal.terminalPanel.killAnyway`)"
-            confirm-icon="trash"
-            :items="killPrompt.items"
-            @cancel="pendingKill = undefined"
-            @confirm="confirmKill"
-        >
-            <template #item="{ item }">
-                <Icon :name="iconFor(item.name, item)" class="shrink-0 text-2xs text-muted" />
-                <span class="shrink-0 text-content">{{ segmentLabel(item.name) }}</span>
-                <span v-if="item.command" class="truncate font-mono text-xs text-muted">{{ item.command }}</span>
-            </template>
-        </ConfirmDialog>
 
         <!-- One dialog for both pickers; a leading default swatch clears the override. Rename stays inline in the strip. -->
         <Modal

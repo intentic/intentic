@@ -36,7 +36,7 @@ watch(
         }
         announcement.value = receipt.value.title;
         if (hoveredId.value !== receipt.value.id) {
-            timer = setTimeout(dismissReceipt, receipt.value.tone === `problem` ? PROBLEM_MS : RECEIPT_MS);
+            timer = setTimeout(dismissReceipt, receipt.value.lasts ?? (receipt.value.tone === `problem` ? PROBLEM_MS : RECEIPT_MS));
         }
     },
     { immediate: true },

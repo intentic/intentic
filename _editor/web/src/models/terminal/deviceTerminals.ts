@@ -3,6 +3,7 @@ import { z } from "zod";
 import { activeSandboxId } from "../../app/storage/activeSandbox";
 import { deviceTerminalsKey, storedJson, storeJson } from "../../app/storage/browserStorage";
 import { currentSandboxTarget } from "../../client/sandbox/sandboxTarget";
+import type { TerminalClientMessage } from "@intentic/sandbox-contract/browser-wire";
 import { type TerminalDoor, TerminalGone, type TerminalParams } from "./terminalDoor";
 import type { TerminalTab } from "../../features/terminal/useTerminal";
 import { type RemoteApi, type RemoteGrant, remoteApi, sessionGone } from "../sandbox/devices/remote/remoteApi";
@@ -70,18 +71,34 @@ export const holdDeviceTerminal = (terminal: Omit<DeviceTerminal, `name` | `open
     return entry;
 };
 
+// What each tab's computer last said runs in front of its shell (`foreground`), by tab name; none at a prompt, and none
+// from a computer that never says. Held in memory only: an open socket is told again.
+const foregrounds = sandboxRef<Readonly<Record<string, string>>>(() => ({}));
+const noteForeground = (name: string, command: string | undefined): void => {
+    if (foregrounds.value[name] === command) {
+        return;
+    }
+    const { [name]: _gone, ...rest } = foregrounds.value;
+    foregrounds.value = command === undefined ? rest : { ...rest, [name]: command };
+};
+
 /** Lets a tab go: closed in the panel, or ended on the computer. */
 export const forgetDeviceTerminal = (name: string): void => {
     grants.delete(name);
+    noteForeground(name, undefined);
     if (held.value.some((entry) => entry.name === name)) {
         held.value = held.value.filter((entry) => entry.name !== name);
         persist();
     }
 };
 
-/** The device terminals as the panel lists its tabs; running until the computer says otherwise. */
+/** The device terminals as the panel lists its tabs; running until the computer says otherwise, busy while it says so. */
 export const deviceTerminalTabs = (): TerminalTab[] =>
-    held.value.map((entry) => ({ name: entry.name, label: entry.title, kind: `device`, running: true, activityAt: 0 }));
+    held.value.map((entry) => {
+        const tab: TerminalTab = { name: entry.name, label: entry.title, kind: `device`, running: true, activityAt: 0 };
+        const command = foregrounds.value[entry.name];
+        return command === undefined ? tab : { ...tab, command };
+    });
 
 export const heldDeviceTerminal = (name: string): DeviceTerminal | undefined => held.value.find((entry) => entry.name === name);
 
@@ -122,10 +139,10 @@ const orGone = async <T>(ask: () => Promise<T>): Promise<T> => {
 export const deviceDoor = (terminal: Pick<DeviceTerminal, `name` | `device` | `session`>, seams: DoorSeams = {}): TerminalDoor => {
     const api = seams.api ?? remoteApi;
     let path: string | undefined;
-    let send: ((token: string) => void) | undefined;
+    let say: ((message: TerminalClientMessage) => void) | undefined;
     const keeper = tokenKeeper({
         refresh: () => api.refresh(terminal.device, terminal.session),
-        renewed: (token) => send?.(token.token),
+        renewed: (token) => say?.({ type: `token`, token: token.token }),
         later: seams.later,
     });
     const grantOf = async (): Promise<RemoteGrant> => {
@@ -146,11 +163,17 @@ export const deviceDoor = (terminal: Pick<DeviceTerminal, `name` | `device` | `s
             const base = (seams.base ?? (() => currentSandboxTarget()?.base))();
             return base === undefined ? undefined : { base, path, query: deviceQuery(token, params) };
         },
-        opened: (say) => {
-            send = (token) => say({ type: `token`, token });
+        opened: (send) => {
+            say = send;
         },
+        heard: (message) => {
+            if (message.type === `foreground`) {
+                noteForeground(terminal.name, message.command);
+            }
+        },
+        forceQuit: () => say?.({ type: `kill` }),
         dispose: () => {
-            send = undefined;
+            say = undefined;
             keeper.dispose();
         },
     };
@@ -160,6 +183,28 @@ export const deviceDoor = (terminal: Pick<DeviceTerminal, `name` | `device` | `s
 export const deviceDoorFor = (tab: TerminalTab): TerminalDoor | undefined => {
     const terminal = tab.kind === `device` ? heldDeviceTerminal(tab.name) : undefined;
     return terminal === undefined ? undefined : deviceDoor(terminal);
+};
+
+// Closes waiting out their undo window, by tab name: the tab is gone from the panel, the computer's session still runs,
+// and the browser holds the tab (so a reload in the window brings it back rather than leaving the session behind).
+const deferred = new Map<string, () => void>();
+
+/** Closes a device terminal on its computer after `ms`, unless kept first; a second close restarts the wait. */
+export const closeDeviceTerminalLater = (name: string, ms: number, api: RemoteApi = remoteApi): void => {
+    deferred.get(name)?.();
+    const timer = setTimeout(() => {
+        deferred.delete(name);
+        void closeDeviceTerminal(name, api);
+    }, ms);
+    deferred.set(name, () => clearTimeout(timer));
+};
+
+/** Takes back a close still waiting: true then, false once it has been sent to the computer or was never asked. */
+export const keepDeviceTerminal = (name: string): boolean => {
+    const cancel = deferred.get(name);
+    deferred.delete(name);
+    cancel?.();
+    return cancel !== undefined;
 };
 
 /** Closes a device terminal on its computer; the tab is already gone, and a refusal is only logged. */

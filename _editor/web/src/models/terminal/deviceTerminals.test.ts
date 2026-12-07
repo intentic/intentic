@@ -1,11 +1,14 @@
 // A shell on a connected computer as a terminal tab: held per sandbox so a reload reattaches it, dialled on the path and
 // token its grant named, the token renewed for every later dial and on the open socket, and a session the computer no
-// longer has ended as an exit would rather than retried for ever.
+// longer has ended as an exit would rather than retried for ever. What it runs is the computer's word on the socket, a
+// force quit is said there, and a close waits out its undo window before it reaches the computer.
 import "@intentic/testing/dom";
+import { advanceTimersByTimeAsync } from "@intentic/testing/bun";
 import { SandboxHttpError } from "../../client/sandbox/sandboxHttpError";
 import { TerminalGone, type TerminalParams } from "./terminalDoor";
 import type { RemoteApi, RemoteGrant } from "../sandbox/devices/remote/remoteApi";
 import {
+    closeDeviceTerminalLater,
     deviceDoor,
     deviceTabName,
     deviceTerminalTabs,
@@ -13,6 +16,7 @@ import {
     heldDeviceTerminal,
     holdDeviceTerminal,
     isDeviceTab,
+    keepDeviceTerminal,
 } from "./deviceTerminals";
 
 const BASE = `https://rog-box.sandbox.example`;
@@ -112,4 +116,48 @@ it("hands a renewed token to the open socket before the old one lapses", async (
     timers.at(-1)!();
     await new Promise((resolve) => setTimeout(resolve, 0));
     expect(said).toEqual([{ type: `token`, token: `fresh-1` }]);
+});
+
+it("tells the tab what the computer says runs in front of its shell, and nothing once it is back at its prompt", () => {
+    holdDeviceTerminal({ device: `rog`, session: `t-1`, title: `rog · Windows`, environment: `native` });
+    const door = deviceDoor(terminal, { api: fakeApi().api, base: () => BASE, later: () => () => undefined });
+    door.heard?.({ type: `foreground`, command: `cargo` });
+    expect(deviceTerminalTabs()[0]?.command).toBe(`cargo`);
+    door.heard?.({ type: `foreground` });
+    expect(deviceTerminalTabs()[0]).toEqual({ name: `device~rog~t-1`, label: `rog · Windows`, kind: `device`, running: true, activityAt: 0 });
+});
+
+it("says a force quit on the open socket, and nothing while none is open", () => {
+    const door = deviceDoor(terminal, { api: fakeApi().api, base: () => BASE, later: () => () => undefined });
+    door.forceQuit?.();
+    const said: unknown[] = [];
+    door.opened?.((message) => said.push(message));
+    door.forceQuit?.();
+    expect(said).toEqual([{ type: `kill` }]);
+});
+
+it("closes on the computer only once the undo window has passed, and not at all when kept", async () => {
+    jest.useFakeTimers();
+    const closed: string[] = [];
+    const { api } = fakeApi({
+        closeTerminal: async (device, session) => {
+            closed.push(`${device} ${session}`);
+        },
+    });
+    holdDeviceTerminal({ device: `rog`, session: `t-1`, title: `rog · Windows`, environment: `native` });
+
+    closeDeviceTerminalLater(terminal.name, 10_000, api);
+    await advanceTimersByTimeAsync(9_000);
+    expect(keepDeviceTerminal(terminal.name)).toBe(true);
+    await advanceTimersByTimeAsync(5_000);
+    expect(closed).toEqual([]);
+    // Held all along, so a reload in the window would have brought the tab back rather than left the session behind.
+    expect(heldDeviceTerminal(terminal.name)).toEqual(expect.objectContaining({ session: `t-1` }));
+
+    closeDeviceTerminalLater(terminal.name, 10_000, api);
+    await advanceTimersByTimeAsync(10_000);
+    expect(closed).toEqual([`rog t-1`]);
+    expect(heldDeviceTerminal(terminal.name)).toBeUndefined();
+    expect(keepDeviceTerminal(terminal.name)).toBe(false);
+    jest.useRealTimers();
 });

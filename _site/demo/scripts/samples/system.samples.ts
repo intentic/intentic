@@ -43,6 +43,10 @@ export const systemSamples: GroupSamples<`system`> = ({ host }) => ({
     // The settings file's misspelt key renamed to what it meant; the session closed last.
     manifestProblems: undefined,
     repairManifest: { path: `${STATE_DIR}/config/settings.json`, key: `autoLnad`, to: `autoLand` },
+    // Closed with its undo still open and taken back, so the kill below still finds it; nothing runs in it to force quit.
+    closeTerminal: { name: `agent-checkout-stripe` },
+    reopenTerminal: { name: `agent-checkout-stripe` },
+    forceQuitTerminal: { name: `agent-checkout-stripe` },
     killTerminal: { name: `agent-checkout-stripe` },
     reach: undefined,
 });

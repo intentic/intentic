@@ -51,6 +51,23 @@ export const TerminalsListSchema = z.object({
 });
 export type TerminalsList = z.infer<typeof TerminalsListSchema>;
 export const TerminalNameParamSchema = z.object({ name: z.string().describe("Which terminal.") });
+// A close the person can take back (2026-12-07): the session leaves every list at once and is ended only at `closeAt`,
+// so a busy terminal closes on one press with Undo in place of a question. `reopenTerminal` before then brings it back
+// untouched, its program never having been signalled.
+export const TerminalCloseSchema = z.object({
+    closeAt: z
+        .number()
+        .describe("When the terminal is ended for good, in milliseconds. Until then it is hidden but still running, and reopening brings it back as it was."),
+});
+export const TerminalReopenSchema = z.object({
+    reopened: z.boolean().describe("It was still waiting to be ended and is back. False once it has been ended, or when it was never closed."),
+});
+// Force quit after a Ctrl+C the program is slow to honour: SIGKILL to the pane's foreground process group and what it
+// started, the shell spared, so the tab is back at its prompt.
+export const TerminalForceQuitSchema = z.object({
+    killed: z.boolean().describe("Something was running in front and was killed. False when the shell was already at its prompt."),
+    command: z.string().optional().describe("What was killed, by its process name."),
+});
 // Pane history as plain text: the browser cannot read tmux's alternate-screen scrollback any other way. `lines` bounds
 // how far back to ask; `truncated` marks a request-bound stop, not history's end.
 export const TerminalScrollbackQuerySchema = z.object({

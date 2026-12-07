@@ -14652,6 +14652,7 @@
             "esc": "Esc",
             "find": "Find",
             "findInTerminal": "Find in terminal",
+            "forceQuit": "Force Quit",
             "fullScrollback": "Full scrollback…",
             "hidePanel": "Hide panel",
             "isntRunning": "isn't running.",
@@ -14660,7 +14661,6 @@
             "kill": "Kill",
             "killAll": "Kill All",
             "killAllTerminals": "Kill all terminals",
-            "killAnyway": "Kill anyway",
             "killInactive": "Kill Inactive",
             "killTerminal": "Kill terminal",
             "killTerminalRunning": "Kill terminal, running {command}",
@@ -14720,13 +14720,18 @@
             "numbered": "Terminal {position}",
             "readOnlyLogs": "Read-only logs"
         },
-        "killPlan": {
-            "busyBody": "This stops what it is doing. Scrollback goes with it, and there is no undo. | This stops what they are doing. Scrollback goes with it, and there is no undo.",
-            "killBusyMany": "Kill {count} busy terminal? | Kill {count} busy terminals?",
-            "killBusyOne": "Kill the terminal running {command}?",
-            "killRunningMany": "Kill {count} running terminal? | Kill {count} running terminals?",
-            "killRunningOne": "Kill the running terminal?",
-            "runningBody": "Killing these ends whatever they are running. Scrollback goes with them."
+        "closePlan": {
+            "closedMany": "Closed {count} terminal | Closed {count} terminals",
+            "closedOne": "Closed {what}",
+            "tooLate": "Couldn't bring it back: it had already ended | Couldn't bring {count} back: they had already ended"
+        },
+        "terminalStops": {
+            "exited": "Exited {code}",
+            "forceQuit": "Force quit",
+            "forceQuitHint": "Kill now",
+            "forced": "Force quit · {seconds}s",
+            "stopped": "Stopped · {seconds}s",
+            "stopping": "Stopping… {seconds}s"
         },
         "panelWait": {
             "noSuchSession": "Nothing in this sandbox runs under that name, it was started outside it, or it has already stopped.",

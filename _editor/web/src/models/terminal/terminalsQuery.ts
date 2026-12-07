@@ -71,6 +71,42 @@ export const killTerminal = async (name: string): Promise<void> => {
     );
 };
 
+// How long a close can be taken back: the daemon's window for the sandbox's own sessions, kept by this browser for the
+// ones it closes itself (a computer's, a runner's), and the guess the strip holds until the daemon answers its deadline.
+export const UNDO_MS = 10_000;
+
+// The panel's ×: off the shared list the moment it is issued, as a kill is, and ended by the daemon at the answer's
+// `closeAt` (epoch ms) unless reopened first. A refused close puts the row back, and the refusal is the caller's to say.
+export const closeTerminal = async (name: string): Promise<number> => {
+    dropPendingTerminal(name);
+    const { closeAt } = await optimisticUpdate<TerminalsList, { closeAt: number }>(
+        terminalsKey,
+        (listed) => ({ ...listed, sessions: listed.sessions.filter((session) => session.name !== name) }),
+        // allow(sandbox-scope): the panel's tabs are the active sandbox's sessions; its cache and tabs reset on a switch
+        () => sandboxRpc.system.closeTerminal({ name }),
+        { settle: true },
+    );
+    return closeAt;
+};
+
+// Takes a close back while the daemon still holds the session: true then, false once it has been ended. The list is
+// re-read either way, so a session that came back is listed again.
+export const reopenTerminal = async (name: string): Promise<boolean> => {
+    try {
+        // allow(sandbox-scope): an Undo after a switch finds nothing held (closeLedger.ts is per sandbox), so never gets here
+        const { reopened } = await sandboxRpc.system.reopenTerminal({ name });
+        return reopened;
+    } finally {
+        await refreshTerminals();
+    }
+};
+
+// Kills what a session runs in front, its shell spared; the list follows on the daemon's own push.
+export const forceQuitTerminal = async (name: string): Promise<void> => {
+    // allow(sandbox-scope): pressed on a pill of the panel, whose tabs are the active sandbox's sessions
+    await sandboxRpc.system.forceQuitTerminal({ name });
+};
+
 // Forces the shared entry to catch up with a write the caller just made, instead of waiting for its next poll.
 export const refreshTerminals = async (): Promise<void> => {
     await queryClient.invalidateQueries({ queryKey: terminalsKey });

@@ -1,4 +1,5 @@
 import { unstubbed } from "@intentic/testing";
+import { createTerminalCloses } from "../terminal/ending/terminal-close.js";
 import { createTerminalRunner } from "../terminal/terminal-run.js";
 import type { ManagedProcesses, ProcessSpec } from "./managed-processes.js";
 import type { ProcessesSlice } from "./processes-slice.js";
@@ -67,6 +68,14 @@ export const fakeProcesses = (
     );
 };
 
+// Closes with no tmux behind them: every session is there to mark, none was closed before, and an ending is a no-op.
+const inertCloseMarks = {
+    mark: async () => true,
+    unmark: async () => true,
+    markOf: async () => undefined,
+    marked: async () => new Map<string, number>(),
+};
+
 export const processesSliceFake = () =>
     ({
         processes: fakeProcesses(),
@@ -75,4 +84,5 @@ export const processesSliceFake = () =>
         // reaches this subsystem.
         scanPorts: async () => [],
         terminalRun: createTerminalRunner(),
+        terminalCloses: createTerminalCloses({ end: async () => {}, logger: { warn: () => {}, info: () => {} }, marks: inertCloseMarks }),
     }) satisfies Partial<ProcessesSlice>;

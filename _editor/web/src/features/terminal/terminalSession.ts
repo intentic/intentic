@@ -54,6 +54,9 @@ export type TerminalSession = TerminalSizing & {
     mountedDocument: Document;
     // Session-over handoff (exit frame or dispose), called once; rebound per tabs instance on cache hit.
     onExit: (name: string) => void;
+    // What the person types, on its way to the pane, for the panel's Ctrl+C watch (panel/terminalStops.ts); rebound
+    // with onExit.
+    onTyped?: (name: string, data: string) => void;
     // The channel to the daemon, redialled on drops until dispose or the exit frame ends it.
     readonly live: LiveSocket<TerminalClientMessage>;
     // Pending resize-settle timer id (scheduleResizeFrame).
@@ -189,7 +192,9 @@ const sessionSocket = (s: Omit<TerminalSession, "live">): LiveSocket<TerminalCli
                     }
                     if (message.type === `exit`) {
                         ended();
+                        return;
                     }
+                    s.door?.heard?.(message);
                 },
                 closed: link.closed,
             }),
@@ -466,7 +471,10 @@ export const createTerminalSession = (
     swallowAnsweredQueries(term, () => s.answered);
     // Wires input/resize to the pane once; send() always targets the current channel, so this survives reconnects.
     if (!readOnly) {
-        term.onData((data) => send(s, { type: `input`, data }));
+        term.onData((data) => {
+            s.onTyped?.(s.name, data);
+            send(s, { type: `input`, data });
+        });
     }
     // Copies on mouseup after a selection gesture; onSelectionChange also fires when output re-lays one.
     host.addEventListener(

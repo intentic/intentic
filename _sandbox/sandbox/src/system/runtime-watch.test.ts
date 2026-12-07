@@ -116,6 +116,12 @@ test("a running command's churn does not: busy is a flag, not the word", () => {
     expect(paneFingerprint(shellPane("node"))).toBe(paneFingerprint(shellPane("git")));
 });
 
+// A closed terminal waiting out its undo is off every list: what it prints meanwhile is no frame's news.
+test("a session waiting out a close's undo is left out of the fingerprint", () => {
+    const closing = `web-closed\t0\t\t${ACTIVITY}\tpnpm\t1780000010000`;
+    expect(paneFingerprint(`${shellPane("zsh")}\n${closing}`)).toBe(paneFingerprint(shellPane("zsh")));
+});
+
 test("a new listening port refreshes the panels above it as well as the ports view", async () => {
     const unsubscribe = listen();
     const probes = fakeProbes();

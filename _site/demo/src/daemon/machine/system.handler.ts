@@ -16,7 +16,7 @@ import { manifestProblems, repairManifest } from "./settingsManifests";
 import { withBrowserTools } from "./browserTools";
 import { closeRecordedBrowser, closeRecordedPage, recordedBrowsers } from "./recordedBrowsers";
 import { roster, STARTED_AT } from "../board/roster";
-import { killTerminal, terminalScrollback, terminalsList } from "./terminals";
+import { closeTerminal, forceQuitTerminal, killTerminal, reopenTerminal, terminalScrollback, terminalsList } from "./terminals";
 import type { Doors } from "../doors";
 import { desktopState } from "../../desktop";
 import { configureAutoUpdate, skipRelease, withUpdateState } from "./updates";
@@ -72,6 +72,9 @@ export const systemDoors = {
     // The sessions the sandbox holds, with whatever other stores' work started (daemon/terminals.ts).
     terminals: terminalsList,
     killTerminal,
+    closeTerminal,
+    reopenTerminal,
+    forceQuitTerminal,
     terminalScrollback,
     // Settings files with a key nobody reads, and the button that takes one out (daemon/manifests.ts).
     manifestProblems,

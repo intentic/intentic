@@ -556,6 +556,9 @@ async fn read<R, E>(
             }
             // A connected computer's terminal's token; this one was opened with a ticket.
             Ok(TerminalClientMessage::Token { .. }) => {}
+            // A connected computer's force quit; the sandbox's own tabs force quit through the daemon
+            // (`system.forceQuitTerminal`), which reads the pane's foreground group off tmux.
+            Ok(TerminalClientMessage::Kill) => {}
             Err(_) => {}
         }
     }

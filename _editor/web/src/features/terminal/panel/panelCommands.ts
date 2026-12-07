@@ -14,11 +14,14 @@ export interface PanelVerbs {
     readonly beginRename: (name: string) => void;
     readonly openCustomize: (name: string, mode: `color` | `icon`) => void;
     readonly joinSelected: () => void;
-    readonly requestKill: (names: string[]) => void;
+    // Closes with Undo, the receipt raised: every kill gesture's one way out.
+    readonly close: (names: string[]) => void;
     readonly sweepInactive: () => void;
     readonly cycleTab: (delta: number) => void;
     readonly unsplit: (name: string) => void;
     readonly splitTab: ((name: string) => void) | undefined;
+    // Kills what a tab runs in front after a Ctrl+C it is slow to honour; absent where the strip offers no such thing.
+    readonly forceQuit: ((name: string) => void) | undefined;
     // Whether the strip may end sessions at all; a read-only panel registers none of the kills.
     readonly canKill: boolean;
 }
@@ -33,19 +36,20 @@ const onActive = (activeName: Readonly<Ref<string | undefined>>, act: (name: str
     }
 };
 
-const killCommands = ({ activeName, requestKill, selectedNames, killable, sweepInactive }: PanelVerbs): PanelCommand[] => {
-    const killActive = onActive(activeName, (name) => requestKill([name]));
+const killCommands = ({ activeName, close, selectedNames, killable, sweepInactive, forceQuit }: PanelVerbs): PanelCommand[] => {
+    const killActive = onActive(activeName, (name) => close([name]));
     return [
         // The selection first, else the focused session: the chord has the least aim of the three kill gestures.
         builtinRegistration(`terminal.kill`, (): void => {
             if (selectedNames.value.length > 0) {
-                requestKill(selectedNames.value);
+                close(selectedNames.value);
                 return;
             }
             killActive();
         }),
-        builtinRegistration(`terminal.killAll`, () => requestKill(killable.value)),
+        builtinRegistration(`terminal.killAll`, () => close(killable.value)),
         builtinRegistration(`terminal.killInactive`, sweepInactive),
+        ...(forceQuit === undefined ? [] : [builtinRegistration(`terminal.forceQuit`, onActive(activeName, forceQuit))]),
     ];
 };
 

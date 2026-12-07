@@ -46,6 +46,8 @@ export interface NotificationInput {
     readonly actions?: readonly NotificationAction[];
     /** Presence puts a close button on the card; the owner records the dismissal, not the host. */
     readonly dismiss?: () => void;
+    /** How long a receipt stands, in ms, where its action has a deadline of its own (an Undo window); else the host's. */
+    readonly lasts?: number;
 }
 
 export interface Notification extends NotificationInput {

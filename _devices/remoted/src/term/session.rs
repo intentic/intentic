@@ -5,6 +5,11 @@
 //! The grid is netd's rule: the smallest columns and rows across the viewers that show the terminal and may type in it,
 //! recomputed on join, resize, `away` and leave, and applied to the pseudo-terminal only when it changes. A read-only
 //! viewer is drawn the grid and bounds nothing, as castd ignores a read-only viewer's resize.
+//!
+//! Where the foreground process group can be read (Linux, [`super::procs`]), the hub says what runs in front of the
+//! shell: looked at shortly after output arrives and every second while anyone watches, sent to every viewer when it
+//! changes and to each as it joins. A force quit SIGKILLs that group and what it started; a terminal ended (deleted,
+//! switched off, remoted stopping) has every process of its shell's session SIGTERMed, and SIGKILLed 3 s later.
 
 use std::collections::HashMap;
 use std::io::{Read, Write};
@@ -16,6 +21,7 @@ use portable_pty::{ChildKiller, MasterPty, PtySize};
 use tokio::sync::{mpsc, oneshot};
 
 use super::outbox::Outbox;
+use super::procs;
 use super::screen::Screen;
 use super::shell::Launch;
 
@@ -30,6 +36,13 @@ const DRAIN_QUIET: Duration = Duration::from_millis(200);
 
 // ...and no longer than this in all: on Windows the reader only ends once the pseudo-console is closed.
 const DRAIN_MAX: Duration = Duration::from_secs(2);
+
+// What runs in front is looked at this long after output arrives (a command starting echoes its line, one ending prints
+// the prompt; the shell hands the terminal over around both), at most once per this long however much flows...
+const FOREGROUND_AFTER_OUTPUT: Duration = Duration::from_millis(100);
+
+// ...and this often while anyone watches, for a program that starts or ends without a word.
+const FOREGROUND_EVERY: Duration = Duration::from_secs(1);
 
 /// What a terminal is, as `GET /terminals` lists it.
 pub struct Info {
@@ -53,6 +66,8 @@ enum Command {
         viewer: u64,
     },
     Input(Vec<u8>),
+    /// Force quit what runs in front.
+    Kill,
     Resize {
         viewer: u64,
         cols: u16,
@@ -91,6 +106,12 @@ pub struct Controls {
 impl Controls {
     pub fn input(&self, bytes: Vec<u8>) {
         let _ = self.commands.send(Command::Input(bytes));
+    }
+
+    /// Force quit: SIGKILL to what runs in front and what it started, the shell spared; nothing at the prompt, nor where
+    /// the foreground cannot be read.
+    pub fn kill(&self) {
+        let _ = self.commands.send(Command::Kill);
     }
 
     pub fn resize(&self, cols: u16, rows: u16) {
@@ -156,6 +177,8 @@ impl Session {
         // The program holds its own end now; ours closing is what tells a Unix reader the program is gone.
         drop(pair.slave);
         let killer = child.clone_killer();
+        // A session leader (portable-pty's child calls setsid), so also its session's id.
+        let shell = child.process_id();
         let reader = pair.master.try_clone_reader()?;
         let writer = pair.master.take_writer()?;
 
@@ -193,6 +216,9 @@ impl Session {
             viewers: HashMap::new(),
             grid: (cols, rows),
             info: info.clone(),
+            shell,
+            front: Front::default(),
+            ending: false,
         };
         tokio::spawn(hub.run(queue, chunks, exit, killer, ended));
         Ok(Arc::new(Self { info, commands }))
@@ -266,6 +292,35 @@ struct Viewer {
     viewport: Option<Viewport>,
 }
 
+// What runs in front, as viewers were last told, and when it is looked at next.
+struct Front {
+    shown: Option<String>,
+    looked: tokio::time::Instant,
+    soon: Option<tokio::time::Instant>,
+}
+
+impl Default for Front {
+    fn default() -> Self {
+        Self {
+            shown: None,
+            looked: tokio::time::Instant::now(),
+            soon: None,
+        }
+    }
+}
+
+impl Front {
+    fn next(&self) -> tokio::time::Instant {
+        self.soon.unwrap_or(self.looked + FOREGROUND_EVERY)
+    }
+
+    // Once set, it holds until the look: output flowing looks once per FOREGROUND_AFTER_OUTPUT.
+    fn look_soon(&mut self) {
+        self.soon
+            .get_or_insert_with(|| tokio::time::Instant::now() + FOREGROUND_AFTER_OUTPUT);
+    }
+}
+
 struct Hub {
     screen: Screen,
     master: Option<Box<dyn MasterPty + Send>>,
@@ -273,6 +328,10 @@ struct Hub {
     viewers: HashMap<u64, Viewer>,
     grid: (u16, u16),
     info: Arc<Info>,
+    shell: Option<u32>,
+    front: Front,
+    // Whether the shell's session is being ended already.
+    ending: bool,
 }
 
 impl Hub {
@@ -299,6 +358,7 @@ impl Hub {
                     Some(bytes) => {
                         self.output(&bytes);
                         quiet_until = tokio::time::Instant::now() + DRAIN_QUIET;
+                        self.front.look_soon();
                     }
                     None => reading = false,
                 },
@@ -306,14 +366,21 @@ impl Hub {
                     Some(Command::End { reason: said }) => {
                         reason.get_or_insert(said);
                         let _ = killer.kill();
+                        self.end_session();
                     }
                     Some(command) => self.command(command),
                     // Every handle is gone (remoted is ending): the program goes with it.
                     None => {
                         let _ = killer.kill();
+                        self.end_session();
                         reason.get_or_insert_with(|| "remoted stopped".to_owned());
                         break;
                     }
+                },
+                () = tokio::time::sleep_until(self.front.next()),
+                    if procs::FOREGROUND && code.is_none() && !self.viewers.is_empty() =>
+                {
+                    self.look();
                 },
                 status = &mut exit, if code.is_none() => {
                     code = Some(status.unwrap_or(-1));
@@ -393,6 +460,11 @@ impl Hub {
                 self.reconcile_grid();
                 outbox.grid(self.grid.0, self.grid.1);
                 outbox.snapshot(&self.screen.snapshot());
+                // What runs in front, after the screen: looked at afresh (nobody may have been watching), and told
+                // to this viewer whether or not it changed.
+                if procs::FOREGROUND && !self.look() {
+                    outbox.foreground(self.front.shown.clone());
+                }
             }
             Command::Leave { viewer } => {
                 self.viewers.remove(&viewer);
@@ -406,6 +478,7 @@ impl Hub {
                     let _ = self.writes.send(bytes);
                 }
             }
+            Command::Kill => self.force_quit(),
             Command::Resize { viewer, cols, rows } => {
                 if let Some(seated) = self.viewers.get_mut(&viewer)
                     && let Some(viewport) = seated.viewport.as_mut()
@@ -437,6 +510,50 @@ impl Hub {
                 }
             }
             Command::End { .. } => {}
+        }
+    }
+
+    // Reads what runs in front and tells every viewer when it changed; whether it did.
+    fn look(&mut self) -> bool {
+        self.front.looked = tokio::time::Instant::now();
+        self.front.soon = None;
+        let Some(master) = &self.master else {
+            return false;
+        };
+        let now = procs::foreground_group(master.as_ref(), self.shell).and_then(procs::group_name);
+        if now == self.front.shown {
+            return false;
+        }
+        self.front.shown.clone_from(&now);
+        for viewer in self.viewers.values() {
+            viewer.outbox.foreground(now.clone());
+        }
+        true
+    }
+
+    // SIGKILL to the foreground group and what it started, off the hub (it reads /proc); nothing at the prompt.
+    fn force_quit(&mut self) {
+        let (Some(master), Some(shell)) = (&self.master, self.shell) else {
+            return;
+        };
+        let Some(group) = procs::foreground_group(master.as_ref(), Some(shell)) else {
+            return;
+        };
+        log::info!(
+            "terminal {}: force quit {} (group {group})",
+            self.info.session,
+            procs::group_name(group).unwrap_or_default()
+        );
+        tokio::task::spawn_blocking(move || procs::force_quit(shell, group));
+        // The prompt it comes back to is output, which looks again; this looks for a program that prints none.
+        self.front.look_soon();
+    }
+
+    // Everything the shell started is told to go (SIGTERM, then SIGKILL), alongside the shell's own hangup.
+    fn end_session(&mut self) {
+        if !self.ending {
+            self.ending = true;
+            procs::end_session(self.shell);
         }
     }
 

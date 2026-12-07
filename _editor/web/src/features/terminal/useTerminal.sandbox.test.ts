@@ -251,16 +251,48 @@ test("the strip the sandbox was left with is offered as shapes, before any sessi
     expect(back.tabs.groups.value).toEqual([[`web-1`, `web-2`], [`web-3`]]);
 });
 
-test("a killed session does not linger in the remembered arrangement", async () => {
+test("a closed session does not linger in the remembered arrangement", async () => {
     const { tabs, attach, daemonLists, names } = panel([shell(`web-1`), shell(`web-2`)]);
     await attach();
     tabs.joinTabs([`web-1`, `web-2`]);
 
-    tabs.killTabs?.([`web-2`]);
+    tabs.closeTabs?.([`web-2`]);
     daemonLists([shell(`web-1`)]);
     await tabs.refresh();
 
     expect(names()).toEqual([`web-1`]);
     expect(tabs.groups.value).toEqual([[`web-1`]]);
     expect(JSON.parse(store.get(`ui-sandbox-terminal-groups.sbx-a`) ?? `[]`)).toEqual([[`web-1`]]);
+});
+
+// The daemon hides a closed session itself, but a list read before the close landed still names it: the strip leaves it
+// out for its undo window, and Undo brings it back.
+test("a closed session stays off the strip whatever an older list says, until Undo brings it back", async () => {
+    const reopened: string[] = [];
+    const tabs = createTerminalTabs(
+        {
+            list: () => Promise.resolve([shell(`web-1`), shell(`web-2`)]),
+            create: () => `web-new`,
+            kill: () => Promise.resolve(),
+            close: () => Promise.resolve(Date.now() + 10_000),
+            reopen: (name) => {
+                reopened.push(name);
+                return Promise.resolve(true);
+            },
+        },
+        `sandbox`,
+        () => undefined,
+    );
+    opened.push(tabs);
+    await tabs.attach(document.createElement(`div`));
+
+    expect(tabs.closeTabs?.([`web-2`])).toEqual([`web-2`]);
+    await tabs.refresh();
+    expect(tabs.order.value.map((tab) => tab.name)).toEqual([`web-1`]);
+
+    await expect(tabs.reopenTabs?.([`web-2`])).resolves.toEqual([`web-2`]);
+    expect(reopened).toEqual([`web-2`]);
+    expect(tabs.order.value.map((tab) => tab.name)).toEqual([`web-1`, `web-2`]);
+    // Spent: a second Undo of the same close finds nothing held.
+    await expect(tabs.reopenTabs?.([`web-2`])).resolves.toEqual([]);
 });

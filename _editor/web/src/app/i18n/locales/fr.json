@@ -14652,6 +14652,7 @@
             "esc": "Échap",
             "find": "Rechercher",
             "findInTerminal": "Rechercher dans le terminal",
+            "forceQuit": "Forcer à quitter",
             "fullScrollback": "Historique complet…",
             "hidePanel": "Masquer le panneau",
             "isntRunning": "ne tourne pas.",
@@ -14660,7 +14661,6 @@
             "kill": "Terminer",
             "killAll": "Tout terminer",
             "killAllTerminals": "Terminer tous les terminaux",
-            "killAnyway": "Terminer quand même",
             "killInactive": "Terminer les inactifs",
             "killTerminal": "Terminer le terminal",
             "killTerminalRunning": "Terminer le terminal, qui exécute {command}",
@@ -14720,13 +14720,18 @@
             "numbered": "Terminal {position}",
             "readOnlyLogs": "Journaux en lecture seule"
         },
-        "killPlan": {
-            "busyBody": "Cela interrompt ce qu'il est en train de faire. L'historique de défilement disparaît avec lui, sans retour possible. | Cela interrompt ce qu'ils sont en train de faire. L'historique de défilement disparaît avec eux, sans retour possible.",
-            "killBusyMany": "Fermer {count} terminal occupé ? | Fermer {count} terminaux occupés ?",
-            "killBusyOne": "Fermer le terminal qui exécute {command} ?",
-            "killRunningMany": "Fermer {count} terminal en cours d'exécution ? | Fermer {count} terminaux en cours d'exécution ?",
-            "killRunningOne": "Fermer le terminal en cours d'exécution ?",
-            "runningBody": "Les fermer met fin à tout ce qu'ils exécutent. L'historique de défilement disparaît avec eux."
+        "closePlan": {
+            "closedMany": "{count} terminal fermé | {count} terminaux fermés",
+            "closedOne": "{what} fermé",
+            "tooLate": "Impossible de le rétablir : il était déjà terminé | Impossible d'en rétablir {count} : ils étaient déjà terminés"
+        },
+        "terminalStops": {
+            "exited": "Terminé avec le code {code}",
+            "forceQuit": "Forcer à quitter",
+            "forceQuitHint": "Tuer maintenant",
+            "forced": "Arrêt forcé · {seconds} s",
+            "stopped": "Arrêté · {seconds} s",
+            "stopping": "Arrêt… {seconds} s"
         },
         "panelWait": {
             "noSuchSession": "Rien ne tourne sous ce nom dans ce sandbox : il a été lancé en dehors, ou il s'est déjà arrêté.",

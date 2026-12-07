@@ -13943,6 +13943,7 @@
             "esc": "Esc",
             "find": "Szukaj",
             "findInTerminal": "Szukaj w terminalu",
+            "forceQuit": "Wymuś zamknięcie",
             "fullScrollback": "Pełna historia…",
             "hidePanel": "Ukryj panel",
             "isntRunning": "nie działa.",
@@ -13951,7 +13952,6 @@
             "kill": "Zabij",
             "killAll": "Zabij wszystkie",
             "killAllTerminals": "Zabij wszystkie terminale",
-            "killAnyway": "Zabij mimo to",
             "killInactive": "Zabij nieaktywne",
             "killTerminal": "Zabij terminal",
             "killTerminalRunning": "Zabij terminal, wykonuje {command}",
@@ -14011,13 +14011,18 @@
             "numbered": "Terminal {position}",
             "readOnlyLogs": "Logi tylko do odczytu"
         },
-        "killPlan": {
-            "busyBody": "To przerwie to, co w nim działa. Historia zniknie razem z nim i nie da się tego cofnąć. | To przerwie to, co w nich działa. Historia zniknie razem z nimi i nie da się tego cofnąć. | To przerwie to, co w nich działa. Historia zniknie razem z nimi i nie da się tego cofnąć.",
-            "killBusyMany": "Zabić {count} zajęty terminal? | Zabić {count} zajęte terminale? | Zabić {count} zajętych terminali?",
-            "killBusyOne": "Zabić terminal, w którym działa {command}?",
-            "killRunningMany": "Zabić {count} działający terminal? | Zabić {count} działające terminale? | Zabić {count} działających terminali?",
-            "killRunningOne": "Zabić działający terminal?",
-            "runningBody": "Zabicie ich zakończy wszystko, co w nich działa. Historia zniknie razem z nimi."
+        "closePlan": {
+            "closedMany": "Zamknięto {count} terminal | Zamknięto {count} terminale | Zamknięto {count} terminali",
+            "closedOne": "Zamknięto {what}",
+            "tooLate": "Nie da się go przywrócić: już się zakończył | Nie da się przywrócić {count}: już się zakończyły | Nie da się przywrócić {count}: już się zakończyły"
+        },
+        "terminalStops": {
+            "exited": "Zakończono z kodem {code}",
+            "forceQuit": "Wymuś zamknięcie",
+            "forceQuitHint": "Zabij teraz",
+            "forced": "Wymuszono zamknięcie · {seconds} s",
+            "stopped": "Zatrzymano · {seconds} s",
+            "stopping": "Zatrzymywanie… {seconds} s"
         },
         "panelWait": {
             "noSuchSession": "W tym sandboxie nic nie działa pod tą nazwą, zostało uruchomione poza nim albo już się zatrzymało.",
