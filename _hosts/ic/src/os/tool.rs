@@ -1,3 +1,5 @@
+use std::ffi::OsString;
+use std::os::unix::fs::MetadataExt as _;
 use std::process::Command;
 use std::time::Duration;
 
@@ -37,12 +39,21 @@ pub fn capture_in_session(program: &str, args: &[&str], limit: Duration) -> Resu
 /// `pactl subscribe` on the sound server.
 pub fn in_session(program: &str) -> Command {
     let mut command = Command::new(program);
-    let inherited = std::env::var_os("XDG_RUNTIME_DIR").filter(|dir| !dir.is_empty());
-    let uid = uid();
-    if inherited.is_none() || uid == Some(0) {
-        command.env("XDG_RUNTIME_DIR", session_runtime_dir(uid));
-    }
+    let runtime = sound_runtime_dir(std::env::var_os("XDG_RUNTIME_DIR"), uid());
+    command.env("XDG_RUNTIME_DIR", runtime);
     command
+}
+
+fn sound_runtime_dir(inherited: Option<OsString>, uid: Option<u32>) -> OsString {
+    inherited
+        .filter(|dir| {
+            let Some(uid) = uid.filter(|&uid| uid != 0) else {
+                return false;
+            };
+            // A shell started by su can inherit the previous user's runtime directory.
+            std::fs::metadata(dir).is_ok_and(|meta| meta.is_dir() && meta.uid() == uid)
+        })
+        .unwrap_or_else(|| session_runtime_dir(uid).into())
 }
 
 /// The same, with `input` on its stdin and then stdin closed: how a secret reaches a tool without riding on its command
@@ -169,6 +180,28 @@ mod tests {
         assert_eq!(session_runtime_dir(Some(1000)), "/run/user/1000");
         assert_eq!(session_runtime_dir(Some(0)), "/run/user/1990");
         assert_eq!(session_runtime_dir(None), "/run/user/1990");
+    }
+
+    #[test]
+    fn sound_ignores_a_runtime_directory_inherited_from_another_user() {
+        let dir = tempfile::tempdir().expect("runtime directory");
+        let owner = dir.path().metadata().unwrap().uid();
+        let user = if owner == INTENTIC_UID {
+            1000
+        } else {
+            INTENTIC_UID
+        };
+        let inherited = dir.path().as_os_str().to_owned();
+        assert_eq!(
+            sound_runtime_dir(Some(inherited.clone()), Some(user)),
+            OsString::from(session_runtime_dir(Some(user)))
+        );
+        if owner != 0 {
+            assert_eq!(
+                sound_runtime_dir(Some(inherited.clone()), Some(owner)),
+                inherited
+            );
+        }
     }
 
     #[cfg(unix)]
