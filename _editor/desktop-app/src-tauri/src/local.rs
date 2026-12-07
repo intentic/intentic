@@ -47,6 +47,11 @@ const SPARE_IDLE: Duration = Duration::from_secs(5 * 60);
 /// forgotten; nothing asks with that token once the switch is done.
 const POINTED_GRACE: Duration = Duration::from_secs(10);
 
+/// How long a document window keeps the document it was just given before the next open may take its place. Several
+/// documents opened at once (a selection in the file manager, which may launch the app once per file) each get a
+/// window rather than replacing one another in the same one.
+const DOCUMENT_SETTLE: Duration = Duration::from_secs(3);
+
 /// Where a window's face is kept for its reloads: the window's own session storage, which a reload keeps and no
 /// other window shares. Written only by the app ([`face_given`], [`face_moved`], [`face_pointed`]).
 const FACE_KEY: &str = "intentic.local.face";
@@ -102,6 +107,9 @@ pub struct LocalFiles {
     home_face: Mutex<HomeFace>,
     next: AtomicU32,
     next_handoff: AtomicU32,
+    /// Document windows (a document opened on its own), by label, and when each was given its document: the next
+    /// document opened goes into one of them in place of the one it shows ([`Destination::Replace`]).
+    documents: Mutex<HashMap<String, Instant>>,
     /// A local window has been shown this run: the first one is what wants the office editor and starts the spares.
     shown_any: AtomicBool,
     /// Moved on by every open and by the last window closing, so a spare's retirement scheduled at a close can tell
@@ -622,11 +630,21 @@ enum Destination {
     /// A document inside the root of a folder window: that window is raised and opens it itself (`intentic:open`),
     /// at this root-relative, forward-slashed path. The deepest such root, when folders nest.
     Inside { label: String, path: String },
+    /// A document window, showing another document on its own: it shows this one instead, in place, so documents
+    /// opened one after another for a look read in one window rather than a window each. Never a folder's window,
+    /// the main window or a sandbox's, and never one in `busy` (unsaved edits, or a document just given).
+    Replace(String),
     /// A window of its own.
     New,
 }
 
-fn destination(windows: &HashMap<String, Grant>, asked: &Path, folder: bool) -> Destination {
+/// `busy`: the windows a document may not replace what they show (unsaved edits, or given theirs a moment ago).
+fn destination(
+    windows: &HashMap<String, Grant>,
+    busy: &HashSet<String>,
+    asked: &Path,
+    folder: bool,
+) -> Destination {
     if let Some((label, _)) = windows.iter().find(|(_, grant)| grant.asked == asked) {
         return Destination::Shown(label.clone());
     }
@@ -637,13 +655,24 @@ fn destination(windows: &HashMap<String, Grant>, asked: &Path, folder: bool) -> 
         .iter()
         .filter(|(_, grant)| grant.folder && asked.starts_with(&grant.root) && asked != grant.root)
         .max_by_key(|(_, grant)| grant.root.components().count());
-    match owner.and_then(|(label, grant)| Some((label, asked.strip_prefix(&grant.root).ok()?))) {
-        Some((label, relative)) => Destination::Inside {
+    if let Some((label, relative)) =
+        owner.and_then(|(label, grant)| Some((label, asked.strip_prefix(&grant.root).ok()?)))
+    {
+        return Destination::Inside {
             label: label.clone(),
             path: slashed(relative),
-        },
-        None => Destination::New,
+        };
     }
+    // The newest document window free to take it.
+    windows
+        .iter()
+        .filter(|(label, grant)| {
+            !grant.folder && label.starts_with(FILES) && !busy.contains(label.as_str())
+        })
+        .max_by_key(|(label, _)| label[FILES.len()..].parse::<u32>().unwrap_or(0))
+        .map_or(Destination::New, |(label, _)| {
+            Destination::Replace(label.clone())
+        })
 }
 
 /// A relative path as the page names entries: its segments joined by forward slashes, whatever the platform.
@@ -662,10 +691,27 @@ fn open_path(app: &AppHandle, path: &Path) -> Result<(), Trouble> {
         .is_dir();
     let files = app.state::<LocalFiles>();
     let mut opening = files.opening.lock().unwrap();
-    let destination = destination(&files.windows.lock().unwrap(), &asked, folder);
-    if destination == Destination::New && !opening.insert(asked.clone()) {
+    let now = Instant::now();
+    let mut busy = crate::windows::unsaved::unsaved_labels();
+    busy.extend(
+        files
+            .documents
+            .lock()
+            .unwrap()
+            .iter()
+            .filter(|(_, given)| now.saturating_duration_since(**given) < DOCUMENT_SETTLE)
+            .map(|(label, _)| label.clone()),
+    );
+    let destination = destination(&files.windows.lock().unwrap(), &busy, &asked, folder);
+    if matches!(destination, Destination::New | Destination::Replace(_))
+        && !opening.insert(asked.clone())
+    {
         // Already being opened: that open brings its window up when it is ready.
         return Ok(());
+    }
+    if let Destination::Replace(label) = &destination {
+        // Taken while `opening` is held, so a second open right behind this one finds the window busy.
+        files.documents.lock().unwrap().insert(label.clone(), now);
     }
     drop(opening);
     match destination {
@@ -691,6 +737,11 @@ fn open_path(app: &AppHandle, path: &Path) -> Result<(), Trouble> {
             }
             Ok(())
         }
+        Destination::Replace(label) => {
+            let replaced = replace_document(app, &label, &asked);
+            files.opening.lock().unwrap().remove(&asked);
+            replaced
+        }
         Destination::New => {
             let opened = open_new(app, &asked, folder);
             files.opening.lock().unwrap().remove(&asked);
@@ -699,37 +750,59 @@ fn open_path(app: &AppHandle, path: &Path) -> Result<(), Trouble> {
     }
 }
 
+/// The document window `label` shows `asked`, a document, in place of the one it showed: a grant of its own, the old
+/// one revoked once the page has left it, the page moved onto the new face in place ([`face_pointed`]; the web's
+/// local/folderSwitch.ts, whose remount of the files page opens the face's file), and the window raised. A window
+/// gone meanwhile leaves the document to a window of its own.
+fn replace_document(app: &AppHandle, label: &str, asked: &Path) -> Result<(), Trouble> {
+    let Some(window) = app.get_webview(label) else {
+        app.state::<LocalFiles>()
+            .documents
+            .lock()
+            .unwrap()
+            .remove(label);
+        return open_new(app, asked, false);
+    };
+    let port = crate::sidecar::ensure(app)?;
+    let (grant, granted) = granted_path(app, port, asked, false, false)?;
+    let files = app.state::<LocalFiles>();
+    let replaced = files
+        .windows
+        .lock()
+        .unwrap()
+        .insert(label.to_string(), grant.clone());
+    if let Some(old) = replaced {
+        revoke_later(app, old.token);
+    }
+    let _ = window
+        .window()
+        .set_title(&format!("{} · Intentic", granted.name));
+    let _ = window.eval(face_pointed(&grant.face));
+    crate::windows::raise_window(
+        app,
+        crate::windows::present::Press::by(crate::windows::present::Asked::Window),
+        &window,
+    );
+    app.state::<AppState>().remember_recent(asked, false);
+    files.idle.fetch_add(1, Ordering::SeqCst);
+    Ok(())
+}
+
 /// A window of its own for `asked`: granted, then shown, in the spare when there is one ready.
 fn open_new(app: &AppHandle, asked: &Path, folder: bool) -> Result<(), Trouble> {
     let port = crate::sidecar::ensure(app)?;
     let files = app.state::<LocalFiles>();
-    let mut grant = Grant {
-        token: token(),
-        id: id_of(asked),
-        asked: asked.to_path_buf(),
-        folder,
-        root: asked.to_path_buf(),
-        file: None,
-        face: serde_json::Value::Null,
-    };
-    let granted =
-        crate::sidecar::grant(app, &grant.token, &grant_line(&grant)).map_err(|trouble| {
-            match trouble {
-                // Refused because it went between the look and the grant: said as gone, which is what it is.
-                Trouble::Refused(detail) if !asked.exists() => Trouble::Gone(detail),
-                other => other,
-            }
-        })?;
-    grant.root = PathBuf::from(&granted.root);
-    grant.file.clone_from(&granted.file);
-    // Whether the way to an agent is a new sandbox or this folder's own (project.rs), whose sandbox is still there.
-    let sandbox = if folder {
-        folder_sandbox(app, &grant.root)
-    } else {
-        FolderSandbox::default()
-    };
-    grant.face = face_of(port, &grant, &granted, &sandbox, false);
+    let (grant, granted) = granted_path(app, port, asked, folder, false)?;
     let title = format!("{} · Intentic", granted.name);
+    let mark_document = |label: &str| {
+        if !folder {
+            files
+                .documents
+                .lock()
+                .unwrap()
+                .insert(label.to_string(), Instant::now());
+        }
+    };
     match take_spare(app) {
         Some(window) => {
             files
@@ -737,6 +810,7 @@ fn open_new(app: &AppHandle, asked: &Path, folder: bool) -> Result<(), Trouble> 
                 .lock()
                 .unwrap()
                 .insert(window.label().to_string(), grant.clone());
+            mark_document(window.label());
             crate::windows::local_pages::wear_face(app, &window, &title, &face_given(&grant.face));
         }
         None => {
@@ -746,6 +820,7 @@ fn open_new(app: &AppHandle, asked: &Path, folder: bool) -> Result<(), Trouble> 
                 .lock()
                 .unwrap()
                 .insert(label.clone(), grant.clone());
+            mark_document(&label);
             if let Err(error) = crate::windows::local_pages::show_files_window(
                 app,
                 &label,
@@ -754,6 +829,7 @@ fn open_new(app: &AppHandle, asked: &Path, folder: bool) -> Result<(), Trouble> 
                 FilesWindow::Shown,
             ) {
                 files.windows.lock().unwrap().remove(&label);
+                files.documents.lock().unwrap().remove(&label);
                 let _ = crate::sidecar::send(app, &revoke_line(&grant.token));
                 return Err(Trouble::Failed(error));
             }
@@ -987,26 +1063,46 @@ fn granted_folder(
     folder: &Path,
     home: bool,
 ) -> Result<(Grant, String), Trouble> {
+    let (grant, granted) = granted_path(app, port, folder, true, home)?;
+    Ok((grant, granted.name))
+}
+
+/// A grant of `path`, a folder or a document, for one window, answered by the sidecar, and the face that window is
+/// told: for a folder, whether the way to an agent is a new sandbox or its own (project.rs), whose sandbox is still
+/// there.
+fn granted_path(
+    app: &AppHandle,
+    port: u16,
+    path: &Path,
+    folder: bool,
+    home: bool,
+) -> Result<(Grant, Granted), Trouble> {
     let mut grant = Grant {
         token: token(),
-        id: id_of(folder),
-        asked: folder.to_path_buf(),
-        folder: true,
-        root: folder.to_path_buf(),
+        id: id_of(path),
+        asked: path.to_path_buf(),
+        folder,
+        root: path.to_path_buf(),
         file: None,
         face: serde_json::Value::Null,
     };
     let granted =
         crate::sidecar::grant(app, &grant.token, &grant_line(&grant)).map_err(|trouble| {
             match trouble {
-                Trouble::Refused(detail) if !folder.exists() => Trouble::Gone(detail),
+                // Refused because it went between the look and the grant: said as gone, which is what it is.
+                Trouble::Refused(detail) if !path.exists() => Trouble::Gone(detail),
                 other => other,
             }
         })?;
     grant.root = PathBuf::from(&granted.root);
-    let sandbox = folder_sandbox(app, &grant.root);
+    grant.file.clone_from(&granted.file);
+    let sandbox = if folder {
+        folder_sandbox(app, &grant.root)
+    } else {
+        FolderSandbox::default()
+    };
     grant.face = face_of(port, &grant, &granted, &sandbox, home);
-    Ok((grant, granted.name))
+    Ok((grant, granted))
 }
 
 /* POINTING A WINDOW AT ANOTHER FOLDER — the folder menu (the web's local/LocalFolderMenu.vue). */
@@ -1213,6 +1309,7 @@ pub fn window_closed(app: &AppHandle, label: &str) {
             *spare = None;
         }
     }
+    files.documents.lock().unwrap().remove(label);
     let (removed, none_left) = {
         let mut windows = files.windows.lock().unwrap();
         let removed = windows.remove(label);
@@ -1940,7 +2037,8 @@ mod tests {
     }
 
     /// Where an open goes: the window already showing it, the deepest folder window holding a document, or a window
-    /// of its own. A document window never takes another document, and a folder is never handed to a window.
+    /// of its own. With no document window open, a document has nowhere else to go, and a folder is never handed to
+    /// a window.
     #[test]
     fn an_open_goes_to_the_window_that_shows_or_holds_it() {
         let windows = windows_of(&[
@@ -1949,43 +2047,113 @@ mod tests {
                 "files-2",
                 grant("/home/me/app/web", true, "/home/me/app/web"),
             ),
-            (
-                "files-3",
-                grant("/home/me/notes/todo.md", false, "/home/me/notes"),
-            ),
         ]);
+        let none = HashSet::new();
         assert_eq!(
-            destination(&windows, Path::new("/home/me/app"), true),
+            destination(&windows, &none, Path::new("/home/me/app"), true),
             Destination::Shown("files-1".into())
         );
         assert_eq!(
-            destination(&windows, Path::new("/home/me/notes/todo.md"), false),
-            Destination::Shown("files-3".into())
-        );
-        assert_eq!(
-            destination(&windows, Path::new("/home/me/app/docs/a b.md"), false),
+            destination(
+                &windows,
+                &none,
+                Path::new("/home/me/app/docs/a b.md"),
+                false
+            ),
             Destination::Inside {
                 label: "files-1".into(),
                 path: "docs/a b.md".into()
             }
         );
         assert_eq!(
-            destination(&windows, Path::new("/home/me/app/web/src/main.ts"), false),
+            destination(
+                &windows,
+                &none,
+                Path::new("/home/me/app/web/src/main.ts"),
+                false
+            ),
             Destination::Inside {
                 label: "files-2".into(),
                 path: "src/main.ts".into()
             }
         );
         assert_eq!(
-            destination(&windows, Path::new("/home/me/notes/other.md"), false),
+            destination(&windows, &none, Path::new("/home/me/notes/other.md"), false),
             Destination::New
         );
         assert_eq!(
-            destination(&windows, Path::new("/home/me/app/docs"), true),
+            destination(&windows, &none, Path::new("/home/me/app/docs"), true),
             Destination::New
         );
         assert_eq!(
-            destination(&windows, Path::new("/home/me/apple.md"), false),
+            destination(&windows, &none, Path::new("/home/me/apple.md"), false),
+            Destination::New
+        );
+    }
+
+    /// A document opened while a document window is open goes into it, in place of what it shows: the newest one free
+    /// to take it, never one with unsaved edits or one given its document a moment ago, never a folder's or the main
+    /// window, and never for a folder. A document already shown, or inside a folder window, still goes there.
+    #[test]
+    fn a_document_replaces_the_one_a_document_window_shows() {
+        let windows = windows_of(&[
+            ("files-1", grant("/home/me/app", true, "/home/me/app")),
+            (
+                "files-3",
+                grant("/home/me/notes/todo.md", false, "/home/me/notes"),
+            ),
+            (
+                "files-12",
+                grant("/home/me/Downloads/a.pdf", false, "/home/me/Downloads"),
+            ),
+            (
+                crate::windows::HOME,
+                grant("/home/me/intentic/local", true, "/home/me/intentic/local"),
+            ),
+        ]);
+        let none = HashSet::new();
+        let other = Path::new("/home/me/Downloads/b.docx");
+        assert_eq!(
+            destination(&windows, &none, other, false),
+            Destination::Replace("files-12".into()),
+            "the newest by number, not by the order the labels sort in"
+        );
+        let busy: HashSet<String> = ["files-12".to_string()].into();
+        assert_eq!(
+            destination(&windows, &busy, other, false),
+            Destination::Replace("files-3".into())
+        );
+        let all: HashSet<String> = ["files-12".to_string(), "files-3".to_string()].into();
+        assert_eq!(destination(&windows, &all, other, false), Destination::New);
+        assert_eq!(
+            destination(
+                &windows,
+                &none,
+                Path::new("/home/me/Downloads/a.pdf"),
+                false
+            ),
+            Destination::Shown("files-12".into())
+        );
+        assert_eq!(
+            destination(&windows, &none, Path::new("/home/me/app/readme.md"), false),
+            Destination::Inside {
+                label: "files-1".into(),
+                path: "readme.md".into()
+            }
+        );
+        assert_eq!(
+            destination(&windows, &none, Path::new("/home/me/Downloads"), true),
+            Destination::New
+        );
+        let folders_only = windows_of(&[
+            ("files-1", grant("/home/me/app", true, "/home/me/app")),
+            (
+                crate::windows::HOME,
+                grant("/home/me/intentic/local", true, "/home/me/intentic/local"),
+            ),
+        ]);
+        assert_eq!(
+            destination(&folders_only, &none, other, false),
             Destination::New
         );
     }

@@ -225,6 +225,12 @@ pub(super) fn ask_here(app: &AppHandle, window: &Webview) {
         });
 }
 
+/// The local windows whose pages say they hold unsaved changes, by label: windows an open must not take a document
+/// away from (local.rs `Destination::Replace`).
+pub(crate) fn unsaved_labels() -> HashSet<String> {
+    UNSAVED.lock().unwrap().dirty.clone()
+}
+
 /// How many local windows hold unsaved changes: what the app's Quit asks about, and what an update waits for.
 pub fn unsaved_windows() -> usize {
     if QUITTING.load(Ordering::SeqCst) {

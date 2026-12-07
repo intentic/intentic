@@ -604,7 +604,11 @@ flowchart LR
   double-click ("Open with Intentic" on documents, folders, the space inside one and a drive root) or a second launch
   in a window of its own (`files-<n>`, `src-tauri/src/local.rs`). Each is the same shell. A document inside the folder of
   a window already open is handed to that window instead (`intentic:open`), and a path already being opened is not
-  opened twice. Its file reads are answered by the `intentic-files` sidecar ([local-files](../../_devices/local-files))
+  opened twice. A document opened while a document window is open goes into that window, in place of the document it
+  shows (`Destination::Replace`: a new grant, the page moved onto it as a folder switch is), so documents opened one
+  after another for a look read in one window. A window with unsaved edits, or one given its document less than
+  three seconds before (several files opened at once), is passed over, and the document gets a window of its own.
+  Folders, the main window and the workspace are never taken. Its file reads are answered by the `intentic-files` sidecar ([local-files](../../_devices/local-files))
   instead of a sandbox. The app starts the sidecar (with the main window, or a few seconds after a launch with recents),
   grants each window one folder by a random token on the sidecar's stdin, and revokes it when the window closes
   (`src-tauri/src/sidecar.rs`). What else a local window may do is the commands its capability names
