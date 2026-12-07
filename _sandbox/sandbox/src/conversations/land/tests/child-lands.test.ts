@@ -122,6 +122,19 @@ describe("where a child's work went, as its parent reads it beside the report", 
         expect(childLandingWords(again, "sub-a")).toContain("wait on its branch for you");
     });
 
+    it("tells a parent on a runner the work went to the main tree, waiting for the owner or landed there", () => {
+        const onRunner = familyOf({ placement: { kind: "worktree", branch: "agent/home-1", repos: ROOT, runner: "omen" } }, {});
+        expect(childLandingWords(onRunner, "sub-a")).toContain('You run on the runner "omen"');
+        expect(childLandingWords(onRunner, "sub-a")).toContain("wait there for the owner's Land");
+        const child = onRunner.entry("sub-a");
+        if (child === undefined || child.placement.kind !== "worktree") {
+            throw new Error("fixture");
+        }
+        const inMain = { ...child, placement: { ...child.placement, repos: [{ repo: "root", base: "cut", landedTip: "tip" }] } };
+        const after = { entry: (id: string) => (id === "sub-a" ? inMain : onRunner.entry(id)) };
+        expect(childLandingWords(after, "sub-a")).toContain("they have landed there");
+    });
+
     it("tells any other parent the work is already in its checkout", () => {
         const agents = familyOf({}, {});
         const child = agents.entry("sub-a");

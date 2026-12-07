@@ -42,12 +42,20 @@ export const recordedTargetOf = (agents: LandTargetDeps["agents"], child: Isolat
         return { kind: "main", ruled: false };
     }
     // A runner's checkout is its own, on another machine; the one here is a mirror the runner resets at every turn.
-    if (parent.placement.runner !== undefined) {
+    if (runnerOfParent(parent) !== undefined) {
         return OWN;
     }
     const carried = new Set(parent.placement.repos.map(({ repo }) => repo));
     return child.placement.repos.every(({ repo }) => carried.has(repo)) ? { kind: "parent", parent: parentId } : OWN;
 };
+
+// The runner a parent's turns run on, which is why its children land on their own: this sandbox cannot write into that
+// checkout, so a child is cut from the main line and lands there under the landing rules, as any conversation's work
+// does. The parent hears it as it spawns and beside each report (child-lands.ts runnerParentWords): the spawn tool's own
+// words promise its checkout, and two children of one such parent sat on the owner's board as "ready to land" while the
+// parent still counted on taking them (2026-12-07). Undefined for any other parent.
+export const runnerOfParent = (parent: Pick<PersistedAgent, "placement" | "archivedAt"> | undefined): string | undefined =>
+    parent === undefined || parent.archivedAt !== undefined || parent.placement.kind !== "worktree" ? undefined : parent.placement.runner;
 
 export const landTargetOf = async (deps: LandTargetDeps, child: IsolatedAgent): Promise<LandTarget> => {
     const recorded = recordedTargetOf(deps.agents, child);

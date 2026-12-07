@@ -40,7 +40,8 @@ import {
     type SubagentTurn,
     type SubagentWaitOptions,
 } from "./subagents.js";
-import { childLandingWords, sayToParent } from "../../conversations/land/child-lands.js";
+import { childLandingWords, runnerParentWords, sayToParent } from "../../conversations/land/child-lands.js";
+import { runnerOfParent } from "../../conversations/land/land-target.js";
 import { endPause, pauseChild } from "./paused-children.js";
 import { FAN_OUT, type Lane, sameLane, siblingNewsWords } from "./fan-out-governor.js";
 import { waitForWork, type WorkWaitOutcome } from "./waiting/work-wait.js";
@@ -876,6 +877,12 @@ const askAbout = (kid: ChildRecord, move: ChildMove, childId: string, message: s
     ...wordsAsk(message),
 });
 
+// A parent on a runner cannot take the child's work, which the spawn tool's own words promise (land-target.ts runnerOfParent).
+const runnerParentNote = (services: Pick<Services, "agents">, parentId: string): string | undefined => {
+    const runner = runnerOfParent(services.agents.entry(parentId));
+    return runner === undefined ? undefined : runnerParentWords(runner);
+};
+
 // A started child's answer: where it runs first, then whatever else its start has to say.
 // `held`: the child has not started, and its note leads with why it waits.
 const startedWith = (id: string, parts: readonly (string | undefined)[], held = false): ChildSpawnResult => {
@@ -1082,6 +1089,7 @@ const startChild = async (
         return startedWith(id, [
             held,
             placed.note,
+            runnerParentNote(services, parent.conversationId),
             repointed === undefined ? undefined : repointedNote(childRunOf(asked), repointed),
             governed.note,
             siblingNewsWords(FAN_OUT.news(provider)),

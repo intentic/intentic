@@ -4,7 +4,7 @@ import type { LandConflict } from "@intentic/sandbox-contract/schemas/agents";
 import type { WorkspaceEvent } from "@intentic/sandbox-contract/schemas/automations";
 import type { Services } from "../../composition.js";
 import { parentOfActor } from "../../auth/principal.js";
-import { holdsChildren, recordedTargetOf } from "./land-target.js";
+import { holdsChildren, recordedTargetOf, runnerOfParent } from "./land-target.js";
 import type { LandStanding } from "./standing.js";
 import { conversationProfile, isIsolated, type PersistedAgent } from "../registry/agents-store.js";
 import { deliverWake } from "../../seams/wake-delivery.js";
@@ -98,10 +98,27 @@ const heldWords = (childId: string, files: number): string =>
     "from a shell). Work you leave unmerged never lands.";
 
 /**
+ * What a parent running on a runner is told of a child it starts (land-target.ts runnerOfParent): its checkout is out of
+ * reach, so the child neither reads the parent's unlanded edits nor brings its own back into them.
+ */
+export const runnerParentWords = (runner: string): string =>
+    `You run on the runner "${runner}", whose checkout this sandbox cannot write into, so this subagent is cut from the main line, ` +
+    "not from your current work, and its finished work lands in the main tree on its own, under the owner's landing rules " +
+    "(where they hold it, it waits for the owner's Land): nothing of it comes into your checkout, and it never reads your " +
+    "unlanded edits. Give it work that stands without them, or do that part yourself.";
+
+// Where such a child's work stands once its turn ended: in the main tree, or waiting for the owner there.
+const runnerChildWords = (runner: string, landed: boolean, files: number): string =>
+    `You run on the runner "${runner}", so its changes (${fileCount(files)}) went to the main tree, not your checkout: ${ 
+    landed
+        ? "they have landed there, and reach your checkout when your branch next moves onto the main line."
+        : "they wait there for the owner's Land, under the landing rules. Build nothing of yours on them until they land."}`;
+
+/**
  * Where a settled child's work went, as its parent reads it beside the report: in the parent's own checkout, as an
  * in-process subagent's edits are, or held off it by a clash with the parent's edits, with the door that brings it in.
- * Undefined for a child that lands as any conversation does (its parent cannot take its work), and for one whose
- * turn left nothing to bring.
+ * Undefined for a child that lands as any conversation does because its parent is gone or filed away, and for one
+ * whose turn left nothing to bring; a parent on a runner hears that its child's work went to the main tree instead.
  */
 export const childLandingWords = (
     agents: { readonly entry: (id: string) => PersistedAgent | undefined; readonly standingOf?: (id: string) => LandStanding },
@@ -113,7 +130,9 @@ export const childLandingWords = (
     }
     const target = recordedTargetOf(agents, child);
     if (target.kind === "main" && target.ruled) {
-        return undefined;
+        const runner = runnerOfParent(agents.entry(parentOfActor(child.identity.startedBy) ?? ""));
+        const files = child.landing.diff?.files ?? 0;
+        return runner === undefined || files === 0 ? undefined : runnerChildWords(runner, child.placement.repos.some(({ landedTip }) => landedTip !== undefined), files);
     }
     const where = target.kind === "parent" ? "your checkout" : "the main tree you work in";
     const clashing = conflictPaths(child.landing.conflicts ?? []);
