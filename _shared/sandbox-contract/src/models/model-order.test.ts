@@ -1,4 +1,14 @@
-import { compareModelIds, compareUnrankedModelIds, familyOf, namesThinking, releaseOf, tierRankOf } from "./model-order.js";
+import {
+    compareModelIds,
+    compareUnrankedModelIds,
+    familyOf,
+    FRONTIER_LINES,
+    frontierLineOf,
+    isFrontierModel,
+    namesThinking,
+    releaseOf,
+    tierRankOf,
+} from "./model-order.js";
 
 // The order every provider's catalog is served and browsed in; only Anthropic's catalog arrives ranked, the rest hand
 // back sets, so their registry order is not a preference.
@@ -184,4 +194,70 @@ test("names the thinking rows, and only those", () => {
     expect(namesThinking("gpt-oss-120b-medium")).toBe(true);
     expect(namesThinking("kimi-k2-thinking")).toBe(true);
     expect(namesThinking("kimi-k2")).toBe(false);
+});
+
+test.each([
+    "claude-opus-5-5",
+    "claude-opus-4-8",
+    "claude-opus-4-1-20250805",
+    "claude-fable-5-1",
+    // A routed channel's thinking variant, the CLI's context suffix and a provider prefix name the same model.
+    "claude-opus-5-5-high",
+    "claude-opus-4-6-thinking",
+    "claude-opus-5-5[1m]",
+    "anthropic/claude-opus-5-5",
+    "gpt-5.5",
+    "gpt-6",
+    "gpt-5.6-sol",
+    "gpt-6-astra",
+    "gpt-5-codex",
+    "gpt-5.1-codex-max",
+    "gemini-3-pro",
+    "gemini-3.1-pro-low",
+    "gemini-pro-agent",
+    "grok-4",
+    "grok-4-latest",
+    "grok-4.20-0309-reasoning",
+])("%s is on the frontier", (id) => {
+    expect(isFrontierModel(id)).toBe(true);
+});
+
+test.each([
+    "claude-sonnet-5-5",
+    "claude-haiku-4-5-20251001",
+    "claude-opus-3",
+    "gpt-5.6-terra",
+    "gpt-5.6-luna",
+    // Overtaken by Astra from 6, and on the weaker side of FreeHand's crossover.
+    "gpt-6-sol",
+    "gpt-5.4-mini",
+    "gpt-oss-120b-medium",
+    "gpt-4.1",
+    "gemini-3-flash",
+    "gemini-3-flash-lite",
+    "gemini-2.5-pro",
+    "grok-3",
+    "grok-4-fast",
+    "grok-code-fast-1",
+    // Ids no tier word ranks: modelRungOf puts them on the top rung, and this table does not trust them unlisted.
+    "kimi-k3",
+    "glm-5",
+    "muse-spark-1.2",
+    "",
+])("%s is not", (id) => {
+    expect(isFrontierModel(id)).toBe(false);
+});
+
+test("a turn that names no model is not on the frontier", () => {
+    expect(isFrontierModel(undefined)).toBe(false);
+});
+
+test("an id is answered with the line that put it there", () => {
+    expect(frontierLineOf("claude-opus-5-5")).toMatchObject({ family: "claude-opus", vendor: "Anthropic" });
+    expect(frontierLineOf("gpt-5.1-codex-max")).toMatchObject({ family: "gpt-codex", vendor: "OpenAI" });
+});
+
+test("every line is listed once", () => {
+    const families = FRONTIER_LINES.map((line) => line.family);
+    expect(new Set(families).size).toBe(families.length);
 });

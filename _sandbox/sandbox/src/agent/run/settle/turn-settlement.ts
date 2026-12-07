@@ -173,6 +173,7 @@ export const costOf = (
     | "openingCacheCreationTokens"
     | "promptFingerprint"
     | "outputRepairs"
+    | "contextPrune"
 > => {
     const bill = usage ?? { kind: "usage" };
     // A turn with usage frames that carried tokens but no costUsd is unpriced, distinct from a turn with no usage
@@ -192,6 +193,8 @@ export const costOf = (
         ...opt("promptFingerprint", bill.promptFingerprint),
         // What the Pi extension repaired in a weak model's output, summed over the turn's frames.
         ...opt("outputRepairs", bill.outputRepairs),
+        // What the agent cleared from its own context, summed over the turn's frames (context-prune.ts).
+        ...opt("contextPrune", bill.contextPrune),
     };
 };
 

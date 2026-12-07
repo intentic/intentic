@@ -38,6 +38,7 @@ import type { TurnRelay } from "../../runtimes/daemon-tools/turn-relay.js";
 import type { BackgroundJobSeed } from "../tools/jobs/background-jobs.js";
 import type { EditReviewer } from "../verification/agent-diagnostics.js";
 import type { TurnChecks } from "../run/turn-checks.js";
+import type { MeterLine } from "../run/spend/meter-line.js";
 import type { MainCatchUp } from "../run/main-catch-up.js";
 import type { TurnAllowance } from "./harness-credentials.js";
 import type { ParkedCards } from "../../conversations/actor/parked-cards.js";
@@ -115,6 +116,12 @@ export interface TurnSpec {
     // records, the terminal hand-off) say it exists in one line and point at the intentic skill's reference for the rest
     // (decide/experiments.ts guidanceOnDemand); absent tells them in full.
     readonly guidanceOnDemand?: boolean;
+    // The guidance describes the sandbox and leaves out how to work (prompt/guidance.ts lean form), on a turn nobody reads
+    // along whose model is frontier tier (decide/experiments.ts guidanceLean); absent sends the full block.
+    readonly guidanceLean?: boolean;
+    // Each tool result carries a line saying the context's size against the window, the turn's spend and its minutes
+    // (decide/experiments.ts meterLine); the Claude Code loop only.
+    readonly meterLine?: boolean;
     // Mid-turn steering queue; when present the turn streams input and pushed messages inject between tool calls.
     readonly steering?: SteeringQueue;
 }
@@ -224,6 +231,9 @@ export interface TurnTools {
     // False where the Claude Code loop withheld the `watch` server (harness-servers.ts watchServerFor); absent reads as
     // mounted, so the guidance names it only where it can be called.
     readonly watch?: boolean;
+    // The context prune tool (run/harness/prune/context-prune.ts): the Claude Code loop mounts it beside its own servers, since
+    // applying a prune restarts the CLI mid-turn; absent or false offers no such tool.
+    readonly contextPrune?: boolean;
     // What this runtime's tool list puts ahead of `<server>_<tool>` for the turn's MCP tools, where it is not
     // `mcp__<server>__<tool>`: OpenCode's per-conversation prefix (runtimes/opencode/opencode-mcp.ts). Set by the arm that
     // knows it, read by the guidance that names those tools (agent/prompt/guidance/runtime-guidance.ts).
@@ -383,6 +393,9 @@ export interface TurnHooks {
     // whose every channel passes the daemon (privacy `hooks`: Cursor). Absent: nothing to read for (the shield off, the
     // provider trusted here) or the gateway covers the runtime.
     readonly privacy?: TurnShield;
+    // The line after a tool result saying what the turn has spent (run/spend/meter-line.ts), on a Claude Code turn in
+    // that experiment's arm (TurnSpec.meterLine); absent, none is said.
+    readonly meterLine?: MeterLine;
 }
 
 export interface AgentRequest<C extends TurnCredential = TurnCredential> {

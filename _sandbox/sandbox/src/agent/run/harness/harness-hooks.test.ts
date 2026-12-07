@@ -9,6 +9,7 @@ import { noIsolation } from "../../../conversations/worktrees/isolation.testing.
 import type { TurnContext } from "../../providers/adapter.js";
 import { context } from "../turn/turn-plan.testing.js";
 import { harnessHooks, type HarnessHooksDeps, ruleCommandIn } from "./harness-hooks.js";
+import { MeterLine } from "../spend/meter-line.js";
 import { forgetNamespaceEntry, registerMountEntry } from "../../../workload/namespace-entry.js";
 
 // Which turns the repositories' `turn` checks are bound to: an isolated conversation's, and only where a repository
@@ -41,6 +42,16 @@ test("the repositories' turn checks are bound to an isolated conversation's turn
     expect(Object.keys(harnessHooks(deps, await isolated(), [], []))).not.toContain("turnChecks");
     // The shared tree carries everyone's uncommitted work, so a check of it would charge this turn with theirs.
     expect(Object.keys(harnessHooks(deps, context, [], TURN_CHECKS))).not.toContain("turnChecks");
+});
+
+// A turn in the meter-line experiment's arm (TurnSpec.meterLine, decide/experiments.ts) gets a meter of its own, which the
+// runner feeds the stream and whose hooks say the line; any other turn gets none.
+test("a turn in the meter line's arm is planned with a meter of its own, and one outside it with none", () => {
+    const deps = depsHolding(undefined);
+    const metered = { ...context, base: { ...context.base, spec: { ...context.base.spec, meterLine: true } } };
+    expect(harnessHooks(deps, metered, [], []).meterLine).toBeInstanceOf(MeterLine);
+    expect(harnessHooks(deps, metered, [], []).meterLine).not.toBe(harnessHooks(deps, metered, [], []).meterLine);
+    expect(harnessHooks(deps, context, [], []).meterLine).toBeUndefined();
 });
 
 test("rule commands carry the issued reference, refusing stale and reconstructed anchors without a numeric downgrade", async () => {

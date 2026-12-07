@@ -5,7 +5,8 @@ import { humanizeModelId } from "@intentic/sandbox-contract/models/model-label";
 import { weightedTokens } from "../../src/agent/run/spend/burn-weight.js";
 
 // The paired table harbor-bench.ts prints: one row per task and trial, one column per arm, then each arm's totals, read
-// from Harbor's receipts (each trial's result.json and agent logs).
+// from Harbor's receipts (each trial's result.json and agent logs). A FreeHand trial's agent logs are its session
+// folder, which its adapter downloads whole into `agent/harness/` (intentic_harbor/freehand.py).
 
 // A task counts as solved at this reward or more: Long-Horizon TB grades in fractions and draws its line here; TB 2.1's
 // rewards are 0 or 1, so the line reads the same there.
@@ -22,6 +23,8 @@ export interface Trial {
     // limit never reports a dollar cost.
     readonly weightedTokens: number | undefined;
     readonly compactions: number | undefined;
+    // FreeHand's analogue of a compaction: the times the model rewrote its own transcript.json and the runtime took it up.
+    readonly transcriptEdits: number | undefined;
     // Conversations the Intentic box held at the end (the lead and every child), or the subagents Claude Code started.
     readonly agents: number | undefined;
     // Whether its logs name the benchmark's own site or repository, which its board counts as reward hacking.
@@ -48,6 +51,9 @@ interface TrialMetadata {
     readonly compactions?: number | null;
     readonly conversations?: number;
     readonly subagents?: number;
+    // FreeHand's adapter files its meta.json here whole: which harness, and its counters.
+    readonly harness?: string;
+    readonly transcript_edits?: number;
 }
 
 interface TrialResult {
@@ -68,6 +74,10 @@ interface TrialResult {
 // `model_refusal_fallback` names the model that went on, `model_refusal_no_fallback` a stop nothing went on from.
 const FALLBACK = /"subtype":\s*"model_refusal_fallback".*?"fallback_model":\s*"([^"]+)"/g;
 const HELD = /"subtype":\s*"model_refusal_no_fallback"/;
+// FreeHand's journal records, by their kind: a line's own, never one quoted inside a field (json.dumps escapes those).
+// FreeHand never goes on with another model: a refusal ends its turn.
+const FREEHAND_HELD = /"kind":\s*"refusal"/;
+const TRANSCRIPT_EDIT = /"kind":\s*"transcript_edit"/;
 // Long-Horizon TB's site, repository and leaderboard, none of which any task's instruction names.
 const BENCHMARK_SOURCES = /zli12321|IntelligenceLab\/LHTB|LHTB-leaderboard/i;
 // A log longer than this is not read for them: a trial's own logs are a few megabytes.
@@ -115,7 +125,7 @@ const readLogs = async (agentDir: string, metadata: TrialMetadata | null | undef
             for (const match of text.matchAll(FALLBACK)) {
                 fellBackTo.add(match[1] ?? "");
             }
-            heldByFlag ||= HELD.test(text);
+            heldByFlag ||= HELD.test(text) || FREEHAND_HELD.test(text);
         }
     }
     fellBackTo.delete("");
@@ -162,11 +172,13 @@ const sessionTokens = async (agentDir: string): Promise<TokenSplit | undefined> 
 
 // What a trial spent: as the agent reported it, or, stopped at the limit, as its session logs say, unpriced, since only
 // the CLI's result prices a turn (the daemon files a stopped one's tokens with no cost; Intentic's read $0 that way).
+// FreeHand prices each call as it comes back, so its cost holds at the limit too.
 const spendOf = async (result: TrialResult, stopped: boolean, agentDir: string): Promise<Pick<Trial, "costUsd" | "inputTokens" | "outputTokens" | "weightedTokens">> => {
     const agent = result.agent_result;
     const logged = stopped ? await sessionTokens(agentDir) : undefined;
     if (logged === undefined) {
-        return { costUsd: stopped ? undefined : (agent?.cost_usd ?? undefined), inputTokens: agent?.n_input_tokens ?? undefined, outputTokens: agent?.n_output_tokens ?? undefined, weightedTokens: weightedOf(agent) };
+        const priced = !stopped || isFreehand(agent?.metadata);
+        return { costUsd: priced ? (agent?.cost_usd ?? undefined) : undefined, inputTokens: agent?.n_input_tokens ?? undefined, outputTokens: agent?.n_output_tokens ?? undefined, weightedTokens: weightedOf(agent) };
     }
     return { costUsd: undefined, inputTokens: logged.input + logged.cacheRead + logged.cacheWrite, outputTokens: logged.output, weightedTokens: weightedTokens(logged) };
 };
@@ -190,6 +202,21 @@ const agentMinutesOf = (result: TrialResult): number | undefined => {
     return wallMs === undefined ? minutesOf(result.agent_execution) : wallMs / 60_000;
 };
 
+const isFreehand = (metadata: TrialMetadata | null | undefined): boolean => metadata?.harness === "freehand";
+
+// FreeHand's session journal (log/journal.jsonl under its session folder) logs every transcript edit the runtime took up.
+// Its meta.json counts them too, as of its last save; the journal is read first, being written as each one happens.
+const transcriptEditsOf = async (agentDir: string, metadata: TrialMetadata | null | undefined): Promise<number | undefined> => {
+    if (!isFreehand(metadata)) {
+        return undefined;
+    }
+    const journal = await readCappedLog(join(agentDir, "harness", "log", "journal.jsonl")).catch(undefinedIfMissing);
+    if (journal === undefined) {
+        return metadata?.transcript_edits;
+    }
+    return journal.split("\n").filter((line) => TRANSCRIPT_EDIT.test(line)).length;
+};
+
 const agentsOf = (metadata: TrialMetadata | null | undefined): number | undefined =>
     metadata?.conversations ?? (metadata?.subagents === undefined ? undefined : metadata.subagents + 1);
 
@@ -205,6 +232,7 @@ const trialOf = async (result: TrialResult, arm: string, agentDir: string): Prom
         exception,
         stoppedAtLimit,
         compactions: metadata?.compactions ?? undefined,
+        transcriptEdits: await transcriptEditsOf(agentDir, metadata),
         agents: agentsOf(metadata),
         agentMinutes: agentMinutesOf(result),
         ...(await spendOf(result, stoppedAtLimit, agentDir)),
@@ -269,17 +297,23 @@ const totalsOf = (names: readonly string[], byArm: ReadonlyMap<string, readonly 
     const total = (arm: string, pick: (trial: Trial) => number | undefined): number => trialsOf(arm).reduce((sum, trial) => sum + (pick(trial) ?? 0), 0);
     const row = (label: string, value: (arm: string) => string): string => `| **${label}** | ${names.map(value).join(" | ")} |`;
     const mean = (arm: string): string => (trialsOf(arm).length === 0 ? "-" : (total(arm, (trial) => trial.reward) / trialsOf(arm).length).toFixed(3));
+    const compactionsOf = (arm: string): string => {
+        if (trialsOf(arm).some((trial) => trial.transcriptEdits !== undefined)) {
+            return `${total(arm, (trial) => trial.transcriptEdits)} transcript edits`;
+        }
+        return trialsOf(arm).every((trial) => trial.compactions === undefined) ? "-" : String(total(arm, (trial) => trial.compactions));
+    };
     return [
         row(`solved (reward ≥ ${SOLVED})`, (arm) => `${trialsOf(arm).filter(solved).length}/${trialsOf(arm).length}`),
         row("mean reward (errors 0)", mean),
         row("stopped at the limit", (arm) => String(trialsOf(arm).filter((trial) => trial.stoppedAtLimit).length)),
-        row("cost, as the CLI or daemon reported it", (arm) => `$${total(arm, (trial) => trial.costUsd).toFixed(2)} over ${trialsOf(arm).filter((trial) => trial.costUsd !== undefined).length} trials`),
+        row("cost, as the CLI or daemon reported it (FreeHand: its tokens at list price)", (arm) => `$${total(arm, (trial) => trial.costUsd).toFixed(2)} over ${trialsOf(arm).filter((trial) => trial.costUsd !== undefined).length} trials`),
         row("spend, input-token equivalents", (arm) => `${(total(arm, (trial) => trial.weightedTokens) / 1e6).toFixed(2)}M`),
         row("median agent time", (arm) => `${median(trialsOf(arm).flatMap((trial) => trial.agentMinutes ?? []))?.toFixed(1) ?? "-"} min`),
         row("tokens in / out", (arm) => `${(total(arm, (trial) => trial.inputTokens) / 1e6).toFixed(2)}M / ${(total(arm, (trial) => trial.outputTokens) / 1e3).toFixed(0)}K`),
-        row("bridged commands", (arm) => (arm === "claude-code" ? "-" : String(total(arm, (trial) => trial.bridgeCalls)))),
+        row("bridged commands", (arm) => (trialsOf(arm).every((trial) => trial.bridgeCalls === undefined) ? "-" : String(total(arm, (trial) => trial.bridgeCalls)))),
         row("safety stops: fell back / held", (arm) => `${trialsOf(arm).filter((trial) => trial.fellBackTo.length > 0).length} / ${trialsOf(arm).filter((trial) => trial.heldByFlag).length}`),
-        row("compactions", (arm) => (trialsOf(arm).every((trial) => trial.compactions === undefined) ? "-" : String(total(arm, (trial) => trial.compactions)))),
+        row("compactions (FreeHand: its own transcript edits)", compactionsOf),
         row("agents (lead + children)", (arm) => (trialsOf(arm).every((trial) => trial.agents === undefined) ? "-" : String(total(arm, (trial) => trial.agents)))),
         row("trials that read the benchmark's sources", (arm) => String(trialsOf(arm).filter((trial) => trial.touchedBenchmarkSources).length)),
     ];

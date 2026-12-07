@@ -84,6 +84,9 @@ export interface GuidanceFacts {
     // The on-demand arm (decide/experiments.ts guidanceOnDemand): the paragraphs about a mounted capability a turn
     // rarely needs say it exists in one line and point at the intentic skill's reference for the rest. Absent reads as off.
     readonly onDemand?: boolean;
+    // The lean form (decide/experiments.ts guidanceLean): on a turn nobody reads along whose model is frontier tier, the
+    // block describes the sandbox and leaves out how to work (guidance.ts says which entries). Absent reads as off.
+    readonly lean?: boolean;
     // The owner's night hours, where they are in force as the turn starts (agent/night/night-hours.ts).
     readonly night?: NightNow | undefined;
     // The owner's standing go-ahead, as the turn was planned (decide/proceed.ts): carry on rather than stop to ask.

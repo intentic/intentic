@@ -7,27 +7,25 @@ import { parseArgs } from "node:util";
 import { sleep } from "@intentic/base/async";
 import { undefinedIfMissing } from "@intentic/base/errors";
 import { STATE_DIR, WORKSPACE_ROOT } from "@intentic/constants";
-import { opt } from "../../src/opt.js";
 import { docker, dockerOk } from "../docker.js";
+import { ARMS, type ArmName, agentConfig, CLAUDE_VERSION, credentialsFor, DEFAULT_ARMS, EFFORT, harborCommand, isArm } from "./harbor-arms.js";
 import { report } from "./harbor-report.js";
 
 // Paired Harbor runs: the same tasks for Harbor's own Claude Code (installed in each task's container), Claude Code alone
 // reaching the task through the bridge, and Intentic as shipped through the same bridge (intentic_harbor/agents.py).
 // Bridged Claude Code minus native Claude Code is what working through the bridge costs; Intentic minus bridged Claude
-// Code is what Intentic's layer adds. Every arm runs Opus 5.5 at high effort, at once, so they share the machine's load.
+// Code is what Intentic's layer adds. FreeHand, Microsoft's harness, runs on the same tasks through its own adapter when
+// named (intentic_harbor/freehand.py). Every arm runs Opus 5.5 at high effort, at once, so they share the machine's load.
 //
 // pnpm --filter @intentic/sandbox bench:harbor                      # the pilot: 10 TB 2.1 tasks x 3 arms x 1 trial
 // pnpm --filter @intentic/sandbox bench:harbor --arms intentic --tasks fix-git,sqlite-db-truncate --trials 3
 // pnpm --filter @intentic/sandbox bench:harbor --report tb21-pilot  # the table again, from the receipts
 // pnpm --filter @intentic/sandbox bench:harbor --suite lhtb --arms intentic,claude-code-bridged   # Long-Horizon TB pilot
+// pnpm --filter @intentic/sandbox bench:harbor --arms intentic,freehand                            # Intentic beside FreeHand
 //
-// Needs docker, uv and CLAUDE_CODE_OAUTH_TOKEN (claude setup-token prints one), and spends real tokens.
+// Needs docker, uv and CLAUDE_CODE_OAUTH_TOKEN (claude setup-token prints one), ANTHROPIC_API_KEY for the freehand arm,
+// and spends real tokens.
 
-const HARBOR = "harbor==0.27.0";
-const MODEL = "anthropic/claude-opus-5-5";
-const EFFORT = "high";
-// Claude Code's version in the sandbox image the Intentic arm runs, so all three arms run the same harness underneath.
-const CLAUDE_VERSION = "2.1.332";
 // Receipts go where the owner can open them, and where the docker engine sees the same path for its bind mounts.
 const JOBS = join(WORKSPACE_ROOT, STATE_DIR, "records/artifacts/harbor/jobs");
 
@@ -89,22 +87,13 @@ const SUITES = {
 type SuiteName = keyof typeof SUITES;
 const isSuite = (name: string): name is SuiteName => Object.hasOwn(SUITES, name);
 
-// Each arm's agent as Harbor's job config names it: a built-in agent by name, ours by import path.
-const ARMS = {
-    "claude-code": { agent: { name: "claude-code" }, kwargs: [`version=${CLAUDE_VERSION}`], env: { CLAUDE_FORCE_OAUTH: "1" } },
-    "claude-code-bridged": { agent: { import_path: "intentic_harbor.agents:BareClaudeBridgedAgent" }, kwargs: [`image=ademark-bare-cli:${CLAUDE_VERSION}`], env: {} },
-    intentic: { agent: { import_path: "intentic_harbor.agents:IntenticAgent" }, kwargs: [], env: {} },
-} as const;
-type ArmName = keyof typeof ARMS;
-const isArm = (name: string): name is ArmName => Object.hasOwn(ARMS, name);
-
 // A run is named after the day it started, in UTC, so runs from different machines sort the same way.
 const utcDay = new Date().toISOString().slice(0, 10);
 
 const { values } = parseArgs({
     options: {
         suite: { type: "string", default: "tb21" },
-        arms: { type: "string", default: Object.keys(ARMS).join(",") },
+        arms: { type: "string", default: DEFAULT_ARMS.join(",") },
         tasks: { type: "string", default: "pilot" },
         dataset: { type: "string" },
         trials: { type: "string", default: "1" },
@@ -208,32 +197,28 @@ const startCapture = async (): Promise<string> => {
     return ca;
 };
 
-// The arm's agent in a job config file: the one way to give it the suite's time limit (override_timeout_sec), which
-// Harbor's command line has no flag for and drops when `-a` names the agent.
-const agentConfig = async (arm: ArmName): Promise<string> => {
+// The arm's agent in a job config file (harbor-arms.ts says why a file).
+const agentConfigFile = async (arm: ArmName): Promise<string> => {
     const file = join(await mkdtemp(join(tmpdir(), "harbor-config-")), `${arm}.json`);
-    const agent = { ...ARMS[arm].agent, model_name: MODEL, ...opt("override_timeout_sec", suite.agentTimeoutSec) };
-    await writeFile(file, `${JSON.stringify({ agents: [agent] }, null, 2)}\n`);
+    await writeFile(file, `${JSON.stringify({ agents: [agentConfig(arm, suite.agentTimeoutSec)] }, null, 2)}\n`);
     return file;
 };
 
-const runArm = async (arm: ArmName, token: string, proxy: string | undefined, captureCa: string | undefined): Promise<number> => {
+const runArm = async (arm: ArmName, credential: string, proxy: string | undefined, captureCa: string | undefined): Promise<number> => {
     const spec = ARMS[arm];
     const intentic = { image: values.image, dev: values.dev, capture_ca: captureCa };
     const extra = arm === "intentic" ? Object.entries(intentic).flatMap(([key, value]) => (value === undefined ? [] : ["--ak", `${key}=${value}`])) : [];
     // Asked to hold on a flag: Harbor's own agent through the CLI's own switch, the bridged ones through their option.
-    const asking = values["ask-on-flag"] ? (arm === "claude-code" ? ["--ae", "CLAUDE_CODE_DISABLE_REFUSAL_FALLBACK=1"] : ["--ak", "ask_on_flag=true"]) : [];
+    // FreeHand has nothing to switch: it never goes on with another model, a refusal ends its turn.
+    const asking = !values["ask-on-flag"] || arm === "freehand" ? [] : arm === "claude-code" ? ["--ae", "CLAUDE_CODE_DISABLE_REFUSAL_FALLBACK=1"] : ["--ak", "ask_on_flag=true"];
     const proxyEnv = proxy === undefined ? {} : { http_proxy: proxy };
-    const env = Object.entries({ ...spec.env, ...proxyEnv, CLAUDE_CODE_OAUTH_TOKEN: token }).flatMap(([name, value]) => ["--ae", `${name}=${value}`]);
+    const env = Object.entries({ ...spec.env, ...proxyEnv, [spec.credential]: credential }).flatMap(([name, value]) => ["--ae", `${name}=${value}`]);
     const verifierEnv = proxy === undefined ? [] : ["--ve", `http_proxy=${proxy}`];
     const args = [
-        "-q",
-        "--from",
-        HARBOR,
-        "harbor",
+        ...harborCommand(arm),
         "run",
         "-c",
-        await agentConfig(arm),
+        await agentConfigFile(arm),
         "-d",
         dataset,
         // Harbor matches full task names (`terminal-bench/fix-git`) with fnmatch; a bare name matches under any org.
@@ -266,14 +251,11 @@ const runArm = async (arm: ArmName, token: string, proxy: string | undefined, ca
 if (values.report !== undefined) {
     process.stdout.write(`${await report(values.jobs, values.report.split(","), arms)}\n`);
 } else {
-    const token = process.env["CLAUDE_CODE_OAUTH_TOKEN"];
-    if (token === undefined || token === "") {
-        throw new Error("CLAUDE_CODE_OAUTH_TOKEN is not set");
-    }
+    const credentials = credentialsFor(arms, process.env);
     if (arms.includes("claude-code-bridged")) {
         await ensureBareImage();
     }
-    if (arms.some((arm) => arm !== "claude-code")) {
+    if (arms.some((arm) => ARMS[arm].bridged)) {
         await ensureEgress();
     }
     if (values.capture && arms.some((arm) => arm !== "intentic")) {
@@ -283,12 +265,12 @@ if (values.report !== undefined) {
     const proxy = values.direct || suite.direct === true ? undefined : await ensureAptCache();
     // Arms started at once can trip over each other fetching the same new tasks into Harbor's cache: an arm whose Harbor
     // fails before it has made its job folder (seen once, on the pilot's second batch) is started once more.
-    const started = async (arm: ArmName): Promise<number> => {
-        const code = await runArm(arm, token, proxy, captureCa);
+    const started = async ([arm, credential]: readonly [ArmName, string]): Promise<number> => {
+        const code = await runArm(arm, credential, proxy, captureCa);
         const made = (await stat(join(values.jobs, `${prefix}-${arm}`)).catch(undefinedIfMissing)) !== undefined;
-        return code === 0 || made ? code : runArm(arm, token, proxy, captureCa);
+        return code === 0 || made ? code : runArm(arm, credential, proxy, captureCa);
     };
-    const codes = await Promise.all(arms.map(started));
+    const codes = await Promise.all(credentials.map(started));
     if (captureCa !== undefined) {
         await docker(["cp", `${CAPTURE}:/capture/.`, join(values.jobs, `${prefix}-capture`)]);
         await dockerOk(["rm", "-f", CAPTURE]);

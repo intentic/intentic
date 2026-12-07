@@ -23,6 +23,7 @@ import {
     secretValues,
     sessionKeyFromLog,
 } from "./cleaners.mjs";
+import { CEILING_CHARS, middleCut, selfBounded, withCutMarker } from "./bounded-output.mjs";
 import { pointCutMarkers } from "./output-cap.mjs";
 import { rustcStage } from "./rust-diagnostics.mjs";
 import { withSearchProbes } from "./search-probes.mjs";
@@ -219,6 +220,34 @@ const mustSkipSummaries = (stages, retained, footerLength, rawLength) =>
     stages.some((stage) => (stage.id === "templates" || stage.id === "search") && stage.saved > 0) &&
     (retained === undefined || footerLength > rawLength);
 
+// The lines that reach the footer: a command that bounds its own output (bounded-output.mjs) as it came, any other
+// through rustc and the cleaners.
+const cleanedInput = (input, { bounded, command, exitCode, enabled, values }) => {
+    if (bounded) {
+        return { lines: input, stages: [] };
+    }
+    const rust = rustcStage(input, enabled);
+    const cleaned = cleanLines(rust.lines, { command, exitCode, enabled, values });
+    return { lines: cleaned.lines, stages: [...rust.stages, ...cleaned.stages] };
+};
+
+// A bounded command's one trim, FreeHand's: past CEILING_CHARS the middle is cut, the marker and the footer naming the
+// retained whole. Redaction follows the cut, as it follows the cleaners: a line of megabytes is never handed to it.
+// `base` is what the footer is weighed against.
+const ceilingText = (body, { keep, exit, durationS, stages, enabled, values }) => {
+    const cut = middleCut(body);
+    const retained = cut === undefined ? undefined : keep();
+    const shown = cut === undefined ? body : withCutMarker(cut, retained);
+    stages.push(...(cut === undefined ? [] : [{ id: "ceiling", saved: body.length - shown.length }]));
+    const redacted = enabled.has("redact") ? redactText(shown, values) : shown;
+    stages.push(...(enabled.has("redact") ? [{ id: "redact", saved: shown.length - redacted.length }] : []));
+    if (cut === undefined) {
+        return { text: redacted === "" ? redacted : `${redacted}\n`, footed: false, base: redacted.length };
+    }
+    const handle = retained === undefined ? "" : ` · full: retrieve-output ${retained} [pattern]`;
+    return { text: `${redacted}\n--- [${exit}, ${durationS}s] middle cut at ${CEILING_CHARS} chars${handle}\n`, footed: true, base: redacted.length };
+};
+
 // Returns emitted text plus `stages` (pipeline order): raw minus the sum of stage.saved equals the result. `ansi`,
 // `footer` and `notes` are named too, though not registry cleaners, so the accounting has no unexplained remainder.
 // `retain(text)` keeps the unfiltered text and returns the path it can be retrieved from; called only when the footer
@@ -235,18 +264,19 @@ export const filterOutput = (
     const keep = () => retain?.(input.join("\n"));
     const rawCount = input.length;
     const stages = [{ id: "ansi", saved: raw.length - bodyBytes(input) }];
+    // A command that bounds its own output skips everything below but the ceiling and redaction. Any other gets
     // cargo/rustc diagnostics folded before every other stage, on success and failure alike (rust-diagnostics.mjs).
-    const rust = rustcStage(input, enabled);
-    const cleaned = cleanLines(rust.lines, { command, exitCode, enabled, values });
+    const bounded = enabled.has("bounded") && selfBounded(command, raw) === true;
+    const cleaned = cleanedInput(input, { bounded, command, exitCode, enabled, values });
     const lines = cleaned.lines;
-    stages.push(...rust.stages, ...cleaned.stages);
+    stages.push(...cleaned.stages);
     const body = bodyFromLines(lines, raw, exitCode);
     const { exit, telling } = exitClause(exitCode, pipeline, command);
     // Below rewrites the whole body, weighed the same way the line stages are. `guard`: if the result is longer than
     // raw, filtering failed, so raw goes back out — the last line of defence, not the first. What the command's own
     // exit and words say (`notes`) is appended after it: the guard judges filtering, and these are not filtering.
-    const emitted = (text, id, footed) => {
-        stages.push({ id, saved: bodyBytes(lines) - text.length });
+    const emitted = (text, id, footed, base = bodyBytes(lines)) => {
+        stages.push({ id, saved: base - text.length });
         let out = text;
         if (text.length > raw.length) {
             stages.push({ id: "guard", saved: text.length - raw.length });
@@ -260,6 +290,10 @@ export const filterOutput = (
         stages.push({ id: "notes", saved: out.length - noted.length });
         return { out: noted, stages };
     };
+    if (bounded) {
+        const ceiling = ceilingText(body, { keep, exit, durationS, stages, enabled, values });
+        return emitted(ceiling.text, "footer", ceiling.footed, ceiling.base);
+    }
     // cache, success only: a body identical to an earlier run this session collapses to the marker, no footer.
     if (exitCode === "0" && enabled.has("cache") && cacheStore !== undefined && body !== "" && body !== "(no notable output)") {
         const collapsed = collapseCached(body, command, cacheStore, keep);
@@ -388,7 +422,9 @@ export const conversationHeldOut = (conversationId, holdout, random = Math.rando
 
 // The ledger's row for one command. `conversationHash` (a short stable id, never the id itself) groups a conversation's
 // rows, which order by `ts`: every command runs in a process of its own, so no in-process counter outlives one.
-// `runName` links a later retrieve-output of this run's raw file back to the row.
+// `runName` links a later retrieve-output of this run's raw file back to the row. `bounded` is what the command
+// declared of its own output (bounded-output.mjs): true for a bound its output kept, false for one it broke, absent for
+// none; read in both arms and whatever the `bounded` switch, so the holdout can compare re-reads with and without it.
 const ledgerRow = (raw, out, { command, exitCode, durationS, enabled, heldOut, stages, conversationId, runName, now }) => {
     const matched = matchedCleaners(command, enabled);
     const row = {
@@ -411,6 +447,10 @@ const ledgerRow = (raw, out, { command, exitCode, durationS, enabled, heldOut, s
     }
     if (runName !== undefined && runName !== "") {
         row.runName = runName;
+    }
+    const bounded = selfBounded(command, raw);
+    if (bounded !== undefined) {
+        row.bounded = bounded;
     }
     return row;
 };

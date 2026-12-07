@@ -438,6 +438,18 @@
         "since": "2026-12-03"
       }
     ],
+    "contextPrune": [
+      {
+        "value": true,
+        "since": "unreleased"
+      }
+    ],
+    "contextPruneHoldout": [
+      {
+        "value": 0.5,
+        "since": "unreleased"
+      }
+    ],
     "continueWhenNeedMet": [
       {
         "value": true,
@@ -469,6 +481,18 @@
           "timeoutMinutes": 0
         },
         "since": "2026-12-03"
+      }
+    ],
+    "guidanceLean": [
+      {
+        "value": true,
+        "since": "unreleased"
+      }
+    ],
+    "guidanceLeanHoldout": [
+      {
+        "value": 0.5,
+        "since": "unreleased"
       }
     ],
     "guidanceOnDemand": [
@@ -553,6 +577,18 @@
       {
         "value": "resend",
         "since": "2026-12-03"
+      }
+    ],
+    "meterLine": [
+      {
+        "value": true,
+        "since": "unreleased"
+      }
+    ],
+    "meterLineHoldout": [
+      {
+        "value": 0.5,
+        "since": "unreleased"
       }
     ],
     "mode": [

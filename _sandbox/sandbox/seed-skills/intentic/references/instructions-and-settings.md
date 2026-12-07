@@ -83,7 +83,8 @@ and, on OpenCode, Pi, Cursor and ACP, the list of skills (those runtimes cannot 
 skills folder themselves). The map lists every area of the project with its size and purpose;
 `workspaceMapHoldout` is the share of conversations that open without it. The comparison shares
 (`workspaceMapHoldout`, `toolSearchHoldout`, `stableSystemPromptHoldout`,
-`coldTrimHoldout`, `toolHotSetHoldout`, `guidanceOnDemandHoldout`) assign whole conversations, not turns.
+`coldTrimHoldout`, `toolHotSetHoldout`, `guidanceOnDemandHoldout`, `guidanceLeanHoldout`, `meterLineHoldout`) assign whole conversations,
+not turns.
 
 `toolSearch` (on by default) keeps the descriptions of connected tools (browsers, devices, accounts, phones) out of
 every request until the agent looks one up with ToolSearch; the tools it uses every turn stay loaded. It applies to
@@ -117,6 +118,22 @@ the tools and pointing at the reference of this skill that holds the rest (`sand
 applies to the Claude Code loop. `guidanceOnDemandHoldout` (half by default) tells them in full for that share of
 conversations; the Tools page compares prompt size per request and, over conversations that used one of those
 capabilities, its calls, failed calls and tool lookups on both sides.
+
+`guidanceLean` (on by default) gives a turn nobody reads along (an automation, a scheduled run, a subagent) whose model
+is its vendor's frontier (Claude Opus 4 and later, Fable, GPT-5 and later with its Codex and Pro lines, GPT Sol before
+6 and Astra from 6, Gemini 3 Pro, Grok 4) a shorter instructions block: it says what is in the sandbox and what each tool
+is for, keeps every safety rule and the owner's own settings, and leaves out the advice on how to work (keeping a
+checklist, asking with the question card, entering plan mode, showing a page unasked); batching searches and not
+re-reading files stay, said as what a round trip costs. A turn a person reads along, or one on any
+other model, keeps the full block.
+`guidanceLeanHoldout` (half by default) sends the full block on those turns for that share of conversations; both sides
+record the block's size on each turn.
+`meterLine` (on by default) adds one line after each tool result of a Claude Code turn, a spawned child's and an
+unattended turn's included: `[harness] context 84.2k / 200k tokens · turn spend $1.23 · 14.2 min elapsed`. The window
+and the dollars appear once the sandbox has seen that model's first finished turn since it started; until then the
+window is left out and the spend is said in input-token equivalents. `meterLineHoldout` (half by default) runs that
+share of conversations without it; nothing on the Tools page shows it yet, and the arm is stamped on each turn's usage
+row (`meterLineArm`).
 
 A conversation another one spawned is told only what applies to a turn nobody reads along with: its questions go to
 the conversation that spawned it, and the lines about a person at the composer (the question card's, "nobody is

@@ -181,6 +181,8 @@ export interface SdkSystemPromptInput {
     // The on-demand guidance arm (decide/experiments.ts guidanceOnDemand): a rarely needed capability's paragraph is one
     // line pointing at the intentic skill's reference.
     readonly onDemand?: boolean;
+    // The lean guidance arm (decide/experiments.ts guidanceLean): the block describes the sandbox and leaves out how to work.
+    readonly lean?: boolean;
     // The owner's night hours, where they were in force as the turn was planned (agent/night).
     readonly night?: NightNow | undefined;
     // The owner's standing go-ahead, where the turn was planned with it (decide/proceed.ts).
@@ -233,7 +235,7 @@ export interface SdkSystemPromptInput {
 export interface PromptRequest {
     readonly spec: Pick<
         TurnSpec,
-        "model" | "systemPromptMode" | "systemPrompt" | "systemAppend" | "contextTrim" | "stablePrompt" | "guidanceOnDemand" | "spawnDepth" | "harnessProfile"
+        "model" | "systemPromptMode" | "systemPrompt" | "systemAppend" | "contextTrim" | "stablePrompt" | "guidanceOnDemand" | "guidanceLean" | "spawnDepth" | "harnessProfile"
     >;
     readonly policy: Pick<TurnPolicy, "unattended" | "night" | "proceed" | "posture" | "toolSearch">;
     readonly tools: Pick<
@@ -261,6 +263,7 @@ export const promptInputOf = ({ spec, policy, tools }: PromptRequest, terminal: 
     unattended: policy.unattended === true,
     ...opt("spawned", (spec.spawnDepth ?? 0) > 0 ? true : undefined),
     ...opt("onDemand", spec.guidanceOnDemand),
+    ...opt("lean", spec.guidanceLean),
     ...opt("night", policy.night),
     ...opt("proceed", policy.proceed),
     ...opt("posture", policy.posture),
@@ -291,6 +294,7 @@ export const harnessGuidanceFacts = ({
     unattended,
     spawned,
     onDemand,
+    lean,
     night,
     proceed,
     posture,
@@ -314,6 +318,7 @@ export const harnessGuidanceFacts = ({
     unattended,
     ...opt("spawned", spawned),
     ...opt("onDemand", onDemand),
+    ...opt("lean", lean),
     night,
     ...opt("proceed", proceed),
     ...opt("posture", posture),

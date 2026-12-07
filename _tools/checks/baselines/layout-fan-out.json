@@ -1,3 +1,7 @@
 {
-    "_extensions/viewers/src": 31
+    "_extensions/viewers/src": 31,
+    "_sandbox/output-cleaners/src": {
+        "count": 35,
+        "why": "every module the output filter reaches must sit flat in src/: the image copies them in one COPY layer into /usr/local/bin, where relative imports resolve beside the binary (Dockerfile, held by src/tests/agent-output-filter.test.mjs), so each filter stage adds a file here rather than a subfolder"
+    }
 }

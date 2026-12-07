@@ -284,6 +284,8 @@ export const honoured = (
             ...opt("systemAppend", placement.systemAppend),
             ...opt("stablePrompt", premise.stablePrompt),
             ...opt("guidanceOnDemand", premise.guidanceOnDemand),
+            ...opt("guidanceLean", premise.guidanceLean),
+            ...opt("meterLine", premise.meterLine),
             harnessProfile: premise.harnessProfile,
             ...opt("declaredWindow", facts.declared?.window),
             // A server on the owner's own hardware may take minutes to its first token: every loop waits for it.

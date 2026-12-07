@@ -116,6 +116,20 @@ test("new stages ledger their own savings and remain absent from holdout rows", 
     }
 });
 
+// What a command declares of its own output is ledgered in both arms, so the holdout can compare re-reads with and
+// without the bounded pass (bounded-output.mjs).
+test("ledgers whether a command bounded its own output, in both arms", () => {
+    const logsDir = tempDir();
+    const forty = `${Array.from({ length: 40 }, (_, index) => `src/a.ts:${index}:match`).join("\n")}\n`;
+    filterRun(forty, { command: "rg -n match | head -40", logsDir, runName: "b1.log" });
+    filterRun(LONG, { command: "cargo build | head -20", logsDir, runName: "b2.log" });
+    filterRun(LONG, { command: "./build.sh", logsDir, runName: "b3.log" });
+    filterRun(forty, { command: "rg -n match | head -40", logsDir, runName: "b4.log", holdout: 1, random: () => 0 });
+    const rows = parseStatsFile(readFileSync(join(logsDir, "filter-stats.jsonl"), "utf8"));
+    expect(rows.map((row) => row.bounded)).toEqual([true, false, undefined, true]);
+    expect(rows[3]).toMatchObject({ heldOut: true });
+});
+
 // One raw-output directory serves the whole sandbox: 30 files were minutes of a busy fleet's commands, and a footer's
 // path was gone before the agent followed it (the shinobi-society audit, 2026-11-17).
 test("raw-output retention keeps the newest 500 files, the one just written among them", () => {

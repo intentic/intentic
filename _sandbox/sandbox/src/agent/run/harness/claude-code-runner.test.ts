@@ -9,7 +9,8 @@ import { type PermissionMode, PermissionModeSchema } from "@intentic/sandbox-con
 import { stubEnv, unstubAllEnvs, advanceTimersByTimeAsync } from "@intentic/testing/bun";
 import { existsSync, readFileSync, rmSync, statSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
-import { mcpConfigOffArgv, type OauthRecoveryOptions, type HarnessRequest, pinnedRouting, runAgent } from "./claude-code-runner.js";
+import { mcpConfigOffArgv, type OauthRecoveryOptions, type HarnessRequest, runAgent } from "./claude-code-runner.js";
+import { pinnedRouting } from "./pinned-env.js";
 import { mergeHooks } from "../hook-timing.js";
 import type { AgentQuery, QueryFn } from "./claude-code-stream.js";
 import { SteeringQueue } from "../../checkpoints/agent-steering.js";
@@ -456,6 +457,33 @@ test("a spawned child's or an unattended turn switches off the CLI's silent-turn
         await collect(watched, capture);
         expect(captured.at(-1)?.env?.["CLAUDE_CODE_SILENT_TURN_REMINDER"]).toBe(ambient("CLAUDE_CODE_SILENT_TURN_REMINDER"));
         expect(captured.at(-1)?.env?.["CLAUDE_CODE_TODO_REMINDER_MODE"]).toBe(ambient("CLAUDE_CODE_TODO_REMINDER_MODE"));
+    }
+});
+
+// FreeHand (arXiv 2612.02442): a fixed ten-minute cutoff makes a model poll. Where nobody reads along the CLI lets a
+// foreground call run an hour; a person-facing turn keeps ten minutes. Pinned in the flag layer too, which outranks a
+// settings file's `env`, so the ceiling the CLI enforces is the one tmux-run's wall sits below.
+test("a spawned child's or an unattended turn lets a foreground Bash call run an hour, and a watched turn ten minutes", async () => {
+    const captured: Options[] = [];
+    const capture: QueryFn = async function* (args) {
+        captured.push(args.options);
+        // SAFETY: a bare success result is all the stream reads to end the turn; its other fields are never consulted.
+        yield { type: "result", subtype: "success" } as SDKMessage;
+    };
+    const expectCeiling = (ms: string) => {
+        expect(captured.at(-1)?.env?.["BASH_MAX_TIMEOUT_MS"]).toBe(ms);
+        expect(captured.at(-1)?.settings).toMatchObject({ env: { BASH_MAX_TIMEOUT_MS: ms } });
+    };
+    for (const unwatched of [
+        { ...request, spec: { ...request.spec, spawnDepth: 1 } },
+        { ...request, policy: { ...request.policy, unattended: true } },
+    ]) {
+        await collect(unwatched, capture);
+        expectCeiling("3600000");
+    }
+    for (const watched of [request, { ...request, spec: { ...request.spec, spawnDepth: 0 }, policy: { ...request.policy, unattended: false } }]) {
+        await collect(watched, capture);
+        expectCeiling("600000");
     }
 });
 

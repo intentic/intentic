@@ -23,6 +23,8 @@ import type { TurnInput } from "../../../seams/turn-starter.js";
 import { heldAtTheDoor, spentDoor } from "./holds/spent-door.js";
 import { withComposedGuidance } from "../../prompt/guidance/runtime-guidance.js";
 import { pagesOffered } from "../harness/harness-servers.js";
+import { guidanceCharsOf } from "../../prompt/prompt-disclosure.js";
+import { EXPERIMENTS } from "../decide/experiments.js";
 
 // Plans a turn: gatherTurnFacts reads what it stands on, decideTurn decides it without I/O (both in ../decide), and the
 // adapter its (provider, harness) row names preflights it. A refusal is a value (`ok: false` + code) the route turns
@@ -44,6 +46,10 @@ export type TurnExperimentStamps = Partial<
         | "toolHotSetArm"
         | "guidanceOnDemandArm"
         | "guidanceOnDemandCohort"
+        | "guidanceLeanArm"
+        | "guidanceChars"
+        | "contextPruneArm"
+        | "meterLineArm"
         | "homeFresh"
     >
 >;
@@ -197,12 +203,18 @@ export const planTurn = async (services: Services, sent: TurnInput, context: Tur
         compacted: decision.context.compacted === true,
         conversationId: decision.input.conversationId,
     });
+    // The lean experiment's arm was drawn in planning; the block's size only exists once the arm has composed it.
+    const leanArm = decision.experiments.guidanceLeanArm;
+    const leanStamps =
+        leanArm === undefined
+            ? {}
+            : EXPERIMENTS.guidanceLean.stamps({ arm: leanArm, chars: guidanceCharsOf(capabilitiesOf(decision.provider, decision.harness), guided.request) });
     // Carried past the arm, so the two notes the route adds after planning face the same card and the same window.
     return {
         ...guided,
         briefing: decision.briefing,
         ...opt("contextTrim", decision.contextTrim),
-        experiments: decision.experiments,
+        experiments: { ...decision.experiments, ...leanStamps },
         peers: peerServersOf(decision.granted),
     };
 };

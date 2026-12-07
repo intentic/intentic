@@ -1,6 +1,6 @@
 import { readFileSync } from "node:fs";
 import { join } from "node:path";
-import { STATE_DIR, WORKSPACE_ROOT } from "@intentic/constants";
+import { HISTORY_ROOT, STATE_DIR, WORKSPACE_ROOT } from "@intentic/constants";
 import { packageRoot } from "@intentic/constants/node";
 import {
     CLAUDE_CODE_RUNTIME,
@@ -95,8 +95,9 @@ test("the block carries the rules nothing else in the prompt carries", () => {
 });
 
 // The paragraphs a short form once dropped as "the base prompt already says it" are the ones whose absence cost the
-// most: without them a turn took 79% more calls to reach the file it edited and 34% more round trips.
-test("the batching and context-reuse paragraphs ride every runtime's turn", () => {
+// most: without them a turn took 79% more calls to reach the file it edited and 34% more round trips. The lean form
+// (below) drops them again, only where nobody reads along on a frontier model, which its experiment measures.
+test("the batching and context-reuse paragraphs ride every runtime's full block", () => {
     for (const facts of [NOTHING_MOUNTED, OTHER_MOUNTED]) {
         const text = guidanceBlock(facts);
         expect(text).toContain("ORIENTING");
@@ -469,5 +470,162 @@ test("the references the arm points at hold every fact of the paragraphs it move
     const diagnostics = referenceText("diagnostics.md");
     for (const fact of ['`source: "browser"`', "mcp__diagnostics__turns", "mcp__diagnostics__slow", "mcp__diagnostics__resources", "newest first", "cannot write"]) {
         expect(diagnostics).toContain(fact);
+    }
+});
+
+/* THE LEAN FORM (decide/experiments.ts guidanceLean): on a turn nobody reads along whose model is frontier tier, the
+   block keeps what is here and where, what each tool is for, every boundary and the owner's own settings, and leaves out
+   the advice on how to work (FreeHand's principle, guidance.ts). */
+
+// An unattended turn holding everything the owner can lend, so every entry the lean form touches applies.
+const UNWATCHED_ALL: GuidanceFacts = {
+    ...EVERYTHING_MOUNTED,
+    unattended: true,
+    pages: true,
+    proceed: true,
+    posture: "comfort",
+    audio: true,
+    camera: true,
+    ownPhones: { phones: [{ id: "pixel" }], unlisted: ["iphone"] },
+    fleetPressure: { roomy: ["omen"] },
+};
+const LEAN_CONTROLS: readonly GuidanceFacts[] = [
+    UNWATCHED_ALL,
+    { ...UNWATCHED_ALL, spawned: true },
+    { ...UNWATCHED_ALL, onDemand: true },
+    { ...UNWATCHED_ALL, night: { questions: "defer", until: "07:00" } },
+    { ...UNWATCHED_ALL, runtime: claudeCodeRuntime(false) },
+    { ...OTHER_MOUNTED, unattended: true, pages: true, proceed: true, fleetPressure: { roomy: ["omen"] } },
+    { ...OTHER_MOUNTED, runtime: otherRuntime("shell", undefined, true), unattended: true },
+];
+const leanOf = (facts: GuidanceFacts): GuidanceFacts => ({ ...facts, lean: true });
+
+// The entries that only prescribe how to work.
+const LEAN_DROPPED = new Set(["interactive", "pages", "checklist"]);
+
+// What each dropped or rewritten prescription says, none of which a lean block may carry.
+const PRESCRIPTIONS = [
+    "AskUserQuestion",
+    "EnterPlanMode",
+    "without waiting to be asked",
+    "TaskCreate",
+    "ONE response",
+    "already read this session",
+    "Never wait with `sleep N`",
+    "never `grep -r`",
+    "cite file and page",
+    "Never walk",
+    "read it first",
+    "ask rather than direct",
+    "instead of working around it",
+    "instead of describing setup",
+    "never poll",
+    "Decide what you can yourself",
+    "so start work that builds or tests",
+    "DO IT",
+    "Reach for it BEFORE",
+    "before re-instrumenting",
+    "click by ref",
+    "clear that first",
+    "its own deadline",
+    "so wait and look again",
+    "rather than writing the command out",
+    `Read \`${SKILL}`,
+];
+
+test("the lean form drops each entry that prescribes how to work, and no prescription survives in what it keeps", () => {
+    for (const control of LEAN_CONTROLS) {
+        const lean = leanOf(control);
+        expect(idsOf(lean)).toEqual(idsOf(control).filter((id) => !LEAN_DROPPED.has(id)));
+        for (const stable of [false, true]) {
+            const block = guidanceBlock(lean, stable);
+            expect(block.length).toBeLessThan(guidanceBlock(control, stable).length);
+            for (const prescription of PRESCRIPTIONS) {
+                expect({ prescription, found: block.includes(prescription) }).toEqual({ prescription, found: false });
+            }
+        }
+        for (const prescription of PRESCRIPTIONS) {
+            expect(surroundingsText(lean) ?? "").not.toContain(prescription);
+        }
+    }
+});
+
+test("the lean form keeps the facts: what is here and where, what each tool is for, and how to ask for more", () => {
+    const block = guidanceBlock(leanOf(UNWATCHED_ALL));
+    for (const fact of [
+        "You run inside Intentic",
+        `\`${SKILL}/SKILL.md\``,
+        "Any AGENTS.md from the workspace root down to where this turn started is the owner's instruction to you",
+        "Nobody is watching this turn right now",
+        "waits on its card until the owner answers",
+        "`mcp__subagents__wait`",
+        "`mcp__subagents__stop`",
+        "`mcp__watch__start`",
+        "`mcp__subagents__keep`",
+        "reclaimed when the conversation stops",
+        "`refs/` is a reference shelf, NOT part of the project",
+        "`git clone --filter=blob:none`",
+        "`$RIPGREP_CONFIG_PATH`",
+        `\`${HISTORY_ROOT}/worktrees\` holds every conversation's checkout`,
+        "/<name>/SKILL.md` for this workspace's own",
+        "`agents show <handle>`",
+        "`agents redirect <sandbox>`",
+        '`capabilities request <entry> --why "…"`',
+        "`environment install <package>`",
+        "the answer continues this conversation by itself",
+        "Screenshots land in",
+        "`browser_mouse_click_xy`",
+        "desktop of its own",
+        "`ui_elements` lists a window's controls",
+        "`--remote-debugging-port=9222`",
+        "`mcp__diagnostics__errors`",
+        "`mcp__terminal__request_help`",
+        "`</dev/tty`",
+        "`devices copy <from> <to>`",
+        "ONE computer",
+        "This sandbox is full right now",
+        "`remote-run",
+    ]) {
+        expect(block).toContain(fact);
+    }
+});
+
+// Safety and permission boundaries and what the owner configured are said word for word in both forms.
+const LEAN_WHOLE = ["public", "landing", "deliverables", "underfoot", "secrets", "guardrails", "outside", "proceed", "night", "app-attach", "unlisted-browser", "own-phone", "unlisted-phone"];
+
+test("every boundary and every setting of the owner's reads word for word in the lean form", () => {
+    for (const control of LEAN_CONTROLS) {
+        const full = textsOf(control);
+        const lean = textsOf(leanOf(control));
+        for (const id of LEAN_WHOLE.filter((each) => full.has(each))) {
+            expect({ id, text: lean.get(id) }).toEqual({ id, text: full.get(id) });
+        }
+    }
+    // The capabilities' boundaries survive their rewrite.
+    const lean = guidanceBlock(leanOf(UNWATCHED_ALL));
+    for (const boundary of [
+        "A site one of those accounts is on is ALWAYS driven there",
+        "Two limits ride with it: anything that restarts, updates, rebuilds or removes THIS sandbox ends your own turn mid-sentence, so say so and get a yes first",
+        "never routed around",
+        "never `docker cp`",
+        "asking this browser for it is refused",
+        "never start listening or recording unasked",
+        "never look, record or watch unasked",
+    ]) {
+        expect(lean).toContain(boundary);
+    }
+    const pointers = guidanceBlock(leanOf({ ...UNWATCHED_ALL, onDemand: true }));
+    expect(pointers).toContain("ends your turn mid-sentence, so get a yes first.");
+    expect(pointers).toContain("never listen or record unasked");
+    expect(pointers).toContain(`\`${SKILL}/references/sandbox-tools.md\` documents both.`);
+});
+
+// A turn the lean arm does not reach composes the block it always did: the form reads `lean: true` and nothing else.
+test("a block without the lean fact, or with it false, is byte for byte the full one", () => {
+    for (const facts of [NOTHING_MOUNTED, EVERYTHING_MOUNTED, OTHER_MOUNTED, TOP_LEVEL, ...LEAN_CONTROLS]) {
+        for (const stable of [false, true]) {
+            expect(guidanceBlock({ ...facts, lean: false }, stable)).toBe(guidanceBlock(facts, stable));
+        }
+        expect(surroundingsText({ ...facts, lean: false })).toBe(surroundingsText(facts));
     }
 });

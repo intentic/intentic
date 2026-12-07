@@ -23,6 +23,22 @@ flowchart LR
   generous tail. Caps give errors, warnings, stack frames and summaries priority, then at most one neighbouring line
   on each side; priority lines still share the line and byte budget. Repeated diagnostics stay verbatim until a cap
   needs the space. Every path redacts, and a filter error answers with the raw text.
+- `bounded` ([src/bounded-output.mjs](src/bounded-output.mjs)): a command that bounds its own output has already chosen
+  how much to read, so it skips the command cleaners, rustc folding, shape folds, the repeat cache and the cap. It gets
+  Microsoft FreeHand's single rule instead (`truncate_middle` in its `src/freehand/runtime/agent.py`): past 40,000
+  characters the middle is cut, at a line break within 2,000 characters of the halfway point, with a marker and the
+  footer naming `retrieve-output`. The cut is ledgered as `ceiling`, and redaction runs after it. The exit clause, the
+  `rg -r` note, a test digest and probes still follow, since they add to the output and remove nothing.
+  Recognised bounds: `head`/`tail` with a count (`-N`, `-n N`, `-c N`, or none), `sed -n 'A,Bp'` (several ranges, `-e`)
+  or `sed Nq`, `wc`, `git log --oneline -N`, `rg`/`grep -m N`, and `--budget N` on webq/fileq. After the bound, only
+  stages that print no more lines than they read may follow: `cut`, `sort`, `uniq`, `cat`, `nl`, `tee`, `tail -n +N`,
+  and grep/rg over stdin. Every pipeline on the line must be bounded or silent (`cd`, `export`, `echo` of literal words,
+  stdout sent to a file). A line it does not fully read (a subshell, a substitution, a heredoc, a loop, a variable
+  count, a glob that sets the count) goes to the cleaners, as `probes` refuses one. `cut -c` alone limits width, not
+  length, so it is cleaned as before. The bound is then checked against the output. One broken by more than 10 lines or
+  2,000 characters (`cargo build | head -20`, whose stderr never passes through head) is cleaned as before. On the
+  owner's ledger up to 2026-12-07, 684 of 1,097 cleaned commands declared a bound, and their trims had saved 38K of the
+  87K tokens the cleaners saved in all.
 - `templates` folds four or more consecutive log events whose numbers, hex, UUIDs, timestamps, durations, IPs or quoted
   values vary. The first event stays, followed by a count and first/last values. Two constant words must agree, the
   summary must be smaller, and errors, warnings, stack frames and credential assignments break a run. Reads and
@@ -63,7 +79,9 @@ flowchart LR
   on both paths. Without a conversation id the holdout falls back to per-command random.
 - Each ledger row carries `conversationHash` (a 12-hex-char prefix of the SHA-256 of the conversation id) when a
   conversation id is known, and `runName` (the raw-output file name) so retrievals can be linked back. A
-  conversation's rows order by `ts`.
+  conversation's rows order by `ts`. `bounded` records what the command declared about its own output: true when the
+  output kept the bound, false when the output broke it, absent when it declared none. It is set in both arms and
+  whatever the switch, so the holdout can compare re-reads with and without the bounded pass.
 - `retrieve-output` logs each call to `retrieve-stats.jsonl` in the same logs directory (run name, conversation,
   timestamp), so the harm metric can count how often a trimmed output is later retrieved.
 - Harm metric: `summarizeStats` accepts an optional `retrievals` array (from `retrieve-stats.jsonl`) and reports, per
@@ -169,6 +187,7 @@ so a conversation is in the same arm on both paths. The dedup, wide and cap sele
   [src/rust-diagnostics.mjs](src/rust-diagnostics.mjs) — test runs read as tests, their record and digest, and folded rustc diagnostics.
 - [src/retrieve-output.mjs](src/retrieve-output.mjs) — reads back what a footer said was elided.
 - [src/search-probes.mjs](src/search-probes.mjs) — what an empty shell `rg` or `grep -r` would have found with one switch changed.
+- [src/bounded-output.mjs](src/bounded-output.mjs) — which commands bound their own output, and the 40,000-character middle cut they get instead.
 - [bench/cleaner-bench.mjs](bench/cleaner-bench.mjs) — replays fixtures or real transcripts through cleaner configs.
 
 ## Commands

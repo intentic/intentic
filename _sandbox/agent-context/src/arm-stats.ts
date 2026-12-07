@@ -280,6 +280,10 @@ export const MECHANISMS = {
         sampleUnit: "conversations",
         sample: sumOrMeanOfTurns,
     },
+    // A line after each tool result saying the context's size, the turn's spend and its minutes: every request of the
+    // turn carries the lines said before it, which the opening prompt of a follow-up reads back, and failed calls are the
+    // price a distracted turn could charge.
+    meterLine: { metrics: [OPENING_PROMPT, FAILED_CALLS], sampleUnit: "conversations", sample: meanOfTurns },
 } as const satisfies Record<string, Mechanism>;
 
 // One experiment: a mechanism, plus where a row says which arm it ran and which revision of the treatment it saw.

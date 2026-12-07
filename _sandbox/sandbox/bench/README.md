@@ -112,11 +112,22 @@ Intentic can't be installed into a task's container (the sandbox image is 8 GB a
   - Claude Code's managed settings (`/etc/claude-code/managed-settings.json`) deny WebSearch and WebFetch, which then aren't offered to the model at all, bypassed permissions included.
   - An Intentic box behind a proxy needs `NODE_USE_ENV_PROXY=1`: Claude Code's model requests go through the daemon's privacy gateway, whose Node fetch ignores the proxy variables without it. Every request came back 502 until it was set. The image's entrypoint sets it whenever a proxy is configured.
 
-The arms, all on Opus 5.5 at high effort and Claude Code 2.1.332 (the version the sandbox image bundles), run at the same time so they share the machine's load:
+The arms all run Opus 5.5 at high effort, at the same time, so they share the machine's load. The Claude Code arms run Claude Code 2.1.332, the version the sandbox image bundles. Each arm and its job config is in `harbor/harbor-arms.ts`.
 
 - **claude-code.** Harbor's own agent, installed in the task's container.
 - **claude-code-bridged.** Claude Code alone (`claude -p` in the ADEMark bench's `bare-cli` image), reaching the task through the same bridge with the same preamble. Its gap to `claude-code` is what working through the bridge costs.
 - **intentic.** Its gap to `claude-code-bridged` is what Intentic's layer adds.
+- **freehand.** [FreeHand](https://github.com/microsoft/FreeHand), Microsoft's harness (arXiv 2612.02442), through its own Harbor adapter (`freehand.integrations.harbor:FreehandAgent`) on FreeHand's Anthropic provider. Its gap to `claude-code` is FreeHand against Claude Code, both in the task's container; its gap to `intentic` is FreeHand against Intentic. It runs only when `--arms` names it. `harbor/intentic_harbor/freehand.py` wraps the adapter:
+  - FreeHand is installed beside the pinned Harbor at commit `1ac2ba4`, from that commit's archive.
+  - The adapter copies FreeHand's runtime into the task's container and runs it there. It uses its benchmark settings: no streaming, no `prompt_cache_key`, and the key from the environment.
+  - It needs `ANTHROPIC_API_KEY`. FreeHand's Anthropic provider gives the key to the `anthropic` SDK as an API key, and it has no way to use a subscription's OAuth token, so `CLAUDE_CODE_OAUTH_TOKEN` can't replace it. The bench refuses to start the arm without the key.
+  - The runtime is standard-library Python, but its Anthropic provider imports the `anthropic` SDK, and the adapter installs only python3. So the arm installs the SDK on this machine with uv, built for the container's python and platform, pinned to FreeHand's own lockfile. It copies the SDK in beside the runtime, so the task's python never sees it and a task without internet gets it too. The SDK is removed again before the adapter downloads the session, so it stays out of the receipts.
+  - The SDK trusts the system's CA store, and some images ship without one (`ubuntu:24.04`, hello-world's image), where every call failed certificate verification. On such an image the runtime gets certifi's bundle as `SSL_CERT_FILE`, and the commands it runs don't see that variable.
+  - Harbor 0.27.0 refuses `--ak reasoning_effort` for an agent that doesn't declare it, and the adapter declares nothing, so the arm declares it.
+  - On a task without internet, its job config allows `api.anthropic.com` (`extra_allowed_hosts`). Harbor does this for its own agents but not for an imported one.
+  - At the time limit, the runtime and every command it started are killed before the adapter collects the session. Otherwise the agent would keep working while the verifier grades.
+  - The model's status line shows cost at the adapter's flat prices ($10 / $1 / $50 per million input / cached / output tokens). The report shows the same tokens at the list price in FreeHand's own price table, so the cost compares with the other arms. The flat figure stays in the trial's metadata.
+  - Its session folder (`journal.jsonl`, `transcript.json`, `meta.json`, the full tool outputs) is copied to the trial's `agent/harness/`. FreeHand prunes its context by having the model edit `transcript.json`. The report counts those edits from the journal, in the compactions row.
 
 ```sh
 # needs docker, uv and a Claude subscription token (claude setup-token prints one)
@@ -124,6 +135,8 @@ CLAUDE_CODE_OAUTH_TOKEN=… pnpm --filter @intentic/sandbox bench:harbor        
 CLAUDE_CODE_OAUTH_TOKEN=… pnpm --filter @intentic/sandbox bench:harbor --arms intentic --tasks fix-git --trials 3
 pnpm --filter @intentic/sandbox bench:harbor --report tb21-pilot-2026-12-01             # the table again, from the receipts
 CLAUDE_CODE_OAUTH_TOKEN=… pnpm --filter @intentic/sandbox bench:harbor --suite lhtb --arms intentic,claude-code-bridged   # the LHTB pilot
+CLAUDE_CODE_OAUTH_TOKEN=… ANTHROPIC_API_KEY=… pnpm --filter @intentic/sandbox bench:harbor --arms claude-code,intentic,freehand   # beside FreeHand
+pnpm --filter @intentic/sandbox bench:harbor --report tb21-pilot-2026-12-07 --arms claude-code,intentic,freehand   # its table; --arms picks the columns
 ```
 
 - `--suite` picks the benchmark, with its dataset, its pilot and its rules:
@@ -154,4 +167,4 @@ A submission to a leaderboard needs that board's own rules. Long-Horizon Termina
 
 Opus 5.5's cyber safeguard flags some security tasks: `crack-7z-hash` was flagged in every arm on 2026-12-01. Claude Code then goes on with Opus 4.8 by itself. An Intentic turn holds for a person to choose instead, unless the turn asks for the fallback (`safeguardFallback`, `src/agent/run/harness/pinned-env.ts`), which the bench does. The report's last row counts, per arm, the trials that fell back and those a flag held; a cell reads "on Claude Opus 4.8" when another model went on.
 
-The bridge's tests run without Harbor: `python3 -m unittest discover -s bench/harbor -p 'test_*.py'`.
+The bridge's tests run without Harbor: `python3 -m unittest discover -s bench/harbor -p 'test_*.py'`. The agents' tests need Harbor, and the freehand arm's also need FreeHand: `uvx --from harbor==0.27.0 --with "freehand-ai @ https://github.com/microsoft/FreeHand/archive/<FREEHAND_COMMIT>.tar.gz" python -m unittest discover -s bench/harbor`.

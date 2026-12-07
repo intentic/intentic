@@ -1,5 +1,5 @@
 import type { AgentEvent } from "@intentic/sandbox-contract/events/agent-events";
-import { type OutputRepairs, OutputRepairKindSchema } from "@intentic/sandbox-contract/schemas/providers/usage";
+import { type ContextPrune, type OutputRepairs, OutputRepairKindSchema } from "@intentic/sandbox-contract/schemas/providers/usage";
 import { opt } from "../../../opt.js";
 
 // The turn's accounting frame. A turn can emit several, one per steered follow-up turn, and every consumer
@@ -22,6 +22,18 @@ const addRepairs = (a: OutputRepairs | undefined, b: OutputRepairs | undefined):
     }
     return sum;
 };
+
+// Two tallies of the agent's own context prunes (agent/run/harness/prune/context-prune.ts), field by field.
+export const addPrunes = (a: ContextPrune | undefined, b: Partial<ContextPrune> | undefined): ContextPrune | undefined =>
+    a === undefined && b === undefined
+        ? undefined
+        : {
+              calls: (a?.calls ?? 0) + (b?.calls ?? 0),
+              cleared: (a?.cleared ?? 0) + (b?.cleared ?? 0),
+              ...opt("tokensBefore", add(a?.tokensBefore, b?.tokensBefore)),
+              ...opt("tokensAfter", add(a?.tokensAfter, b?.tokensAfter)),
+              ...opt("fellBack", add(a?.fellBack, b?.fellBack)),
+          };
 
 // Add two accounting frames. Every field is optional per provider, so a field is present iff either side
 // reported it. `durationMs` sums as compute time spent rather than wall clock. Adding to a running total that
@@ -49,6 +61,7 @@ export function sumUsage(a: UsageFrame | undefined, b: UsageFrame | undefined): 
     const openingCacheCreationTokens = a.openingCacheCreationTokens ?? b.openingCacheCreationTokens;
     const promptFingerprint = a.promptFingerprint ?? b.promptFingerprint;
     const outputRepairs = addRepairs(a.outputRepairs, b.outputRepairs);
+    const contextPrune = addPrunes(a.contextPrune, b.contextPrune);
     return {
         kind: "usage",
         ...(account !== undefined ? { account } : {}),
@@ -63,5 +76,6 @@ export function sumUsage(a: UsageFrame | undefined, b: UsageFrame | undefined): 
         ...(openingCacheCreationTokens !== undefined ? { openingCacheCreationTokens } : {}),
         ...(promptFingerprint !== undefined ? { promptFingerprint } : {}),
         ...opt("outputRepairs", outputRepairs),
+        ...opt("contextPrune", contextPrune),
     };
 }

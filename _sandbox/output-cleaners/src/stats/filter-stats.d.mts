@@ -21,6 +21,9 @@ export interface StatRow {
     readonly conversationHash?: string;
     // The raw-output file name, so retrievals can be linked back.
     readonly runName?: string;
+    // What the command declared of its own output (bounded-output.mjs): true for a bound its output kept, which skips
+    // every trim but the 40,000-character ceiling; false for one its output broke; absent for none. Set in both arms.
+    readonly bounded?: boolean;
 }
 
 // One retrieval row (retrieve-stats.jsonl). Every field is optional for forward-compatibility.

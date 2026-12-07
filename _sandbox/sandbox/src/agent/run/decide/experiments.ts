@@ -22,6 +22,14 @@ export interface ExperimentReadings {
     readonly toolHotSet: { readonly arm: boolean | undefined };
     // Undefined outside the Claude Code loop, whose guidance alone draws it (decide/turn-premise.ts).
     readonly guidanceOnDemand: { readonly arm: boolean | undefined };
+    // Undefined where a person reads along or the model is below the frontier (decide/turn-premise.ts leanReaches); the
+    // block's size is read once the arm has composed it (turn/turn-plan.ts), so planning stamps the arm alone.
+    readonly guidanceLean: { readonly arm: boolean | undefined; readonly chars?: number | undefined };
+    // Undefined outside the Claude Code loop on the full harness (decide/turn-premise.ts); what the agent cleared rides
+    // the turn's usage frames instead (harness/prune/context-prune.ts), since it is only known once the turn has run.
+    readonly contextPrune: { readonly arm: boolean | undefined };
+    // Undefined outside the Claude Code loop, the one whose hooks say it (run/spend/meter-line.ts).
+    readonly meterLine: { readonly arm: boolean | undefined };
 }
 
 interface Experiment<Reading> {
@@ -100,6 +108,31 @@ export const EXPERIMENTS: { readonly [K in keyof ExperimentReadings]: Experiment
             ...opt("guidanceOnDemandArm", arm),
             ...opt("guidanceOnDemandCohort", arm === undefined ? undefined : GUIDANCE_ON_DEMAND_REVISION),
         }),
+    },
+    // The guidance block that describes the sandbox and leaves out how to work (the arm), against the full block (the
+    // holdout), on turns nobody reads along whose model is frontier tier (prompt/guidance.ts, FreeHand's principle). Both
+    // arms stamp the block's size, so the saving is read off what each composed.
+    guidanceLean: {
+        salt: "guidance-lean-unwatched",
+        on: (settings) => settings.guidanceLean,
+        holdout: (settings) => settings.guidanceLeanHoldout,
+        stamps: ({ arm, chars }) => ({ ...opt("guidanceLeanArm", arm), ...opt("guidanceChars", arm === undefined ? undefined : chars) }),
+    },
+    // The context prune tool offered (the arm), against no such tool (the holdout): the agent clears tool results from
+    // its own context and the turn goes on from a trimmed copy of its session (harness/prune/context-prune.ts).
+    contextPrune: {
+        salt: "context-prune",
+        on: (settings) => settings.contextPrune,
+        holdout: (settings) => settings.contextPruneHoldout,
+        stamps: ({ arm }) => opt("contextPruneArm", arm),
+    },
+    // A line after each tool result saying the context's size against the window, the turn's spend and its minutes (the
+    // arm), against none (the holdout). The Claude Code loop only (run/spend/meter-line.ts).
+    meterLine: {
+        salt: "meter-line",
+        on: (settings) => settings.meterLine,
+        holdout: (settings) => settings.meterLineHoldout,
+        stamps: ({ arm }) => opt("meterLineArm", arm),
     },
 };
 

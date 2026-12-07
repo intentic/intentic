@@ -32,6 +32,7 @@ import { PageDrafts, streamedDraftFrames } from "../../pages/page-draft.js";
 import { FileDrafts } from "../../pages/file-draft.js";
 import { PAGE_TOOL_NAMES } from "../../pages/page-names.js";
 import type { ChecklistSeed } from "../task-store.js";
+import type { MeterLine } from "../spend/meter-line.js";
 import { SdkCallFrames, type ToolUseBlock } from "../../../sessions/vocabulary/sdk-call-frames.js";
 import { drainSdkMessages, SdkFailures } from "./sdk-failure-stream.js";
 
@@ -206,10 +207,14 @@ const runUnderway = (message: SDKMessage): boolean => message.type === "result" 
 
 // What a yielded result leaves the boundary waiting on: children still live hold the stream for the CLI's wake turn, a
 // steered stream races the grace window for a follow-up turn, and anything else ends the stream (true).
-const afterResult = (at: Boundary, steering: SteeringQueue | undefined): boolean => {
+const afterResult = (at: Boundary, steering: SteeringQueue | undefined, legEnds: StreamSdkArgs["legEnds"]): boolean => {
     at.held = at.heldTasks > 0;
     if (at.held) {
         return false;
+    }
+    // A leg that ends here leaves the turn's input open for the leg that goes on from it (context-prune.ts).
+    if (legEnds?.() === true) {
+        return true;
     }
     if (steering === undefined || steering.delivered === 0) {
         // Closed before returning so a steer racing this result reports undelivered rather than queuing forever.
@@ -287,9 +292,7 @@ const nextFrame = async (
 // result is held until the CLI shows whether it took the prompt (emptyWake).
 async function* sdkTurns(
     stream: AsyncIterable<SDKMessage>,
-    steering: SteeringQueue | undefined,
-    // Push the turn's prompt back through streaming input once; true means the stream ends normally at its result.
-    redeliver: (() => boolean) | undefined,
+    { steering, redeliver, legEnds }: Pick<StreamSdkArgs, "steering" | "redeliver" | "legEnds">,
 ): AsyncGenerator<SDKMessage> {
     const iterator = stream[Symbol.asyncIterator]();
     const at: Boundary = {
@@ -318,7 +321,7 @@ async function* sdkTurns(
             }
             if (got.kind === "answer") {
                 yield got.result;
-                if (got.last || afterResult(at, steering)) {
+                if (got.last || afterResult(at, steering, legEnds)) {
                     return;
                 }
                 pending = next;
@@ -338,7 +341,7 @@ async function* sdkTurns(
                 continue;
             }
             yield message;
-            if (afterResult(at, steering)) {
+            if (afterResult(at, steering, legEnds)) {
                 return;
             }
         }
@@ -372,6 +375,8 @@ export interface StreamSdkArgs {
     readonly steering: SteeringQueue | undefined;
     // The swallowed-prompt recovery sdkTurns fires (see its result branch); absent on an unsteerable turn.
     readonly redeliver: (() => boolean) | undefined;
+    // Asked at each result: true ends the stream there with the input left open for the turn's next CLI (context-prune.ts).
+    readonly legEnds?: () => boolean;
     // Whose allowance this turn spends and when it reopens; absent on a native Claude turn (see TurnAllowance).
     readonly allowance: TurnAllowance | undefined;
     // The translator endpoint on a routed turn only, so a retry storm can ask what it is (routed-refusal.ts).
@@ -386,6 +391,8 @@ export interface StreamSdkArgs {
     readonly carriedCostUsd: number;
     // The live permission posture, seeded with the turn's own mode; mutated here and read by the gate.
     readonly posture: TurnPosture;
+    // Told every message, for the line a tool result carries (spend/meter-line.ts); absent on a turn outside that experiment's arm.
+    readonly meter?: MeterLine | undefined;
 }
 
 type SdkOf<T extends SDKMessage["type"]> = Extract<SDKMessage, { type: T }>;
@@ -486,6 +493,7 @@ class TurnFold {
             this.adoptChecklist(sessionId);
         }
         this.fork.note(message);
+        this.args.meter?.observe(message);
         // Frames produced inside a subagent (Task tool) carry its id so the UI can group them.
         const parent = (message as { parent_tool_use_id?: string | null }).parent_tool_use_id ?? undefined;
         this.failures.note(message, parent);
@@ -999,5 +1007,5 @@ export async function* streamSdk(args: StreamSdkArgs): AsyncGenerator<AgentEvent
     const session = args.queryFn({ prompt: args.prompt, options: args.options });
     args.session?.started(session, args.options.mcpServers ?? {});
     const fold = new TurnFold(args, session);
-    yield* drainSdkMessages(sdkTurns(session, args.steering, args.redeliver), fold, session);
+    yield* drainSdkMessages(sdkTurns(session, args), fold, session);
 }

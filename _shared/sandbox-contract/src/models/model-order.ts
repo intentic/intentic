@@ -160,3 +160,109 @@ export const modelRungOf = (id: string): number => {
     const release = releaseTierRankOf(family);
     return release === UNRANKED ? 0 : release;
 };
+
+/* THE FRONTIER, RECORDED (2026-12-07).
+
+   What a turn is told can depend on how strong its model is: the lean guidance (the sandbox's agent/prompt/guidance.ts)
+   goes only to a vendor's top model. FreeHand (arXiv 2612.02442) found a frontier model does better under a prompt that
+   only describes its setup, while a weaker one does better under a product's rules (Sonnet 5.5: 41.6% under Claude Code's
+   presets against 34.9% under FreeHand's own). Nothing recorded which models are which. A catalog row holds only what its
+   provider reports (schemas/providers/provider-oauth.ts ModelSchema), and modelRungOf above reads a rung off the tier word in
+   an id, putting an id it cannot read (kimi-k3, glm-5, muse-spark) on the top rung. That suits a picker leading with a new
+   flagship. It does not suit deciding which model works without rules.
+
+   So the frontier is this table: one row per model line, keyed by its family (familyOf: the id without its version
+   segments) and the first release that counts. A line not listed is not the frontier until a row says so, so adding a
+   vendor's new top line means adding one row. */
+
+export interface FrontierLine {
+    // familyOf's answer for the line's ids, after the variant words below: `claude-opus` for claude-opus-5-5,
+    // claude-opus-4-8 and a routed claude-opus-5-5-high.
+    readonly family: string;
+    // Whose line it is, for whoever reads the table.
+    readonly vendor: string;
+    // The first release on the frontier, in releaseOf's components. An id with no version at all (a vendor's alias for its
+    // current one: gemini-pro-agent) counts.
+    readonly since: readonly number[];
+    // The first release that no longer counts, where a stronger line overtook this one within the vendor.
+    readonly before?: readonly number[];
+}
+
+export const FRONTIER_LINES: readonly FrontierLine[] = [
+    { family: "claude-opus", vendor: "Anthropic", since: [4] },
+    { family: "claude-fable", vendor: "Anthropic", since: [5] },
+    // OpenAI's base line (gpt-5.5, gpt-6), the top of a release's own ladder (gpt-5.6-sol), its Codex line (gpt-5-codex,
+    // gpt-5.1-codex-max) and Pro. Terra, luna, mini and oss are the rungs below.
+    { family: "gpt", vendor: "OpenAI", since: [5] },
+    // Sol led the 5.x lines; from 6, Astra sits above it, and the paper measured GPT-6 Sol on the weaker side of the
+    // crossover (Codex's presets 34.9% against FreeHand's 29.2% on Terminal-Bench 4) and GPT-6-astra on the stronger.
+    { family: "gpt-sol", vendor: "OpenAI", since: [5], before: [6] },
+    { family: "gpt-astra", vendor: "OpenAI", since: [6] },
+    { family: "gpt-codex", vendor: "OpenAI", since: [5] },
+    { family: "gpt-pro", vendor: "OpenAI", since: [5] },
+    { family: "gemini-pro", vendor: "Google", since: [3] },
+    { family: "gemini-ultra", vendor: "Google", since: [3] },
+    // Grok 4 and its point releases (grok-4.20-0309-reasoning); grok-3, the fast and mini lines are not.
+    { family: "grok", vendor: "xAI", since: [4] },
+    { family: "grok-heavy", vendor: "xAI", since: [4] },
+];
+
+// The words a routed channel appends to one model's id for a thinking level, a reasoning switch or a release state.
+// They name the same model, so they are read past: claude-opus-5-5-high is Opus 5.5 and gemini-3.1-pro-low is Gemini 3.1
+// Pro. `max` is one of them, which files gpt-5.1-codex-max with the Codex line it tops.
+const VARIANT_WORDS: ReadonlySet<string> = new Set([
+    "minimal",
+    "none",
+    "low",
+    "medium",
+    "high",
+    "xhigh",
+    "max",
+    "thinking",
+    "reasoning",
+    "non",
+    "preview",
+    "latest",
+    "agent",
+]);
+
+// The id as a catalog spells it: a routed `provider/` prefix and the CLI's context suffix (`[1m]`) are not the model's.
+const bareId = (id: string): string => (id.split("/").at(-1) ?? id).replace(/\[[^\]]*\]$/, "");
+
+const lineOf = (id: string): string =>
+    familyOf(id)
+        .split("-")
+        .filter((word) => !VARIANT_WORDS.has(word))
+        .join("-");
+
+// Whether a release is at or past a line's first: components compared in order, a missing one reading as 0.
+const atOrPast = (version: readonly number[], since: readonly number[]): boolean => {
+    for (let index = 0; index < Math.max(version.length, since.length); index += 1) {
+        const diff = (version[index] ?? 0) - (since[index] ?? 0);
+        if (diff !== 0) {
+            return diff > 0;
+        }
+    }
+    return true;
+};
+
+/** The table's row for a model id, or undefined where the id is not on the frontier (and for no id at all). */
+export const frontierLineOf = (id: string | undefined): FrontierLine | undefined => {
+    if (id === undefined || id.trim() === "") {
+        return undefined;
+    }
+    const bare = bareId(id.trim().toLowerCase());
+    const row = FRONTIER_LINES.find((line) => line.family === lineOf(bare));
+    if (row === undefined) {
+        return undefined;
+    }
+    const { version } = releaseOf(bare);
+    if (version.length === 0) {
+        return row;
+    }
+    const overtaken = row.before !== undefined && atOrPast(version, row.before);
+    return atOrPast(version, row.since) && !overtaken ? row : undefined;
+};
+
+/** Whether a model id is its vendor's frontier, by the table above. A turn that names no model is not. */
+export const isFrontierModel = (id: string | undefined): boolean => frontierLineOf(id) !== undefined;

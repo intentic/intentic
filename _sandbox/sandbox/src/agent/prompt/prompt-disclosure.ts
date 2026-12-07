@@ -77,6 +77,12 @@ export const promptDisclosure = (input: DisclosureInput): SystemPromptDisclosure
     return { at, runtime: capabilities.runtime, mode, base, sections };
 };
 
+/** The guidance block's length as the request carries it, read the way the disclosure finds it, for the lean
+ *  experiment's stamp (run/decide/experiments.ts guidanceLean). Undefined where no block is in the system prompt: a
+ *  window that trimmed it, a custom prompt, a runtime that takes it as an opening note. */
+export const guidanceCharsOf = (capabilities: AgentCapabilities, request: PromptRequest): number | undefined =>
+    promptDisclosure({ capabilities, request, at: 0 }).sections.find((section) => section.source === "guidance")?.text.length;
+
 // Fetched only when a reader opens one; nothing for a runtime that keeps its prompt to itself.
 export const withBaseText = async (disclosure: SystemPromptDisclosure, cwd: string): Promise<SystemPromptDisclosure> => {
     const { kind, model } = disclosure.base;

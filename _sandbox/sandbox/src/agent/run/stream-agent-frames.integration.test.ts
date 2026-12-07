@@ -96,6 +96,7 @@ const armsOf = (conversationId: string) => ({
     toolHotSetArm: experimentArm("tool-hot-set", conversationId, 0.5),
     guidanceOnDemandArm: experimentArm("guidance-on-demand", conversationId, 0.5),
     guidanceOnDemandCohort: GUIDANCE_ON_DEMAND_REVISION,
+    meterLineArm: experimentArm("meter-line", conversationId, 0.5),
 });
 
 test("a clean turn streams every frame once, stamps the ones that name an account, and settles into every store", async () => {

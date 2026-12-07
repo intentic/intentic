@@ -1,7 +1,7 @@
 // Aggregates agent-output-filter's telemetry (filter-stats.jsonl) into the savings report: the one implementation, read by
 // the sandbox daemon's savings route and the cleaner bench alike. Row shape:
 // { rawBytes, emittedBytes, rawTokens, emittedTokens, matched: string[], heldOut: boolean, command, stageBytes: { [id]:
-// bytesRemoved }, conversationHash?, runName? }. Tokens are what the filter estimated (@intentic/base's estimate,
+// bytesRemoved }, conversationHash?, runName?, bounded? }. Tokens are what the filter estimated (@intentic/base's estimate,
 // src/token-estimate.mjs); a row from before 2026-11-26 has none and counts four bytes a token.
 // Retrieval rows (retrieve-stats.jsonl): { ts, runName, conversationId?, pattern? }.
 

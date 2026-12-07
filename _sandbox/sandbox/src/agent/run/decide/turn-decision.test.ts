@@ -218,7 +218,7 @@ test("a gated connector loses its variables from the shell and its skill, and no
 
 // Tool search, the stable prompt and the hot set measure every Claude Code conversation by default; the tables about the
 // other experiments hold them out of the comparison so each reads only its own stamps. Their own tables are further down.
-const TOOLS_UNMEASURED = { toolSearchHoldout: 0, stableSystemPromptHoldout: 0, toolHotSetHoldout: 0, guidanceOnDemandHoldout: 0 } as const;
+const TOOLS_UNMEASURED = { toolSearchHoldout: 0, stableSystemPromptHoldout: 0, toolHotSetHoldout: 0, guidanceOnDemandHoldout: 0, contextPruneHoldout: 0, meterLineHoldout: 0 } as const;
 
 const MAP = "## Map of this project\n\nbilling/ takes the payments; mailer/ sends the receipts.";
 const MAP_ON = SandboxSettingsSchema.parse({ workspaceMap: true, ...TOOLS_UNMEASURED });
@@ -350,13 +350,13 @@ test("a card that drops the checks note never shows it, even where the facts car
 
 // tool search: native Claude on the Claude Code loop draws an arm; the arm is the switch the CLI is handed
 
-const TOOLS_MEASURED = SandboxSettingsSchema.parse({ toolSearch: true, toolSearchHoldout: 0.5, stableSystemPromptHoldout: 0, toolHotSetHoldout: 0, guidanceOnDemandHoldout: 0 });
+const TOOLS_MEASURED = SandboxSettingsSchema.parse({ toolSearch: true, toolSearchHoldout: 0.5, stableSystemPromptHoldout: 0, toolHotSetHoldout: 0, guidanceOnDemandHoldout: 0, contextPruneHoldout: 0, meterLineHoldout: 0 });
 
 test.each([
     ["a treated Claude conversation", TOOLS_MEASURED, "claude", conversationIn("tool-search", true), true, { turnIndex: 0, toolSearchArm: true }],
     ["a control Claude conversation", TOOLS_MEASURED, "claude", conversationIn("tool-search", false), false, { turnIndex: 0, toolSearchArm: false }],
     ["a Claude conversation with nothing held out", SandboxSettingsSchema.parse(TOOLS_UNMEASURED), "claude", "c-tools", true, { turnIndex: 0 }],
-    ["a Claude conversation with the switch off", SandboxSettingsSchema.parse({ toolSearch: false, stableSystemPromptHoldout: 0, guidanceOnDemandHoldout: 0 }), "claude", "c-tools", false, { turnIndex: 0 }],
+    ["a Claude conversation with the switch off", SandboxSettingsSchema.parse({ toolSearch: false, stableSystemPromptHoldout: 0, guidanceOnDemandHoldout: 0, contextPruneHoldout: 0, meterLineHoldout: 0 }), "claude", "c-tools", false, { turnIndex: 0 }],
     ["a Claude turn with no conversation", TOOLS_MEASURED, "claude", undefined, true, {}],
     ["native Codex, which the switch does not reach", TOOLS_MEASURED, "codex", conversationIn("tool-search", true), undefined, { turnIndex: 0 }],
 ] as const)("tool search on %s", (_case, settings, agent, conversationId, toolSearch, experiments) => {
@@ -368,13 +368,13 @@ test.each([
 
 // the stable prompt: the Claude Code loop draws an arm, and the arm decides where the moving guidance is said
 
-const STABLE_MEASURED = SandboxSettingsSchema.parse({ stableSystemPromptHoldout: 0.5, toolSearchHoldout: 0, toolHotSetHoldout: 0, guidanceOnDemandHoldout: 0 });
+const STABLE_MEASURED = SandboxSettingsSchema.parse({ stableSystemPromptHoldout: 0.5, toolSearchHoldout: 0, toolHotSetHoldout: 0, guidanceOnDemandHoldout: 0, contextPruneHoldout: 0, meterLineHoldout: 0 });
 
 test.each([
     ["a treated Claude conversation", STABLE_MEASURED, "claude", conversationIn("stable-system-prompt", true), true, { turnIndex: 0, stablePromptArm: true }],
     ["a control Claude conversation", STABLE_MEASURED, "claude", conversationIn("stable-system-prompt", false), false, { turnIndex: 0, stablePromptArm: false }],
     ["a conversation with nothing held out", SandboxSettingsSchema.parse(TOOLS_UNMEASURED), "claude", "c-stable", true, { turnIndex: 0 }],
-    ["a conversation with the switch off", SandboxSettingsSchema.parse({ stableSystemPrompt: false, toolSearchHoldout: 0, toolHotSetHoldout: 0, guidanceOnDemandHoldout: 0 }), "claude", "c-stable", false, { turnIndex: 0 }],
+    ["a conversation with the switch off", SandboxSettingsSchema.parse({ stableSystemPrompt: false, toolSearchHoldout: 0, toolHotSetHoldout: 0, guidanceOnDemandHoldout: 0, contextPruneHoldout: 0, meterLineHoldout: 0 }), "claude", "c-stable", false, { turnIndex: 0 }],
     ["native Codex, whose guidance holds nothing that moves", STABLE_MEASURED, "codex", conversationIn("stable-system-prompt", true), undefined, { turnIndex: 0 }],
 ] as const)("the stable prompt on %s", (_case, settings, agent, conversationId, stablePrompt, experiments) => {
     const decision = decided({ ...FACTS, settings }, turn({ agent, conversationId }));
@@ -385,7 +385,7 @@ test.each([
 
 // the hot set: a conversation whose tool search defers anything draws an arm; the arm is which daemon tools stay loaded
 
-const HOT_SET_MEASURED = SandboxSettingsSchema.parse({ toolHotSetHoldout: 0.5, toolSearchHoldout: 0, stableSystemPromptHoldout: 0, guidanceOnDemandHoldout: 0 });
+const HOT_SET_MEASURED = SandboxSettingsSchema.parse({ toolHotSetHoldout: 0.5, toolSearchHoldout: 0, stableSystemPromptHoldout: 0, guidanceOnDemandHoldout: 0, contextPruneHoldout: 0, meterLineHoldout: 0 });
 
 test.each([
     ["a treated Claude conversation", HOT_SET_MEASURED, "claude", conversationIn("tool-hot-set", true), true, { turnIndex: 0, toolHotSetArm: true }],
@@ -431,6 +431,75 @@ test.each([
     const decision = decided({ ...FACTS, settings }, turn({ agent, conversationId }));
 
     expect(decision.context.base.spec.guidanceOnDemand).toBe(onDemand);
+    expect(decision.experiments).toEqual(experiments);
+});
+
+// the lean guidance: drawn only where nobody reads along and the model is frontier tier; any other turn is out of the
+// experiment, never in its control group, and keeps the full block
+
+const LEAN_MEASURED = SandboxSettingsSchema.parse({ ...TOOLS_UNMEASURED, guidanceLeanHoldout: 0.5 });
+const LEAN_SALT = "guidance-lean-unwatched";
+const OPUS = "claude-opus-5-5";
+const SONNET = "claude-sonnet-5-5";
+const CHILD: AdmittedTurnFacts = { ...FACTS, spawnDepth: 1 };
+
+test.each([
+    ["a treated unattended turn on Opus", LEAN_MEASURED, FACTS, { unattended: true, model: OPUS }, true, true],
+    ["a control unattended turn on Opus", LEAN_MEASURED, FACTS, { unattended: true, model: OPUS }, false, false],
+    ["a treated spawned child on Opus", LEAN_MEASURED, CHILD, { model: OPUS }, true, true],
+    ["a person's turn on Opus", LEAN_MEASURED, FACTS, { model: OPUS }, true, undefined],
+    ["an unattended turn on Sonnet", LEAN_MEASURED, FACTS, { unattended: true, model: SONNET }, true, undefined],
+    ["a spawned child on Sonnet", LEAN_MEASURED, CHILD, { model: SONNET }, true, undefined],
+    ["an unattended turn naming no model", LEAN_MEASURED, FACTS, { unattended: true }, true, undefined],
+    ["native Codex's frontier model, unattended", LEAN_MEASURED, FACTS, { unattended: true, model: "gpt-5.6-sol", agent: "codex" }, true, true],
+] as const)("the lean guidance on %s", (_case, settings, facts, over, drawn, lean) => {
+    const decision = decided({ ...facts, settings }, turn({ ...over, conversationId: conversationIn(LEAN_SALT, drawn) }));
+
+    expect(decision.context.base.spec.guidanceLean).toBe(lean);
+    expect(decision.experiments).toEqual(lean === undefined ? { turnIndex: 0 } : { turnIndex: 0, guidanceLeanArm: lean });
+});
+
+test.each([
+    ["nothing held out", SandboxSettingsSchema.parse({ ...TOOLS_UNMEASURED, guidanceLeanHoldout: 0 }), true],
+    ["the switch off", SandboxSettingsSchema.parse({ ...TOOLS_UNMEASURED, guidanceLean: false, guidanceLeanHoldout: 0.5 }), false],
+] as const)("the lean guidance with %s draws no arm and sends what the switch says", (_case, settings, lean) => {
+    const decision = decided({ ...FACTS, settings }, turn({ unattended: true, model: OPUS, conversationId: "c-lean" }));
+
+    expect(decision.context.base.spec.guidanceLean).toBe(lean);
+    expect(decision.experiments).toEqual({ turnIndex: 0 });
+});
+
+// the context prune: the Claude Code loop draws an arm; the arm is whether the agent has the tool for pruning its context
+
+const PRUNE_MEASURED = SandboxSettingsSchema.parse({ ...TOOLS_UNMEASURED, contextPruneHoldout: 0.5 });
+
+test.each([
+    ["a treated Claude conversation", PRUNE_MEASURED, "claude", conversationIn("context-prune", true), true, { turnIndex: 0, contextPruneArm: true }],
+    ["a control Claude conversation", PRUNE_MEASURED, "claude", conversationIn("context-prune", false), false, { turnIndex: 0, contextPruneArm: false }],
+    ["a conversation with nothing held out", SandboxSettingsSchema.parse(TOOLS_UNMEASURED), "claude", "c-prune", true, { turnIndex: 0 }],
+    ["a conversation with the switch off", SandboxSettingsSchema.parse({ ...TOOLS_UNMEASURED, contextPrune: false, contextPruneHoldout: 0.5 }), "claude", "c-prune", false, { turnIndex: 0 }],
+    ["native Codex, whose loop has no such tool", PRUNE_MEASURED, "codex", conversationIn("context-prune", true), undefined, { turnIndex: 0 }],
+] as const)("the context prune on %s", (_case, settings, agent, conversationId, prune, experiments) => {
+    const decision = decided({ ...FACTS, settings }, turn({ agent, conversationId }));
+
+    expect(decision.context.contextPrune).toBe(prune);
+    expect(decision.experiments).toEqual(experiments);
+});
+
+// the meter line: the Claude Code loop draws an arm; the arm decides whether each tool result carries the harness's line
+
+const METER_MEASURED = SandboxSettingsSchema.parse({ ...TOOLS_UNMEASURED, meterLineHoldout: 0.5 });
+
+test.each([
+    ["a treated Claude conversation", METER_MEASURED, "claude", conversationIn("meter-line", true), true, { turnIndex: 0, meterLineArm: true }],
+    ["a control Claude conversation", METER_MEASURED, "claude", conversationIn("meter-line", false), false, { turnIndex: 0, meterLineArm: false }],
+    ["a conversation with nothing held out", SandboxSettingsSchema.parse(TOOLS_UNMEASURED), "claude", "c-meter", true, { turnIndex: 0 }],
+    ["a conversation with the switch off", SandboxSettingsSchema.parse({ ...TOOLS_UNMEASURED, meterLine: false, meterLineHoldout: 0.5 }), "claude", "c-meter", false, { turnIndex: 0 }],
+    ["native Codex, whose loop takes no hook", METER_MEASURED, "codex", conversationIn("meter-line", true), undefined, { turnIndex: 0 }],
+] as const)("the meter line on %s", (_case, settings, agent, conversationId, meterLine, experiments) => {
+    const decision = decided({ ...FACTS, settings }, turn({ agent, conversationId }));
+
+    expect(decision.context.base.spec.meterLine).toBe(meterLine);
     expect(decision.experiments).toEqual(experiments);
 });
 

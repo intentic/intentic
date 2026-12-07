@@ -11,7 +11,13 @@ import { CLAUDE_CODE_RUNTIME, type GuidanceFacts, guidanceBlock, otherRuntime } 
 
    Raising a budget is allowed, and it is a decision: say in the commit what the new words buy and what measured it. The
    budgets are the sizes measured on 2026-12-04 plus about 5%, OpenClaw's margin. Before that day's cut the same profiles
-   measured 14,913 / 11,930 / 21,946 / 18,963 / 14,294 / 20,147 characters, in the order below. */
+   measured 14,913 / 11,930 / 21,946 / 18,963 / 14,294 / 20,147 characters, in the order below.
+
+   The two lean profiles (2026-12-07, decide/experiments.ts guidanceLean) are an unattended Claude Code turn on a frontier
+   model with the plain profile's mounts, its block in full and under the on-demand arm: measured that day at 9,582 and
+   6,945 characters, against 12,937 and 9,865 for the same turn's full block (stable blocks: 8,686 and 6,049 against
+   11,888 and 8,816). The same day batching and context-reuse went back in, said as what a round trip costs (the arm
+   that lost in 2026-09 had dropped exactly those two; guidance.ts): 9,928 and 7,291, the budgets below. */
 
 const BROWSER_DIR = `${WORKSPACE_ROOT}/${STATE_DIR}/records/artifacts/browser`;
 
@@ -61,6 +67,9 @@ const CLAUDE_EVERYTHING: GuidanceFacts = {
     ownBrowsers: { browsers: [{ id: "chrome", what: "Brave on Windows" }], unlisted: [] },
 };
 
+// The plain turn where nobody reads along on a frontier model: the lean form (guidance.ts) is what it is sent.
+const CLAUDE_LEAN: GuidanceFacts = { ...CLAUDE_PLAIN, unattended: true, lean: true };
+
 // Codex, OpenCode and the other loops: their own seams, every daemon server mounted.
 const OTHER_LOOP: GuidanceFacts = { ...CLAUDE_EVERYTHING, runtime: otherRuntime("shell"), terminal: false, uiAsk: true, watch: true, subagents: true };
 
@@ -71,6 +80,8 @@ const PROFILES: readonly { readonly name: string; readonly facts: GuidanceFacts;
     { name: "Claude Code, everything lent, on-demand arm", facts: { ...CLAUDE_EVERYTHING, onDemand: true }, stable: false, budget: 11_760 },
     { name: "Claude Code, everything lent, on-demand arm, stable block", facts: { ...CLAUDE_EVERYTHING, onDemand: true }, stable: true, budget: 10_030 },
     { name: "another loop, everything lent", facts: OTHER_LOOP, stable: false, budget: 18_590 },
+    { name: "Claude Code, unattended on a frontier model, lean form, capabilities in full", facts: CLAUDE_LEAN, stable: false, budget: 10_420 },
+    { name: "Claude Code, unattended on a frontier model, lean form, on-demand arm", facts: { ...CLAUDE_LEAN, onDemand: true }, stable: false, budget: 7_660 },
 ];
 
 test.each(PROFILES.map((profile) => [profile.name, profile] as const))("the guidance block stays inside its budget: %s", (_name, { facts, stable, budget }) => {

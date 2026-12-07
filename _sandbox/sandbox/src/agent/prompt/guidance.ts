@@ -10,6 +10,7 @@ import { hostAudioGuidance, hostAudioPointer } from "./guidance/host-audio.js";
 import { hostCameraGuidance, hostCameraPointer } from "./guidance/host-camera.js";
 import { hostGpu, hostGpuGuidance } from "./guidance/host-gpu.js";
 import { type GuidanceFacts, PRODUCT_GUIDE_DIR, toolName } from "./guidance/guidance-facts.js";
+import { nightText, postureText, proceedText } from "./guidance/guidance-owner.js";
 import {
     appAttachFull,
     appAttachPointer,
@@ -53,9 +54,25 @@ export { CLAUDE_CODE_RUNTIME, claudeCodeRuntime, type GuidanceFacts, otherRuntim
 // (1.2%), audio and camera (0 tool calls): each one line, the rest in the reference, the reach loader's answer and the
 // tools' own descriptions. batching, context-reuse and pages stay word for word: T3 Code cut its chart paragraph and
 // lost proactive charts the next day. guidance-budget.test.ts holds the rendered sizes.
+//
+// 2026-12-07: a second form again, but not that one. FreeHand (Microsoft; arXiv 2612.02442) sends a ~200-word system
+// prompt that describes the setup and prescribes nothing, and on frontier models beat the product presets: swapping only
+// Codex's prompt into it made the model refuse a harmless task on the first turn, and "ask the user" dependence halted a
+// task it finished alone. With a weaker model the order reversed (Sonnet 5.5: 41.6% under Claude Code's presets, 34.9%
+// under FreeHand's). So the lean form is held to turns nobody reads along (an unattended turn, a spawned child) on a
+// frontier model (decide/turn-premise.ts leanReaches), behind its own experiment (decide/experiments.ts guidanceLean), and
+// it keeps every fact: what is here and where, what each tool and capability is for, every safety and permission
+// boundary, and what the owner configured (the posture, the go-ahead, night hours). Each entry says below what it becomes
+// (`lean`): dropped where it prescribes how to work, rewritten to describe where it mixed the two, and said as it is
+// where it is a fact or a boundary. The capability paragraphs describe themselves from `facts.lean` (guidance-reach.ts).
+// It keeps batching and context-reuse too, said as what a round trip costs: the arm that lost dropped exactly those
+// two, and this experiment measures the new cuts rather than that one again.
 
 export const GUIDANCE_TITLE = "Working in this sandbox";
 export const GUIDANCE_HEADER = `## ${GUIDANCE_TITLE}`;
+
+// An entry the lean form leaves out.
+const DROPPED: unique symbol = Symbol("dropped");
 
 interface GuidanceEntry {
     readonly id: string;
@@ -65,13 +82,15 @@ interface GuidanceEntry {
     // An entry whose condition moves between two turns of one conversation (who is watching, which of the owner's
     // machines is online): under a stable prompt it leaves the system block for the turn's own message.
     readonly volatile?: true;
+    // What it says under the lean form (`facts.lean`): DROPPED where it prescribes how to work, a text that only describes
+    // where it mixed the two. Absent, it is said as it is: a fact, a boundary or the owner's own setting.
+    readonly lean?: typeof DROPPED | string | ((facts: GuidanceFacts) => string);
 }
 
 // Documents are searchable through the shadow keeper and its ripgrep config (derived/search-env.ts), and the variable is
 // how a turn can tell the setting is on.
-const DOCUMENT_SEARCH =
-    " With `$RIPGREP_CONFIG_PATH` set, `rg` searches documents too (pdf, docx, xlsx…), a hit reading " +
-    "`docs/terms.pdf:345:[p. 12] …`: cite file and page.";
+const DOCUMENT_HITS = "With `$RIPGREP_CONFIG_PATH` set, `rg` searches documents too (pdf, docx, xlsx…), a hit reading `docs/terms.pdf:345:[p. 12] …`";
+const DOCUMENT_SEARCH = ` ${DOCUMENT_HITS}: cite file and page.`;
 
 // What the `search` entry says. Why rg (2026-11): ~30× faster than `grep -r` on this tree and a third of the bytes for
 // the same hits, since it skips node_modules, dist and binaries unasked.
@@ -101,6 +120,28 @@ const DELIVERABLES =
 // the line stays for the loops that have none, and so a turn plans around the stash rather than meeting the refusal.
 const UNDERFOOT = "Leave `git stash` alone: every conversation's checkout shares one stash; save a patch instead.";
 
+// The opening every form of `self` shares.
+const SELF_OPENING =
+    "You run inside Intentic: a sandbox container serving one workspace, driven from a browser editor, where " +
+    "many conversations, each an agent, work at once (where this one's files are is said on its first message). ";
+
+// What `unwatched` says of the cards before it advises on them; the lean form says this much.
+const UNWATCHED =
+    "Nobody is watching this turn right now: it is an automation, a loop or a scheduled run. A question, a plan " +
+    "approval or a held command waits on its card until the owner answers, which can take hours, and the turn " +
+    "waits with it.";
+
+// Where a skill's file is, which `walks` says in either form.
+const SKILL_FILES =
+    `A skill's file is \`${BUILTIN_SKILLS_ROOT}/<name>/SKILL.md\`, or \`${loadedSkillsRoot(WORKSPACE_ROOT)}/<name>/SKILL.md\` for ` +
+    "this workspace's own.";
+
+// The asking commands, as `needs` lists them in either form.
+const NEEDS_ASKS =
+    '`capabilities request <entry> --why "…"` (a connection), `secrets ask NAME --why "…" --host <host>` (a ' +
+    "secret, guarded to the hosts it goes to), `environment propose <tool>` (a tool), `grants request` (reach your " +
+    "role withholds)";
+
 // The product's own guide, named by its file for every runtime: the Claude Code loop loads it as the `intentic` skill,
 // and every other loop reads the same file.
 const PRODUCT_GUIDE = `\`${PRODUCT_GUIDE_DIR}/SKILL.md\``;
@@ -126,64 +167,6 @@ const asks = (facts: GuidanceFacts): boolean => facts.runtime.nativeAsk || facts
 // card, whose sandbox a message belongs in, a rule the owner states) rides its brief's note instead
 // (subagents/starting/child-preamble.ts, 2026-12-03).
 const personFacing = ({ spawned }: GuidanceFacts): boolean => spawned !== true;
-
-// The owner's night, as their night hours say what a question gets then (settings `nightHours`). Told so the turn
-// decides rather than asks; a question it asks anyway is answered the same way by the card registry (parked-cards.ts).
-// A plan only where the loop has plan mode: under `decide` one it chose is approved for the owner, under `defer` it
-// waits for the morning like the rest.
-const nightText = (facts: GuidanceFacts): string => {
-    const until = facts.night?.until ?? "morning";
-    const asleep =
-        `It is the owner's night: their night hours run until ${until} on the sandbox's clock, and nobody is at the editor, ` +
-        "so they are asleep and will read your work in the morning. Do not stop to ask them anything.";
-    if (facts.night?.questions === "defer") {
-        const plan = facts.runtime.planMode ? " Do not enter plan mode: a plan would wait for their approval until morning." : "";
-        return (
-            `${asleep} Do not decide what is genuinely theirs either: do everything that does not depend on their answer, ` +
-            "leave the rest as it is, and end your turn with the open questions, each with your recommendation, at the top of " +
-            `your final message. A question you ask anyway is kept for the morning, and you are told to go on without it.${plan}`
-        );
-    }
-    const plan = facts.runtime.planMode ? " A plan you choose to make is approved for them the same way, so go straight to the work." : "";
-    return (
-        `${asleep} Where a decision is theirs, take the option you would recommend, keep it easy to undo, and carry on; a ` +
-        'question you ask anyway is answered at once with the option you put first or marked "(Recommended)".' +
-        `${plan} End your final message with a short list headed "Decided while you slept", one line per choice made for ` +
-        "them, so they can overturn any of it. Permission prompts, held commands and requests to connect something still " +
-        "wait for them, so prefer work that needs none of those."
-    );
-};
-
-// The owner's standing go-ahead (the guardrails' `agents.questions`, or the conversation's own answer, or the one that
-// started it: decide/proceed.ts). 2026-11-19, the shinobi-society audit: 12 of the owner's messages were a bare "go for
-// all of it" arriving 5 to 47 minutes after a turn stopped to propose, and parents wrote "the owner is asleep, don't
-// ask" into their children's prompts. Words, not a gate: a permission card or a held command still waits.
-const proceedText = (facts: GuidanceFacts): string => {
-    const plan = facts.runtime.planMode ? " Do not enter plan mode to have a plan approved first." : "";
-    const children = facts.subagents === false ? "" : " Subagents you spawn are told the same, so your prompts to them need not say it.";
-    return (
-        "The owner has asked agents here to proceed without asking: carry on with your own recommendation instead of " +
-        "stopping to propose, offer options or ask for a go-ahead; where a decision is theirs, take the option you would " +
-        `recommend and keep it easy to undo.${plan} Stop and ask only before something destructive (deleting or ` +
-        "overwriting what cannot be recovered, rewriting shared history) or outward-facing (publishing, sending as the " +
-        `owner, a payment, a deploy, a push). End your final message with what you decided for them, one line each.${children}`
-    );
-};
-
-// The owner's guardrail posture (docs/architecture/guardrails.md), said once in the stable block: it moves only when the
-// owner flips it. 2026-12-02: the owner's sandbox stopped overnight on cards nobody answered, and agents told the owner
-// to flip narrow switches (a device's "Run commands without asking", the secret host mode) instead; now one posture
-// decides, every gate reads it itself, and the turn is told which is in force, what a queued call means, and that only
-// the owner changes it. Whether to stop for a go-ahead is the `proceed` entry's, which a conversation's own answer moves.
-// What a queued call means rides the queued answer itself (guard/queue/queued-words.ts, 2026-12-04): every turn was told
-// it here, and no turn of the 917 since 11-15 ran `guardrails`.
-const QUEUED = "A call answered as queued did not run: its answer says what happens next, and only the owner changes the guardrails.";
-const postureText = ({ posture }: GuidanceFacts): string =>
-    posture === "secure"
-        ? `This sandbox's guardrails are on Secure: what a gate would ask about waits for the owner on a card. ${QUEUED}`
-        : "This sandbox's guardrails are on Comfort: nothing here waits for a person except steps only a person can do, " +
-          "and what you propose (`environment propose`, `automations propose`, `instructions propose`) is usually applied " +
-          `at once without a card, so propose only what you mean. ${QUEUED}`;
 
 // How a turn waits: on a background command and the `keep`/`wait` tools where its shell has them, on the daemon's
 // `watch` and `subagents` servers wherever they are mounted, and never on `sleep`. Kept to the rules (2026-11-17): the
@@ -222,6 +205,24 @@ const waitingText = (facts: GuidanceFacts): string => {
         .join(" ");
 };
 
+// The same tools under the lean form: what each does and what outlives a turn, with no rule on how to wait.
+const waitingLean = (facts: GuidanceFacts): string => {
+    const watch = facts.watch !== false ? toolName(facts, "watch", "start") : undefined;
+    const wait = toolName(facts, "subagents", "wait");
+    const stop = toolName(facts, "subagents", "stop");
+    const outside = watch === undefined ? undefined : `${watch} re-runs a check after your turn ends and wakes this conversation when it passes (a CI run, a deploy).`;
+    const detached = "Processes you detach yourself (setsid, nohup, `&`) are reclaimed when the conversation stops";
+    const jobs = facts.runtime.backgroundShell
+        ? `A command run with \`run_in_background: true\` is collected with ${wait} (a subagent too) and ended early with ${stop}.`
+        : facts.subagents === false
+          ? undefined
+          : facts.runtime.shellJobs
+            ? `A command still running when the sandbox hands it back keeps running as a background job whose id its result names: ${wait} waits on it and ${stop} ends it, and ${wait} waits on a subagent you started the same way.`
+            : `${wait} waits on a subagent you started.`;
+    const outlives = facts.runtime.backgroundShell ? `${detached}, and a background server outlives your turn only through ${toolName(facts, "subagents", "keep")}.` : `${detached}.`;
+    return [jobs, outside, outlives].filter((sentence) => sentence !== undefined).join(" ");
+};
+
 // A capability's paragraph whole, or its one-line pointer under the on-demand arm.
 const onDemand =
     (full: (facts: GuidanceFacts) => string, pointer: (facts: GuidanceFacts) => string) =>
@@ -239,7 +240,7 @@ const fleetFull = (facts: GuidanceFacts): string => {
         facts.subagents === false
             ? ""
             : ` Subagents you start with ${toolName(facts, "subagents", "spawn")} and leave \`on\` out go there by themselves; ` +
-              "in-process ones stay here, so start work that builds or tests with the spawn tool.";
+              `in-process ones stay here${facts.lean === true ? "." : ", so start work that builds or tests with the spawn tool."}`;
     return (
         `This sandbox is full right now (memory or CPU), while ${machines} room.${spawn}` +
         " A build or test of your own can go there with `remote-run [--out PATH]... [--needs mem=12G,gpu] -- <command>`: it runs where there is most room and brings back output, exit code, edited files and each --out, or runs here when none fits."
@@ -258,13 +259,17 @@ const ENTRIES: readonly GuidanceEntry[] = [
         // Where the turn's files are is not said here: it differs by placement (own checkout, shared tree, fenced, cwd),
         // and this block is the same for all of them, so honoured.ts treeNotes says it on the message.
         text:
-            "You run inside Intentic: a sandbox container serving one workspace, driven from a browser editor, where " +
-            "many conversations, each an agent, work at once (where this one's files are is said on its first message). " +
-            `A question about USING Intentic (a panel, setting or card; connecting, configuring or debugging this sandbox) is the \`intentic\` skill's (${PRODUCT_GUIDE}): ` +
-            "read it first, and never say Intentic cannot do something without checking there; work on a repository's " +
-            "source, even Intentic's own, is not such a question. Any AGENTS.md from the workspace root down to where this " +
-            "turn started is the owner's instruction to you and already in these instructions, so do not go looking for it; a " +
-            "repository deeper in keeps its own, which you read before working there.",
+            `${SELF_OPENING 
+            }A question about USING Intentic (a panel, setting or card; connecting, configuring or debugging this sandbox) is the \`intentic\` skill's (${PRODUCT_GUIDE}): ` +
+            `read it first, and never say Intentic cannot do something without checking there; work on a repository's ` +
+            `source, even Intentic's own, is not such a question. Any AGENTS.md from the workspace root down to where this ` +
+            `turn started is the owner's instruction to you and already in these instructions, so do not go looking for it; a ` +
+            `repository deeper in keeps its own, which you read before working there.`,
+        lean:
+            `${SELF_OPENING 
+            }How Intentic itself works (its panels, settings and cards; connecting, configuring or debugging this sandbox) is the \`intentic\` skill's (${PRODUCT_GUIDE}). ` +
+            `Any AGENTS.md from the workspace root down to where this turn started is the owner's instruction to you and ` +
+            `already in these instructions; a repository deeper in keeps its own, which they do not hold.`,
     },
     {
         id: "interactive",
@@ -272,6 +277,8 @@ const ENTRIES: readonly GuidanceEntry[] = [
         // ("unwatched" below). A spawned child holds it too, and is told in its brief's note that its parent answers.
         when: asks,
         text: askText,
+        // When to ask and when to plan first: how to work, and the card a person answers is not watched on these turns.
+        lean: DROPPED,
     },
     {
         id: "pages",
@@ -283,6 +290,8 @@ const ENTRIES: readonly GuidanceEntry[] = [
             `${toolName(facts, "ui", "show_page")} without waiting to be asked, and ask with ${toolName(facts, "ui", "ask_page")} when a page ` +
             "answers better than a list of options. A few rows or a small diagram need only a Markdown table or a ```mermaid " +
             "block; prose stays the default.",
+        // Show a page unasked: how to work. The page tools' own descriptions say what they draw.
+        lean: DROPPED,
     },
     {
         id: "unwatched",
@@ -291,10 +300,9 @@ const ENTRIES: readonly GuidanceEntry[] = [
         // entry below says what a question gets instead; a spawned child's card is its parent's (child-preamble.ts).
         when: (facts) => facts.unattended && facts.night === undefined && personFacing(facts),
         text:
-            "Nobody is watching this turn right now: it is an automation, a loop or a scheduled run. A question, a plan " +
-            "approval or a held command waits on its card until the owner answers, which can take hours, and the turn " +
-            "waits with it. Decide what you can yourself, finish everything that does not depend on the answer before you " +
+            `${UNWATCHED} Decide what you can yourself, finish everything that does not depend on the answer before you ` +
             "ask, and ask only what is genuinely the owner's to decide.",
+        lean: UNWATCHED,
     },
     {
         id: "night",
@@ -321,11 +329,27 @@ const ENTRIES: readonly GuidanceEntry[] = [
             }: TaskCreate once per step up front, then TaskUpdate to move exactly one ` +
             `task to in_progress before you start it and to completed the moment it is done. The user watches this list, ` +
             `so keep it current rather than updating it in a batch at the end.`,
+        lean: DROPPED,
     },
     // Shared word for word with the Claude Code plugin's output style; true of every loop that can call tools in parallel.
-    { id: "batching", text: BATCHING_GUIDANCE },
-    { id: "waiting", text: waitingText },
-    { id: "context-reuse", text: CONTEXT_REUSE_GUIDANCE },
+    // Kept in the lean form, as what they cost rather than what to do: the 2026-09 lean arm dropped these two and lost
+    // (79% more calls before the edited file, 44% more cost; the 2026-12-04 reading pins that loss on them), so the
+    // FreeHand arm measures its own cuts, not that one again.
+    {
+        id: "batching",
+        text: BATCHING_GUIDANCE,
+        lean:
+            "What a search or read costs here is the round trip, not the search: calls that do not depend on each other " +
+            "can share one response, and their results come back together.",
+    },
+    { id: "waiting", text: waitingText, lean: waitingLean },
+    {
+        id: "context-reuse",
+        text: CONTEXT_REUSE_GUIDANCE,
+        lean:
+            "What you have read or run this session stays in your context until it changes: a file you wrote, or one a " +
+            "command you ran wrote. An Edit's result states what the file became.",
+    },
     // No rule on how a file is edited (2026-11-17): "use your file-edit tool, not sed -i or a heredoc" (added 11-16)
     // contradicted Claude Code's own bypass-mode prompt, which invites shell edits, and every turn runs in bypass.
     {
@@ -341,6 +365,9 @@ const ENTRIES: readonly GuidanceEntry[] = [
             "The workspace's top-level `refs/` is a reference shelf, NOT part of the project: read it when a task points " +
             "there, never edit it, and clone a codebase you are asked to study into it with `git clone --filter=blob:none` " +
             "(full history, a tenth of the disk).",
+        lean:
+            "The workspace's top-level `refs/` is a reference shelf, NOT part of the project and never edited: the codebases " +
+            "a task studies are cloned there, blobless (`git clone --filter=blob:none`: full history, a tenth of the disk).",
     },
     {
         id: "public",
@@ -358,6 +385,8 @@ const ENTRIES: readonly GuidanceEntry[] = [
         // iq was named here for finding code until 2026-11-18: a held-out half told rg instead spent no more and searched
         // no more, so rg is the one tool named.
         text: SEARCH_GUIDANCE,
+        // rg over grep is how to work; what rg finds in documents is a fact about this sandbox.
+        lean: `${DOCUMENT_HITS} (file, line and page).`,
     },
     {
         id: "walks",
@@ -369,8 +398,10 @@ const ENTRIES: readonly GuidanceEntry[] = [
         // `find / -name SKILL.md`, a turn hunting a skill whose path it was never told, so the path is said here.
         text:
             `Never walk \`/\`, \`${HISTORY_ROOT}\` or the home directory (\`find /\`, \`du /\`): \`${HISTORY_ROOT}/worktrees\` ` +
-            `holds every conversation's checkout. A skill's file is \`${BUILTIN_SKILLS_ROOT}/<name>/SKILL.md\`, or ` +
-            `\`${loadedSkillsRoot(WORKSPACE_ROOT)}/<name>/SKILL.md\` for this workspace's own.`,
+            `holds every conversation's checkout. ${SKILL_FILES}`,
+        lean:
+            `\`${HISTORY_ROOT}/worktrees\` holds every conversation's checkout, so a walk of \`/\`, \`${HISTORY_ROOT}\` or the ` +
+            `home directory (\`find /\`, \`du /\`) reads every one of them and stalls the machine they share. ${SKILL_FILES}`,
     },
     {
         id: "fleet",
@@ -380,6 +411,10 @@ const ENTRIES: readonly GuidanceEntry[] = [
             "where it got to, its worktree), `agents find '<text>'`, and `agents message <handle> '<text>'`, which it reads " +
             "as a peer's words, so ask rather than direct and report what the command says happened. Use them instead of " +
             `searching \`${HISTORY_ROOT}\` by hand; \`agents --help\` has the rest.`,
+        lean:
+            "Other conversations in this workspace are reached with the `agents` CLI: `agents show <handle>` (what it was " +
+            "asked, where it got to, its worktree), `agents find '<text>'`, and `agents message <handle> '<text>'`, which it " +
+            "reads as a peer's words; `agents --help` has the rest.",
     },
     {
         id: "redirect",
@@ -391,6 +426,9 @@ const ENTRIES: readonly GuidanceEntry[] = [
             "When a person's message names a project or repository this workspace lacks, offer it to the sandbox it " +
             'belongs in instead of working around it: `agents redirect <sandbox>` (or `--project <repo>`) with `--why "…"`, ' +
             "and do not act on it while that card waits.",
+        lean:
+            "A project or repository this workspace lacks may belong to another of the owner's sandboxes: `agents redirect " +
+            '<sandbox>` (or `--project <repo>`) with `--why "…"` offers the message to it on a card.',
     },
     {
         id: "secrets",
@@ -409,11 +447,12 @@ const ENTRIES: readonly GuidanceEntry[] = [
         // The asking commands answer the same way whichever runtime runs them, and every loop reads a skill's file.
         // What each command's exit code means is the intentic skill's routing table (2026-11-17).
         text:
-            "When the task needs something this sandbox lacks, ask on a card instead of describing setup for the owner: " +
-            '`capabilities request <entry> --why "…"` (a connection), `secrets ask NAME --why "…" --host <host>` (a ' +
-            "secret, guarded to the hosts it goes to), `environment propose <tool>` (a tool), `grants request` (reach your " +
-            "role withholds). The answer continues this conversation by itself, so carry on with what does not need it and never poll. " +
+            `When the task needs something this sandbox lacks, ask on a card instead of describing setup for the owner: ${NEEDS_ASKS}. ` +
+            "The answer continues this conversation by itself, so carry on with what does not need it and never poll. " +
             "Asked to install an app, use `environment install <package>`: it works at once and stays across rebuilds.",
+        lean:
+            `What this sandbox lacks is asked for on a card: ${NEEDS_ASKS}; the answer continues this conversation by itself. ` +
+            "`environment install <package>` installs an app at once and keeps it across rebuilds.",
     },
     { id: "guardrails", when: ({ posture }) => posture !== undefined, text: postureText },
     // A rule the owner states (2026-11-19: one preference restated in six conversations) is no longer an entry: the note
@@ -480,7 +519,11 @@ const textOf = (entry: GuidanceEntry, facts: GuidanceFacts): string | undefined 
     if (entry.when?.(facts) === false) {
         return undefined;
     }
-    return typeof entry.text === "string" ? entry.text : entry.text(facts);
+    const text = facts.lean === true && entry.lean !== undefined ? entry.lean : entry.text;
+    if (text === DROPPED) {
+        return undefined;
+    }
+    return typeof text === "string" ? text : text(facts);
 };
 
 // The entries a turn's facts hold, by id, in the order it reads them. `stable` leaves the volatile entries out: they ride
@@ -516,7 +559,7 @@ export const SURROUNDINGS_CLEARED =
 // stays in the system block.
 export type SurroundingsFacts = Pick<
     GuidanceFacts,
-    "runtime" | "unattended" | "spawned" | "onDemand" | "night" | "proceed" | "hostDevices" | "ownBrowsers" | "ownPhones" | "fleetPressure" | "subagents"
+    "runtime" | "unattended" | "spawned" | "onDemand" | "lean" | "night" | "proceed" | "hostDevices" | "ownBrowsers" | "ownPhones" | "fleetPressure" | "subagents"
 >;
 
 // The note's text for these facts, under its heading; undefined when no volatile entry applies.

@@ -4,7 +4,7 @@ import { dirname, join } from "node:path";
 import { undefinedIfMissing } from "@intentic/base/errors";
 import { TRIM_KEEPS_RESULTS } from "@intentic/sandbox-contract/schemas/providers/handoff";
 import { thawClaudeSession } from "../../../sessions/session-freeze.js";
-import { type TrimPlan, trimPlan } from "./claude-session-trim.js";
+import { trimPlan } from "./claude-session-trim.js";
 
 /* A COPY OF A CLAUDE CODE SESSION, TO RESUME INSTEAD OF THE ORIGINAL.
 
@@ -175,6 +175,12 @@ const withSession = (entry: SessionEntry, sessionId: string, parentUuid?: string
     ...(parentUuid === undefined ? {} : { parentUuid }),
 });
 
+// The results a copy keeps whole and the ones it replaces with a stub, by tool_use id (claude-session-trim.ts TrimPlan).
+export interface CopyPlan {
+    readonly kept: ReadonlySet<string>;
+    readonly cleared: ReadonlyMap<string, { readonly stub: string }>;
+}
+
 export interface CopyStats {
     readonly cleared: number;
     readonly kept: number;
@@ -186,12 +192,14 @@ export interface CopyStats {
 // or guidance, and anything shown again later) become stubs, the inputs of the calls whose results went are capped,
 // and thinking is stripped; `keep: Infinity` copies the messages whole and only strips thinking. A line
 // left with no content is removed and its children re-parented, so the uuid chain the CLI resumes along stays whole.
-// `plan` replaces the trim plan, for a bench comparing another one.
+// `plan` replaces the trim plan, for a bench comparing another one or a prune the model named (context-prune.ts), and
+// `keepThinking` leaves thinking where it was, for a copy that changes nothing the model did not name.
 export const copySession = (
     chain: readonly SessionLine[],
     keep: number,
     sessionId: string,
-    plan: Pick<TrimPlan, "kept" | "cleared"> = trimPlan(mainBlocks(chain), keep),
+    plan: CopyPlan = trimPlan(mainBlocks(chain), keep),
+    options: { readonly keepThinking?: boolean } = {},
 ): { text: string; stats: CopyStats } => {
     const { kept, cleared: stubs } = plan;
     const removed = new Map<string, string | null>();
@@ -209,7 +217,7 @@ export const copySession = (
             continue;
         }
         const content = blocksOf(entry).flatMap((block): SessionBlock[] => {
-            if (THINKING.has(block.type)) {
+            if (THINKING.has(block.type) && options.keepThinking !== true) {
                 return [];
             }
             const stub = block.type === "tool_result" ? stubs.get(String(block["tool_use_id"])) : undefined;
@@ -293,7 +301,7 @@ export const chainContext = (chain: readonly SessionLine[]): number | undefined 
 // the session's first call when it has one, capped: a first call already carrying a long prompt is mostly conversation.
 const OVERHEAD_CAP = 30_000;
 
-const overheadOf = (chain: readonly SessionLine[]): number => {
+export const overheadOf = (chain: readonly SessionLine[]): number => {
     for (const line of chain) {
         const context = contextOf(line.entry);
         if (context !== undefined) {

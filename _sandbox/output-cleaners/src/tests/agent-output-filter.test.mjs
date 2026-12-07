@@ -3,6 +3,7 @@ import { createHash } from "node:crypto";
 import { readFileSync } from "node:fs";
 import { join, posix } from "node:path";
 import { conversationHeldOut, filterOutput, maskedFailure } from "../agent-output-filter.mjs";
+import { parseCleaners, secretReference } from "../cleaners.mjs";
 
 // A retain that keeps nothing on disk and answers with `log`: the path the footer should then name.
 const keptAt = (log) => (log === "" ? undefined : () => log);
@@ -195,6 +196,51 @@ describe("filterOutput", () => {
         expect(out).toBe(raw);
         expect(stages.reduce((sum, stage) => sum + stage.saved, 0)).toBe(0);
         expect(stages.map((stage) => stage.id)).toContain("guard");
+    });
+});
+
+// bounded-output.mjs: a command that already chose how much to read is handed it, cut only past 40,000 characters.
+describe("a command that bounds its own output", () => {
+    const WEBQ = `webq "https://example.com/docs" --query "rate limits" --budget 9000 2>&1 | tail -n +3 | head -220`;
+    const page = `${Array.from({ length: 208 }, (_, i) => `## Section ${i}: requests per minute ${i * 10} for key tier ${i % 7}`).join("\n")}\n`;
+    const attributed = ({ stages }) => stages.reduce((sum, stage) => sum + stage.saved, 0);
+
+    // 2026-12-07: the cleaners cut this page from 208 lines to 90 and the model fetched it again.
+    it("hands the webq page back whole, where the cleaners would cut it", () => {
+        expect(run(page, { command: WEBQ })).toBe(page);
+        expect(filterOutput(page, { command: WEBQ, enabled: parseCleaners("-bounded") }).out).not.toBe(page);
+    });
+
+    it("cuts the middle past 40,000 characters, pointing at the whole, and touches nothing else", () => {
+        const raw = `${Array.from({ length: 3000 }, (_, i) => `2026-12-07T10:00:${String(i % 60).padStart(2, "0")} INFO step ${i} done`).join("\n")}\n`;
+        const result = filtered(raw, { command: "sed -n 1,3000p build.log", log: "/logs/raw-output/agent-abc-%1.log" });
+        const [head, rest] = result.out.split(/\n… \d+ chars \(\d+ lines\) elided: retrieve-output \/logs\/raw-output\/agent-abc-%1\.log \[pattern\] prints them …\n/);
+        expect(raw.startsWith(`${head}\n`)).toBe(true);
+        const [tail, footer] = rest.split("\n--- ");
+        expect(raw.endsWith(`${tail}\n`)).toBe(true);
+        expect(footer).toBe("[exit 0, 1s] middle cut at 40000 chars · full: retrieve-output /logs/raw-output/agent-abc-%1.log [pattern]\n");
+        expect(head.length + tail.length).toBeLessThanOrEqual(40_000);
+        expect(result.stages.map((stage) => stage.id)).toContain("ceiling");
+        expect(attributed(result)).toBe(raw.length - result.out.length);
+    });
+
+    it("still redacts", () => {
+        const values = [{ target: "correct-horse-battery-staple", replacement: secretReference("DB_PASSWORD"), name: "DB_PASSWORD" }];
+        const raw = "user=app\npassword: correct-horse-battery-staple\n";
+        const result = filterOutput(raw, { command: "head -5 db.env", values });
+        expect(result.out).toBe(`user=app\npassword: ${secretReference("DB_PASSWORD")}\n`);
+        expect(attributed(result)).toBe(raw.length - result.out.length);
+    });
+
+    it("still says an earlier stage failed", () => {
+        expect(run("ok\n", { command: "cargo test 2>&1 | tail -40", pipeline: "101 0" })).toBe("ok\n--- [exit 0 (pipeline: 101 0 — an earlier stage failed), 1s]\n");
+    });
+
+    // Near misses: a width bound alone, and a bound the output broke (cargo's stderr never reaches head).
+    it("cleans a command whose bound is not one or did not hold", () => {
+        const long = `${Array.from({ length: 300 }, (_, i) => `line ${i}`).join("\n")}\n`;
+        expect(run(long, { command: "rg -n line | cut -c1-200" })).toContain("300 lines filtered to 81");
+        expect(run(long, { command: "cargo build | head -20" })).toContain("300 lines filtered to 81");
     });
 });
 

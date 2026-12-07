@@ -179,6 +179,7 @@ const sharedContext = (
     conversationTurns: runtime.conversationTurns,
     ...opt("toolSearch", premise.toolSearch),
     ...opt("toolHotSet", premise.toolHotSet),
+    ...opt("contextPrune", premise.contextPrune),
     ...opt("compacted", compactedSinceLastTurn(facts.entry, runtime.conversationTurns) ? true : undefined),
     ...opt("contextTrim", trim),
     harnessProfile: premise.harnessProfile,
@@ -199,6 +200,9 @@ const experimentsOf = (
         coldTrim: undefined,
         toolHotSet: { arm: premise.arms.toolHotSet },
         guidanceOnDemand: { arm: premise.arms.guidanceOnDemand },
+        guidanceLean: { arm: premise.arms.guidanceLean },
+        contextPrune: { arm: premise.arms.contextPrune },
+        meterLine: { arm: premise.arms.meterLine },
     });
 
 // What the turn does not reach, and why: the role holds back the accounts it does not speak through and what its

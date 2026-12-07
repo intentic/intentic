@@ -148,9 +148,10 @@ const startJob = (
     return job;
 };
 
-// The Bash tool's own timeout when a call names none, and the longest it accepts, in ms.
+// The Bash tool's own timeout when a call names none, and the longest it accepts by default, in ms. A Claude Code turn
+// names its own ceiling (pinned-env.ts bashMaxTimeoutMs), which every figure below is computed from instead.
 const BASH_DEFAULT_TIMEOUT_MS = 120_000;
-const BASH_MAX_TIMEOUT_MS = 600_000;
+export const BASH_MAX_TIMEOUT_MS = 600_000;
 // What bin/tmux-run returns early by when nothing else is said (its INTENTIC_RUN_SOFT_TIMEOUT_S default, which says why
 // 20), and the margin it keeps from the call's own timeout.
 const SOFT_TIMEOUT_S = 20;
@@ -165,14 +166,15 @@ const QUIET_SOFT_TIMEOUT_S = 110;
  * Seconds bin/tmux-run waits on a foreground call before returning early. With news, undefined leaves tmux-run's 20 for a
  * call that named no timeout. A timeout of the Bash default or longer is waited on that long less a margin. A shorter one
  * is waited on past its end, so the CLI's own kill still ends the command at the time the agent set, as it asked, rather
- * than an early return handing it on as a job no deadline holds. Without news the floor is QUIET_SOFT_TIMEOUT_S.
+ * than an early return handing it on as a job no deadline holds. Without news the floor is QUIET_SOFT_TIMEOUT_S. Nothing
+ * is waited on past `maxMs`, the ceiling the turn's CLI enforces, less the margin.
  */
-export const softTimeoutOf = (timeoutMs: number | undefined, news = true): number | undefined => {
+export const softTimeoutOf = (timeoutMs: number | undefined, news = true, maxMs = BASH_MAX_TIMEOUT_MS): number | undefined => {
     const floor = news ? SOFT_TIMEOUT_S : QUIET_SOFT_TIMEOUT_S;
     if (timeoutMs === undefined || !Number.isFinite(timeoutMs)) {
         return news ? undefined : floor;
     }
-    const asked = timeoutMs < BASH_DEFAULT_TIMEOUT_MS ? Math.ceil(timeoutMs / 1000) + SOFT_MARGIN_S : Math.floor(Math.min(timeoutMs, BASH_MAX_TIMEOUT_MS) / 1000) - SOFT_MARGIN_S;
+    const asked = timeoutMs < BASH_DEFAULT_TIMEOUT_MS ? Math.ceil(timeoutMs / 1000) + SOFT_MARGIN_S : Math.floor(Math.min(timeoutMs, maxMs) / 1000) - SOFT_MARGIN_S;
     return Math.max(floor, asked);
 };
 
@@ -256,26 +258,27 @@ export const followForeground = (call: Omit<ForegroundCall, "unfollow">, owner: 
 });
 
 // Beside the line, how long tmux-run waits on this call before returning early; and the call itself, kept for its result
-// where a job could be filed for it, followed meanwhile (followForeground).
+// where a job could be filed for it, followed meanwhile (followForeground). `maxMs` is the ceiling the turn's CLI enforces.
 const holdForeground = (
     call: Omit<ForegroundCall, "unfollow"> & { readonly toolUseId: string; readonly timeoutMs: number | undefined; readonly owner: string | undefined },
     foreground: Map<string, ForegroundCall> | undefined,
     news: boolean,
+    maxMs: number,
 ): number | undefined => {
     // The soft clock excludes queue waits. Leave a wall deadline below the SDK ceiling so a queued call can
     // return a follow handle before the SDK kills it. Explicit short deadlines retain the caller's timeout.
     const waitThroughQueue = call.timeoutMs === undefined || call.timeoutMs >= BASH_DEFAULT_TIMEOUT_MS;
     if (waitThroughQueue) {
-        writeRunFile(call.dir, "wall", `${String(BASH_MAX_TIMEOUT_MS / 1000 - SOFT_MARGIN_S)}\n`);
+        writeRunFile(call.dir, "wall", `${String(Math.floor(maxMs / 1000) - SOFT_MARGIN_S)}\n`);
     }
-    const soft = softTimeoutOf(call.timeoutMs, news);
+    const soft = softTimeoutOf(call.timeoutMs, news, maxMs);
     if (soft !== undefined) {
         writeRunFile(call.dir, "soft", `${String(soft)}\n`);
     }
     if (foreground !== undefined) {
         foreground.set(call.toolUseId, followForeground(call, call.owner));
     }
-    return waitThroughQueue ? BASH_MAX_TIMEOUT_MS : call.timeoutMs;
+    return waitThroughQueue ? maxMs : call.timeoutMs;
 };
 
 // The prompt a call came back at, from the line tmux-run printed or, where its output never passed the daemon, the
@@ -484,6 +487,9 @@ export const bashTmuxHooks = (
     jobs?: BackgroundJobSeed,
     // What lines that grew heavy outside the queue took (queue/learned-lines.ts); absent, none is queued for it.
     learned?: LearnedPeaks,
+    // The longest foreground call the turn's CLI lets run (its BASH_MAX_TIMEOUT_MS, pinned-env.ts bashMaxTimeoutMs): the
+    // wall and soft waits stay below it, and a call that waits through the queue is raised to it.
+    maxTimeoutMs: number = BASH_MAX_TIMEOUT_MS,
 ): Partial<Record<HookEvent, HookCallbackMatcher[]>> => {
     const envFlags = envKeyFlags(envKeys);
     // Only a turn that can file a job keeps its foreground calls to look at.
@@ -556,7 +562,7 @@ export const bashTmuxHooks = (
                         writeRunFile(dir, "said", command);
                         writeRunFile(dir, "name", windowSlug(tool.description));
                         const { description, timeout } = CallFieldsSchema.parse(tool);
-                        const foregroundTimeout = job === undefined ? holdForeground({ dir, command, session, description, startedAt: Date.now(), toolUseId: input.tool_use_id, timeoutMs: timeout, owner }, foreground, jobs?.news !== undefined) : undefined;
+                        const foregroundTimeout = job === undefined ? holdForeground({ dir, command, session, description, startedAt: Date.now(), toolUseId: input.tool_use_id, timeoutMs: timeout, owner }, foreground, jobs?.news !== undefined, maxTimeoutMs) : undefined;
                         const jobFlag = job === undefined ? "" : `-b ${shellQuote(job.dir)} `;
                         return {
                             hookSpecificOutput: {

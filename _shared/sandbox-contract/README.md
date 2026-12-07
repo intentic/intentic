@@ -228,7 +228,12 @@ loaded; `SavingsReport.toolHotSet` holds that reading. The on-demand guidance se
 revision) do the same for whether the guidance says a rarely needed capability in full or in one line pointing at the
 intentic skill. `capabilityUse` says which of those capabilities a turn reached for, with its calls, failed calls and
 lookups before the first call that worked; `SavingsReport.guidanceOnDemand` holds the reading, judged over the
-conversations that used one.
+conversations that used one. The lean guidance settings (`guidanceLean`, `guidanceLeanHoldout`) and the usage stamps
+`guidanceLeanArm` and `guidanceChars` (the guidance block's length as composed, on both arms) compare the block that
+describes the sandbox without rules on how to work against the full one, on turns nobody reads along whose model
+`src/models/model-order.ts` lists as its vendor's frontier; no `SavingsReport` reading exists for it yet. The context prune settings (`contextPrune`, `contextPruneHoldout`) decide which Claude
+Code conversations get a tool for clearing tool results from their own context; `contextPruneArm` stamps the arm and
+`contextPrune` what the turn's prunes did: calls, results cleared, estimated context before and after, and fallbacks.
 
 New sandbox settings store no `roleSetups` map: every model job runs on its suggested Low, Medium or High setup, the
 sandbox's own from `CORE_MODEL_ROLES` (`src/models/model-roles.ts`), an extension's from its manifest's

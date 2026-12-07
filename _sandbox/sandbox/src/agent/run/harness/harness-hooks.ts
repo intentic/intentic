@@ -11,6 +11,7 @@ import type { Services } from "../../../composition.js";
 import { editBytesReviewer } from "../../../rules/edit-bytes.js";
 import { fileEditedReviewer, spawnEditCommand } from "../../../rules/file-edited.js";
 import { installedCopyDirtyPaths, installedCopyReviewer } from "./installed-copy.js";
+import { MeterLine } from "../spend/meter-line.js";
 import { repoCwd } from "../../../rules/rule-cwd.js";
 import { reposOf, standing } from "../../../rules/rules.js";
 import { declaredChecks } from "../../../rules/repo-checks.js";
@@ -213,4 +214,6 @@ export const harnessHooks = (deps: HarnessHooksDeps, context: TurnContext, fileE
     ...opt("resync", context.resync),
     // The main line another conversation moves, taken in as the turn runs and checked once at its Stop.
     ...opt("catchUp", context.catchUp),
+    // What the turn has spent, said after each tool result, on a turn in that experiment's arm (spend/meter-line.ts).
+    ...opt("meterLine", context.base.spec.meterLine === true ? new MeterLine(context.base.spec.model) : undefined),
 });

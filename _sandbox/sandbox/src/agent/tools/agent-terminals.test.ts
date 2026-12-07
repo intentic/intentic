@@ -632,3 +632,22 @@ test("foreground calls leave room for queue waits under the SDK ceiling, preserv
     expect(existsSync(join(dir, "wall"))).toBe(false);
     rmSync(dir, { recursive: true, force: true });
 });
+
+// A turn nobody reads along lets its CLI run a foreground call an hour (pinned-env.ts bashMaxTimeoutMs); the wall, the
+// soft wait and the raised timeout follow that ceiling, not the CLI's default ten minutes.
+test("a turn's own Bash ceiling sets the wall, the soft wait and the raised timeout below it", async () => {
+    expect([600_000, 1_800_000, 3_600_000, 7_200_000].map((ms) => softTimeoutOf(ms, true, 3_600_000))).toEqual([590, 1790, 3590, 3590]);
+    const hooks = bashTmuxHooks([], undefined, undefined, undefined, undefined, undefined, undefined, undefined, 3_600_000);
+    const asked = async (timeout: number | undefined) => {
+        const specific = syncHookOutput(await preToolUse({ command: "cargo build", timeout }, hooks)).hookSpecificOutput;
+        const updated = specific?.hookEventName === "PreToolUse" ? specific.updatedInput : undefined;
+        const dir = dirname((/ -f (\S+) /u.exec(String(updated?.["command"]))?.[1] ?? "").replaceAll("'", ""));
+        const read = (name: string) => (existsSync(join(dir, name)) ? readFileSync(join(dir, name), "utf8") : undefined);
+        const seen = { timeout: updated?.["timeout"], wall: read("wall"), soft: read("soft") };
+        rmSync(dir, { recursive: true, force: true });
+        return seen;
+    };
+    expect(await asked(undefined)).toEqual({ timeout: 3_600_000, wall: "3590\n", soft: "110\n" });
+    expect(await asked(1_800_000)).toEqual({ timeout: 3_600_000, wall: "3590\n", soft: "1790\n" });
+    expect(await asked(5000)).toEqual({ timeout: 5000, wall: undefined, soft: "110\n" });
+});

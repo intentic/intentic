@@ -12,7 +12,7 @@ import { PrivacyBypassSchema } from "../schemas/privacy-egress.js";
 import { SubagentKindSchema, SubagentSdkRecordSchema, SubagentStatusSchema, SubagentVerificationSchema } from "../schemas/terminal.js";
 import { MemoryKillMarkSchema, RetryLadderSchema } from "../schemas/turn-break.js";
 import { FreshStartSchema, HandedOffSchema, HandoffOfferSchema } from "../schemas/providers/handoff.js";
-import { OutputRepairsSchema } from "../schemas/providers/usage.js";
+import { ContextPruneSchema, OutputRepairsSchema } from "../schemas/providers/usage.js";
 import { SwitchedSchema } from "../schemas/providers/switched.js";
 import { AgentCommandSchema, browserHelpRequest, capabilityOfferRequest, CapabilityOutcomeSchema, ContextUsageSchema, credentialOfferRequest, CredentialReceiptSchema, pageAskRequest, PageSchema, paymentOfferRequest, PaymentReceiptSchema, PermissionRequestSchema, PlanRequestSchema, QuestionRequestSchema, terminalHelpRequest, TodoItemSchema, ToolCallContentSchema, ToolCallLocationSchema, ToolCallStatusSchema, ToolKindSchema } from "./requests.js";
 import { TranscriptPatchSchema, TranscriptRowSchema, TurnNoteSchema } from "./transcript.js";
@@ -294,6 +294,8 @@ export const AgentEventSchema = z.discriminatedUnion("kind", [
         promptFingerprint: z.string().optional(),
         // What the Pi extension repaired or guarded in the model's output; a sum of frames adds them.
         outputRepairs: OutputRepairsSchema.optional(),
+        // What the agent cleared from its own context since the last frame (context-prune.ts); a sum of frames adds them.
+        contextPrune: ContextPruneSchema.optional(),
     }),
     // What the turn's first request found in the prompt cache, sent as soon as it is known.
     PromptCacheOpeningSchema.extend({ kind: z.literal("prompt_cache") }),

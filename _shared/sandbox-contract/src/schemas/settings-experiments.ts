@@ -81,6 +81,42 @@ export const claudeExperimentSettings = {
         .describe(
             "What share of conversations to run with those instructions in full, so the two can be compared. Whole conversations rather than individual turns, because changing them mid-conversation would rewrite the prompt the cache holds.",
         ),
+    // 2026-12-07, after FreeHand (arXiv 2612.02442): its whole model-facing prefix is ~0.35K tokens describing the setup
+    // with no rules, and on frontier models it beat the product presets; product-style rules made a model refuse a
+    // harmless task and halted one it finished alone. The guidance block is about 10-20K characters on top of Claude
+    // Code's own. Only where nobody reads along and the model is frontier tier (models/model-order.ts): the paper found the order
+    // reverses on weaker models, and a whole-block short form for every turn lost before (guidance.ts).
+    guidanceLean: z
+        .boolean()
+        .default(true)
+        .describe(
+            "Give turns nobody reads along (automations, scheduled runs, subagents) on a frontier model a short guidance block that describes the sandbox and leaves out the rules on how to work, such as keeping a checklist or asking on a card. Safety rules and your own settings stay.",
+        ),
+    guidanceLeanHoldout: z
+        .number()
+        .min(0)
+        .max(1)
+        .default(0.5)
+        .describe(
+            "What share of conversations to run with the full guidance block on those turns, so the two can be compared. Whole conversations rather than individual turns, because changing it mid-conversation would rewrite the prompt the cache holds.",
+        ),
+    // 2026-12-07, from Microsoft's FreeHand harness (arXiv 2612.02442): nothing told the model how full its context was,
+    // what the turn had cost or how long it had run, though the daemon tracks all three. A line after each tool result
+    // says them (run/harness/meter-line.ts); held out by conversation to see whether knowing changes how a turn spends.
+    meterLine: z
+        .boolean()
+        .default(true)
+        .describe(
+            "After each tool result, tell the agent in one short line how full its context is against the model's window, what the turn has spent so far and how many minutes it has run. Applies to the Claude Code loop, its subagents and unattended turns included.",
+        ),
+    meterLineHoldout: z
+        .number()
+        .min(0)
+        .max(1)
+        .default(0.5)
+        .describe(
+            "What share of conversations to run without that line, so the two can be compared. Whole conversations rather than individual turns, so a conversation's turns all read alike.",
+        ),
     coldTrim: z
         .boolean()
         .default(true)
@@ -94,6 +130,23 @@ export const claudeExperimentSettings = {
         .default(0.5)
         .describe(
             "What share of conversations to resume whole when their cache is cold, so opening prompt size and failed tool calls can be compared. Whole conversations keep the same arm across follow-up turns.",
+        ),
+    // FreeHand (arXiv 2612.02442) let models edit their own transcript and they did, in 58-92% of tasks, with one matched
+    // task peaking at 48.7K tokens against an uncompacted loop's 241.6K. Within a turn the CLI's own compaction is all a
+    // Claude Code turn had: 6 Long-Horizon Terminal-Bench tasks read 134M input tokens with no compaction at all.
+    contextPrune: z
+        .boolean()
+        .default(true)
+        .describe(
+            "Offer the agent a tool that clears tool results it no longer needs from its own context, leaving a note of its own in their place; the conversation goes on from a trimmed copy. Applies to the Claude Code loop.",
+        ),
+    contextPruneHoldout: z
+        .number()
+        .min(0)
+        .max(1)
+        .default(0.5)
+        .describe(
+            "What share of conversations to run without that tool, so the two can be compared. Whole conversations rather than individual turns, because adding or removing a tool rewrites the prompt the cache holds.",
         ),
     coldTrimMinTokens: z
         .number()

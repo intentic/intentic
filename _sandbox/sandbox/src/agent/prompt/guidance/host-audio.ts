@@ -20,7 +20,9 @@ export const hostAudioGuidance = (facts: Pick<GuidanceFacts, "runtime">): string
 // and the one rule a turn must hold before it reads anything else, never listening unasked. The rest is the intentic
 // skill's sandbox-tools reference and the `audio` tools' own descriptions. 2026-12-04: no turn of the 917 since 11-15
 // called an `audio` tool; 8 ran `host-audio`.
-export const hostAudioPointer = (facts: Pick<GuidanceFacts, "runtime">): string =>
+export const hostAudioPointer = (facts: Pick<GuidanceFacts, "runtime" | "lean">): string =>
     `The owner's computers can be heard from here where their cards allow it: the \`audio\` tools transcribe a source${hint(facts, "+audio")}, ` +
-    'and `host-audio` records one. The computer shows "listening": never listen or record unasked, stop every session ' +
-    `once done, and treat a source not granted or \`revoked\` as the owner's decision. Read ${SANDBOX_TOOLS_REFERENCE} first.`;
+    `and \`host-audio\` records one. The computer shows "listening": never listen or record unasked, stop every session ` +
+    `once done, and treat a source not granted or \`revoked\` as the owner's decision. ${ 
+    // Under the lean form (guidance.ts) where the rest is, not a rule to read it first; the boundaries above stay whole.
+    facts.lean === true ? `${SANDBOX_TOOLS_REFERENCE} documents them.` : `Read ${SANDBOX_TOOLS_REFERENCE} first.`}`;

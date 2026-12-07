@@ -14,6 +14,7 @@ import type { ToolCeiling } from "@intentic/sandbox-contract/schemas/tool-ceilin
 import { type TurnBriefing, briefingOf } from "../../prompt/turn-briefing.js";
 import { armOf, EXPERIMENTS } from "./experiments.js";
 import { type HarnessProfile, type HarnessProfileFacts, resolveHarnessProfile } from "@intentic/sandbox-contract/models/harness/harness-profile";
+import { isFrontierModel } from "@intentic/sandbox-contract/models/model-order";
 import { profileRole, profileSettings } from "./harness-profile.js";
 
 // What the rest of a turn is premised on, settled from its first reads: who it acts as, the arms it drew, where it
@@ -55,6 +56,9 @@ export interface PremiseFacts {
     // What the turn's harness profile is resolved from, but for its role's override (harness-profile.ts harnessFactsOf);
     // absent is a first-party turn, which runs the full one.
     readonly harness?: HarnessProfileFacts | undefined;
+    // How deep the turn's conversation sits under the spawns above it (TurnSpec.spawnDepth); absent or 0 for one nobody
+    // spawned. Whether anyone reads along is read off it (leanReaches).
+    readonly spawnDepth?: number | undefined;
 }
 
 export interface TurnPremise {
@@ -74,6 +78,9 @@ export interface TurnPremise {
         readonly stablePrompt: boolean | undefined;
         readonly toolHotSet: boolean | undefined;
         readonly guidanceOnDemand: boolean | undefined;
+        readonly guidanceLean: boolean | undefined;
+        readonly contextPrune: boolean | undefined;
+        readonly meterLine: boolean | undefined;
     };
     // Whether the CLI defers connected tools' schemas behind its tool search; undefined leaves the CLI's own rule, on a
     // turn the switch does not reach.
@@ -87,6 +94,13 @@ export interface TurnPremise {
     // Whether the guidance says a rarely needed capability in one line pointing at the intentic skill's reference rather
     // than in full; the Claude Code loop only, the one whose guidance draws the arm.
     readonly guidanceOnDemand: boolean | undefined;
+    // Whether the guidance describes the sandbox and leaves out how to work (prompt/guidance.ts lean form); only on a turn
+    // nobody reads along whose model is frontier tier (leanReaches), undefined on every other.
+    readonly guidanceLean: boolean | undefined;
+    // Whether the agent is offered the tool that clears tool results from its own context; the Claude Code loop only.
+    readonly contextPrune: boolean | undefined;
+    // Whether each tool result carries the harness's meter line (run/spend/meter-line.ts); the Claude Code loop only.
+    readonly meterLine: boolean | undefined;
     // Workspace-relative: the card's own folder, else the one the conversation latched at its first turn.
     readonly startIn: string | undefined;
     readonly send: { readonly map: boolean; readonly landingChecks: boolean };
@@ -150,7 +164,9 @@ export const armKeyOf = (
     return key;
 };
 
-type Loading = Omit<TurnPremise["arms"], "map"> & { readonly switches: Pick<TurnPremise, "toolSearch" | "stablePrompt" | "toolHotSet" | "guidanceOnDemand"> };
+type Loading = Omit<TurnPremise["arms"], "map" | "guidanceLean"> & {
+    readonly switches: Pick<TurnPremise, "toolSearch" | "stablePrompt" | "toolHotSet" | "guidanceOnDemand" | "contextPrune" | "meterLine">;
+};
 
 // A profile that carries less than the full harness draws no arm: its switches are its table row's, the same on every
 // turn, so such a conversation is out of each experiment rather than in a control group. Said only on the Claude Code
@@ -164,11 +180,15 @@ const profileLoading = (profile: HarnessProfile, runtime: TurnRuntime): Loading 
         stablePrompt: undefined,
         toolHotSet: undefined,
         guidanceOnDemand: undefined,
+        contextPrune: undefined,
+        meterLine: undefined,
         switches: {
             toolSearch: loop ? false : undefined,
             stablePrompt: loop ? row.stablePrompt === "on" : undefined,
             toolHotSet: undefined,
             guidanceOnDemand: loop ? row.guidance === "on-demand" : undefined,
+            contextPrune: undefined,
+            meterLine: undefined,
         },
     };
 };
@@ -184,21 +204,46 @@ const loadingOf = (settings: SandboxSettings, conversationId: string | undefined
     const stableArm = loop ? armOf(EXPERIMENTS.stablePrompt, settings, conversationId) : undefined;
     // The Claude Code loop's guidance alone: the references the arm points at spell its tools.
     const onDemandArm = loop ? armOf(EXPERIMENTS.guidanceOnDemand, settings, conversationId) : undefined;
+    // The Claude Code loop's hooks alone say it (run/spend/meter-line.ts).
+    const meterArm = loop ? armOf(EXPERIMENTS.meterLine, settings, conversationId) : undefined;
     const toolSearch = reaches ? (toolSearchArm ?? EXPERIMENTS.toolSearch.on(settings)) : undefined;
     // Out of the experiment, not in its control group, where nothing is deferred anyway: no tool search, every tool loads.
     const hotSetArm = toolSearch === true ? armOf(EXPERIMENTS.toolHotSet, settings, conversationId) : undefined;
+    // The loop whose sessions a trimmed copy can be written of and resumed mid-turn (harness/prune/context-prune.ts).
+    const pruneArm = loop ? armOf(EXPERIMENTS.contextPrune, settings, conversationId) : undefined;
     return {
         toolSearch: toolSearchArm,
         stablePrompt: stableArm,
         toolHotSet: hotSetArm,
         guidanceOnDemand: onDemandArm,
+        contextPrune: pruneArm,
+        meterLine: meterArm,
         switches: {
+            contextPrune: loop ? (pruneArm ?? EXPERIMENTS.contextPrune.on(settings)) : undefined,
             toolSearch,
             stablePrompt: loop ? (stableArm ?? EXPERIMENTS.stablePrompt.on(settings)) : undefined,
             toolHotSet: toolSearch === true ? (hotSetArm ?? EXPERIMENTS.toolHotSet.on(settings)) : undefined,
             guidanceOnDemand: loop ? (onDemandArm ?? EXPERIMENTS.guidanceOnDemand.on(settings)) : undefined,
+            meterLine: loop ? (meterArm ?? EXPERIMENTS.meterLine.on(settings)) : undefined,
         },
     };
+};
+
+// Whether the lean guidance can reach a turn: nobody reads along, by the split the CLI's nudges are switched on
+// (harness/pinned-env.ts unwatchedEnv: a spawned child or an unattended turn), and its model is frontier tier (contract
+// models/model-order.ts). FreeHand (arXiv 2612.02442) found the order reverses on a weaker model, so such a turn is out of
+// the experiment, not in its control group; so is a person-facing one, whose block stays as it was. On the full harness
+// only: a lesser profile's guidance is its table row's. Its arm is drawn for the tree like the other prompt arms, so a
+// child's siblings compose one block; a person-facing parent's stays its own.
+const leanReaches = (facts: PremiseFacts, input: AgentTurn, profile: HarnessProfile): boolean =>
+    profile === "strong" && ((facts.spawnDepth ?? 0) > 0 || input.unattended === true) && isFrontierModel(input.model);
+
+const leanOf = (facts: PremiseFacts, input: AgentTurn, profile: HarnessProfile): Pick<TurnPremise, "guidanceLean"> & { readonly arm: boolean | undefined } => {
+    if (!leanReaches(facts, input, profile)) {
+        return { arm: undefined, guidanceLean: undefined };
+    }
+    const arm = armOf(EXPERIMENTS.guidanceLean, facts.settings, facts.armKey ?? input.conversationId);
+    return { arm, guidanceLean: arm ?? EXPERIMENTS.guidanceLean.on(facts.settings) };
 };
 
 export const premiseOf = (facts: PremiseFacts, input: AgentTurn, runtime: TurnRuntime): TurnPremise => {
@@ -225,13 +270,15 @@ export const premiseOf = (facts: PremiseFacts, input: AgentTurn, runtime: TurnRu
     const map = sendsMap ? armOf(EXPERIMENTS.workspaceMap, settings, input.conversationId) : undefined;
     const { switches, ...arms } =
         harnessProfile === "strong" ? loadingOf(settings, facts.armKey ?? input.conversationId, runtime) : profileLoading(harnessProfile, runtime);
+    const lean = leanOf(facts, input, harnessProfile);
     return {
         role,
         wornRole,
         harnessProfile,
         briefing,
-        arms: { map, ...arms },
+        arms: { map, ...arms, guidanceLean: lean.arm },
         ...switches,
+        guidanceLean: lean.guidanceLean,
         startIn: role.workspace?.startIn ?? entry?.identity.startIn ?? input.startIn,
         send: {
             map: sendsMap && mapDue(settings, map, input, runtime.conversationTurns),

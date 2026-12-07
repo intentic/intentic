@@ -6,7 +6,7 @@ import type { SavingsReport } from "@intentic/sandbox-contract/schemas/settings"
 import { opt } from "../opt.js";
 import type { UsageStore } from "./usage-store.js";
 
-// The mechanism experiments (project map, tool search, stable prompt, cold trim, hot set, on-demand guidance) measured off
+// The mechanism experiments (project map, tool search, stable prompt, cold trim, hot set, on-demand guidance, meter line) measured off
 // the usage ledger. The iq search teaching was one until iq was removed (2026-11-18); its rows stay in the ledger and
 // nothing reads them.
 // What each is judged on and the arithmetic over its two arms are @intentic/agent-context's, shared with the Claude Code
@@ -37,6 +37,9 @@ const ON_DEMAND_DESIGN: Design<UsageTurn> = {
     arm: (turn) => turn.guidanceOnDemandArm,
     cohort: (turn) => turn.guidanceOnDemandCohort,
 };
+
+// No revisions yet: the line's wording is one function (run/spend/meter-line.ts meterText).
+const METER_LINE_DESIGN: Design<UsageTurn> = { ...MECHANISMS.meterLine, arm: (turn) => turn.meterLineArm, cohort: () => undefined };
 
 const measurable = (turn: UsageTurn): boolean => turn.outcome !== "error" && turn.outcome !== "cancelled";
 
@@ -69,7 +72,7 @@ const withinOneLoop = (turns: readonly UsageTurn[], design: Design<UsageTurn>): 
 export const readTurnExperiments = async (
     usage: UsageStore,
     window: DayWindowQuery,
-): Promise<Pick<SavingsReport, "map" | "toolSearch" | "stablePrompt" | "coldTrim" | "toolHotSet" | "guidanceOnDemand">> => {
+): Promise<Pick<SavingsReport, "map" | "toolSearch" | "stablePrompt" | "coldTrim" | "toolHotSet" | "guidanceOnDemand" | "meterLine">> => {
     const turns = (await usage.turns(window)).filter(measurable);
     return {
         ...opt("map", measureExperiment(withinOneLoop(turns, MAP_DESIGN), MAP_DESIGN)),
@@ -78,5 +81,6 @@ export const readTurnExperiments = async (
         ...opt("coldTrim", measureExperiment(turns, COLD_TRIM_DESIGN)),
         ...opt("toolHotSet", measureExperiment(turns, HOT_SET_DESIGN)),
         ...opt("guidanceOnDemand", measureExperiment(turns, ON_DEMAND_DESIGN)),
+        ...opt("meterLine", measureExperiment(turns, METER_LINE_DESIGN)),
     };
 };

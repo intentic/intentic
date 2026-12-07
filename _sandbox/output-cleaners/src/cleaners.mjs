@@ -184,6 +184,9 @@ export const CLEANERS = [
     "cache",
     // Not a trim: what an empty rg/grep would have found with one switch changed (search-probes.mjs).
     "probes",
+    // Not a trim either: a command that bounds its own output skips every trim but the 40,000-character ceiling
+    // (bounded-output.mjs); `-bounded` cleans it like any other.
+    "bounded",
 ];
 
 // Known secret VALUES (from the daemon's own env) mask exactly, with no per-field upkeep; the name patterns (short-secrets.mjs) are a

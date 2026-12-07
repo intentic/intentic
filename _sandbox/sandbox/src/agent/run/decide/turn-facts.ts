@@ -88,6 +88,9 @@ export interface AdmittedTurnFacts {
     readonly profiles: readonly AccessProfile[];
     // The conversation its prompt experiments' arms are drawn for: a spawned child's root (turn-premise.ts armKeyOf).
     readonly armKey?: string;
+    // How deep the conversation sits under the spawns above it (TurnSpec.spawnDepth), which says whether anyone reads
+    // along (turn-premise.ts leanReaches); absent for one nobody spawned.
+    readonly spawnDepth?: number;
     // What the turn's harness profile is resolved from (decide/harness-profile.ts harnessFactsOf): the endpoint that
     // serves it, the served model's window and tool-call verdict, and the owner's overrides on its card.
     readonly harness: HarnessProfileFacts;
@@ -447,7 +450,8 @@ export const gatherTurnFacts = async (services: TurnFactsDeps, input: RoutedTurn
     // Read once, so the decision re-deriving the premise from these facts draws the same arms.
     const armKey = armKeyOf(entry, (id) => services.agents.entry(id));
     const harness = harnessFactsOf(runtime.provider, input.model, installed, served?.row);
-    const premise = premiseOf({ entry, settings, roles, areas, profiles, ceiling, armKey, harness }, input, runtime);
+    const spawnDepth = context.base.spec.spawnDepth;
+    const premise = premiseOf({ entry, settings, roles, areas, profiles, ceiling, armKey, harness, spawnDepth }, input, runtime);
     // What checks the work, on the turns that owe it to a card that did not drop it (turn-premise.ts), where a repository
     // declares an end-of-turn check the owner adopted: the ones the harness runs as the turn stops (harness-hooks.ts). With
     // none, the note was ~950 characters of every opening message telling of checks that would never run (2026-11-30).
@@ -475,6 +479,7 @@ export const gatherTurnFacts = async (services: TurnFactsDeps, input: RoutedTurn
         areas,
         profiles,
         ...opt("armKey", armKey),
+        ...opt("spawnDepth", spawnDepth),
         harness,
         skillCatalog,
         contextNote,

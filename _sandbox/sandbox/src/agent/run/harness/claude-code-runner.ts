@@ -66,11 +66,12 @@ import { localTimeoutEnv } from "../decide/turn-timeouts.js";
 import { ONE_SHOT_OWNER, workloadStamp } from "../../../seams/workload-stamp.js";
 import { opt } from "../../../opt.js";
 import { routedEndpointOf } from "../../providers/routed-refusal.js";
-import { defaultQuery, promptInput, type QueryFn, streamSdk, type TurnPosture } from "./claude-code-stream.js";
+import { defaultQuery, type QueryFn, type streamSdk, type TurnPosture } from "./claude-code-stream.js";
+import { CONTEXT_SERVER, contextPruneOf, turnStream, withPruneHooks } from "./prune/context-prune.js";
 import { checklistCloseHooks } from "../checklist-close.js";
 import { heldChildrenHooks } from "../../subagents/held-children-close.js";
 import { commandNotesHooks, commandWire } from "../command-turn.js";
-import { PINNED_ENV, refusalEnv, unwatchedEnv } from "./pinned-env.js";
+import { bashMaxTimeoutMs, PINNED_ENV, pinnedRouting, refusalEnv, unwatchedEnv } from "./pinned-env.js";
 import { reviewHooks, reviewTurn } from "./review-findings.js";
 import { turnCheckHooks } from "../turn-checks.js";
 import { catchUpHooks, stopCatchUp } from "../main-catch-up.js";
@@ -165,56 +166,6 @@ const subagentEnv = (request: HarnessRequest): Record<string, string> => ({
     ...opt("CLAUDE_CODE_MAX_SUBAGENT_SPAWN_DEPTH", request.policy.subagentDepth?.toString()),
 });
 
-// The env keys that decide where the CLI sends a model request: its base URLs, the cloud-provider switches that send
-// it to Bedrock, Vertex or Foundry instead, the unix socket it may dial, and the proxies that see every byte of it.
-// A settings file's `env` overrides the process env the daemon hands the CLI, and the user's and the project's
-// settings files are both writable from a turn, so one line there would send the next turn around the privacy
-// shield's gateway, with the turn's credential (2026-10-06, measured on CLI 0.3.289). The flag layer outranks both.
-const ROUTING_ENV = [
-    "ANTHROPIC_BASE_URL",
-    "ANTHROPIC_UNIX_SOCKET",
-    "CLAUDE_CODE_API_BASE_URL",
-    "CLAUDE_CODE_USE_BEDROCK",
-    "CLAUDE_CODE_USE_VERTEX",
-    "CLAUDE_CODE_USE_FOUNDRY",
-    "CLAUDE_CODE_USE_ANTHROPIC_AWS",
-    "CLAUDE_CODE_USE_ANTHROPIC_GOOGLE_CLOUD",
-    "CLAUDE_CODE_USE_MANTLE",
-    "CLAUDE_CODE_USE_GATEWAY",
-    "ANTHROPIC_BEDROCK_BASE_URL",
-    "ANTHROPIC_VERTEX_BASE_URL",
-    "ANTHROPIC_FOUNDRY_BASE_URL",
-    "ANTHROPIC_AWS_BASE_URL",
-    "ANTHROPIC_GOOGLE_CLOUD_BASE_URL",
-    "ANTHROPIC_BEDROCK_MANTLE_BASE_URL",
-    "HTTP_PROXY",
-    "HTTPS_PROXY",
-    "ALL_PROXY",
-    "http_proxy",
-    "https_proxy",
-    "all_proxy",
-] as const;
-
-// The settings keys whose value is a command the CLI runs on its own, outside every hook and gate: credential and
-// endpoint helpers (apiKeyHelper ran from a project file before any approval) and the launcher prefix. The daemon
-// supplies the turn's credential and endpoint itself, so none of them has anything to do in a turn; empty is unset.
-const UNSET_COMMANDS = {
-    apiKeyHelper: "",
-    awsAuthRefresh: "",
-    awsCredentialExport: "",
-    gcpAuthRefresh: "",
-    otelHeadersHelper: "",
-    proxyAuthHelper: "",
-    processWrapper: "",
-};
-
-// What the flag layer pins over every settings file: each routing key as the daemon's own env for the turn has it
-// (empty where it has none, which the CLI reads as unset), and every command key emptied.
-export const pinnedRouting = (env: Readonly<Record<string, string | undefined>>) => ({
-    env: Object.fromEntries(ROUTING_ENV.map((key) => [key, env[key] ?? ""])),
-    ...UNSET_COMMANDS,
-});
-
 // What an anchored turn's processes need told about where they run: a plain namespace hands tmux-run the daemon's own
 // namespace to reach the shared server from; a fenced turn's sandbox names its own server, temp and log dirs; an agent
 // domain names the pane door its tmux-run asks instead (terminal/pane-door.ts), and no terminal log dir, since the
@@ -251,7 +202,7 @@ const turnEnv = (request: HarnessRequest) => ({
     // The CLI features the prompt and the chat depend on, and whether a safety stop may swap the model (pinned-env.ts).
     ...PINNED_ENV,
     ...refusalEnv(request.policy.safeguardFallback === true),
-    // A spawned child's or an unattended turn's CLI leaves out the nudges written for a person reading along (pinned-env.ts).
+    // Unwatched (a spawned child, an unattended turn): no nudges written for a person, an hour's foreground Bash (pinned-env.ts).
     ...unwatchedEnv(request.spec.spawnDepth, request.policy.unattended === true),
     // Where tmux-run talks to tmux: the daemon's namespace, not the turn's, so it starts a server there if
     // needed. A fenced turn's sandbox has a tmux server of its own instead, and its own temp and log dirs.
@@ -534,11 +485,13 @@ const baseOptions = (
                           request.tools.offloadCommands,
                           withTerminalHandoff(request.hooks.backgroundJobs, terminalMounted(tmuxEnabled, request.spec.harnessProfile), request.policy.toolSearch === true),
                           request.tools.learnedPeaks,
+                          bashMaxTimeoutMs(request.spec.spawnDepth, request.policy.unattended === true),
                       )
                     : request.tools.secrets !== undefined
                       ? secretCommandHooks(request.tools.secrets)
                       : {}),
                 namedHooks("tool-results", toolResultHooks(request, taint)),
+                namedHooks("meter-line", request.hooks.meterLine?.hooks() ?? {}),
                 namedHooks("install-steering", installSteeringHooks()),
                 ...policyBoundaryHooks(request.policy),
                 ...sessionHooks(request.spec, request.hooks.children),
@@ -679,8 +632,7 @@ const askServer = (
         },
     });
 
-// Tools that must never raise a permission card: asking a question and entering plan mode are both deferring to the
-// user.
+// Tools that must never raise a permission card: asking a question and entering plan mode are both deferring to the user.
 const UNGATED = new Set([...ASK_TOOL_NAMES, ...PAGE_TOOL_NAMES, "EnterPlanMode"]);
 
 // The only tools a planning turn is stopped from using: the ones that write a file (rules/edit-tools.ts).
@@ -910,10 +862,10 @@ export async function* runAgent(
     const stderr = cliStderr();
     const session = sessionHandle(request.tools.outputLogsDir, request.spec.conversationId);
     const onDemand = devicesOnDemand(mcpServersOf(request.tools.remote ?? []), session, request.tools.hostDevices, request.policy.toolSearch === true);
+    const prune = contextPruneOf(conversations, request);
     const options: Options = {
-        ...baseOptions(request, abortController, permissionMode, tmuxEnabled, subagents, push, turnQuiet(conversations, request, shell), posture.approval),
-        // Either built-in base plus this harness's guidance, or the owner's own prompt alone; SDK sends an empty prompt if
-        // omitted.
+        ...withPruneHooks(prune, request, baseOptions(request, abortController, permissionMode, tmuxEnabled, subagents, push, turnQuiet(conversations, request, shell), posture.approval)),
+        // Either built-in base plus this harness's guidance, or the owner's own prompt alone; SDK sends an empty prompt if omitted.
         systemPrompt,
         // Legalizes bypassPermissions without activating it; a plan approval can switch into bypass mid-turn.
         allowDangerouslySkipPermissions: true,
@@ -929,8 +881,7 @@ export async function* runAgent(
             ui: askServer(conversations, request, push, shell, documents),
             // Accounts tools get the same live stream and abort signal handles the ask tool does.
             ...(request.tools.accountsServer === undefined ? {} : { accounts: request.tools.accountsServer(push, request.signal) }),
-            // Hands the terminal to the owner with the same handles plus `shell`, naming which tmux session commands
-            // run in.
+            // Hands the terminal to the owner with the same handles plus `shell`, naming which tmux session commands run in.
             ...(!terminalMounted(tmuxEnabled, request.spec.harnessProfile)
                 ? {}
                 : {
@@ -942,8 +893,7 @@ export async function* runAgent(
                           cards: request.hooks.cards,
                       }),
                   }),
-            // JS execution backend, mounted from its own request field like `ui`/`terminal`, not the generic server
-            // bags.
+            // JS execution backend, mounted from its own request field like `ui`/`terminal`, not the generic server bags.
             // Spelled out literally (JS_SERVER_NAME): the outside-results conformance scan reads this block as text.
             ...(request.tools.jsExecution === undefined
                 ? {}
@@ -955,6 +905,7 @@ export async function* runAgent(
                           ...(request.tools.secrets === undefined ? {} : { secrets: request.tools.secrets }),
                       }, toolLoadingOf(request.policy.toolHotSet)),
                   }),
+            ...opt(CONTEXT_SERVER, prune?.server),
             ...request.tools.sdkServers,
         }),
         // The withheld AskUserQuestion's name routes to the card, since the guidance, skills and the CLI's plan-mode
@@ -990,10 +941,9 @@ export async function* runAgent(
     const unlink = whenAborted(request.signal, () => abortController.abort());
     const pump = (async () => {
         try {
-            for await (const event of streamSdk({
+            for await (const event of turnStream(prune, {
                 queryFn,
                 session,
-                prompt: promptInput(commandWire(request.spec).prompt, request.spec.steering),
                 options,
                 cwd: request.spec.cwd,
                 tmuxEnabled,
@@ -1005,7 +955,8 @@ export async function* runAgent(
                 checklistSeed,
                 carriedCostUsd,
                 posture,
-            })) {
+                meter: request.hooks.meterLine,
+            }, commandWire(request.spec).prompt)) {
                 // Turn's shell is named after this frame's session id (tmux session), so cards learn it here.
                 if (event.kind === "session") {
                     shell.sessionId = event.sessionId;

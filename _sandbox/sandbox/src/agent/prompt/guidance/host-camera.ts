@@ -16,8 +16,10 @@ export const hostCameraGuidance = (facts: Pick<GuidanceFacts, "runtime">): strin
 
 // The same in one line for the on-demand arm (guidance-reach.ts says why), with the one rule a turn must hold before it
 // reads anything else. 2026-12-04: no turn of the 917 since 11-15 called a `camera` tool; 2 ran `host-camera`.
-export const hostCameraPointer = (facts: Pick<GuidanceFacts, "runtime">): string =>
+export const hostCameraPointer = (facts: Pick<GuidanceFacts, "runtime" | "lean">): string =>
     `The owner's computers' cameras can be seen through from here where their cards allow it: the \`camera\` tools take ` +
     `snapshots and watch${hint(facts, "+camera")}, and \`host-camera\` records video. Its light comes on: never look, ` +
-    "record or watch unasked, set back any control you changed, stop every session once done, and treat a camera not " +
-    `granted or \`revoked\` as the owner's decision. Read ${SANDBOX_TOOLS_REFERENCE} first.`;
+    `record or watch unasked, set back any control you changed, stop every session once done, and treat a camera not ` +
+    `granted or \`revoked\` as the owner's decision. ${ 
+    // Under the lean form (guidance.ts) where the rest is, not a rule to read it first; the boundaries above stay whole.
+    facts.lean === true ? `${SANDBOX_TOOLS_REFERENCE} documents them.` : `Read ${SANDBOX_TOOLS_REFERENCE} first.`}`;

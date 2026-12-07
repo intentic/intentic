@@ -40,6 +40,17 @@ export const OutputRepairsSchema = z.object({
 export type OutputRepairs = z.infer<typeof OutputRepairsSchema>;
 export const OutputRepairKindSchema = OutputRepairsSchema.keyof();
 export type OutputRepairKind = z.infer<typeof OutputRepairKindSchema>;
+// What a Claude Code turn's agent cleared from its own context with the context prune tool (sandbox
+// agent/run/harness/prune/context-prune.ts), summed over its prunes: what the context-prune experiment is read on.
+const pruneCount = (what: string) => z.number().int().nonnegative().describe(what);
+export const ContextPruneSchema = z.object({
+    calls: pruneCount("Prunes applied: the session restarted from a trimmed copy, or tried to and fell back."),
+    cleared: pruneCount("Tool results cleared, over the prunes the API took."),
+    tokensBefore: pruneCount("The context each prune the API took started from, measured at its call, summed.").optional(),
+    tokensAfter: pruneCount("The trimmed copy each of those prunes went on from, estimated, summed.").optional(),
+    fellBack: pruneCount("Prunes that went on in the untrimmed session instead: the API refused the copy, or none could be written.").optional(),
+});
+export type ContextPrune = z.infer<typeof ContextPruneSchema>;
 // One row per attributed turn, appended at turn end and never pruned, unlike the activity log which shrinks as it
 // prunes. Rollups project this on read, so a new grouping needs no new storage.
 export const UsageTurnSchema = z.object({
@@ -129,6 +140,11 @@ export const UsageTurnSchema = z.object({
     // What the Pi extension repaired or guarded in a weak model's output (OutputRepairsSchema). Absent when it did
     // nothing, on every turn whose profile leaves output to the loop, and on every row before 2026-12-05.
     outputRepairs: OutputRepairsSchema.optional(),
+    // Arm of the context-prune experiment, stable per conversation: true offers the agent the tool that clears tool
+    // results from its own context, false withholds it. Absent outside the Claude Code loop on the full harness.
+    contextPruneArm: z.boolean().optional(),
+    // What the agent cleared with it (ContextPruneSchema). Absent when it never called it, the arm's turns included.
+    contextPrune: ContextPruneSchema.optional(),
     // Arm of the project-map experiment, stable per conversation; mapChars is the note's length when sent.
     mapArm: z.boolean().optional(),
     mapChars: z.number().optional(),
@@ -155,6 +171,15 @@ export const UsageTurnSchema = z.object({
     // daemon's records and the terminal hand-off; "capabilities-2" since, which adds the owner's computers, their own
     // browser, their sound and their cameras, and stamps `capabilityUse`.
     guidanceOnDemandCohort: z.string().optional(),
+    // Arm of the lean guidance experiment, stable per conversation tree: true sends the block that describes the sandbox
+    // without rules on how to work, false the full one. Absent on a turn a person reads along and on a model below the
+    // frontier (decide/experiments.ts guidanceLean). guidanceChars is the guidance block's length as composed, on
+    // both arms; absent where the runtime keeps it out of the system prompt.
+    guidanceLeanArm: z.boolean().optional(),
+    guidanceChars: z.number().int().min(0).optional(),
+    // Arm of the meter-line experiment, stable per conversation: true says the context's size, the turn's spend and its
+    // minutes after each tool result, false says nothing. Absent outside the Claude Code loop.
+    meterLineArm: z.boolean().optional(),
     // Assigned on cold-eligible follow-ups only, including controls; cleared results only when a copy was resumed.
     coldTrimArm: z.boolean().optional(),
     coldTrimmed: z.number().int().min(0).optional(),

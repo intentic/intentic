@@ -121,6 +121,9 @@ export interface TurnContext {
     // Only the hot tools of the daemon's own servers loaded, the rest deferred behind that tool search
     // (engines/tool-loading.ts); undefined loads them all.
     readonly toolHotSet?: boolean;
+    // Whether the agent is offered the tool that clears tool results from its own context (run/harness/prune/context-prune.ts);
+    // the Claude Code loop only.
+    readonly contextPrune?: boolean;
     // The CLI compacted this conversation's session since its last turn: what the history said before is a summary now.
     readonly compacted?: boolean;
     // What the model's declared window will not pay for (context-trim.ts), resolved once above everything that reads

@@ -92,14 +92,14 @@ const ToolResultSchema = z.object({
         .catch(undefined),
 });
 
-interface ToolCall {
+export interface ToolCall {
     readonly name: string;
     readonly input: CallInput;
     // Every string the call was given, for naming a file anywhere in it.
     readonly said: string;
 }
 
-interface Result {
+export interface Result {
     readonly id: string;
     readonly at: number;
     readonly call: ToolCall | undefined;
@@ -108,7 +108,7 @@ interface Result {
     readonly image: boolean;
 }
 
-interface Called {
+export interface Called {
     readonly at: number;
     readonly call: ToolCall;
 }
@@ -132,7 +132,7 @@ const resultOf = (block: z.infer<typeof ToolResultSchema>, at: number, call: Too
     };
 };
 
-const callsAndResults = (blocks: readonly SessionBlock[]) => {
+export const callsAndResults = (blocks: readonly SessionBlock[]) => {
     const byId = new Map<string, ToolCall>();
     const calls: Called[] = [];
     const results: Result[] = [];
@@ -171,7 +171,7 @@ const foregroundCommand = (call: ToolCall | undefined): string | undefined => {
 const TARGET_KEYS = ["file_path", "path", "command", "pattern", "query", "url", "description", "subject", "prompt"] as const;
 
 // The one argument that says what a call was about: the path, the command, the pattern.
-const targetOf = (call: ToolCall): string => {
+export const targetOf = (call: ToolCall): string => {
     const value = TARGET_KEYS.map((key) => call.input[key]).find((each) => each !== undefined && each !== "");
     const flat = (value ?? "").replaceAll(/\s+/gu, " ");
     return flat.length > 120 ? `${flat.slice(0, 120)}…` : flat;

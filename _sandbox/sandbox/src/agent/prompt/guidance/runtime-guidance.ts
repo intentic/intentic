@@ -71,6 +71,7 @@ const runtimeGuidanceFacts = async (deps: RuntimeGuidanceDeps, turn: RuntimeGuid
         unattended: request.policy.unattended === true,
         spawned: (request.spec.spawnDepth ?? 0) > 0,
         ...opt("onDemand", request.spec.guidanceOnDemand),
+        ...opt("lean", request.spec.guidanceLean),
         night: request.policy.night,
         proceed: request.policy.proceed === true,
         ...opt("posture", request.policy.posture),
