@@ -5,7 +5,9 @@ import { z } from "zod";
 
 // Why a path would not land:
 // workspace: your own uncommitted edits are on that path
-// diverged: the main tree's committed content moved under the agent since it branched; nothing of yours is at risk
+// diverged: the main tree's committed content moved under the agent since it branched; nothing of yours is at risk. A
+//   child's land into its parent agent's checkout says this of the parent's uncommitted edits too: they are the parent's
+//   work, which the child's catch-up commits and rebases onto, never yours (land/patch/classify-delta.ts refusalInto)
 // binary: git cannot three-way merge the file at all
 // The roster carries the causes too (agents.ts `conflictCauses`): a card cannot offer the press that clears a refusal
 // without knowing whose refusal it is.

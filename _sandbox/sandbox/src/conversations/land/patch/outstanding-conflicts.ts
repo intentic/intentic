@@ -11,7 +11,7 @@ import type { AgentWorktrees } from "../../worktrees/worktrees.js";
 import { anchorOf } from "../agent-changes.js";
 import { type BranchLines, lineDirOf, NO_BRANCH_LINES } from "../branch/branch-land.js";
 import { applies, refusal } from "./apply-refusal.js";
-import { classifyDelta } from "./classify-delta.js";
+import { classifyDelta, refusalInto } from "./classify-delta.js";
 import { writePatch } from "./land-patch.js";
 import { UNDERIVED } from "../rederive.js";
 import { landsClean, wholeAnchorOf } from "./whole-branch.js";
@@ -88,5 +88,5 @@ export const outstandingConflicts = async (
     } finally {
         await rm(patchDir, { recursive: true, force: true });
     }
-    return conflicts;
+    return refusalInto(conflicts, into);
 };

@@ -7,7 +7,7 @@ import type { AgentSpan, LandConflict, LandMode, LandResult } from "@intentic/sa
 import { defaultGit, type GitRunner } from "@intentic/base/git";
 import { headSha } from "../../git/changes/changes.js";
 import { pruneEmptiedDirs } from "../../git/changes/changes-index.js";
-import { classifyDelta, type DeltaReport } from "./patch/classify-delta.js";
+import { classifyDelta, type DeltaReport, refusalInto } from "./patch/classify-delta.js";
 import { commitWorktreeRemainder } from "../../git/remote/root-repo.js";
 import { agentRepoChanges, agentRepoModules, anchorOf } from "./agent-changes.js";
 import { type DiffStat, diffStatOf, sumDiffStats } from "./change-modules.js";
@@ -508,7 +508,10 @@ export const landAgent = async (
                 // Only where nothing else moved: a land that also wrote is plainly `changed`, and records its tips anyway.
                 const advanced = !changed && plannings.some((planning) => planning.advanced === true) ? { advanced: true as const } : {};
                 const held = plannings.some((planning) => planning.held === true);
-                const conflicts = plannings.flatMap((planning) => (planning.conflict === undefined ? [] : [planning.conflict]));
+                const conflicts = refusalInto(
+                    plannings.flatMap((planning) => (planning.conflict === undefined ? [] : [planning.conflict])),
+                    into,
+                );
                 // A refusal returns the original repo records, so a later land still applies the whole composed change.
                 const target = into === undefined ? {} : { into };
                 if (conflicts.length > 0) {
@@ -519,7 +522,7 @@ export const landAgent = async (
                 const resolving = written.resolving.length > 0 ? { resolving: written.resolving } : {};
                 const unhidden = opt("unhidden", await time("write", "settle", () => settleWrites(hidden, new Set(written.conflicts.map(({ repo }) => repo)), git)));
                 if (written.conflicts.length > 0) {
-                    return { landed: false, changed, repos: written.repos, diff, conflicts: written.conflicts, ...resolving, ...unhidden, ...target };
+                    return { landed: false, changed, repos: written.repos, diff, conflicts: refusalInto(written.conflicts, into), ...resolving, ...unhidden, ...target };
                 }
                 // Every write went through: the main tree derives its own files from them, after this land (rederive.ts).
                 const rederive = opt("rederive", into === undefined ? rederiveWrites(plannings.map(({ plan }) => (plan.write?.onto === undefined ? plan.write : undefined))) : undefined);

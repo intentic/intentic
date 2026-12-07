@@ -1,6 +1,6 @@
 import { join } from "node:path";
 import type { GitRunner } from "@intentic/base/git";
-import type { LandConflictReason } from "@intentic/sandbox-contract/schemas/agents";
+import type { LandConflict, LandConflictReason } from "@intentic/sandbox-contract/schemas/agents";
 import { parseNameStatusZ, parseNumstatZ, parseStatusV2 } from "../../../git/changes/changes-porcelain.js";
 import { UNDERIVED } from "../rederive.js";
 import { applies, changesByPath, changesNamedIn, type DeltaChange, deltaChangeOf, refusal } from "./apply-refusal.js";
@@ -117,3 +117,20 @@ const probeEach = async (
     }
     return { blocked, clean };
 };
+
+/**
+ * A refusal as it reads where the work was headed. `workspace` means the person's own uncommitted edits, which only they
+ * can clear, and in the main tree a dirty path is exactly that. A child's land goes into its parent agent's checkout
+ * instead (land-target.ts), whose uncommitted edits are the parent's work: the child's catch-up commits them and rebases
+ * onto them (sync.ts syncOntoParent), so for the child they are content that moved under it, `diverged`, its own to
+ * resolve. Called `workspace` there, the standing probe re-read them against the owner's main tree, which never holds
+ * them, called the refusal cleared and offered Land now, and every press met the same clash with no Resolve on the card
+ * (2026-12-07).
+ */
+export const refusalInto = (conflicts: readonly LandConflict[], into: string | undefined): LandConflict[] =>
+    into === undefined
+        ? [...conflicts]
+        : conflicts.map((conflict) => ({
+              ...conflict,
+              paths: conflict.paths.map((blocked) => (blocked.reason === "workspace" ? { ...blocked, reason: "diverged" as const } : blocked)),
+          }));

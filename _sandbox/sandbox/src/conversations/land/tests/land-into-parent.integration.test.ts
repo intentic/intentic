@@ -133,10 +133,29 @@ test("holds the whole land off the parent's checkout where it clashes with the p
     const landed = await landAgent(worktrees, childEntry([{ repo: "root", base: cut }]), "check", "outstanding", "p1");
 
     expect({ landed: landed.landed, into: landed.into }).toEqual({ landed: false, into: "p1" });
-    expect(landed.conflicts?.flatMap(({ paths }) => paths)).toEqual([{ path: "app.ts", reason: "workspace" }]);
+    // The parent's edits, not the owner's: the child's catch-up commits them and rebases onto them.
+    expect(landed.conflicts?.flatMap(({ paths }) => paths)).toEqual([{ path: "app.ts", reason: "diverged" }]);
     // All or nothing, as a land into the main tree is: not even the file that would have applied.
     expect(existsSync(join(parent, "checkout.ts"))).toBe(false);
     expect(await readFile(join(parent, "app.ts"), "utf8")).toBe("line one\nline two PARENT AGAIN\nline three\n");
+});
+
+// 2026-12-07: a child's land clashed with its parent's uncommitted edits and was filed as the owner's own edits
+// (`workspace`). The standing probe read those paths in the owner's main tree, found them clean there and called the
+// refusal cleared: the card sat in Finished offering Land now, every press met the same clash, and no Resolve was offered.
+test("a child held off by its parent's uncommitted edits stands in a conflict it can resolve, not ready to land", async () => {
+    const { work, worktrees, parent, parentRepos, child, cut } = await family();
+    await writeFile(join(parent, "app.ts"), "line one\nline two PARENT AGAIN\nline three\n");
+    await writeFile(join(child, "app.ts"), "line one\nline two CHILD\nline three\n");
+    const held = await landAgent(worktrees, childEntry([{ repo: "root", base: cut }]), "check", "outstanding", "p1");
+    const stranded = { ...childEntry(held.repos), identity: { startedBy: childActor("p1") }, landing: { conflicts: held.conflicts } };
+    const standings = createLandStandings(worktrees);
+
+    await standings.refresh([isolatedAgent(parentRepos, { id: "p1" }), stranded]);
+
+    // The owner's tree holds nothing on that path, which is what used to read the clash as gone.
+    expect(await sh(work, "status", "--porcelain", "--", "app.ts")).toBe("");
+    expect({ standing: standings.of("c1"), causes: standings.causesOf("c1") }).toEqual({ standing: "conflict", causes: ["diverged"] });
 });
 
 // 2026-12-02: a child's land into its parent clashed and was held. The parent ported the work by hand (`git diff` into
@@ -336,7 +355,7 @@ test.each(["check", "merge"] as const)("a %s land whose write the tree does not 
     const landed = await landAgent(kin.worktrees, entry, mode, "outstanding", "p1", undefined, applyWritesNothing);
 
     expect({ landed: landed.landed, resolving: landed.resolving, repos: landed.repos }).toEqual({ landed: false, resolving: undefined, repos: entry.placement.repos });
-    expect(landed.conflicts?.flatMap(({ paths }) => paths)).toContainEqual({ path: "checkout.ts", reason: "workspace" });
+    expect(landed.conflicts?.flatMap(({ paths }) => paths)).toContainEqual({ path: "checkout.ts", reason: "diverged" });
 });
 
 test("a child's catch-up keeps every commit its parent does not hold, whatever its landed tip says", async () => {
