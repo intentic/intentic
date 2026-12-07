@@ -168,6 +168,7 @@ const COMMANDS: &[&str] = &[
     "os_lock_idle",
     "os_screen_status",
     "os_screen_allow",
+    "os_screen_device",
     // Intentic OS: this computer's network, sound, screens, keyboard and drives (os_settings.rs).
     "os_network_status",
     "os_wifi_list",

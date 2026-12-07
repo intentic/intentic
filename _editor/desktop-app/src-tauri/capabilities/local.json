@@ -122,6 +122,7 @@
         "allow-os-lock-idle",
         "allow-os-screen-status",
         "allow-os-screen-allow",
+        "allow-os-screen-device",
         "allow-os-network-status",
         "allow-os-wifi-list",
         "allow-os-wifi-connect",

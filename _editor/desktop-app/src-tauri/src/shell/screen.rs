@@ -1,7 +1,9 @@
 //! Which sandboxes may show windows on this computer's screen, and which act as the owner's own apps: This computer's
 //! Sandbox windows card, through the OS's own `ic os screen` (ic's os/screen.rs holds the rules and serves the sockets).
-//! Off for every sandbox until the owner turns one on; the running service takes a change up within seconds. Only a
-//! local window calls these (capabilities/local.json): the workspace's remote page has no way to them.
+//! Off for every sandbox until the owner turns one on; the running service takes a change up within seconds. The same
+//! card hands a sandbox this computer's game controllers or its virtual machines (`ic os devices`, ic's os/devices.rs),
+//! which reach it when its container is next created. Only a local window calls these (capabilities/local.json): the
+//! workspace's remote page has no way to them.
 
 use std::time::Duration;
 
@@ -28,9 +30,9 @@ fn run(args: &[&str]) -> Result<intentic_bounded::Captured, String> {
     Ok(ran)
 }
 
-/// `{"available", "reason", "sandboxes": [{"slug", "allowed", "trusted", "socket"}]}` from ic's last JSON line (the
-/// contract's IntenticOsScreenStatusSchema; `trusted` absent from an ic before the tier), or None for an answer this app
-/// cannot read. Pure.
+/// `{"available", "reason", "sandboxes": [{"slug", "allowed", "trusted", "controllers", "kvm", "socket"}]}` from ic's
+/// last JSON line (the contract's IntenticOsScreenStatusSchema; `trusted` absent from an ic before the tier, `controllers`
+/// and `kvm` from one before the device grants), or None for an answer this app cannot read. Pure.
 pub fn status_from(stdout: &str) -> Option<Value> {
     let line = stdout
         .lines()
@@ -40,7 +42,9 @@ pub fn status_from(stdout: &str) -> Option<Value> {
     let rows_read = value["sandboxes"].as_array()?.iter().all(|row| {
         row["slug"].as_str().is_some_and(crate::setup_link::is_slug)
             && row["allowed"].is_boolean()
-            && (row["trusted"].is_null() || row["trusted"].is_boolean())
+            && ["trusted", "controllers", "kvm"]
+                .iter()
+                .all(|key| row[key].is_null() || row[key].is_boolean())
             && row["socket"].is_boolean()
     });
     (rows_read
@@ -112,6 +116,52 @@ pub async fn os_screen_allow(
     .map_err(|_| "The screen's sandbox windows could not be changed.".to_string())?
 }
 
+/// The `ic os devices` verb that grants one sandbox a device of this computer or withdraws it: `controllers` (its game
+/// controllers) or `kvm` (its hardware virtualization), or None for a power the card does not have. Pure.
+fn device_args<'a>(slug: &'a str, power: &str, on: bool) -> Option<Vec<&'a str>> {
+    let flag = match power {
+        "controllers" => "--controllers",
+        "kvm" => "--kvm",
+        _ => return None,
+    };
+    Some(vec![
+        "os",
+        "devices",
+        if on { "allow" } else { "deny" },
+        slug,
+        flag,
+    ])
+}
+
+/// Grant one sandbox this computer's game controllers or its virtual machines, or withdraw them, then the screen's status
+/// after (its rows carry both grants). The person at this screen pressed the card's switch: that is the owner's yes, and
+/// ic takes it from nobody else.
+#[tauri::command]
+pub async fn os_screen_device(
+    slug: String,
+    power: String,
+    on: bool,
+) -> Result<Option<Value>, String> {
+    if !crate::setup_link::is_slug(&slug) {
+        return Err(format!("{slug:?} is not a sandbox"));
+    }
+    tauri::async_runtime::spawn_blocking(move || {
+        let args =
+            device_args(&slug, &power, on).ok_or_else(|| format!("{power:?} is not a device"))?;
+        let ran = run(&args)?;
+        if !ran.success() {
+            return Err(crate::os::last_words(
+                &ran.stdout,
+                &ran.stderr,
+                "ic os devices",
+            ));
+        }
+        read()
+    })
+    .await
+    .map_err(|_| "The sandbox's devices could not be changed.".to_string())?
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -132,6 +182,21 @@ mod tests {
         );
     }
 
+    #[test]
+    fn the_card_grants_or_withdraws_one_device_at_a_time_and_nothing_else() {
+        assert_eq!(
+            device_args("games", "controllers", true).unwrap(),
+            ["os", "devices", "allow", "games", "--controllers"]
+        );
+        assert_eq!(
+            device_args("winvm", "kvm", false).unwrap(),
+            ["os", "devices", "deny", "winvm", "--kvm"]
+        );
+        for power in ["", "gpu", "--kvm", "privileged"] {
+            assert!(device_args("games", power, true).is_none(), "{power}");
+        }
+    }
+
     /// Every example of the contract's golden file reads here, an ic from before the tier included.
     #[test]
     fn every_status_the_contract_gives_reads_here() {
@@ -146,7 +211,7 @@ mod tests {
 
     #[test]
     fn a_status_is_read_from_ics_last_json_line_and_nothing_malformed_passes() {
-        let good = r#"{"available":true,"reason":null,"sandboxes":[{"slug":"work","allowed":true,"trusted":true,"socket":true},{"slug":"lab","allowed":false,"socket":false}]}"#;
+        let good = r#"{"available":true,"reason":null,"sandboxes":[{"slug":"work","allowed":true,"trusted":true,"controllers":true,"kvm":false,"socket":true},{"slug":"lab","allowed":false,"socket":false}]}"#;
         assert_eq!(
             status_from(&format!("fetching ic…\n{good}\n")).unwrap()["sandboxes"][1]["slug"],
             "lab"
@@ -163,6 +228,8 @@ mod tests {
             r#"{"available":true,"reason":null,"sandboxes":[{"slug":"../x","allowed":true,"socket":false}]}"#,
             r#"{"available":true,"reason":null,"sandboxes":[{"slug":"work","allowed":"yes","socket":false}]}"#,
             r#"{"available":true,"reason":null,"sandboxes":[{"slug":"work","allowed":true,"trusted":"yes","socket":false}]}"#,
+            r#"{"available":true,"reason":null,"sandboxes":[{"slug":"work","allowed":true,"controllers":1,"socket":false}]}"#,
+            r#"{"available":true,"reason":null,"sandboxes":[{"slug":"work","allowed":true,"kvm":"on","socket":false}]}"#,
         ] {
             assert!(status_from(bad).is_none(), "{bad}");
         }

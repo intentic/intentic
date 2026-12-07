@@ -4,7 +4,7 @@ import { usePoll } from "@intentic/ui/async";
 import { useT } from "@intentic/ui/i18n";
 import ToggleSwitch from "primevue/toggleswitch";
 import { computed, inject, onMounted, ref } from "vue";
-import type { OsScreenStatus } from "../../../osSettings";
+import type { OsScreenDevice, OsScreenStatus } from "../../../osSettings";
 import { onScreen } from "../../../onScreen";
 import { sandboxes } from "../../machine";
 import { SCREEN_ACTIONS, screenActions, windowRowsOf } from "./sandboxWindows";
@@ -12,7 +12,9 @@ import { SCREEN_ACTIONS, screenActions, windowRowsOf } from "./sandboxWindows";
 // SANDBOX WINDOWS, on This computer when it runs Intentic OS with a screen (sandboxWindows.ts): a switch for each of
 // this computer's sandboxes, off until the owner turns it on, that lets it open windows of its own on this screen; and
 // under one that may, a second that lets its windows work like the owner's own apps (no frame, full screen, ready to
-// type into). The lead says once what both do and the key that always brings the bar back.
+// type into). The lead says once what both do and the key that always brings the bar back. Under every sandbox, may it
+// draw or not, two smaller switches hand it this computer's game controllers or let it run virtual machines; a line
+// under the list says what they do and when they reach it.
 
 const t = useT();
 const screen = inject(SCREEN_ACTIONS, screenActions);
@@ -39,21 +41,27 @@ onMounted(() => reading.start());
 
 const rows = computed(() => (status.value === undefined ? [] : windowRowsOf(status.value, sandboxes.value)));
 
-/** Off, in the amber frame, or like the owner's own apps: turning a sandbox off takes its trust with it. */
-const flip = async (slug: string, allowed: boolean, trusted = false): Promise<void> => {
+/** One change at a time, for one sandbox: the status ic gives after it, or the card's one notice. */
+const change = async (slug: string, made: () => Promise<OsScreenStatus | null>): Promise<void> => {
     if (changing.value !== undefined) {
         return;
     }
     changing.value = slug;
     problem.value = undefined;
     try {
-        status.value = (await screen.allow(slug, allowed, allowed && trusted)) ?? undefined;
+        status.value = (await made()) ?? undefined;
     } catch {
         problem.value = `changeFailure`;
     } finally {
         changing.value = undefined;
     }
 };
+
+/** Off, in the amber frame, or like the owner's own apps: turning a sandbox off takes its trust with it. */
+const flip = (slug: string, allowed: boolean, trusted = false): Promise<void> => change(slug, () => screen.allow(slug, allowed, allowed && trusted));
+
+/** A device grant, apart from drawing: shown under every sandbox so one that is on is never out of sight. */
+const grant = (slug: string, power: OsScreenDevice, on: boolean): Promise<void> => change(slug, () => screen.device(slug, power, on));
 </script>
 
 <template>
@@ -94,7 +102,29 @@ const flip = async (slug: string, allowed: boolean, trusted = false): Promise<vo
                         @update:model-value="(on: boolean) => flip(row.slug, true, on)"
                     />
                 </label>
+                <!-- Under every sandbox: a device grant does not depend on drawing, and one that is on stays in sight. -->
+                <label class="flex items-center gap-3 ps-3" data-device="controllers">
+                    <span class="min-w-0 flex-1 text-xs text-muted">{{ t(`desktop.os.windows.controllers`) }}</span>
+                    <ToggleSwitch
+                        :model-value="row.controllers"
+                        :disabled="changing !== undefined"
+                        :aria-label="t(`desktop.os.windows.controllersSwitch`, { name: row.name })"
+                        class="ui-switch-sm shrink-0"
+                        @update:model-value="(on: boolean) => grant(row.slug, `controllers`, on)"
+                    />
+                </label>
+                <label class="flex items-center gap-3 ps-3" data-device="kvm">
+                    <span class="min-w-0 flex-1 text-xs text-muted">{{ t(`desktop.os.windows.machines`) }}</span>
+                    <ToggleSwitch
+                        :model-value="row.kvm"
+                        :disabled="changing !== undefined"
+                        :aria-label="t(`desktop.os.windows.machinesSwitch`, { name: row.name })"
+                        class="ui-switch-sm shrink-0"
+                        @update:model-value="(on: boolean) => grant(row.slug, `kvm`, on)"
+                    />
+                </label>
             </li>
         </ul>
+        <p v-if="rows.length > 0" class="text-2xs text-subtle">{{ t(`desktop.os.windows.devicesNote`) }}</p>
     </section>
 </template>

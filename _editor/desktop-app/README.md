@@ -203,7 +203,13 @@ flowchart LR
   hands out the sockets; This computer’s Sandbox windows card (`device/intenticOs/screen/SandboxWindowsCard.vue`,
   `shell/screen.rs`) is where the owner lets each sandbox draw, and every one is off until they do. Under one that may,
   a second switch (“Works like my own apps”, `ic os screen allow <slug> --trusted`) lets its windows open with the
-  keyboard, go fullscreen and drop the amber title; only a local window can call it. The shell follows which window has
+  keyboard, go fullscreen and drop the amber title; only a local window can call it. Under every sandbox, whether it may
+  draw or not, two more switches hand it this computer's devices (`ic os devices allow|deny <slug> --controllers|--kvm`,
+  read back as the screen status rows' `controllers` and `kvm`, absent from an older ic and shown off): “Game controllers”
+  (the gamepads and joysticks plugged in, never the keyboard or mouse) and “Run virtual machines” (the processor's
+  virtualization, for another operating system at full speed). Either reaches a running sandbox when it is next updated;
+  one with its own Docker already reaches every device, so they add nothing there. Only the owner grants them: ic refuses
+  an agent's command. The shell follows which window has
   the keyboard and tells the pages that draw the bar its sandbox (`intentic-os-focus`, the contract's
   `IntenticOsFocusSchema`, from `shell/status.rs`), and answers Ctrl+Alt+Delete (`nop intentic-attention`, which sway
   runs past any shortcut inhibitor and on the lock screen, after taking every sandbox window out of fullscreen) by

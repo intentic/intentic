@@ -30,7 +30,8 @@ export const osLockOff = (): Promise<OsLockStatus> => invoke(`os_lock_off`);
 export const osLockIdle = (minutes: number): Promise<OsLockStatus> => invoke(`os_lock_idle`, { minutes });
 
 /** Which sandboxes may show windows on this screen (src-tauri/src/shell/screen.rs), none until allowed: for each, whether
- * its owner lets it draw, whether its windows work like the owner's own apps (`trusted`, absent from an older ic), and
+ * its owner lets it draw, whether its windows work like the owner's own apps (`trusted`, absent from an older ic), whether
+ * it has this computer's game controllers or virtual machines (`controllers`, `kvm`, absent from an older ic), and
  * whether it has a live socket to draw through right now (running, allowed, and the screen service up). */
 export type OsScreenStatus = IntenticOsScreenStatus;
 
@@ -40,6 +41,13 @@ export const osScreenStatus = (): Promise<OsScreenStatus | null> => invoke(`os_s
  *  is the owner; nothing else reaches this command (capabilities/local.json). */
 export const osScreenAllow = (slug: string, allowed: boolean, trusted = false): Promise<OsScreenStatus | null> =>
     invoke(`os_screen_allow`, { slug, allowed, trusted: allowed && trusted });
+/** A device of this computer the owner hands one sandbox: its game controllers, or its hardware virtualization to run
+ *  whole virtual machines. */
+export type OsScreenDevice = `controllers` | `kvm`;
+/** Grant one sandbox `power` or withdraw it (`ic os devices allow|deny`), then the screen's status after, whose rows carry
+ *  both grants. It reaches the sandbox when its container is next created. Only the owner's card calls it. */
+export const osScreenDevice = (slug: string, power: OsScreenDevice, on: boolean): Promise<OsScreenStatus | null> =>
+    invoke(`os_screen_device`, { slug, power, on });
 /* INTENTIC OS'S OWN SETTINGS (src-tauri/src/os_settings.rs runs `ic os network|sound|display|keyboard|drives`): what This
    computer's cards show and change. Each read is null where ic says this is not Intentic OS, and the screen's and the
    keyboard's on an edition with no screen: the card hides. Each change rejects with ic's words when it was not made. */
