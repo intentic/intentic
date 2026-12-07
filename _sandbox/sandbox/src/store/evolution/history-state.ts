@@ -90,6 +90,11 @@ export const HISTORY_FILES_WITHOUT_DOCUMENT: readonly StateFile[] = [
     // The last disk measurement (system/resources/storage/disk-storage.ts), kept so a restart still shows one, dated. About
     // this machine's volumes, so a moved sandbox measures its own.
     { path: "storage-scan.json", portability: "derived" },
+    // When this daemon is a runner, the trees its parent's offloaded lines run in (runners/offload/offload-trees.ts):
+    // checked out again from the parent's commits on the next lease.
+    { path: "offload/", portability: "derived" },
+    // The rust-cache pack's SCCACHE_DIR (image-packs/rust-cache.Dockerfile): compiler output, rebuilt on demand.
+    { path: "cache/sccache/", portability: "derived" },
 
     /* ---- the unprivileged agent's execution domain (the daemon's workload/domain/agent-domain-view.ts) ---- */
 
