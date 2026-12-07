@@ -19,8 +19,9 @@ import { newSandbox, newSandboxPageShown } from "./newSandbox/newSandbox";
 // what to open from the rail (2026-12-04, the owner: a press on a sandbox "should not immediately show us any view").
 // That is Home of the sandbox marked as the desktop (`/home/<sandbox>?desktop=1`), each Space's own desktop, where the
 // app's press on a sandbox lands (router/shellGates.ts `openNamedSandbox`) and Home's bare address of the sandbox open
-// goes (MasterHomeView.vue). Only on that screen: in a browser, or in the app anywhere else, the address is Home's as it
-// always was.
+// goes (MasterHomeView.vue). Only from nowhere in a sandbox: pressed from a view of one, the press keeps that view of the
+// sandbox pressed (2026-12-07, the owner: switching "should keep me on that view"; models/sandbox/sandboxScreen.ts
+// `sameViewIn`). Only on that screen: in a browser, or in the app anywhere else, the address is Home's as it always was.
 
 const OS_DESKTOP_QUERY = `desktop`;
 

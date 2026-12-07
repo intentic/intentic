@@ -10,8 +10,8 @@ import { directMode } from "../client/directory/directState";
 import { platformHealth } from "../lib/platform/platformHealth";
 import { enterFromMemory } from "../features/sandbox/recovery/directMode";
 import { useSandbox } from "../client/sandbox/useSandbox";
-import { routeSegment, segmentOf, toHome, toTop } from "../lib/routes/links";
-import { routeChoosesSandbox, sandboxEntryPath } from "../models/sandbox/sandboxScreen";
+import { currentRoute, routeSegment, segmentOf, toHome, toTop } from "../lib/routes/links";
+import { routeChoosesSandbox, sameViewIn, sandboxEntryPath } from "../models/sandbox/sandboxScreen";
 import { useNotifications } from "../workbench/notifications/notifications";
 import { arriveOnSandbox, type SandboxArrivalRoute } from "./sandboxArrival";
 import { onOsScreen, osSpacePath } from "../features/home/osDesktop";
@@ -90,12 +90,22 @@ const reportMissing = (): void =>
 // A link naming a sandbox (`/?sandbox=<id>`) opens the shell on it, inside it rather than on Home (`landing`);
 // sandboxArrival.ts owns the rule. After the gate, so the list it reads is the one the gate just fetched. On Intentic
 // OS's screen the link naming the sandbox alone is the app's press on it (the bar, Super+1–9: its shell.rs
-// `sandbox_path`), which opens nothing in it yet: its Space, its rail over the wallpaper (features/home/osDesktop.ts).
-// One carrying more (a folder's `project`, a first task) is for the screen it names, as anywhere else.
+// `sandbox_path`). From a view of a sandbox it lands on the same view of the one pressed, the board on its board
+// (models/sandbox/sandboxScreen.ts `sameViewIn`; 2026-12-07, the owner: switching sandboxes "should keep me on that
+// view" rather than reset it). From nowhere in a sandbox (the desktop, a Space with nothing opened yet) it opens nothing
+// in it yet: its Space, its rail over the wallpaper (features/home/osDesktop.ts). The route still on screen while this
+// guard runs is the one pressed from. One carrying more (a folder's `project`, a first task) is for the screen it
+// names, as anywhere else.
 export const openNamedSandbox = (to: SandboxArrivalRoute): Promise<true | RouteLocationRaw> => {
     const { list, refresh, select } = useSandbox();
     const pressed = onOsScreen() && Object.keys((to.redirectedFrom ?? to).query).every((key) => key === `sandbox`);
-    const landing = pressed ? osSpacePath : (id: string) => ({ path: sandboxEntryPath(id) });
+    const from = currentRoute();
+    const kept = (id: string): string | undefined => (from === undefined ? undefined : sameViewIn(id, from));
+    const pressedLanding = (id: string) => {
+        const path = kept(id);
+        return path === undefined ? osSpacePath(id) : { path };
+    };
+    const landing = pressed ? pressedLanding : (id: string) => ({ path: sandboxEntryPath(id) });
     return arriveOnSandbox(to, { list, refresh, select, missing: reportMissing, scope: openOnProject, landing });
 };
 

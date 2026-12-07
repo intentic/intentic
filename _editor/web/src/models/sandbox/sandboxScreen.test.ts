@@ -62,7 +62,7 @@ const router = createRouter({
 });
 const replace = jest.spyOn(router, `replace`);
 
-const { foldedPath, homeEntryPath, landOnAfterSwitch, routeChoosesSandbox, sameViewPath, sandboxEntryPath, sectionEntryPath, unrolledPath } =
+const { foldedPath, homeEntryPath, landOnAfterSwitch, routeChoosesSandbox, sameViewIn, sameViewPath, sandboxEntryPath, sectionEntryPath, unrolledPath } =
     await import("./sandboxScreen");
 const { homeSection } = await import("../../lib/routes/homeSection");
 const { installNavigation } = await import("../../workbench/navigation/navigation");
@@ -335,5 +335,43 @@ describe(`the rail unrolled and folded around the page on screen`, () => {
         await switchTo(`sb2`);
 
         expect(landedOn()).toBe(homePath(`sb2`, page.agents()));
+    });
+});
+
+describe(`the same view of another sandbox, in the frame on screen (Intentic OS's press on a sandbox)`, () => {
+    const here = () => router.currentRoute.value;
+
+    it(`keeps the board, inside the sandbox pressed`, async () => {
+        await go(insidePath(`sb1`, page.agents()));
+
+        expect(sameViewIn(`sb2`, here())).toBe(insidePath(`sb2`, page.agents()));
+    });
+
+    it(`keeps the view on the screen the sandbox pressed was last left on in it, never what was open in the other`, async () => {
+        await go(insidePath(`sb2`, page.workspace(`src/b.ts`)));
+        await go(insidePath(`sb1`, page.workspace(`src/a.ts`)));
+
+        expect(sameViewIn(`sb2`, here())).toBe(insidePath(`sb2`, page.workspace(`src/b.ts`)));
+        expect(sameViewIn(`sb3`, here())).toBe(insidePath(`sb3`, page.workspace()));
+    });
+
+    it(`keeps the board from an agent opened on another's, never that agent`, async () => {
+        await go(insidePath(`sb1`, page.agent(`cnv_1`)));
+
+        expect(sameViewIn(`sb2`, here())).toBe(insidePath(`sb2`, page.agents()));
+    });
+
+    it(`stays in Home's frame when the page is drawn there`, async () => {
+        await go(homePath(`sb1`, page.agents()));
+
+        expect(sameViewIn(`sb2`, here())).toBe(homePath(`sb2`, page.agents()));
+    });
+
+    it(`keeps nothing around no page of a sandbox: Home's own page, its desktop or a Space`, async () => {
+        await go(homePath(`sb1`));
+        expect(sameViewIn(`sb2`, here())).toBeUndefined();
+
+        await go(`${homePath(`sb1`)}?desktop=1`);
+        expect(sameViewIn(`sb2`, here())).toBeUndefined();
     });
 });

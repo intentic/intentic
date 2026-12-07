@@ -196,7 +196,7 @@ flowchart LR
   own, named `Desktop`, where the workspace face shows the editor's `/home?desktop=1`); the visible face moves into that
   Space. Going into This computer or a sandbox opens nothing in it yet: This computer's face is shown at `/desktop` (its
   rail over the wallpaper, `windows.rs` `THIS_COMPUTER_DESKTOP_ROUTE`), and a sandbox's `/?sandbox=<id>` lands, in the
-  editor, on its own rail over the wallpaper. Sandbox windows are matched only by sway’s `sandbox_engine` (`dev.intentic.sandbox`,
+  editor, on its own rail over the wallpaper, or on the same view of it when a view of another sandbox was on screen. Sandbox windows are matched only by sway’s `sandbox_engine` (`dev.intentic.sandbox`,
   or `dev.intentic.trusted-sandbox` for a sandbox the owner trusts; both from the shared sway-ipc crate) and the attested
   `sandbox_app_id` (the security context’s app id), then the slug’s `ic sandbox list --json` platform id. Unknown ids stay where they opened. Holding those
   windows to their rules (an ordinary sandbox's never fullscreen, closed once their sandbox may not draw) is `ic os screen serve`’s, which

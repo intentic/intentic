@@ -38,11 +38,16 @@ export const sandboxEntryPath = (sandboxId: string): string => sandboxEntry(sand
  * Where a sandbox opens in Home's frame, on the section chosen there (lib/routes/homeSection.ts): the screen it was last
  * left on in this window when that is the section's own (a file open in its Workspace), else the section itself.
  */
-export const sectionEntryPath = (sandboxId: string, section: Pick<HomeSection, `page`>): string => {
+export const sectionEntryPath = (sandboxId: string, section: Pick<HomeSection, `page`>): string =>
+    toHome(sandboxId, sectionScreen(sandboxId, section));
+
+// The page of a section a sandbox opens on: the screen it was last left on in this window when that is the section's
+// own, else the section itself.
+const sectionScreen = (sandboxId: string, section: Pick<HomeSection, `page`>) => {
     const stored = readWindowState(screenKey(sandboxId), parseScreen);
     const last = stored === undefined ? undefined : insideScreen(sandboxId, stored);
     const link = last === undefined ? undefined : linkOf(last);
-    return toHome(sandboxId, link !== undefined && showsSection(section, link) ? link : sectionLink(section));
+    return link !== undefined && showsSection(section, link) ? link : sectionLink(section);
 };
 
 /** Where a sandbox opens in Home's frame: the section chosen there of it, else its home conversation. */
@@ -67,6 +72,24 @@ export const sameViewPath = (sandboxId: string, route: ScreenRoute): string => {
     const link = unrolledPage(route);
     const section = link === undefined || tierNow().homeOnly ? undefined : sectionOfPage(link);
     return section === undefined ? homeEntryPath(sandboxId) : sectionEntryPath(sandboxId, { page: section });
+};
+
+/**
+ * The view on screen, of another sandbox, in the frame on screen: the section the page belongs to, on the screen that
+ * sandbox was last left on when that is the section's own (`sectionScreen`), so the board of one opens the board of the
+ * other and an agent opened on one's board opens the other's board, never that agent. Nothing around no page of a
+ * sandbox (Home's own page, the desktop, an account page), where the caller opens the sandbox its own way. Intentic OS's
+ * press on another sandbox lands here (router/shellGates.ts `openNamedSandbox`, 2026-12-07).
+ */
+export const sameViewIn = (sandboxId: string, route: ScreenRoute): string | undefined => {
+    const frame = frameOf(route);
+    const link = frame === undefined || pageOf(route) === undefined ? undefined : linkOf(route.fullPath);
+    const section = link === undefined || tierNow().homeOnly ? undefined : sectionOfPage(link);
+    if (section === undefined) {
+        return undefined;
+    }
+    const shown = sectionScreen(sandboxId, { page: section });
+    return frame === `home` ? toHome(sandboxId, shown) : toInside(sandboxId, shown);
 };
 
 /**
