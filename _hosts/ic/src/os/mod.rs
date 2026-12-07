@@ -13,10 +13,10 @@ it to the sandbox's run line, and off Intentic OS it changes nothing. */
 pub mod policy;
 
 #[cfg(target_os = "linux")]
+pub mod bar;
+#[cfg(target_os = "linux")]
 pub mod screen;
 
-#[cfg(unix)]
-pub mod bar;
 #[cfg(unix)]
 pub mod lock;
 

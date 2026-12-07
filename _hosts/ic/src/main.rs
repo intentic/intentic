@@ -1974,7 +1974,12 @@ fn run_os(command: OsCommand) -> util::Result<()> {
         OsCommand::Screen(_) => Err(util::Fail(
             "Screen sharing requires Intentic OS on Linux.".to_string(),
         )),
+        #[cfg(target_os = "linux")]
         OsCommand::Bar => os::bar::run(),
+        #[cfg(not(target_os = "linux"))]
+        OsCommand::Bar => Err(util::Fail(
+            "The desktop system bar requires Intentic OS on Linux.".to_string(),
+        )),
         OsCommand::Lock(command) => match command {
             LockCommand::Status { json } => os::lock::status(json),
             LockCommand::SetPin => os::lock::set_pin(),
