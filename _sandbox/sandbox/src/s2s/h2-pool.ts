@@ -1,6 +1,7 @@
 import http2, { type ClientHttp2Session, type ClientHttp2Stream, type IncomingHttpHeaders, type OutgoingHttpHeaders } from "node:http2";
 import { Readable } from "node:stream";
 import { startPeriodic } from "@intentic/base/async";
+import { webStream } from "@intentic/base/web-stream";
 import { forwardHeaders } from "../http/forward-headers.js";
 import type { S2sFetch } from "./messages/outbox.js";
 
@@ -89,9 +90,7 @@ const answerOf = (stream: ClientHttp2Stream, request: Request, answer: IncomingH
         stream.resume();
         return new Response(null, { status, headers: headersOf(answer) });
     }
-    // SAFETY: Readable.toWeb answers node:stream/web's ReadableStream, the class the global Response takes, and an
-    // http2 stream yields Buffers, which are Uint8Arrays.
-    return new Response(Readable.toWeb(stream) as ReadableStream<Uint8Array>, { status, headers: headersOf(answer) });
+    return new Response(webStream<Uint8Array>(Readable.toWeb(stream)), { status, headers: headersOf(answer) });
 };
 
 /** One request on a kept connection, answered as fetch answers it. */

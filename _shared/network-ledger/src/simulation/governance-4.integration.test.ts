@@ -5,7 +5,7 @@ import { chunksOf, sweepGoverned } from "./sweep.js";
 // every fault the seed draws. Every check after every close, and each chunk reaches contested tags, laws taking effect,
 // a handover and registrations.
 describe("the governed ledger, seeds 300,601–300,800", () => {
-    for (const { from, count } of chunksOf(300_601, 200, 20)) {
+    for (const { from, count } of chunksOf(300_601, 200, 10)) {
         it(`holds its properties for seeds ${String(from)}–${String(from + count - 1)}`, async () => {
             const { failures, reached } = await sweepGoverned(from, count);
             expect(failures).toEqual([]);
