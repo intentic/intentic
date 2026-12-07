@@ -315,6 +315,43 @@ export const screenTrustCommands = (command: string): ScreenTrustCommand[] => {
     return found.toSorted((left, right) => left.span.start - right.span.start);
 };
 
+/* A SANDBOX'S REACH INTO THIS COMPUTER'S HARDWARE IS THE OWNER'S TO GRANT (2026-12-07). `ic os devices allow <slug>
+   --controllers` lets a sandbox read the game controllers plugged in here, `--kvm` lets it run virtual machines on
+   /dev/kvm, and the list both write, /var/lib/intentic-os/devices-allowed.json, says the same to whatever hands the
+   devices over. Every `allow` grants a power, whichever flags it carries, so the verb is the owner's whole: on This
+   computer's Sandbox windows card (its "Game controllers" and "Run virtual machines" switches) or at the machine. The
+   machine agent's doors refuse it with every switch on (tools/shell.ts `assertNoDeviceGrant`), as ic refuses it from a
+   command marked as an agent's. `deny` and `status` stay the shell's. Read as the screen's trust is: by name,
+   over-including, so a mention of the list that only reads it is refused too. */
+
+/** One command that would grant a sandbox this computer's controllers or KVM: the verb, or the list it writes named by any program. */
+export interface DeviceGrantCommand {
+    readonly via: "ic" | "file";
+    /** The slugs `ic os devices allow` names, as written; none for the list. */
+    readonly targets: readonly string[];
+    readonly span: CommandSpan;
+    readonly live: boolean;
+}
+
+const IC_OS_DEVICES_ALLOW = /(?<![\w.$-])ic(?:\.exe)?["']?\s+os\s+devices\s+allow(?![\w-])/gi;
+const DEVICE_GRANTS_FILE = /devices-allowed\.json/gi;
+
+/** Every command in `command` that would grant a sandbox this computer's controllers or KVM, live or not, in the order written. */
+export const deviceGrantCommands = (command: string): DeviceGrantCommand[] => {
+    const regions = inertRegions(command);
+    const found: DeviceGrantCommand[] = [];
+    for (const invocation of command.matchAll(IC_OS_DEVICES_ALLOW)) {
+        const span = { start: invocation.index, end: invocation.index + invocation[0].length };
+        const { positionals } = operandsOf(wordsOf(command.slice(span.end)), NO_VALUE_FLAGS);
+        found.push({ via: "ic", targets: positionals, span, live: isLive(span, regions) });
+    }
+    for (const mention of command.matchAll(DEVICE_GRANTS_FILE)) {
+        const span = { start: mention.index, end: mention.index + mention[0].length };
+        found.push({ via: "file", targets: [], span, live: isLive(span, regions) });
+    }
+    return found.toSorted((left, right) => left.span.start - right.span.start);
+};
+
 // A word whose value exists only when the shell runs it: `$(docker ps -q)`, `$NAME`, `*`, PowerShell's `(…)` and `%X%`.
 const isExpansion = (word: string): boolean => /[$`*?%]|^\(/.test(word);
 

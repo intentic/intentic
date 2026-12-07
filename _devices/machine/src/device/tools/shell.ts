@@ -6,7 +6,14 @@ import { DEVICE_OWN_DEADLINES } from "@intentic/sandbox-contract/models/device-d
 import type { CommandClass } from "@intentic/sandbox-contract/schemas/command-admission";
 import type { DeviceScopes } from "@intentic/sandbox-contract/schemas/capabilities";
 import { hardRuleClasses } from "@intentic/sandbox-contract/policy/safety-policy";
-import { isOsPower, managesSandbox, type SandboxPowerCommand, sandboxPowerCommands, screenTrustCommands } from "@intentic/sandbox-contract/policy/sandbox-power";
+import {
+    deviceGrantCommands,
+    isOsPower,
+    managesSandbox,
+    type SandboxPowerCommand,
+    sandboxPowerCommands,
+    screenTrustCommands,
+} from "@intentic/sandbox-contract/policy/sandbox-power";
 import { SANDBOX_CONTAINER_PREFIX } from "@intentic/sandbox-run";
 import { type CollectedOutput, runBounded, stopProcessTree } from "@intentic/base/process";
 import { assertPath, assertScope, rootsOf, ScopeError } from "../policy.js";
@@ -198,6 +205,23 @@ export const assertNoScreenTrust = (commandLine: string, how: "command" | "typed
     );
 };
 
+// A SANDBOX'S REACH INTO THIS COMPUTER'S HARDWARE IS THE OWNER'S TOO (2026-12-07). `ic os devices allow <slug>
+// --controllers|--kvm` hands a sandbox the game controllers plugged in here or /dev/kvm to run virtual machines on, and
+// the list it writes says the same. Every `allow` grants, whatever its flags; the owner says yes on This computer's
+// Sandbox windows card or at the machine, and the same doors refuse it as refuse the screen's trust, with every switch on.
+
+/** Throws the refusal for a command that would grant a sandbox this computer's controllers or KVM, whatever the switches. */
+export const assertNoDeviceGrant = (commandLine: string, how: "command" | "typed" = "command"): void => {
+    if (!deviceGrantCommands(commandLine).some((hit) => hit.live)) {
+        return;
+    }
+    throw new ScopeError(
+        `Refused: ${how === "typed" ? "typed into a terminal, this" : "this command"} would let a sandbox read the game controllers plugged into this computer or run virtual machines on it, or change the list that says which may. ` +
+            `Only the owner grants that, on This computer's Sandbox windows card on this machine's own screen, and no switch on this device's card lets an agent do it. ` +
+            `Ask the owner to turn it on there themselves. \`ic os devices status --json\` reads which sandboxes have them; \`ic os devices deny <slug>\` stays yours to run.`,
+    );
+};
+
 // This environment's own interpreter. The working directory is inside the roots like any other path: a command is a
 // file operation with extra steps.
 const nativeInterpreter = async (script: string, cwd: string | undefined, scopes: DeviceScopes): Promise<Interpreter> => {
@@ -257,6 +281,7 @@ export const runCommand = async (
     // `ic sandbox restart …` and `docker stop <a sandbox>` are the sandbox tools by another door, and answer to their switch.
     assertNoSandboxPower(input.command, scopes);
     assertNoScreenTrust(input.command);
+    assertNoDeviceGrant(input.command);
     const target = targetOf(input.in);
     if (input.admin === true) {
         if (admin.platform !== "win32") {

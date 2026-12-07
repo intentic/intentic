@@ -1,4 +1,5 @@
 import {
+    deviceGrantCommands,
     isOsPower,
     managesSandbox,
     mayReachSandbox,
@@ -275,5 +276,38 @@ describe("ic os screen trust", () => {
         expect(live("python3 -c \"open('/var/lib/intentic-os/screen-allowed.json','w')\"")).toEqual([{ via: "file", targets: [] }]);
         expect(live("echo 'run ic os screen allow home --trusted yourself'")).toEqual([]);
         expect(live("# ic os screen allow home --trusted")).toEqual([]);
+    });
+});
+
+// Granting a sandbox this computer's game controllers or KVM is the owner's alone (Intentic OS, 2026-12-07): every
+// `ic os devices allow`, whatever its flags, and any program naming the list it writes.
+describe("ic os devices grants", () => {
+    const live = (command: string) => deviceGrantCommands(command).filter((hit) => hit.live).map((hit) => ({ via: hit.via, targets: hit.targets }));
+
+    test("reads every allow, with either flag or both, however the program is spelled, and the slug it names", () => {
+        expect(live("ic os devices allow home --controllers")).toEqual([{ via: "ic", targets: ["home"] }]);
+        expect(live("ic os devices allow home --kvm")).toEqual([{ via: "ic", targets: ["home"] }]);
+        expect(live("ic os devices allow --controllers --kvm home")).toEqual([{ via: "ic", targets: ["home"] }]);
+        expect(live("/usr/bin/ic os devices allow home --kvm")).toEqual([{ via: "ic", targets: ["home"] }]);
+        expect(live("sudo ic os devices allow home --controllers && echo done")).toEqual([{ via: "ic", targets: ["home"] }]);
+        expect(live("IC=1 'ic' os devices allow home --kvm")).toEqual([{ via: "ic", targets: ["home"] }]);
+    });
+
+    test("a deny and the status are the shell's", () => {
+        for (const command of [
+            "ic os devices deny home",
+            "ic os devices deny home --kvm",
+            "ic os devices status --json",
+            "ic os screen allow home",
+        ]) {
+            expect(live(command), command).toEqual([]);
+        }
+    });
+
+    test("any program naming the list counts, but a sentence quoting the command does not", () => {
+        expect(live("printf '{\"controllers\":[\"home\"],\"kvm\":[]}' > /var/lib/intentic-os/devices-allowed.json")).toEqual([{ via: "file", targets: [] }]);
+        expect(live("python3 -c \"open('/var/lib/intentic-os/devices-allowed.json','w')\"")).toEqual([{ via: "file", targets: [] }]);
+        expect(live("echo 'ask the owner: ic os devices allow home --kvm'")).toEqual([]);
+        expect(live("# ic os devices allow home --controllers")).toEqual([]);
     });
 });

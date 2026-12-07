@@ -308,9 +308,12 @@ flowchart LR
   screen allow <slug> --trusted`, or a program naming `screen-allowed.json`) is refused at every program door with
   every switch on (`assertNoScreenTrust` in [`tools/shell.ts`](src/device/tools/shell.ts), recognised by the contract's
   `screenTrustCommands`), pointing the agent at the owner's Sandbox windows card; ic refuses the same verb from a
-  command carrying the `INTENTIC_AGENT_COMMAND` mark. A hint for an agent that means well, not a boundary: "Run
-  commands" already reaches what the machine's user can. The input tools already refuse Ctrl+Alt+Delete, the screen's
-  attention key.
+  command carrying the `INTENTIC_AGENT_COMMAND` mark. So is handing a sandbox this computer's game controllers or
+  /dev/kvm to run virtual machines on (any `ic os devices allow`, whatever its flags, or a program naming
+  `devices-allowed.json`; `assertNoDeviceGrant` beside it, read by `deviceGrantCommands`): the owner switches those on
+  the same card, and `ic os devices deny` and `status` stay the agent's. A hint for an agent that means well, not a
+  boundary: "Run commands" already reaches what the machine's user can. The input tools already refuse
+  Ctrl+Alt+Delete, the screen's attention key.
 - (2026-10-16) **Its settings**, on the same machines ([`tools/os/settings.ts`](src/device/tools/os/settings.ts)):
   every setting a person can change from This computer on the machine's own screen is a tool too, so the agent in the
   machine's own sandbox can join the guest Wi-Fi or copy a USB stick in. Each is one `ic os` verb, argv and JSON as

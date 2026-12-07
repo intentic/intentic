@@ -17,7 +17,7 @@ import { COMMAND_CLASS_LABELS } from "@intentic/sandbox-contract/policy/command-
 import type { DeviceScopes } from "@intentic/sandbox-contract/schemas/capabilities";
 import { calling, type Indicator, machineIndicator } from "../indicator.js";
 import { assertScope, ScopeError } from "../policy.js";
-import { assertNoSandboxPower, assertNoScreenTrust, destructiveClasses } from "./shell.js";
+import { assertNoDeviceGrant, assertNoSandboxPower, assertNoScreenTrust, destructiveClasses } from "./shell.js";
 
 // GUI work for what has no command-line way in. The mechanics live in @intentic/desktop-automation (`perform`
 // carries an action out, view.ts reads its coordinates); this file decides whether an action is allowed: `screenshot`
@@ -56,6 +56,7 @@ export const assertTypable = (text: string, scopes: DeviceScopes): void => {
     // And `ic sandbox restart work` typed is the sandbox tools by another door, held to their switch.
     assertNoSandboxPower(text, scopes, "typed");
     assertNoScreenTrust(text, "typed");
+    assertNoDeviceGrant(text, "typed");
     if (scopes.destructive === "on") {
         return;
     }

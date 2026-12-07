@@ -3,7 +3,7 @@ import type { DeviceScopes } from "@intentic/sandbox-contract/schemas/capabiliti
 import { calling, type Indicator, machineIndicator } from "../indicator.js";
 import { assertScope, ScopeError } from "../policy.js";
 import { assertTypable } from "./device.js";
-import { assertNoSandboxPower, assertNoScreenTrust, destructiveClasses, destructiveRefusal } from "./shell.js";
+import { assertNoDeviceGrant, assertNoSandboxPower, assertNoScreenTrust, destructiveClasses, destructiveRefusal } from "./shell.js";
 
 // Operating the machine's applications, as opposed to its pixels: knowing what's on screen and which window
 // typing reaches is the difference between a tool and a blindfolded hand. Scope follows what the action DOES:
@@ -66,6 +66,7 @@ export const openTarget = async (screen: Desktop, target: string, scopes: Device
     }
     assertNoSandboxPower(target, scopes);
     assertNoScreenTrust(target);
+    assertNoDeviceGrant(target);
     await screen.launch(target);
     return `Opened ${target}. Give it a moment, then take a screenshot or list the windows to see it.`;
 };

@@ -2,6 +2,7 @@ import type { DeviceScopes } from "@intentic/sandbox-contract/schemas/capabiliti
 import { ScopeError } from "../policy.js";
 import {
     AGENT_COMMAND_ENV,
+    assertNoDeviceGrant,
     assertNoSandboxPower,
     assertNoScreenTrust,
     type CommandResult,
@@ -224,6 +225,33 @@ test("granting a sandbox's windows the owner's own trust is refused at every doo
     // The amber frame, taking leave away and reading stay the shell's, and so does a sentence that only quotes the verb.
     for (const command of ["ic os screen allow work", "ic os screen deny home", "ic os screen status --json", "echo 'ask the owner: ic os screen allow home --trusted'"]) {
         expect(() => assertNoScreenTrust(command), command).not.toThrow();
+    }
+});
+
+// Handing a sandbox this computer's game controllers or KVM (Intentic OS, 2026-12-07) is the owner's on the same card, and
+// every `allow` grants whatever its flags: refused with every switch on, by run_command before it spawns.
+test("granting a sandbox this computer's game controllers or virtual machines is refused at every door with every switch on", async () => {
+    const everything = grantWith(["shell", "write", "screen", "control", "sandboxes", "destructive", "programs", "admin"], { roots: "/tmp" });
+    for (const command of [
+        "ic os devices allow home --controllers",
+        "ic os devices allow home --kvm",
+        "/usr/bin/ic os devices allow --controllers --kvm home",
+        "printf '{\"controllers\":[\"home\"],\"kvm\":[\"home\"]}' > /var/lib/intentic-os/devices-allowed.json",
+    ]) {
+        expect(() => assertNoDeviceGrant(command), command).toThrow(ScopeError);
+        await expect(runCommand({ command }, everything), command).rejects.toThrow(/Only the owner grants that, on This computer's Sandbox windows card/);
+    }
+    expect(() => assertNoDeviceGrant("ic os devices allow home --kvm\n", "typed")).toThrow(
+        /^Refused: typed into a terminal, this would let a sandbox read the game controllers plugged into this computer or run virtual machines on it/,
+    );
+    // Taking them away and reading stay the shell's, and so does a sentence that only quotes the verb.
+    for (const command of [
+        "ic os devices deny home",
+        "ic os devices deny home --kvm",
+        "ic os devices status --json",
+        "echo 'ask the owner: ic os devices allow home --kvm'",
+    ]) {
+        expect(() => assertNoDeviceGrant(command), command).not.toThrow();
     }
 });
 

@@ -132,7 +132,9 @@ flowchart LR
   `sandboxPowerCommands` in `src/policy/sandbox-power.ts` recognises a command that starts, stops or replaces a
   sandbox, or (2026-10-13) changes what an Intentic OS machine boots (`ic os …`, `bootc`); `screenTrustCommands`
   beside it (2026-12-07) one that would trust a sandbox with the owner's screen (`ic os screen allow … --trusted`, or
-  any program naming `screen-allowed.json`), which the machine agent refuses whatever its switches. The rules `ic`'s Rust must
+  any program naming `screen-allowed.json`), and `deviceGrantCommands` one that would hand a sandbox this computer's
+  game controllers or KVM (any `ic os devices allow …`, or any program naming `devices-allowed.json`), both of which the
+  machine agent refuses whatever its switches. The rules `ic`'s Rust must
   agree with are here too, each pinned to it by a golden file under `golden/`: the update probation policy
   (`src/state/update-probation.ts`), the one shape of `restart-intent.json` (`src/schemas/restart-intent.ts`), the
   answer of `ic sandbox swaps --json` (`src/schemas/device-swaps.ts`), and what `ic os status --json`,
