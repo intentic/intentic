@@ -7,6 +7,7 @@ flowchart LR
     base["base/rootfs.sh<br/>Fedora's minimal bootc manifest<br/>+ what Intentic OS uses"] --> build
     build["build.sh<br/>docker or podman build,<br/>rechunked under podman"] --> server[("ghcr.io/intentic/os<br/>server edition")]
     server --> desktop[("ghcr.io/intentic/os-desktop<br/>+ sway kiosk, app")]
+    desktop --> nvidia[("ghcr.io/intentic/os-desktop-nvidia<br/>+ NVIDIA's modules, MOK-signed")]
     server --> disk["disk.sh<br/>bootc-image-builder"]
     desktop --> disk
     disk --> qcow2["qcow2 · raw<br/>VM or drive"]
@@ -66,6 +67,33 @@ flowchart LR
 - **Nothing reboots by itself.** bootc's own update timer (which pulls and reboots) is masked;
   `intentic-os-update.timer` only stages. Rebooting into an update is `ic os update --apply`, from the steward agent
   with the owner's yes or from the desktop app.
+- **A box comes back from a panic or a hang by itself.** The kernel reboots 10 s after a panic (`panic=10`,
+  [rootfs/usr/lib/bootc/kargs.d/20-intentic-panic.toml](rootfs/usr/lib/bootc/kargs.d/20-intentic-panic.toml)) and
+  systemd feeds the hardware watchdog, so a machine that stops answering resets within a minute
+  ([50-intentic-watchdog.conf](rootfs/usr/lib/systemd/system.conf.d/50-intentic-watchdog.conf)). Until 2026-12-07 only
+  dev images had either, and a shipped box that panicked waited for somebody at the power button. Each reset is a boot
+  to greenboot's counter, so a deployment that panics or hangs on every boot is rolled back after three, and one that
+  was green comes back up on the same deployment. That needs the counter armed before the update's first boot, which
+  Fedora 44's greenboot-rs 0.16.6 no longer does (it sets it only when a health check fails, so an update that panics
+  before its check would reboot into itself forever): `arm-boot-counter`, run by a drop-in on
+  `greenboot-set-rollback-trigger.service` as the machine shuts down with an update staged, sets it as greenboot did
+  before 0.16.5. The panic's last kernel messages go to the firmware's variable store
+  (`efi_pstore.pstore_disable=0`: Fedora's kernel has that backend off by default) and `systemd-pstore.service` moves
+  them to `/var/lib/systemd/pstore` at the next boot.
+- **Swap is in RAM, and the kernel is tuned for a machine with sandboxes on it.** `zram-generator` makes a
+  zstd-compressed swap device of half the machine's memory, at most 8 GiB, at each boot
+  ([zram-generator.conf](rootfs/usr/lib/systemd/zram-generator.conf)), with swappiness 180 and swap readahead off
+  ([60-intentic-swap.conf](rootfs/usr/lib/sysctl.d/60-intentic-swap.conf)). From the move to its own base (2026-12-05)
+  to 2026-12-07 the image had no swap at all, the installer making no swap partition, so no sandbox's swap bound had
+  anything to bound. MGLRU keeps the last second's working set and calls the OOM killer when it cannot
+  ([intentic-os-mglru.conf](rootfs/usr/lib/tmpfiles.d/intentic-os-mglru.conf), which says how that sits beside the
+  sandboxes' memory brakes and the machine agent's memory-sleep keeper). `intentic-iocost.service` turns on the
+  kernel's IO cost controller for the disks `/var` is on, under LUKS too, so the io weights a sandbox gives its daemon
+  (1000) and its file sync (20) count; on Fedora's `none` (NVMe) and BFQ (SATA) schedulers they did nothing. The
+  desktop edition boots with `preempt=full`
+  ([kargs.d/20-intentic-desktop-preempt.toml](desktop/rootfs/usr/lib/bootc/kargs.d/20-intentic-desktop-preempt.toml)),
+  so the screen's processes get the CPU at once under a build; the server edition keeps Fedora's lazy preemption.
+  `checks.sh` checks each.
 - **The `intentic` user (uid 1990) is who Intentic runs as.** It is in the `docker` group, has sudo for `bootc`, reboot and the narrow screen-PIN helper, and its user manager starts at boot (linger), so the machine agent that `ic sandbox connect` installs
   as a systemd user unit runs without anyone logging in. The uid is fixed because a system unit has no way to name
   the runtime directory of its own `User=`.
@@ -246,7 +274,8 @@ from USB turned off in its firmware settings; closing it properly is a TPM polic
 ([architecture](../../docs/architecture/os.md#not-done-yet)).
 
 Secure Boot works with the stock keys: Fedora's shim and kernel are signed by Microsoft's UEFI CA. A kernel module
-built outside Fedora (NVIDIA's) would need a machine owner key, which this image does not do yet.
+built outside Fedora needs a machine owner key: the NVIDIA image's are signed with Intentic's (NVIDIA and the machine
+owner key, below).
 
 `disk.sh --type raw` is a disk image to write straight onto a drive; `qcow2` is a VM disk.
 
@@ -300,6 +329,93 @@ cp cosign.pub _hosts/os-image/signing/os.pub     # commit this; keep cosign.key 
 
 Replacing the key takes two releases: one signed by the old key whose policy accepts both (`keyPaths`), then the
 switch. A lost private key leaves machines unable to update from `ghcr.io/intentic` until someone edits their policy.
+
+## NVIDIA and the machine owner key
+
+The NVIDIA image (`ghcr.io/intentic/os-desktop-nvidia`, [Containerfile.nvidia](Containerfile.nvidia)) is the desktop
+edition plus NVIDIA's open kernel modules, which drive Turing (GeForce 16, RTX 20) and every card after it, and the
+part of NVIDIA's userspace the screen draws with. Like signed updates, it is off until the owner generates its key and
+commits the certificate as `signing/mok.pem`: until then build.sh refuses `--nvidia` and `os.yml` builds no such image.
+
+- **The modules are built with their kernel.** CachyOS builds NVIDIA's modules in its kernel's own package, against
+  that kernel, signed at build time, so the two never drift apart. Here the image is that package: a throwaway stage of
+  Containerfile.nvidia installs the kernel-devel of exactly the kernel the desktop image boots (from Fedora's
+  repositories, or its updates archive once a newer kernel is out) and stops the build if the versions differ,
+  compiles the modules from NVIDIA's source tarball, strips them and signs them ([nvidia/stage.sh](nvidia/stage.sh)).
+  The image carries them in `/usr/lib/modules/<kernel>/extra/nvidia`, indexed by depmod. A machine compiles nothing
+  (its `/usr` is read-only), and an update replaces the kernel and its modules in one step. NVIDIA's version and the
+  sha256 of both downloads are pinned at the top of Containerfile.nvidia.
+- **The userspace comes from NVIDIA's own `.run`, at the same version.** One file NVIDIA publishes with its sha256,
+  pinned like the source, so the libraries and the GSP firmware are always the modules' version. Not RPM Fusion's
+  packages: RPM Fusion keeps only its newest build, so a pinned version stops resolving; its packages blacklist nouveau
+  (in modprobe.d and on the kernel's command line), which would defeat the fallback below; and they would put a
+  third-party repository in the image. The cost is that the list of files is ours, in stage.sh, and a file NVIDIA
+  renames stops the build. The list is what the screen draws with and nothing else: EGL, OpenGL ES and GBM with the
+  GBM and Wayland EGL platforms (sway renders with OpenGL ES on GBM, the app's WebKitGTK with EGL on Wayland),
+  `nvidia-smi`, `nvidia-modprobe` and the GSP firmware the open modules need. No GLX, Vulkan, CUDA, video encode or
+  decode. A sandbox never sees these libraries: an app in a sandbox let draw gets the card's render node, finds no Mesa
+  driver for it, and renders on the CPU.
+- **A failing driver leaves the screen on nouveau.** As CachyOS installs Realtek's r8125 over the in-tree r8169,
+  [60-intentic-nvidia.conf](nvidia/rootfs/usr/lib/modprobe.d/60-intentic-nvidia.conf) has modprobe answer every
+  request for nouveau with `modprobe nvidia_drm || modprobe --ignore-install nouveau`. Under Secure Boot, Fedora's
+  kernel locks itself down and refuses modules signed by a key it does not trust ("Key was rejected by service"); on a
+  card older than Turing, nvidia finds nothing it drives and refuses to load. Either way nouveau, which Fedora signed,
+  takes the card, with NVIDIA's GSP firmware for it (`nvidia-gpu-firmware`, which the desktop edition leaves out). So
+  nothing may blacklist nouveau: `blacklist nouveau` or `modprobe.blacklist=nouveau` stop udev asking for it, and the
+  line would never run. The image's one hold on it is `rd.driver.blacklist=nouveau`
+  ([kargs.d](nvidia/rootfs/usr/lib/bootc/kargs.d/60-intentic-nvidia.toml)), which only the initramfs reads: it carries
+  no NVIDIA module, and a nouveau loaded there would take the card before the root's modprobe could offer it to
+  nvidia. A card nvidia takes but cannot start is not handed back; `ic os nvidia` says so.
+- **The session waits for the card's driver.** greetd starts after udev has handled every device found at boot
+  (`udevadm settle`, at most 30 s), so sway opens the card's own driver, not the firmware's framebuffer that driver
+  then takes away. sway refuses nvidia-drm without `--unsupported-gpu`, which the session passes when `nvidia_drm` is
+  loaded, along with `WEBKIT_DISABLE_DMABUF_RENDERER=1`, a precaution against the blank windows WebKitGTK's DMA-BUF
+  renderer has drawn on NVIDIA's driver.
+- **Each machine trusts the key once, at its keyboard.** Fedora's kernel is Fedora's, signed for shim, so no key of
+  Intentic's is built into it; the modules are signed with a machine owner key (MOK), which shim hands the kernel at
+  boot once the machine has enrolled it. Enrolling takes a person: `mokutil --import` only queues the key, and at the
+  next restart the firmware's MOK manager asks someone at the keyboard to confirm it with a one-time password.
+  [intentic-nvidia-key.service](nvidia/rootfs/usr/lib/systemd/system/intentic-nvidia-key.service) runs at every boot
+  and writes what it found to `/var/lib/intentic-os/nvidia-key.json`: `enrolled`; `notNeeded` (Secure Boot is off, so
+  the kernel loads the modules whatever key signed them and notes itself tainted, or no NVIDIA card is there);
+  `pending`, the key queued under an eight-digit password; or `failed`, the firmware would not queue it. While it is
+  pending the desktop shows the steps and the password over the bottom of the screen at every session start, with a
+  "Restart now" button ([nvidia-notice](nvidia/rootfs/usr/libexec/intentic-os/nvidia-notice)), and `ic os nvidia`
+  prints them on the console. The MOK manager drops a request nobody answers within ten seconds; the next boot queues
+  it again under the same password. No device tool reads `ic os nvidia` yet, so the steward cannot tell the owner the
+  password unless it may run commands.
+- **What trusting the key means.** An enrolled MOK is trusted as Fedora's own key is: for kernel modules, and through
+  shim for boot loaders and kernels. So the private key is as sensitive as the OS signing key. Enrolling it changes
+  PCR 14, where shim measures machine owner keys, not PCR 7, so a disk bound to the TPM keeps unlocking by itself.
+  Turning Secure Boot off instead also lets the driver load, but changes PCR 7: the disk then asks for its recovery
+  key.
+
+Turning it on is the owner's, once, secret first:
+
+```bash
+openssl req -new -x509 -newkey rsa:4096 -nodes -sha256 -days 36500 -batch \
+    -subj "/CN=Intentic OS kernel modules/" \
+    -addext "basicConstraints=critical,CA:FALSE" -addext "keyUsage=digitalSignature" \
+    -addext "extendedKeyUsage=codeSigning" \
+    -keyout mok.key -out mok.pem
+gh secret set OS_MOK_PRIVATE_KEY < mok.key
+cp mok.pem _hosts/os-image/signing/mok.pem       # commit this; keep mok.key out of the repository
+```
+
+From then on `os.yml` adds a third leg, built, booted in a VM (checks.sh's NVIDIA checks: the modules are the booted
+kernel's and carry the key's signature, the libraries and firmware are their version, nouveau is blacklisted nowhere,
+and asking for nouveau tries nvidia and lands on nouveau when nvidia cannot load), pushed as a candidate, signed with
+the OS key and tagged with the others. It holds them back in nothing: when NVIDIA's modules do not build against a new
+kernel, or the image does not boot, the run says so and `os-desktop-nvidia:<channel>` stays on the last image that did.
+With `mok.pem` committed and the secret missing, the leg is left out with a warning. A local build signs with a key of
+your own: `build.sh --edition desktop --nvidia --mok-key mok.key [--mok-cert mok.pem]`, where a throwaway pair works
+on a machine with Secure Boot off.
+
+A machine moves onto the NVIDIA image from the desktop edition with `bootc switch
+ghcr.io/intentic/os-desktop-nvidia:stable` as root (there is no installer for it), and back with `bootc switch
+ghcr.io/intentic/os-desktop:stable`; `ic os channel` moves between its channels. A new key means every machine
+enrolls again: the next boot finds the new certificate missing and queues it. The old key stays trusted until each
+machine deletes it (`mokutil --delete`, confirmed at the MOK manager the same way), which a leaked key makes urgent.
 
 ## Looking at it in a VM
 
@@ -388,8 +504,9 @@ flowchart LR
 
 - `metal.sh build` builds `ic` from the checkout, the edition with build.sh, and the dev layer
   ([Containerfile.dev](Containerfile.dev)) over it, and pushes it to the hub's registry. The dev layer is never part
-  of a release: it signs root in with the hub's key, trusts the registry over plain HTTP, feeds the hardware
-  watchdog and reboots on a panic. Without rechunking, a docker build keeps its package layer from build to build (the
+  of a release: it signs root in with the hub's key and trusts the registry over plain HTTP. The hardware watchdog and
+  the reboot on a panic that bring a hung target back to its controller are every image's own since 2026-12-07, so a
+  test machine exercises the recovery a shipped box has. Without rechunking, a docker build keeps its package layer from build to build (the
   version arguments sit below it), so an update downloads `ic` and Intentic's own files, not the packages.
 - `metal.sh update` stages the new build on the running target (`bootc switch`, or `ic os update` once the machine
   follows the tag), reboots into it and runs [checks.sh](checks.sh), the same checks smoke.sh runs in its VM, plus
@@ -418,8 +535,9 @@ machine, sent over SSH at each step.
 
 Physical machines are added here as they are tried. The kernel is Fedora 44's, so anything Fedora supports should
 boot; the firmware is a selection ([base/rootfs.sh](base/rootfs.sh), and the desktop edition's GPU and sound firmware
-in [Containerfile.desktop](Containerfile.desktop)), so hardware whose firmware is left out (an NVIDIA GPU, a less common
-Wi-Fi chip) needs its package added there. Wi-Fi is joined from the desktop app's network card, or with `ic os network wifi connect` on the
+in [Containerfile.desktop](Containerfile.desktop)), so hardware whose firmware is left out (a less common Wi-Fi chip,
+or an NVIDIA GPU on the desktop edition, whose nouveau needs NVIDIA's GSP firmware from Turing on; the NVIDIA image
+carries it) needs its package added there. The NVIDIA image has not run on a real NVIDIA card yet. Wi-Fi is joined from the desktop app's network card, or with `ic os network wifi connect` on the
 console.
 
 ## Key files
@@ -431,9 +549,16 @@ console.
 - [rootfs/usr/libexec/intentic-os/tpm-enroll](rootfs/usr/libexec/intentic-os/tpm-enroll) — the disk bound to the TPM, the recovery key kept until acknowledged.
 - [rootfs/usr/libexec/intentic-os/boot-password](rootfs/usr/libexec/intentic-os/boot-password) — the boot menu's password on an encrypted machine.
 - [desktop/rootfs/usr/libexec/intentic-os/recovery-notice](desktop/rootfs/usr/libexec/intentic-os/recovery-notice) — the recovery key over the desktop until the owner has it.
-- [signing/](signing) — the containers policy and registry config that make machines check update signatures, once `os.pub` is there.
-- [intentic-input.service](rootfs/usr/lib/systemd/system/intentic-input.service), [run-intentic-input.mount](rootfs/usr/lib/systemd/system/run-intentic-input.mount) — the game controllers the owner hands a sandbox (`ic os devices serve`), on a tmpfs of their own that Docker waits for ([docker.service.d/50-intentic-input.conf](rootfs/usr/lib/systemd/system/docker.service.d/50-intentic-input.conf)).
+- [signing/](signing) — the containers policy and registry config that make machines check update signatures, once `os.pub` is there; `mok.pem`, once committed, turns the NVIDIA image on.
+- [Containerfile.nvidia](Containerfile.nvidia), [nvidia/stage.sh](nvidia/stage.sh) — the NVIDIA image: its modules built against the image's kernel and signed with the machine owner key, and the driver files it carries.
+- [nvidia/rootfs/usr/lib/modprobe.d/60-intentic-nvidia.conf](nvidia/rootfs/usr/lib/modprobe.d/60-intentic-nvidia.conf) — nvidia first, nouveau when it cannot load, and why nothing blacklists nouveau.
+- [nvidia/rootfs/usr/libexec/intentic-os/nvidia-key](nvidia/rootfs/usr/libexec/intentic-os/nvidia-key), [nvidia-notice](nvidia/rootfs/usr/libexec/intentic-os/nvidia-notice) — the key queued for the firmware's MOK manager each boot it is needed, and the one step a person takes, on the screen.
+- [intentic-input.service](rootfs/usr/lib/systemd/system/intentic-input.service), [run-intentic-input.mount](rootfs/usr/lib/systemd/system/run-intentic-input.mount) — the game controllers the owner hands a sandbox (`ic os devices serve`), on a tmpfs of their own that Docker waits for ([docker.service.d/50-intentic-input.conf](rootfs/usr/lib/systemd/system/docker.service.d/50-intentic-input.conf)); on the desktop edition the same service keeps the screen's share of the graphics card's memory (dmem, [_hosts/README.md](../README.md#sandbox-windows)).
+- [rootfs/usr/lib/bootc/kargs.d/20-intentic-panic.toml](rootfs/usr/lib/bootc/kargs.d/20-intentic-panic.toml), [system.conf.d/50-intentic-watchdog.conf](rootfs/usr/lib/systemd/system.conf.d/50-intentic-watchdog.conf) — a panic reboots and is kept for pstore, a hang resets through the hardware watchdog, and greenboot rolls back a deployment that keeps doing either.
+- [rootfs/usr/lib/systemd/zram-generator.conf](rootfs/usr/lib/systemd/zram-generator.conf), [sysctl.d/60-intentic-swap.conf](rootfs/usr/lib/sysctl.d/60-intentic-swap.conf), [tmpfiles.d/intentic-os-mglru.conf](rootfs/usr/lib/tmpfiles.d/intentic-os-mglru.conf) — swap in RAM, tuned for it, and the working set MGLRU keeps.
+- [intentic-iocost.service](rootfs/usr/lib/systemd/system/intentic-iocost.service), [iocost](rootfs/usr/libexec/intentic-os/iocost) — the IO cost controller on the disks `/var` is on, so sandboxes' io weights count.
 - [rootfs/usr/lib/modprobe.d/50-intentic-kvm.conf](rootfs/usr/lib/modprobe.d/50-intentic-kvm.conf) — KVM's VMware backdoor, for a sandbox's VM with accelerated 3D, and what it costs every VM on the machine.
+- [rootfs/usr/lib/modules-load.d/50-intentic-ntsync.conf](rootfs/usr/lib/modules-load.d/50-intentic-ntsync.conf) — the ntsync module loaded at boot, so `/dev/ntsync` (0666 by the kernel's own choice) is there for Wine in a sandbox granted game controllers, and why that mode is safe.
 - [rootfs/usr/share/polkit-1/rules.d/50-intentic.rules](rootfs/usr/share/polkit-1/rules.d/50-intentic.rules) — what the `intentic` user may change without an administrator: Wi-Fi, removable drives.
 - [build.sh](build.sh), [disk.sh](disk.sh), [smoke.sh](smoke.sh) — build an image, make a disk or installer, boot and check it.
 - [view.sh](view.sh), [view-qmp.py](view-qmp.py) — an edition in a VM whose screen is the computer's screen in the editor, with screenshots, typing and clicks from a shell.

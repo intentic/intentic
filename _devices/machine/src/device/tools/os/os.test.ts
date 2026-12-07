@@ -61,6 +61,19 @@ describe("os_status", () => {
         expect(ic.asked).toEqual([{ args: ["os", "status", "--json"], deadlineMs: 60_000 }]);
     });
 
+    test("carries the kernel's last crash whole, so the agent can tell the owner", async () => {
+        const kernelCrash = {
+            at: 1_791_240_000_000,
+            kind: "panic",
+            headline: "Kernel panic - not syncing: Attempted to kill init! exitcode=0x00000009",
+            lines: ["BUG: kernel NULL pointer dereference, address: 0000000000000008"],
+            version: "2026.10.14.0",
+            digest: "sha256:bb",
+        } as const;
+        const ic = fakeIc(ok(JSON.stringify({ ...STATUS, kernelCrash })));
+        expect(JSON.parse(await osStatus(scopes(), ic.deps))).toEqual({ ...STATUS, kernelCrash });
+    });
+
     test("is a way of seeing: either switch will do, and neither is refused before ic is asked", async () => {
         const ic = fakeIc(ok(JSON.stringify(STATUS)));
         await expect(osStatus(scopes({ shell: "off" }), ic.deps)).resolves.toContain("intentic-os");

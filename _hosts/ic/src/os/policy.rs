@@ -506,11 +506,13 @@ fn screen_mount(argv: Vec<String>, paths: &Paths) -> Vec<String> {
 }
 
 /* (2026-12-07) THE DEVICES THE OWNER HANDS A SANDBOX (devices.rs says why each flag): game controllers, as the
-controllers' cgroup rule, no CAP_MKNOD and the folder the controller service fills mounted at /dev/input read-only; and
-hardware virtualization, as /dev/kvm with the group that owns it. Read when the line is built, so a grant reaches a
-sandbox at its next recreate, as the render nodes do. A privileged line already has every device and a Kata line can
-reach none, so neither gets anything; a line that adds CAP_MKNOD back, or turns off SELinux's labels for its container,
-could make or open a keyboard's file itself, so it gets no controllers. */
+controllers' cgroup rule, no CAP_MKNOD and the folder the controller service fills mounted at /dev/input read-only, and
+with them /dev/ntsync for Wine; and hardware virtualization, as /dev/kvm with the group that owns it. Read when the line
+is built, so a grant reaches a sandbox at its next recreate, as the render nodes do. A privileged line already has every
+device and a Kata line can reach none, so neither gets anything; a line that adds CAP_MKNOD back, or turns off SELinux's
+labels for its container, could make or open a keyboard's file itself, so it gets no controllers. None of that touches
+/dev/ntsync, which opens nothing but sync objects of its own: it comes with the controllers grant wherever the machine
+has it, whether or not the controllers themselves can be handed out. */
 
 /// What the owner grants the sandbox a run line is for.
 #[cfg(target_os = "linux")]
@@ -521,12 +523,13 @@ struct DeviceWants {
 }
 
 /// What this machine offers for them: whether controllers may be handed out here (the reason they may not), and
-/// /dev/kvm's group when there is one.
+/// /dev/kvm's and /dev/ntsync's groups when there are those.
 #[cfg(target_os = "linux")]
 #[derive(Clone, Debug, PartialEq, Eq)]
 struct DeviceMachine {
     controllers: std::result::Result<(), String>,
     kvm: Option<u32>,
+    ntsync: Option<u32>,
 }
 
 /// Whether a capability as `--cap-add` names it is CAP_MKNOD (`MKNOD`, `cap_mknod`). Pure.
@@ -588,15 +591,17 @@ fn device_line(
                 format!("{}:/dev/input:ro", input.display()),
             ]),
         }
+        match machine.ntsync {
+            Some(gid) => add_device(&mut flags, "/dev/ntsync", gid),
+            None => said.push(format!(
+                "This sandbox gets no fast Windows synchronization: {}",
+                super::devices::NO_NTSYNC
+            )),
+        }
     }
     if wants.kvm {
         match machine.kvm {
-            Some(gid) => {
-                flags.push("--device=/dev/kvm".to_string());
-                if gid != 0 {
-                    flags.push(format!("--group-add={gid}"));
-                }
-            }
+            Some(gid) => add_device(&mut flags, "/dev/kvm", gid),
             None => said.push(format!(
                 "This sandbox gets no hardware virtualization: {}",
                 super::devices::NO_KVM
@@ -604,6 +609,16 @@ fn device_line(
         }
     }
     (crate::sandbox::labels::into_run(argv, &flags), said)
+}
+
+/// `--device` for `device`, and `--group-add` for the group owning it unless that is root's or already added. Pure.
+#[cfg(target_os = "linux")]
+fn add_device(flags: &mut Vec<String>, device: &str, gid: u32) {
+    flags.push(format!("--device={device}"));
+    let group = format!("--group-add={gid}");
+    if gid != 0 && !flags.contains(&group) {
+        flags.push(group);
+    }
 }
 
 /// A sandbox's run line with the devices its owner grants it (devices.rs), read when the line is built. Either edition.
@@ -630,6 +645,7 @@ fn device_mount(argv: Vec<String>, paths: &Paths) -> Vec<String> {
             Ok(())
         },
         kvm: super::devices::kvm_group(paths),
+        ntsync: super::devices::ntsync_group(paths),
     };
     let (argv, said) = device_line(&argv, wants, &input, &machine);
     for sentence in said {
@@ -1049,6 +1065,8 @@ mod tests {
         DeviceMachine {
             controllers: Ok(()),
             kvm,
+            // The kernel's own: root's, 0666.
+            ntsync: Some(0),
         }
     }
 
@@ -1066,18 +1084,19 @@ mod tests {
         let (line, said) = device_line(&contract_line(""), BOTH, input, &ready(Some(36)));
         assert!(said.is_empty(), "{said:?}");
         assert_eq!(
-            line[..7],
+            line[..8],
             [
                 "run",
                 "--device-cgroup-rule=c 13:* rw",
                 "--cap-drop=MKNOD",
                 "-v",
                 "/run/intentic/input/games:/dev/input:ro",
+                "--device=/dev/ntsync",
                 "--device=/dev/kvm",
                 "--group-add=36",
             ]
         );
-        assert_eq!(line[7..], contract_line("")[1..]);
+        assert_eq!(line[8..], contract_line("")[1..]);
         // Each alone; a /dev/kvm root owns needs no group.
         let only = |controllers, kvm| DeviceWants { controllers, kvm };
         assert_eq!(
@@ -1092,6 +1111,7 @@ mod tests {
                 "--cap-drop=MKNOD",
                 "-v",
                 "/run/intentic/input/games:/dev/input:ro",
+                "--device=/dev/ntsync",
                 "img"
             ]
         );
@@ -1120,11 +1140,12 @@ mod tests {
         assert!(!joined.contains("uinput"), "{joined}");
         assert!(!joined.contains("--cap-add"), "{joined}");
         assert!(!joined.contains("--privileged"), "{joined}");
+        // The two devices a grant names, and nothing else from /dev.
         assert_eq!(
             line.iter()
                 .filter(|word| word.starts_with("--device="))
-                .count(),
-            1
+                .collect::<Vec<_>>(),
+            ["--device=/dev/ntsync", "--device=/dev/kvm"]
         );
         assert_eq!(
             line.iter()
@@ -1156,12 +1177,17 @@ mod tests {
     fn controllers_are_withheld_where_a_keyboard_could_be_reached_and_kvm_where_there_is_none() {
         let input = Path::new("/i");
         // The machine cannot keep a keyboard out: no controllers, KVM unaffected.
+        // /dev/ntsync is no keyboard's way in, so it still comes with the grant.
         let unconfined = DeviceMachine {
             controllers: Err("SELinux is not enforcing on this computer".into()),
             kvm: Some(36),
+            ntsync: Some(0),
         };
         let (line, said) = device_line(&argv("run img"), BOTH, input, &unconfined);
-        assert_eq!(line, argv("run --device=/dev/kvm --group-add=36 img"));
+        assert_eq!(
+            line,
+            argv("run --device=/dev/ntsync --device=/dev/kvm --group-add=36 img")
+        );
         assert_eq!(
             said,
             vec![
@@ -1186,7 +1212,11 @@ mod tests {
                 input,
                 &ready(None),
             );
-            assert_eq!(out, line, "{own}");
+            assert_eq!(
+                out,
+                argv(&format!("run --device=/dev/ntsync {own} img")),
+                "{own}"
+            );
             assert!(
                 said[0].starts_with("This sandbox gets no game controllers: its run line"),
                 "{own}: {said:?}"
@@ -1217,6 +1247,53 @@ mod tests {
         );
         assert_eq!(out, argv("run img"));
         assert!(said[0].contains("no /dev/kvm"), "{said:?}");
+    }
+
+    #[cfg(target_os = "linux")]
+    #[test]
+    fn ntsync_comes_with_controllers_only_where_the_machine_has_it_and_its_group_once() {
+        let input = Path::new("/run/intentic/input/games");
+        let controllers = DeviceWants {
+            controllers: true,
+            kvm: false,
+        };
+        // No /dev/ntsync (the module not loaded): the controllers still come, and the line says what is missing.
+        let bare = DeviceMachine {
+            ntsync: None,
+            ..ready(None)
+        };
+        let (line, said) = device_line(&argv("run img"), controllers, input, &bare);
+        assert!(!line.iter().any(|word| word.contains("ntsync")), "{line:?}");
+        assert!(line.contains(&"--cap-drop=MKNOD".to_string()));
+        assert_eq!(
+            said,
+            [format!(
+                "This sandbox gets no fast Windows synchronization: {}",
+                super::super::devices::NO_NTSYNC
+            )]
+        );
+        // KVM alone never brings it.
+        let (line, _) = device_line(
+            &argv("run img"),
+            DeviceWants {
+                controllers: false,
+                kvm: true,
+            },
+            input,
+            &ready(Some(0)),
+        );
+        assert_eq!(line, argv("run --device=/dev/kvm img"));
+        // A node some rule gave a group gets that group, once, even when /dev/kvm shares it.
+        let grouped = DeviceMachine {
+            ntsync: Some(36),
+            ..ready(Some(36))
+        };
+        let (line, said) = device_line(&argv("run img"), BOTH, input, &grouped);
+        assert!(said.is_empty(), "{said:?}");
+        assert_eq!(
+            line[5..],
+            argv("--device=/dev/ntsync --group-add=36 --device=/dev/kvm img")[..]
+        );
     }
 
     #[cfg(target_os = "linux")]

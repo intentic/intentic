@@ -434,6 +434,8 @@
         "failedChecks": "These checks failed when this computer started:",
         "updateFailed": "An update didn't start properly on this computer, so it went back to the version before. It won't be installed again; the next version will be.",
         "updateFailedVersion": "Version {version} didn't start properly on this computer, so it went back to the version before. It won't be installed again; the next version will be.",
+        "kernelCrash": "This computer's system crashed on {when}.",
+        "kernelCrashVersion": "This computer's system crashed on {when}, running version {version}.",
         "isolation": {
             "auto": "Sandboxes that can use Docker each run in a microVM of their own, the rest in a container.",
             "vm": "Every sandbox runs in a microVM of its own.",
@@ -533,7 +535,7 @@
             "controllersSwitch": "Let {name} use this computer's game controllers",
             "machines": "Run virtual machines",
             "machinesSwitch": "Let {name} run virtual machines",
-            "devicesNote": "Game controllers gives a sandbox the gamepads and joysticks plugged into this computer, never the keyboard or mouse. Run virtual machines lets it run another operating system at full speed. Each reaches a running sandbox the next time it is updated. A sandbox with its own Docker already reaches every device on this computer, so neither adds anything there.",
+            "devicesNote": "Game controllers gives a sandbox the gamepads and joysticks plugged into this computer, never the keyboard or mouse, and /dev/ntsync, which makes Windows programs run faster in Wine. Run virtual machines lets it run another operating system at full speed. Each reaches a running sandbox the next time it is updated. A sandbox with its own Docker already reaches every device on this computer, so neither adds anything there.",
             "drawing": "Can show windows now",
             "allowed": "Allowed, shows windows while it runs",
             "off": "Off",

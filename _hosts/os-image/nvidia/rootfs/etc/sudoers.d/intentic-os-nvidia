@@ -1,0 +1,4 @@
+# The NVIDIA image's own repository, for `ic os channel` on it: the base rule (intentic-os) names ghcr.io/intentic/os
+# and os-desktop only.
+Cmnd_Alias INTENTIC_OS_NVIDIA = /usr/bin/bootc switch ghcr.io/intentic/os-desktop-nvidia\:*
+intentic ALL=(root) NOPASSWD: INTENTIC_OS_NVIDIA

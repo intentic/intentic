@@ -85,6 +85,12 @@ impl Trials {
         self.digests.iter().find(|entry| entry.digest == digest)
     }
 
+    /// The version `digest` was staged as, when the registry said.
+    pub fn version(&self, digest: &str) -> Option<&str> {
+        self.entry(digest)
+            .and_then(|entry| entry.version.as_deref())
+    }
+
     /// The digest's entry when it failed on this machine.
     pub fn failed(&self, digest: &str) -> Option<&Entry> {
         self.entry(digest)

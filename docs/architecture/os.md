@@ -56,6 +56,17 @@ converging when the agent gets something wrong, the agent is down, or the machin
   `/var` as staged, trial, promoted or trial-failed ([`update_trial.rs`](../../_hosts/ic/src/os/update_trial.rs)),
   since the daily timer used to stage the same digest the next morning and ask the owner to restart into it again.
   `ic os status` names it as `failedUpdate`, and the channel's next image is offered as usual.
+- A machine that panics or hangs resets itself (2026-12-07). `panic=10` and systemd feeding the hardware watchdog,
+  until then in dev images only, are in every image, so a box nobody is at no longer waits for the power button, and
+  each reset is a boot to greenboot's counter. Fedora 44's greenboot (greenboot-rs 0.16.6) sets that counter only when
+  a health check fails, which a boot that panics first never reaches, so the image arms it itself as the machine shuts
+  down with an update staged ([`arm-boot-counter`](../../_hosts/os-image/rootfs/usr/libexec/intentic-os/arm-boot-counter)):
+  an update that keeps panicking before its first healthy boot runs out of tries and is rolled back, instead of
+  rebooting into itself forever. The kernel's last messages are kept (EFI pstore, saved by `systemd-pstore`), and
+  `ic os status` names the newest crash as `kernelCrash` ([crash.rs](../../_hosts/ic/src/os/crash.rs)), which the
+  steward's `os_status` and This computer's System card show. A crash never changes the health verdict: a panic after
+  an update's first healthy boot is reported only, since one panic on an image that has worked here is no proof
+  against it (a hardware fault looks the same), and going back is the owner's `ic os rollback`.
 - An image reaches a channel only after it booted in a VM (both editions, `os.yml`). Once the OS signing key is
   committed (not yet: the owner generates it), CI also signs it, and the image's containers policy makes bootc refuse
   any image of `ghcr.io/intentic` that key did not sign ([os-image README](../../_hosts/os-image/README.md#signed-updates)).
@@ -114,6 +125,28 @@ tried on (a nested VM under WSL2) its guest dies at boot (`kvm run failed Bad ad
 would trade a known risk for an unverified one. Flipping the shipped default to `auto` waits for a sandbox seen running
 under Kata on bare metal.
 
+## Memory, disks and the processor
+
+Intentic OS boots Fedora's own signed kernel, and takes from a kernel tuned for desktops (the CachyOS kernels, read
+on 2026-12-07) only what that kernel already has and the image can switch on: a kernel of its own would lose Secure
+Boot's signature, which the disk's TPM unlock rests on, and CachyOS's configuration leaves SELinux out of the active
+security modules, which the controllers' grant (below) needs. What the image sets
+([os-image README](../../_hosts/os-image/README.md)):
+
+- **Swap is compressed RAM.** zram, zstd, half the memory and at most 8 GiB, with the swappiness and page clustering
+  tuned for it. `zram-generator` came with Fedora's standard base and went with the move to the minimal one on
+  2026-12-05, which left a box with no swap at all, so a sandbox's swap bound and the daemon's `memory.swap.max 0` meant
+  nothing there. `ic sandbox doctor`'s machine-swap warning counts disk swap only.
+- **The last second's working set stays in memory** (MGLRU's `min_ttl_ms=1000`), so the shell and the compositor are
+  not paged out when sandboxes fill the machine; where that cannot hold, the kernel's out-of-memory killer acts
+  instead. Only reclaim of the whole machine reads it, so a sandbox's own `memory.high` and `memory.max` work as before.
+- **Disk time is weighed between cgroups** (iocost on the disks `/var` is on). The sandbox already gives its daemon
+  an io weight of 1000 and Mutagen's sync 20, but NVMe disks run the `none` scheduler, under which weights do nothing.
+- **The desktop edition preempts fully** (`preempt=full`; Fedora's default, lazy, stays on the server), as CachyOS
+  chooses between its desktop and server kernels, for input that answers while an agent builds.
+
+None of these has run on a booted image yet: `checks.sh` checks each once one does.
+
 ## Undoing an agent's changes to apps
 
 Each sandbox snapshots its apps' state (browser profiles, `~/.config`, `~/.local/share`, `~/.var/app`) before every
@@ -159,7 +192,17 @@ modes, and a `/dev/shm` sized from its memory cap. Measured on z440 on 2026-12-0
 Wayland round trip of 13–15 µs inside the compositor's container and out of it); without the GPU and with Docker's 64 MB
 `/dev/shm`, Chromium's p95 frame took 19–21 ms against 16.7 ms natively, a key reached the page in 4.6 ms against
 0.6–1.5 ms, and there was no WebGL. With both it matched native ([host
-interface](../../_hosts/README.md#sandbox-windows) has the full figures). Its sound plays on the speakers as one stream
+interface](../../_hosts/README.md#sandbox-windows) has the full figures).
+
+A sandbox drawing on the card could take all of its memory and leave the screen none (2026-12-07). The root service
+that keeps the controllers (`ic os devices serve`, [gpu_memory.rs](../../_hosts/ic/src/os/devices/gpu_memory.rs))
+switches on the kernel's device memory controller, gives `user.slice`, where sway and the app run, a reserve of an
+eighth of each region (512 MiB to 1 GiB), and caps every container that draws or is privileged at the region less that
+reserve, as each one starts. The cap holds. The reserve only partly does in kernel 7.3: a sandbox under its cap may
+still evict the screen's buffers, since the two meet only at the root cgroup, where the kernel lets any eviction
+through. So one drawing sandbox leaves the reserve free, and two at once may crowd it. Only drivers that report their
+memory take part (amdgpu, xe on discrete Arc, nouveau); i915, NVIDIA's own driver and virtual GPUs report none, and
+`ic os screen status` says so. Its sound plays on the speakers as one stream
 named after the sandbox (2026-12-07), which reaches the owner's sound server through a FIFO and a player of the host's,
 never a socket a sandbox could reach it by (below).
 
@@ -292,6 +335,11 @@ filesystems for its own work, and without SELinux it could mount the kernel's de
 there. So controllers are handed out only while SELinux enforces and Docker labels its containers: SELinux keeps a
 container from that mount and from any host device file.
 
+The controllers' switch also hands the sandbox `/dev/ntsync` (2026-12-07), through which Wine 11 makes Windows'
+synchronization objects in the kernel instead of asking its wineserver for every wait. It opens nothing but sync
+objects of the sandbox's own, so it comes wherever the machine has it, whether or not SELinux lets the controllers
+themselves be handed out.
+
 Hardware virtualization is `/dev/kvm`, so a sandbox runs whole virtual machines at full speed without the Docker
 capability, at the cost of the kernel's KVM code being in its reach. The image turns on KVM's VMware backdoor, which a
 guest's accelerated 3D through QEMU's patched VMware display needs. That holds for every VM on the machine, Kata's
@@ -308,7 +356,23 @@ flags and the service.
   the copy falls back to a plain one, so only the cost is in question.
 - A device-code pairing (the box shows a short code, the owner types it in the editor) would replace the setup code;
   it needs a platform route and an editor page.
-- Machine owner keys for out-of-tree kernel modules (NVIDIA), so GPU boxes keep Secure Boot.
+- NVIDIA's own driver (2026-12-07). The NVIDIA image (`os-desktop-nvidia`, `Containerfile.nvidia`) builds NVIDIA's
+  open modules against the image's exact kernel and signs them with a machine owner key, which the box queues for the
+  firmware's MOK manager and the owner confirms at one reboot; a module the firmware refuses falls back to nouveau. It
+  is off until the owner generates that key and commits `signing/mok.pem` with CI's `OS_MOK_PRIVATE_KEY` secret
+  ([os-image README](../../_hosts/os-image/README.md)). The modules were compiled and signed against Fedora 44's
+  kernel-devel outside a container; unchecked are a container build, the CI leg, a VM boot and everything on a real
+  card (lockdown refusing an unenrolled module, the MOK manager step, sway on nvidia-drm). It has no installer (a
+  machine reaches it with `bootc switch`), and no device tool reads `ic os nvidia`, so the steward cannot pass on the
+  enrollment password. The plain desktop image lacks the GSP firmware nouveau needs for Turing and newer cards, so
+  such a card likely shows nothing there.
+- The tuning of 2026-12-07 (zram, MGLRU's working set, iocost, `preempt=full`, panic and watchdog resets, the boot
+  counter armed at staging) is held by `checks.sh` and scripts run against stubs; no image carrying it was built or
+  booted. Unchecked on hardware: EFI pstore writes on real firmware, iocost's weights through LUKS, what `preempt=full`
+  and `min_ttl_ms` change for the screen, and greenboot-rs counting a staged update's panicking boots down to a
+  rollback.
+- The screen's graphics-memory reserve is held by unit tests and the kernel's source, never a GPU; Wine using
+  `/dev/ntsync` inside a sandbox under SELinux is unchecked.
 - A TPM policy that follows updates. The disk is bound to PCR 7 only, so any boot Secure Boot accepts unseals it, a
   Fedora live USB included; the boot menu's password and `rd.shell=0` close the keyboard's way in through the
   machine's own boot entries, not that one. Binding the kernel and initramfs as well needs a policy that moves with

@@ -6,8 +6,10 @@
 #                 update of a box installed before) gets it from the image, so no install needs a flag of its own
 #   DEV_REGISTRY  host:port of that registry, which speaks plain HTTP on the local network
 #
-# Also: the machine resets itself when it hangs (the hardware watchdog) or panics (panic=10), so a bad build on a
-# machine nobody is at falls back to whatever boots next, which on a metal.sh box is its controller OS.
+# A test machine resets itself when it hangs or panics, so a bad build on a machine nobody is at falls back to whatever
+# boots next, which on a metal.sh box is its controller OS. That is no longer this layer's: since 2026-12-07 every
+# image carries the hardware watchdog and panic=10 (rootfs/usr/lib/systemd/system.conf.d/50-intentic-watchdog.conf,
+# rootfs/usr/lib/bootc/kargs.d/20-intentic-panic.toml), so a dev image tests the recovery a shipped box has.
 ARG BASE=localhost/intentic-os-metal/os:dev
 FROM ${BASE}
 

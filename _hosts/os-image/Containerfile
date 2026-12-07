@@ -94,12 +94,21 @@ RUN printf '{"name":"Intentic OS","edition":"server","version":"%s","channel":"%
 
 # bootc's own timer pulls AND reboots on its schedule; on Intentic OS a reboot is the owner's call, so it is masked and
 # intentic-os-update.timer only stages.
+#
+# systemd-pstore moves what a panic left in the firmware (rootfs/usr/lib/bootc/kargs.d/20-intentic-panic.toml turns
+# that on) to /var/lib/systemd/pstore at the next boot, where `ic` reads it. systemd's own preset (90-systemd.preset)
+# enables it, and Fedora's presets do not say otherwise; it is named here as well so that a panic's record does not
+# hang on how the base's compose applied presets. It runs only on a boot that finds something there.
+# intentic-iocost turns on the IO cost controller for the disks /var is on, so the io weights sandboxes set count (its
+# unit says why).
 RUN systemctl mask bootc-fetch-apply-updates.timer \
     && systemctl enable docker.service avahi-daemon.service \
         intentic-pair.service intentic-os-record.service intentic-os-update.timer intentic-tpm-enroll.service \
         intentic-nm-profiles.service \
         intentic-boot-password.service \
         intentic-input.service \
+        intentic-iocost.service \
+        systemd-pstore.service \
         greenboot-healthcheck.service greenboot-set-rollback-trigger.service
 
 # containers.bootc and ostree.bootable mark a bootable image for bootc and bootc-image-builder; Fedora's image carried

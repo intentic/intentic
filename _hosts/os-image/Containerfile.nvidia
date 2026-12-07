@@ -1,0 +1,114 @@
+# INTENTIC OS, DESKTOP EDITION FOR NVIDIA GRAPHICS (ghcr.io/intentic/os-desktop-nvidia): the desktop edition plus
+# NVIDIA's open kernel modules, for Turing (GeForce 16, RTX 20) and every card after it, and the part of NVIDIA's
+# userspace the screen draws with. Build it with build.sh, which builds the desktop edition under it first:
+#   bash _hosts/os-image/build.sh --edition desktop --nvidia --mok-key mok.key
+#
+# The modules are built the way CachyOS builds its kernel's NVIDIA modules, in the same build as what carries the
+# kernel: compiled against the kernel-devel of exactly the kernel this image boots, signed at build time, and shipped in
+# the image with that kernel. A machine compiles nothing (its /usr is read-only), and an update replaces the kernel and
+# its modules in one step, so the two never drift apart. Fedora's kernel stays Fedora's, signed for shim, so no key of
+# ours can be built into it as CachyOS builds its own: the modules are signed with Intentic's machine owner key (MOK),
+# which each machine enrolls once, when a person at its keyboard confirms it in the firmware's MOK manager
+# (intentic-nvidia-key.service queues it and says how). Until then, and on a card the modules do not drive, the card runs
+# on nouveau (nvidia/rootfs/usr/lib/modprobe.d/60-intentic-nvidia.conf). _hosts/os-image/README.md, "NVIDIA and the
+# machine owner key", has the whole of it.
+#
+# Off until the owner commits the key's certificate as signing/mok.pem, as signed updates are off until os.pub:
+# build.sh refuses --nvidia without a certificate and its private key, and os.yml builds this image only with both.
+ARG BASE=ghcr.io/intentic/os-desktop:stable
+# NVIDIA's release, and the sha256 of each of its downloads: the open modules' source (GitHub's tarball of NVIDIA's tag)
+# and the driver's .run without its 32-bit libraries, whose userspace and GSP firmware ship at the modules' version. A
+# new release is these three lines (sha256 of both files; NVIDIA publishes the .run's beside it).
+ARG NVIDIA_VERSION=620.73.04
+ARG NVIDIA_SOURCE_SHA256=1397e8eff72bbaff1c2edd7a07fb7454912f2bb5629c2b047add3b7ed43bbac9
+ARG NVIDIA_RUN_SHA256=91f162952fa1d7a4fbdcc7a1a3a0266dfa079007be43d7235e5a6896bf29172a
+
+# THE BUILD, in a stage whose layers never reach the image: the compiler, kernel-devel, NVIDIA's downloads and the
+# private key stay here, and the image below copies out only the signed modules and the driver files it names
+# (nvidia/stage.sh says which and why).
+FROM ${BASE} AS build
+ARG NVIDIA_VERSION
+ARG NVIDIA_SOURCE_SHA256
+ARG NVIDIA_RUN_SHA256
+# kernel-devel of the image's own kernel, nothing else: a different version stops the build here.
+RUN --mount=type=bind,source=nvidia/stage.sh,target=/tmp/stage.sh \
+    --mount=type=cache,target=/var/cache/libdnf5,sharing=locked \
+    bash /tmp/stage.sh kernel
+RUN --mount=type=bind,source=nvidia/stage.sh,target=/tmp/stage.sh \
+    --mount=type=cache,target=/var/cache/intentic-os-nvidia,sharing=locked \
+    bash /tmp/stage.sh driver /out/driver
+RUN --mount=type=bind,source=nvidia/stage.sh,target=/tmp/stage.sh \
+    --mount=type=cache,target=/var/cache/intentic-os-nvidia,sharing=locked \
+    bash /tmp/stage.sh modules /build/modules
+# The private key is a build secret: mounted for this one step, never written to a layer. An engine leaves a secret out
+# of the step's cache key, so the certificate (which build.sh stages in bin/) is mounted as well: a new key comes with a
+# new certificate, which reruns the step, and stage.sh checks every signature against the certificate.
+RUN --mount=type=bind,source=nvidia/stage.sh,target=/tmp/stage.sh \
+    --mount=type=bind,source=bin/mok.pem,target=/tmp/mok.pem \
+    --mount=type=secret,id=mok_key \
+    bash /tmp/stage.sh sign /build/modules /out/kmod
+
+FROM ${BASE}
+
+# nouveau's firmware, so the fallback lights the screen on every card this image is for: from Turing on, nouveau cannot
+# drive a card without NVIDIA's GSP firmware (Fedora's nvidia-gpu-firmware; the desktop edition leaves it out). And
+# mokutil, with which intentic-nvidia-key asks the firmware to trust the key. Installed as the desktop edition installs
+# its packages (Containerfile.desktop says why each option).
+RUN --mount=type=cache,target=/var/cache/libdnf5,sharing=locked \
+    dnf -y --setopt=keepcache=1 --setopt=install_weak_deps=False --setopt=tsflags=nodocs install \
+        nvidia-gpu-firmware mokutil \
+    && rm -rf /var/log/dnf5.log* /var/lib/dnf /run/dnf /run/selinux-policy \
+        /var/cache/ldconfig /usr/lib/sysimage/libdnf5/transaction_history.sqlite*
+
+# The driver (userspace and GSP firmware, which change only with NVIDIA's version) and the modules (which change with
+# every kernel), as two layers in a docker build and two components when build.sh rechunks: an update that brought only
+# a new kernel downloads the modules again, not the 270 MB driver.
+COPY --from=build /out/driver/ /
+COPY --from=build /out/kmod/ /
+
+# Below the package layer, as in the other editions (Containerfile says why).
+ARG VERSION=0.0.0
+ARG CHANNEL=stable
+ARG REPOSITORY=ghcr.io/intentic/os-desktop-nvidia
+ARG NVIDIA_VERSION
+
+# The fallback to nouveau, the key's enrollment and its notice, the device nodes, and the sudo rule `ic os channel` needs
+# for this repository. depmod indexes the new modules for the image's kernel; the indexes it rewrites are the modules'
+# component when build.sh rechunks (not the kernel package's own lists of its modules), so the kernel's layer stays as
+# the desktop edition has it. The edition stays "desktop":
+# this is the desktop with a driver, and every screen verb is the desktop's.
+COPY nvidia/rootfs/ /
+RUN --mount=type=bind,source=nvidia/rootfs,target=/tmp/rootfs \
+    --mount=type=bind,from=build,source=/out,target=/tmp/out \
+    set -e; \
+    kver="$(jq -r .kernel /usr/lib/intentic-os/nvidia/driver.json)"; \
+    depmod -a "$kver"; \
+    case "$(modinfo -k "$kver" -n nvidia_drm)" in \
+        */"modules/$kver/extra/nvidia/nvidia-drm.ko") ;; \
+        *) echo "Containerfile.nvidia: depmod does not find nvidia_drm for $kver" >&2; exit 1 ;; \
+    esac; \
+    chmod 4755 /usr/bin/nvidia-modprobe; \
+    chmod 0440 /etc/sudoers.d/intentic-os-nvidia; \
+    visudo -cf /etc/sudoers.d/intentic-os-nvidia; \
+    chmod 0755 /usr/libexec/intentic-os/nvidia-key /usr/libexec/intentic-os/nvidia-notice; \
+    systemctl enable intentic-nvidia-key.service; \
+    printf '{"name":"Intentic OS","edition":"desktop","version":"%s","channel":"%s","repository":"%s","nvidia":"%s"}\n' \
+        "$VERSION" "$CHANNEL" "$REPOSITORY" "$NVIDIA_VERSION" > /usr/lib/intentic-os/release.json; \
+    find /tmp/out/driver -type f -printf '/%P\0' | xargs -0 setfattr -n user.component -v nvidia-driver; \
+    find /tmp/out/kmod -type f -printf '/%P\0' | xargs -0 setfattr -n user.component -v nvidia-kmod; \
+    for index in "/usr/lib/modules/$kver"/modules.*; do \
+        case "${index##*/}" in \
+            modules.alias* | modules.dep* | modules.symbols* | modules.softdep | modules.weakdep | modules.devname) \
+                setfattr -n user.component -v nvidia-kmod "$index" ;; \
+        esac; \
+    done; \
+    find /tmp/rootfs -type f -printf '/%P\0' | xargs -0 setfattr -n user.component -v intentic-os; \
+    setfattr -n user.component -v intentic-os /usr/lib/intentic-os/release.json
+
+LABEL org.opencontainers.image.title="Intentic OS desktop for NVIDIA" \
+      org.opencontainers.image.version="${VERSION}" \
+      dev.intentic.os.edition="desktop" \
+      dev.intentic.os.nvidia="${NVIDIA_VERSION}" \
+      dev.intentic.os.channel="${CHANNEL}"
+
+RUN bootc container lint

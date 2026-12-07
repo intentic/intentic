@@ -1,0 +1,40 @@
+# THE IO WEIGHTS A SANDBOX SETS, MADE TO COUNT (2026-12-07). A sandbox gives its daemon's cgroup io.weight 1000
+# (_sandbox/sandbox/docker-entrypoint.sh) and netd gives Mutagen's file sync 20 (_sandbox/netd, synccap.rs), against
+# everything else's 100, so that an agent's build or a sync hashing a large tree cannot starve the process every
+# keystroke waits on. io.weight is read only by the kernel's IO cost controller (iocost), and only on a disk where it
+# is turned on, which by default is none: the kernel leaves it off, systemd turns it on only for disks its hardware
+# database names with a model tuned to them (90-iocost.rules; upstream's database names none), and Fedora runs NVMe
+# disks with no IO scheduler (`none`) and SATA disks with BFQ, whose weights are io.bfq.weight, which nothing here
+# writes. So on Intentic OS every one of those weights did nothing. This turns iocost on for the disks /var is on
+# (Docker's data, every sandbox's volumes) and /sysroot, at boot, before Docker starts any sandbox.
+#
+# The model is the kernel's own for the kind of disk (ctrl=auto: a rotational disk, a SATA SSD, a fast SSD), not one
+# measured on the machine (resctl-bench makes those). iocost divides the disk only while cgroups contend for it: one
+# alone may use all of it, and the controller raises or lowers its estimate of the disk's speed to hold its latency
+# targets. On a SATA disk BFQ stays under it, as Fedora sets it; iocost throttles before the scheduler sees a request.
+# Not measured here: throughput on a fast NVMe disk with the default model, and BFQ and iocost together.
+#
+# THROUGH DM-CRYPT. An installed root is LUKS2. iocost is on the disk under the encryption (the kernel refuses it on the
+# dm device), and the weight reaches that disk because dm-crypt submits each encrypted or decrypted clone through
+# dm_submit_bio_remap, which copies the cgroup of the request it came from (drivers/md/dm.c, read 2026-12-07); the
+# encryption itself runs in kcryptd's workers, which charge their CPU to nobody's cgroup, not their IO. A write that
+# goes through the page cache is charged to the cgroup that dirtied the page (cgroup writeback, which XFS supports).
+# Read from the kernel's source, not measured: the shares two sandboxes get on a LUKS root under contention.
+#
+# A disk plugged in later needs nothing: the disks under /var are there before the root is mounted, and a drive added
+# after holds nothing Docker or a sandbox writes (USB drives are `ic os drives`', and their IO is the owner's copying).
+# To turn it off: `systemctl mask intentic-iocost.service` and reboot.
+[Unit]
+Description=Weigh disk time between cgroups on the disks holding /var (iocost)
+Documentation=https://docs.kernel.org/admin-guide/cgroup-v2.html#io
+ConditionPathExists=/sys/fs/cgroup/io.cost.qos
+After=local-fs.target
+Before=docker.service
+
+[Service]
+Type=oneshot
+RemainAfterExit=yes
+ExecStart=/usr/libexec/intentic-os/iocost
+
+[Install]
+WantedBy=multi-user.target

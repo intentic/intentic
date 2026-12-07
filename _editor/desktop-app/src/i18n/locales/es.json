@@ -434,6 +434,8 @@
         "failedChecks": "Estas comprobaciones fallaron al arrancar este ordenador:",
         "updateFailed": "Una actualización no arrancó bien en este ordenador, así que volvió a la versión anterior. No se volverá a instalar; la siguiente versión sí.",
         "updateFailedVersion": "La versión {version} no arrancó bien en este ordenador, así que volvió a la versión anterior. No se volverá a instalar; la siguiente versión sí.",
+        "kernelCrash": "El sistema de este ordenador falló el {when}.",
+        "kernelCrashVersion": "El sistema de este ordenador falló el {when}, con la versión {version}.",
         "isolation": {
             "auto": "Los sandboxes que pueden usar Docker se ejecutan cada uno en su propia microVM, y el resto en un contenedor.",
             "vm": "Cada sandbox se ejecuta en su propia microVM.",
@@ -533,7 +535,7 @@
             "controllersSwitch": "Permitir que {name} use los mandos de juego de este ordenador",
             "machines": "Ejecutar máquinas virtuales",
             "machinesSwitch": "Permitir que {name} ejecute máquinas virtuales",
-            "devicesNote": "«Mandos de juego» da a un sandbox los mandos y joysticks conectados a este ordenador, nunca el teclado ni el ratón. «Ejecutar máquinas virtuales» le permite ejecutar otro sistema operativo a toda velocidad. Cada uno llega a un sandbox en marcha la próxima vez que se actualice. Un sandbox con su propio Docker ya llega a todos los dispositivos de este ordenador, así que a él no le añaden nada.",
+            "devicesNote": "«Mandos de juego» da a un sandbox los mandos y joysticks conectados a este ordenador, nunca el teclado ni el ratón, y /dev/ntsync, con el que los programas de Windows van más rápido en Wine. «Ejecutar máquinas virtuales» le permite ejecutar otro sistema operativo a toda velocidad. Cada uno llega a un sandbox en marcha la próxima vez que se actualice. Un sandbox con su propio Docker ya llega a todos los dispositivos de este ordenador, así que a él no le añaden nada.",
             "drawing": "Puede mostrar ventanas ahora",
             "allowed": "Permitido, muestra ventanas mientras se ejecuta",
             "off": "Desactivado",

@@ -1,0 +1,12 @@
+# FULL PREEMPTION ON THE DESKTOP EDITION (2026-12-07). Fedora 44's kernel picks its preemption model at boot
+# (CONFIG_PREEMPT_DYNAMIC) and defaults to lazy (CONFIG_PREEMPT_LAZY): an ordinary task woken to run waits for the
+# running one's return to user space or its next tick, up to a millisecond at Fedora's HZ=1000. With preempt=full the
+# kernel preempts at once wherever it can, so the compositor, the app's input and the sound server get the CPU the
+# moment they are woken while a sandbox's build has every core busy. It costs some throughput: more context switches
+# on a busy machine. Not measured on this image either way. CachyOS makes the same split, full preemption on its
+# desktop kernels and lazy on its server kernel; the server edition keeps Fedora's lazy default, as nobody is at its
+# screen.
+#
+# bootc applies it at install and on the update into an image that carries it. The kernel says what it took in its log
+# ("Dynamic Preempt: full"), which checks.sh reads.
+kargs = ["preempt=full"]

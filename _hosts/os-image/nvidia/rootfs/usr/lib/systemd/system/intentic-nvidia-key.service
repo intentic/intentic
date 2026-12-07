@@ -1,0 +1,21 @@
+# The NVIDIA image's modules are signed with Intentic's machine owner key, which a machine with Secure Boot on must trust
+# before its kernel loads them. Each boot this finds out whether it does; where it does not (and an NVIDIA card is
+# there), it asks the firmware to enroll the key at the next restart, which the firmware's MOK manager does only once a
+# person at the keyboard confirms it with a password. It keeps what it found, and that password, in
+# /var/lib/intentic-os/nvidia-key.json, which `ic os nvidia` and the desktop's notice read. With Secure Boot off, or
+# once the key is trusted, there is nothing to ask.
+[Unit]
+Description=Ask this machine's firmware to trust the key NVIDIA's driver is signed with
+ConditionPathExists=/usr/lib/intentic-os/nvidia/mok.der
+After=local-fs.target
+Before=greetd.service
+
+[Service]
+Type=oneshot
+ExecStart=/usr/libexec/intentic-os/nvidia-key
+StandardOutput=tty
+StandardError=journal
+TTYPath=/dev/tty1
+
+[Install]
+WantedBy=multi-user.target

@@ -5,7 +5,7 @@ What runs on the machine under a sandbox rather than inside it: the host CLI tha
 | Package | Role |
 | --- | --- |
 | [ic](ic) | Rust host CLI: run, update and repair sandboxes and runners; built for each host platform, never baked into the sandbox image |
-| [os-image](os-image) | The bootc images (`ghcr.io/intentic/os`, `ghcr.io/intentic/os-desktop`), their files, build and boot test |
+| [os-image](os-image) | The bootc images (`ghcr.io/intentic/os`, `ghcr.io/intentic/os-desktop`, `ghcr.io/intentic/os-desktop-nvidia`), their files, build and boot test |
 
 ## Intentic OS
 
@@ -45,6 +45,10 @@ agent gets something wrong.
 - **desktop** (`ghcr.io/intentic/os-desktop`): the server image plus a sway kiosk session that opens the Intentic
   desktop app tiled below a system bar, sandbox Spaces, notifications and an optional screen PIN. It has no web
   browser: a link out of the app opens in a window of the app's own.
+- **desktop for NVIDIA** (`ghcr.io/intentic/os-desktop-nvidia`): the desktop image plus NVIDIA's open kernel modules,
+  signed with Intentic's machine owner key, which each machine enrolls once at a restart; until then, and on a card the
+  modules do not drive, the card runs on nouveau. Built only once the key is committed
+  ([os-image README](os-image/README.md#nvidia-and-the-machine-owner-key)).
 - A channel is the image tag: `stable` or `beta`. `ic os channel beta` switches, keeping the edition.
 
 ### The host interface
@@ -72,15 +76,16 @@ machine that is not Intentic OS (no `/usr/lib/intentic-os/release.json`).
 | `ic os reboot` | Reboots, the orderly way (see Reboots) | sudo |
 | `ic os recovery show [--json]` | The disk's recovery key while the machine still keeps it, and the boot menu's password (see Disk encryption and recovery) | sudo (its own rule) |
 | `ic os recovery acknowledge` | The owner has the key: the machine deletes its copy and stops showing it | sudo (its own rule) |
+| `ic os nvidia [--json]` | The NVIDIA image's driver: `{"image", "version", "cards": [{"address", "driver"}], "key", "secureBoot", "password"}`, the password only while the machine owner key waits for a person at the next restart | no |
 | `ic os record` | Writes which sandboxes run now to `/var/lib/intentic-os/expected-running.json` | docker |
-| `ic os health [--wait <s>]` | The boot's health verdict; exit 0 when healthy (greenboot calls it) | docker |
+| `ic os health [--wait <s>]` | The boot's health verdict; exit 0 when healthy (greenboot calls it). Also keeps the newest kernel crash record for `status` (see Kernel crashes) | docker; root to read crash records |
 | `ic os pair` | First boot: waits for a setup code on the console and on a LAN page, then `ic sandbox connect` | docker |
 | `ic os screen serve` | Desktop sway session: serves restricted, labelled Wayland sockets for the running sandboxes the owner allowed, and holds their windows to the rules | intentic + docker |
-| `ic os screen status --json` | `{"available":bool,"reason":string\|null,"sandboxes":[{"slug","allowed":bool,"trusted":bool,"controllers":bool,"kvm":bool,"socket":bool}]}`; exit 4 on the server edition | no |
+| `ic os screen status --json` | `{"available":bool,"reason":string\|null,"sandboxes":[{"slug","allowed":bool,"trusted":bool,"controllers":bool,"kvm":bool,"socket":bool,"gpuMemory":[{"region","max","used"}]\|null}],"gpuMemory":{"available","reason","regions":[{"region","capacity","reserve","used"}]}}` (bytes; see Sandbox windows); exit 4 on the server edition | no |
 | `ic os screen allow <slug> [--trusted]` / `deny <slug>` | Let a sandbox show windows on the screen, in the amber frame or (`--trusted`) as the owner's own apps, or stop it (closing any it has open); none may until allowed. `--trusted` is refused from a command an agent started | no |
 | `ic os devices status [--json]` | `{"controllers":{"available","reason"},"kvm":{"available","reason"},"sandboxes":[{"slug","controllers":bool,"kvm":bool}]}`; either edition | docker |
 | `ic os devices allow <slug> [--controllers] [--kvm]` / `deny <slug> [--controllers] [--kvm]` | Grant a sandbox the game controllers plugged in or the processor's hardware virtualization, from its next recreate on, or take it away (both, without a flag). `allow` is refused from a command an agent started | no |
-| `ic os devices serve` | Keeps the folder of every sandbox granted controllers holding a device file for each gamepad and joystick plugged in, and takes back what it may no longer hold (intentic-input.service) | root |
+| `ic os devices serve` | Keeps the folder of every sandbox granted controllers holding a device file for each gamepad and joystick plugged in, and takes back what it may no longer hold; on the desktop edition it also keeps the screen's share of graphics memory (intentic-input.service) | root |
 | `ic os network status --json` | How the machine is online: `{"connected", "kind": "wifi"\|"ethernet"\|"none", "name", "signal"}` | no |
 | `ic os network wifi list --json` | Scans, then the networks in reach: `{"adapter", "enabled", "networks": [{"ssid", "signal", "secured", "known", "active"}]}` | polkit rule |
 | `ic os network wifi connect [--password-stdin] -- <ssid>` | Joins a network; a password only on stdin. Exit 5 when it needs one, or refused the one given | polkit rule |
@@ -111,7 +116,8 @@ machine that is not Intentic OS (no `/usr/lib/intentic-os/release.json`).
     "health": { "verdict": "green", "failed": [] },
     "isolation": "container",
     "vmRuntime": true,
-    "failedUpdate": null
+    "failedUpdate": null,
+    "kernelCrash": { "at": 1791240000000, "kind": "panic", "headline": "Kernel panic - not syncing: Attempted to kill init! exitcode=0x00000009", "lines": ["BUG: kernel NULL pointer dereference, address: 0000000000000008", "RIP: 0010:ext4_mb_regular_allocator+0x2b1/0xe30"], "version": "2026.10.13.0", "digest": "sha256:…" }
 }
 ```
 
@@ -131,6 +137,11 @@ machine that is not Intentic OS (no `/usr/lib/intentic-os/release.json`).
   `ic os health` and before every `ic os update`, and never stages a failed digest again: the daily run would otherwise
   stage it once more and ask the owner to restart into it every day. The channel's next image is offered as usual.
 - `isolation` is the host policy below, `vmRuntime` whether dockerd has the `kata` runtime.
+- `kernelCrash` is the newest kernel panic or oops this machine keeps a record of, `null` when it keeps none (Kernel
+  crashes, below): `at` (ms) when the kernel wrote it, `kind` (`panic`, `oops` or `other`), `headline` (the
+  `Kernel panic - not syncing: …` line, else the oops' first), `lines` (the oops' first lines up to its call trace,
+  at most six, register dumps left out) and the `version` and `digest` booted then, `null` when no boot ic saw places
+  it. The human `ic os status` says it on one line.
 
 #### Reboots
 
@@ -145,6 +156,31 @@ greenboot runs `ic os health --wait 600` as a required check on every boot: dock
 `expected-running.json` is running again with its daemon answering within the wait. A failed required check
 makes greenboot reboot, and after three failed boots it rolls back to the previous deployment. The verdict is also
 written to `/run/intentic-os/health.json` for `ic os status`.
+
+#### Kernel crashes
+
+A kernel that panics or oopses writes the end of its log to the firmware's persistent store (EFI variables, or ERST on
+servers) before the machine resets, and at the next boot systemd-pstore archives each record in
+`/var/lib/systemd/pstore` (`<seconds>/<count>/` since systemd 253, `<id>/` before; each holds the kernel's
+`dmesg-efi_pstore-*` or `dmesg-efi-*` chunks and usually `dmesg.txt`). The records are root's alone, so `ic os
+health`, which greenboot runs as root before it waits for anything, reads the newest one and keeps a summary in
+`/var/lib/intentic-os/kernel-crash.json` for `ic os status` (as the `intentic` user) to show as `kernelCrash`, with the
+last 16 boots it saw (boot id, start, digest), which say which deployment a crash happened in. The machine agent's
+`os_status` carries it to the steward, whose tool description asks it to tell the owner, and the desktop app's This
+computer card shows it. Nothing is acknowledged and nothing else is stored: systemd's own tmpfiles rule deletes a
+record after 14 days, ic reads records with `O_NOATIME` so that clock is not reset, and the first boot after the
+newest record is gone clears the summary.
+
+ic only reports a crash; it never changes the health verdict. A panic before an update's first healthy boot is already
+a failed boot to greenboot: `panic=10` resets the machine before greenboot marks the boot a success, so GRUB has spent
+one of the boot counter's tries on it, and an update that keeps panicking runs it out and is rolled back without ic.
+Counting the same panic again on the next boot would spend a second try on it. The counter is armed when the update is
+staged, by the image's `arm-boot-counter` (a drop-in on greenboot's rollback trigger), since Fedora 44's greenboot-rs
+sets it only on a failed health check, which a boot that panics first never reaches
+([os-image README](os-image/README.md)). A panic after the first healthy boot is past greenboot's reach, since a healthy boot clears its
+counter and its rollback trigger, and one panic on an image that has worked here is no proof against the image (a
+hardware fault looks the same). It is reported for the owner to decide: `kernelCrash` names the version it hit, and
+`ic os rollback --apply`, or the steward's `os_rollback` when asked, goes back.
 
 #### Pairing
 
@@ -280,6 +316,38 @@ and drops what more comes, reads a flooding sandbox at most about twice as fast 
 the sandbox or the player. When the socket goes, the player is killed and the FIFO removed, and a service starting
 again sweeps any FIFO left behind (`os/screen/sound.rs`).
 
+With the render node comes the power to fill the graphics card's memory, and a game or a WebGL page that asks for all
+of it would push the bar's and the shell's buffers out to system memory. So the desktop edition keeps a share of each
+card's memory for the screen through the kernel's device memory controller (cgroup v2 `dmem`, 2026-12-07;
+`os/devices/gpu_memory.rs`). `ic os devices serve`, which runs as root, writes two settings Docker has no flag for:
+
+- **The screen's reserve:** `dmem.low` on `user.slice`, per region (`drm/0000:03:00.0/vram`) an eighth of it, at least
+  512 MiB and at most 1 GiB, never more than half. The slice, not `user@1990.service`: greetd starts the session through
+  PAM, so sway and the app run in logind's `session-N.scope` beside the user manager. `user.slice` holds both and nothing
+  of a sandbox's. The figure is arithmetic, not a measurement: one 4K screen's swapchains, the app's window and the
+  wallpaper come to about 300 MB, two to about 550 MB.
+- **A cap per sandbox that draws:** `dmem.max` on its container's cgroup (`system.slice/docker-<id>.scope`), each region
+  less the reserve, so no one sandbox holds the whole card. "Draws" is what the container was given: a DRM device on its
+  line, or privileged (which could lift the cap; there it guards against an honest app). A sandbox's cgroup namespace
+  keeps it from raising its own: systemd mounts cgroup2 with `nsdelegate`.
+
+The service enables the controller where it is not yet (`+dmem` in `cgroup.subtree_control` of the root and of
+`system.slice`). systemd writes only its own five controllers there, so it never takes dmem back out. The service then
+writes one region per write (Linux 7.3 takes exactly one), opened `O_NONBLOCK`, so lowering a cap under what a sandbox
+holds throttles it without waiting on the driver. A container's cgroup is new at every start, so the service looks again
+whenever Docker starts one (one `docker events` child), at its own start and at Docker's. It records what it did in
+`/run/intentic-os/gpu-memory.json`, and `ic os screen status` reads that file and the live `dmem.current` and
+`dmem.max` beside it.
+
+The cap always holds: a charge over it fails, and the sandbox then evicts only its own buffers. The reserve holds one way
+on 7.3. While the screen is under its reserve, its own allocations may evict a sandbox's buffers rather than spill to
+system memory. But a sandbox under its cap that allocates into a full card measures protection from the cgroup the two
+share, the root, where the kernel lets anything be evicted (`dmem_cgroup_state_evict_valuable`, `dmem.min` alike). With
+one sandbox drawing, its cap alone keeps the reserve free; two drawing at once can crowd the screen until it allocates
+again. Only amdgpu (an APU's carve-out included), xe on discrete Arc and nouveau register a region. i915, virtio-gpu,
+vmwgfx, qxl and NVIDIA's own driver register none, so there the service does nothing and says why once, as it does on a
+kernel without the controller.
+
 The service holds every sandbox window to its rules itself, rather than leaving them to the app on screen: it watches
 sway's window events and takes back fullscreen at once, closes the windows of a sandbox whose owner has stopped letting
 it draw, closes every socket while it cannot watch sway, and refuses to serve on a sway older than 1.11, which could not
@@ -362,6 +430,17 @@ edition. Only the owner grants them, by the same doors as trust: `ic` refuses `a
   enforces, `docker info` reports `name=selinux`, container-selinux's `container_use_devices` boolean is off and the
   tmpfs is mounted without `nodev`, and never on a line that adds CAP_MKNOD back or sets `label=disable`. A sandbox
   granted controllers can no longer make device files, which nothing in its own work needs.
+
+  The same grant puts `--device=/dev/ntsync` on the line (with `--group-add` for its group where that is not root's;
+  the kernel makes the node root's and 0666). That is the kernel's NT synchronization, which Wine 11 uses whenever it
+  can open it: without it every wait on a Windows event, mutex or semaphore is a round trip to wineserver, since plain
+  Wine has no esync or fsync (Proton falls back to fsync). It rides with controllers as the other thing a Windows game
+  in a sandbox wants, and needs none of their confinement: an open of it makes sync objects of its own and reaches
+  nothing else. So it comes wherever the machine has `/dev/ntsync`, even where the conditions above keep the
+  controllers back, and the line says so where the machine has none. The image loads the module at boot
+  ([`50-intentic-ntsync.conf`](os-image/rootfs/usr/lib/modules-load.d/50-intentic-ntsync.conf)), because its node has
+  a dynamic minor and opening it loads nothing. Withdrawn, a sandbox keeps it until its next recreate, as with
+  `/dev/kvm`.
 - **Hardware virtualization** (`--kvm`): `--device=/dev/kvm`, with `--group-add` for its group where that is not root,
   so a sandbox runs whole virtual machines (QEMU/KVM) at full speed without the Docker capability. It hands the
   sandbox's programs the kernel's KVM code directly, which is the cost. Not `/dev/net/tun`: QEMU's user-mode network
@@ -375,7 +454,8 @@ edition. Only the owner grants them, by the same doors as trust: `ic` refuses `a
 A privileged sandbox (the Docker capability) already sees every host device under runc, so neither grant adds anything
 there, and a Kata microVM reaches neither; the run line says so in a warning rather than pretending. `ic os devices
 status` says per power whether this machine can give it now: no `/dev/kvm` (virtualization off in the firmware, or none
-in the processor), or which of the controllers' conditions fails, or that the controller service is not running.
+in the processor), or which of the controllers' conditions fails, or that the controller service is not running; and,
+under `ntsync`, whether it has `/dev/ntsync` for the sandboxes granted controllers.
 
 #### Files
 
@@ -389,8 +469,10 @@ in the processor), or which of the controllers' conditions fails, or that the co
 | `/run/intentic-os/health.json` | `{ "verdict": "green"\|"red", "failed": [...], "at": <ms> }` |
 | `/run/user/1990/intentic/screen/<slug>/wayland-0` | The sandbox's security-context Wayland listener; its directory is bind-mounted |
 | `/var/lib/intentic-os/devices-allowed.json` | `{ "controllers": [slug…], "kvm": [slug…] }`: the device grants |
+| `/run/intentic-os/gpu-memory.json` | Desktop only: `{ "available", "reason", "regions": [{ "region", "capacity", "reserve" }], "sandboxes": [{ "slug", "cgroup" }] }`, what `ic os devices serve` keeps of the graphics card's memory for the screen and which sandboxes it capped |
 | `/run/intentic/input/<slug>/` | A sandbox's `/dev/input`: the controller device files `ic os devices serve` makes, on the tmpfs `run-intentic-input.mount` mounts |
 | `/usr/lib/modprobe.d/50-intentic-kvm.conf` | `options kvm enable_vmware_backdoor=1`, and what it costs |
+| `/usr/lib/modules-load.d/50-intentic-ntsync.conf` | `ntsync`, loaded at boot so `/dev/ntsync` is there for Wine in a sandbox granted controllers, and why its 0666 is safe |
 | `/etc/sudoers.d/intentic-os` | The `intentic` user may run `bootc`, `systemctl reboot` and the two `ic os recovery` command lines without a password |
 | `/usr/share/intentic-os/sway/config.d/60-lock.conf` | Desktop only: the session's lock lines (restart the idle lock, lock at login), which do nothing while no PIN is stored. Until 2026-12-07 ic wrote them to `/etc/intentic/sway.d/60-lock.conf`, which a rollback took back |
 | `/var/lib/intentic-os-recovery/` | Root's alone (0700): `disk-recovery-key.json` (`{ "createdAt", "keys": [{ "volume", "uuid", "key" }] }`, 0600) until acknowledged, then `acknowledged`; `boot-menu.json` (`{ "user", "password", "setAt" }`, 0600) |

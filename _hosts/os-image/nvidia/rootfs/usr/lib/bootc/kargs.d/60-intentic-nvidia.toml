@@ -1,0 +1,7 @@
+# The NVIDIA image keeps nouveau out of the initramfs, and only there: dracut's rd.driver.blacklist writes a blacklist
+# line into the initramfs's own modprobe configuration, which is gone once the root is mounted, and the root's modprobe
+# never reads this argument. The initramfs carries no NVIDIA module, so a nouveau it loaded would hold the card before
+# the root's modprobe could offer it to nvidia first (/usr/lib/modprobe.d/60-intentic-nvidia.conf). Until the root's
+# udev loads one or the other, the screen is the firmware's framebuffer (simpledrm), on which a disk's passphrase
+# prompt draws as before.
+kargs = ["rd.driver.blacklist=nouveau"]

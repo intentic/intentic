@@ -274,7 +274,7 @@ fn handed_pid(inspect: &Value) -> Option<u32> {
 }
 
 /// A process's cgroup (v2) from its /proc/<pid>/cgroup, never the root one, which would be every process. Pure.
-fn unified_cgroup(text: &str) -> Option<&str> {
+pub(super) fn unified_cgroup(text: &str) -> Option<&str> {
     text.lines()
         .find_map(|line| line.strip_prefix("0::"))
         .map(str::trim)
@@ -498,6 +498,10 @@ pub fn serve() -> Result<()> {
     ]);
     if watch.is_none() {
         crate::ui::warn("The game controller service cannot watch for devices; it looks every few seconds instead.");
+    }
+    // The screen's share of the graphics card's memory, on a thread of its own that wakes on Docker's container starts.
+    if super::super::has_screen(&paths) {
+        super::gpu_memory::keep(&paths);
     }
     let mut made = Made::new();
     let mut swept: Option<Instant> = None;

@@ -83,6 +83,22 @@ export const IntenticOsFailedUpdateSchema = z.object({
 });
 export type IntenticOsFailedUpdate = z.infer<typeof IntenticOsFailedUpdateSchema>;
 
+// The newest kernel crash this machine keeps a record of: a panic or oops the kernel wrote to the firmware's persistent
+// store before the machine reset, which systemd-pstore archives at the next boot and keeps for 14 days. `at` (ms) is when
+// the kernel wrote it; `headline` its `Kernel panic - not syncing: …` line (else the oops' first); `lines` the oops' first
+// lines up to its call trace, register dumps left out; `version` and `digest` the OS image booted then, null when no boot
+// ic saw places it. `kind` is what the kernel dumped its log for: anything but a panic or an oops is `other`.
+export const IntenticOsKernelCrashKindSchema = z.enum(["panic", "oops", "other"]);
+export const IntenticOsKernelCrashSchema = z.object({
+    at: z.number(),
+    kind: IntenticOsKernelCrashKindSchema,
+    headline: z.string().nullable(),
+    lines: z.array(z.string()),
+    version: z.string().nullable(),
+    digest: z.string().nullable(),
+});
+export type IntenticOsKernelCrash = z.infer<typeof IntenticOsKernelCrashSchema>;
+
 // `ic os status --json`: one line. A key a newer ic adds is dropped, not refused.
 export const IntenticOsStatusSchema = z.object({
     os: z.literal(INTENTIC_OS_NAME),
@@ -104,6 +120,8 @@ export const IntenticOsStatusSchema = z.object({
     // The last image that failed here, until a newer one boots green; null when none did. Absent from an ic before
     // 2026-12-07, which kept no such record.
     failedUpdate: IntenticOsFailedUpdateSchema.nullable().optional(),
+    // The newest kernel crash kept here, null when none is. Absent from an ic before 2026-12-07, which did not read them.
+    kernelCrash: IntenticOsKernelCrashSchema.nullable().optional(),
 });
 export type IntenticOsStatus = z.infer<typeof IntenticOsStatusSchema>;
 
@@ -375,6 +393,31 @@ export const IntenticOsScaleSchema = z.number().min(0.5).max(4);
 // verb that does (policy/sandbox-power.ts `screenTrustCommands`). Each row also carries the sandbox's device grants
 // (2026-12-07, `controllers` and `kvm`, as IntenticOsDevicesSandboxSchema below says them), so the card's one read
 // shows its switches too; absent from an ic before them, which grants neither.
+//
+// THE SCREEN'S SHARE OF GRAPHICS MEMORY (2026-12-07, ic's os/devices/gpu_memory.rs). `gpuMemory` beside `sandboxes`:
+// whether the machine keeps graphics memory for the screen through the kernel's device memory controller (`available`,
+// and in words why not: no controller, no graphics card that reports its memory, the service not running), and for each
+// region of a card's memory (`drm/0000:03:00.0/vram`) its size, what the screen keeps of it (`reserve`) and what the
+// screen's session holds there now (`used`, null when unread), all in bytes. On a row, `gpuMemory` is that sandbox's cap
+// (`max`, null where none holds now) and use per region while it draws, and null when it is held to none (it does not
+// draw, or does not run). Both are absent from an ic before them.
+export const IntenticOsGpuRegionSchema = z.object({
+    region: z.string().min(1),
+    capacity: z.number().int().nonnegative(),
+    reserve: z.number().int().nonnegative(),
+    used: z.number().int().nonnegative().nullable(),
+});
+export const IntenticOsGpuMemorySchema = z.object({
+    available: z.boolean(),
+    reason: z.string().nullable(),
+    regions: z.array(IntenticOsGpuRegionSchema),
+});
+export type IntenticOsGpuMemory = z.infer<typeof IntenticOsGpuMemorySchema>;
+export const IntenticOsSandboxGpuMemorySchema = z.object({
+    region: z.string().min(1),
+    max: z.number().int().nonnegative().nullable(),
+    used: z.number().int().nonnegative().nullable(),
+});
 export const IntenticOsScreenSandboxSchema = z.object({
     slug: IntenticOsSandboxSlugSchema,
     allowed: z.boolean(),
@@ -382,12 +425,14 @@ export const IntenticOsScreenSandboxSchema = z.object({
     controllers: z.boolean().optional(),
     kvm: z.boolean().optional(),
     socket: z.boolean(),
+    gpuMemory: z.array(IntenticOsSandboxGpuMemorySchema).nullable().optional(),
 });
 export type IntenticOsScreenSandbox = z.infer<typeof IntenticOsScreenSandboxSchema>;
 export const IntenticOsScreenStatusSchema = z.object({
     available: z.boolean(),
     reason: z.string().nullable(),
     sandboxes: z.array(IntenticOsScreenSandboxSchema),
+    gpuMemory: IntenticOsGpuMemorySchema.optional(),
 });
 export type IntenticOsScreenStatus = z.infer<typeof IntenticOsScreenStatusSchema>;
 
@@ -396,7 +441,9 @@ export type IntenticOsScreenStatus = z.infer<typeof IntenticOsScreenStatusSchema
 // machine with whether its owner grants it game controllers (`controllers`: the gamepads and joysticks plugged in, never
 // a keyboard or mouse) and hardware virtualization (`kvm`: /dev/kvm, whole virtual machines at full speed). Either
 // reaches a sandbox's container when it is next created. Only the owner grants them: no agent's tool runs the verb
-// that does (policy/sandbox-power.ts `deviceGrantCommands`).
+// that does (policy/sandbox-power.ts `deviceGrantCommands`). `ntsync` (2026-12-07) is whether this machine has
+// /dev/ntsync, Wine's fast Windows synchronization, which a sandbox granted controllers gets with them; an ic from
+// before it leaves it out.
 export const IntenticOsDevicesSandboxSchema = z.object({
     slug: IntenticOsSandboxSlugSchema,
     controllers: z.boolean(),
@@ -410,6 +457,7 @@ export const IntenticOsDevicePowerSchema = z.object({
 export const IntenticOsDevicesStatusSchema = z.object({
     controllers: IntenticOsDevicePowerSchema,
     kvm: IntenticOsDevicePowerSchema,
+    ntsync: IntenticOsDevicePowerSchema.optional(),
     sandboxes: z.array(IntenticOsDevicesSandboxSchema),
 });
 export type IntenticOsDevicesStatus = z.infer<typeof IntenticOsDevicesStatusSchema>;

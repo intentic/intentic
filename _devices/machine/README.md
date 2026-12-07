@@ -298,7 +298,8 @@ flowchart LR
 - (2026-10-13) **On Intentic OS** (a machine with `/usr/lib/intentic-os/release.json`; see [_hosts](../../_hosts/README.md))
   the agent also serves the OS tools ([`tools/os/os.ts`](src/device/tools/os/os.ts)), thin callers of `ic os` with the
   contract's argv and schemas (`icOsUpdateArgs`, `IntenticOsStatusSchema`): `os_status`, read-only and gated like the
-  listing; `os_update`, whose `check` is a read too, `stage` downloads for the next boot and `apply` reboots into it;
+  listing, whose `kernelCrash` (2026-12-07) is the newest kernel panic or oops the machine kept a record of, which its
+  description asks the agent to tell the owner about; `os_update`, whose `check` is a read too, `stage` downloads for the next boot and `apply` reboots into it;
   `os_rollback` (queued, or `apply` to reboot), `os_reboot` and `os_channel`, every change behind `sandboxes`; and
   `os_recovery` (2026-12-07; `IntenticOsRecoverySchema`), whose `show` reads the disk's recovery key and the boot
   menu's password while the machine keeps them and whose `acknowledge` deletes the kept key once the owner has it, both

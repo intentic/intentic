@@ -48,6 +48,14 @@ packages=(
     udisks2 cryptsetup
     # Who may do what: sudo for the intentic user's bootc and reboot verbs, polkit for its Wi-Fi and drive rules.
     sudo polkit
+    # Swap, in RAM: zram-generator makes a compressed swap device at each boot (2026-12-07). Fedora's standard image
+    # had it, and the minimal manifest does not, so from the move to this base (2026-12-05) a box had no swap at all:
+    # the installer makes no swap partition. Every sandbox's swap bound (`ic sandbox shape --swap`, the workload
+    # leaf's memory.swap.max) and its daemon leaf's memory.swap.max 0 then had nothing to bound, and the kernel, unable
+    # to move an idle heap out of the way, could only drop the file cache everything runs from. Its config is ours
+    # (/usr/lib/systemd/zram-generator.conf, which says the size and why): Fedora's is zram-generator-defaults, a weak
+    # dependency, and weak dependencies are off here.
+    zram-generator
     # The commands the image's own files and checks run: setfattr (the Containerfiles mark Intentic's own files for a
     # layer of their own), find, pkill, tar (ic), jq (checks.sh and view.sh read `bootc status` with it on the box),
     # keyutils (bootc), timezones, and growpart, with which bootc-generic-growpart (installed below) grows the root

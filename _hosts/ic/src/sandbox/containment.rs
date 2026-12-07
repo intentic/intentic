@@ -353,13 +353,13 @@ pub fn after_launch(slug: &str, argv: &[String], said: &str) {
 /* `ic sandbox doctor`'s containment checks. Each is a warning at worst, never a failure: a sandbox that is reachable
 and working is not broken because a runaway would not be held, but its owner should hear it before one happens. */
 
-/// What the doctor reads inside a running sandbox beyond the bounds: the swap of the machine it runs on (`/proc/swaps`
-/// in a container is the VM's or the host's), and every process running the daemon's entry point with its cgroup.
+/// What the doctor reads inside a running sandbox beyond the bounds: the swap of the machine it runs on, each line of
+/// `/proc/swaps` (in a container, the VM's or the host's) as its name and size so that ic tells disk from zram
+/// (machine_swap), and every process running the daemon's entry point with its cgroup.
 fn doctor_script() -> String {
     format!(
         "{}; \
-         s=0; while read -r f t z u p; do case \"$z\" in ''|*[!0-9]*) ;; *) s=$((s+z));; esac; done < /proc/swaps; \
-         printf 'swaps=%s\\n' \"$s\"; \
+         while read -r f t z u p; do printf 'swap=%s %s\\n' \"$f\" \"$z\"; done < /proc/swaps; \
          for p in /proc/[0-9]*; do \
            c=$(tr '\\000' ' ' < $p/cmdline 2>/dev/null) || continue; \
            case \"$c\" in *'/opt/sandbox/dist/main.js'*) \
@@ -373,8 +373,10 @@ fn doctor_script() -> String {
 #[derive(Clone, Debug, Default, PartialEq, Eq)]
 pub struct Inside {
     pub bounds: Reading,
-    /// The machine's swap in bytes, as the sandbox sees it.
+    /// The machine's swap on a disk (a partition or a file) in bytes, as the sandbox sees it: zram is apart.
     pub host_swap: Option<u64>,
+    /// The machine's swap in zram, in bytes: compressed into its own memory, not a disk.
+    pub host_zram: Option<u64>,
     /// The daemon's cgroup (`0::/daemon`), or None when no daemon process was found.
     pub daemon_cgroup: Option<String>,
 }
@@ -390,13 +392,42 @@ pub fn parse_inside(text: &str) -> Inside {
         let program = cmdline.split_whitespace().next()?;
         (program == "node" || program.ends_with("/node")).then(|| cgroup.trim().to_string())
     });
+    let swap = machine_swap(text);
     Inside {
         bounds: parse_reading(text),
-        host_swap: field(text, "swaps")
-            .and_then(|kib| kib.trim().parse::<u64>().ok())
-            .map(|kib| kib * 1024),
+        host_swap: swap.map(|(disk, _)| disk),
+        host_zram: swap.map(|(_, zram)| zram),
         daemon_cgroup,
     }
+}
+
+/// The machine's swap from the doctor script's `swap=<name> <KiB>` lines, one per line of `/proc/swaps` with its heading
+/// among them: (on a disk, in zram), in bytes. A `/dev/zram*` device is zram (zram-generator's, as Intentic OS makes
+/// one at boot, or any other). None when no line came back at all, which means the file was not read, since it always
+/// has its heading. Pure.
+pub fn machine_swap(text: &str) -> Option<(u64, u64)> {
+    let lines: Vec<&str> = text
+        .lines()
+        .filter_map(|line| line.trim_end_matches('\r').strip_prefix("swap="))
+        .collect();
+    if lines.is_empty() {
+        return None;
+    }
+    let (mut disk, mut zram) = (0u64, 0u64);
+    for line in lines {
+        let mut words = line.split_whitespace();
+        let (Some(name), Some(Ok(kib))) = (words.next(), words.next().map(str::parse::<u64>))
+        else {
+            continue;
+        };
+        let bytes = kib.saturating_mul(1024);
+        if name.starts_with("/dev/zram") {
+            zram = zram.saturating_add(bytes);
+        } else {
+            disk = disk.saturating_add(bytes);
+        }
+    }
+    Some((disk, zram))
 }
 
 /// The check names, as the doctor prints them and its `--json` carries them.
@@ -459,8 +490,12 @@ pub fn engine_swap_outcome(swap_limit: Option<bool>, intentic: bool) -> Outcome 
     }
 }
 
-/// (c) Whether the machine's swap is more than twice the sandbox's cap: room for a runaway to thrash the machine for an
-/// hour where it would otherwise have met its OOM in a minute. Pure.
+/// (c) Whether the machine's swap on a disk is more than twice the sandbox's cap: room for a runaway to thrash the machine
+/// for an hour where it would otherwise have met its OOM in a minute. `host_swap` leaves zram out (2026-12-07): a page
+/// swapped into zram is compressed into the machine's own memory, a few microseconds each way with no disk under it, so
+/// a runaway fills it in seconds and meets its OOM, where rog's 33 GB went to a disk at about 7 GB a minute. Intentic OS
+/// boxes have zram alone (at most 8 GiB, never more than twice the smallest cap a sandbox can have, 4 GiB), and a
+/// WSL machine with both has its disk's swap judged alone. Pure.
 pub fn host_swap_outcome(host_swap: Option<u64>, cap: u64, bounds: &Reading) -> Outcome {
     let (Some(swap), true) = (host_swap, cap > 0) else {
         return Outcome::Skip {
@@ -480,7 +515,7 @@ pub fn host_swap_outcome(host_swap: Option<u64>, cap: u64, bounds: &Reading) -> 
     };
     Outcome::Warn {
         problem: format!(
-            "this machine has {} of swap, more than twice the sandbox's {} memory cap: a process that outgrows the cap can keep paging into it for a long time (on 2026-11-05 one paged 33 GB and froze a machine for almost two hours) before any out-of-memory kill. {held}",
+            "this machine has {} of swap on disk, more than twice the sandbox's {} memory cap: a process that outgrows the cap can keep paging into it for a long time (on 2026-11-05 one paged 33 GB and froze a machine for almost two hours) before any out-of-memory kill. {held}",
             gib_words(swap),
             gib_words(cap)
         ),
@@ -870,8 +905,9 @@ mod tests {
             engine_swap_outcome(None, false),
             Outcome::Skip { .. }
         ));
-        // rog, 2026-11-05: 22 GiB of disk swap and 12 GiB of zram against an 18 GiB cap.
-        let rog_swap = (23_068_672 + 12_582_908) * 1024;
+        // rog, 2026-11-05: 22 GiB of disk swap and 12 GiB of zram. Only the disk's counts (since 2026-12-07; it summed
+        // both, 34 GiB, until then): within twice an 18 GiB or a 12 GiB cap, past twice a 10 GiB one.
+        let rog_swap = 23_068_672 * 1024;
         let unbounded = Reading::default();
         assert!(matches!(
             host_swap_outcome(Some(rog_swap), 18 * GIB, &unbounded),
@@ -879,8 +915,13 @@ mod tests {
         ));
         assert!(matches!(
             host_swap_outcome(Some(rog_swap), 12 * GIB, &unbounded),
-            Outcome::Warn { .. }
+            Outcome::Pass
         ));
+        let Outcome::Warn { problem } = host_swap_outcome(Some(rog_swap), 10 * GIB, &unbounded)
+        else {
+            panic!("22 GiB of disk swap is more than twice a 10 GiB cap")
+        };
+        assert!(problem.starts_with("this machine has 22 GiB of swap on disk"));
         assert!(matches!(
             host_swap_outcome(None, 12 * GIB, &unbounded),
             Outcome::Skip { .. }
@@ -888,9 +929,50 @@ mod tests {
     }
 
     #[test]
+    fn zram_is_not_counted_as_the_machines_swap_so_an_intentic_os_box_passes() {
+        // /proc/swaps through the doctor script's `swap=<name> <KiB>` lines, heading included: rog's sizes (its device
+        // names stand in for the real ones), then an Intentic OS box's.
+        let rog = "swap=Filename Size\nswap=/dev/sdc 23068672\nswap=/dev/zram0 12582908\n";
+        assert_eq!(
+            machine_swap(rog),
+            Some((23_068_672 * 1024, 12_582_908 * 1024))
+        );
+        // An Intentic OS box of 32 GiB: its zram alone (min(ram / 2, 8 GiB), zram-generator.conf), no disk swap.
+        let intentic_os = "swap=Filename Size\nswap=/dev/zram0 8388604\n";
+        let inside = parse_inside(&format!(
+            "root=max\nworkload=1073741824\noverride=\n{intentic_os}"
+        ));
+        assert_eq!(inside.host_swap, Some(0));
+        assert_eq!(inside.host_zram, Some(8_388_604 * 1024));
+        // The smallest cap a sandbox can have (4 GiB) and a smaller one still: the 8 GiB in zram is not disk swap.
+        for cap in [4 * GIB, GIB] {
+            assert!(matches!(
+                host_swap_outcome(inside.host_swap, cap, &inside.bounds),
+                Outcome::Pass
+            ));
+        }
+        // A swap file is a disk's, and a machine with no swap at all reads as none rather than unknown.
+        assert_eq!(
+            machine_swap("swap=Filename Size\nswap=/var/swapfile 4194300\n"),
+            Some((4_194_300 * 1024, 0))
+        );
+        assert_eq!(machine_swap("swap=Filename Size\n"), Some((0, 0)));
+        // No line at all: /proc/swaps was not read, so the machine's swap is unknown and the check skips.
+        assert_eq!(machine_swap("root=max\n"), None);
+        assert!(matches!(
+            host_swap_outcome(
+                parse_inside("root=max\n").host_swap,
+                4 * GIB,
+                &Reading::default()
+            ),
+            Outcome::Skip { .. }
+        ));
+    }
+
+    #[test]
     fn the_daemon_is_found_by_its_program_and_held_to_its_own_leaf() {
         // As rog's sandbox answered: netd carries the daemon's line as its child's arguments, and is not the daemon.
-        let text = "root=max\nworkload=max\noverride=\nswaps=35651580\n\
+        let text = "root=max\nworkload=max\noverride=\nswap=/dev/sdc 35651580\n\
             proc=0::/daemon\t/opt/sandbox/netd/intentic-netd -- node /opt/sandbox/dist/main.js \n\
             proc=0::/workload\tnode --max-old-space-size=3072 /opt/sandbox/dist/main.js \n";
         let inside = parse_inside(text);

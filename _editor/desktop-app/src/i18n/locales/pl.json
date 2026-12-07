@@ -434,6 +434,8 @@
         "failedChecks": "Te sprawdzenia nie powiodły się przy uruchamianiu tego komputera:",
         "updateFailed": "Aktualizacja nie uruchomiła się poprawnie na tym komputerze, więc wrócił on do poprzedniej wersji. Nie zostanie zainstalowana ponownie; następna wersja tak.",
         "updateFailedVersion": "Wersja {version} nie uruchomiła się poprawnie na tym komputerze, więc wrócił on do poprzedniej wersji. Nie zostanie zainstalowana ponownie; następna wersja tak.",
+        "kernelCrash": "System tego komputera uległ awarii {when}.",
+        "kernelCrashVersion": "System tego komputera uległ awarii {when} w wersji {version}.",
         "isolation": {
             "auto": "Sandboxy z dostępem do Dockera działają każdy we własnej mikromaszynie wirtualnej, pozostałe w kontenerze.",
             "vm": "Każdy sandbox działa we własnej mikromaszynie wirtualnej.",
@@ -533,7 +535,7 @@
             "controllersSwitch": "Pozwól {name} używać kontrolerów do gier tego komputera",
             "machines": "Uruchamianie maszyn wirtualnych",
             "machinesSwitch": "Pozwól {name} uruchamiać maszyny wirtualne",
-            "devicesNote": "„Kontrolery do gier” dają sandboxowi pady i joysticki podłączone do tego komputera, nigdy klawiaturę ani mysz. „Uruchamianie maszyn wirtualnych” pozwala mu uruchomić inny system operacyjny z pełną prędkością. Każde z nich dociera do działającego sandboxa przy jego następnej aktualizacji. Sandbox z własnym Dockerem i tak sięga do każdego urządzenia tego komputera, więc dla niego nic nie zmieniają.",
+            "devicesNote": "„Kontrolery do gier” dają sandboxowi pady i joysticki podłączone do tego komputera, nigdy klawiaturę ani mysz, oraz /dev/ntsync, dzięki któremu programy Windows działają w Wine szybciej. „Uruchamianie maszyn wirtualnych” pozwala mu uruchomić inny system operacyjny z pełną prędkością. Każde z nich dociera do działającego sandboxa przy jego następnej aktualizacji. Sandbox z własnym Dockerem i tak sięga do każdego urządzenia tego komputera, więc dla niego nic nie zmieniają.",
             "drawing": "Może teraz pokazywać okna",
             "allowed": "Dozwolone, pokazuje okna, gdy działa",
             "off": "Wyłączone",

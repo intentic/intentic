@@ -1,0 +1,7 @@
+# The device nodes NVIDIA's libraries open (/dev/nvidiactl, /dev/nvidia-uvm), made as root as soon as nvidia takes a
+# card: nvidia.ko makes none itself, and without them the first program to draw would make them through the setuid
+# nvidia-modprobe. Arch's nvidia-utils rule, as it ships it.
+ACTION=="add|bind", ATTR{vendor}=="0x10de", ATTR{class}=="0x03[0-9]*", \
+    DRIVER=="nvidia", TEST!="/dev/nvidia-uvm", \
+    RUN+="/usr/bin/nvidia-modprobe", \
+    RUN+="/usr/bin/nvidia-modprobe -c0 -u"

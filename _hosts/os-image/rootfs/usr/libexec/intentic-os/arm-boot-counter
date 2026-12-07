@@ -1,0 +1,65 @@
+#!/bin/bash
+# Run by greenboot-set-rollback-trigger.service (our drop-in, 50-intentic-boot-counter.conf) as the machine shuts down
+# with an update staged, right after greenboot's own trigger. Arms GRUB's boot counter for the update's first boots, so
+# a boot of it that never turns green counts toward the rollback even when nothing in it lived long enough to say so.
+#
+# Why (2026-12-07): Fedora 44's greenboot is greenboot-rs 0.16.6, which stopped setting the counter when an update is
+# staged. Its `set-rollback-trigger` now arms only GRUB's `fallback` (an entry GRUB cannot load at all), and the counter
+# is set by the first health check that fails. A kernel GRUB loads fine and that then panics, or hangs into the
+# watchdog, before `ic os health` has said anything never sets it: panic=10 and the watchdog reboot it into the same
+# deployment, again and again, and greenboot never counts a single try. Greenboot before 0.16.5 (and the shell greenboot
+# before it) set the counter here, which is the behaviour this puts back.
+#
+# What GRUB then does (bootupd's configs.d/08_greenboot.cfg, which greenboot-rs installs): each boot that starts after a
+# boot that did not turn green spends one try, and when none are left it boots the previous deployment, which greenboot
+# makes permanent once that boot is healthy (it sees the deployment GRUB booted is not the staged one it expected). A
+# healthy boot clears the counter, so it never outlives the update's first good boot. The first boot of the update after
+# a green boot spends nothing, so an update gets GREENBOOT_MAX_BOOT_ATTEMPTS + 1 boots before GRUB goes back.
+#
+# It never fails the shutdown: anything it cannot do is said and left as greenboot has it.
+set -u
+GRUBENV=/boot/grub2/grubenv
+CONF=/etc/greenboot/greenboot.conf
+say() { printf 'intentic-arm-boot-counter: %s\n' "$*"; }
+
+staged=0
+if command -v bootc >/dev/null && bootc status --json 2>/dev/null | jq -e '.status.staged != null' >/dev/null 2>&1; then
+    staged=1
+elif [ -e /run/ostree/staged-deployment ]; then
+    staged=1
+fi
+if [ "$staged" = 0 ]; then
+    say "no update is staged; nothing to arm."
+    exit 0
+fi
+if [ ! -f "$GRUBENV" ]; then
+    say "$GRUBENV is not there; the update boots without a counter."
+    exit 0
+fi
+if grub2-editenv "$GRUBENV" list 2>/dev/null | grep -q '^boot_counter='; then
+    say "the boot counter is armed already ($(grub2-editenv "$GRUBENV" list | grep '^boot_counter='))."
+    exit 0
+fi
+
+# greenboot's own setting, as greenboot-rs reads it: the line in its config, else its default of 3.
+tries=$(sed -n 's/^[[:space:]]*GREENBOOT_MAX_BOOT_ATTEMPTS[[:space:]]*=[[:space:]]*"\{0,1\}\([0-9]\{1,\}\)"\{0,1\}[[:space:]]*$/\1/p' "$CONF" 2>/dev/null | tail -n 1)
+case "$tries" in '' | 0) tries=3 ;; esac
+
+# /boot is mounted read-only on a bootc machine; this unit runs with private mounts (greenboot's PrivateMounts=yes), so
+# the remount is this service's alone, and it is put back as it was.
+remounted=0
+if findmnt -no OPTIONS --mountpoint /boot 2>/dev/null | tr ',' '\n' | grep -qx ro; then
+    if mount -o remount,rw /boot 2>/dev/null; then
+        remounted=1
+    else
+        say "could not make /boot writable; the update boots without a counter."
+        exit 0
+    fi
+fi
+if grub2-editenv "$GRUBENV" set "boot_counter=$tries" 2>/dev/null; then
+    say "armed the boot counter at $tries for the staged update."
+else
+    say "grub2-editenv refused to set the boot counter; the update boots without one."
+fi
+[ "$remounted" = 1 ] && mount -o remount,ro /boot 2>/dev/null
+exit 0

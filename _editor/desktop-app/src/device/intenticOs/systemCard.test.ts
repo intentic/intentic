@@ -1,4 +1,4 @@
-import type { IntenticOsStatus } from "@intentic/sandbox-contract/schemas/intentic-os";
+import type { IntenticOsKernelCrash, IntenticOsStatus } from "@intentic/sandbox-contract/schemas/intentic-os";
 import type { OsRunEnd, OsRunEvent } from "../../desktopOs";
 import {
     KEPT_LINES,
@@ -12,6 +12,7 @@ import {
     failedUpdateOf,
     healthOf,
     isolationOf,
+    kernelCrashOf,
     nextChannelOf,
     restartOf,
     startRun,
@@ -140,6 +141,31 @@ describe(`an update that failed here`, () => {
         expect(failedUpdateOf({ ...BOOTED, failedUpdate: null })).toBeUndefined();
         expect(failedUpdateOf({ ...BOOTED, failedUpdate: { version: `2026.10.14.0`, digest: `sha256:b`, at: 1 } })).toEqual({ version: `2026.10.14.0` });
         expect(failedUpdateOf({ ...BOOTED, failedUpdate: { version: null, digest: `sha256:b`, at: 1 } })).toEqual({ version: undefined });
+    });
+});
+
+describe(`the kernel's last crash`, () => {
+    it(`says when and on which version, with the kernel's line, and nothing when none is kept or ic is older`, () => {
+        expect(kernelCrashOf(BOOTED)).toBeUndefined();
+        expect(kernelCrashOf({ ...BOOTED, kernelCrash: null })).toBeUndefined();
+        const crash: IntenticOsKernelCrash = {
+            at: 1_791_240_000_000,
+            kind: `panic`,
+            headline: `Kernel panic - not syncing: Attempted to kill init! exitcode=0x00000009`,
+            lines: [`BUG: kernel NULL pointer dereference, address: 0000000000000008`],
+            version: `2026.10.14.0`,
+            digest: `sha256:b`,
+        };
+        expect(kernelCrashOf({ ...BOOTED, kernelCrash: crash })).toEqual({
+            at: 1_791_240_000_000,
+            version: `2026.10.14.0`,
+            headline: `Kernel panic - not syncing: Attempted to kill init! exitcode=0x00000009`,
+        });
+        expect(kernelCrashOf({ ...BOOTED, kernelCrash: { ...crash, version: null, headline: null } })).toEqual({
+            at: 1_791_240_000_000,
+            version: undefined,
+            headline: undefined,
+        });
     });
 });
 

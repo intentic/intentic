@@ -1,0 +1,20 @@
+# A PANIC REBOOTS, AND ITS LAST WORDS ARE KEPT (2026-12-07). Until then only dev images (Containerfile.dev) carried
+# panic=10, and a shipped box that panicked stopped on the panic's screen until somebody pressed the power button.
+#
+# panic=10: a kernel panic reboots after 10 seconds (Fedora's kernel waits forever: CONFIG_PANIC_TIMEOUT=0). That is
+# also what lets greenboot undo an update whose kernel panics: GRUB's boot counter, which greenboot sets for a newly
+# staged deployment, counts down once per boot, and three boots that never reach a green health check fall back to
+# the previous deployment. A panic that halts never gets that second boot. So a deployment that panics on every boot is
+# now rolled back by itself in about three boots' time, and a deployment that was green and panics once (a driver,
+# failing memory) simply comes back up on the same deployment. A hang without a panic is the hardware watchdog's
+# (/usr/lib/systemd/system.conf.d/50-intentic-watchdog.conf).
+#
+# efi_pstore.pstore_disable=0: the panic's last kernel messages are written to the firmware's variable store as the
+# kernel goes down, and systemd-pstore.service (enabled in the Containerfile) moves them to /var/lib/systemd/pstore at
+# the next boot, where `ic` reads them. Fedora builds the EFI backend in but turns it off by default
+# (CONFIG_EFI_VARS_PSTORE_DEFAULT_DISABLE=y), which leaves a PC (no ERST, the server firmware's own store) nowhere to
+# keep a panic's messages: the journal never sees them, since a panicked kernel writes no disk. What it costs: each
+# panic or oops writes about 10 KiB in 1 KiB variables (CONFIG_PSTORE_DEFAULT_KMSG_BYTES, efi-pstore's record_size),
+# and systemd-pstore deletes them from the firmware once saved (its default, Unlink=yes), so the store does not fill
+# up over time. A machine booted without UEFI (a BIOS VM) has no such store, and this does nothing there.
+kargs = ["panic=10", "efi_pstore.pstore_disable=0"]

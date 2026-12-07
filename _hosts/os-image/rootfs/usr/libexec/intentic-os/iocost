@@ -1,0 +1,44 @@
+#!/bin/sh
+# See intentic-iocost.service. Turns on the kernel's IO cost controller (iocost) for each whole disk that /sysroot and
+# /var live on, so the io.weight of a cgroup counts there. Through dm-crypt (an installed root is LUKS2 on XFS), a
+# partition, md or LVM alike, `lsblk --inverse` walks from the mounted device down to the disks under it: iocost works
+# on a disk's own request queue, and the kernel refuses it on a device-mapper device or a partition.
+#
+# `enable=1` alone: the kernel keeps every other parameter as it was, so a disk on which something already set a model
+# (systemd's iocost helper, for a disk its hardware database knows) keeps it, and a disk that is on already is left
+# alone. Never fails the boot: a kernel or a disk that refuses is said in the journal, and the weights stay as inert as
+# they were before.
+set -u
+QOS=/sys/fs/cgroup/io.cost.qos
+say() { printf 'intentic-iocost: %s\n' "$*"; }
+
+if [ ! -w "$QOS" ]; then
+    say "this kernel has no iocost ($QOS); io weights stay inert."
+    exit 0
+fi
+
+disks=$(
+    for mount in /sysroot /var; do
+        src=$(findmnt -nvo SOURCE -T "$mount" 2>/dev/null) || continue
+        case "$src" in /dev/*) ;; *) continue ;; esac
+        lsblk -nsro MAJ:MIN,TYPE "$src" 2>/dev/null | awk '$2 == "disk" { print $1 }'
+    done | sort -u
+)
+if [ -z "$disks" ]; then
+    say "found no disk under /sysroot or /var; nothing to weigh."
+    exit 0
+fi
+
+for disk in $disks; do
+    name=$(basename "$(readlink -f "/sys/dev/block/$disk")")
+    if grep -q "^$disk enable=1 " "$QOS"; then
+        say "iocost is on for $name ($disk) already."
+        continue
+    fi
+    if { printf '%s enable=1\n' "$disk" > "$QOS"; } 2>/dev/null; then
+        say "iocost on for $name ($disk): $(grep "^$disk " "$QOS")"
+    else
+        say "the kernel refused iocost on $name ($disk); io weights stay inert there."
+    fi
+done
+exit 0

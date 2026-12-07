@@ -2,14 +2,15 @@ use serde_json::{json, Value};
 
 use super::policy::{self, Policy};
 use super::update_trial::{self, Trials};
-use super::{bootc, Paths};
+use super::{bootc, crash, Paths};
 use crate::util::Result;
 
 /* `ic os status`: where this machine stands, in the one shape every caller reads (_hosts/README.md). bootc's own document
 (`apiVersion: org.containers.bootc/v1`, `kind: BootcHost`) is mapped here and nowhere else, so a change in what bootc
 says is one edit and one test, not one per caller. The mapping is a pure function of what was read: release.json, bootc's
-status, this boot's health verdict, the policy, whether dockerd has the kata runtime, and the record of the images staged
-here (update_trial.rs), settled against bootc's status. */
+status, this boot's health verdict, the policy, whether dockerd has the kata runtime, the record of the images staged
+here (update_trial.rs), settled against bootc's status, and the newest kernel crash `ic os health` summarized at boot
+(crash.rs). */
 
 /// `ic os status [--json]`.
 pub fn run(json: bool) -> Result<()> {
@@ -37,6 +38,7 @@ pub fn run(json: bool) -> Result<()> {
         &policy::current(),
         policy::kata_available(),
         &trials,
+        &crash::shown(&paths),
     );
     if json {
         super::emit_json(&status);
@@ -50,7 +52,8 @@ pub fn run(json: bool) -> Result<()> {
 /// the reboot), else the booted one, else release.json's repository at its channel; `channel` is the booted image's
 /// tag, else release.json's. These four are always strings (empty for what nothing says), as the contract's
 /// `IntenticOsStatusSchema` reads them. `failedUpdate` is the last image that failed its boots here and was gone back
-/// from, until a newer one proves itself (update_trial.rs). Pure.
+/// from, until a newer one proves itself (update_trial.rs). `kernelCrash` is the newest crash the kernel left a record of
+/// (crash.rs), null when none is kept. Pure.
 pub fn status_value(
     release: &Value,
     bootc: &Value,
@@ -58,6 +61,7 @@ pub fn status_value(
     policy: &Policy,
     kata_available: bool,
     trials: &Trials,
+    kernel_crash: &Value,
 ) -> Value {
     let status = &bootc["status"];
     let booted_ref = status["booted"]["image"]["image"]["image"].as_str();
@@ -95,6 +99,7 @@ pub fn status_value(
             .shown_failure()
             .map(update_trial::failure_value)
             .unwrap_or(Value::Null),
+        "kernelCrash": kernel_crash,
     })
 }
 
@@ -197,6 +202,9 @@ fn show(status: &Value) {
             ),
         ));
     }
+    if let Some(line) = crash_line(&status["kernelCrash"]) {
+        fields.push(("Kernel crash".to_string(), line));
+    }
     let failed: Vec<String> = status["health"]["failed"]
         .as_array()
         .into_iter()
@@ -228,6 +236,29 @@ fn show(status: &Value) {
         ),
     ));
     crate::ui::fields(&fields);
+}
+
+/// The newest kernel crash in one line: when, on which version, and the kernel's own words. Pure.
+fn crash_line(crash: &Value) -> Option<String> {
+    if !crash.is_object() {
+        return None;
+    }
+    let when = crash["at"]
+        .as_u64()
+        .map(crate::util::utc_minute)
+        .unwrap_or_else(|| "at an unknown time".to_string());
+    let on = crash["version"]
+        .as_str()
+        .map(|version| format!(" on {version}"))
+        .unwrap_or_default();
+    let said = crash["headline"]
+        .as_str()
+        .unwrap_or(match crash["kind"].as_str() {
+            Some("panic") => "a kernel panic",
+            Some("oops") => "a kernel oops",
+            _ => "the kernel dumped its log",
+        });
+    Some(format!("{when}{on}: {said}"))
 }
 
 #[cfg(test)]
@@ -324,6 +355,7 @@ mod tests {
             &Policy::default(),
             true,
             &Trials::default(),
+            &Value::Null,
         );
         assert_eq!(
             status,
@@ -356,7 +388,8 @@ mod tests {
                 "health": { "verdict": "green", "failed": [] },
                 "isolation": "auto",
                 "vmRuntime": true,
-                "failedUpdate": null
+                "failedUpdate": null,
+                "kernelCrash": null
             })
         );
     }
@@ -366,7 +399,15 @@ mod tests {
         let mut bootc = fixture::bootc_status();
         bootc["status"]["staged"] = Value::Null;
         let none = Trials::default();
-        let quiet = status_value(&release(), &bootc, None, &Policy::default(), false, &none);
+        let quiet = status_value(
+            &release(),
+            &bootc,
+            None,
+            &Policy::default(),
+            false,
+            &none,
+            &Value::Null,
+        );
         assert_eq!(quiet["staged"], Value::Null);
         assert_eq!(quiet["rebootRequired"], json!(false));
         assert_eq!(
@@ -375,7 +416,15 @@ mod tests {
         );
         assert_eq!(quiet["vmRuntime"], json!(false));
         bootc["status"]["rollbackQueued"] = json!(true);
-        let queued = status_value(&release(), &bootc, None, &Policy::default(), false, &none);
+        let queued = status_value(
+            &release(),
+            &bootc,
+            None,
+            &Policy::default(),
+            false,
+            &none,
+            &Value::Null,
+        );
         assert_eq!(queued["rollbackQueued"], json!(true));
         assert_eq!(queued["rebootRequired"], json!(true));
     }
@@ -386,7 +435,15 @@ mod tests {
         let mut bootc = fixture::bootc_status();
         bootc["spec"]["image"]["image"] = json!("ghcr.io/intentic/os:beta");
         let none = Trials::default();
-        let switched = status_value(&release(), &bootc, None, &Policy::default(), true, &none);
+        let switched = status_value(
+            &release(),
+            &bootc,
+            None,
+            &Policy::default(),
+            true,
+            &none,
+            &Value::Null,
+        );
         assert_eq!(switched["image"], json!("ghcr.io/intentic/os:beta"));
         assert_eq!(switched["channel"], json!("stable"));
         // A booted image named by digest alone has no tag: release.json's channel stands.
@@ -395,7 +452,15 @@ mod tests {
         let mut beta = release();
         beta["channel"] = json!("beta");
         assert_eq!(
-            status_value(&beta, &bootc, None, &Policy::default(), true, &none)["channel"],
+            status_value(
+                &beta,
+                &bootc,
+                None,
+                &Policy::default(),
+                true,
+                &none,
+                &Value::Null
+            )["channel"],
             json!("beta")
         );
     }
@@ -420,6 +485,7 @@ mod tests {
             },
             false,
             &Trials::default(),
+            &Value::Null,
         );
         assert_eq!(
             status["booted"],
@@ -429,7 +495,15 @@ mod tests {
         assert_eq!(status["image"], json!("ghcr.io/intentic/os:stable"));
         assert_eq!(status["channel"], json!("stable"));
         let none = Trials::default();
-        let bare = status_value(&json!({}), &bootc, None, &Policy::default(), false, &none);
+        let bare = status_value(
+            &json!({}),
+            &bootc,
+            None,
+            &Policy::default(),
+            false,
+            &none,
+            &Value::Null,
+        );
         for key in ["edition", "version", "channel", "image"] {
             assert_eq!(bare[key], json!(""), "{key}");
         }
@@ -448,10 +522,44 @@ mod tests {
                 Some(&odd),
                 &Policy::default(),
                 false,
-                &none
+                &none,
+                &Value::Null
             )["health"]["verdict"],
             json!("unknown")
         );
+    }
+
+    #[test]
+    fn a_kernel_crash_is_carried_as_it_was_summarized_and_said_in_one_line() {
+        let crash = json!({
+            "at": 1_791_951_130_000u64,
+            "kind": "panic",
+            "headline": "Kernel panic - not syncing: Attempted to kill init! exitcode=0x00000009",
+            "lines": ["BUG: kernel NULL pointer dereference, address: 0000000000000008"],
+            "version": "2026.10.14.0",
+            "digest": "sha256:2222222222222222222222222222222222222222222222222222222222222222"
+        });
+        let none = Trials::default();
+        let status = status_value(
+            &release(),
+            &fixture::bootc_status(),
+            None,
+            &Policy::default(),
+            true,
+            &none,
+            &crash,
+        );
+        assert_eq!(status["kernelCrash"], crash);
+        assert_eq!(
+            crash_line(&crash).as_deref(),
+            Some("2026-10-14 04:12 UTC on 2026.10.14.0: Kernel panic - not syncing: Attempted to kill init! exitcode=0x00000009")
+        );
+        let bare = json!({ "at": null, "kind": "oops", "headline": null, "lines": [], "version": null, "digest": null });
+        assert_eq!(
+            crash_line(&bare).as_deref(),
+            Some("at an unknown time: a kernel oops")
+        );
+        assert_eq!(crash_line(&Value::Null), None);
     }
 
     #[test]
@@ -545,6 +653,7 @@ mod tests {
                 },
                 example["vmRuntime"] == true,
                 &trials,
+                &example["kernelCrash"],
             );
             assert_eq!(&made, example);
         }
@@ -559,6 +668,7 @@ mod tests {
             &Policy::default(),
             true,
             &Trials::default(),
+            &Value::Null,
         );
         for key in ["booted", "staged", "rollback"] {
             assert_eq!(status[key], Value::Null, "{key}");

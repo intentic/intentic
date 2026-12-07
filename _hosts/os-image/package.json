@@ -5,10 +5,12 @@
     "files": [
         "Containerfile",
         "Containerfile.desktop",
+        "Containerfile.nvidia",
         "base",
         "rootfs",
         "signing",
         "desktop",
+        "nvidia",
         "installer",
         "build.sh",
         "disk.sh",

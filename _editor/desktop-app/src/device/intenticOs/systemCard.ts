@@ -18,6 +18,19 @@ export type OsWaiting = `update` | `rollback`;
 export const failedUpdateOf = (status: IntenticOsStatus): { readonly version: string | undefined } | undefined =>
     status.failedUpdate === undefined || status.failedUpdate === null ? undefined : { version: status.failedUpdate.version ?? undefined };
 
+/** The newest kernel crash this computer keeps a record of (ic's crash.rs, kept 14 days): when, the version it hit when
+ * ic could tell, and the kernel's own line. The computer restarts itself after one, so nobody may have seen it. */
+export interface OsKernelCrash {
+    readonly at: number;
+    readonly version: string | undefined;
+    readonly headline: string | undefined;
+}
+
+export const kernelCrashOf = (status: IntenticOsStatus): OsKernelCrash | undefined => {
+    const crash = status.kernelCrash;
+    return crash === undefined || crash === null ? undefined : { at: crash.at, version: crash.version ?? undefined, headline: crash.headline ?? undefined };
+};
+
 /** A queued rollback outranks a staged image: bootc boots the rollback deployment next. */
 export const waitingOf = (status: IntenticOsStatus): OsWaiting | undefined => {
     if (status.rollbackQueued) {

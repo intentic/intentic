@@ -76,6 +76,39 @@ fi
 check "ic os status answers as the intentic user" on_box 'su -s /bin/sh intentic -c "ic os status --json" | jq -e ".os == \"intentic-os\" and .booted != null" >/dev/null'
 check "ic os recovery answers as the intentic user" on_box 'su -s /bin/sh intentic -c "ic os recovery show --json" | jq -e "has(\"recoveryKeys\") and has(\"bootMenu\")" >/dev/null'
 check "the initramfs offers no root shell" on_box 'grep -qw rd.shell=0 /proc/cmdline && grep -qw rd.emergency=reboot /proc/cmdline'
+# Memory, panics, hangs and disks (2026-12-07): the image's zram, sysctls, kernel arguments and units say why each.
+check "swap is zram, compressed with zstd" on_box \
+    'grep -q "^/dev/zram0 " /proc/swaps && grep -q "\[zstd\]" /sys/block/zram0/comp_algorithm'
+check "swap is tuned for RAM (swappiness 180, page-cluster 0)" on_box \
+    '[ "$(cat /proc/sys/vm/swappiness)" = 180 ] && [ "$(cat /proc/sys/vm/page-cluster)" = 0 ]'
+check "a panic reboots after 10 s and is kept for pstore" on_box \
+    'grep -qw panic=10 /proc/cmdline && [ "$(cat /proc/sys/kernel/panic)" = 10 ] && grep -qw efi_pstore.pstore_disable=0 /proc/cmdline'
+check "systemd-pstore saves a panic's record at boot" on_box '[ "$(systemctl is-enabled systemd-pstore.service)" = enabled ]'
+echo "      pstore backend: $(on_box 'cat /sys/module/pstore/parameters/backend 2>/dev/null || echo none')"
+check "systemd is set to feed a hardware watchdog" on_box \
+    '[ "$(systemctl show -P RuntimeWatchdogUSec)" = 1min ] && [ "$(systemctl show -P RebootWatchdogUSec)" = 5min ]'
+if on_box 'test -e /sys/class/watchdog/watchdog0'; then
+    check "the hardware watchdog is running" on_box '[ "$(cat /sys/class/watchdog/watchdog0/state)" = active ]'
+else
+    skip "the hardware watchdog is running" "no watchdog device: a VM, or a board whose firmware turned it off"
+fi
+# iocost on every whole disk /var is on, through dm-crypt and the partition: lsblk --inverse walks down to them.
+check "iocost weighs the disks /var is on" on_box \
+    'systemctl is-active --quiet intentic-iocost.service && src=$(findmnt -nvo SOURCE -T /var) && n=0 &&
+     for disk in $(lsblk -nsro MAJ:MIN,TYPE "$src" | sed -n "s/ disk\$//p"); do
+         grep -q "^$disk enable=1 " /sys/fs/cgroup/io.cost.qos || exit 1; n=$((n + 1))
+     done; [ "$n" -gt 0 ]'
+check "MGLRU keeps the last second's working set" on_box '[ "$(cat /sys/kernel/mm/lru_gen/min_ttl_ms)" = 1000 ]'
+# The desktop edition preempts fully, the server keeps Fedora's lazy default. debugfs answers only without Secure Boot
+# (lockdown keeps it closed), so the kernel's own line at boot is the other witness.
+if [ "$(on_box 'jq -r .edition /usr/lib/intentic-os/release.json')" = desktop ]; then
+    check "the desktop's kernel preempts fully" on_box \
+        'grep -qw preempt=full /proc/cmdline &&
+         { grep -q "(full)" /sys/kernel/debug/sched/preempt 2>/dev/null ||
+           journalctl -k -b --no-pager | grep -q "Dynamic Preempt: full"; }'
+else
+    check "the server's kernel keeps its default preemption" on_box '! grep -q "preempt=" /proc/cmdline'
+fi
 # An encrypted root the TPM unlocks (an install from the ISO): the key and the boot menu's password are this boot's.
 if on_box 'for d in $(blkid -t TYPE=crypto_LUKS -o device); do cryptsetup luksDump "$d" 2>/dev/null | grep -q systemd-tpm2 && exit 0; done; exit 1'; then
     check "the boot menu wants a password to change an entry" on_box \
@@ -96,11 +129,41 @@ else
 fi
 check "ic os health is green" on_box 'ic os health --wait 120'
 check "greenboot ran this boot's checks" on_box 'systemctl is-active --quiet greenboot-healthcheck.service || systemctl show -p Result greenboot-healthcheck.service | grep -q success'
+# An update's first boots count toward the rollback even when they panic before their health check
+# (rootfs/usr/libexec/intentic-os/arm-boot-counter): the drop-in is on greenboot's trigger, which ostree's finalize needs.
+check "an update staged here arms greenboot's boot counter" on_box \
+    'systemctl cat greenboot-set-rollback-trigger.service | grep -q "^ExecStop=/usr/libexec/intentic-os/arm-boot-counter" &&
+     systemctl show -p RequiredBy greenboot-set-rollback-trigger.service | grep -q ostree-finalize-staged.service'
 if [ -n "$IMAGE" ]; then
     check "the machine booted $IMAGE" on_box "bootc status --json | jq -e --arg ref '$IMAGE' '.status.booted.image.image.image == \$ref' >/dev/null"
 fi
 if [ -n "$DIGEST" ]; then
     check "the booted image is $DIGEST" on_box "bootc status --json | jq -e --arg d '$DIGEST' '.status.booted.image.imageDigest == \$d' >/dev/null"
+fi
+# Wine's fast NT synchronization (rootfs/usr/lib/modules-load.d/50-intentic-ntsync.conf), handed to a sandbox with its
+# game controllers: the node is there at boot, 0666, and a labelled container given it opens it as a user that is not
+# root, which is SELinux's say on a device runc made in the container's own /dev.
+check "/dev/ntsync is there, open to every user" on_box 'test -c /dev/ntsync && [ "$(stat -c %a /dev/ntsync)" = 666 ]'
+if on_box 'test -c /dev/ntsync && timeout 120 docker pull -q busybox >/dev/null 2>&1'; then
+    check "a container handed /dev/ntsync opens it as a user that is not root" on_box \
+        'timeout 60 docker run --rm --device=/dev/ntsync --user 65534:65534 busybox sh -c ": <>/dev/ntsync"'
+else
+    skip "a container handed /dev/ntsync opens it as a user that is not root" "no /dev/ntsync, or busybox could not be pulled"
+fi
+# The screen's share of the graphics card's memory (ic's os/devices/gpu_memory.rs), on the desktop edition where a driver
+# reports a region to the kernel's dmem controller: the reserve on user.slice; the controller still enabled at the root
+# and in system.slice once systemd has re-read its units and realized a new unit there (it writes only its own five
+# controllers to subtree_control); and the status saying so to the intentic user. A VM's virtio-gpu reports none.
+if on_box 'jq -e ".edition == \"desktop\"" /usr/lib/intentic-os/release.json >/dev/null && grep -q "^drm/" /sys/fs/cgroup/dmem.capacity'; then
+    check "the screen keeps its share of graphics memory" on_box \
+        'awk '\''$1 ~ /^drm\// && $2 != "max" && $2 > 0 { kept = 1 } END { exit !kept }'\'' /sys/fs/cgroup/user.slice/dmem.low'
+    check "systemd leaves the dmem controller enabled" on_box \
+        'systemctl daemon-reload && systemd-run --quiet --wait true &&
+         grep -qw dmem /sys/fs/cgroup/cgroup.subtree_control && grep -qw dmem /sys/fs/cgroup/system.slice/cgroup.subtree_control'
+    check "ic os screen status reports the screen's graphics memory" on_box \
+        'su -s /bin/sh intentic -c "ic os screen status --json" | jq -e ".gpuMemory.available and (.gpuMemory.regions | length) > 0" >/dev/null'
+else
+    skip "the screen keeps its share of graphics memory" "not the desktop edition, or no graphics driver here reports a dmem region"
 fi
 if [ "$KATA" = 1 ]; then
     if on_box 'test -e /dev/kvm'; then
@@ -129,6 +192,53 @@ if [ -n "$IDLE" ]; then
         return "$ok"
     }
     check "ic os watch starts nothing while the machine is idle" idle_check
+fi
+# NVIDIA: the NVIDIA image's own block (Containerfile.nvidia), passing with an NVIDIA card and without one (a VM).
+if on_box 'test -e /usr/lib/intentic-os/nvidia/driver.json'; then
+    nvidia_modules='nvidia nvidia_modeset nvidia_drm nvidia_uvm'
+    check "the NVIDIA modules are built for the booted kernel" on_box "
+        k=\$(uname -r); [ \"\$(jq -r .kernel /usr/lib/intentic-os/nvidia/driver.json)\" = \"\$k\" ] || exit 1
+        for m in $nvidia_modules; do
+            f=\$(modinfo -k \"\$k\" -n \$m) || exit 1
+            case \"\$f\" in */modules/\$k/extra/nvidia/*) ;; *) exit 1 ;; esac
+            [ \"\$(modinfo -F vermagic \"\$f\" | cut -d' ' -f1)\" = \"\$k\" ] || exit 1
+        done"
+    check "the NVIDIA modules carry the machine owner key's signature" on_box "
+        signer=\$(jq -r .signer /usr/lib/intentic-os/nvidia/driver.json)
+        for m in $nvidia_modules; do [ \"\$(modinfo -F signer \$m)\" = \"\$signer\" ] || exit 1; done"
+    check "NVIDIA's libraries and GSP firmware are the modules' version" on_box '
+        v=$(jq -r .version /usr/lib/intentic-os/nvidia/driver.json)
+        [ "$(modinfo -F version nvidia)" = "$v" ] && test -e "/usr/lib64/libEGL_nvidia.so.$v" &&
+            test -e "/usr/lib64/libnvidia-eglcore.so.$v" && test -L /usr/lib64/gbm/nvidia-drm_gbm.so &&
+            ls "/usr/lib/firmware/nvidia/$v"/gsp_*.bin >/dev/null'
+    check "nouveau is blacklisted nowhere but the initramfs" on_box '
+        ! modprobe -c | grep -Eq "^blacklist nouveau( |$)" && ! grep -Eq "(^| )modprobe\.blacklist=([^ ]*,)?nouveau" /proc/cmdline'
+    check "a failing nvidia falls back to nouveau" on_box \
+        'modprobe -c | grep -q "^install nouveau /usr/bin/modprobe nvidia_drm || /usr/bin/modprobe --ignore-install nouveau"'
+    check "the key's state is this boot's" on_box \
+        'ic os nvidia --json | jq -e ".image == true and .key != null" >/dev/null'
+    if on_box 'ic os nvidia --json | jq -e ".cards | length > 0" >/dev/null'; then
+        # A card runs on nvidia, or on nouveau exactly while the key waits for a person (or the firmware refused it).
+        check "each NVIDIA card is driven: by nvidia, or by nouveau while the key waits" on_box \
+            'ic os nvidia --json | jq -e ".key as \$k | all(.cards[]; .driver == \"nvidia\" or (.driver == \"nouveau\" and (\$k == \"pending\" or \$k == \"failed\")))" >/dev/null'
+        check "the screen's session runs on it" on_box 'pgrep -u intentic -x sway >/dev/null'
+    else
+        check "with no NVIDIA card, nvidia stays unloaded and the screen is another driver's" on_box '
+            ! test -d /sys/module/nvidia || exit 1
+            for card in /sys/class/drm/card*; do
+                case "${card##*/}" in *-*) continue ;; esac
+                [ -e "$card/device/driver" ] || continue
+                [ "$(basename "$(readlink -f "$card/device/driver")")" != nvidia ] && exit 0
+            done; exit 1'
+        # What a card nvidia cannot load for gets: asking for nouveau tries nvidia first, which finds no NVIDIA GPU
+        # here (or, under Secure Boot, a key the kernel does not trust) and fails, and nouveau loads.
+        check "asking for nouveau tries nvidia, and nouveau loads when nvidia cannot" on_box '
+            modprobe nouveau; ok=$?
+            [ "$ok" = 0 ] && test -d /sys/module/nouveau && ! test -d /sys/module/nvidia; ok=$?
+            modprobe -r nouveau >/dev/null 2>&1; exit "$ok"'
+    fi
+else
+    skip "the NVIDIA checks" "not the NVIDIA image"
 fi
 on_box 'ic os status --json' > "$OUT/status.json" 2>&1 || true
 on_box 'journalctl -b --no-pager -u intentic-pair -u greenboot-healthcheck -u docker -u kata-osbuilder-generate | tail -n 80' \

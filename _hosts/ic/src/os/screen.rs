@@ -414,6 +414,24 @@ fn body(reason: Option<&str>, rows: Vec<Value>) -> Value {
     json!({ "available": reason.is_none(), "reason": reason, "sandboxes": rows })
 }
 
+/// The status with the screen's share of graphics memory (devices/gpu_memory.rs): `gpuMemory` beside `sandboxes`, and on
+/// each row the sandbox's cap and use per region, null for one not held to a cap now (it does not draw, or does not
+/// run). Pure.
+fn with_gpu_memory(mut value: Value, top: Value, capped: &BTreeMap<String, Value>) -> Value {
+    if let Some(rows) = value["sandboxes"].as_array_mut() {
+        for row in rows {
+            let part = row["slug"]
+                .as_str()
+                .and_then(|slug| capped.get(slug))
+                .cloned()
+                .unwrap_or(Value::Null);
+            row["gpuMemory"] = part;
+        }
+    }
+    value["gpuMemory"] = top;
+    value
+}
+
 fn record(paths: &Paths, body: &Value) -> Result<()> {
     super::write_atomic(
         &root(paths).join("status.json"),
@@ -431,9 +449,9 @@ fn serving(paths: &Paths) -> bool {
 const NOT_RUNNING: &str = "The screen service is not running.";
 
 /// `ic os screen status [--json]`: `{"available", "reason", "sandboxes": [{"slug", "allowed", "trusted", "controllers",
-/// "kvm", "socket"}]}`
-/// (the contract's IntenticOsScreenStatusSchema), every sandbox on this machine whether it may draw or not, so This
-/// computer can offer the switches for each.
+/// "kvm", "socket", "gpuMemory"}], "gpuMemory"}` (the contract's IntenticOsScreenStatusSchema), every sandbox on this
+/// machine whether it may draw or not, so This computer can offer the switches for each, and the graphics memory the
+/// screen keeps with each drawing sandbox's cap.
 pub fn status(json: bool) -> Result<()> {
     if json {
         crate::ui::send_human_to_stderr();
@@ -469,19 +487,27 @@ pub fn status(json: bool) -> Result<()> {
         .collect();
     let seen = seen.unwrap_or_default();
     let grants = grants(&paths);
-    let value = body(
-        reason.as_deref(),
-        rows(&seen, &grants, &super::devices::grants(&paths), |sandbox| {
-            reason.is_none()
-                && registered.contains(&sandbox.slug)
-                && directory(&paths, &sandbox.slug).is_ok_and(|dir| socket_exists(&dir))
-        }),
+    let (memory, capped) = super::devices::gpu_memory::report(&paths);
+    let value = with_gpu_memory(
+        body(
+            reason.as_deref(),
+            rows(&seen, &grants, &super::devices::grants(&paths), |sandbox| {
+                reason.is_none()
+                    && registered.contains(&sandbox.slug)
+                    && directory(&paths, &sandbox.slug).is_ok_and(|dir| socket_exists(&dir))
+            }),
+        ),
+        memory,
+        &capped,
     );
     if json {
         super::emit_json(&value);
     } else {
         if let Some(reason) = value["reason"].as_str() {
             crate::ui::note(reason);
+        }
+        for line in memory_lines(&value) {
+            crate::ui::note(&line);
         }
         let list = |slugs: &BTreeSet<String>| {
             slugs
@@ -506,6 +532,50 @@ pub fn status(json: bool) -> Result<()> {
         }
     }
     Ok(())
+}
+
+/// The graphics memory part of the status in words: what the screen keeps of each region and what a drawing sandbox may
+/// hold there, or why it keeps none, then each capped sandbox's use. Pure.
+fn memory_lines(value: &Value) -> Vec<String> {
+    use super::devices::gpu_memory::size;
+    let memory = &value["gpuMemory"];
+    if memory["available"] != true {
+        return memory["reason"]
+            .as_str()
+            .map(str::to_string)
+            .into_iter()
+            .collect();
+    }
+    let bytes = |part: &Value| part.as_u64().map(size);
+    let mut said: Vec<String> = memory["regions"]
+        .as_array()
+        .into_iter()
+        .flatten()
+        .filter_map(|region| {
+            let capacity = region["capacity"].as_u64()?;
+            let reserve = region["reserve"].as_u64()?;
+            Some(format!(
+                "Graphics memory kept for the screen: {} of {} ({}), {} in use there now; a sandbox that draws may hold {} of it.",
+                size(reserve),
+                size(capacity),
+                region["region"].as_str().unwrap_or("?"),
+                bytes(&region["used"]).unwrap_or_else(|| "nothing".into()),
+                size(capacity - reserve),
+            ))
+        })
+        .collect();
+    for row in value["sandboxes"].as_array().into_iter().flatten() {
+        for part in row["gpuMemory"].as_array().into_iter().flatten() {
+            said.push(format!(
+                "{} holds {} of graphics memory ({}), at most {}.",
+                row["slug"].as_str().unwrap_or("?"),
+                bytes(&part["used"]).unwrap_or_else(|| "none".into()),
+                part["region"].as_str().unwrap_or("?"),
+                bytes(&part["max"]).unwrap_or_else(|| "all of it (no cap now)".into()),
+            ));
+        }
+    }
+    said
 }
 
 /// What the owner says of one sandbox on this screen.
@@ -1267,6 +1337,56 @@ mod tests {
             body(Some(NOT_RUNNING), Vec::new()),
             json!({"available": false, "reason": NOT_RUNNING, "sandboxes": []})
         );
+    }
+
+    #[test]
+    fn the_status_carries_the_screens_graphics_memory_and_each_drawing_sandboxs_cap_as_the_contract_has_it(
+    ) {
+        use super::super::devices::gpu_memory;
+        let sandboxes = [seen("work", true), seen("lab", true), seen("held", false)];
+        let grants = let_draw(&["work", "held"], &["work"]);
+        let devices = super::super::devices::Grants {
+            controllers: slugs(&["work"]),
+            kvm: slugs(&["lab"]),
+        };
+        let region = "drm/0000:03:00.0/vram";
+        let top = json!({"available": true, "reason": null, "regions": [
+            {"region": region, "capacity": 8u64 << 30, "reserve": 1u64 << 30, "used": 402653184}
+        ]});
+        let capped = BTreeMap::from([(
+            "work".to_string(),
+            json!([{"region": region, "max": 7u64 << 30, "used": 1u64 << 30}]),
+        )]);
+        let value = with_gpu_memory(
+            body(None, rows(&sandboxes, &grants, &devices, |_| true)),
+            top,
+            &capped,
+        );
+        let examples = golden()["screenStatus"].as_array().unwrap().clone();
+        assert!(examples.contains(&value), "{value}");
+        assert_eq!(
+            memory_lines(&value),
+            vec![
+                format!("Graphics memory kept for the screen: 1.0 GiB of 8.0 GiB ({region}), 384 MiB in use there now; a sandbox that draws may hold 7.0 GiB of it."),
+                format!("work holds 1.0 GiB of graphics memory ({region}), at most 7.0 GiB."),
+            ]
+        );
+        // A machine whose card reports nothing says so, and no row carries a cap.
+        let none = with_gpu_memory(
+            body(
+                None,
+                rows(
+                    &[seen("work", true)],
+                    &let_draw(&["work"], &[]),
+                    &Default::default(),
+                    |_| true,
+                ),
+            ),
+            json!({"available": false, "reason": gpu_memory::NO_REGION, "regions": []}),
+            &BTreeMap::new(),
+        );
+        assert!(examples.contains(&none), "{none}");
+        assert_eq!(memory_lines(&none), vec![gpu_memory::NO_REGION.to_string()]);
     }
 
     #[test]

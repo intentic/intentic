@@ -572,8 +572,9 @@ flowchart LR
   `ic sandbox doctor` is the same engine, read-only. It also says what would hold a runaway in each sandbox
   (`containment.rs`, warnings at worst, printed under the rows and carried as `containment` beside the report in its
   `--json`): no swap bound at the container or its work, an engine reporting no swap-limit support, the machine's swap
-  more than twice the sandbox's cap, an out-of-memory killer (earlyoom, systemd-oomd, nohang) running in a WSL distro
-  other than the engine's, where it cannot see the sandbox's processes, and a daemon outside its own `/daemon` cgroup.
+  on disk more than twice the sandbox's cap (zram, which a runaway fills in seconds, is not counted), an out-of-memory
+  killer (earlyoom, systemd-oomd, nohang) running in a WSL distro other than the engine's, where it cannot see the
+  sandbox's processes, and a daemon outside its own `/daemon` cgroup.
 - The image owns its `docker run` flags. `ic` asks the image for its run command (`contract.rs`) instead of
   writing one, so a flag change ships with the image.
 - **Sandbox windows on Intentic OS desktop.** No sandbox may draw until the owner allows it (`ic os screen allow|deny
@@ -587,7 +588,7 @@ flowchart LR
   the slug as app id and the full container id as instance id, never an unrestricted Wayland socket. A held close
   endpoint revokes new connections when the container stops or the service dies. Missing sockets and replacement
   containers get fresh listeners. `ic os screen status --json` returns `{available, reason, sandboxes: [{slug,
-  allowed, trusted, socket}]}` (the contract's `IntenticOsScreenStatusSchema`) and checks the service's live file
+  allowed, trusted, socket, gpuMemory}], gpuMemory}` (the contract's `IntenticOsScreenStatusSchema`) and checks the service's live file
   lock, so stale files do not claim availability. **Trusted sandboxes (2026-12-07):** `ic os screen allow <slug>
   --trusted` adds the slug to `trusted` beside `allowed` in the same file (`Grants`; a file without `trusted` trusts
   none, and `allowed()` still returns every slug that may draw, which is what the run policy's GPU follows). A trusted
@@ -618,12 +619,25 @@ flowchart LR
   as `--device-cgroup-rule=c 13:* rw`, `--cap-drop=MKNOD` and `/run/intentic/input/<slug>` read-only at `/dev/input`,
   only while SELinux enforces, Docker labels its containers, `container_use_devices` is off and that folder is the
   tmpfs `run-intentic-input.mount` puts there (`controllers_ready`), and never on a line adding CAP_MKNOD back or setting
-  `label=disable`; `/dev/kvm` with its group. A privileged or Kata line gets neither, with a warning. `ic os devices
+  `label=disable`; with controllers, `/dev/ntsync` for Wine wherever the machine has it, whatever `controllers_ready`
+  says, since it opens nothing but sync objects of its own (status's optional `ntsync` says whether it is there);
+  `/dev/kvm` with its group. A privileged or Kata line gets neither, with a warning. `ic os devices
   serve` (root, `intentic-input.service`; `os/devices/mirror.rs`) fills each granted folder with mknod copies of the
   controllers plugged in, classed by udev's record of the input device (`+input:inputN`) rather than the reusable
   minor, woken by inotify on `/dev/input`, udev's records and the grants, and revokes (`pidfd_getfd` + `EVIOCREVOKE`)
   any input file a container given the cgroup rule holds on a device that is not a controller it is granted now.
   [_hosts/README.md](../README.md#device-grants) has why each flag is there.
+- **The screen's graphics memory (2026-12-07).** On the desktop edition `ic os devices serve` also runs
+  `os/devices/gpu_memory.rs` on a thread that follows `docker events --filter event=start`: for each region the root's
+  `dmem.capacity` lists (`drm/…` only), `dmem.low` on `user.slice` (the reserve: an eighth, 512 MiB to 1 GiB, at most
+  half) and `dmem.max` (the region less the reserve) on the cgroup of each running container that was given a DRM
+  device or is privileged, found from its init's `/proc/<pid>/cgroup` as the shortest prefix named `docker-<id>.scope`.
+  It enables `dmem` in `cgroup.subtree_control` of the root, `system.slice` and anything else on a target's way,
+  writes only what differs, one region per write with `O_NONBLOCK`, and records the result in
+  `/run/intentic-os/gpu-memory.json`, which `ic os screen status` joins with the live counters (`gpuMemory`, top level
+  and per row). No controller or no region: nothing
+  written, said once, `available: false` with the reason. Unit tests cover the parsing, the arithmetic, which files are
+  written and the skip reasons; [_hosts/README.md](../README.md#sandbox-windows) has what the kernel does with it.
 - **Intentic OS (2026-10-13).** On a machine whose image carries `/usr/lib/intentic-os/release.json`
   ([_hosts/README.md](../../_hosts/README.md)), `ic os` is the one door through which the OS changes, and its callers read
   its JSON rather than bootc's. Anywhere else every verb stops with exit 3 and one sentence. `status --json` maps
@@ -644,7 +658,11 @@ flowchart LR
   which sandboxes run to `/var/lib/intentic-os/expected-running.json`, then systemd reboots. `health [--wait 600]`,
   greenboot's required check, waits for docker and every recorded sandbox's daemon, writes
   `/run/intentic-os/health.json`, settles the update record against `bootc status` with its verdict, and exits 0
-  green or 1 red with each failed check named. `pair` is first boot:
+  green or 1 red with each failed check named. Before it waits it reads the kernel's crash records systemd-pstore
+  archived (`os/crash.rs`, 2026-12-07): the newest is summarized, with the boots it saw, in
+  `/var/lib/intentic-os/kernel-crash.json`, which `status` shows as `kernelCrash`. A crash never changes the verdict:
+  a panic before an update's first healthy boot is already a failed boot to greenboot's counter, and one after it is
+  reported for the owner to decide on `ic os rollback` ([_hosts/README.md](../README.md#kernel-crashes) says why). `pair` is first boot:
   while the machine has no sandbox it takes a setup code typed on the console or pasted on a page it serves on the
   network (port 80, else 8080; it answers only to the machine's own names and refuses a form posted from another
   site), reads the code out of a whole setup command, runs `ic sandbox connect <code> -y` as its own process with

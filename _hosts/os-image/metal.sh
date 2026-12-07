@@ -18,8 +18,8 @@
 #   metal.sh sh COMMAND…                run COMMAND as root on whichever OS answers
 #
 # The box has two OSes on two disks. The controller (any Linux with podman and efibootmgr) stays first in BootOrder;
-# Intentic OS, on the target disk, is booted through the firmware's one-time BootNext. So any reset (a hang the dev
-# layer's watchdog catches, a panic, a power cut) lands on the controller, which can always reinstall.
+# Intentic OS, on the target disk, is booted through the firmware's one-time BootNext. So any reset (a hang the image's
+# watchdog catches, a panic, a power cut) lands on the controller, which can always reinstall.
 #
 # What is the machine's lives in an env file outside the repository ($METAL_ENV, default
 # ~/.config/intentic-os-metal/env), beside the lock and the last check's output:

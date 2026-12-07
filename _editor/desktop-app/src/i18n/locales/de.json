@@ -434,6 +434,8 @@
         "failedChecks": "Diese Prüfungen sind beim Start dieses Computers fehlgeschlagen:",
         "updateFailed": "Ein Update ist auf diesem Computer nicht richtig gestartet, deshalb ist er zur vorherigen Version zurückgekehrt. Es wird nicht noch einmal installiert, die nächste Version schon.",
         "updateFailedVersion": "Version {version} ist auf diesem Computer nicht richtig gestartet, deshalb ist er zur vorherigen Version zurückgekehrt. Sie wird nicht noch einmal installiert, die nächste Version schon.",
+        "kernelCrash": "Das System dieses Computers ist am {when} abgestürzt.",
+        "kernelCrashVersion": "Das System dieses Computers ist am {when} mit Version {version} abgestürzt.",
         "isolation": {
             "auto": "Sandboxes, die Docker nutzen können, laufen jeweils in einer eigenen MicroVM, die übrigen in einem Container.",
             "vm": "Jede Sandbox läuft in einer eigenen MicroVM.",
@@ -533,7 +535,7 @@
             "controllersSwitch": "{name} die Gamecontroller dieses Computers nutzen lassen",
             "machines": "Virtuelle Maschinen ausführen",
             "machinesSwitch": "{name} virtuelle Maschinen ausführen lassen",
-            "devicesNote": "„Gamecontroller“ gibt einer Sandbox die Gamepads und Joysticks, die an diesen Computer angeschlossen sind, nie Tastatur oder Maus. „Virtuelle Maschinen ausführen“ lässt sie ein anderes Betriebssystem mit voller Geschwindigkeit ausführen. Beides erreicht eine laufende Sandbox, wenn sie das nächste Mal aktualisiert wird. Eine Sandbox mit eigenem Docker erreicht schon jedes Gerät dieses Computers, für sie ändern beide Schalter nichts.",
+            "devicesNote": "„Gamecontroller“ gibt einer Sandbox die Gamepads und Joysticks, die an diesen Computer angeschlossen sind, nie Tastatur oder Maus, und /dev/ntsync, mit dem Windows-Programme in Wine schneller laufen. „Virtuelle Maschinen ausführen“ lässt sie ein anderes Betriebssystem mit voller Geschwindigkeit ausführen. Beides erreicht eine laufende Sandbox, wenn sie das nächste Mal aktualisiert wird. Eine Sandbox mit eigenem Docker erreicht schon jedes Gerät dieses Computers, für sie ändern beide Schalter nichts.",
             "drawing": "Kann jetzt Fenster zeigen",
             "allowed": "Erlaubt, zeigt Fenster, solange sie läuft",
             "off": "Aus",

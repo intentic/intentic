@@ -434,6 +434,8 @@
         "failedChecks": "Ces vérifications ont échoué au démarrage de cet ordinateur :",
         "updateFailed": "Une mise à jour n'a pas démarré correctement sur cet ordinateur, qui est donc revenu à la version précédente. Elle ne sera pas réinstallée ; la version suivante le sera.",
         "updateFailedVersion": "La version {version} n'a pas démarré correctement sur cet ordinateur, qui est donc revenu à la version précédente. Elle ne sera pas réinstallée ; la version suivante le sera.",
+        "kernelCrash": "Le système de cet ordinateur a planté le {when}.",
+        "kernelCrashVersion": "Le système de cet ordinateur a planté le {when}, en version {version}.",
         "isolation": {
             "auto": "Les sandboxes qui peuvent utiliser Docker tournent chacun dans sa propre microVM, les autres dans un conteneur.",
             "vm": "Chaque sandbox tourne dans sa propre microVM.",
@@ -533,7 +535,7 @@
             "controllersSwitch": "Laisser {name} utiliser les manettes de jeu de cet ordinateur",
             "machines": "Exécuter des machines virtuelles",
             "machinesSwitch": "Laisser {name} exécuter des machines virtuelles",
-            "devicesNote": "« Manettes de jeu » donne à une sandbox les manettes et joysticks branchés sur cet ordinateur, jamais le clavier ni la souris. « Exécuter des machines virtuelles » lui permet de faire tourner un autre système d’exploitation à pleine vitesse. Chacun atteint une sandbox en marche la prochaine fois qu’elle est mise à jour. Une sandbox qui a son propre Docker atteint déjà tous les appareils de cet ordinateur : ces réglages ne lui ajoutent rien.",
+            "devicesNote": "« Manettes de jeu » donne à une sandbox les manettes et joysticks branchés sur cet ordinateur, jamais le clavier ni la souris, ainsi que /dev/ntsync, qui accélère les programmes Windows sous Wine. « Exécuter des machines virtuelles » lui permet de faire tourner un autre système d’exploitation à pleine vitesse. Chacun atteint une sandbox en marche la prochaine fois qu’elle est mise à jour. Une sandbox qui a son propre Docker atteint déjà tous les appareils de cet ordinateur : ces réglages ne lui ajoutent rien.",
             "drawing": "Peut afficher des fenêtres maintenant",
             "allowed": "Autorisée, affiche des fenêtres quand elle tourne",
             "off": "Désactivée",

@@ -1,0 +1,83 @@
+#!/bin/bash
+# See intentic-nvidia-key.service. Each boot: is Intentic's machine owner key (the certificate NVIDIA's modules are
+# signed with, /usr/lib/intentic-os/nvidia/mok.der) one this machine's kernel trusts, and does it need to be? What it
+# finds goes to /var/lib/intentic-os/nvidia-key.json as `key`:
+#
+#   enrolled    shim listed the key to the kernel this boot (MokListRT): nvidia loads, with Secure Boot on or off
+#   notNeeded   the kernel loads modules whatever key signed them (no Secure Boot lockdown), or no NVIDIA card is here
+#   pending     the key is queued for the firmware's MOK manager, which asks for `password` at the next restart
+#   failed      the firmware refused to queue it: nvidia loads here only with Secure Boot off
+#
+# The password is eight digits, which the firmware reads alike from every keyboard (it knows only the US layout, whose
+# digits sit on the row every layout has them on), and it stays the same until the key is enrolled: the MOK manager
+# drops the request when nobody answers it within ten seconds, and the next boot queues the key again under the
+# password the owner may have written down. Readable by everyone: it only confirms the enrollment of a key this image
+# already carries, and only at this machine's keyboard; anyone who could queue another key could set their own
+# password for it.
+set -euo pipefail
+# Every path under INTENTIC_OS_ROOT, as ic's are, so a test stands the machine up in a folder; empty on the machine.
+ROOT="${INTENTIC_OS_ROOT:-}"
+CERT=$ROOT/usr/lib/intentic-os/nvidia/mok.der
+DRIVER=$ROOT/usr/lib/intentic-os/nvidia/driver.json
+STATE=$ROOT/var/lib/intentic-os/nvidia-key.json
+
+fingerprint=$(jq -r '.fingerprint' "$DRIVER")
+password=$(jq -r '.password // empty' "$STATE" 2>/dev/null || true)
+
+# Whether the kernel loads only modules signed by a key it trusts: Secure Boot's lockdown, or module.sig_enforce.
+enforced=false
+case "$(cat "$ROOT/sys/kernel/security/lockdown" 2>/dev/null || true)" in
+    *"[integrity]"* | *"[confidentiality]"*) enforced=true ;;
+esac
+[ "$(cat "$ROOT/sys/module/module/parameters/sig_enforce" 2>/dev/null || true)" != Y ] || enforced=true
+
+nvidia_card() {
+    local device
+    for device in "$ROOT"/sys/bus/pci/devices/*; do
+        [ "$(cat "$device/vendor" 2>/dev/null)" = 0x10de ] || continue
+        case "$(cat "$device/class" 2>/dev/null)" in 0x03*) return 0 ;; esac
+    done
+    return 1
+}
+
+# mokutil lists each certificate with its SHA-1 fingerprint, lowercase and colon-separated, as driver.json keeps it.
+listed() {
+    mokutil "$1" 2>/dev/null | grep -qiF "SHA1 Fingerprint: $fingerprint"
+}
+
+keep() {
+    local key="$1" kept="${2:-}" tmp
+    tmp=$(mktemp "$STATE.XXXXXX")
+    jq -n --arg key "$key" --arg password "$kept" --argjson secureBoot "$enforced" \
+        --arg checkedAt "$(date -u +%Y-%m-%dT%H:%M:%SZ)" \
+        '{key: $key, password: (if $password == "" then null else $password end), secureBoot: $secureBoot,
+          checkedAt: $checkedAt}' > "$tmp"
+    chmod 0644 "$tmp"
+    mv -f "$tmp" "$STATE"
+}
+
+if listed --list-enrolled; then
+    keep enrolled
+    exit 0
+fi
+if [ "$enforced" = false ] || ! nvidia_card; then
+    keep notNeeded
+    exit 0
+fi
+if listed --list-new && [ -n "$password" ]; then
+    keep pending "$password"
+else
+    # A request this machine has no password for (its state lost) is dropped and queued again under one it keeps.
+    if listed --list-new; then mokutil --revoke-import >/dev/null 2>&1 || true; fi
+    [ -n "$password" ] || password=$(printf '%08d' "$(( $(od -An -N4 -tu4 /dev/urandom) % 100000000 ))")
+    hash=$(mktemp)
+    if mokutil --generate-hash="$password" > "$hash" && mokutil --import "$CERT" --hash-file "$hash"; then
+        keep pending "$password"
+    else
+        echo "intentic-nvidia-key: the firmware would not queue the key; NVIDIA's driver loads here only with Secure Boot off" >&2
+        keep failed
+    fi
+    rm -f "$hash"
+fi
+# The console's copy of what the desktop shows (nvidia-notice), for a person at the screen before the session starts.
+ic os nvidia || true

@@ -50,6 +50,7 @@ import {
     intenticOsFactsFrom,
     IntenticOsReleaseSchema,
     IntenticOsDevicesStatusSchema,
+    IntenticOsKernelCrashSchema,
     IntenticOsStatusSchema,
     IntenticOsUpdateCheckSchema,
     isIntenticOs,
@@ -77,6 +78,15 @@ test("every status and update check in the golden reads back field for field", (
         const read: unknown = IntenticOsUpdateCheckSchema.parse(check);
         expect(read).toEqual(check);
     }
+});
+
+test("a status from an ic that reads no kernel crashes still reads, and a crash of a kind this side does not know is none", () => {
+    const crashed: Readonly<Record<string, unknown>> = GOLDEN.status[0] ?? {};
+    const { kernelCrash, ...older } = crashed;
+    expect(kernelCrash).not.toBeNull();
+    expect(IntenticOsStatusSchema.parse(older).kernelCrash).toBeUndefined();
+    expect(IntenticOsStatusSchema.parse({ ...crashed, kernelCrash: null }).kernelCrash).toBeNull();
+    expect(IntenticOsStatusSchema.safeParse({ ...crashed, kernelCrash: { ...IntenticOsKernelCrashSchema.parse(kernelCrash), kind: "hang" } }).success).toBe(false);
 });
 
 test("a status from a newer ic keeps what this side reads, and only a wrong verdict, isolation or OS is no status", () => {
@@ -178,6 +188,39 @@ test("a sandbox's screen row and the focused window's owner read only a real slu
     expect(IntenticOsFocusSchema.safeParse({ sandbox: { slug: "home", id: "", trusted: false } }).success).toBe(false);
     expect(IntenticOsFocusSchema.safeParse({ sandbox: { slug: "home", id: null } }).success).toBe(false);
     expect(IntenticOsFocusSchema.safeParse({}).success).toBe(false);
+});
+
+test("devices status reads /dev/ntsync where ic says it, and an ic from before it without", () => {
+    const power = { available: true, reason: null };
+    const before = { controllers: power, kvm: power, sandboxes: [{ slug: "games", controllers: true, kvm: false }] };
+    expect(IntenticOsDevicesStatusSchema.parse(before).ntsync).toBeUndefined();
+    expect(IntenticOsDevicesStatusSchema.parse({ ...before, ntsync: power }).ntsync).toEqual(power);
+    expect(IntenticOsDevicesStatusSchema.safeParse({ ...before, ntsync: { available: "yes", reason: null } }).success).toBe(false);
+    expect(IntenticOsDevicesStatusSchema.safeParse({ ...before, ntsync: true }).success).toBe(false);
+});
+
+test("screen status reads the screen's graphics memory and each drawing sandbox's cap where ic says them, and an ic from before them without", () => {
+    const row = { slug: "work", allowed: true, socket: true };
+    const before = { available: true, reason: null, sandboxes: [row] };
+    const parsed = IntenticOsScreenStatusSchema.parse(before);
+    expect(parsed.gpuMemory).toBeUndefined();
+    expect(parsed.sandboxes[0]?.gpuMemory).toBeUndefined();
+    const region = { region: "drm/0000:03:00.0/vram", capacity: 8589934592, reserve: 1073741824, used: null };
+    const cap = { region: "drm/0000:03:00.0/vram", max: 7516192768, used: 0 };
+    const now = { ...before, sandboxes: [{ ...row, gpuMemory: [cap] }, { ...row, slug: "lab", gpuMemory: null }], gpuMemory: { available: true, reason: null, regions: [region] } };
+    expect(IntenticOsScreenStatusSchema.parse(now).gpuMemory?.regions[0]?.reserve).toBe(1073741824);
+    expect(IntenticOsScreenStatusSchema.parse(now).sandboxes[1]?.gpuMemory).toBeNull();
+    // A cap that reads `max` in the kernel is none.
+    expect(IntenticOsScreenStatusSchema.parse({ ...now, sandboxes: [{ ...row, gpuMemory: [{ ...cap, max: null }] }] }).sandboxes[0]?.gpuMemory?.[0]?.max).toBeNull();
+    for (const bad of [
+        { ...now, gpuMemory: { available: true, reason: null, regions: [{ ...region, reserve: -1 }] } },
+        { ...now, gpuMemory: { available: true, reason: null, regions: [{ ...region, region: "" }] } },
+        { ...now, gpuMemory: { available: "yes", reason: null, regions: [] } },
+        { ...now, sandboxes: [{ ...row, gpuMemory: [{ ...cap, used: 1.5 }] }] },
+        { ...now, sandboxes: [{ ...row, gpuMemory: cap }] },
+    ]) {
+        expect(IntenticOsScreenStatusSchema.safeParse(bad).success, JSON.stringify(bad)).toBe(false);
+    }
 });
 
 test("the exit codes a caller tells apart are distinct", () => {

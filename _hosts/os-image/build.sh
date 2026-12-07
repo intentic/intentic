@@ -2,6 +2,8 @@
 # Build server/desktop bootc images with Docker or OS_ENGINE=podman; desktop builds on the matching server version/channel.
 # Use release ic binaries and desktop RPMs when available, otherwise build ic/fetch the RPM; flags can override both.
 # Rootful podman rechunks against published layers (--previous none resets layout); push the rpm-ostree image kept in out/oci/.
+# --edition desktop --nvidia builds the NVIDIA image on the desktop edition (Containerfile.nvidia): its modules are signed
+# with --mok-key, the private half of signing/mok.pem (or of --mok-cert, a throwaway pair for a test).
 set -euo pipefail
 HERE="$(cd "$(dirname "$0")" && pwd)"
 REPO="$(cd "$HERE/../.." && pwd)"
@@ -18,6 +20,9 @@ TAG=""
 BASE=""
 PREVIOUS="docker://ghcr.io/intentic"
 PUSH=0
+NVIDIA=0
+MOK_KEY=""
+MOK_CERT="$HERE/signing/mok.pem"
 while [ $# -gt 0 ]; do
     case "$1" in
         --edition) EDITION="$2"; shift 2 ;;
@@ -29,12 +34,22 @@ while [ $# -gt 0 ]; do
         --base) BASE="$2"; shift 2 ;;
         --previous) PREVIOUS="$2"; shift 2 ;;
         --push) PUSH=1; shift ;;
-        -h | --help) sed -n '2,19p' "$0"; exit 0 ;;
+        --nvidia) NVIDIA=1; shift ;;
+        --mok-key) MOK_KEY="$2"; shift 2 ;;
+        --mok-cert) MOK_CERT="$2"; shift 2 ;;
+        -h | --help) sed -n '2,6p' "$0"; exit 0 ;;
         *) echo "build.sh: unknown argument $1 (see --help)" >&2; exit 2 ;;
     esac
 done
 case "$EDITION" in server | desktop) ;; *) echo "build.sh: --edition is server or desktop" >&2; exit 2 ;; esac
 case "$CHANNEL" in [a-z0-9]*) ;; *) echo "build.sh: --channel must start with a lowercase letter or digit" >&2; exit 2 ;; esac
+# The NVIDIA image is off until the owner commits the key's certificate (README, "NVIDIA and the machine owner key"),
+# and never built with unsigned modules: a machine with Secure Boot on would load none of them.
+if [ "$NVIDIA" = 1 ]; then
+    [ "$EDITION" = desktop ] || { echo "build.sh: --nvidia builds on the desktop edition (--edition desktop)" >&2; exit 2; }
+    [ -f "$MOK_CERT" ] || { echo "build.sh: --nvidia needs the machine owner key's certificate, signing/mok.pem (or --mok-cert)" >&2; exit 2; }
+    [ -n "$MOK_KEY" ] && [ -s "$MOK_KEY" ] || { echo "build.sh: --nvidia needs the machine owner key's private half (--mok-key FILE)" >&2; exit 2; }
+fi
 
 case "$(uname -m)" in
     x86_64) ARCH=amd64 ;;
@@ -44,6 +59,7 @@ esac
 
 SERVER_TAG="ghcr.io/intentic/os:$CHANNEL"
 DESKTOP_TAG="ghcr.io/intentic/os-desktop:$CHANNEL"
+NVIDIA_TAG="ghcr.io/intentic/os-desktop-nvidia:$CHANNEL"
 
 # Rechunking. A plain build is new from its first layer up: the rpm database and file times differ from build to
 # build, so the 818 MB `dnf install` layer had a new digest every release and an update downloaded all of it (282 MB
@@ -204,11 +220,43 @@ build_desktop() {
     [ "$RECHUNK" = 0 ] || rechunk "$built" "$tag" os-desktop
 }
 
+# build_nvidia <tag> <desktop image>: Containerfile.nvidia on the desktop edition. The private key goes in as a build
+# secret, which no layer keeps; the certificate is staged in bin/ (gitignored), so a throwaway one for a test never
+# lands in signing/.
+build_nvidia() {
+    local tag="$1" base="$2" built
+    mkdir -p "$HERE/bin"
+    cp "$MOK_CERT" "$HERE/bin/mok.pem"
+    built="$(build_ref os-desktop-nvidia "$tag")"
+    "${ENGINE_CMD[@]}" build \
+        --build-arg BASE="$base" \
+        --build-arg VERSION="$VERSION" \
+        --build-arg CHANNEL="$CHANNEL" \
+        --build-arg REPOSITORY=ghcr.io/intentic/os-desktop-nvidia \
+        --secret id=mok_key,src="$MOK_KEY" \
+        -f "$HERE/Containerfile.nvidia" -t "$built" "$HERE"
+    [ "$RECHUNK" = 0 ] || rechunk "$built" "$tag" os-desktop-nvidia
+}
+
 if [ "$EDITION" = server ]; then
     TAG="${TAG:-$SERVER_TAG}"
+    NAME=os
     build_server "$TAG"
+elif [ "$NVIDIA" = 1 ]; then
+    # --base names the desktop image under it, built (with its server edition) when it is not here.
+    TAG="${TAG:-$NVIDIA_TAG}"
+    NAME=os-desktop-nvidia
+    if [ -z "$BASE" ]; then
+        BASE="$DESKTOP_TAG"
+        if ! "${ENGINE_CMD[@]}" image inspect "$BASE" >/dev/null 2>&1; then
+            "${ENGINE_CMD[@]}" image inspect "$SERVER_TAG" >/dev/null 2>&1 || build_server "$SERVER_TAG"
+            build_desktop "$BASE" "$SERVER_TAG"
+        fi
+    fi
+    build_nvidia "$TAG" "$BASE"
 else
     TAG="${TAG:-$DESKTOP_TAG}"
+    NAME=os-desktop
     if [ -z "$BASE" ]; then
         BASE="$SERVER_TAG"
         "${ENGINE_CMD[@]}" image inspect "$BASE" >/dev/null 2>&1 || build_server "$BASE"
@@ -216,11 +264,11 @@ else
     build_desktop "$TAG" "$BASE"
 fi
 
-echo "build.sh: built $TAG ($EDITION, $VERSION, $CHANNEL)"
+echo "build.sh: built $TAG ($NAME, $VERSION, $CHANNEL)"
 if [ "$PUSH" = 1 ]; then
     if [ "$RECHUNK" = 1 ]; then
         # The OCI layout, not the store (rechunk says why), with skopeo under the engine's own sudo, if any.
-        layout="$HERE/out/oci/$([ "$EDITION" = server ] && echo os || echo os-desktop)"
+        layout="$HERE/out/oci/$NAME"
         "${ENGINE_CMD[@]:0:${#ENGINE_CMD[@]}-1}" skopeo copy "oci:$layout" "docker://$TAG"
     else
         "${ENGINE_CMD[@]}" push "$TAG"

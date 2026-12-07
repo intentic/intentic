@@ -261,6 +261,14 @@ enum OsCommand {
     /// The encrypted disk's recovery key, kept until the owner says it is written down, and the boot menu's password
     #[command(subcommand)]
     Recovery(OsRecoveryCommand),
+    /// The NVIDIA image's driver: which driver each NVIDIA card runs on, and the one step at a restart its signing key
+    /// may need from a person at the keyboard
+    Nvidia {
+        /// One line of JSON: {"image","version","cards":[{"address","driver"}],"key","secureBoot","password"}; every
+        /// human line goes to stderr
+        #[arg(long)]
+        json: bool,
+    },
 }
 
 #[derive(Subcommand)]
@@ -1998,6 +2006,7 @@ fn allowed_during_a_move(command: &Command) -> bool {
         // The lock screen's check reads nothing of an engine, and refusing it would keep the owner out of their screen.
         Command::Os(OsCommand::Lock(LockCommand::Check | LockCommand::Status { .. })) => true,
         Command::Os(OsCommand::Recovery(OsRecoveryCommand::Show { .. })) => true,
+        Command::Os(OsCommand::Nvidia { .. }) => true,
         _ => false,
     }
 }
@@ -2154,6 +2163,7 @@ fn run_os(command: OsCommand) -> util::Result<()> {
         },
         OsCommand::Recovery(OsRecoveryCommand::Show { json }) => os::recovery::show(json),
         OsCommand::Recovery(OsRecoveryCommand::Acknowledge) => os::recovery::acknowledge(),
+        OsCommand::Nvidia { json } => os::nvidia::status(json),
     }
 }
 
@@ -3070,6 +3080,10 @@ mod tests {
         assert!(matches!(
             os(&["recovery", "acknowledge"]),
             OsCommand::Recovery(OsRecoveryCommand::Acknowledge)
+        ));
+        assert!(matches!(
+            os(&["nvidia", "--json"]),
+            OsCommand::Nvidia { json: true }
         ));
         for refused in [
             // A password on the command line is not a flag ic has.

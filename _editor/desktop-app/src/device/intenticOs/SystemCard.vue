@@ -1,6 +1,6 @@
 <script setup lang="ts">
 import type { IntenticOsChannel, IntenticOsStatus, IntenticOsUpdateCheck } from "@intentic/sandbox-contract/schemas/intentic-os";
-import { Button, DeviceRunLog, Notice, SegmentedControl, StatusBadge, ui } from "@intentic/ui";
+import { Button, DeviceRunLog, Notice, SegmentedControl, StatusBadge, formatDateTime, ui } from "@intentic/ui";
 import { useT } from "@intentic/ui/i18n";
 import { computed, ref } from "vue";
 import { useCardInView } from "./cardInView";
@@ -15,10 +15,12 @@ import {
     failedUpdateOf,
     healthOf,
     isolationOf,
+    kernelCrashOf,
     nextChannelOf,
     restartOf,
     waitingOf,
     waitingVersionOf,
+    type OsKernelCrash,
     type OsRestart,
     type OsRunProgress,
 } from "./systemCard";
@@ -67,6 +69,11 @@ const checkSaid = computed(() => checkSaidOf(props.check, props.status));
 const failedUpdate = computed(() => failedUpdateOf(props.status));
 const failedSentence = (version: string | undefined): string =>
     version === undefined ? t(`desktop.os.updateFailed`) : t(`desktop.os.updateFailedVersion`, { version });
+const kernelCrash = computed(() => kernelCrashOf(props.status));
+const crashSentence = (crash: OsKernelCrash): string => {
+    const when = formatDateTime(crash.at);
+    return crash.version === undefined ? t(`desktop.os.kernelCrash`, { when }) : t(`desktop.os.kernelCrashVersion`, { when, version: crash.version });
+};
 const endSaid = computed(() => endSaidOf(props.end));
 // In front of the reader: a restart waiting, a change under way or just ended, and a boot whose checks failed.
 const prominent = computed(
@@ -143,6 +150,16 @@ const pickChannel = (value: string): void => {
         <p v-if="failedUpdate" class="flex items-start gap-1.5 text-2xs text-warning">
             <Icon name="exclamation-circle" class="shrink-0" />
             <span>{{ failedSentence(failedUpdate.version) }}</span>
+        </p>
+
+        <!-- The newest kernel crash this computer keeps a record of, with the kernel's own line: it restarts by itself
+             after one, so the reader may never have seen it. -->
+        <p v-if="kernelCrash" class="flex items-start gap-1.5 text-2xs text-warning">
+            <Icon name="exclamation-circle" class="shrink-0" />
+            <span class="min-w-0 break-words">
+                {{ crashSentence(kernelCrash) }}
+                <span v-if="kernelCrash.headline" class="block font-mono text-muted">{{ kernelCrash.headline }}</span>
+            </span>
         </p>
 
         <!-- How sandboxes are kept apart from this computer, and when the microVMs the policy asks for are missing. -->

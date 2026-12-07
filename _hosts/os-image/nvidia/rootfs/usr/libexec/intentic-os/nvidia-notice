@@ -1,0 +1,32 @@
+#!/bin/sh
+# The one step NVIDIA's driver needs from a person, over the bottom of the screen at every session start until it is
+# done (the disk's recovery key, when there is one, takes the top). intentic-nvidia-key queued Intentic's key for the
+# firmware's MOK manager, which asks someone at the keyboard to confirm it with a password at the next restart. Shown
+# only while the key waits (`ic os nvidia`): with Secure Boot off, with no NVIDIA card, or once the key is trusted,
+# nothing shows. "Restart now" is the orderly restart, as the bar's.
+set -eu
+answer=$(ic os nvidia --json 2>/dev/null) || exit 0
+[ "$(printf '%s\n' "$answer" | jq -r '.key')" = pending ] || exit 0
+password=$(printf '%s\n' "$answer" | jq -r '.password // empty')
+[ -n "$password" ] || exit 0
+
+details=$(
+    printf 'The graphics card runs on the open driver until this computer trusts the key Intentic signs NVIDIA'"'"'s\n'
+    printf 'driver with. Secure Boot asks a person at the keyboard to say yes to that once, before the system starts:\n\n'
+    printf '  1. Restart the computer.\n'
+    printf '  2. A blue screen says "Press any key to perform MOK management": press a key within 10 seconds.\n'
+    printf '  3. Choose "Enroll MOK", then "Continue", then "Yes".\n'
+    printf '  4. Type the password %s with the number keys above the letters, and press Enter.\n' "$password"
+    printf '  5. Choose "Reboot".\n\n'
+    printf 'If the blue screen goes by, the computer asks again at the next restart, with the same password.\n'
+)
+
+printf '%s\n' "$details" | exec swaynag \
+    --edge bottom --layer overlay \
+    --font 'Noto Sans 12' \
+    --background 292235 --border b6a0ff --border-bottom b6a0ff --text e6e6ef \
+    --button-background 17171f --button-text e6e6ef --details-background 0b0b0f \
+    --message "Your NVIDIA graphics need one step at the next restart: the password is $password" \
+    --detailed-message --detailed-button 'How?' \
+    --button-dismiss-no-terminal 'Restart now' 'ic os reboot' \
+    --dismiss-button 'Later'

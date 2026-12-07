@@ -16,6 +16,12 @@
 # owner (or the agent, with the owner's yes) reboots into it. So moving a channel tag here is releasing the OS: no
 # edition gets one that did not boot first, and none, once the key is in the repository, that is not signed.
 #
+# The NVIDIA image (ghcr.io/intentic/os-desktop-nvidia, the desktop edition with NVIDIA's modules signed by the machine
+# owner key) is a third leg, built only once the key's certificate is committed as _hosts/os-image/signing/mok.pem and
+# its private half is in the OS_MOK_PRIVATE_KEY secret (_hosts/os-image/README.md, "NVIDIA and the machine owner key").
+# Its leg does not hold the other two back: when NVIDIA's modules do not build against a new kernel, or its image does
+# not boot, the run says so and its channel stays on the last image that did, kernel and modules together.
+#
 # GitHub-hosted, not the self-hosted pool: the VM needs /dev/kvm, and bootc-image-builder a rootful podman, which the
 # hosted ubuntu image has and the pool's runners deliberately do not.
 name: OS
@@ -49,7 +55,14 @@ jobs:
       channel: ${{ steps.plan.outputs.channel }}
       version: ${{ steps.plan.outputs.version }}
       push: ${{ steps.plan.outputs.push }}
+      nvidia: ${{ steps.nvidia.outputs.nvidia }}
+      matrix: ${{ steps.nvidia.outputs.matrix }}
     steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+          sparse-checkout: _hosts/os-image/signing
+
       - name: What to build
         id: plan
         env:
@@ -69,30 +82,48 @@ jobs:
             if [ "$EVENT" = push ] || [ "$PUSH_INPUT" = true ]; then echo "push=true" >> "$GITHUB_OUTPUT"; else echo "push=false" >> "$GITHUB_OUTPUT"; fi
           fi
 
+      # The NVIDIA image is the certificate's: committed, it turns the image on, and the secret signs its modules.
+      # Without the secret there is nothing to sign with, so the leg is left out and the run says so.
+      - name: The NVIDIA image
+        id: nvidia
+        env:
+          MOK_KEY: ${{ secrets.OS_MOK_PRIVATE_KEY }}
+        run: |
+          editions='{"edition":"server","name":"os","nvidia":false},{"edition":"desktop","name":"os-desktop","nvidia":false}'
+          nvidia=false
+          if [ ! -f _hosts/os-image/signing/mok.pem ]; then
+            echo "::notice title=No NVIDIA image::_hosts/os-image/signing/mok.pem is not committed, so the NVIDIA image is not built (_hosts/os-image/README.md, NVIDIA and the machine owner key)."
+          elif [ -z "$MOK_KEY" ]; then
+            echo "::warning title=NVIDIA image not built::_hosts/os-image/signing/mok.pem is committed but the OS_MOK_PRIVATE_KEY secret is not set, so the NVIDIA modules cannot be signed and machines on ghcr.io/intentic/os-desktop-nvidia get nothing from this run."
+          else
+            nvidia=true
+            editions="$editions"',{"edition":"desktop","name":"os-desktop-nvidia","nvidia":true}'
+          fi
+          echo "nvidia=$nvidia" >> "$GITHUB_OUTPUT"
+          echo "matrix={\"include\":[$editions]}" >> "$GITHUB_OUTPUT"
+
   # Build an edition, boot it, and push it as the channel's candidate. The desktop leg builds the server edition first
-  # (its base), so it takes longer; side by side, the two take about as long as the desktop leg alone.
+  # (its base), so it takes longer; side by side, the two take about as long as the desktop leg alone. The NVIDIA leg,
+  # when there is one, builds both under its own image, and a failure there cancels neither of the others.
   images:
     needs: plan
-    name: images (${{ matrix.edition }})
+    name: images (${{ matrix.name }})
     runs-on: ubuntu-24.04
     timeout-minutes: 180
+    continue-on-error: ${{ matrix.nvidia }}
     permissions:
       contents: read
       packages: write
     strategy:
       fail-fast: true
-      matrix:
-        include:
-          - edition: server
-            name: os
-          - edition: desktop
-            name: os-desktop
+      matrix: ${{ fromJSON(needs.plan.outputs.matrix) }}
     env:
       OS_ENGINE: sudo podman
       CHANNEL: ${{ needs.plan.outputs.channel }}
       VERSION: ${{ needs.plan.outputs.version }}
       EDITION: ${{ matrix.edition }}
       NAME: ${{ matrix.name }}
+      NVIDIA: ${{ matrix.nvidia }}
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
@@ -134,18 +165,42 @@ jobs:
           sudo udevadm control --reload-rules
           sudo udevadm trigger --name-match=kvm
 
-      - name: Build the ${{ matrix.edition }} edition
+      - name: Build the ${{ matrix.name }} image
+        if: matrix.nvidia != true
         env:
           GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
         run: bash _hosts/os-image/build.sh --edition "$EDITION" --channel "$CHANNEL" --version "$VERSION"
 
-      # The desktop leg is done with the server edition it built on; its image and OCI layout give the boot test's disk
-      # the room. The builder image stays: disk.sh builds in it.
+      # The desktop edition first, then the server edition it was built on goes, for the room the NVIDIA build and its
+      # rechunking take. The private key is written for build.sh, which hands it to the build as a secret no layer
+      # keeps, and deleted whichever way the build ends.
+      - name: Build the NVIDIA image
+        if: matrix.nvidia == true
+        env:
+          GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+          MOK_KEY: ${{ secrets.OS_MOK_PRIVATE_KEY }}
+        run: |
+          bash _hosts/os-image/build.sh --edition desktop --channel "$CHANNEL" --version "$VERSION"
+          sudo podman rmi "ghcr.io/intentic/os:$CHANNEL" || true
+          sudo rm -rf _hosts/os-image/out/oci/os
+          key="$RUNNER_TEMP/mok.key"
+          (umask 077 && printf '%s\n' "$MOK_KEY" > "$key")
+          status=0
+          bash _hosts/os-image/build.sh --edition desktop --nvidia --mok-key "$key" --channel "$CHANNEL" --version "$VERSION" || status=$?
+          rm -f "$key"
+          exit "$status"
+
+      # The desktop leg is done with the server edition it built on, and the NVIDIA leg with its desktop edition too;
+      # their images and OCI layouts give the boot test's disk the room. The builder image stays: disk.sh builds in it.
       - name: Room for the boot test
         if: matrix.edition == 'desktop'
         run: |
           sudo podman rmi "ghcr.io/intentic/os:$CHANNEL" || true
           sudo rm -rf _hosts/os-image/out/oci/os
+          if [ "$NVIDIA" = true ]; then
+            sudo podman rmi "ghcr.io/intentic/os-desktop:$CHANNEL" || true
+            sudo rm -rf _hosts/os-image/out/oci/os-desktop
+          fi
           sudo podman image prune -f
           df -h /
 
@@ -185,6 +240,7 @@ jobs:
           sudo cat _hosts/os-image/out/smoke/journal.txt 2>/dev/null || true
 
   # Both editions booted: sign them, move the channel's tags to them, and for a release make and test the installer.
+  # The NVIDIA image goes with them when its leg booted it; otherwise its channel stays where it was.
   publish:
     needs: [plan, images]
     if: needs.plan.outputs.push == 'true'
@@ -212,15 +268,32 @@ jobs:
         with:
           name: os-digest-os-desktop
           path: ${{ runner.temp }}/digest
+      # Missing when the NVIDIA leg failed, which holds back nothing but the NVIDIA image.
+      - uses: ./.github/actions/download-artifact-retry
+        if: needs.plan.outputs.nvidia == 'true'
+        continue-on-error: true
+        with:
+          name: os-digest-os-desktop-nvidia
+          path: ${{ runner.temp }}/digest
 
       - name: The candidates
         id: digests
+        env:
+          NVIDIA: ${{ needs.plan.outputs.nvidia }}
         run: |
           for name in os os-desktop; do
             digest="$(cat "$RUNNER_TEMP/digest/$name")"
             [[ "$digest" =~ ^sha256:[0-9a-f]{64}$ ]] || { echo "::error::no digest for $name: $digest"; exit 1; }
             echo "$name=$digest" >> "$GITHUB_OUTPUT"
           done
+          if [ "$NVIDIA" = true ]; then
+            digest="$(cat "$RUNNER_TEMP/digest/os-desktop-nvidia" 2>/dev/null || true)"
+            if [[ "$digest" =~ ^sha256:[0-9a-f]{64}$ ]]; then
+              echo "os-desktop-nvidia=$digest" >> "$GITHUB_OUTPUT"
+            else
+              echo "::warning title=NVIDIA image held back::its leg did not build or boot it, so ghcr.io/intentic/os-desktop-nvidia:$CHANNEL stays on the last image that did."
+            fi
+          fi
 
       - uses: ./.github/actions/ghcr-login
         with:
@@ -239,6 +312,7 @@ jobs:
           COSIGN_PASSWORD: ${{ secrets.OS_COSIGN_PASSWORD }}
           OS: ${{ steps.digests.outputs.os }}
           OS_DESKTOP: ${{ steps.digests.outputs.os-desktop }}
+          OS_DESKTOP_NVIDIA: ${{ steps.digests.outputs.os-desktop-nvidia }}
         run: |
           key=_hosts/os-image/signing/os.pub
           if [ ! -f "$key" ]; then
@@ -249,7 +323,9 @@ jobs:
           curl -fsSL --retry 3 -o "$RUNNER_TEMP/cosign" https://github.com/sigstore/cosign/releases/download/v2.6.6/cosign-linux-amd64
           echo "5fa3aa8eb78b8bdb29f129ee080a7581b411fa2240e270174f8b0ce18ef78905  $RUNNER_TEMP/cosign" | sha256sum --check --status
           chmod 0755 "$RUNNER_TEMP/cosign"
-          for ref in "ghcr.io/intentic/os@$OS" "ghcr.io/intentic/os-desktop@$OS_DESKTOP"; do
+          refs=("ghcr.io/intentic/os@$OS" "ghcr.io/intentic/os-desktop@$OS_DESKTOP")
+          [ -z "$OS_DESKTOP_NVIDIA" ] || refs+=("ghcr.io/intentic/os-desktop-nvidia@$OS_DESKTOP_NVIDIA")
+          for ref in "${refs[@]}"; do
             "$RUNNER_TEMP/cosign" sign --yes --key env://COSIGN_PRIVATE_KEY --tlog-upload=false "$ref"
             "$RUNNER_TEMP/cosign" verify --key "$key" --insecure-ignore-tlog=true "$ref" > /dev/null
             echo "signed and verified $ref"
@@ -261,9 +337,12 @@ jobs:
         env:
           OS: ${{ steps.digests.outputs.os }}
           OS_DESKTOP: ${{ steps.digests.outputs.os-desktop }}
+          OS_DESKTOP_NVIDIA: ${{ steps.digests.outputs.os-desktop-nvidia }}
         run: |
           export REGISTRY_AUTH_FILE="$HOME/.docker/config.json"
-          for pair in "os@$OS" "os-desktop@$OS_DESKTOP"; do
+          pairs=("os@$OS" "os-desktop@$OS_DESKTOP")
+          [ -z "$OS_DESKTOP_NVIDIA" ] || pairs+=("os-desktop-nvidia@$OS_DESKTOP_NVIDIA")
+          for pair in "${pairs[@]}"; do
             repo="ghcr.io/intentic/${pair%@*}"
             skopeo copy --preserve-digests "docker://$repo@${pair#*@}" "docker://$repo:$CHANNEL"
             if [ "$CHANNEL" = stable ]; then
@@ -282,6 +361,12 @@ jobs:
         with:
           subject-name: ghcr.io/intentic/os-desktop
           subject-digest: ${{ steps.digests.outputs.os-desktop }}
+          push-to-registry: true
+      - uses: actions/attest-build-provenance@4d101475d8b20a2381f78447822ac1eab6504dd8 # v4.2.2
+        if: steps.digests.outputs.os-desktop-nvidia != ''
+        with:
+          subject-name: ghcr.io/intentic/os-desktop-nvidia
+          subject-digest: ${{ steps.digests.outputs.os-desktop-nvidia }}
           push-to-registry: true
 
       - name: Disk space

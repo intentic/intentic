@@ -4,4 +4,12 @@ export XDG_SESSION_TYPE=wayland
 export XDG_CURRENT_DESKTOP=sway
 export MOZ_ENABLE_WAYLAND=1
 export INTENTIC_KIOSK=1
+# NVIDIA's own driver, on the NVIDIA image once it holds a card (Containerfile.nvidia; on nouveau, its fallback, none of
+# this applies). sway refuses to start on nvidia-drm without --unsupported-gpu, which would leave no session at all.
+# WebKitGTK's DMA-BUF renderer has drawn blank windows on NVIDIA's driver, so the app draws without it there: a
+# precaution, not yet tried on this image with a real card.
+if [ -d /sys/module/nvidia_drm ]; then
+    export WEBKIT_DISABLE_DMABUF_RENDERER=1
+    exec sway --unsupported-gpu --config /usr/share/intentic-os/sway/config
+fi
 exec sway --config /usr/share/intentic-os/sway/config

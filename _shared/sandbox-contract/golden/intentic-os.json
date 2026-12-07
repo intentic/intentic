@@ -21,7 +21,20 @@
       "health": { "verdict": "green", "failed": [] },
       "isolation": "auto",
       "vmRuntime": true,
-      "failedUpdate": { "version": "2026.10.14.0", "digest": "sha256:1111111111111111111111111111111111111111111111111111111111111111", "at": 1791240330000 }
+      "failedUpdate": { "version": "2026.10.14.0", "digest": "sha256:1111111111111111111111111111111111111111111111111111111111111111", "at": 1791240330000 },
+      "kernelCrash": {
+        "at": 1791240000000,
+        "kind": "panic",
+        "headline": "Kernel panic - not syncing: Attempted to kill init! exitcode=0x00000009",
+        "lines": [
+          "BUG: kernel NULL pointer dereference, address: 0000000000000008",
+          "Oops: Oops: 0000 [#1] PREEMPT SMP NOPTI",
+          "CPU: 3 UID: 0 PID: 1 Comm: systemd Not tainted 6.17.7-300.fc44.x86_64 #1 PREEMPT(lazy)",
+          "RIP: 0010:ext4_mb_regular_allocator+0x2b1/0xe30"
+        ],
+        "version": "2026.10.14.0",
+        "digest": "sha256:1111111111111111111111111111111111111111111111111111111111111111"
+      }
     },
     {
       "os": "intentic-os",
@@ -37,7 +50,8 @@
       "health": { "verdict": "red", "failed": ["sandbox work is not running", "dockerd did not answer"] },
       "isolation": "vm",
       "vmRuntime": false,
-      "failedUpdate": null
+      "failedUpdate": null,
+      "kernelCrash": null
     },
     {
       "os": "intentic-os",
@@ -53,7 +67,8 @@
       "health": { "verdict": "unknown", "failed": [] },
       "isolation": "container",
       "vmRuntime": false,
-      "failedUpdate": null
+      "failedUpdate": null,
+      "kernelCrash": null
     }
   ],
   "updateCheck": [
@@ -187,12 +202,45 @@
         { "slug": "lab", "allowed": false, "trusted": false, "socket": false }
       ]
     },
-    { "available": true, "reason": null, "sandboxes": [{ "slug": "work", "allowed": true, "socket": true }] }
+    { "available": true, "reason": null, "sandboxes": [{ "slug": "work", "allowed": true, "socket": true }] },
+    {
+      "available": true,
+      "reason": null,
+      "sandboxes": [
+        {
+          "slug": "work",
+          "allowed": true,
+          "trusted": true,
+          "controllers": true,
+          "kvm": false,
+          "socket": true,
+          "gpuMemory": [{ "region": "drm/0000:03:00.0/vram", "max": 7516192768, "used": 1073741824 }]
+        },
+        { "slug": "lab", "allowed": false, "trusted": false, "controllers": false, "kvm": true, "socket": false, "gpuMemory": null },
+        { "slug": "held", "allowed": true, "trusted": false, "controllers": false, "kvm": false, "socket": false, "gpuMemory": null }
+      ],
+      "gpuMemory": {
+        "available": true,
+        "reason": null,
+        "regions": [{ "region": "drm/0000:03:00.0/vram", "capacity": 8589934592, "reserve": 1073741824, "used": 402653184 }]
+      }
+    },
+    {
+      "available": true,
+      "reason": null,
+      "sandboxes": [{ "slug": "work", "allowed": true, "trusted": false, "controllers": false, "kvm": false, "socket": true, "gpuMemory": null }],
+      "gpuMemory": {
+        "available": false,
+        "reason": "No graphics card here reports its memory to the kernel's device memory controller (amdgpu, xe and nouveau do; i915 and NVIDIA's own driver do not), so a sandbox that draws can take the graphics memory the screen needs.",
+        "regions": []
+      }
+    }
   ],
   "devicesStatus": [
     {
       "controllers": { "available": true, "reason": null },
       "kvm": { "available": true, "reason": null },
+      "ntsync": { "available": true, "reason": null },
       "sandboxes": [
         { "slug": "games", "controllers": true, "kvm": false },
         { "slug": "lab", "controllers": false, "kvm": false },
@@ -204,6 +252,10 @@
       "kvm": {
         "available": false,
         "reason": "This computer offers no hardware virtualization (there is no /dev/kvm): it is switched off in the firmware settings, or the processor has none."
+      },
+      "ntsync": {
+        "available": false,
+        "reason": "This computer has no /dev/ntsync (its kernel's ntsync module is not loaded), so Windows programs in Wine synchronize through wineserver, more slowly."
       },
       "sandboxes": []
     }
