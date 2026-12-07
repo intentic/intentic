@@ -1,4 +1,5 @@
 <script setup lang="ts">
+import type { SandboxSummary } from "@intentic/api-contract";
 import { computed, ref, TransitionGroup } from "vue";
 import type { MenuItem } from "primevue/menuitem";
 import { RouterLink, useRoute, useRouter } from "vue-router";
@@ -6,6 +7,9 @@ import { Beacon, ContextMenu, SandboxLogo, ui } from "@intentic/ui";
 import Icon from "@intentic/ui/icon";
 import { useT } from "@intentic/ui/i18n";
 import { useSandbox } from "../../client/sandbox/useSandbox";
+import { fadedPresence, presenceOf } from "../../client/sandbox/wake/sandboxPresence";
+import SandboxPresenceDot from "../../components/rail/SandboxPresenceDot.vue";
+import { presenceNote } from "../sandbox/gates/switcherRows";
 import { useTier } from "../../client/sandbox/useTier";
 import { tileAction } from "../../models/home/homeFacts";
 import { arrangedSandboxes, sandboxOrder } from "../../models/home/sandboxOrder";
@@ -125,11 +129,21 @@ const openTileMenu = (event: MouseEvent, id: string): void => {
 // Each tile's badge reads its own sandbox's count through the sandbox it stands in (HomeTileBadge.vue), from the same
 // cache entry these readings fill.
 const readings = useHomeAttention();
+// WHETHER EACH IS AWAKE, as a dot in its tile's lower right corner (client/sandbox/wake/sandboxPresence.ts), the same dot
+// Intentic OS's bar wears, so a sandbox reads the same on both. A tile is faded only when it cannot be reached now: one
+// asleep opens at a press and is not dimmed as if it were broken, as it was while dimming meant "its last read failed".
+const presenceAt = (box: SandboxSummary) => presenceOf(box, readings.value.get(box.id));
+const presenceWords = (box: SandboxSummary) => presenceNote(box, readings.value.get(box.id));
 // A run about a sandbox that has its tile (its setup still finishing, a sync, a recreate) turns on that tile, with its line
 // in the hover, rather than standing as a second tile with the same letters (processTiles.ts `foldedOnSandbox`).
 const { list: processes } = useFaceProcesses();
 const runOf = (id: string) => sandboxRunOf(processes.value, id);
-const noteOf = (id: string): string => {
+const noteOf = (box: SandboxSummary): string => {
+    const presence = presenceWords(box);
+    const rest = actionNoteOf(box.id);
+    return presence === undefined ? rest : `${presence} · ${rest}`;
+};
+const actionNoteOf = (id: string): string => {
     const run = runOf(id);
     if (run !== undefined) {
         return processNote(run);
@@ -150,7 +164,10 @@ const selected = (id: string): boolean =>
     (routeSandbox(route) ?? (route.name === `home` ? sandbox.activeSandboxId.value : undefined)) === id &&
     !newSandboxPageShown(route, newSandbox.value) &&
     processAskedBy(route) === undefined;
-const labelOf = (id: string, name: string): string => t(`home.sandboxAttention`, { name, count: readings.value.get(id)?.needsYou ?? `—` });
+const labelOf = (box: SandboxSummary): string =>
+    [t(`home.sandboxAttention`, { name: box.name, count: readings.value.get(box.id)?.needsYou ?? `—` }), presenceWords(box)]
+        .filter((part) => part !== undefined)
+        .join(` · `);
 // THIS COMPUTER, in the desktop app: a place of the same rank as the sandboxes, first on this rail as it is first in the
 // switcher (SandboxSwitcher.vue), so the way there is where the way to every sandbox is. One press, since there is
 // nothing to select first: the app shows it in this window's place. Never dragged, its place and its Alt+0 being fixed.
@@ -210,17 +227,20 @@ const choose = (id: string, input: `click` | `enter`): void => {
             v-for="box in boxes"
             :key="box.id"
             class="flex w-full shrink-0 items-center gap-1 rounded-xl"
-            :class="{ 'opacity-40': readings.get(box.id)?.unreachable, 'ring-2 ring-link': selected(box.id) }"
+            :class="{ 'ring-2 ring-link': selected(box.id) }"
         >
             <button
                 type="button"
                 class="relative flex min-w-0 flex-1 items-center gap-3 rounded-xl p-2 text-left hover:bg-content/5 focus-visible:outline focus-visible:outline-2 focus-visible:outline-link"
-                :aria-label="labelOf(box.id, box.name)"
+                :aria-label="labelOf(box)"
                 :aria-current="selected(box.id) ? 'true' : undefined"
                 @click="choose(box.id, 'click')"
                 @keydown.enter.prevent="choose(box.id, 'enter')"
             >
-                <SandboxLogo :size="36" :image="box.image ?? null" :name="box.name" />
+                <span class="relative flex shrink-0">
+                    <SandboxLogo :size="36" :image="box.image ?? null" :name="box.name" :class="{ 'opacity-40 grayscale': fadedPresence(presenceAt(box)) }" />
+                    <SandboxPresenceDot :presence="presenceAt(box)" />
+                </span>
                 <span class="min-w-0 flex-1 truncate">{{ box.name }}</span>
                 <InSandbox :sandbox-id="box.id"><HomeTileBadge class="text-[0.625rem]" /></InSandbox>
             </button>
@@ -252,8 +272,8 @@ const choose = (id: string, input: `click` | `enter`): void => {
         <HomeNoSandbox v-if="!boxes.length" nested />
     </nav>
     <!-- On a desktop, the tiles of the shell's own rail (ShellDesktop.vue draws the rail around them, account included),
-         worn like every other tile: the same size, selection and corner chip. Only what needs you is counted; a quiet box
-         wears nothing, and one that has not answered is dimmed rather than counted. -->
+         worn like every other tile: the same size, selection and corner chip. Only what needs you is counted, in the upper
+         right; whether it is awake is the dot in the lower right, and only one that cannot be reached now is faded. -->
     <div
         v-else
         ref="list"
@@ -288,11 +308,11 @@ const choose = (id: string, input: `click` | `enter`): void => {
                 :class="
                     drag.carried.value === box.id
                         ? 'pointer-events-none'
-                        : { 'opacity-40': readings.get(box.id)?.unreachable, 'ui-row-select-on': selected(box.id) }
+                        : { 'ui-row-select-on': selected(box.id) }
                 "
-                :aria-label="labelOf(box.id, box.name)"
+                :aria-label="labelOf(box)"
                 :aria-current="selected(box.id) ? 'true' : undefined"
-                v-tooltip.right="drag.carried.value === undefined && { title: box.name, note: noteOf(box.id) }"
+                v-tooltip.right="drag.carried.value === undefined && { title: box.name, note: noteOf(box) }"
                 @pointerdown="drag.press($event, box.id)"
                 @click="choose(box.id, 'click')"
                 @keydown.enter.prevent="choose(box.id, 'enter')"
@@ -304,11 +324,17 @@ const choose = (id: string, input: `click` | `enter`): void => {
                     aria-hidden="true"
                 ></span>
                 <template v-else>
-                    <span class="icon-rail-picture pointer-events-none flex items-center justify-center overflow-hidden rounded-md">
+                    <span
+                        class="icon-rail-picture pointer-events-none flex items-center justify-center overflow-hidden rounded-md"
+                        :class="{ 'opacity-40 grayscale': fadedPresence(presenceAt(box)) }"
+                    >
                         <SandboxLogo :image="box.image ?? null" :name="box.name" class="pointer-events-none rounded-md" />
                     </span>
                     <InSandbox :sandbox-id="box.id"><HomeTileBadge class="icon-rail-mark absolute right-0.5 top-0.5" /></InSandbox>
+                    <!-- The lower right corner says what goes on there: a run about the sandbox (its setup, a sync), else
+                         whether it is awake. -->
                     <TileMark v-if="runOf(box.id)" name="spinner" spin :class="[RUNNING_MARK_CLASS, `icon-rail-mark absolute bottom-0.5 right-0.5`]" />
+                    <SandboxPresenceDot v-else :presence="presenceAt(box)" />
                 </template>
             </button>
         </TransitionGroup>

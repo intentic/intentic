@@ -9243,6 +9243,8 @@
             "leftStillListedHeader": "Opuszczono, ale nadal na liście",
             "asleep": "uśpiona: otworzy się po wybraniu",
             "asleepShort": "śpi",
+            "awake": "aktywny",
+            "agentsWorking": "{count} agent pracuje | {count} agenci pracują | {count} agentów pracuje",
             "starting": "uruchamia się: za chwilę gotowa",
             "notAnswering": "Nie odpowiada",
             "sandboxes": "Sandboksy",

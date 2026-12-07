@@ -547,7 +547,11 @@ flowchart LR
   itself, while the rail stays its own solid material, so system and sandbox read as two layers. With the wallpaper
   set to None the bar wears the rail's ground one shade deeper, as before. Its places are marks only with no ground
   behind them, the one the screen is in at full strength and the others dimmed (on the desktop no sandbox is lit), each
-  sandbox's count small in its tile's lower right corner. Since the rail draws no logo there, the bar keeps what the logo does
+  sandbox's count small in its tile's upper right corner and whether it is awake as a dot in its lower right
+  (`components/rail/SandboxPresenceDot.vue`, from `client/sandbox/wake/sandboxPresence.ts`: green awake, green pulsing while
+  its agents work, red not answering, nothing asleep). The app's rail, Home's list on a phone and the phone's sandbox bar
+  wear the same dot in the same corner, and everywhere only a sandbox that cannot be reached now is faded, so one asleep
+  never looks broken. Since the rail draws no logo there, the bar keeps what the logo does
   besides drawing (`features/sandbox/gates/switching/switcherDuties.ts`), and a press on the open sandbox opens its settings. A
   press on This computer in its own window opens Devices. A press on another place is an `intentic://shell` link
   (`open=desktop`, `open=device`, `open=sandbox&id=…`), so the app moves its window to that place's Space; the desktop's

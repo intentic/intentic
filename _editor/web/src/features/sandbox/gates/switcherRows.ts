@@ -1,6 +1,8 @@
 import type { IconName } from "@intentic/ui";
 import { t } from "@intentic/ui/i18n";
-import type { SandboxAnswer } from "../../../client/sandbox/wake/sandboxAnswer";
+import type { SandboxSummary } from "@intentic/api-contract";
+import { type SandboxAnswer, sleepingOn } from "../../../client/sandbox/wake/sandboxAnswer";
+import { type PresenceReading, presenceOf } from "../../../client/sandbox/wake/sandboxPresence";
 
 // What a removal takes with it is about words rather than wiring. Pure, so it is pinned by a test instead of by
 // reading a template.
@@ -39,6 +41,29 @@ export const answerNote = (answer: SandboxAnswer, machine?: string): { readonly 
         case `not-answering`:
             return { text: t(`sandbox.sandboxSwitcher.notAnswering`).toLocaleLowerCase(), ink: `text-warning` };
         case `answering`:
+        case `unknown`:
+            return undefined;
+    }
+};
+
+// WHAT A SANDBOX'S PRESENCE DOT SAYS (client/sandbox/wake/sandboxPresence.ts), in the words its tile's hover and accessible
+// name carry, since the dot is not read out. A hover's note is a few words, so asleep is the short word here.
+export const presenceNote = (sandbox: SandboxSummary, reading: PresenceReading | undefined): string | undefined => {
+    switch (presenceOf(sandbox, reading)) {
+        case `working`: {
+            const count = reading?.working ?? 0;
+            return t(`sandbox.sandboxSwitcher.agentsWorking`, { count }, count);
+        }
+        case `awake`:
+            return t(`sandbox.sandboxSwitcher.awake`);
+        case `starting`:
+            return answerNote(`starting`)?.text;
+        case `asleep`:
+            return t(`sandbox.sandboxSwitcher.asleepShort`);
+        case `away`:
+            return answerNote(`unwakeable`, sleepingOn(sandbox))?.text;
+        case `fault`:
+            return answerNote(`not-answering`)?.text;
         case `unknown`:
             return undefined;
     }

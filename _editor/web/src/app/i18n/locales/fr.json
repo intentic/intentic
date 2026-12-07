@@ -9833,6 +9833,8 @@
             "leftStillListedHeader": "Quitté, mais toujours répertorié",
             "asleep": "en veille : s’ouvre lorsque vous le sélectionnez",
             "asleepShort": "en veille",
+            "awake": "éveillé",
+            "agentsWorking": "{count} agent au travail | {count} agents au travail",
             "starting": "démarrage : prêt dans un instant",
             "notAnswering": "Ne répond pas",
             "sandboxes": "Sandboxes",

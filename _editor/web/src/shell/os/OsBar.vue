@@ -21,11 +21,14 @@
      background too many.) A press on the sandbox open opens its settings, as its logo at the rail's top does where there
      is one, and a press on This computer while there opens its own page, Devices; a press on another moves the screen to
      its Space, as Super+N does.
-     Each carries what waits for its reader there as a small count in its tile's lower right corner, never dimmed, and
-     inside the tile: the strip scrolls, so it clips whatever stands out of a tile, above or below. One whose machine does
-     not answer is drawn faded further and grey, as the phone's sandbox bar does (rail/phone/PhoneSandboxBar.vue). The
-     rail draws no
-     logo on this screen, so the bar keeps what the logo does besides drawing (switcherDuties.ts).
+     Each carries what waits for its reader there as a small count in its tile's upper right corner, and whether it is
+     awake as a dot in its lower right (components/rail/SandboxPresenceDot.vue: green awake, pulsing while its agents work,
+     nothing asleep), both never dimmed and inside the tile: the strip scrolls, so it clips whatever stands out of a tile,
+     above or below. The logo's strength says where the screen is, so being awake had to be said another way, and it is
+     said as the app's rail says it, in the same corners (2026-12-07; the count was in the lower right until then). One
+     that cannot be reached now (not answering, or asleep on a computer that is off) is drawn faded further and grey, as
+     everywhere sandboxes are listed (client/sandbox/wake/sandboxPresence.ts `fadedPresence`). The rail draws no logo on
+     this screen, so the bar keeps what the logo does besides drawing (switcherDuties.ts).
      In the middle the day and the time, and before them, while a sandbox's window has the keyboard, that sandbox's logo
      and name, as the compositor attests it: a sandbox the owner trusts with their own apps draws windows with no frame
      and no title, so the bar says whose window is being typed into (2026-12-07); an ordinary sandbox's in its frame's
@@ -55,6 +58,9 @@ import { useRouter } from "vue-router";
 import { localFace } from "../../app/environments/local";
 import { useAccount } from "../../client/auth/useAccount";
 import { useSandbox } from "../../client/sandbox/useSandbox";
+import { fadedPresence, presenceOf, type SandboxPresence } from "../../client/sandbox/wake/sandboxPresence";
+import SandboxPresenceDot from "../../components/rail/SandboxPresenceDot.vue";
+import { presenceNote } from "../../features/sandbox/gates/switcherRows";
 import { recordedUntilListed } from "../../features/sandbox/gates/switcherPlace";
 import { openSandboxSettings, useSwitcherDuties } from "../../features/sandbox/gates/switching/switcherDuties";
 import { useSandboxAttention } from "../../features/sandbox/overview/sandboxAttention";
@@ -103,7 +109,13 @@ interface BarBox {
     readonly id: string;
     readonly name: string;
     readonly image: string | null;
+    // Whether it is awake, and the words for it; none in This computer's window, which reads no sandbox.
+    readonly presence?: SandboxPresence | undefined;
+    readonly note?: string | undefined;
 }
+// Every sandbox's reading at the across-sandboxes store's ambient pace, the open one's too, since its presence dot needs
+// what works there; its count is still its own, as its rail's logo wears it, on the desktop as well.
+const readings = local ? undefined : useHomeAttention({ everyMs: 45_000 });
 // Until This computer's window has had the account's own list, the app's record of what the workspace last listed
 // (switcherPlace.ts `recordedUntilListed`).
 const boxes = computed<readonly BarBox[]>(() => {
@@ -111,7 +123,10 @@ const boxes = computed<readonly BarBox[]>(() => {
     if (recording !== undefined) {
         return recording.map((entry) => ({ id: entry.id, name: entry.name, image: entry.image ?? null }));
     }
-    return arrangedSandboxes(sandbox.sandboxes.value).map((box) => ({ id: box.id, name: box.name, image: box.image ?? null }));
+    return arrangedSandboxes(sandbox.sandboxes.value).map((box) => {
+        const reading = readings?.value.get(box.id);
+        return { id: box.id, name: box.name, image: box.image ?? null, presence: presenceOf(box, reading), note: presenceNote(box, reading) };
+    });
 });
 // THE PLACE THE SCREEN IS IN, lit: This computer in its own window, or the sandbox open, its Space with nothing opened in
 // it yet included. On the desktop (features/home/osDesktop.ts) the sandbox open stays the workspace's, but nothing is
@@ -123,13 +138,9 @@ const desktopPress = opensDesktop();
 const open = computed(() => (local ? undefined : sandbox.activeSandboxId.value));
 const current = computed(() => (onTheDesktop.value ? undefined : open.value));
 
-// The others' counts at the across-sandboxes store's ambient pace; the open one's own, as its rail's logo wears it, on
-// the desktop as well.
-const readings = local ? undefined : useHomeAttention({ everyMs: 45_000, skip: () => sandbox.activeSandboxId.value });
 const own = local ? undefined : useSandboxAttention().badge;
 const waitingFor = (id: string): number => (id === open.value ? (own?.value?.count ?? 0) : (readings?.value.get(id)?.needsYou ?? 0));
 const badgeOf = (id: string) => (id === open.value ? own?.value : waitingFor(id) > 0 ? { count: waitingFor(id) } : undefined);
-const unreachable = (id: string): boolean => readings?.value.get(id)?.unreachable === true;
 
 const desktopTip = computed<TooltipValue>(() => ({ title: t(`shell.os.desktop`), note: t(`shell.os.desktopShortcut`) }));
 const thisComputerTip = computed<TooltipValue>(() => ({
@@ -150,6 +161,7 @@ const tipOf = (box: BarBox, index: number): TooltipValue => {
     const count = waitingFor(box.id);
     const parts = [
         box.id === current.value ? t(`shared.settings`) : undefined,
+        box.note,
         count > 0 && box.id !== current.value ? t(`home.otherSandboxes.needing`, { count }, count) : undefined,
         index < 9 ? t(`shell.os.shortcut`, { number: index + 1 }) : undefined,
     ].filter((part) => part !== undefined);
@@ -157,10 +169,10 @@ const tipOf = (box: BarBox, index: number): TooltipValue => {
 };
 const labelOf = (box: BarBox): string => {
     if (box.id === current.value) {
-        return t(`sandbox.sandboxSwitcher.settingsOf`, { name: box.name });
+        return [t(`sandbox.sandboxSwitcher.settingsOf`, { name: box.name }), box.note].filter((part) => part !== undefined).join(` · `);
     }
     const count = waitingFor(box.id);
-    return count > 0 ? `${box.name} · ${t(`home.otherSandboxes.needing`, { count }, count)}` : box.name;
+    return [box.name, box.note, count > 0 ? t(`home.otherSandboxes.needing`, { count }, count) : undefined].filter((part) => part !== undefined).join(` · `);
 };
 const press = (box: BarBox): void => {
     if (box.id === current.value) {
@@ -311,11 +323,11 @@ if (panels) {
                 v-tooltip.bottom="tipOf(box, index)"
                 @click="press(box)"
             >
-                <!-- The logo alone is dimmed, so the count beside it keeps its full colour. -->
+                <!-- The logo alone is dimmed, so the count and the dot beside it keep their full colour. -->
                 <span
                     class="icon-rail-picture flex items-center justify-center overflow-hidden rounded transition-opacity"
                     :class="
-                        unreachable(box.id)
+                        fadedPresence(box.presence)
                             ? `opacity-30 grayscale`
                             : box.id === current
                               ? `opacity-100`
@@ -325,6 +337,7 @@ if (panels) {
                     <SandboxLogo :image="box.image" :name="box.name" />
                 </span>
                 <ViewBadgeChip :badge="badgeOf(box.id)" class="icon-rail-mark os-bar-mark pointer-events-none absolute" aria-hidden="true" />
+                <SandboxPresenceDot :presence="box.presence" class="os-bar-presence" />
             </button>
             <button
                 v-if="!local"
@@ -480,15 +493,21 @@ if (panels) {
     outline-offset: -2px;
 }
 
-/* A sandbox's count in its tile's lower right corner, inside the tile with its ring, since the strip clips what stands
+/* A sandbox's count in its tile's upper right corner, inside the tile with its ring, since the strip clips what stands
    out: tighter than the chip's own measures (ViewBadgeChip.vue, 1.6em with a 2px ring), which the bar's 30px has no
    room for. Unlayered, so these win over the chip's utilities. */
 .os-bar-mark {
-    bottom: 1px;
+    top: 1px;
     right: 1px;
     height: 1.4em;
     min-width: 1.4em;
     padding-inline: 0.2em;
     --tw-ring-shadow: 0 0 0 1px var(--ui-tile-ground);
+}
+
+/* Its presence dot in the lower right, as close to the corner as the count above it. */
+.os-bar-presence {
+    bottom: 1px;
+    right: 1px;
 }
 </style>

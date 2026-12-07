@@ -41,9 +41,13 @@ describe(`clusterOf`, () => {
         });
     });
 
-    it(`marks a box whose last read went unanswered`, () => {
+    it(`fades only a box that cannot be reached now, as the caller judges it`, () => {
         const readings = new Map<string, AttentionReading>([[`b`, { needsYou: undefined, unreachable: true }]]);
-        expect(clusterOf([box(`b`)], undefined, readings).slots[0]).toMatchObject({ unreachable: true, needsYou: 0 });
+        const slots = clusterOf([box(`b`), box(`c`)], undefined, readings, [], { faded: (id) => id === `c` }).slots;
+        expect(slots.map((slot) => [slot.id, slot.faded, slot.needsYou])).toEqual([
+            [`b`, false, 0],
+            [`c`, true, 0],
+        ]);
     });
 
     it(`names every other box, the folded ones too`, () => {

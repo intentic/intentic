@@ -5,6 +5,7 @@
 import type { Tip } from "@intentic/ui";
 import type { IconName } from "@intentic/ui/icons";
 import { RouterLink, type RouteLocationRaw } from "vue-router";
+import { RAIL_DOT, type RailDot } from "../../../components/rail/railDot";
 import RailIcon from "../RailIcon.vue";
 
 const {
@@ -28,7 +29,7 @@ const {
      * reader (`warning`), a good standing state (`success`), or a computer of the owner's being heard (`recording`, red,
      * the light a camera or a microphone wears while it is on).
      */
-    dot?: `live` | `busy` | `warning` | `success` | `recording` | undefined;
+    dot?: RailDot | undefined;
     /** Can't be pressed right now (the sandbox not answering): drawn faint and taken out of the tab order. */
     inert?: boolean;
     /** The flight's key and group while the rail folds and unrolls (railMorph.ts). */
@@ -37,7 +38,6 @@ const {
 }>();
 const emit = defineEmits<{ press: [] }>();
 
-const DOT = { live: `bg-subtle`, busy: `bg-link motion-safe:animate-pulse`, warning: `bg-warning`, success: `bg-success`, recording: `bg-danger` } as const;
 </script>
 
 <template>
@@ -55,6 +55,6 @@ const DOT = { live: `bg-subtle`, busy: `bg-link motion-safe:animate-pulse`, warn
         @click="to === undefined && emit(`press`)"
     >
         <RailIcon :section="section" :fallback="icon" class="icon-rail-glyph icon-rail-tool-glyph" />
-        <span v-if="dot !== undefined" class="icon-rail-dot absolute rounded-full" :class="DOT[dot]" aria-hidden="true"></span>
+        <span v-if="dot !== undefined" class="icon-rail-dot absolute rounded-full" :class="RAIL_DOT[dot]" aria-hidden="true"></span>
     </component>
 </template>

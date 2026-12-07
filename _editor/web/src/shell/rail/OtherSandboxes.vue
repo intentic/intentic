@@ -17,6 +17,7 @@ import { useT } from "@intentic/ui/i18n";
 import { computed } from "vue";
 import { RouterLink, useRoute } from "vue-router";
 import { useSandbox } from "../../client/sandbox/useSandbox";
+import { fadedPresence, presenceOf } from "../../client/sandbox/wake/sandboxPresence";
 import { recordedUntilListed, useFolderPlace } from "../../features/sandbox/gates/switcherPlace";
 import type { AttentionReading } from "../../models/home/homeFacts";
 import { localRailUnrolled } from "../../models/home/masterRail";
@@ -60,13 +61,19 @@ const others = computed((): readonly OtherBox[] => {
     }
     return recording.map((entry) => ({ id: entry.id, name: entry.name, image: entry.image ?? null, tier: entry.shared ? `guest` : `owner` }));
 });
+// Faded only when it cannot be reached now (client/sandbox/wake/sandboxPresence.ts), as its tile is when the rail unrolls.
+// Too small for the presence dot, which the unrolled tiles wear: the circles say which sandboxes there are and which waits.
+const fadedOf = (id: string): boolean => {
+    const box = sandbox.sandboxes.value.find((row) => row.id === id);
+    return box !== undefined && fadedPresence(presenceOf(box, readings.value.get(id)));
+};
 const cluster = computed(() =>
     clusterOf(
         others.value,
         sandbox.activeSandboxId.value,
         readings.value,
         local ? place.arranged.value : sandboxOrder.value,
-        { making: making.value, ready: local ? undefined : readySandboxes.value },
+        { making: making.value, ready: local ? undefined : readySandboxes.value, faded: local ? undefined : fadedOf },
     ),
 );
 
@@ -170,7 +177,7 @@ const label = computed(() =>
                 :data-rail-key="`sandbox:${slot.id}`"
                 data-rail-into="sandboxes"
                 class="icon-rail-cluster-circle absolute flex items-center justify-center rounded-full font-semibold"
-                :class="{ 'opacity-40 grayscale': slot.unreachable, 'bg-card': slot.image, 'bg-overlay text-content': !slot.image }"
+                :class="{ 'opacity-40 grayscale': slot.faded, 'bg-card': slot.image, 'bg-overlay text-content': !slot.image }"
                 :style="at(index)"
             >
                 <SandboxLogo :image="slot.image" :name="slot.name" class="rounded-full [&_span]:text-inherit" />

@@ -22,7 +22,7 @@ export interface AttentionSource {
     readonly reachable: (id: string) => boolean;
     readonly onScreen: Readonly<Ref<boolean>>;
     // `fresh` asks the daemon again even when another reader of the same entry has just asked.
-    readonly read: (id: string, fresh: boolean) => Promise<{ readonly needsYou: number }>;
+    readonly read: (id: string, fresh: boolean) => Promise<{ readonly needsYou: number; readonly working?: number }>;
 }
 
 // Each sandbox's read through its scope (client/sandbox/scope), as one cache entry: Home's rail, the sandbox rail's door to
@@ -46,7 +46,7 @@ const attentionSource = (): AttentionSource => {
     };
 };
 
-// What each sandbox holds for its reader, as Home's tiles count it. Mounted by Home's rail and by the sandbox rail's
+// What each sandbox holds for its reader, as Home's tiles count it, and how many of its agents work (its presence dot). Mounted by Home's rail and by the sandbox rail's
 // door to Home: unmounting stops the ambient calls to other sandboxes.
 export function useHomeAttention({ everyMs = 15_000, skip = () => undefined }: AttentionPace = {}, source: AttentionSource = attentionSource()) {
     const { sandboxes } = source;
@@ -61,7 +61,7 @@ export function useHomeAttention({ everyMs = 15_000, skip = () => undefined }: A
         pending.add(id);
         void source.read(id, fresh)
             .then(
-                (answer) => update(id, answer.needsYou),
+                (answer) => update(id, answer),
                 () => update(id, undefined),
             )
             .finally(() => pending.delete(id));
@@ -72,9 +72,9 @@ export function useHomeAttention({ everyMs = 15_000, skip = () => undefined }: A
             read(box.id);
         }
     };
-    const update = (id: string, count: number | undefined): void => {
+    const update = (id: string, answer: { readonly needsYou: number; readonly working?: number } | undefined): void => {
         if (!disposed) {
-            readings.value = new Map(readings.value).set(id, mergeAttention(readings.value.get(id), count));
+            readings.value = new Map(readings.value).set(id, mergeAttention(readings.value.get(id), answer));
         }
     };
     watch(() => [source.onScreen.value, asked().map((box) => box.id)], poll, { immediate: true });

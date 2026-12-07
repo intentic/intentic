@@ -1,4 +1,5 @@
-import { answerNote, removalTakes } from "./switcherRows";
+import { sandboxSummary } from "../../../testing/sandboxSummary";
+import { answerNote, presenceNote, removalTakes } from "./switcherRows";
 
 // A user removed a sandbox without being told its connected accounts went with it.
 
@@ -32,5 +33,23 @@ describe(`answerNote`, () => {
 
     it(`says nothing for a box that answers, or one not read yet`, () => {
         expect([answerNote(`answering`), answerNote(`unknown`)]).toEqual([undefined, undefined]);
+    });
+});
+
+// The presence dot is not read out, so its tile's hover and label say what it shows, in a hover's few words.
+describe(`presenceNote`, () => {
+    const own = sandboxSummary({ id: `own` });
+    const sleeping = sandboxSummary({ id: `own`, sleep: { heardAt: `2026-12-07T10:00:00.000Z`, wakeable: true } });
+
+    it(`says awake, how many agents work, or asleep in one word`, () => {
+        expect(presenceNote(own, { unreachable: false })).toBe(`awake`);
+        expect(presenceNote(own, { unreachable: false, working: 1 })).toBe(`1 agent working`);
+        expect(presenceNote(own, { unreachable: false, working: 3 })).toBe(`3 agents working`);
+        expect(presenceNote(sleeping, { unreachable: true })).toBe(`asleep`);
+    });
+
+    it(`says a fault as the switcher does, and nothing before anything is read`, () => {
+        expect(presenceNote(own, { unreachable: true })).toBe(`not answering`);
+        expect(presenceNote(own, undefined)).toBeUndefined();
     });
 });

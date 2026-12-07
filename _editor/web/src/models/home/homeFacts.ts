@@ -23,11 +23,17 @@ export const orderedSandboxes = <T extends { id: string; name: string; tier: str
 
 export interface AttentionReading {
     readonly needsYou?: number;
+    // How many of its agents work, as its last answer said (a sandbox's presence dot, client/sandbox/wake/sandboxPresence.ts);
+    // absent once a read fails, since nothing then says they still do.
+    readonly working?: number | undefined;
     readonly unreachable: boolean;
 }
 
-export const mergeAttention = (previous: AttentionReading | undefined, count: number | undefined): AttentionReading =>
-    count === undefined ? { needsYou: previous?.needsYou, unreachable: true } : { needsYou: count, unreachable: false };
+// One poll's answer, or undefined when it failed: the count of what waits for the reader is kept from before, never zeroed.
+export const mergeAttention = (previous: AttentionReading | undefined, answer: { readonly needsYou: number; readonly working?: number } | undefined): AttentionReading =>
+    answer === undefined
+        ? { needsYou: previous?.needsYou, unreachable: true }
+        : { needsYou: answer.needsYou, working: answer.working, unreachable: false };
 
 export const tileAction = (input: `click` | `enter`, sameTile: boolean, elapsed: number): `select` | `enter` =>
     input === `enter` || (sameTile && elapsed >= 0 && elapsed <= 300) ? `enter` : `select`;

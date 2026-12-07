@@ -22,9 +22,12 @@ describe(`home tiles`, () => {
     });
     test(`unanswered is unknown and a failed refresh retains the last count`, () => {
         expect(mergeAttention(undefined, undefined)).toEqual({ needsYou: undefined, unreachable: true });
-        expect(mergeAttention(undefined, 0)).toEqual({ needsYou: 0, unreachable: false });
+        expect(mergeAttention(undefined, { needsYou: 0 })).toEqual({ needsYou: 0, unreachable: false });
         expect(mergeAttention({ needsYou: 4, unreachable: false }, undefined)).toEqual({ needsYou: 4, unreachable: true });
-        expect(mergeAttention({ needsYou: 4, unreachable: true }, 2)).toEqual({ needsYou: 2, unreachable: false });
+        expect(mergeAttention({ needsYou: 4, unreachable: true }, { needsYou: 2 })).toEqual({ needsYou: 2, unreachable: false });
+        // What works there is the last answer's alone: a failed read says nothing of it.
+        expect(mergeAttention(undefined, { needsYou: 1, working: 2 })).toEqual({ needsYou: 1, working: 2, unreachable: false });
+        expect(mergeAttention({ needsYou: 1, working: 2, unreachable: false }, undefined)).toEqual({ needsYou: 1, unreachable: true });
     });
     test(`first click selects immediately; double press and Enter enter`, () => {
         expect(tileAction(`click`, false, 0)).toBe(`select`);

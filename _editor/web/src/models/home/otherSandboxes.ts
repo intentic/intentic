@@ -32,8 +32,9 @@ export interface ClusterSlot {
     readonly image: string | null;
     // How many cards wait for the reader there; 0 when none or not answered yet.
     readonly needsYou: number;
-    // Its last read went unanswered: drawn dim, as Home dims its tile.
-    readonly unreachable: boolean;
+    // It cannot be reached now (client/sandbox/wake/sandboxPresence.ts `fadedPresence`): drawn faded, as its tile is on
+    // Home's rail. One merely asleep is not, since it opens at a press.
+    readonly faded: boolean;
     // Being made: ringed while it runs, its point warning when it asks something and danger when it stopped.
     readonly making?: MakingState | undefined;
     // Made while the reader was elsewhere and not opened since: the point Home's tile wears for it.
@@ -56,6 +57,8 @@ const CIRCLES = 3;
 export interface ClusterExtras {
     readonly making?: MakingBox | undefined;
     readonly ready?: ReadonlySet<string> | undefined;
+    // Whether a box cannot be reached now; none known, none faded (a folder window reads no sandbox).
+    readonly faded?: ((id: string) => boolean) | undefined;
 }
 
 /** The circle's id for the sandbox being made: its row's, or a stand-in while it has none. */
@@ -74,7 +77,7 @@ export const clusterOf = (
     arranged: readonly string[] = [],
     extras: ClusterExtras = {},
 ): Cluster => {
-    const { making, ready } = extras;
+    const { making, ready, faded } = extras;
     const listed = orderedSandboxes(
         // The row being made is drawn once, as the sandbox being made, even once the list has it.
         boxes.filter((box) => box.id !== activeId && (making?.id === undefined || box.id !== making.id)),
@@ -85,14 +88,14 @@ export const clusterOf = (
             name: box.name,
             image: box.image ?? null,
             needsYou: readings.get(box.id)?.needsYou ?? 0,
-            unreachable: readings.get(box.id)?.unreachable ?? false,
+            faded: faded?.(box.id) ?? false,
             ready: ready?.has(box.id) === true,
         }),
     );
     const made: readonly ClusterSlot[] =
         making === undefined || making.id === activeId
             ? []
-            : [{ id: making.id ?? MAKING_SLOT_ID, name: making.name, image: null, needsYou: 0, unreachable: false, making: making.state }];
+            : [{ id: making.id ?? MAKING_SLOT_ID, name: making.name, image: null, needsYou: 0, faded: false, making: making.state }];
     const others = [...made, ...listed];
     const ranked = others.toSorted((left, right) => rank(left) - rank(right));
     const room = ranked.length > CIRCLES ? CIRCLES - 1 : CIRCLES;

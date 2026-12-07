@@ -9833,6 +9833,8 @@
             "leftStillListedHeader": "Has salido, pero sigues en la lista",
             "asleep": "en reposo: se abre al seleccionarlo",
             "asleepShort": "dormida",
+            "awake": "activo",
+            "agentsWorking": "{count} agente trabajando | {count} agentes trabajando",
             "starting": "iniciándose: listo en un momento",
             "notAnswering": "No responde",
             "sandboxes": "Sandboxes",

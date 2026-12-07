@@ -125,6 +125,21 @@
     box-shadow: 0 0 0 calc(var(--icon-rail-tile-size) * 0.035) var(--ui-tile-ground);
 }
 
+/* A SANDBOX'S PRESENCE (components/rail/SandboxPresenceDot.vue): its tile's lower right corner, where Slack and Discord put a
+   person's, the count keeping the upper right. Sized from the corner marks' type, so it weighs what a count does on the
+   rail and on Intentic OS's smaller bar alike, and cut out of the ground as the tool dot is. */
+.icon-rail-presence {
+    position: absolute;
+    right: 0.125rem;
+    bottom: 0.125rem;
+    /* Outside a rail (Home's list on a phone) the rail's mark size is unset: the desktop rail's. */
+    --icon-rail-presence-size: calc(var(--icon-rail-mark-size, 0.625rem) * 0.85);
+    width: var(--icon-rail-presence-size);
+    height: var(--icon-rail-presence-size);
+    box-shadow: 0 0 0 calc(var(--icon-rail-presence-size) * 0.2) var(--ui-tile-ground, var(--color-card));
+    pointer-events: none;
+}
+
 /* THE LOGO STANDS ON NOTHING UNTIL ITS PAGE IS OPEN (2026-12-03). At rest the sandbox switcher is the logo alone on the
    rail: a plate under it at rest read as a tile that was always picked, which no other tile on the rail is. Pointed at,
    a dim neutral wash; while its own page (the sandbox's settings) is open, a neutral raised plate (`--ui-plate`,

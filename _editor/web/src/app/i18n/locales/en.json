@@ -9833,6 +9833,8 @@
             "leftStillListedHeader": "Left, but still listed",
             "asleep": "asleep: opens when you select it",
             "asleepShort": "asleep",
+            "awake": "awake",
+            "agentsWorking": "{count} agent working | {count} agents working",
             "starting": "starting: ready in a moment",
             "notAnswering": "Not answering",
             "sandboxes": "Sandboxes",
