@@ -20,7 +20,9 @@ flowchart LR
 - **Hover labels.** `v-tooltip` takes a string of a word or two, or a `Tip` (`src/lib/tooltip.ts`): a compact card
   of a short title, an optional status dot and key cap, label/figure rows and one short note. A sentence belongs in
   neither. The `tooltip-words` check holds every label it can resolve to that length, and `tipText` gives a card's
-  words as one line for an accessible name.
+  words as one line for an accessible name. A label gives way to a panel the reader opened: none shows on a popup
+  trigger whose popup is up (`aria-haspopup` with `aria-expanded="true"`), and `holdTooltips` quiets every label but
+  a panel's own while that panel is up.
 - **Phones.** Components that hold a menu or a row of buttons pick their phone layout themselves, from `useDevice`,
   so callers don't have to. `ResponsiveOverlay` is an anchored panel on a desktop and a `BottomSheet` on a phone.
   A form or a note in one takes `padded` (the same 16px inset on both) and, when its anchor does not name it,

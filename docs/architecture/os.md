@@ -127,7 +127,8 @@ the wallpaper alone under the bar, with no rail, no page and no chat, since the 
 its first mark, drawn as nothing until the pointer is on it, as the sliver at the end of Windows' taskbar is; the
 lotus that was the desktop's press until then read as an app's mark that opened no app. Going into This computer or a
 sandbox opens nothing in it yet: its Space shows its rail over the same wallpaper, and the reader picks from the rail
-what to open (2026-12-04, the owner). A press on the place already open opens its own page, a sandbox's settings or
+what to open (2026-12-04, the owner). Going from a view of one sandbox into another keeps that view, its board on the
+other's board (2026-12-07, the owner: switching "should keep me on that view, just at different sandbox"). A press on the place already open opens its own page, a sandbox's settings or
 This computer's Devices.
 
 A press on one of the bar's signs (the network, the sound, the battery, a staged update) opens a small panel right
@@ -158,6 +159,14 @@ nothing while the window opened out of sight. A start from that Space stays ther
 the panel open and says why: the owner has not let it draw, or the app ended as it started, in its own last words.
 The launcher replaces the favourite apps set aside on 2026-11-29 (below): those were the editor's extension views, and
 these are the sandbox's own programs.
+
+The launcher, the signs' panels and the account's menu behave as one set, the way a desktop top bar's menus do (GNOME
+Shell's, a Mac's menu bar; `shell/os/osBarPanels.ts`, 2026-12-07). Only one is up at a time. While a panel the reader
+pressed open is up, moving the pointer onto another panel's mark opens that panel in its place at once, and a press on
+the mark of the panel that is up puts it away. The account's menu, which also opens when the pointer rests on the
+avatar, moves nothing when raised that way. While any of these panels is up, no hover label shows anywhere on the page
+except on the panel itself: the panel is what the reader asked for, and a sign's panel is a window over the page, so a
+label the page drew where it hangs would land under it (the owner had seen exactly that).
 
 There is no web browser on the screen (2026-12-05). Chromium was the desktop edition's largest package (440 MB of the
 1.5 GB the edition added to the server image), there for the owner's own browsing and for what the app hands a browser.

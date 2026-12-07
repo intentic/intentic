@@ -11,8 +11,10 @@
      that showed no app.)
      On the left, the places the screen can go into: This computer (Super+0), then the reader's sandboxes, one logo each,
      in their own order, which is the order Super+1–9 counts (the roster the app keeps is this order: desktopRoster.ts),
-     then the way to add one. Going into one opens nothing in it yet: its rail stands under the bar, over the wallpaper,
-     and the reader picks what to open from it (2026-12-04, the owner: "should not immediately show us any view"). Marks
+     then the way to add one. Going into one from the desktop or a Space opens nothing in it yet: its rail stands under
+     the bar, over the wallpaper, and the reader picks what to open from it (2026-12-04, the owner: "should not
+     immediately show us any view"). Going into one from a view of another keeps that view, the board on its board
+     (2026-12-07, router/shellGates.ts `openNamedSandbox`). Marks
      only, never a name, and NO GROUND behind any of them: the place the screen is in now is its mark at full strength,
      the others' are dimmed and brighten under the pointer, and on the desktop none is lit. (2026-11-29, the owner: a line
      under it ran into the bar's foot, a lifted plate with its name and then the rail's picked-tile wash were all a
@@ -36,7 +38,10 @@
      elsewhere or the same sign again; the app draws it, since this page can change no setting (osShell.ts
      `openOsPanel`). An app from before opens This computer at the sign's card instead. (2026-12-03, the owner: as one
      press target, the pointer on the network lit the sound beside it too. 2026-12-06: a full-screen view for the
-     network or the sound was too much, "a neat overlay" instead; the account keeps its own panel.) -->
+     network or the sound was too much, "a neat overlay" instead; the account keeps its own panel.)
+     The launcher, the signs' panels and the account's menu are one set, as a desktop's top bar's are (osBarPanels.ts):
+     one up at a time, the pointer moving a pressed one from mark to mark, and no hint anywhere on the page but on the
+     panel while one is up. (2026-12-07, the owner: a sign's hint drawn under the open sound panel.) -->
 <script setup lang="ts">
 import { localPath } from "@intentic/sandbox-contract/app-routes";
 import type { TooltipValue } from "@intentic/ui";
@@ -44,7 +49,8 @@ import { SandboxLogo, ui } from "@intentic/ui";
 import { formatClock, formatWeekdayDayMonth } from "@intentic/ui/format";
 import Icon from "@intentic/ui/icon";
 import { useT } from "@intentic/ui/i18n";
-import { computed, onBeforeMount, onUnmounted, ref } from "vue";
+import { type IntenticOsPanel, IntenticOsPanelSchema } from "@intentic/sandbox-contract/schemas/intentic-os";
+import { computed, onBeforeMount, onScopeDispose, onUnmounted, ref, shallowRef, watch } from "vue";
 import { useRouter } from "vue-router";
 import { localFace } from "../../app/environments/local";
 import { useAccount } from "../../client/auth/useAccount";
@@ -59,6 +65,7 @@ import { ADD_SANDBOX_HOME_PATH, requestAddSandbox, useAddsOnHome, warmAddSandbox
 import ViewBadgeChip from "../../workbench/views/ViewBadgeChip.vue";
 import AccountPanel from "../AccountPanel.vue";
 import OsLauncher from "./OsLauncher.vue";
+import { provideOsBarPanels } from "./osBarPanels";
 import {
     OS_SIGN_CARD,
     openDesktopSpace,
@@ -69,6 +76,7 @@ import {
     openThisComputerSpace,
     type OsSign,
     type OsSignWords,
+    type PanelAnchor,
     focusedOwnerOf,
     osSignsOf,
     useFocusedSandbox,
@@ -199,16 +207,60 @@ const signs = computed(() => osSignsOf(status.value, words.value));
 const panels = opensPanels();
 const shownPanel = useShownPanel();
 const bar = ref<HTMLElement | null>(null);
+
+// What the page last asked the app for, until the app next says which panel is up or a beat passes: the panel on its way
+// counts as up (its sign lights at the press), and the one being put away is not asked away twice, which would open it
+// again (the app takes a sign's link as a toggle).
+const ASK_SETTLES_MS = 1500;
+const asked = shallowRef<{ readonly panel: IntenticOsPanel | null } | undefined>(undefined);
+let settles: ReturnType<typeof setTimeout> | undefined;
+const settled = (): void => {
+    clearTimeout(settles);
+    asked.value = undefined;
+};
+watch(shownPanel, settled);
+onScopeDispose(settled);
+const signUp = computed(() => (asked.value === undefined ? shownPanel.value : asked.value.panel));
+
+// Where a sign stands, for the app to hang its panel: its middle, on the bar's foot.
+const anchorOf = (sign: HTMLElement): PanelAnchor => {
+    const pressed = sign.getBoundingClientRect();
+    const foot = bar.value?.getBoundingClientRect().bottom ?? pressed.bottom;
+    return { x: pressed.left + pressed.width / 2, y: foot, width: document.documentElement.clientWidth };
+};
+const askFor = (panel: IntenticOsPanel, sign: HTMLElement | null | undefined): void => {
+    asked.value = { panel: signUp.value === panel ? null : panel };
+    clearTimeout(settles);
+    settles = setTimeout(settled, ASK_SETTLES_MS);
+    openOsPanel(panel, sign === null || sign === undefined ? { x: 0, y: 0, width: 0 } : anchorOf(sign));
+};
 const pressSign = (sign: OsSign, event: MouseEvent): void => {
     if (!panels) {
         openThisComputerSpace(OS_SIGN_CARD[sign.id]);
         return;
     }
     // SAFETY: bound on the sign's own <button>.
-    const pressed = (event.currentTarget as HTMLElement).getBoundingClientRect();
-    const foot = bar.value?.getBoundingClientRect().bottom ?? pressed.bottom;
-    openOsPanel(sign.id, { x: pressed.left + pressed.width / 2, y: foot, width: document.documentElement.clientWidth });
+    askFor(sign.id, event.currentTarget as HTMLElement);
 };
+
+// The bar's panels as one (osBarPanels.ts): each sign's, the app's to draw, beside the launcher and the account's menu,
+// which join from their own components. Always pressed: nothing raises one but a press or the pointer moving a pressed one.
+const barPanels = provideOsBarPanels();
+if (panels) {
+    for (const id of IntenticOsPanelSchema.options) {
+        barPanels.add(id, {
+            up: () => signUp.value === id,
+            pressed: () => signUp.value === id,
+            appDrawn: true,
+            show: (trigger) => askFor(id, trigger),
+            hide: () => {
+                if (signUp.value === id) {
+                    askFor(id, bar.value?.querySelector<HTMLElement>(`[data-os-sign="${id}"]`));
+                }
+            },
+        });
+    }
+}
 </script>
 
 <template>
@@ -323,15 +375,17 @@ const pressSign = (sign: OsSign, event: MouseEvent): void => {
                     :class="
                         ui.textButton(
                             { tone: `quiet`, flush: true },
-                            `os-bar-system shrink-0 rounded-md px-1.5 hover:bg-overlay`,
-                            shownPanel === sign.id && `bg-overlay`,
+                            `h-(--icon-rail-tile-size) shrink-0 rounded-md px-1.5 hover:bg-overlay`,
+                            signUp === sign.id && `bg-overlay`,
                             sign.warn === true && `text-warning`,
                         )
                     "
                     :aria-label="sign.label"
                     :aria-haspopup="panels ? `dialog` : undefined"
-                    :aria-expanded="panels ? shownPanel === sign.id : undefined"
-                    v-tooltip.bottom="shownPanel === sign.id ? undefined : sign.label"
+                    :aria-expanded="panels ? signUp === sign.id : undefined"
+                    v-tooltip.bottom="sign.label"
+                    :data-os-sign="sign.id"
+                    @pointerenter="barPanels.arrive(sign.id, $event)"
                     @click="pressSign(sign, $event)"
                 >
                     <Icon :name="sign.icon" class="text-sm" aria-hidden="true" />
@@ -401,10 +455,6 @@ const pressSign = (sign: OsSign, event: MouseEvent): void => {
 /* What a badge's ring is cut from on the bar: the shaded ground, as it shows. */
 .os-bar > * {
     --ui-tile-ground: color-mix(in srgb, var(--os-bar-shade-ink) var(--os-bar-shade), var(--os-bar-front));
-}
-
-.os-bar-system {
-    height: var(--icon-rail-tile-size);
 }
 
 /* The desktop's corner: the bar's padding before its first mark, the whole of its height. */

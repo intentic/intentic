@@ -18,6 +18,7 @@ import { useT } from "@intentic/ui/i18n";
 import { localPath } from "@intentic/sandbox-contract/app-routes";
 import { here, isPage, page } from "../lib/routes/links";
 import { useDeletedCount } from "../models/home/sandboxTrash";
+import { joinOsBar } from "./os/osBarPanels";
 
 // The rail's bottom account control: an avatar opening a popover with account identity (email, name,
 // plan) and actions (Settings, Recently deleted while a sandbox can come back, Sign out). This computer is not one: it is a place, the first row of the sandbox switcher at the rail's top (2026-11-10). It opens as the sandbox logo at the rail's top does (useHoverMenu): resting
@@ -64,6 +65,19 @@ const menu = useHoverMenu(panel);
 const open = menu.open;
 const pressed = menu.pressed;
 const avatarFailed = ref(false);
+
+// On Intentic OS's bar, one of the bar's panels (os/osBarPanels.ts): it puts away the one up as it rises, and the pointer
+// arriving from a pressed one opens it at once and pinned; raised by resting, it moves the pointer on to none.
+const arriveFromBar =
+    place === `bar`
+        ? joinOsBar(`account`, {
+              up: () => open.value,
+              pressed: () => open.value && pressed.value,
+              show: () => (open.value = true),
+              hide: () => (open.value = false),
+              surface: () => panel.value,
+          })
+        : undefined;
 
 // The account's deleted sandboxes that can still come back: a row of this menu while there is one, never a row of a
 // list of sandboxes (the switcher, Home's rail), where it sat until 2026-10-27 as the loudest row in the place a reader
@@ -252,7 +266,7 @@ const communityPressed = (): void => {
 <template>
     <!-- The dot sits outside the avatar's clip circle; the wrapper positions it, the button keeps overflow-hidden. -->
     <!-- The active plate is a sibling so the avatar image remains undecorated. -->
-    <div class="account-control relative shrink-0" :class="{ 'mt-auto': place === `rail` }">
+    <div class="account-control relative shrink-0" :class="{ 'mt-auto': place === `rail` }" @pointerenter="arriveFromBar?.($event)">
         <!-- The lit plate is a tile's, whatever the avatar's own size, so the open account lights like an open section. -->
         <span v-if="onAccountPage" class="account-plate pointer-events-none absolute rounded-lg" aria-hidden="true"></span>
         <button

@@ -87,6 +87,50 @@ const saidOf = (value: TooltipValue): Said | undefined => {
 
 const states = new WeakMap<HTMLElement, TooltipState>();
 
+/* A HINT YIELDS TO A PANEL THE READER OPENED. A panel came from a press and a hint from a passing pointer, so where both
+   would be up the panel wins, and the hint is never drawn rather than drawn over the panel or, where the panel is a
+   window of its own (Intentic OS's sign panels), under it. Two cases:
+   - the anchor's own panel is up (`aria-haspopup` with `aria-expanded="true"`): the panel is the answer, and the hint
+     would hang over its top edge. A disclosure toggle carries `aria-expanded` with no popup, so its hint stays.
+   - a surface holds the hints while a panel of its own is up (`holdTooltips`): none shows but on that panel. */
+const panelUp = (el: HTMLElement): boolean => {
+    const popup = el.getAttribute(`aria-haspopup`);
+    return popup !== null && popup !== `false` && el.getAttribute(`aria-expanded`) === `true`;
+};
+
+interface Hold {
+    readonly doc: Document;
+    readonly keep: (() => Node | null | undefined) | undefined;
+}
+const holds = new Set<Hold>();
+// The boxes up now, by the anchor they hang off, so a hold that starts can put away those it quiets.
+const shown = new Map<TooltipState, HTMLElement>();
+
+const quieted = (el: HTMLElement): boolean => {
+    for (const hold of holds) {
+        if (hold.doc === el.ownerDocument && hold.keep?.()?.contains(el) !== true) {
+            return true;
+        }
+    }
+    return false;
+};
+
+/** Quiets every `v-tooltip` in `doc` but those on `keep` (the panel the reader opened) until the returned release is
+ *  called, and puts away a box already up that it quiets: what a surface holds while one of its panels is up. */
+export const holdTooltips = (keep?: () => Node | null | undefined, doc: Document = document): (() => void) => {
+    const hold: Hold = { doc, keep };
+    holds.add(hold);
+    // A Map lets an entry go mid-walk: `hide` deletes the one in hand.
+    for (const [state, el] of shown) {
+        if (quieted(el)) {
+            state.hide();
+        }
+    }
+    return () => {
+        holds.delete(hold);
+    };
+};
+
 // What the directive reads of its binding, so an element no template owns can be bound the same way (`tipOnHover`).
 type Binding = Pick<DirectiveBinding<TooltipValue, Modifier>, "value" | "modifiers">;
 
@@ -178,7 +222,7 @@ const attach = (el: HTMLElement, binding: Binding): void => {
         show: () => {
             state.hide();
             const said = state.said;
-            if (said === undefined || (said.kind === `label` && state.overflowOnly && !isClipped(el))) {
+            if (said === undefined || (said.kind === `label` && state.overflowOnly && !isClipped(el)) || panelUp(el) || quieted(el)) {
                 return;
             }
             // Uses the anchor's own document/window, whether it's on the page or a popped-out panel.
@@ -207,6 +251,7 @@ const attach = (el: HTMLElement, binding: Binding): void => {
             box.classList.add(`ui-tooltip-${place(box, el.getBoundingClientRect(), state.side, view)}`);
             box.style.visibility = ``;
             state.box = box;
+            shown.set(state, el);
             // Scroll or resize moves the anchor from under a fixed box; capture catches whichever ancestor
             // scrolled.
             doc.addEventListener(`scroll`, state.hide, true);
@@ -218,6 +263,7 @@ const attach = (el: HTMLElement, binding: Binding): void => {
                 return;
             }
             state.box = undefined;
+            shown.delete(state);
             box.ownerDocument.removeEventListener(`scroll`, state.hide, true);
             box.ownerDocument.defaultView?.removeEventListener(`resize`, state.hide);
             box.remove();

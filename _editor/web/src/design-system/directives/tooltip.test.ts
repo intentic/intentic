@@ -2,7 +2,7 @@
 // is a card of headline, figures and key cap, and neither can put markup on screen.
 import "@intentic/testing/dom";
 import { createApp, h, nextTick, ref, withDirectives } from "vue";
-import { type TooltipValue, vTooltip } from "@intentic/ui";
+import { holdTooltips, type TooltipValue, vTooltip } from "@intentic/ui";
 
 const anchored = (value: TooltipValue) => {
     const held = ref<TooltipValue>(value);
@@ -109,4 +109,47 @@ it(`draws nothing for the mouse events a tap fires, and still answers a mouse`, 
     hover(anchor);
     expect(box()?.textContent).toBe(`Archive`);
     done();
+});
+
+// A panel the reader pressed open outranks a hint the pointer raised in passing: the trigger whose menu is up says
+// nothing over it, and a disclosure toggle, which opens no popup, keeps its label.
+it(`raises nothing on a popup trigger while its popup is up`, () => {
+    const { anchor, done } = anchored(`Apps`);
+    anchor.setAttribute(`aria-haspopup`, `dialog`);
+    anchor.setAttribute(`aria-expanded`, `true`);
+    hover(anchor);
+    expect(box()).toBeNull();
+
+    anchor.setAttribute(`aria-expanded`, `false`);
+    hover(anchor);
+    expect(box()?.textContent).toBe(`Apps`);
+    anchor.dispatchEvent(new MouseEvent(`mouseleave`));
+
+    anchor.removeAttribute(`aria-haspopup`);
+    anchor.setAttribute(`aria-expanded`, `true`);
+    hover(anchor);
+    expect(box()?.textContent).toBe(`Apps`);
+    done();
+});
+
+it(`quiets every hint but the open panel's own while a hold is on`, () => {
+    const outside = anchored(`Sound`);
+    const inside = anchored(`Firefox`);
+    // The box already up goes with the hold, rather than staying over (or under) the panel.
+    hover(outside.anchor);
+    expect(box()?.textContent).toBe(`Sound`);
+    const release = holdTooltips(() => inside.anchor.parentElement);
+    expect(box()).toBeNull();
+
+    hover(outside.anchor);
+    expect(box()).toBeNull();
+    hover(inside.anchor);
+    expect(box()?.textContent).toBe(`Firefox`);
+    inside.anchor.dispatchEvent(new MouseEvent(`mouseleave`));
+
+    release();
+    hover(outside.anchor);
+    expect(box()?.textContent).toBe(`Sound`);
+    outside.done();
+    inside.done();
 });

@@ -4,7 +4,8 @@
      programs, with two homes and two agents. Typing narrows the list, Enter starts the first tile. A press starts the
      app through its sandbox's daemon and moves the screen to that sandbox's Space, where its window opens; a start that
      is refused stays open and says why. It is the page's own panel, not one the app draws (osShell.ts `openOsPanel`):
-     starting an app changes no setting, so nothing here needs more than the daemons the page already reaches. -->
+     starting an app changes no setting, so nothing here needs more than the daemons the page already reaches. One of the
+     bar's panels (osBarPanels.ts): it puts away the one up as it comes, and the pointer moves to it from a pressed one. -->
 <script setup lang="ts">
 import type { TooltipValue } from "@intentic/ui";
 import { AnchoredOverlay, Button, RowNote, SandboxLogo, SearchBar, ui } from "@intentic/ui";
@@ -12,6 +13,7 @@ import Icon from "@intentic/ui/icon";
 import { useT } from "@intentic/ui/i18n";
 import { computed, nextTick, ref, watch } from "vue";
 import { useSandbox } from "../../client/sandbox/useSandbox";
+import { joinOsBar } from "./osBarPanels";
 import { type LauncherApp, launcherSandboxes, launcherView, onThisComputer, useOsLauncher } from "./osLauncher";
 import { openThisComputerSpace } from "./osShell";
 
@@ -24,9 +26,25 @@ const launcher = useOsLauncher();
 const { readings, starting, failure } = launcher;
 
 const trigger = ref<HTMLButtonElement | null>(null);
+const panel = ref<HTMLElement | null>(null);
 const search = ref<{ focus: () => void } | null>(null);
 const open = ref(false);
 const query = ref(``);
+
+// Only ever up from a press, or the pointer arriving from a panel that was. Put away for another panel of the bar, it
+// leaves the keyboard where it is: handed back to the mark from the search field, it lit the mark's focus ring beside
+// the panel that came.
+const handsFocusBack = ref(true);
+const arrive = joinOsBar(`launcher`, {
+    up: () => open.value,
+    pressed: () => open.value,
+    show: () => (open.value = true),
+    hide: () => {
+        handsFocusBack.value = false;
+        open.value = false;
+    },
+    surface: () => panel.value,
+});
 
 const sandboxes = computed(() => launcherSandboxes(sandbox.sandboxes.value, onThisComputer));
 const view = computed(() => launcherView(sandboxes.value, readings.value, query.value));
@@ -38,6 +56,7 @@ watch(open, async (isOpen) => {
     if (!isOpen) {
         return;
     }
+    handsFocusBack.value = true;
     query.value = ``;
     launcher.refresh(sandboxes.value);
     await nextTick();
@@ -73,19 +92,20 @@ const letDraw = (): void => {
     <button
         ref="trigger"
         type="button"
-        :class="ui.textButton({ tone: `quiet`, flush: true }, `os-bar-system shrink-0 rounded-md px-1.5 hover:bg-overlay`, open && `bg-overlay`)"
+        :class="ui.textButton({ tone: `quiet`, flush: true }, `h-(--icon-rail-tile-size) shrink-0 rounded-md px-1.5 hover:bg-overlay`, open && `bg-overlay`)"
         :aria-label="t(`shell.os.apps`)"
         aria-haspopup="dialog"
         :aria-expanded="open"
-        v-tooltip.bottom="open ? undefined : t(`shell.os.apps`)"
+        v-tooltip.bottom="t(`shell.os.apps`)"
         data-os-launcher
+        @pointerenter="arrive"
         @click="open = !open"
     >
         <Icon name="th-large" class="text-sm" aria-hidden="true" />
     </button>
 
-    <AnchoredOverlay v-model="open" :anchor="trigger ?? undefined" side="bottom" cross="end">
-        <div class="flex w-104 max-w-[calc(100vw-1rem)] flex-col" role="dialog" :aria-label="t(`shell.os.apps`)">
+    <AnchoredOverlay v-model="open" :anchor="trigger ?? undefined" side="bottom" cross="end" :restore-focus="handsFocusBack">
+        <div ref="panel" class="flex w-104 max-w-[calc(100vw-1rem)] flex-col" role="dialog" :aria-label="t(`shell.os.apps`)">
             <SearchBar
                 ref="search"
                 v-model="query"
