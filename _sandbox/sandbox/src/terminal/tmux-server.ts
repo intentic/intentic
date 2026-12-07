@@ -132,15 +132,32 @@ export const tmuxServerLeaked = async (serverPid?: number): Promise<{ server: st
     }
 };
 
-// Logged once per check: an owner whose terminals open in the wrong tree can't tell from inside one, and this is the
-// only place that sees both sides. A running server's namespace cannot move, so the check is due each time a server
-// (re)appears, which the daemon's watch says with its pid (bootstrap/boot-sweeps.ts).
-export const reportTmuxServerNamespace = async (logger: Logger, serverPid?: number): Promise<void> => {
+/**
+ * Takes over a server the daemon's watch saw (re)appear (bootstrap/boot-sweeps.ts). The pinned server is prepared at
+ * boot, but once it is gone, whichever client comes next (a panel, an agent's `tmux`, netd's terminal) forks a fresh one
+ * with tmux's defaults: SSH_AUTH_SOCK back on update-environment, so every terminal netd opens has it UNSET and git over
+ * ssh fails "Permission denied (publickey)" (2026-12-07); the daemon-only names unscrubbed; and `exit-empty on`, so it
+ * dies with its last session and the next one starts from defaults again. Every such server is prepared as the pinned
+ * one was. Only one in the daemon's own namespace is kept alive when emptied: one an isolated turn forked holds that
+ * turn's mounts, and letting it exit is how terminals find the workspace again. Logged when foreign: an owner whose
+ * terminals open in the wrong tree can't tell from inside one, and this is the only place that sees both sides. Never
+ * rejects: every step is best-effort and logs its own failure.
+ */
+export const adoptTmuxServer = async (logger: Logger, serverPid: number, serverEnv: Readonly<Record<string, string>> = {}): Promise<void> => {
     const leak = await tmuxServerLeaked(serverPid);
-    if (leak !== undefined) {
+    if (leak === undefined) {
+        try {
+            await forkedExec("tmux", ["set-option", "-g", "exit-empty", "off"], { timeout: 10_000 });
+        } catch (err) {
+            if (!isNoTmuxServer(err)) {
+                logger.warn({ err }, "tmux: a server forked again will exit with its last session");
+            }
+        }
+    } else {
         logger.error(
             { ...leak },
             "tmux: the running server is in a foreign mount namespace — terminals will open in an agent's worktree, not the workspace; restart the sandbox to reclaim it",
         );
     }
+    await prepareTmuxServer(logger, serverEnv);
 };

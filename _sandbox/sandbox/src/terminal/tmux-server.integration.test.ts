@@ -1,7 +1,7 @@
 import { execFile } from "node:child_process";
 import { promisify } from "node:util";
 import { createLogger } from "../logger.js";
-import { isNoTmuxServer, isNoTmuxTarget, pinTmuxServer, tmuxServerLeaked } from "./tmux-server.js";
+import { adoptTmuxServer, isNoTmuxServer, isNoTmuxTarget, pinTmuxServer, tmuxServerLeaked } from "./tmux-server.js";
 
 // Runs against a real tmux server (src/testing/tmux-fence.ts's private `-S` shim), exercising the pin and proving the
 // fence: nothing here can reach the daemon's socket even though every call is bare `tmux`.
@@ -71,4 +71,29 @@ test("a server forked from here reports no namespace leak", async () => {
     await pinTmuxServer(logger);
 
     expect(await tmuxServerLeaked()).toBeUndefined();
+});
+
+// 2026-12-07: the pinned server died mid-run and a panel forked the next one with tmux's defaults, so SSH_AUTH_SOCK was
+// back on update-environment and every terminal netd opened had it unset: `git push` over ssh failed with no agent.
+test("a server forked again after the pin is adopted: kept alive, the ssh agent held, the session from netd keeps it", async () => {
+    await tmux("kill-server").catch(() => undefined);
+    // A stranger's fork: tmux's defaults, as a panel or netd's terminal starts it.
+    await tmux("new-session", "-d", "-s", "stranger");
+    expect(await tmux("show-options", "-gv", "exit-empty")).toBe("on");
+    const pid = Number(await tmux("display", "-p", "#{pid}"));
+
+    await adoptTmuxServer(logger, pid, { SSH_AUTH_SOCK: "/run/intentic/ssh/owner.sock" });
+
+    expect(await tmux("show-options", "-gv", "exit-empty")).toBe("off");
+    expect(await tmux("show-environment", "-g", "SSH_AUTH_SOCK")).toBe("SSH_AUTH_SOCK=/run/intentic/ssh/owner.sock");
+    expect((await tmux("show-options", "-gv", "update-environment")).split("\n")).not.toContain("SSH_AUTH_SOCK");
+    // A client without the socket (netd's) makes a session: the server's socket still reaches its panes.
+    const { SSH_AUTH_SOCK: _socket, ...withoutSocket } = process.env;
+    await execFileAsync("tmux", ["new-session", "-d", "-s", "from-netd"], { env: withoutSocket });
+    // Unset there would print `-SSH_AUTH_SOCK`; no entry at all is what lets the server's own reach the pane.
+    await expect(tmux("show-environment", "-t", "=from-netd", "SSH_AUTH_SOCK")).rejects.toThrow();
+    await tmux("kill-session", "-t", "=stranger");
+    await tmux("kill-session", "-t", "=from-netd");
+    // Emptied, it stays: the next client finds this server, not a fresh one with the defaults.
+    expect(Number(await tmux("display", "-p", "#{pid}"))).toBe(pid);
 });
