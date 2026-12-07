@@ -6,6 +6,7 @@ import type { Logger } from "pino";
 import type { Caller } from "../auth/auth.js";
 import { opt } from "../opt.js";
 import { createAdmission, refusalStatus, type S2sAdmission } from "./admission.js";
+import { announcedContacts, announcedThreads } from "./announced.js";
 import { registerAttestationKinds } from "./attestations/attestation-kinds.js";
 import { type CallClient, createCallClient } from "./calls/call-client.js";
 import { type CallDoor, createCallDoor } from "./calls/call-door.js";
@@ -50,6 +51,12 @@ export interface S2sDeps {
     readonly now: () => number;
     readonly logger: Pick<Logger, "info" | "warn">;
     readonly random?: RandomBytes;
+    // Told whenever what the Messages page shows moved: a message filed or changed, a thread read or removed, a contact
+    // changed, an outbox entry moved, an envelope taken. The daemon pushes it to every open window (s2s-slice.ts).
+    readonly changed?: () => void;
+    // Opens the connection to a host's URL ahead of a request (h2-pool.ts), so the first message a person writes after
+    // opening a conversation pays no handshake either.
+    readonly warm?: (url: string) => void;
 }
 
 // What the inbox door answers: taken (with what runs once the sender has its answer), or refused.
@@ -86,6 +93,8 @@ export interface S2s {
     readonly wakeSecret: () => Promise<string | undefined>;
     // Replaces the wake secret when a person-scoped contact handed it has left the roster since (run with the outbox's drain).
     readonly sweepLeavers: () => Promise<void>;
+    // Opens the connection to a contact's host ahead of what is sent to it: a person opened their conversation.
+    readonly warm: (row: ContactRow) => void;
 }
 
 export interface S2sCalls {
@@ -116,10 +125,11 @@ interface SealableSeam {
 }
 
 export const createS2s = (deps: S2sDeps): S2s => {
-    const contacts = fileContactsStore(join(deps.historyRoot, s2sContactsDocument.path));
+    const changed = deps.changed ?? (() => undefined);
+    const contacts = announcedContacts(fileContactsStore(join(deps.historyRoot, s2sContactsDocument.path)), changed);
     const secrets = fileWakeSecrets(join(deps.authRoot, s2sSecretsDocument.path), deps.now);
     const store = openS2sDb(deps.historyRoot);
-    const threads = sqliteThreadsStore(store);
+    const threads = announcedThreads(sqliteThreadsStore(store), changed);
     const seen = sqliteSeenIds(store, deps.now);
     // The outbox moves a contact pinned under s2s/1 onto the document it serves now through the contacts core, made below.
     const seam: SealableSeam = {};
@@ -166,7 +176,7 @@ export const createS2s = (deps: S2sDeps): S2s => {
         seen,
         calls,
         core,
-        receive: receiverOf({ admission, kinds, seen, contacts, logger: deps.logger }),
+        receive: receiverOf({ admission, kinds, seen, contacts, logger: deps.logger, changed }),
         read: async (thread) => {
             const newest = await threads.markRead(thread);
             const held = await threads.get(thread);
@@ -191,6 +201,11 @@ export const createS2s = (deps: S2sDeps): S2s => {
         },
         wakeSecret: async () => ((await contacts.list()).some((row) => row.state === "accepted" && row.grants.wake) ? secrets.inbound() : undefined),
         sweepLeavers: core.sweepLeavers,
+        warm: (row) => {
+            if (row.state === "accepted" && deps.hostProblem(row.document.host) === undefined) {
+                deps.warm?.(deps.urlOf(row.document.host));
+            }
+        },
     };
 };
 
@@ -200,6 +215,8 @@ interface ReceiverDeps {
     readonly seen: SeenIds;
     readonly contacts: ContactsStore;
     readonly logger: S2sDeps["logger"];
+    // Told once an envelope is taken, whatever its kind stored (a task, a vouch): the Messages page reads again.
+    readonly changed: () => void;
 }
 
 // The inbox door's work for one envelope, one at a time per envelope id, so a retry racing its own first try lands once.
@@ -227,6 +244,7 @@ const receiverOf = (deps: ReceiverDeps): S2s["receive"] => {
             if (received.contact !== undefined) {
                 await deps.contacts.change(received.contact.id, (held) => ({ ...held, lastSeenAt: received.receivedAt }));
             }
+            deps.changed();
             const { after } = outcome;
             if (after === undefined) {
                 return { status: 202, body: { ok: true, id: envelope.id } };

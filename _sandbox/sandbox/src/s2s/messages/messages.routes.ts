@@ -25,6 +25,7 @@ import { firstSettle, watchSettles } from "./first-settle.js";
 import { type SendGuard, sendGuardOf } from "./send-guard.js";
 import { sendMessage } from "./send-message.js";
 import type { StoredMessage, ThreadRecord } from "./threads-store.js";
+import { undeliveredOf } from "./undelivered.js";
 
 // The inbox's routes (RAW_ROUTES, schemas/s2s.ts): the door every other sandbox posts envelopes to, and what a person or a
 // proven turn reads and sends: threads, a message's files and taking them into the workspace, sending, and the outbox.
@@ -44,7 +45,7 @@ const contactParty = (row: ContactRow | undefined): Party | undefined => (row ==
 const partyOf = (thread: ThreadRecord, row: ContactRow | undefined): Party | undefined =>
     contactParty(row) ?? (thread.legacy === undefined ? undefined : { name: thread.legacy.sandboxName, scope: { kind: "person", person: thread.legacy.person } });
 
-const summaryOf = (thread: ThreadRecord, party: Party | undefined): S2sThreadSummary => {
+const summaryOf = (thread: ThreadRecord, party: Party | undefined, heardAt: number | undefined): S2sThreadSummary => {
     const last = thread.messages.at(-1);
     return {
         id: thread.id,
@@ -55,7 +56,7 @@ const summaryOf = (thread: ThreadRecord, party: Party | undefined): S2sThreadSum
         last: { at: last?.receivedAt ?? last?.sentAt ?? thread.createdAt, direction: last?.direction ?? "in", preview: (last?.text ?? "").replace(/\s+/gu, " ").slice(0, PREVIEW) },
         unread: thread.messages.filter((message) => message.direction === "in" && !message.read).length,
         messages: thread.messages.length,
-        undelivered: thread.messages.filter((message) => message.delivery?.state === "undelivered").length,
+        undelivered: undeliveredOf(thread.messages, heardAt),
     };
 };
 
@@ -125,15 +126,23 @@ export const messagesRoutesOf = (s2s: S2s, deps: MessagesRouteDeps) => {
         "GET /s2s/threads": async (c: Context<AppEnv>) => {
             const [asker, rows, threads] = await Promise.all([askerOf(deps.askers, c), rowsById(), s2s.threads.list()]);
             const parties = new Map(threads.map((thread) => [thread.id, partyOf(thread, rows.get(thread.contact))]));
-            const shownThreads = threads.filter((thread) => readable(asker, parties.get(thread.id))).map((thread) => summaryOf(thread, parties.get(thread.id)));
+            const shownThreads = threads
+                .filter((thread) => readable(asker, parties.get(thread.id)))
+                .map((thread) => summaryOf(thread, parties.get(thread.id), rows.get(thread.contact)?.lastSeenAt));
             const requests = [...rows.values()].filter((row) => row.state === "pending-in" && mayUse(asker, row.scope)).length;
             return c.json({ threads: shownThreads.toSorted((a, b) => b.last.at - a.last.at), requests });
         },
         "GET /s2s/threads/{id}": async (c: Context<AppEnv>) => {
             const thread = await threadParam(c);
-            return thread instanceof Response
-                ? thread
-                : c.json({ thread: summaryOf(thread, partyOf(thread, await s2s.contacts.get(thread.contact))), messages: messagesOf(thread) });
+            if (thread instanceof Response) {
+                return thread;
+            }
+            const row = await s2s.contacts.get(thread.contact);
+            // Read as a conversation opens: what its reader writes next goes over a connection already up.
+            if (row !== undefined) {
+                s2s.warm(row);
+            }
+            return c.json({ thread: summaryOf(thread, partyOf(thread, row), row?.lastSeenAt), messages: messagesOf(thread) });
         },
         "DELETE /s2s/threads/{id}": async (c: Context<AppEnv>) => {
             const thread = await threadParam(c);

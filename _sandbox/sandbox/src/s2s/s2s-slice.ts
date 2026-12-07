@@ -1,8 +1,10 @@
 import type { AddressIo } from "@intentic/sandbox-contract/s2s";
 import type { CompositionCore, Services } from "../composition.js";
 import { rosterReader } from "../auth/members/member-caller.js";
+import { publishRuntimeChange } from "../seams/runtime-feed.js";
 import { defineSlice } from "../seams/slice.js";
 import { nodeTxtResolver } from "./identity/identity-domains.js";
+import { h2Pool } from "./h2-pool.js";
 import { createS2s, type S2s } from "./s2s-service.js";
 import { publicAddressOf } from "../env.config.js";
 import { hostProblem, hostUrl, identityFetcher } from "./s2s-wiring.js";
@@ -15,7 +17,10 @@ export interface S2sSlice {
     readonly s2s: S2s;
 }
 
-const daemonFetch = async (url: string, init: RequestInit): Promise<Response> => fetch(url, init);
+// allow(module-state): the daemon's one set of kept HTTP/2 connections to other sandboxes' hosts (h2-pool.ts), each closed
+// once unused for ten minutes, all of them with the process.
+const kept = h2Pool(async (url: string, init: RequestInit): Promise<Response> => fetch(url, init));
+const daemonFetch = kept.fetch;
 
 /**
  * How this daemon reaches other sandboxes' addresses: its zone, the hosts it refuses (every loopback, private and
@@ -45,6 +50,9 @@ export const s2sSlice = defineSlice<S2sSlice>({
                 roster: rosterReader(whole),
                 now: Date.now,
                 logger,
+                // Every open window's Messages page and badge read again the moment a message or a contact moves.
+                changed: () => publishRuntimeChange("messages"),
+                warm: kept.warm,
             }),
         };
     },

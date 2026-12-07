@@ -51,6 +51,9 @@ const THROTTLE_MS: Record<RuntimeDomain, number> = {
     drafts: 250,
     // A person asking, or the owner answering, is one press; a grant that answers several at once still reads as one.
     "access-requests": 250,
+    // A chat: the first move of a message goes out at once, and the writes one envelope makes in the next moments (filed,
+    // the contact heard from, a delivery settled) fold into one more frame, soon enough that the other side reads as live.
+    messages: 100,
 };
 
 /**

@@ -154,6 +154,42 @@ test("messages both ways in one thread, with a file, its read state and a receip
     expect((await b.http(OWNER_B, "POST", `/s2s/messages/${sent.id}/take`, { dest: "from-a" })).status).toBe(409);
 });
 
+test("every move a Messages page shows is told as it happens, and a refusal the contact talked past stops asking for a look", async () => {
+    const a = await daemon("a", OWNER_A);
+    const b = await daemon("b", OWNER_B);
+    const { aToB, bToA } = await handshake(a, b);
+    // Refused in words, as b refused one while the two sides spoke different versions.
+    a.intercept = (url) => (url.includes("/s2s/inbox") ? Response.json({ error: "this sandbox speaks s2s/2 and no longer takes s2s/1 envelopes", code: "malformed" }, { status: 400 }) : undefined);
+    const lost = await send(a, OWNER_A, { to: aToB, text: "hej" });
+    if (lost.state !== "queued") {
+        throw new Error(`not queued: ${JSON.stringify(lost)}`);
+    }
+    await until("a marks it undelivered", async () => (await threadOf(a, OWNER_A, lost.thread)).messages[0]?.delivery?.state === "undelivered");
+    expect((await threadsOf(a, OWNER_A)).threads.map((thread) => thread.undelivered)).toEqual([1]);
+    a.intercept = undefined;
+
+    // b writes in a thread of its own: b is told when it is filed and delivered, a the moment it lands.
+    const told = { a: a.changes, b: b.changes };
+    const said = await send(b, OWNER_B, { to: bToA, text: "co tam" });
+    if (said.state !== "queued") {
+        throw new Error(`not queued: ${JSON.stringify(said)}`);
+    }
+    await until("b's copy is marked sent", async () => (await threadOf(b, OWNER_B, said.thread)).messages[0]?.delivery?.state === "sent");
+    expect(b.changes - told.b).toBeGreaterThanOrEqual(2);
+    await until("a files it", async () => (await threadsOf(a, OWNER_A)).threads.length === 2);
+    expect(a.changes).toBeGreaterThan(told.a);
+    // Heard from b since: the refused message's own line still says so, but nothing asks for a look any more.
+    expect((await threadsOf(a, OWNER_A)).threads.map((thread) => thread.undelivered)).toEqual([0, 0]);
+    expect((await threadOf(a, OWNER_A, lost.thread)).messages[0]?.delivery).toMatchObject({ state: "undelivered", reason: expect.stringContaining("s2s/2") });
+
+    // a reads it; b is told when the receipt lands.
+    const unreadAt = b.changes;
+    const landed = (await threadsOf(a, OWNER_A)).threads.find((thread) => thread.id !== lost.thread);
+    expect((await a.http(OWNER_A, "POST", `/s2s/threads/${landed?.id ?? ""}/read`)).status).toBe(200);
+    await until("b hears a read it", async () => (await b.s2s.threads.get(said.thread))?.messages[0]?.theyReadAt !== undefined);
+    expect(b.changes).toBeGreaterThan(unreadAt);
+});
+
 test("an editor pairing, both halves: the sandbox as itself with the wake grant, and a person's own route held to their floor", async () => {
     const a = await daemon("a", OWNER_A);
     const b = await daemon("b", OWNER_B);

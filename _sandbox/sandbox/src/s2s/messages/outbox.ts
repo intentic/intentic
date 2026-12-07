@@ -12,6 +12,7 @@ import type { WakeSecrets } from "../contacts/s2s-secrets.js";
 import type { S2sIdentity } from "../identity/s2s-identity.js";
 import type { S2sDb } from "../store/s2s-db.js";
 import type { OutboxEntry, OutboxRecipient } from "./outbox-entry.js";
+import { announcedOutboxRows } from "../announced.js";
 import { type OutboxRows, sqliteOutboxRows } from "./outbox-rows.js";
 import { type Attempted, expired, verdictOf } from "./outbox-rules.js";
 
@@ -71,6 +72,8 @@ export interface OutboxDeps {
     // A contact whose pinned document is still s2s/1, moved onto the s2s/2 one it serves now, or why not
     // (contacts/contact-protocol.ts); absent, such a contact's entries wait.
     readonly sealable?: (row: ContactRow) => Promise<SealableContact>;
+    // Told after every write to an entry (filed, tried, delivered, let go), for the Messages page's push (announced.ts).
+    readonly changed?: () => void;
 }
 
 // One HTTP request to another sandbox: the daemon's fetch, or a test's.
@@ -198,7 +201,8 @@ const attemptOne = async (core: OutboxCore, entry: OutboxEntry): Promise<void> =
 };
 
 export const createS2sOutbox = (deps: OutboxDeps): S2sOutbox => {
-    const core: OutboxCore = { deps, rows: sqliteOutboxRows(deps.store), listeners: [] };
+    const rows = sqliteOutboxRows(deps.store);
+    const core: OutboxCore = { deps, rows: deps.changed === undefined ? rows : announcedOutboxRows(rows, deps.changed), listeners: [] };
     const serialize = keyedLock<string>();
 
     // One entry, read afresh under its lock, tried when it is still waiting and due.

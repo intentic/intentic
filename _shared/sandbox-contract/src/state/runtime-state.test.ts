@@ -50,6 +50,12 @@ describe(`staleRuntimeQueryKeys`, () => {
         expect(staleRuntimeQueryKeys([`phones`])).toEqual([[`capabilities`], [`phones`]]);
         expect(staleRuntimeQueryKeys([`runners`])).toEqual([[`runners`]]);
     });
+
+    it(`re-reads every Messages read when a message or a contact moves, since s2s.db is no file a push watches`, () => {
+        // The editor's S2S_* families: the threads (and the tab's badge), the open conversation, the outbox, the contacts
+        // and the tasks contacts handed over. `s2s-thread` is its own key, not a prefix of `s2s-threads`.
+        expect(staleRuntimeQueryKeys([`messages`])).toEqual([[`s2s-threads`], [`s2s-thread`], [`s2s-outbox`], [`s2s-contacts`], [`s2s-tasks`]]);
+    });
 });
 
 describe(`RUNTIME_DOMAIN_BINDINGS`, () => {

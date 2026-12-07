@@ -266,7 +266,11 @@ export const S2sThreadSummarySchema = z.object({
     last: z.object({ at: z.number().int(), direction: S2sDirectionSchema, preview: z.string().max(200) }),
     unread: z.number().int().nonnegative(),
     messages: z.number().int().nonnegative(),
-    undelivered: z.number().int().nonnegative().describe("Sent messages in it that were not delivered."),
+    undelivered: z
+        .number()
+        .int()
+        .nonnegative()
+        .describe("Sent messages in it that were not delivered and that nothing got through after: no later one in it delivered, and the contact not heard from since."),
 });
 export type S2sThreadSummary = z.infer<typeof S2sThreadSummarySchema>;
 export const S2sThreadsListSchema = z.object({

@@ -57,6 +57,8 @@ export interface S2sDaemon {
     readonly heard: S2sHeard[];
     // Every outgoing request's URL, in order.
     readonly sent: string[];
+    // How many times it said what the Messages page shows moved (the daemon pushes each as the `messages` domain).
+    readonly changes: number;
     // Answers an outgoing request instead of the network when it returns a response.
     intercept: ((url: string) => Response | undefined) | undefined;
     // The settings.json action rules an agent's send is held to, which may only tighten the guardrails' Comfort allow.
@@ -101,11 +103,12 @@ const askersFor = (options: S2sDaemonOptions): AskerDeps => {
     };
 };
 
-// What a suite steers from outside: the requests going out, and the owner's action rules.
+// What a suite steers from outside: the requests going out, and the owner's action rules; and what it counts.
 interface Hooks {
     intercept: ((url: string) => Response | undefined) | undefined;
     rules: Record<string, AdmissionRule>;
     readonly sent: string[];
+    changes: number;
 }
 
 const request =
@@ -159,7 +162,7 @@ export const s2sDaemon = async (name: string, options: S2sDaemonOptions): Promis
             void s2s.announceRotation();
         });
     };
-    const hooks: Hooks = { intercept: undefined, rules: {}, sent: [] };
+    const hooks: Hooks = { intercept: undefined, rules: {}, sent: [], changes: 0 };
     const outgoing: S2sFetch = async (url, init) => {
         hooks.sent.push(url);
         return hooks.intercept?.(url) ?? fetch(url, init);
@@ -176,6 +179,9 @@ export const s2sDaemon = async (name: string, options: S2sDaemonOptions): Promis
         roster: async () => ({ callerOf: (email) => options.roster[email.toLowerCase()] }),
         now: Date.now,
         logger: quietLogger,
+        changed: () => {
+            hooks.changes += 1;
+        },
     });
     announced();
     const heard: S2sHeard[] = [];

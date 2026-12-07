@@ -8,8 +8,9 @@ import { useMessagesApi } from "./messagesApi";
 import { messagesBadge, unreadThreads, waitingTasks } from "./messagesView";
 
 // The Messages page's reads, each one shared cache entry: the rail tile's badge, the sandbox's attention and the page read
-// the same threads. No push says a message arrived yet, so the threads are read again every half minute while anything draws
-// them. A guest is never shown a thread (the daemon floors them at viewer), and a daemon from before contacts serves
+// the same threads. The daemon pushes the `messages` domain the moment a message or a contact moves (runtime-state.ts),
+// which reads every one of them again at once; the half-minute poll is only the floor, for a daemon from before that
+// push. A guest is never shown a thread (the daemon floors them at viewer), and a daemon from before contacts serves
 // none of these routes, which leaves the tab out rather than drawing it broken.
 
 const THREADS_REFRESH_MS = 30_000;
@@ -41,8 +42,8 @@ export const useThreads = (enabled: MaybeRefOrGetter<boolean> = true) => {
 
 /**
  * The tasks contacts handed this sandbox, as the daemon shows them to the reader (cut to the contacts they may use), and
- * those waiting for the owner's Allow. Read again with the threads, since no push says one arrived; a daemon from before
- * contact tasks serves no list, and its Contacts part draws none.
+ * those waiting for the owner's Allow. Read again with the threads: on the push that says one arrived, and on the same
+ * floor; a daemon from before contact tasks serves no list, and its Contacts part draws none.
  */
 export const useContactTasks = (enabled: MaybeRefOrGetter<boolean> = true) => {
     const api = useMessagesApi();
