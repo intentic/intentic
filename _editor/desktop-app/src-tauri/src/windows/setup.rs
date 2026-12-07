@@ -57,6 +57,12 @@ pub fn heartbeat_due(told: &SetupReport, ago: Duration, setup_running: bool) -> 
     }
 }
 
+/// Whether `told`, sent `ago`, may still come due ([`heartbeat_due`]): a run or a wait the page spoke of within
+/// [`HEARTBEAT_TRUST`]. Past that, the heartbeat's thread ends until the page's next report starts it again. Pure.
+fn still_vouched(told: &SetupReport, ago: Duration) -> bool {
+    ago < HEARTBEAT_TRUST && matches!(told.state.as_str(), "running" | "waiting")
+}
+
 fn now_ms() -> f64 {
     std::time::SystemTime::now()
         .duration_since(std::time::UNIX_EPOCH)
@@ -64,14 +70,30 @@ fn now_ms() -> f64 {
         .unwrap_or(0.0)
 }
 
-/// The thread that repeats the page's last report, started by the first one and kept for the life of the app.
+/// The thread that repeats the page's last report, started by a report and ended once nothing is left to vouch for
+/// ([`still_vouched`]): an app with no setup running or waiting wakes for none of this.
 fn keep_heartbeat(app: &AppHandle) {
     if BEATING.swap(true, Ordering::SeqCst) {
         return;
     }
     let app = app.clone();
+    // allow(product-polling): the keepalive the workspace page's setup watch requires (it reads a minute without a report as the app gone, and the hidden page's own timer is throttled to once a minute); only while a setup runs or waits
     std::thread::spawn(move || loop {
         std::thread::sleep(HEARTBEAT_EVERY);
+        let vouched = || {
+            LAST_TOLD.lock().ok().is_some_and(|told| {
+                told.as_ref()
+                    .is_some_and(|(report, at)| still_vouched(report, at.elapsed()))
+            })
+        };
+        if !vouched() {
+            BEATING.store(false, Ordering::SeqCst);
+            // A report told between the look and the store found the flag still up: this thread beats for it.
+            if !vouched() || BEATING.swap(true, Ordering::SeqCst) {
+                return;
+            }
+            continue;
+        }
         let again = LAST_TOLD.lock().ok().and_then(|told| {
             let (report, at) = told.as_ref()?;
             heartbeat_due(
@@ -213,5 +235,21 @@ mod tests {
         ));
         // The page has said nothing for minutes: not a page to speak for.
         assert!(!heartbeat_due(&report("waiting"), HEARTBEAT_TRUST, false));
+    }
+
+    /// The heartbeat's thread ends once nothing could come due again, rather than waking every few seconds for the life
+    /// of the app; the page's next report starts it again.
+    #[test]
+    fn the_heartbeat_ends_once_nothing_is_left_to_vouch_for() {
+        let report = |state: &str| SetupReport {
+            state: state.into(),
+            ..SetupReport::default()
+        };
+        assert!(still_vouched(&report("running"), Duration::from_secs(1)));
+        assert!(still_vouched(&report("waiting"), Duration::from_secs(30)));
+        assert!(!still_vouched(&report("waiting"), HEARTBEAT_TRUST));
+        for ended in ["done", "failed", "stopped", "closed"] {
+            assert!(!still_vouched(&report(ended), Duration::from_secs(1)));
+        }
     }
 }

@@ -10,7 +10,9 @@ import {
     poolFingerprint,
     routedFingerprint,
     sharingRunOuts,
+    startPoolSignals,
 } from "./pool-signals.js";
+import { advanceTimersByTimeAsync } from "@intentic/testing/bun";
 
 // Run-outs shared across sandboxes, the daemon's half: a spent allowance met here is told under the account's
 // fingerprint, keyed by the owner's pool key, and one another sandbox met on an account held here is filed on the ledger
@@ -134,6 +136,73 @@ describe("hearing them", () => {
         expect(await store.onFile()).toEqual({});
         expect(await hearPoolSignals(store, deps, heard, NOW)).toBe(0);
         expect(await store.onFile()).toEqual({});
+    });
+});
+
+// The platform pushes nothing, so it is asked: every five minutes while a turn runs here, further apart while none does,
+// and at once when one starts after a quiet spell (2026-12-07; every five minutes regardless before).
+describe("the pace of hearing", () => {
+    const MIN = 60_000;
+    const paced = () => {
+        const { deps, asked } = depsWith([]);
+        let busy = false;
+        const started = new Set<() => void>();
+        const listener = startPoolSignals(memoryProviderRefusalStore(), deps, {
+            busy: () => busy,
+            runStarted: (heard) => {
+                started.add(heard);
+                return () => started.delete(heard);
+            },
+        });
+        return {
+            listener,
+            // The platform reads that went out.
+            asks: () => asked.length,
+            setBusy: (value: boolean) => {
+                busy = value;
+            },
+            startRun: () => {
+                for (const heard of started) {
+                    heard();
+                }
+            },
+            listening: () => started.size,
+        };
+    };
+
+    beforeEach(() => jest.useFakeTimers());
+    afterEach(() => jest.useRealTimers());
+
+    it("backs off while nothing runs: five minutes, then ten, then twenty", async () => {
+        const run = paced();
+        await advanceTimersByTimeAsync(1);
+        expect(run.asks()).toBe(1);
+        await advanceTimersByTimeAsync(5 * MIN);
+        expect(run.asks()).toBe(2);
+        await advanceTimersByTimeAsync(10 * MIN);
+        expect(run.asks()).toBe(3);
+        await advanceTimersByTimeAsync(19 * MIN);
+        expect(run.asks()).toBe(3);
+        await advanceTimersByTimeAsync(1 * MIN);
+        expect(run.asks()).toBe(4);
+        run.listener.stop();
+        expect(run.listening()).toBe(0);
+    });
+
+    it("asks at once when a turn starts after a quiet spell, then every five minutes while it runs", async () => {
+        const run = paced();
+        await advanceTimersByTimeAsync(15 * MIN + 1);
+        expect(run.asks()).toBe(3);
+        await advanceTimersByTimeAsync(10 * MIN);
+        run.setBusy(true);
+        run.startRun();
+        await advanceTimersByTimeAsync(1);
+        expect(run.asks()).toBe(4);
+        await advanceTimersByTimeAsync(5 * MIN);
+        expect(run.asks()).toBe(5);
+        await advanceTimersByTimeAsync(5 * MIN);
+        expect(run.asks()).toBe(6);
+        run.listener.stop();
     });
 });
 

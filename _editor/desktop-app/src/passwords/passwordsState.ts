@@ -116,6 +116,7 @@ export const followPasswords = (presence: Presence = pagePresence()): (() => voi
         if (every === undefined) {
             return;
         }
+        // allow(product-polling): the keyring pushes nothing about its counts; read only while the window is seen, every minute (five behind another), and at once when the reader comes back
         timer = setTimeout(() => void tick(), Math.max(0, Math.max(tickAt, readAt) + every - Date.now()));
     };
     const tick = async (): Promise<void> => {

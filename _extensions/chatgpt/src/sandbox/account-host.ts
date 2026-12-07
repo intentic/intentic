@@ -209,6 +209,7 @@ export const sandboxChatgptHost = (context: SandboxHostContext): ChatgptHost<She
     // Where the tab is; "" when the browser will not say (a page off the account's sites, which the sandbox does not let
     // this extension read, or one still loading), never undefined: the account's one tab is never closed under a call.
     const address = async (): Promise<string> => {
+        // allow(product-polling): a bounded retry: the browser server answers a read, it pushes no address.
         for (let tries = 1; tries <= ADDRESS_TRIES; tries += 1) {
             // allow(silent-catch): a refused or unanswered read is asked again, then reads as an address it may not see.
             const said = await call("browser_evaluate", { function: "() => location.href" }).then(evaluated, () => undefined);

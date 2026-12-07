@@ -40,7 +40,6 @@ const { mobile } = useDevice();
 const conversation = shallowRef<Conversation>();
 // Why the home conversation did not open, in the words of whatever refused it; undefined while nothing has failed.
 const failure = shallowRef<string>();
-const now = useNow(() => true);
 const retry = shallowRef(0);
 // The panel the page lends draws exactly this one (models/home/homeChat.ts), and the sandbox it belongs to is said to be
 // on screen, which is what a new sandbox's first start waits on (newSandbox/HomeNewSandbox.vue).
@@ -77,6 +76,12 @@ const enter = (): void => {
         void router.push(sandboxEntryPath(id));
     }
 };
+// The ledger's one reading of time: a review or test of a worker that ended under half a minute ago still reads as under
+// way (homeFacts.ts workStage). Followed only while the home has such checks, every five seconds.
+const now = useNow(() => {
+    const home = conversation.value?.conversationId;
+    return home !== undefined && registry.value.some((agent) => agent.fresh?.by === home && (agent.fresh.kind === `review` || agent.fresh.kind === `test`));
+}, 5_000);
 const ledger = computed(() => (conversation.value === undefined ? [] : workLedger(registry.value, conversation.value.conversationId, now.value)));
 // What has not reached the workspace yet. Its person never lands anything (the daemon lands and commits whatever the home
 // merged, turn-landing.ts homeOverride), so this says why, and presses nothing: a clash the home is sent back to resolve

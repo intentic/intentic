@@ -50,8 +50,9 @@ const label = computed(() => {
             });
     }
 });
-// Ticks only while some member's window is still shut; the soonest reopening is the next moment anything can move.
-const now = useNow(() => props.group.members.some((member) => limitClosed(member)));
+// Ticks only while some member's window is still shut; the soonest reopening is the next moment anything can move. Twice
+// a minute, as what it says is whole minutes ("back in 27m") or a time of day.
+const now = useNow(() => props.group.members.some((member) => limitClosed(member)), 30_000);
 const back = computed(() => {
     const shut = props.group.members.filter((member) => limitClosed(member, now.value));
     const soonest = shut.reduce<(typeof shut)[number] | undefined>(

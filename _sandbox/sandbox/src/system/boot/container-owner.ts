@@ -46,6 +46,7 @@ const sameRoots = (a: DaemonRoots, b: DaemonRoots): boolean => a.workspaceRoot =
 // shutting down; a holder on other roots returns immediately as a co-tenant.
 const liveOwner = async (home: string, roots: DaemonRoots, graceMs: number): Promise<ContainerClaim | undefined> => {
     const deadline = Date.now() + graceMs;
+    // allow(product-polling): a predecessor daemon (not our child) exiting has no event in Node (no pidfd); bounded by the grace.
     for (;;) {
         const claim = readClaim(home);
         if (claim === undefined || !sameProcess(claim)) {

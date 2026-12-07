@@ -68,8 +68,9 @@ const WAIT_WORDS =
 export interface WaitToolDeps {
     // The conversation whose children and commands this turn may wait on; a parent supervises only its own.
     readonly conversationId: string | undefined;
-    // Where its children and background commands are held, and the queue a report a wait took is withdrawn from.
-    readonly conversations: Pick<ConversationActors, "holdings" | "queued" | "send">;
+    // Where its children and background commands are held, the queue a report a wait took is withdrawn from, and the
+    // events a name not found yet is looked for again on (wait-targets.ts).
+    readonly conversations: Pick<ConversationActors, "holdings" | "queued" | "send" | "observe">;
     // The turn's own abort; a parked wait settles when the turn is stopped.
     readonly signal: AbortSignal;
     // What a wait reads of a spawned child beyond its row: its question, whole report, landing, machine and result.

@@ -2511,17 +2511,9 @@
         "count": 141,
         "why": "standing when the check arrived (2026-10-16)"
     },
-    "_sandbox/sandbox/src/system/boot/reaper.ts": {
-        "count": 664,
-        "why": "standing when the check arrived (2026-10-16)"
-    },
     "_sandbox/sandbox/src/system/boot/reaper.ts#createResourceReaper#lines": {
         "count": 339,
         "why": "standing when the check arrived (2026-10-16)"
-    },
-    "_sandbox/sandbox/src/system/boot/reaper.ts#sweepProcesses#cognitive": {
-        "count": 27,
-        "why": "oxlint-plugin-complexity 4 corrects nested-function cognitive scoring; recalibrated against the same source with plugin 3 and 4, retaining existing allowance deltas."
     },
     "_sandbox/sandbox/src/system/listeners/reach-report.ts#createReachReporter#lines": {
         "count": 125,

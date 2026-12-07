@@ -9,7 +9,7 @@ import { type BackgroundJob, openBackgroundJob } from "./background-jobs.js";
 import { MEMORY_KILL_FILE, OUTPUT_FILE, STATUS_FILE } from "./job-files.js";
 import { jobReport } from "./job-report.js";
 import { killSentence } from "../../../system/resources/memory-kill-words.js";
-import { type MemoryKillDeps, startMemoryKillFollower, tellMemoryKill } from "./memory-kills.js";
+import { type MemoryKillDeps, startMemoryKillFollower, tellMemoryKill, whenJobMarked } from "./memory-kills.js";
 
 /* 2026-11-05: a background job's game client was killed for memory, and the conversation that started it learned
    nothing; its job ended on a bare 137. Each kill here is told the way netd's guard or the daemon's OOM detector would
@@ -141,7 +141,7 @@ describe("following the kills file", () => {
     test("tells what is appended after it starts, once, and a line still being written only once it is whole", async () => {
         const { deps, activity } = listening();
         appendKill(deps.historyRoot, `${JSON.stringify(kill({ owner: "conv-before-boot" }))}\n`);
-        const follower = startMemoryKillFollower({ ...deps, pollMs: 60_000 });
+        const follower = startMemoryKillFollower(deps);
         try {
             await follower.settle();
             // What came before is the boot's post-mortem's.
@@ -161,7 +161,7 @@ describe("following the kills file", () => {
 
     test("a file the logs prune cut to its newest lines is read again from its start, and nothing in it is told twice", async () => {
         const { deps, activity } = listening();
-        const follower = startMemoryKillFollower({ ...deps, pollMs: 60_000 });
+        const follower = startMemoryKillFollower(deps);
         try {
             const told = `${JSON.stringify(kill({ owner: "conv-cut", at: 1 }))}\n`;
             appendKill(deps.historyRoot, `${"x".repeat(4_000)}\n${told}`);
@@ -180,7 +180,7 @@ describe("following the kills file", () => {
     test("a file cut and grown back past where it was read is read on after the last line it read, and every kill there is told", async () => {
         const { deps, activity } = listening();
         const path = join(deps.historyRoot, "logs", MEMORY_KILLS_FILE);
-        const follower = startMemoryKillFollower({ ...deps, pollMs: 60_000 });
+        const follower = startMemoryKillFollower(deps);
         try {
             const line = (at: number, owner = "conv-regrown"): string => `${JSON.stringify(kill({ owner, at, argv: `./integra --seed ${String(at)}` }))}\n`;
             appendKill(deps.historyRoot, `${"x".repeat(2_000)}\n${line(1)}`);
@@ -203,7 +203,7 @@ describe("following the kills file", () => {
     test("a cut whose new bytes happen to have a newline just before the old offset is still seen, by the line read there", async () => {
         const { deps, activity } = listening();
         const path = join(deps.historyRoot, "logs", MEMORY_KILLS_FILE);
-        const follower = startMemoryKillFollower({ ...deps, pollMs: 60_000 });
+        const follower = startMemoryKillFollower(deps);
         try {
             const line = (at: number, argv: string): string => `${JSON.stringify(kill({ owner: "conv-aligned", at, argv }))}\n`;
             const before = line(11, "a".repeat(400));
@@ -226,7 +226,7 @@ describe("following the kills file", () => {
     test("a file moved aside for a new one is read from the new one's start", async () => {
         const { deps, activity } = listening();
         const path = join(deps.historyRoot, "logs", MEMORY_KILLS_FILE);
-        const follower = startMemoryKillFollower({ ...deps, pollMs: 60_000 });
+        const follower = startMemoryKillFollower(deps);
         try {
             appendKill(deps.historyRoot, `${JSON.stringify(kill({ owner: "conv-rotated", at: 100 }))}\n`);
             await follower.settle();
@@ -246,7 +246,7 @@ describe("following the kills file", () => {
     // agent's wait short.
     test("a burst of kills reaches each conversation's live turn as one steer naming every kill, and Activity once per kill", async () => {
         const { deps, steered, activity } = listening({ live: true });
-        const follower = startMemoryKillFollower({ ...deps, pollMs: 60_000, steerWindowMs: 60_000 });
+        const follower = startMemoryKillFollower({ ...deps, steerWindowMs: 60_000 });
         try {
             const burst = [kill({ owner: "conv-burst", at: 1, comm: "sccache" }), kill({ owner: "conv-burst", at: 2, comm: "rustc" }), kill({ owner: "conv-burst-other", at: 3 })];
             appendKill(deps.historyRoot, burst.map((line) => `${JSON.stringify(line)}\n`).join(""));
@@ -268,7 +268,7 @@ describe("following the kills file", () => {
     test("a job's report waits a moment on a 137 for its kill to be told, and says what killed it", async () => {
         const job = opened("conv-kill-report");
         const { deps } = listening();
-        const follower = startMemoryKillFollower({ ...deps, pollMs: 60_000 });
+        const follower = startMemoryKillFollower(deps);
         try {
             end(job, 137);
             appendKill(deps.historyRoot, `${JSON.stringify(kill({ jobId: job.id, owner: "conv-kill-report" }))}\n`);
@@ -277,6 +277,36 @@ describe("following the kills file", () => {
             expect(report.killedForMemory).toBe(killSentence(kill({ jobId: job.id, owner: "conv-kill-report" })));
         } finally {
             follower.stop();
+        }
+    });
+
+    test("a 137 whose kill lands while its report waits is said the moment the follower marks the job", async () => {
+        const job = opened("conv-kill-late");
+        const { deps } = listening();
+        const follower = startMemoryKillFollower(deps);
+        try {
+            end(job, 137);
+            const report = jobReport(actors, job);
+            setTimeout(() => appendKill(deps.historyRoot, `${JSON.stringify(kill({ jobId: job.id, owner: "conv-kill-late" }))}\n`), 50);
+            expect((await report).killedForMemory).toBe(killSentence(kill({ jobId: job.id, owner: "conv-kill-late" })));
+        } finally {
+            follower.stop();
+        }
+    });
+
+    test("whoever waits on a job's mark hears it as the kill is told, once", async () => {
+        const job = opened("conv-kill-heard");
+        const { deps } = listening();
+        let heard = 0;
+        const unhear = whenJobMarked(job.dir, () => {
+            heard += 1;
+        });
+        try {
+            await tellMemoryKill(deps, kill({ jobId: job.id }));
+            await tellMemoryKill(deps, kill({ jobId: job.id, comm: "second" }));
+            expect(heard).toBe(1);
+        } finally {
+            unhear();
         }
     });
 });

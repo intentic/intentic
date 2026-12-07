@@ -996,12 +996,8 @@ pub fn on_link(app: &AppHandle, link: RepairLink) {
     }
     let app = app.clone();
     tauri::async_runtime::spawn(async move {
-        for _ in 0..60 {
-            if crate::frame::face(&app, HOME).is_some() {
-                break;
-            }
-            tokio::time::sleep(std::time::Duration::from_millis(250)).await;
-        }
+        // The main window's face, as it is added (frame.rs), fifteen seconds at most.
+        let _ = crate::frame::face_within(&app, HOME, std::time::Duration::from_secs(15)).await;
         if let Err(error) = repair_start(app.clone(), Some(context)).await {
             eprintln!("intentic: Repair did not start: {error}");
         }

@@ -65,6 +65,7 @@ export const startWorkspaceApps = async ({ logger, traits, role, services, shutd
                                 throw new Error(`rested apps did not start again: ${woken.skipped.map(({ key, why }) => `${key}: ${why}`).join("; ")}`);
                             }
                         },
+                        subscribeStarted: (listener) => services.processes.onStarted(() => listener()),
                         logger,
                     },
                     { idleMs: APP_REST_IDLE_MS, consumerOnly: true },

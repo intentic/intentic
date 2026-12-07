@@ -162,7 +162,26 @@ pub(super) fn put_text_bar_away() {
     });
 }
 
-/// Called after the frame has drawn a face; sway may learn of its surface just after Tauri returns from show().
+/// A frame shown before sway knew it by the title it now wears: moved to its Space at sway's next window event that can
+/// say it does, for a second at most.
+struct PendingFace {
+    window: Window,
+    space: String,
+    until: Instant,
+}
+
+/// How long a shown frame waits for sway to know it before it is left where it is.
+const FACE_WAIT: Duration = Duration::from_secs(1);
+
+fn pending_face() -> &'static Mutex<Option<PendingFace>> {
+    static PENDING: OnceLock<Mutex<Option<PendingFace>>> = OnceLock::new();
+    PENDING.get_or_init(|| Mutex::new(None))
+}
+
+/// Called after the frame has drawn a face. sway may learn of its surface, or of the title the swap has only just asked
+/// GTK for (the frame wears the title of the face it draws, frame.rs), just after Tauri returns from show(): then the
+/// move waits for sway's window event that says so ([`face_known`]). _(Until 2026-12-07) it was tried again every 50 ms,
+/// twenty times._
 pub(super) fn face_shown(window: &Window) {
     if window.label() != crate::frame::FRAME {
         return;
@@ -170,21 +189,52 @@ pub(super) fn face_shown(window: &Window) {
     let Some(space) = destination().lock().unwrap().clone() else {
         return;
     };
+    // Waiting before the first try, so an event that lands while it runs is not missed; a move made twice is one move.
+    *pending_face().lock().unwrap() = Some(PendingFace {
+        window: window.clone(),
+        space: space.clone(),
+        until: Instant::now() + FACE_WAIT,
+    });
     let window = window.clone();
     std::thread::spawn(move || {
-        for _ in 0..20 {
-            // A later keypress wins over a delayed surface from the preceding one.
-            if destination().lock().unwrap().as_ref() != Some(&space) {
-                return;
+        if window.title().is_ok_and(|title| move_face(&title, &space)) {
+            let mut pending = pending_face().lock().unwrap();
+            if pending.as_ref().is_some_and(|face| face.space == space) {
+                *pending = None;
             }
-            // Read again each time: the frame wears the title of the face it draws (frame.rs), which the swap has
-            // only just asked GTK for.
-            if window.title().is_ok_and(|title| move_face(&title, &space)) {
-                return;
-            }
-            std::thread::sleep(Duration::from_millis(50));
         }
     });
+}
+
+/// Whether a window event can be sway coming to know the frame: a window mapped, retitled, focused or moved. Pure.
+fn may_know_face(event: &Value) -> bool {
+    matches!(
+        event["change"].as_str(),
+        Some("new" | "title" | "focus" | "move")
+    )
+}
+
+/// At a window event, the frame waiting for sway to know it moves to its Space. A later keypress wins over a delayed
+/// surface from the preceding one, and a wait over a second is given up.
+fn face_known(event: &Value) {
+    if !may_know_face(event) {
+        return;
+    }
+    let mut pending = pending_face().lock().unwrap();
+    let Some(face) = pending.as_ref() else {
+        return;
+    };
+    if Instant::now() > face.until || destination().lock().unwrap().as_ref() != Some(&face.space) {
+        *pending = None;
+        return;
+    }
+    if face
+        .window
+        .title()
+        .is_ok_and(|title| move_face(&title, &face.space))
+    {
+        *pending = None;
+    }
 }
 
 /// This computer's Space: at the card of This device the system bar's sign named, or with nothing opened in it yet.
@@ -495,6 +545,8 @@ pub(super) fn start(app: &AppHandle) {
     }
     *last_roster().lock().unwrap() = app.state::<AppState>().roster();
     let handle = app.clone();
+    // allow(product-polling): blocks on sway's events; the sleep is the retry after the subscription failed or the
+    // session's socket went, until sway answers again (nothing announces it).
     std::thread::spawn(move || loop {
         if let Ok(mut events) = ipc::subscribe() {
             let mut current = focused_number();
@@ -544,6 +596,7 @@ pub(super) fn start(app: &AppHandle) {
                         }
                     }
                     ipc::EVENT_WINDOW => {
+                        face_known(&event);
                         let roster = handle.state::<AppState>().roster();
                         if intentic_sway_ipc::sandbox_tier(&event["container"]).is_some()
                             && local_at.elapsed() >= Duration::from_secs(10)
@@ -572,6 +625,19 @@ pub(super) fn start(app: &AppHandle) {
 mod tests {
     use super::*;
     use serde_json::json;
+
+    /// The frame shown before sway knew it waits for the event that says sway does: a window mapped, retitled, focused or
+    /// moved; a window closing or going fullscreen says nothing of it.
+    #[test]
+    fn a_shown_frame_waits_for_the_window_event_that_says_sway_knows_it() {
+        for change in ["new", "title", "focus", "move"] {
+            assert!(may_know_face(&json!({ "change": change })), "{change}");
+        }
+        for change in ["close", "fullscreen_mode", "urgent", "mark"] {
+            assert!(!may_know_face(&json!({ "change": change })), "{change}");
+        }
+        assert!(!may_know_face(&json!({})));
+    }
 
     fn roster() -> Roster {
         Roster {

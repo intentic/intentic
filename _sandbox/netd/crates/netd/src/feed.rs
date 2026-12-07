@@ -383,6 +383,8 @@ impl Feed {
             tracing::error!(%why, "the change feed stopped reading; every count is unknown until it reads again");
             self.stalled.store(true, Ordering::Relaxed);
             let mut retry = REOPEN;
+            // allow(product-polling): reopen with backoff after the inotify reader failed; nothing announces that a new
+            // instance would now open.
             events = loop {
                 tokio::time::sleep(retry.after(Duration::ZERO)).await;
                 match self.clone().reopen().await {

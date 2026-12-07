@@ -81,6 +81,9 @@ const monthSpan = (segment: string): Span => {
     return { start: Date.UTC(year, month - 1, 1), end: Date.UTC(year, month, 1) };
 };
 
+/** The instant `prune(days)` first deletes a month file: once the whole month lies more than `days` behind. */
+export const segmentPrunableAt = (segment: string, days: number): number => monthSpan(segment).end + days * DAY_MS;
+
 const parseRecord = (line: string): AuditRecord | undefined => {
     // A line that is not a record is listed as nothing; /audit/verify is where it is reported.
     return parseJsonWith(line, AuditRecordSchema);

@@ -274,6 +274,8 @@ pub struct Capture {
     opening: watch::Sender<Opening>,
     /// Taken out of the hub: a stream joining now opens a capture of its own.
     closed: AtomicBool,
+    /// Wakes the capture's thread out of the pause: a reader left.
+    nudge: Notify,
 }
 
 impl Capture {
@@ -319,6 +321,7 @@ impl Drop for Seat {
             .expect("capture poisoned")
             .retain(|reader| reader.id != self.reader.id);
         self.hearing.publish(&self.capture);
+        self.capture.nudge.notify_one();
     }
 }
 
@@ -343,6 +346,24 @@ impl Hearing {
 
     fn paused(&self) -> bool {
         self.config.borrow().paused
+    }
+
+    /// Holds the capture's thread while the person's pause stands, until it lifts or the capture's last reader left.
+    fn wait_out_pause(&self, capture: &Capture) {
+        let mut config = self.config.clone();
+        let left = capture.nudge.notified();
+        if capture.readers.lock().expect("capture poisoned").is_empty() {
+            return;
+        }
+        crate::blocking::block_on(crate::blocking::either(
+            async move {
+                // The configuration gone means remoted is stopping: its readers leaving says the rest.
+                if config.wait_for(|config| !config.paused).await.is_err() {
+                    std::future::pending::<()>().await;
+                }
+            },
+            left,
+        ));
     }
 
     /// Takes a seat on `key`'s capture, starting it with `opened` when none runs (`opened` is dropped unopened
@@ -371,6 +392,7 @@ impl Hearing {
                     readers: Mutex::new(Vec::new()),
                     opening: watch::Sender::new(Opening::Pending),
                     closed: AtomicBool::new(false),
+                    nudge: Notify::new(),
                 });
                 captures.insert(key, capture.clone());
                 capture::spawn(self.clone(), capture.clone(), opened);
@@ -415,10 +437,12 @@ impl Hearing {
     /// The capture as the status lists it, or gone from it once closed.
     fn publish(&self, capture: &Capture) {
         let key = capture.key.status_key();
+        // Under the readers' lock, which `retire` holds as it closes the capture: a capture closed meanwhile is never
+        // listed again after `retire` took it out of the status.
+        let readers = capture.readers.lock().expect("capture poisoned");
         if capture.closed.load(Ordering::SeqCst) {
             return self.status.listening(&key, None);
         }
-        let readers = capture.readers.lock().expect("capture poisoned");
         let listening = Listening {
             source: capture.key.source.to_string(),
             label: capture.label(),
@@ -431,8 +455,8 @@ impl Hearing {
                 })
                 .collect(),
         };
-        drop(readers);
         self.status.listening(&key, Some(listening));
+        drop(readers);
     }
 
     /// Streams being read of each source now, every uplink's.

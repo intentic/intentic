@@ -1,7 +1,6 @@
 import type { Logger } from "pino";
-import { forkedExec } from "@intentic/base/git";
 import { PANEL_SESSION_PREFIX } from "@intentic/sandbox-contract/session-names";
-import { isNoTmuxServer } from "../../terminal/tmux-server.js";
+import { type TmuxListing, tmuxListing } from "../../terminal/tmux-watch.js";
 import { connectedCount } from "../presence.js";
 
 // Stops the daemon (SIGTERM to self) when nobody is connected and nothing is running for a full window, since a hosted
@@ -38,18 +37,12 @@ export const freshestPersonActivity = (listing: string): number => {
     return stamps.length === 0 ? 0 : Math.max(...stamps) * 1000;
 };
 
-// Freshest tmux session_activity across all panes but dev servers', in ms; 0 when tmux has no server. A listing that
-// failed throws, so the check skips its pass instead of reading a terminal it could not see as idle and stopping the
-// machine under it.
-export const lastTerminalActivity = async (): Promise<number> => {
-    const listed = await forkedExec("tmux", ["list-panes", "-a", "-F", "#{session_name} #{session_activity}"]).catch((error: Error) => {
-        if (isNoTmuxServer(error)) {
-            return undefined;
-        }
-        throw error;
-    });
-    return freshestPersonActivity(listed?.stdout ?? "");
-};
+// Freshest tmux session_activity across all panes but dev servers', in ms; 0 when tmux has no server. Read from the
+// listing kept between tmux's own changes, afresh while a client is attached (terminal/tmux-watch.ts), so an idle
+// server answers without a process. A listing that failed throws, so the check skips its pass instead of reading a
+// terminal it could not see as idle and stopping the machine under it.
+export const lastTerminalActivity = async (listing: Pick<TmuxListing, "activity"> = tmuxListing): Promise<number> =>
+    freshestPersonActivity((await listing.activity()).panes.map((pane) => `${pane.session} ${pane.activity}`).join("\n"));
 
 export interface IdleStopProbes {
     readonly connected: () => number;
@@ -168,6 +161,7 @@ export const startIdleStop = (
             }
         }
     };
+    // allow(product-polling): a hosted machine's billing watchdog (unref'd): tmux activity pushes nothing, and quiet must hold for the whole window.
     const timer = setInterval(
         () => {
             if (checking || disposed) {
@@ -185,7 +179,6 @@ export const startIdleStop = (
         },
         CHECK_INTERVAL_MS,
     );
-    // A watchdog must never hold the event loop open on its own.
     timer.unref();
     return () => {
         disposed = true;

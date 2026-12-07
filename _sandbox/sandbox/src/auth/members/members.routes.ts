@@ -33,7 +33,7 @@ import { publishRuntimeChange } from "../../seams/runtime-feed.js";
 // Run by whoever runs people and access: the owner, Full access, or a member given People & access, who changes anyone's
 // below Full access but their own and hands out only the rights they hold (sandbox-contract `peopleChangeRefusal`).
 
-export type MembersRoutesDeps = Pick<Services, "auth" | "members" | "ownerEmail" | "wsTickets" | "mediaTickets" | "roles" | "areas"> &
+export type MembersRoutesDeps = Pick<Services, "auth" | "members" | "ownerEmail" | "wsTickets" | "mediaTickets" | "events" | "roles" | "areas"> &
     Partial<Pick<Services, "orgPolicy" | "accessProfiles" | "accessRequests" | "accountConnectors">>;
 
 // A person's request for more access was answered or withdrawn: by a grant, a removal, or the owner dismissing it. The

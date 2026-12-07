@@ -193,7 +193,7 @@ flowchart LR
   netd marked as arriving on the loopback port (`auth/proofs/listener.ts`; `BOUND_TO_LISTENER` in `auth/proofs/proof-methods.ts`),
   never over the tunnel, and lasts a week rather than a month, since its token is kept on the machine's disk. Each
   mint is an `auth.sign_in` record with `methods: ["host"]`: the trail has one writer, so the script leaves a note in `/history/audit/inbox/`
-  that the audit tick records and deletes. The platform's own id for the sandbox's row, which its announce answers,
+  that the audit service records and deletes the moment it lands (a watch on the inbox, `audit/audit-service.ts`). The platform's own id for the sandbox's row, which its announce answers,
   is kept in `/history/platform-row.json` for the same reader (`store/platform-row.ts`), and so is the sandbox's name
   and logo in `/history/presentation.json` (below).
 - (2026-11-24) **A machine agent asks for proof before it sends a credential to the loopback port.** `GET /health`
@@ -1242,11 +1242,12 @@ flowchart LR
   nothing is never held: on rog, whose VM keeps its 22 GiB while Windows sits under its line, 698 of 743 heavy commands
   had waited the whole two minutes and then started anyway. Without the guest's figures the whole cost is charged.
 - (2026-11-26) While that host reading is under the same line, the daemon also gives memory back from its own cgroup
-  (`hosts/reclaim/host-reclaim.ts`, ticked every 10 s from `bootstrap/boot-schedulers.ts`) by writing a byte target to
+  (`hosts/reclaim/host-reclaim.ts`, ticked every 10 s from `bootstrap/boot-schedulers.ts` while one of the owner's
+  computers is connected, the only source of that reading: `hosts/connected/while-hosts.ts`) by writing a byte target to
   `memory.reclaim`, with `swappiness=0` (file cache only) while turns run and `swappiness=200` (cold anon into zram too)
   when idle, where the kernel takes the key. Every sandbox on the PC sees the same shortfall, so each takes half of it
-  scaled by its own size against half the host's memory, 0.3 of that while turns run, at most 2 GiB, and none while
-  its memory pressure is 15% or more. While turns run it also asks for no more than the cgroup's `inactive_file`: past
+  scaled by its own size against half the host's memory, 0.3 of that while turns run, at most 2 GiB, and none while its
+  memory pressure is 15% or more. While turns run it also asks for no more than the cgroup's `inactive_file`: past
   the cold list, the kernel takes the cache those turns are reading. A minute later the host reading is logged against the one before:
   a reclaim Windows did not feel doubles the wait before the next, up to ten minutes. `memory.reclaim` answering EAGAIN
   is a partial reclaim; one that cannot be written at all turns this off until the daemon restarts. Measured on rog
@@ -1414,8 +1415,10 @@ flowchart LR
   generation (`INTENTIC_DAEMON_GEN`), and its detached children say what they are (`INTENTIC_DETACHED`: an isolation
   anchor, the sign-in Chromium, the extension backend host, and every command run to a deadline; `seams/workload-stamp.ts`). The boot ends a
   stamped process of an older run outside tmux unless it is meant to survive (X displays, openbox, VPN and exit
-  clients, dockerd, model servers; `system/boot/generation-sweep.ts`), and the reaper's minute sweep ends a command past
-  its deadline. A command the daemon waits on (an automation's guard, a loop's stop check, an extension's `api.exec`, a
+  clients, dockerd, model servers; `system/boot/generation-sweep.ts`), and the reaper ends a command past its deadline
+  on a pass armed for that instant. The reaper passes when something becomes reapable (a run beginning or settling,
+  tmux saying a session, pane or client changed, `terminal/tmux-watch.ts`) and keeps a minute's clock only while it
+  holds something; a sandbox holding nothing costs it no wakeup (2026-12-07). A command the daemon waits on (an automation's guard, a loop's stop check, an extension's `api.exec`, a
   watch check, an edit rule, a turn's JS run, a Python check) runs through `workload/run-check.ts`: its own process
   group, ended whole (SIGTERM, then SIGKILL) at its deadline or an abort, in a workload class, its output capped; `process-tiers` in
   `_tools/checks` ratchets the hand-rolled rest. Pi turns are stamped with their conversation, a `one-shot` helper is live while its
@@ -1571,7 +1574,9 @@ flowchart LR
   record lost the work done before the question. The answer's own turn gets a new message id. A card nothing will
   raise again is recorded as cancelled, never left pending.
 - Housekeeping runs on one clock that remembers across restarts (`system/chore-clock.ts`, `/history/chore-clock.json`,
-  wired in `bootstrap/boot-chores.ts`; 2026-10-05): git maintenance hourly (a stale `maintenance.lock` is now named
+  wired in `bootstrap/boot-chores.ts`; 2026-10-05): git maintenance hourly (a repository nothing has written to since
+  its last finished pass, by its refs, HEAD and object folders, is skipped without a git, against the stamp
+  `intentic-maintained` that pass left in its git dir, 2026-12-07; a stale `maintenance.lock` is now named
   and cleared instead of skipping silently; since 2026-10-21 it first undoes a shallow cut, such as one an agent's
   `git fetch --depth` writes into a full clone, whenever every object behind the cut is still on disk, under git's own
   `shallow.lock`, and leaves a cut with missing history alone, `git/ops/shallow-repair.ts`; the daily gc does the same

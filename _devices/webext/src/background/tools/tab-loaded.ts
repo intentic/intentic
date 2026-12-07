@@ -50,3 +50,32 @@ export const untilTabSettled = async (tabId: number, capMs: number = OPEN_LOAD_C
     }
     return await settled;
 };
+
+// Whether a tab began to move within `capMs` of an action whose page gave no answer: started loading (a navigation the
+// action began) or changed its address (a single-page app's route), against `fromUrl`, where it was. It was a fixed
+// 500 ms before the tab was looked at; Chrome says at once when a navigation has begun, so the wait ends then, and the
+// cap is for an action that started none. It listens before it looks, so a start between the look and the listening is
+// not missed, and one that came before either is seen in the look.
+export const untilTabMoves = async (tabId: number, fromUrl: string, capMs: number): Promise<boolean> => {
+    let finish: (moved: boolean) => void = () => undefined;
+    const moved = new Promise<boolean>((resolve) => {
+        const onUpdated = (id: number, change: { url?: string; status?: string }): void => {
+            if (id === tabId && (change.status === "loading" || (change.url !== undefined && change.url !== fromUrl))) {
+                finish(true);
+            }
+        };
+        const cap = setTimeout(() => finish(false), capMs);
+        finish = (answer: boolean): void => {
+            clearTimeout(cap);
+            chrome.tabs.onUpdated.removeListener(onUpdated);
+            resolve(answer);
+        };
+        chrome.tabs.onUpdated.addListener(onUpdated);
+    });
+    // allow(silent-catch): a tab that closed has moved as far as it will, which the look after says
+    const tab = await chrome.tabs.get(tabId).catch(() => undefined);
+    if (tab === undefined || tab.status === "loading" || (tab.url !== undefined && tab.url !== fromUrl)) {
+        finish(true);
+    }
+    return await moved;
+};

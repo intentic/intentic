@@ -136,6 +136,7 @@ const startClock = (): void => {
     // Detached: the scope that started it is only one of its holders.
     clock = effectScope(true);
     clock.run(() =>
+        // allow(product-polling): what is deployed lives on the platform, which pushes nothing to a page; every 15 minutes, paused out of sight, asked at once on return
         usePoll({
             everyMs: POLL_EVERY_MS,
             visible: shownSource,

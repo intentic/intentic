@@ -320,6 +320,7 @@ pub fn send(app: &AppHandle, command: Command) {
     }
     let app = app.clone();
     tauri::async_runtime::spawn(async move {
+        // allow(product-polling): a word dispatched before the page listens is lost and the page says nothing when its listener mounts; said again until it answers, a minute at most
         for _ in 0..SAY_AGAIN_TIMES {
             tokio::time::sleep(SAY_AGAIN_EVERY).await;
             let unanswered = matches!(

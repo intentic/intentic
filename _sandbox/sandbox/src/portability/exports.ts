@@ -9,6 +9,7 @@ import { sandboxSlugOf } from "@intentic/sandbox-run";
 import type { Services } from "../composition.js";
 import { packBundle } from "./bundle.js";
 import { webStream } from "@intentic/base/web-stream";
+import { publishRuntimeChange } from "../seams/runtime-feed.js";
 
 // An export's state is the directory: `<name>.tar.gz.part` mid-pack, `<name>.tar.gz` finished, `<name>.tar.gz.failed`
 // with the reason; no registry to disagree with the files. Progress is the `.part` file's own size. Lives under
@@ -133,6 +134,7 @@ export const startExport = async (services: Services, options: { readonly secret
 
     // Written before returning, so the listing shows the export at once, not after the first bytes arrive.
     await writeFile(part, "");
+    publishRuntimeChange("bundles");
 
     void (async () => {
         try {
@@ -144,6 +146,9 @@ export const startExport = async (services: Services, options: { readonly secret
             await writeFile(join(dir, `${stem}${FAILED}`), `${errorMessage(error)}\n`).catch(() => {});
             await rm(part, { force: true }).catch(() => {});
             services.logger.warn({ err: error, export: stem }, "environment export failed");
+        } finally {
+            // Ready or failed, every open export card reads its list again; it used to ask every two seconds instead.
+            publishRuntimeChange("bundles");
         }
     })();
 

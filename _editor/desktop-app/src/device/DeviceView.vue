@@ -220,6 +220,7 @@ const backTip = computed((): Tip => ({ title: t(`desktop.app.openWorkspace`), no
 // the app says it (onScreen.ts), since a Windows webview in the tray still calls itself visible. One read at a time: a
 // docker that is not there can hold a read past the next tick, which then waits for it instead of piling on.
 followOnScreen();
+// allow(product-polling): Docker and the machine agent push nothing to this page when a sandbox starts elsewhere or an agent comes back; read only while the page is on screen, and at once when it is shown again
 const reading = usePoll({
     everyMs: REFRESH_EVERY_MS,
     visible: onScreen,

@@ -26,21 +26,20 @@ import { noteSpawnedChild } from "./subagents.js";
 export const signInRerunOf = (actors: Pick<Services["conversations"], "state">, childId: string): { readonly at?: number } | undefined =>
     actors.state(childId)?.resume.held?.reason === "auth" ? {} : undefined;
 
-// How often a paused child looks whether the re-run it waits for is still coming, and how many looks in a row may find
-// it gone before the pause ends as failed; two, since a re-run firing is a moment with no hold and no run yet. Since
-// 2026-10-20 the slow fallback only: the events below settle a lapse within seconds, and this catches one they missed.
-const PAUSE_LOOK_MS = 15_000;
-const PAUSE_MISSES = 2;
-
 // The actor's events after which the booked re-run may be gone for good: the hold dropped (a cancel, an outage's or a
-// re-mint's give-up), given up with words on the card, or a ladder that stood down. Each used to be noticed by the look
-// above, 30 to 45 seconds later (2026-10-20).
+// re-mint's give-up), given up with words on the card, or a ladder that stood down. Each used to be noticed by a look
+// every 15 seconds, 30 to 45 seconds later (2026-10-20).
 const RERUN_GONE: ReadonlySet<ConversationEvent["kind"]> = new Set(["resume-dropped", "resume-abandoned", "ladder-spent"]);
 
 // When such an event is followed by two looks: an outage's re-run drops its hold a moment before it starts the turn
-// (turn-resume.ts), so one look could land in that moment. Both must find the re-run gone, as two misses of the slow
-// look must.
+// (turn-resume.ts), so one look could land in that moment. Both must find the re-run gone.
 const GONE_LOOKS_MS = [1_000, 5_000] as const;
+
+// The two looks after the pause begins (its hold may be booked just after the turn that paused it ended), and after any
+// other event of the child's that leaves it with no run and no hold to fire (a hold fired whose run has not started yet):
+// as far apart as the two misses of the 15-second look that watched every pause until 2026-12-07, which now waits on
+// those events instead of looking while nothing happens.
+const SETTLE_LOOKS_MS = [15_000, 30_000] as const;
 
 /**
  * Ends a child's pause, whatever ends it: its re-run starting, a message from its parent, a cancel (its parent's, or its
@@ -74,42 +73,63 @@ const lapse = (services: Services, childId: string, parent: string, kid: ChildRe
 export const pauseChild = (services: Services, childId: string, parent: string, kid: ChildRecord, failure: string, error: string): void => {
     endPause(kid);
     noteSpawnedChild(services.conversations, childId, { status: "paused", summary: `Paused, not finished. ${error}`, error });
-    let misses = 0;
     // Still this pause, and its record still the one held for the child. Its record went with a dispose (its own
     // conversation's, or its parent's): nobody is left to tell. The pause itself stands, for the family's cancel that
     // follows a parent's discard to find and end (cancelFamily).
     const current = (): boolean => kid.paused?.stop === stop && services.conversations.holdings(CHILDREN).get(childId) === kid;
-    const look = setInterval(() => {
-        if (!current()) {
-            clearInterval(look);
+    const timers = new Set<ReturnType<typeof setTimeout>>();
+    const after = (ms: number, then: () => void): void => {
+        const timer = setTimeout(() => {
+            timers.delete(timer);
+            then();
+        }, ms);
+        timer.unref();
+        timers.add(timer);
+    };
+    // Two looks that both find the re-run gone end the pause. A slow pair already waiting decides the same question
+    // another slow one would, so the child's events arm one at a time.
+    let settling = false;
+    const confirm = ([first, second]: readonly [number, number], slow: boolean): void => {
+        if (slow && settling) {
             return;
         }
-        misses = rerunGone(services, childId) ? misses + 1 : 0;
-        if (misses >= PAUSE_MISSES) {
-            lapse(services, childId, parent, kid, failure);
-        }
-    }, PAUSE_LOOK_MS);
-    look.unref();
-    const [first, second] = GONE_LOOKS_MS;
-    const confirm = (): void => {
-        if (current() && rerunGone(services, childId)) {
-            lapse(services, childId, parent, kid, failure);
-        }
+        const settled = (): void => {
+            if (slow) {
+                settling = false;
+            }
+        };
+        settling ||= slow;
+        after(first, () => {
+            if (!current() || !rerunGone(services, childId)) {
+                settled();
+                return;
+            }
+            after(second - first, () => {
+                settled();
+                if (current() && rerunGone(services, childId)) {
+                    lapse(services, childId, parent, kid, failure);
+                }
+            });
+        });
     };
     const unhear = services.conversations.observe((id, event) => {
-        if (id !== childId || !RERUN_GONE.has(event.kind)) {
+        if (id !== childId) {
             return;
         }
-        setTimeout(() => {
-            if (current() && rerunGone(services, childId)) {
-                setTimeout(confirm, second - first).unref();
-            }
-        }, first).unref();
+        if (RERUN_GONE.has(event.kind)) {
+            confirm(GONE_LOOKS_MS, false);
+        } else if (rerunGone(services, childId)) {
+            confirm(SETTLE_LOOKS_MS, true);
+        }
     });
     const stop = (): void => {
-        clearInterval(look);
+        for (const timer of timers) {
+            clearTimeout(timer);
+        }
+        timers.clear();
         unhear();
     };
     kid.paused = { failure, run: turnRunOf(services.conversations, childId)?.id, stop };
     keepChild(services, childId);
+    confirm(SETTLE_LOOKS_MS, true);
 };

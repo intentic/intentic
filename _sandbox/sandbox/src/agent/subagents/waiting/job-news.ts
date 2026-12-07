@@ -3,6 +3,7 @@ import { CLEANERS, cleanLines, type SecretValue, secretValues } from "@intentic/
 import { capabilitiesOf } from "@intentic/sandbox-contract/models/agent-catalog";
 import type { TranscriptRow } from "@intentic/sandbox-contract/events/transcript";
 import type { ConversationActors } from "../../../conversations/actor/conversation-actors.js";
+import type { ConversationEvent } from "../../../conversations/actor/conversation-decide.js";
 import { type Holding, steerHeard, turnRunOf } from "../../../conversations/actor/conversation-holdings.js";
 import { steerTurn } from "../../checkpoints/agent-steering.js";
 import { type BackgroundJob, jobFinished, jobHandle, jobInputWait, jobOutputPath, JOBS, lastModelRequestAt } from "../../tools/jobs/background-jobs.js";
@@ -34,8 +35,10 @@ export const FIRST_GAP_MS = 15_000;
 export const MAX_GAP_MS = 5 * 60_000;
 export const CACHE_MARGIN_MS = 30_000;
 
-// How soon a wake held back (a wait on the job, the model answering, the last news not read yet) looks again.
-export const HELD_RETRY_MS = 5_000;
+// What a wake held back answers (a wait parked, the model answering, the last news not read yet): it looks again on the
+// conversation's next tool call or move rather than on a clock. Until 2026-12-07 it looked again every five seconds,
+// for as long as a wait stayed parked.
+export const HELD = "held";
 
 // Most bytes of output one piece of news says, and how many lines are read from the end before that bound cuts.
 export const NEWS_BYTES = 2_000;
@@ -182,7 +185,7 @@ const newsBody = (job: BackgroundJob, read: OutputRead, clean: (lines: readonly 
 /* ---- one job's news ---- */
 
 export interface JobNewsDeps {
-    readonly conversations: Pick<ConversationActors, "steer" | "send" | "holdings">;
+    readonly conversations: Pick<ConversationActors, "steer" | "send" | "holdings" | "observe">;
     // The conversation's prompt-cache clock, undefined where nobody knows its TTL.
     readonly cacheClock: (conversationId: string) => CacheClock | undefined;
     // How a still-running command's lines are cleaned before they are said; the shell filter's own by default.
@@ -197,9 +200,12 @@ interface WakePlan {
     readonly byCacheAt: number | undefined;
 }
 
-/** One job's news, driven from outside: `wake` looks once at `now` and answers when to look next, undefined once it stopped. */
+/**
+ * One job's news, driven from outside: `wake` looks once at `now` and answers when to look next, HELD to look again once
+ * the conversation moves, undefined once it stopped.
+ */
 export interface JobNews {
-    readonly wake: (now: number) => number | undefined;
+    readonly wake: (now: number) => number | typeof HELD | undefined;
     readonly stop: () => void;
 }
 
@@ -271,7 +277,7 @@ export const jobNewsOf = (deps: JobNewsDeps, job: BackgroundJob, now: number): J
         }
         return said;
     };
-    const wake = (at: number): number | undefined => {
+    const wake = (at: number): number | typeof HELD | undefined => {
         if (stopped || !live()) {
             stopped = true;
             return undefined;
@@ -280,7 +286,7 @@ export const jobNewsOf = (deps: JobNewsDeps, job: BackgroundJob, now: number): J
             return plan.at;
         }
         if (held()) {
-            return at + HELD_RETRY_MS;
+            return HELD;
         }
         const forced = plan.byGap || (plan.byCacheAt !== undefined && deps.cacheClock(job.conversationId)?.at === plan.byCacheAt);
         const said = say(at, forced);
@@ -297,8 +303,13 @@ export const jobNewsOf = (deps: JobNewsDeps, job: BackgroundJob, now: number): J
     return { wake, stop };
 };
 
-// Each job's news while it runs, held by its conversation: a dispose clears the timer.
+// Each job's news while it runs, held by its conversation: a dispose clears its timer and its listening.
 const NEWS: Holding<JobNews> = { name: "job news", dropped: (news) => news.stop() };
+
+// The moves of a conversation that can end a hold: any of its own events but the frames between tool calls (the model's
+// words as they stream), since what holds news back is a wait parked, or a tool call not begun or not answered yet.
+const mayRelease = (event: ConversationEvent): boolean =>
+    event.kind !== "frame" || event.frame.kind === "tool_call" || event.frame.kind === "tool_call_update";
 
 /** Starts a filed job's news on timers of its own; nothing where no turn is running to hear it. */
 const followJobNews = (deps: JobNewsDeps, job: BackgroundJob): void => {
@@ -306,25 +317,39 @@ const followJobNews = (deps: JobNewsDeps, job: BackgroundJob): void => {
     if (news === undefined) {
         return;
     }
+    let timer: ReturnType<typeof setTimeout> | undefined;
+    let unhear: (() => void) | undefined;
     const holdings = deps.conversations.holdings(NEWS);
-    holdings.hold(job.conversationId, job.id, news);
-    const look = (at: number): void => {
-        const timer = setTimeout(() => {
-            const next = news.wake(Date.now());
-            if (next === undefined) {
-                holdings.drop(job.id);
-                return;
-            }
-            look(next);
-        }, Math.max(0, at - Date.now()));
+    holdings.hold(job.conversationId, job.id, {
+        wake: news.wake,
+        stop: () => {
+            news.stop();
+            clearTimeout(timer);
+            unhear?.();
+        },
+    });
+    const next = (answer: number | typeof HELD | undefined): void => {
+        if (answer === undefined) {
+            holdings.drop(job.id);
+            return;
+        }
+        if (answer === HELD) {
+            // Heard inside the actor's `send`: the look waits for the turn of the loop after it.
+            unhear = deps.conversations.observe((id, event) => {
+                if (id !== job.conversationId || !mayRelease(event)) {
+                    return;
+                }
+                unhear?.();
+                unhear = undefined;
+                setImmediate(() => next(news.wake(Date.now())));
+            });
+            return;
+        }
+        // allow(product-polling): a schedule, not a look for a change: news each time the job has run twice as long, at most five minutes apart and before the prompt cache lapses (nextWake).
+        timer = setTimeout(() => next(news.wake(Date.now())), Math.max(0, answer - Date.now()));
         timer.unref();
     };
-    const first = news.wake(Date.now());
-    if (first === undefined) {
-        holdings.drop(job.id);
-        return;
-    }
-    look(first);
+    next(news.wake(Date.now()));
 };
 
 // The clock a conversation's cache keeps: the TTL its last measured request was written under, from the later of that
@@ -341,7 +366,7 @@ const cacheClockOf =
  * mid-turn; undefined for one that takes none (AgentCapabilities.steering), whose jobs hear nothing until they end.
  */
 export const jobNewsStarter = (
-    conversations: Pick<ConversationActors, "steer" | "send" | "holdings" | "state">,
+    conversations: Pick<ConversationActors, "steer" | "send" | "holdings" | "state" | "observe">,
     runtime: { readonly agent: Parameters<typeof capabilitiesOf>[0]; readonly harness: Parameters<typeof capabilitiesOf>[1] },
 ): ((job: BackgroundJob) => void) | undefined =>
     capabilitiesOf(runtime.agent, runtime.harness).steering ? (job) => followJobNews({ conversations, cacheClock: cacheClockOf(conversations) }, job) : undefined;

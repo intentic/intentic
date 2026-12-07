@@ -69,6 +69,8 @@ const fakeServices = (
         // Guard defaults off from `{}`, the production default, unless a test opts in.
         sandboxSettings: unstubbed<Services["sandboxSettings"]>("sandboxSettings", {
             get: async () => SandboxSettingsSchema.parse(settings),
+            // Heard by a started scheduler, whose zone the settings carry; nothing here saves them.
+            onSet: () => () => undefined,
         }),
         guardrails: guardrailsAt(guardrails),
         heldWakes: fileHeldWakesStore(join(root, "history")),
@@ -186,20 +188,20 @@ test("guards receive the reserved workspace-root directory to prune", async () =
 
 const inMinutes = (minutes: number): number => Date.now() + minutes * 60_000;
 
-test("a started scheduler fires a moment due within a poll on the moment, not at the next poll", async () => {
+test("a started scheduler fires a moment on the moment, its first pass arming it, with no interval beside it", async () => {
     const services = fakeServices(mkdtempSync(join(tmpdir(), "sched-")));
     // Real filesystem work may take arbitrarily long on a busy runner; only the scheduler's clock is advanced.
     jest.useFakeTimers();
-    // Polls two seconds apart: the first, at 2s, sets the timer for 2.9s; the poll alone would fire it at 4s.
+    // The pass the start asks for runs a settle after it and sets the timer for 2.9 s; nothing else ever wakes it.
     const at = Date.now() + 2_900;
     const prompts: string[] = [];
-    const scheduler = createAutomationsScheduler(drivenBy(services, fakeWake(prompts)), 2_000);
+    const scheduler = createAutomationsScheduler(drivenBy(services, fakeWake(prompts)));
     try {
         await services.automations.upsert(automationConfig("standup", { trigger: { kind: "once", at } }));
         scheduler.start();
         await advanceTimersByTimeAsync(2_000);
-        // Wait for the poll's file reads and writes to finish arming the due timer beside the backstop interval.
-        await waitFor(() => expect(jest.getTimerCount()).toBe(2), SETTLES);
+        // Wait for the pass's file reads and writes to finish arming the due timer, the only timer it keeps.
+        await waitFor(() => expect(jest.getTimerCount()).toBe(1), SETTLES);
         await advanceTimersByTimeAsync(899);
         expect(prompts).toEqual([]);
         await advanceTimersByTimeAsync(1);
@@ -216,19 +218,22 @@ test("a started scheduler fires a moment due within a poll on the moment, not at
 });
 
 // A save is a nudge (boot-schedulers.ts): the pass it runs arms the new moment, which used to wait for the next poll to be
-// seen at all. The poll here is a minute, so only the save could have armed it in time (2026-10-20).
-test("a wake saved due within the current poll fires on its moment, not a poll later", async () => {
+// seen at all. There is no poll now, so only the save can arm it (2026-10-20, 2026-12-07).
+test("a wake saved after the start fires on its moment, armed by the save", async () => {
     const services = fakeServices(mkdtempSync(join(tmpdir(), "sched-")));
     jest.useFakeTimers();
     const prompts: string[] = [];
-    const scheduler = createAutomationsScheduler(drivenBy(services, fakeWake(prompts)), 60_000);
+    const scheduler = createAutomationsScheduler(drivenBy(services, fakeWake(prompts)));
     scheduler.start();
     const unhear = services.automations.onSaved(scheduler.nudge);
     try {
+        // The start's own pass finds nothing due and arms nothing.
+        await advanceTimersByTimeAsync(100);
+        await waitFor(() => expect(jest.getTimerCount()).toBe(0), SETTLES);
         const at = Date.now() + 1_500;
         await services.automations.upsert(automationConfig("soon", { trigger: { kind: "once", at } }));
         await advanceTimersByTimeAsync(100);
-        await waitFor(() => expect(jest.getTimerCount()).toBe(2), SETTLES);
+        await waitFor(() => expect(jest.getTimerCount()).toBe(1), SETTLES);
         await advanceTimersByTimeAsync(1_399);
         expect(prompts).toEqual([]);
         await advanceTimersByTimeAsync(1);
@@ -237,6 +242,26 @@ test("a wake saved due within the current poll fires on its moment, not a poll l
         await automationIdle("soon");
     } finally {
         unhear();
+        scheduler.stop();
+        jest.useRealTimers();
+    }
+});
+
+test("an end date switches the automation off at its moment, with nothing but its own timer to wake the pass", async () => {
+    const services = fakeServices(mkdtempSync(join(tmpdir(), "sched-")));
+    jest.useFakeTimers();
+    const scheduler = createAutomationsScheduler(drivenBy(services, fakeWake([])));
+    try {
+        const expiresAt = Date.now() + 1_500;
+        await services.automations.upsert(automationConfig("listener", { trigger: { kind: "event" }, expiresAt }));
+        scheduler.start();
+        await advanceTimersByTimeAsync(100);
+        await waitFor(() => expect(jest.getTimerCount()).toBe(1), SETTLES);
+        expect((await services.automations.get("listener"))?.enabled).toBe(true);
+        await advanceTimersByTimeAsync(1_400);
+        await waitFor(async () => expect((await services.automations.get("listener"))?.enabled).toBe(false), SETTLES);
+        await waitFor(() => expect(jest.getTimerCount()).toBe(0), SETTLES);
+    } finally {
         scheduler.stop();
         jest.useRealTimers();
     }

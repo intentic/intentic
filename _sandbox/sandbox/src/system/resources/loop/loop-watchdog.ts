@@ -1,5 +1,6 @@
 import { readdirSync, readFileSync, readlinkSync } from "node:fs";
 import type { Logger } from "pino";
+import type { Activity } from "../../../seams/gates/activity.js";
 import { readPressure } from "../cgroup.js";
 import { ioPoolState, startIoPoolProbe } from "./io-pool-probe.js";
 import type { PerfTracker, SpanActivity } from "../perf.js";
@@ -13,6 +14,18 @@ import type { PerfTracker, SpanActivity } from "../perf.js";
 // thread pool's probe beside it (io-pool-probe.ts), whose state each stall line carries.
 
 const TICK_MS = 500;
+
+/* NOBODY WAITS ON AN IDLE DAEMON, SO ITS WATCHDOG TICKS TWICE A MINUTE (2026-12-07). The half-second tick was 7,200 of
+   the 8,547 wakeups an idle hour cost. Once `follow` hands it the daemon's activity
+   (bootstrap/activity/daemon-activity.ts: work running, or an editor connected), it ticks every TICK_MS only while that
+   holds and every IDLE_TICK_MS otherwise, with a tick at once whenever it begins. While idle:
+   - a stall shows only where it spans a tick: one longer than IDLE_TICK_MS always, a shorter one by its share of the
+     interval (a three-second stall about one time in ten). Nobody was waiting on the loop, and the stalls that hit a
+     person (the heap paged back in from swap as they return) come once they are here, at full rate;
+   - a sleep is still measured whole, wall clock against monotonic, but heard up to IDLE_TICK_MS after the machine woke,
+     so onMachineWoke's listeners (the automations scheduler, firing what came due during the sleep) hear it that late at
+     most, or the moment work or a person arrives, whichever is first. */
+const IDLE_TICK_MS = 30_000;
 // A loop this daemon runs (timers, SSE heartbeats, SDK stream parsing) is never legitimately away this long.
 const STALL_THRESHOLD_MS = 1_500;
 // One warn per window; a burst's later stalls only bump the counter the next logged one reports.
@@ -32,6 +45,28 @@ export const PAUSED_LINE =
 export const pausedFor = (wallMs: number, monotonicMs: number): number | undefined => {
     const lead = wallMs - monotonicMs;
     return lead >= PAUSE_MS ? Math.round(lead) : undefined;
+};
+
+// Node's timers run on the monotonic clock, which stood still through the sleep, so a timer due during it fires late by
+// the whole of it. What keeps a wall-clock schedule hears the wake here and looks again, instead of a backstop timer.
+const wokeListeners = new Set<() => void>();
+
+/** Hears each pause the watchdog sees, the moment the machine has woken from it; returns the unsubscribe. */
+export const onMachineWoke = (listener: () => void): (() => void) => {
+    wokeListeners.add(listener);
+    return () => {
+        wokeListeners.delete(listener);
+    };
+};
+
+const sayWoke = (logger: Logger): void => {
+    for (const listener of wokeListeners) {
+        try {
+            listener();
+        } catch (error) {
+            logger.warn({ err: error }, "a listener for the machine waking threw; the others still heard it");
+        }
+    }
 };
 
 // The remote-port column of /proc/net/udp{,6} is hex, so a DNS query reads as `:0035`; the inode column ties such a row
@@ -83,6 +118,9 @@ export interface LoopWatchdog {
     readonly stop: () => void;
     // Names the perf spans across each stall from now on; the watchdog starts before the services that track them.
     readonly attribute: (perf: Pick<PerfTracker, "during">) => void;
+    // Paces itself by `busy` from now on (IDLE_TICK_MS above), and runs the thread pool's probe only while `pool` holds
+    // (io-pool-probe.ts); until then both run at full rate, as through the boot.
+    readonly follow: (busy: Activity, pool: Activity) => void;
 }
 
 // How many spans a stall line names.
@@ -96,6 +134,52 @@ const spanSummary = (span: SpanActivity, now: number) => ({
     ...span.fields,
 });
 
+// One stall line, taken at recovery: how late the loop was, what the process, its thread pool and the machine looked like
+// the instant after, and the perf spans across the stall.
+interface Stall {
+    readonly lagMs: number;
+    // The process's CPU since the tick before.
+    readonly cpu: NodeJS.CpuUsage;
+    // Stalls the log window swallowed since the last line.
+    readonly suppressed: number;
+    // What the late timer was armed for, so the spans are read from when the loop last ticked.
+    readonly armedMs: number;
+    readonly perf: Pick<PerfTracker, "during"> | undefined;
+}
+
+const sayStall = (logger: Logger, { lagMs, cpu, suppressed, armedMs, perf }: Stall): void => {
+    const memory = process.memoryUsage();
+    const resources = process.getActiveResourcesInfo().reduce<Record<string, number>>((counts, resource) => {
+        counts[resource] = (counts[resource] ?? 0) + 1;
+        return counts;
+    }, {});
+    const stall = {
+        lagMs: Math.round(lagMs),
+        // Nonzero means the loop was parked in getaddrinfo, roughly 8s lost per unanswered lookup attempt.
+        dnsInFlight: dnsQueriesInFlight(),
+        // Quiet PSI plus high CPU is JS/GC; near-zero CPU with quiet PSI is a blocking native call.
+        processCpuMs: Math.round((cpu.user + cpu.system) / 1000),
+        resources,
+        heapUsedMb: Math.round(memory.heapUsed / 1048576),
+        heapTotalMb: Math.round(memory.heapTotal / 1048576),
+        externalMb: Math.round(memory.external / 1048576),
+        rssMb: Math.round(memory.rss / 1048576),
+        // Whether libuv's thread pool answers (io-pool-probe.ts): a pool held by a hung mount stalls every fs call.
+        ioPool: ioPoolState(),
+        ...(suppressed > 0 ? { earlierStallsSuppressed: suppressed } : {}),
+    };
+    const at = Date.now();
+    // From when the loop last ticked: what ran across the stall, and what ended inside it.
+    const spans = perf?.during(at - Math.round(lagMs) - armedMs, SPANS_NAMED).map((span) => spanSummary(span, at));
+    // Taken at recovery: thrash that stalled the loop is usually still measurable the instant after.
+    void readPressure().then((psi) =>
+        logger.warn(
+            { ...stall, psi, spans },
+            "event loop stalled: high PSI means the sandbox (builds/tests/swap), dnsInFlight means a blocking resolver lookup, quiet both means this process; spans names what the daemon was doing, a span that ended inside the stall being the likeliest culprit",
+        ),
+    );
+};
+
 export const startLoopWatchdog = (logger: Logger): LoopWatchdog => {
     let last = process.hrtime.bigint();
     let lastWall = Date.now();
@@ -103,17 +187,26 @@ export const startLoopWatchdog = (logger: Logger): LoopWatchdog => {
     let suppressedSince: number | undefined;
     let suppressedCount = 0;
     let perf: Pick<PerfTracker, "during"> | undefined;
+    // What the pace follows; full rate until `follow` hands it over.
+    let busy: Activity | undefined;
+    let unfollow: (() => void) | undefined;
+    let stopped = false;
     // Its twin for libuv's thread pool, which a hung network mount fills while the loop still turns.
     const ioPool = startIoPoolProbe(logger);
-    const timer = setInterval(() => {
+    let timer: ReturnType<typeof setTimeout> | undefined;
+    // What the timer in flight was armed for: the tick is late by however much longer it took.
+    let armedMs = TICK_MS;
+    // One look: how late the loop was, and whether the machine stood still since the last.
+    const look = (): void => {
         const now = process.hrtime.bigint();
         const tickMs = Number(now - last) / 1e6;
-        const lagMs = tickMs - TICK_MS;
+        const lagMs = tickMs - armedMs;
         last = now;
         const wall = Date.now();
         const paused = pausedFor(wall - lastWall, tickMs);
         if (paused !== undefined) {
             logger.warn({ pausedMs: paused, from: new Date(lastWall).toISOString(), to: new Date(wall).toISOString() }, PAUSED_LINE);
+            sayWoke(logger);
         }
         lastWall = wall;
         const cpu = process.cpuUsage(lastCpu);
@@ -125,48 +218,44 @@ export const startLoopWatchdog = (logger: Logger): LoopWatchdog => {
             suppressedCount += 1;
             return;
         }
-        const memory = process.memoryUsage();
-        const resources = process.getActiveResourcesInfo().reduce<Record<string, number>>((counts, resource) => {
-            counts[resource] = (counts[resource] ?? 0) + 1;
-            return counts;
-        }, {});
-        const stall = {
-            lagMs: Math.round(lagMs),
-            // Nonzero means the loop was parked in getaddrinfo, roughly 8s lost per unanswered lookup attempt.
-            dnsInFlight: dnsQueriesInFlight(),
-            // Quiet PSI plus high CPU is JS/GC; near-zero CPU with quiet PSI is a blocking native call.
-            processCpuMs: Math.round((cpu.user + cpu.system) / 1000),
-            resources,
-            heapUsedMb: Math.round(memory.heapUsed / 1048576),
-            heapTotalMb: Math.round(memory.heapTotal / 1048576),
-            externalMb: Math.round(memory.external / 1048576),
-            rssMb: Math.round(memory.rss / 1048576),
-            // Whether libuv's thread pool answers (io-pool-probe.ts): a pool held by a hung mount stalls every fs call.
-            ioPool: ioPoolState(),
-            ...(suppressedCount > 0 ? { earlierStallsSuppressed: suppressedCount } : {}),
-        };
-        const at = Date.now();
-        // From when the loop last ticked: what ran across the stall, and what ended inside it.
-        const spans = perf?.during(at - Math.round(lagMs) - TICK_MS, SPANS_NAMED).map((span) => spanSummary(span, at));
-        // Taken at recovery: thrash that stalled the loop is usually still measurable the instant after.
-        void readPressure().then((psi) =>
-            logger.warn(
-                { ...stall, psi, spans },
-                "event loop stalled: high PSI means the sandbox (builds/tests/swap), dnsInFlight means a blocking resolver lookup, quiet both means this process; spans names what the daemon was doing, a span that ended inside the stall being the likeliest culprit",
-            ),
-        );
+        sayStall(logger, { lagMs, cpu, suppressed: suppressedCount, armedMs, perf });
         suppressedSince = Date.now();
         suppressedCount = 0;
-    }, TICK_MS);
-    // The watchdog must never be what keeps the daemon alive.
-    timer.unref();
+    };
+    const arm = (): void => {
+        armedMs = busy === undefined || busy.active() ? TICK_MS : IDLE_TICK_MS;
+        // allow(product-polling): a watchdog: the event loop's own lag, and a host that slept, are measured only by a timer that fires late; every 500 ms while work runs or an editor is connected, every 30 s otherwise.
+        timer = setTimeout(tick, armedMs);
+        // The watchdog must never be what keeps the daemon alive.
+        timer.unref();
+    };
+    const tick = (): void => {
+        look();
+        arm();
+    };
+    arm();
     return {
         stop: () => {
-            clearInterval(timer);
+            stopped = true;
+            clearTimeout(timer);
+            unfollow?.();
             ioPool.stop();
         },
         attribute: (tracker) => {
             perf = tracker;
+        },
+        follow: (activity, pool) => {
+            unfollow?.();
+            busy = activity;
+            // Work or a person arriving is looked at once (a stall the idle tick was waiting out, a sleep since), and the
+            // tick after it is at full rate. One leaving changes only the next tick's pace.
+            unfollow = activity.onChange(() => {
+                if (!stopped && activity.active()) {
+                    clearTimeout(timer);
+                    tick();
+                }
+            });
+            ioPool.follow(pool);
         },
     };
 };

@@ -1,6 +1,6 @@
 import { JOB_SESSION_PREFIX, WEB_SESSION_PREFIX } from "@intentic/sandbox-contract/session-names";
 import { forkedExec } from "@intentic/base/git";
-import { isNoTmuxServer } from "./tmux-server.js";
+import { type TmuxListing, type TmuxPane, tmuxListing } from "./tmux-watch.js";
 
 // Tmux session-name charset for the WebSocket route and control-plane list/kill routes: alnum, underscore, dash only,
 // first char not `-` (tmux reads it as a flag). Prefixes are contract vocabulary from session-names.ts.
@@ -50,9 +50,6 @@ export const captureScrollback = async (session: string, lines: number): Promise
 // drops them once finished. agent-* sessions belong to the conversation reaper (platform/reaper.ts), not this sweep.
 const REAP_IDLE_MS = 48 * 3_600_000;
 const REAP_FINISHED_MS = 2 * 3_600_000;
-
-// One list-panes line per pane: session attach state, activity stamp, and the pane's own liveness.
-const SWEEP_FORMAT = "#{session_name} #{session_attached} #{session_activity} #{pane_dead}";
 
 export interface ReapPolicy {
     // Spares work the panes can't see, e.g. a job whose runner still has commands queued for it.
@@ -117,27 +114,31 @@ export const panePidSessions = (stdout: string): Map<number, string> => {
     return panes;
 };
 
+// Which listing a reader takes (terminal/tmux-watch.ts): one begun after it asked, or the kept one while tmux has said
+// nothing changed since.
+export type TmuxRead = "fresh" | "current";
+
 // Every live pane's root pid to its session name; empty when there is no tmux server, and a failed listing throws, since
-// the reaper spares exactly the processes under these pids.
-export const panePids = async (): Promise<Map<number, string>> => {
-    const listed = await forkedExec("tmux", ["list-panes", "-a", "-F", "#{session_name} #{pane_pid}"]).catch((error: unknown) => {
-        if (isNoTmuxServer(error)) {
-            return undefined;
-        }
-        throw error;
-    });
-    return listed === undefined ? new Map() : panePidSessions(listed.stdout);
+// the reaper spares exactly the processes under these pids. Fresh unless the reader only looks for candidates and lists
+// afresh before it acts.
+export const panePids = async (read: TmuxRead = "fresh", listing: TmuxListing = tmuxListing): Promise<Map<number, string>> => {
+    const { panes } = await (read === "fresh" ? listing.fresh() : listing.current());
+    return new Map(panes.flatMap((pane) => (pane.pid === undefined ? [] : [[pane.pid, pane.session] as const])));
 };
 
-export const reapFinishedSessions = async (policy: ReapPolicy): Promise<void> => {
-    let stdout: string;
-    try {
-        ({ stdout } = await forkedExec("tmux", ["list-panes", "-a", "-F", SWEEP_FORMAT]));
-    } catch {
-        // no tmux server ⇒ nothing to reap
+// The listing as reapableSessions reads it: session, attached, activity stamp, the pane's own liveness.
+const sweepRows = (panes: readonly TmuxPane[]): string =>
+    panes.map((pane) => `${pane.session} ${pane.attached ? "1" : "0"} ${pane.activity} ${pane.dead ? "1" : "0"}`).join("\n");
+
+// Candidates from the kept listing, which an idle server answers without a process; a kill only on a fresh one, whose
+// stamps and liveness are tmux's now. No tmux server, or a listing that failed, reaps nothing.
+export const reapFinishedSessions = async (policy: ReapPolicy, listing: TmuxListing = tmuxListing): Promise<void> => {
+    const reapable = async (listed: Promise<{ readonly panes: readonly TmuxPane[] }>): Promise<string[]> =>
+        reapableSessions(sweepRows((await listed).panes), Date.now(), policy);
+    const candidates = await reapable(listing.current()).catch((): string[] => []);
+    if (candidates.length === 0) {
         return;
     }
-    await Promise.all(
-        reapableSessions(stdout, Date.now(), policy).map((name) => forkedExec("tmux", ["kill-session", "-t", `=${name}`]).catch(() => undefined)),
-    );
+    const confirmed = (await reapable(listing.fresh()).catch((): string[] => [])).filter((name) => candidates.includes(name));
+    await Promise.all(confirmed.map((name) => forkedExec("tmux", ["kill-session", "-t", `=${name}`]).catch(() => undefined)));
 };

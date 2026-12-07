@@ -14,6 +14,8 @@ import { errorMessage } from "@intentic/base/errors";
 // Exclude breaking, skipped, preflight-refused, rolled-back/restored or superseded releases: automation must not download during downtime.
 
 // How often the moment is looked for while an update waits. Turns end at their own pace; a few seconds more cost nothing.
+// Only while one waits (2026-12-07): with nothing to take, a look comes from what can change that (the host's markers
+// changing on /history, a release found, the owner's switch, presence), and an idle sandbox does not wake every 15 s.
 const POLL_MS = 15_000;
 // The countdown once nothing holds it: seen by a person still connected (an editor left open), and a settle for the
 // sandbox nobody is connected to, so a turn queued behind the one that just ended starts and holds the update again.
@@ -157,6 +159,9 @@ export interface AutoUpdateDeps {
     readonly logger: { readonly info: (fields: object, message: string) => void; readonly warn: (fields: object, message: string) => void };
     readonly now?: () => number;
     readonly pollMs?: number;
+    // Whether something pokes it when the host's markers change (update-when-quiet.ts watchUpdateMarkers): then nothing
+    // is polled while there is nothing to take. Absent, the poll runs throughout, as before the watch.
+    readonly markersWatched?: boolean;
     readonly countdownMs?: { readonly seen: number; readonly unseen: number };
     readonly cutoverGraceMs?: number;
 }
@@ -199,6 +204,24 @@ const updateTarget = async (deps: AutoUpdateDeps, stopped: () => boolean): Promi
 
 type Phase = "idle" | "waiting" | "countdown" | "updating";
 
+// A poll that runs only while the last look wanted it: a waiting update's holds (a terminal going quiet, a schedule's
+// lead running out, a machine connecting) lapse unannounced, and a download's marker can stop beating with no change.
+const pacedPoll = (look: () => void, everyMs: number) => {
+    let poller: ReturnType<typeof setInterval> | undefined;
+    return {
+        pace: (wanted: boolean): void => {
+            if (wanted && poller === undefined) {
+                // allow(product-polling): the holds a waiting update judges lapse with no event (see above).
+                poller = setInterval(look, everyMs);
+                poller.unref?.();
+            } else if (!wanted && poller !== undefined) {
+                clearInterval(poller);
+                poller = undefined;
+            }
+        },
+    };
+};
+
 export const createAutoUpdater = (deps: AutoUpdateDeps): AutoUpdater => {
     const now = deps.now ?? Date.now;
     const countdown = deps.countdownMs ?? { seen: COUNTDOWN_SEEN_MS, unseen: COUNTDOWN_UNSEEN_MS };
@@ -218,6 +241,7 @@ export const createAutoUpdater = (deps: AutoUpdateDeps): AutoUpdater => {
     let said = "";
     let stopped = false;
     let looked = false;
+    let preparing = false;
 
     const snapshot = (): AutoUpdate => ({
         enabled,
@@ -241,7 +265,7 @@ export const createAutoUpdater = (deps: AutoUpdateDeps): AutoUpdater => {
     // runs beside the chain, never in it: it lasts until this process is stopped, and nothing may queue behind that.
     const serialize = serialLock();
     const lookSoon = (): void => {
-        void serialize(look).catch((error: unknown) => deps.logger.warn({ err: error }, "auto-update look failed"));
+        void serialize(look).catch((error: unknown) => deps.logger.warn({ err: error }, "auto-update look failed")).finally(() => pace());
     };
 
     let countdownTimer: ReturnType<typeof setTimeout> | undefined;
@@ -317,6 +341,7 @@ export const createAutoUpdater = (deps: AutoUpdateDeps): AutoUpdater => {
         const [policy, offer] = await Promise.all([deps.policy.read(), deps.offer()]);
         if (stopped) {return;}
         looked = true;
+        preparing = offer.preparing;
         enabled = policy.auto !== false;
         pausedUntil = policy.pausedUntil !== undefined && policy.pausedUntil > now() ? policy.pausedUntil : undefined;
         // Read back only once it is the version that runs: an update that never came up says so through the host's own
@@ -364,8 +389,9 @@ export const createAutoUpdater = (deps: AutoUpdateDeps): AutoUpdater => {
         publish();
     }
 
-    const poller = setInterval(lookSoon, deps.pollMs ?? POLL_MS);
-    poller.unref?.();
+    // Polled while an update waits or counts down, or the machine downloads; idle, the pokes are the looks.
+    const poll = pacedPoll(lookSoon, deps.pollMs ?? POLL_MS);
+    const pace = (): void => poll.pace(!stopped && (deps.markersWatched !== true || phase === "waiting" || phase === "countdown" || preparing));
     lookSoon();
 
     let pokeTimer: ReturnType<typeof setTimeout> | undefined;
@@ -400,7 +426,7 @@ export const createAutoUpdater = (deps: AutoUpdateDeps): AutoUpdater => {
                     void apply(target.version, target.host).catch((error: unknown) => deps.logger.warn({ err: error }, "auto-update: taking the update now failed"));
                     return snapshot();
                 }
-                await look();
+                await look().finally(pace);
                 return snapshot();
             }),
         // Coalesced: a roster that churns while tabs reconnect is one look, not one per frame.
@@ -416,7 +442,7 @@ export const createAutoUpdater = (deps: AutoUpdateDeps): AutoUpdater => {
         },
         stop: () => {
             stopped = true;
-            clearInterval(poller);
+            pace();
             clearCountdown();
             clearTimeout(graceTimer);
             clearTimeout(pokeTimer);

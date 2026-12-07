@@ -140,16 +140,20 @@ export const decodeCore = (seams: DecodeSeams): DecodeCore => {
             }),
         });
 
+    // allow(product-polling): settles frames whose decoder outputs never came: a deadline the decoder has no event for
     seams.every(TICK_MS, () => {
         video.sweep();
         canvas.tabs.tick();
     });
+    // allow(product-polling): protocol keepalive and the round trip it measures
     let stopPing = seams.every(PING_HIDDEN_MS, socket.ping);
     let stopStats: (() => void) | undefined;
     const showStats = (on: boolean): void => {
         stopStats?.();
+        // allow(product-polling): the stats overlay's readout, only while it is shown
         stopStats = on ? seams.every(STATS_MS, postStats) : undefined;
         stopPing();
+        // allow(product-polling): protocol keepalive and the round trip it measures
         stopPing = seams.every(on ? PING_SHOWN_MS : PING_HIDDEN_MS, socket.ping);
         if (on) {
             postStats();

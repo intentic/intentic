@@ -18,6 +18,7 @@ export const useAudioSources = (enabled: MaybeRefOrGetter<boolean>) => {
             queryKey: computed(() => scope.key(`audio.sources`)),
             queryFn: () => api.sources(),
             enabled: computed(() => toValue(enabled)),
+            // allow(product-polling): a program starting or stopping sound on the owner's computer tells the sandbox nothing; only while the list is open
             refetchInterval: SOURCES_POLL_MS,
             // A refusal is the answer, said where the list would be; asking again at once says it twice.
             retry: false,

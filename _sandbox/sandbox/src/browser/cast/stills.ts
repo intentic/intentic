@@ -90,6 +90,7 @@ export const createStillTaker = (options: StillTakerOptions): StillTaker => {
             return;
         }
         clearTimeout(timer);
+        // allow(product-polling): the display says nothing when a page stops changing below what reads as motion; a look after each change (a frame, an input) re-arms only while consecutive stills differ, backing off, and the first identical one ends it.
         timer = setTimeout(() => void take(), Math.min(STILL_DELAY_MS * 2 ** quiet, STILL_IDLE_MS));
     };
 

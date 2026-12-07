@@ -79,11 +79,13 @@ export const disableArgs = (paths: Pick<LinuxServicePaths, "unitName">): readonl
 export const stopArgs = (paths: Pick<LinuxServicePaths, "unitName">): readonly string[] => ["stop", paths.unitName];
 
 // The door opened to the one user it is for (service-run-linux.ts): its folder may be entered, its socket written, its token
-// file read. The service's user owns all three, so it may set their ACLs without root.
+// file read. The service's user owns all three, so it may set their ACLs without root. The folder's comes last: the
+// session helper cannot list that folder, so it watches the one above it, where this ACL is the one change it sees,
+// and reads the door then (helper.ts, path-watch.ts); set first, it read a token file it could not open yet.
 export const doorAclArgs = (paths: Pick<LinuxServicePaths, "uid" | "runDir" | "socket" | "door">): readonly (readonly string[])[] => [
-    ["-m", `u:${paths.uid}:--x`, paths.runDir],
     ["-m", `u:${paths.uid}:rw-`, paths.socket],
     ["-m", `u:${paths.uid}:r--`, paths.door],
+    ["-m", `u:${paths.uid}:--x`, paths.runDir],
 ];
 
 /** A user's home and primary group from one `getent passwd` line. Pure. */

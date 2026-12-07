@@ -1,7 +1,8 @@
-import type { OpenCodeClient } from "@opencode/client";
+import type { OpenCodeClient, OpenCodeEvent } from "@opencode/client";
 import { unstubbed } from "@intentic/testing";
 import { advanceTimersByTimeAsync, realYield } from "@intentic/testing/bun";
 import type { OpenCodeService } from "../opencode/opencode.js";
+import type { OpenCodeListener } from "../opencode/opencode-events.js";
 import { grokAccountDoor, type GrokAccountDeps } from "./grok-accounts.js";
 
 type Integration = OpenCodeClient["integration"];
@@ -21,6 +22,13 @@ const attempt = (expires = Date.now() + 30 * 60_000): ConnectReply =>
 const statusOf = (status: "pending" | "complete" | "failed" | "expired"): StatusReply =>
     unstubbed<StatusReply>("status reply", { data: { status, time: { created: 0, expires: 0 } } } as never);
 const cancelDoors: (() => void)[] = [];
+// What OpenCode says on its stream once a sign-in stored an integration's credential.
+const credentialStored = (integrationID: string): OpenCodeEvent => ({
+    id: "evt_credential",
+    created: 0,
+    type: "credential.updated",
+    data: { integrationID, credentialID: "cred_1" },
+});
 
 // One client seam for these lifecycle tests: pauses and responses are controlled, without a real sign-in or network.
 const fakeDoor = () => {
@@ -34,12 +42,22 @@ const fakeDoor = () => {
         integration: unstubbed<Integration>("integration", { get, oauth: unstubbed<Integration["oauth"]>("oauth", oauth) }),
     });
     const leases: { calls: number; finished: ReturnType<typeof Promise.withResolvers<void>> }[] = [];
+    // The server's stream, shared by every lease on it.
+    const listeners = new Set<OpenCodeListener>();
+    const emit = (event: OpenCodeEvent): void => {
+        for (const listener of listeners) {
+            listener.event(event);
+        }
+    };
     const acquire = jest.fn<OpenCodeService["acquire"]>().mockImplementation(async () => {
         const lease = { calls: 0, finished: Promise.withResolvers<void>() };
         leases.push(lease);
         return {
             client,
-            listen: () => () => {},
+            listen: (listener) => {
+                listeners.add(listener);
+                return () => void listeners.delete(listener);
+            },
             release: () => {
                 lease.calls += 1;
                 lease.finished.resolve();
@@ -89,7 +107,7 @@ const fakeDoor = () => {
         await lease.finished.promise;
         return lease.calls;
     };
-    return { door, start, get, connect, status, cancel, acquire, leases, pauses, resume, released };
+    return { door, start, get, connect, status, cancel, acquire, leases, pauses, resume, released, emit, listening: () => listeners.size };
 };
 
 afterEach(async () => {
@@ -134,9 +152,14 @@ test("Grok device sign-in leases xAI through asynchronous setup and polling, usi
 
 // OpenCode loads its integration catalog just after it starts listening, and answers until then that xAI is unknown.
 test("a sign-in started while OpenCode is still loading its catalog waits for xAI to appear", async () => {
+    jest.useFakeTimers();
     const fake = fakeDoor();
     fake.get.mockRejectedValueOnce(Object.assign(new Error("Integration not found: xai"), { name: "IntegrationNotFoundError" }));
-    const login = await fake.start();
+    const starting = fake.start();
+    await realYield();
+    expect(fake.get).toHaveBeenCalledTimes(1);
+    await advanceTimersByTimeAsync(250);
+    const login = await starting;
     expect(login.code).toBe("FRESH-CODE");
     expect(fake.get).toHaveBeenCalledTimes(2);
 });
@@ -168,14 +191,60 @@ test("approval releases the sign-in runtime once, even if the finished handshake
     const fake = fakeDoor();
     fake.status.mockResolvedValueOnce(statusOf("complete"));
     const login = await fake.start();
-    const signal = fake.pauses[0]?.signal;
     fake.resume();
     expect(await fake.released(0)).toBe(1);
-    expect(fake.status).toHaveBeenCalledWith({ integrationID: "xai", attemptID: ATTEMPT }, { signal });
+    expect(fake.status).toHaveBeenCalledWith({ integrationID: "xai", attemptID: ATTEMPT }, { signal: expect.any(AbortSignal) });
+    expect(fake.listening()).toBe(0);
     // A finished attempt is OpenCode's to forget; nothing is cancelled.
     expect(fake.cancel).not.toHaveBeenCalled();
     fake.door.cancel(login.handshake);
     expect(fake.leases.map((lease) => lease.calls)).toEqual([1]);
+});
+
+test("an approved sign-in is read the moment OpenCode says xAI's credential landed, not after the pause", async () => {
+    const fake = fakeDoor();
+    fake.status.mockResolvedValueOnce(statusOf("complete"));
+    await fake.start();
+    const paused = fake.pauses[0]?.signal;
+
+    fake.emit(credentialStored("xai"));
+
+    expect(await fake.released(0)).toBe(1);
+    expect(paused?.aborted).toBe(true);
+    expect(fake.status).toHaveBeenCalledTimes(1);
+    expect(fake.cancel).not.toHaveBeenCalled();
+    expect(fake.listening()).toBe(0);
+});
+
+test("another integration's credential leaves the pause running", async () => {
+    const fake = fakeDoor();
+    fake.status.mockResolvedValueOnce(statusOf("complete"));
+    await fake.start();
+
+    fake.emit(credentialStored("anthropic"));
+    await realYield();
+
+    expect(fake.status).not.toHaveBeenCalled();
+    expect(fake.pauses[0]?.signal.aborted).toBe(false);
+    fake.resume();
+    expect(await fake.released(0)).toBe(1);
+});
+
+test("a credential that lands while the attempt is being read has it read again at once", async () => {
+    const fake = fakeDoor();
+    fake.status.mockImplementationOnce(async () => {
+        fake.emit(credentialStored("xai"));
+        return statusOf("pending");
+    });
+    fake.status.mockResolvedValueOnce(statusOf("complete"));
+    await fake.start();
+
+    fake.resume();
+
+    expect(await fake.released(0)).toBe(1);
+    expect(fake.status).toHaveBeenCalledTimes(2);
+    // The second read followed the credential, not a second pause.
+    expect(fake.pauses).toEqual([]);
 });
 
 test("a sign-in OpenCode reports failed or expired ends the poll and releases the runtime", async () => {

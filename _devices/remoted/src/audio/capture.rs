@@ -117,8 +117,9 @@ fn run(hearing: &Arc<Hearing>, capture: &Arc<Capture>, opened: Opened) {
     let name = capture.key.source;
     if let Err(e) = source.open() {
         log::warn!("hearing {name}: the capture did not open: {e}");
-        capture.opening.send_replace(Opening::Failed(e));
+        // Out of the hub and the status before the failure is told: the stream answering it finds it gone.
         hearing.retire(capture, true);
+        capture.opening.send_replace(Opening::Failed(e));
         return;
     }
     capture.opening.send_replace(Opening::Open);
@@ -143,7 +144,7 @@ fn run(hearing: &Arc<Hearing>, capture: &Arc<Capture>, opened: Opened) {
                 open = false;
                 log::info!("hearing {name}: paused by the person at this computer");
             }
-            std::thread::sleep(Duration::from_millis(100));
+            hearing.wait_out_pause(capture);
             continue;
         }
         if !open {
@@ -265,6 +266,8 @@ fn reopen(
     relabel: &Option<Box<dyn Fn() -> Option<String> + Send>>,
 ) -> Reopened {
     let mut last = String::new();
+    // allow(product-polling): a retry backoff after the source failed, five tries a second apart, before its streams
+    // end `lost` (the contract's promise).
     for attempt in 0..REOPEN_TRIES {
         if attempt > 0 {
             std::thread::sleep(Duration::from_secs(1));

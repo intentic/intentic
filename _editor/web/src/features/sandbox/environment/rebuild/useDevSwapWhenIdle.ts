@@ -4,14 +4,14 @@ import { usePollWhile } from "@intentic/ui/async";
 import { computed } from "vue";
 import { sandboxRaw } from "../../../../client/sandbox/sandboxRaw";
 import { ENVIRONMENT_KEY, useEnvironment } from "../../../../models/sandbox/environment/useEnvironment";
+import { pushesDomain } from "../../../../client/sandbox/daemon/runtimePushes";
 import { onScreen } from "../../../../workbench/window/onScreen";
 
 // "RESTART ONCE NO AGENT IS MID-TURN", for a checkout rebuild, as the page sees it. The rebuild holds at its swap gate and
 // the sandbox lets it through (POST /environment/dev-swap-when-idle): the sandbox is what knows who is mid-turn, and it
 // is still there when this page is closed or the phone holding it locks. This asks, withdraws, and reads the wait back
-// off /environment, which says nothing of its own when the wait moves along, so it is asked again while one is waiting.
-
-// How often a wait is re-read: the sandbox looks at its agents about as often.
+// off /environment, which the daemon's `environment` push reads again whenever the wait, or what it waits on, moves. A
+// daemon that does not push it is asked again this often while one waits: the sandbox looks at its agents about as often.
 const POLL_MS = 5_000;
 
 export function useDevSwapWhenIdle() {
@@ -19,7 +19,8 @@ export function useDevSwapWhenIdle() {
     const { state, query } = useEnvironment();
     const wait = computed(() => state.value?.devSwapWhenIdle);
 
-    usePollWhile(() => wait.value?.phase === `waiting`, {
+    // allow(product-polling): only for a daemon that does not push `environment`, and only while a wait is under way
+    usePollWhile(() => wait.value?.phase === `waiting` && !pushesDomain(`environment`), {
         everyMs: POLL_MS,
         // Only a reading for the page: out of sight it waits, and the window coming back reads at once.
         visible: onScreen,

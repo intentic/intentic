@@ -205,3 +205,23 @@ test("a window whose append fails is said once and does not stop the next one", 
     expect(attempts).toBe(2);
     expect(warned.messages).toEqual(["perf: a rollup window could not be written"]);
 });
+
+// An idle daemon used to wake at every window boundary to find nothing to write; now nothing is armed until a span is
+// counted, and a window that went by with nothing in it leaves no mark on the next.
+test("an idle stretch arms no timer, and the first span after it counts in its own window in full", async () => {
+    jest.useFakeTimers();
+    jest.setSystemTime(T("11:00:00.000"));
+    const written: string[] = [];
+    const rollups = startRollups(async (text) => void written.push(text), warnings().logger);
+    expect(jest.getTimerCount()).toBe(0);
+    jest.advanceTimersByTime(ROLLUP_WINDOW_MS * 3 + 60_000);
+    rollups.add("git.run", 5, { git: "status" }, false);
+    expect(jest.getTimerCount()).toBe(1);
+    jest.advanceTimersByTime(ROLLUP_WINDOW_MS);
+    await Promise.resolve();
+    expect(jest.getTimerCount()).toBe(0);
+    await rollups.stop();
+    jest.useRealTimers();
+
+    expect(written.map((text) => rowsOf(text).map((row) => [row.at, row.from, row.to]))).toEqual([[["2026-11-06T11:30:00.000Z", undefined, undefined]]]);
+});

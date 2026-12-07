@@ -1,3 +1,5 @@
+import { publishRuntimeChange } from "../../seams/runtime-feed.js";
+
 // Discards running in the shared checkout, the daemon's own account of them (2026-11-21). A discard first takes a
 // restore point, which queues behind any snapshot already hashing; once, behind one hashing 4,992 build files, a press
 // showed nothing for three minutes, the owner reloaded, saw the files still there and pressed again, and the second
@@ -16,6 +18,9 @@ export const createDiscardRuns = (): DiscardRuns => {
     const perRepo = new Map<string, number>();
     const release = (repo: string, key: string): void => {
         running.delete(key);
+        // `discarding` moves on the Changes answer: every window's review reads it again (`landings`), where one that did
+        // not press it used to ask every second until it ended.
+        publishRuntimeChange("landings");
         const left = (perRepo.get(repo) ?? 1) - 1;
         if (left === 0) {
             perRepo.delete(repo);
@@ -32,6 +37,7 @@ export const createDiscardRuns = (): DiscardRuns => {
                 return joined;
             }
             perRepo.set(repo, (perRepo.get(repo) ?? 0) + 1);
+            publishRuntimeChange("landings");
             const started = task().finally(() => release(repo, key));
             running.set(key, started);
             return started;

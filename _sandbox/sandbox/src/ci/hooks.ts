@@ -1,4 +1,5 @@
 import { serialLock } from "@intentic/base/async";
+import { createHash } from "node:crypto";
 import type { Logger } from "pino";
 import type { CapabilitiesStore } from "../capabilities/capabilities-store.js";
 import type { CiStore } from "./ci-store.js";
@@ -7,9 +8,12 @@ import { CiRateLimited } from "../forge/refusals.js";
 import { forgeClientFor } from "../forge/client.js";
 import type { FetchFn } from "../forge/http.js";
 import { ciProjects, type CiProject } from "./projects.js";
+import { whileHolds, type WhileHolds } from "../seams/gates/while-holds.js";
 
-// Reconciles each mapped repo's CI webhook against this sandbox's public receiver, on an interval and at boot since
-// repos, accounts and hooks drift independently. A failed registration or missing public URL degrades a repo to a
+// Reconciles each mapped repo's CI webhook against this sandbox's public receiver: at boot, whenever what a pass maps
+// moves (an account connected or dropped, a repo made or removed, a remote added or repointed, each told by its event:
+// `noticeChange`), and on an interval only while some repo maps to a connected account, since the forge pushes nothing
+// when a hook is deleted or the repository moves. A failed registration or missing public URL degrades a repo to a
 // WARNING with the manual recipe (GET /ci/runs); an unmapped repo's hook is removed only while its account stays
 // connected. Each pass also learns what the forge says of each repository (its id, where it lives now, its default
 // branch) into the CI store, which deliveries are matched by (webhook.routes.ts) and main's line is read from
@@ -74,10 +78,15 @@ export interface HookWarning {
 export interface CiHookReconciler {
     readonly start: () => void;
     readonly stop: () => void;
-    // One reconcile pass; start runs it immediately then on the interval, also for tests and capability changes.
+    // One reconcile pass; start runs it immediately, then on the interval while a repo is mapped; also for tests.
     readonly reconcile: () => Promise<void>;
+    // What an event that may move the mapping calls (a capability write, the repo set, a repo's refs or config): a pass
+    // runs only when the repos, projects or accounts mapped differ from what the last pass mapped.
+    readonly noticeChange: () => Promise<void>;
     // repo → why its hook isn't live (+ the manual recipe). Empty ⇒ every mapped repo is wired.
     readonly warnings: () => ReadonlyMap<string, HookWarning>;
+    // Hears the end of every pass: what the poller reads `warnings` again on (poller.ts).
+    readonly onPass: (listener: () => void) => () => void;
 }
 
 interface HookServices {
@@ -146,11 +155,28 @@ const hookRegistrar = (logger: Logger, fetchFn: FetchFn): ((project: CiProject, 
     };
 };
 
+// What a pass maps, as one string: each repo, its project and its account (the token hashed, so a new one reads as a
+// change: a refusal the old one earned says nothing of it). Equal to the last pass's, nothing a pass reads has moved.
+const mappingKey = (projects: readonly CiProject[]): string =>
+    JSON.stringify(
+        projects.map((project) => [
+            project.repo,
+            project.project,
+            project.account.provider,
+            project.account.host,
+            createHash("sha256").update(project.account.token).digest("hex"),
+        ]),
+    );
+
 export const createCiHookReconciler = (services: HookServices, fetchFn: FetchFn = fetch): CiHookReconciler => {
     const warnings = new Map<string, HookWarning>();
     // Previous pass's wired hooks, keyed by host+project; diffing against it finds an unmapped repo's hook.
     let wired = new Map<string, CiProject>();
-    let timer: NodeJS.Timeout | undefined;
+    // What the last pass mapped (mappingKey), undefined before the first.
+    let mapped: string | undefined;
+    // The drift interval, armed while the last pass mapped a repo.
+    let drift: WhileHolds | undefined;
+    const passListeners = new Set<() => void>();
     const serially = serialLock();
     // A pass every ten minutes per repo.
     const learn = forgeLearner(services, fetchFn);
@@ -186,22 +212,47 @@ export const createCiHookReconciler = (services: HookServices, fetchFn: FetchFn 
             }
         }
         wired = next;
+        mapped = mappingKey(projects);
     };
 
     // Serializes reconcile calls; a manual call during the interval's pass chains after it instead of racing two hook
-    // lists.
-    const reconcile = (): Promise<void> => serially(reconcileOnce);
+    // lists. Every pass, whatever it met, is told: the interval and the poller each look again at what it left.
+    const reconcile = (): Promise<void> =>
+        serially(reconcileOnce).finally(() => {
+            void drift?.recheck();
+            for (const listener of passListeners) {
+                listener();
+            }
+        });
+    const reconcileLogged = (): void => void reconcile().catch((error: unknown) => services.logger.warn({ err: error }, "ci: hook reconcile failed"));
 
     return {
         reconcile,
-        warnings: () => warnings,
-        start: () => {
-            void reconcile().catch((error: unknown) => services.logger.warn({ err: error }, "ci: hook reconcile failed"));
-            timer = setInterval(
-                () => void reconcile().catch((error: unknown) => services.logger.warn({ err: error }, "ci: hook reconcile failed")),
-                RECONCILE_INTERVAL_MS,
-            );
+        noticeChange: async () => {
+            // Asked only of a started reconciler, so a role that keeps no hooks never reads the forge for an event.
+            if (drift !== undefined && mappingKey(await ciProjects(services)) !== mapped) {
+                await reconcile();
+            }
         },
-        stop: () => clearInterval(timer),
+        warnings: () => warnings,
+        onPass: (listener) => {
+            passListeners.add(listener);
+            return () => passListeners.delete(listener);
+        },
+        start: () => {
+            drift ??= whileHolds(
+                () => mapped !== undefined && mapped !== mappingKey([]),
+                () => {
+                    // allow(product-polling): a forge pushes no change to a hook (deleted, disabled) or to where its repository lives; only while a repo maps to a connected account, and an account, repo or remote changing reconciles at once.
+                    const timer = setInterval(reconcileLogged, RECONCILE_INTERVAL_MS);
+                    return () => clearInterval(timer);
+                },
+            );
+            reconcileLogged();
+        },
+        stop: () => {
+            drift?.stop();
+            drift = undefined;
+        },
     };
 };

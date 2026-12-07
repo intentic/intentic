@@ -93,6 +93,8 @@ export const startAutoUpgrade = (log: Log, seams: AutoUpgradeSeams = {
             return;
         }
         clearTimeout(timer);
+        // allow(product-polling): a wall-clock schedule (a release check every few hours, a level check after a distro
+        // attaches, which `nudge` brings forward), deferred while a swap is under way
         timer = setTimeout(() => void tick(), delay);
     };
     const check = async (): Promise<number> => {

@@ -268,6 +268,7 @@ fn reported_in(list: &Value, sandbox_id: &str) -> bool {
 
 async fn follow_hosted(app: &AppHandle, window: &Webview, sandbox_id: &str, name: &str) {
     let started = std::time::Instant::now();
+    // allow(product-polling): the platform has no push to this app for a machine of ours reporting in; one ask every 5 s for at most ten minutes, only while its tile waits
     while started.elapsed() < HOSTED_WAIT {
         tokio::time::sleep(HOSTED_POLL).await;
         if let Ok(Answered::Json { status, body }) =

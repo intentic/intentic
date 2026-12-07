@@ -121,24 +121,20 @@ pub fn claim(dir: &Path, endpoint: &str, patience: Duration) -> Result<Claim, St
         .write(true)
         .open(&lock_path)
         .map_err(|e| format!("{}: {e}", lock_path.display()))?;
-    let deadline = std::time::Instant::now() + patience;
-    loop {
-        match lock.try_lock() {
-            Ok(()) => break,
-            Err(std::fs::TryLockError::WouldBlock) if std::time::Instant::now() < deadline => {
-                std::thread::sleep(Duration::from_millis(100));
-            }
-            Err(std::fs::TryLockError::WouldBlock) => {
-                return Err(format!(
+    let lock = match lock.try_lock() {
+        Ok(()) => lock,
+        Err(std::fs::TryLockError::WouldBlock) => wait_for_lock(lock, patience)
+            .map_err(|e| format!("{}: {e}", lock_path.display()))?
+            .ok_or_else(|| {
+                format!(
                     "another intentic-remoted holds {} (see remoted.pid beside it)",
                     lock_path.display()
-                ));
-            }
-            Err(std::fs::TryLockError::Error(e)) => {
-                return Err(format!("{}: {e}", lock_path.display()));
-            }
+                )
+            })?,
+        Err(std::fs::TryLockError::Error(e)) => {
+            return Err(format!("{}: {e}", lock_path.display()));
         }
-    }
+    };
     let pid_path = dir.join("remoted.pid");
     let record = PidRecord {
         pid: std::process::id(),
@@ -159,6 +155,23 @@ pub fn claim(dir: &Path, endpoint: &str, patience: Duration) -> Result<Claim, St
         _lock: lock,
         pid_path,
     })
+}
+
+/// Waits up to `patience` for the remoted holding the lock to let go: the system hands the lock over as it is released
+/// (a blocking `lock` on a thread of its own), so nothing looks again on a timer. None when it was not let go in time;
+/// the thread is left waiting then, and the process leaves anyway.
+fn wait_for_lock(lock: File, patience: Duration) -> std::io::Result<Option<File>> {
+    let (took, taken) = std::sync::mpsc::channel();
+    std::thread::Builder::new()
+        .name("remoted-lock".into())
+        .spawn(move || {
+            let _ = took.send(lock.lock().map(|()| lock));
+        })?;
+    match taken.recv_timeout(patience) {
+        Ok(Ok(lock)) => Ok(Some(lock)),
+        Ok(Err(e)) => Err(e),
+        Err(_) => Ok(None),
+    }
 }
 
 // --- the log, also to the adopter -----------------------------------------------------------------------------------
@@ -443,6 +456,8 @@ pub async fn listen(endpoint: String, control: Arc<Control>) -> String {
         Err(e) => return format!("{endpoint}: {e}"),
     };
     log::info!("control endpoint {endpoint}");
+    let mut pause = Pause::new();
+    // allow(product-polling): waits on accept; it pauses only after a failed accept, a retry backoff.
     loop {
         match listener.accept().await {
             Ok((stream, _)) => {
@@ -453,9 +468,36 @@ pub async fn listen(endpoint: String, control: Arc<Control>) -> String {
             }
             Err(e) => {
                 log::warn!("control endpoint: {e}");
-                tokio::time::sleep(Duration::from_millis(100)).await;
+                tokio::time::sleep(pause.failed()).await;
+                continue;
             }
         }
+        pause.reset();
+    }
+}
+
+/// The pause after the endpoint failed to take a connection (out of descriptors, the pipe refused): 100 ms, doubling
+/// to 5 s while it keeps failing, so a failure that lasts is neither spun on nor logged ten times a second.
+#[cfg(any(unix, windows))]
+struct Pause(Duration);
+
+#[cfg(any(unix, windows))]
+impl Pause {
+    const FIRST: Duration = Duration::from_millis(100);
+    const MAX: Duration = Duration::from_secs(5);
+
+    fn new() -> Self {
+        Pause(Self::FIRST)
+    }
+
+    fn failed(&mut self) -> Duration {
+        let now = self.0;
+        self.0 = (self.0 * 2).min(Self::MAX);
+        now
+    }
+
+    fn reset(&mut self) {
+        self.0 = Self::FIRST;
     }
 }
 
@@ -468,6 +510,9 @@ pub async fn listen(endpoint: String, control: Arc<Control>) -> String {
         Err(e) => return format!("{endpoint}: {e}"),
     };
     let mut first = true;
+    let mut pause = Pause::new();
+    // allow(product-polling): waits on a client's connect; it pauses only after the pipe could not be made, a retry
+    // backoff.
     loop {
         // SAFETY: attributes naming a descriptor that lives for this whole function.
         let server = unsafe {
@@ -485,10 +530,11 @@ pub async fn listen(endpoint: String, control: Arc<Control>) -> String {
             Err(e) if first => return format!("{endpoint}: {e}"),
             Err(e) => {
                 log::warn!("control endpoint: {e}");
-                tokio::time::sleep(Duration::from_millis(100)).await;
+                tokio::time::sleep(pause.failed()).await;
                 continue;
             }
         };
+        pause.reset();
         if first {
             log::info!("control endpoint {endpoint}");
         }
@@ -665,6 +711,15 @@ mod tests {
     }
 
     #[test]
+    fn the_endpoints_pause_doubles_to_five_seconds_and_starts_over_after_a_connection() {
+        let mut pause = Pause::new();
+        let pauses: Vec<u64> = (0..8).map(|_| pause.failed().as_millis() as u64).collect();
+        assert_eq!(pauses, [100, 200, 400, 800, 1600, 3200, 5000, 5000]);
+        pause.reset();
+        assert_eq!(pause.failed(), Duration::from_millis(100));
+    }
+
+    #[test]
     fn one_remoted_holds_an_environment() {
         let dir = std::env::temp_dir().join(format!("remoted-claim-{}", std::process::id()));
         std::fs::create_dir_all(&dir).unwrap();
@@ -678,8 +733,9 @@ mod tests {
         assert!(second.is_err_and(|e| e.contains("another intentic-remoted")));
         held.release();
         assert!(!dir.join("remoted.pid").exists());
-        // The lock goes with its file's handle (with the process, however it ends).
-        claim(&dir, "/tmp/x.sock", Duration::ZERO).expect("free again");
+        // The lock goes with its file's handle (with the process, however it ends). The second's waiter, left blocked
+        // when it gave up, takes and drops it on the way out: a moment's wait covers that.
+        claim(&dir, "/tmp/x.sock", Duration::from_secs(5)).expect("free again");
         let _ = std::fs::remove_dir_all(&dir);
     }
 }

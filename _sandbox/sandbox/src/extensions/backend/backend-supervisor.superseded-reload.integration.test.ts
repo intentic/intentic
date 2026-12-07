@@ -3,6 +3,7 @@ import { EventEmitter } from "node:events";
 import { mkdtempSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
+import { PassThrough } from "node:stream";
 import { ExtensionManifestSchema } from "@intentic/extension-manifest";
 import { stubGlobal, unstubAllGlobals, waitFor } from "@intentic/testing/bun";
 import * as fsOriginal from "@intentic/base/fs";
@@ -12,6 +13,7 @@ import * as processGroupOriginal from "../../workload/process-group.js";
 import * as installedOriginal from "../../capabilities/extension-inventory/installed-extensions.js";
 import type { ExtensionHost, InstalledExtension } from "../../capabilities/extension-inventory/installed-extensions.js";
 import * as listenerOriginal from "../listener/listener-state.js";
+import { BACKEND_LISTENING_LINE } from "./backend-host-config.js";
 
 // A converge superseded while its in-place reload is in flight: the host takes that reload whether or not anyone still
 // wants it, so the newer converge must compare against what the host really runs, and move it back.
@@ -24,7 +26,10 @@ const v2 = { id: "acme.echo", dir: `${root}/acme.echo-v2`, manifest, source: "wo
 type FakeHost = ChildProcess & { exitCode: number | null };
 const hosts: FakeHost[] = [];
 const spawnAs = jest.fn((): FakeHost => {
-    const host = Object.assign(new EventEmitter(), { exitCode: null, signalCode: null, stdout: null, stderr: null, pid: undefined }) as unknown as FakeHost;
+    // It says it listens at once, as a host whose activations all returned does (backend-host-main.ts).
+    const stdout = new PassThrough();
+    stdout.write(`${BACKEND_LISTENING_LINE} 41000\n`);
+    const host = Object.assign(new EventEmitter(), { exitCode: null, signalCode: null, stdout, stderr: null, pid: undefined }) as unknown as FakeHost;
     hosts.push(host);
     return host;
 });

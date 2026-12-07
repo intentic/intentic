@@ -30,8 +30,11 @@ const READ_CHUNK: usize = 64 * 1024;
 // A far end's close reaches the reader just after it made the writer fail; waited for this long, its code says why.
 const CLOSE_HEARD_WITHIN: Duration = Duration::from_secs(1);
 
+// Past the dead window rather than at its edge, which still counts as heard (`silent > DEAD_AFTER`).
+const DEAD_SLACK: Duration = Duration::from_millis(1);
+
 // A single write the socket has not taken by now is a path that stopped carrying anything. The silence check says the
-// same within a ping's interval; this also ends the writer rather than leave it parked on the dead socket.
+// same once the dead window passes; this also ends the writer rather than leave it parked on the dead socket.
 const WRITE_PATIENCE: Duration = DEAD_AFTER;
 
 /// A close this end sends: why the tunnel is ending, in the WebSocket's own terms. The reason fits a close frame: 123
@@ -119,6 +122,9 @@ where
 
     let outbound = tokio::spawn(async move {
         let mut buffer = vec![0_u8; READ_CHUNK];
+        let pings = liveness == Liveness::Pings;
+        // allow(product-polling): the WebSocket keepalive netd owes the edge and every proxy and NAT between them, and the
+        // round trip that proves a carrier alive; the end that only listens never ticks.
         let mut ping = tokio::time::interval(PING_EVERY);
         ping.tick().await;
         loop {
@@ -132,10 +138,8 @@ where
                         }
                     }
                 },
-                _ = ping.tick() => {
-                    if liveness == Liveness::Pings
-                        && let Some(failed) = send_within(&mut sink, Message::Ping(Bytes::new()), Sent::Ping).await
-                    {
+                _ = ping.tick(), if pings => {
+                    if let Some(failed) = send_within(&mut sink, Message::Ping(Bytes::new()), Sent::Ping).await {
                         return failed;
                     }
                 }
@@ -148,17 +152,18 @@ where
         }
     });
 
-    // Its own task, so nothing either direction waits on can postpone it.
+    // Its own task, so nothing either direction waits on can postpone it. It sleeps until the dead window would close
+    // on the last frame heard, and looks again only then: a tunnel carrying traffic costs it one wake a window.
     let watching = heard.clone();
     let silence = tokio::spawn(async move {
-        let mut check = tokio::time::interval(PING_EVERY);
-        check.tick().await;
+        // allow(product-polling): the dead-peer deadline, re-armed to the last frame heard plus DEAD_AFTER; silence is the
+        // absence of an event, so only a deadline can find it.
         loop {
-            check.tick().await;
             let silent = watching.silent();
             if silent > DEAD_AFTER {
                 return Ended::Dropped(format!("no frame from the far end in {silent:?}"));
             }
+            tokio::time::sleep(DEAD_AFTER - silent + DEAD_SLACK).await;
         }
     });
 

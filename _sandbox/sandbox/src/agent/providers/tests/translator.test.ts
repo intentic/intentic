@@ -496,6 +496,24 @@ describe("translator subscription usage", () => {
         expect(accounts.grok[0]).not.toHaveProperty("usage");
     });
 
+    // An idle sandbox whose proxy is not running sent it a listing every quarter hour, for nothing.
+    test("a proxy known to be down is not asked: the subscriptions come off the auth dir, and no quota is read", async () => {
+        const calls: { url: string; body?: Record<string, unknown> }[] = [];
+        const client = createCliProxyClient({
+            managementUrl: "http://cliproxy.test",
+            managementKey: "management-secret",
+            configPath: "/tmp/config",
+            authDir: "/tmp/does-not-exist-authdir",
+            usageStore: memoryStore().store,
+            fetchFn: cliProxyFetch(calls),
+            running: () => false,
+        });
+
+        expect(await client.headroom.targets()).toEqual([]);
+        expect(await client.accounts()).toEqual({ codex: [], grok: [], kimi: [], gemini: [] });
+        expect(calls).toEqual([]);
+    });
+
     // `accounts` never awaits upstream; the headroom service populates the store on its own triggers instead.
     test("answers from the store rather than awaiting upstream, and carries the proxy's own bench of a credential", async () => {
         const calls: { url: string; body?: Record<string, unknown> }[] = [];

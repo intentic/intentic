@@ -5,7 +5,7 @@ import { readWorkspaceFile, removeWorkspacePath, writeWorkspaceFile } from "../w
 import { synthesizeAutoDrafts } from "./auto-drafts.js";
 import { synthesizeCacheRevisions } from "./cache-revisions.js";
 import { offerDrafts, reconcileOffers } from "./draft-offers.js";
-import { clearDriftCache, computeDrift } from "./drift.js";
+import { clearDriftCache, computeDrift, SAME_BIRTH_MS } from "./drift.js";
 import { findInstallOwners } from "./advice/install-owners.js";
 import type { RuntimeInstallsStore } from "./runtime-installs.js";
 
@@ -42,6 +42,9 @@ export interface DriftSweep {
     readonly refresh: () => Promise<void>;
 }
 
+// Whether two parsed records say the same: both came from the same schema, so their keys come in the same order.
+const sameJson = <T extends EnvironmentDrift | readonly InstallOwner[]>(left: T, right: T): boolean => JSON.stringify(left) === JSON.stringify(right);
+
 export const createDriftSweep = (deps: DriftSweepDeps): DriftSweep => {
     const workspaceFiles = { workspace: deps.workspace, files: { read: readWorkspaceFile, write: writeWorkspaceFile } };
     const offerFiles = { ...workspaceFiles, files: { ...workspaceFiles.files, remove: removeWorkspacePath }, runtimeInstalls: deps.runtimeInstalls };
@@ -51,10 +54,15 @@ export const createDriftSweep = (deps: DriftSweepDeps): DriftSweep => {
     // drafts after it are not.
     const lookForOwners = async (): Promise<void> => {
         try {
-            const tools = [...new Set((await deps.runtimeInstalls.read()).installs.map((entry) => entry.tool))];
+            const stored = await deps.runtimeInstalls.read();
+            const tools = [...new Set(stored.installs.map((entry) => entry.tool))];
             const owners = await (deps.owners ?? ((names) => findInstallOwners(deps.workspace.root, names, deps.rgPath)))(tools);
             if (owners === undefined) {
                 deps.logger.warn("environment: the walk for files that install runtime tools did not run; the last one stands");
+                return;
+            }
+            // Unchanged, the record stays as it is: each write is a workspace change, and with it a history snapshot.
+            if (stored.owners !== undefined && sameJson(stored.owners.found, owners)) {
                 return;
             }
             await deps.runtimeInstalls.saveOwners({ at: Date.now(), found: owners });
@@ -73,7 +81,14 @@ export const createDriftSweep = (deps: DriftSweepDeps): DriftSweep => {
                 deps.logger.info({ discarded }, "environment: drafts thrown away without an answer, read as declined");
             }
             const drift = await (deps.probe ?? computeDrift)();
-            await deps.runtimeInstalls.saveDrift(drift);
+            // Saved only when it moved (its `at` aside, its `bornAt` within a clock read's jitter): a sweep of an idle
+            // sandbox finds what the last one found, and a write of it would wake the workspace watch and take a history
+            // snapshot of nothing new.
+            const stored = (await deps.runtimeInstalls.read()).drift;
+            const sameBirth = stored !== undefined && Math.abs(stored.bornAt - drift.bornAt) < SAME_BIRTH_MS;
+            if (!sameBirth || !sameJson({ ...stored, at: drift.at, bornAt: drift.bornAt }, drift)) {
+                await deps.runtimeInstalls.saveDrift(drift);
+            }
             await lookForOwners();
             const drafted = await synthesizeAutoDrafts(workspaceFiles, await deps.runtimeInstalls.read(), drift);
             if (drafted.length > 0) {
@@ -104,6 +119,7 @@ export const createDriftSweep = (deps: DriftSweepDeps): DriftSweep => {
     let loop: Periodic | undefined;
     return {
         start: () => {
+            // allow(product-polling): what is installed drifts by a person's terminal or a program's own installer as well as turns, and nothing announces it; never while a turn runs.
             loop ??= startPeriodic({ warmupMs: WARMUP_MS, everyMs: TICK_MS, run: tick });
         },
         stop: () => {

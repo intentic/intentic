@@ -123,8 +123,7 @@ impl Video {
     /// Ends the capture and encode threads and waits for them: the hub's viewers stay connected and hear nothing more.
     /// A daemon serving a screen on demand calls it once the last viewer left.
     pub fn stop(self) {
-        self.hub.stopped.store(true, Ordering::Relaxed);
-        self.hub.wake();
+        self.hub.stop();
         let _ = self.capture.join();
     }
 
@@ -334,6 +333,7 @@ fn build(
         .map_err(|e| e.to_string())?;
     // New geometry (and a keyframe) for viewers already connected; nobody at startup.
     hub.restart_clients();
+    hub.rebuilt();
     Ok(Pipeline {
         cap,
         format,
@@ -736,6 +736,10 @@ fn capture_loop(
     let mut held_since: Option<Instant> = None;
     let mut step = Step::new();
 
+    // allow(product-polling): frame pacing while a viewer watches: the frame interval, damage coalescing, the flow's
+    // 4 ms re-check while acks or a track's share hold the capture back, and the rate controller's 100 ms steps while
+    // it settles after motion. Unwatched, or watched and still once those settle, it blocks on damage and the hub's
+    // wake (joins, acks, keyframe requests, a stop) until a deadline it keeps comes due, and with none, indefinitely.
     loop {
         if hub.is_stopped()
             || hub.resize_req.lock().is_some()
@@ -791,7 +795,8 @@ fn capture_loop(
             fps = cfg.fps;
             hub.fps.store(fps, Ordering::Relaxed);
             had_clients = false;
-            wait(cap, &hub, 500);
+            // Nobody watches: damage (noted for /wait), a viewer joining, a screenshot, a resize or a stop wake it.
+            wait(cap, &hub, -1);
             continue;
         }
         let viewers: Vec<rate::Viewer> = clients.iter().map(|c| c.viewer()).collect();
@@ -896,19 +901,39 @@ fn capture_loop(
             }
         }
         if !damaged && !want_key && !paintover_due {
-            let mut timeout = if paintover_left == 0 {
-                100
-            } else {
-                cfg.paintover_delay_ms
-                    .saturating_sub(settled.as_millis() as u64) as i32
-                    + 1
-            };
-            if lossy.is_some() {
-                let quiet = last_motion.elapsed().min(last_copy.elapsed());
-                let left = copy_pace.wait().saturating_sub(quiet).as_millis() as i32 + 1;
-                timeout = timeout.min(left);
+            // Nothing to capture: until the screen changes, the hub wakes this thread (a join, an ack, a keyframe asked
+            // for, a frame the encode thread sent leaving a picture lossy, a round trip letting a viewer take exact
+            // copies), or the first deadline the loop keeps comes due; with none, no timeout at all.
+            let mut due: Option<Duration> = None;
+            let mut at = |left: Duration| due = Some(due.map_or(left, |d| d.min(left)));
+            if paintover_left > 0 {
+                at(Duration::from_millis(cfg.paintover_delay_ms).saturating_sub(settled));
             }
-            wait(cap, &hub, timeout);
+            // The next exact copy, and the moment a copy sent has held long enough to bring the pace back (`still`).
+            if lossy.is_some() || copy_pace.unproven() {
+                let quiet = last_motion.elapsed().min(last_copy.elapsed());
+                at(copy_pace.wait().saturating_sub(quiet));
+            }
+            if let Some((_, since)) = &top_off {
+                at(TOP_OFF_EVERY.saturating_sub(since.elapsed()));
+            }
+            // A lagging viewer's keyframe, held back until the gap since the last one has passed.
+            if recent_key
+                && clients.iter().any(|c| {
+                    c.needs_keyframe.load(Ordering::Relaxed) && c.skipping.load(Ordering::Relaxed)
+                })
+            {
+                at(RECOVERY_KEYFRAME_GAP.saturating_sub(since_key));
+            }
+            // The rate controller still steps toward what a still screen says (rate.rs `settling`).
+            if rc.settling() {
+                at(Duration::from_millis(100));
+            }
+            wait(
+                cap,
+                &hub,
+                due.map_or(-1, |d| d.as_millis().min(i32::MAX as u128 - 1) as i32 + 1),
+            );
             continue;
         }
         let since = last_capture.elapsed();
@@ -1718,6 +1743,9 @@ fn encode_loop(
         let now = Instant::now();
         let steer = hub.steering.load(Ordering::Relaxed);
         let interval_ms = 1000.0 / hub.fps.load(Ordering::Relaxed).max(1) as f64;
+        // A frame clipped for an exact viewer leaves its picture lossy: the capture thread, which may already be
+        // waiting on a still screen, schedules the copy.
+        let mut clipped = false;
         for c in hub.video_clients() {
             let mut starting = false;
             if !c.started.load(Ordering::Relaxed) {
@@ -1776,6 +1804,7 @@ fn encode_loop(
                 for m in &msgs {
                     c.send(Out::Clipped(m.clone(), clip));
                 }
+                clipped = true;
             } else {
                 for m in &msgs {
                     c.send(Out::Media(m.clone()));
@@ -1786,6 +1815,9 @@ fn encode_loop(
             job.captured_at.elapsed().as_micros() as u64,
             Ordering::Relaxed,
         );
+        if clipped {
+            hub.wake();
+        }
     }
 }
 

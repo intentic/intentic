@@ -3,11 +3,15 @@
 //! integration tests can stand the pieces up on their own.
 
 pub mod audio;
+pub(crate) mod blocking;
 pub mod camera;
+#[cfg(target_os = "linux")]
+pub(crate) mod child;
 pub mod config;
 pub mod control;
 pub mod daemon;
 pub mod environments;
+pub mod file_watch;
 pub mod http;
 pub mod media;
 pub mod service;

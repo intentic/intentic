@@ -15,6 +15,7 @@ import {
     memoryRolesStore,
     memoryServicesStore,
 } from "../harness/route-stores.testing.js";
+import { createDomainEvents } from "../seams/domain-events.js";
 import { createAccessProfilesRoutes } from "./access-profiles.routes.js";
 
 // A profile is a grant several people share: saving it writes every holder's row again and closes what they hold, and
@@ -45,6 +46,7 @@ const routes = () => {
         auth: unstubbed<NonNullable<Services["auth"]>>("auth", { connections }),
         wsTickets: createWsTickets(),
         mediaTickets: createMediaTickets(),
+        events: createDomainEvents(() => undefined),
     };
     return { profiles: createAccessProfilesRoutes(services), revoked, services };
 };

@@ -96,6 +96,8 @@ impl Listeners {
         let certificates = self.certificates.clone();
         let acceptor = self.acceptor.clone();
         async move {
+            // allow(product-polling): a pause only after a failed accept (the file limit), so a listener that keeps failing
+            // does not spin; an accepting socket waits on the kernel.
             loop {
                 let (stream, peer) = match listener.accept().await {
                     Ok(accepted) => accepted,

@@ -1,4 +1,4 @@
-import { setTimeout as delay } from "node:timers/promises";
+import { setImmediate as yieldTurn } from "node:timers/promises";
 import type { Logger } from "pino";
 import type { SearchIndex, SearchKind } from "./search-index.js";
 import type { SpokenLine } from "./transcript-search.js";
@@ -10,8 +10,6 @@ import type { SpokenLine } from "./transcript-search.js";
 // Yields between sources so the daemon keeps serving; a source's version is one cheap stat (byte size, or size+mtime
 // for sessions).
 
-// Yielded between sources so a long backfill hums in the background instead of stalling the loop.
-const YIELD_MS = 1;
 // How long a pass runs before it says how far it got, and then how often. A pass is short whenever little is behind,
 // which is every pass but a first one or a rebuild: each re-reads the one or two records a running turn just grew, and
 // logged both a start and an end line at info for it, 578 and 577 of them in one daemon.log. Those now go to debug.
@@ -83,7 +81,9 @@ export const backfillSearchIndex = async (
         } finally {
             request.progress?.(indexed + skipped + failed, request.sources.length);
         }
-        await delay(YIELD_MS);
+        // Yields the loop between sources so a long backfill hums in the background instead of stalling it: a turn of the
+        // event loop, not a timer, so I/O waiting behind it runs first and nothing sleeps.
+        await yieldTurn();
     }
 
     let forgotten = 0;

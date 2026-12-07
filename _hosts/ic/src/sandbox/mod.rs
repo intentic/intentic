@@ -3,6 +3,7 @@ pub mod attention;
 pub mod backup;
 pub mod backup_repo;
 pub mod backup_seal;
+pub mod backup_target;
 mod build_retry;
 pub mod compose;
 pub mod compose_out;

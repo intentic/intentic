@@ -18,7 +18,9 @@ FROM ${BASE}
 #   Noto Sans as one variable font (the sway config's font, and the app's fallback) and Noto's emoji
 #   mesa's GL drivers (llvmpipe where there is no GPU): sway renders with GLES2 and WebKitGTK with GL, so no Vulkan
 #   PipeWire with WirePlumber (`ic os sound`), its PulseAudio and GStreamer halves and GStreamer's good plugins, which
-#     WebKitGTK plays and records through (the app's own rpm recommends the last two)
+#     WebKitGTK plays and records through (the app's own rpm recommends the last two); pulseaudio-utils for `pactl
+#     subscribe`, the one sound-server event stream `ic os watch` follows the volume, mute and speaker by (wpctl has
+#     none), on libpulse the GStreamer plugin already brings
 #   firmware for the screen and the speakers: AMD's and Intel's GPUs, Intel's audio DSP (the server edition carries
 #     the network's); not NVIDIA's 100 MB of GSP firmware, as this image has no NVIDIA driver to speak of
 #   an English spelling dictionary for WebKitGTK's spellcheck in the app's text fields
@@ -33,7 +35,7 @@ RUN --mount=type=bind,source=desktop/rpm,target=/tmp/intentic-rpm \
         grim xdg-desktop-portal-wlr \
         google-noto-sans-vf-fonts google-noto-emoji-fonts \
         mesa-dri-drivers \
-        pipewire wireplumber pipewire-pulseaudio pipewire-gstreamer gstreamer1-plugins-good \
+        pipewire wireplumber pipewire-pulseaudio pipewire-gstreamer gstreamer1-plugins-good pulseaudio-utils \
         amd-gpu-firmware intel-gpu-firmware intel-audio-firmware \
         hunspell-en-US \
         /tmp/intentic-rpm/*.rpm \
@@ -54,7 +56,7 @@ RUN --mount=type=bind,source=desktop/rootfs,target=/tmp/rootfs \
     rm /usr/lib/systemd/system/intentic-pair.service.d/50-console.conf \
     && chmod 0755 /usr/libexec/intentic-os/* \
     && visudo -cf /etc/sudoers.d/intentic-os \
-    && systemctl enable greetd.service \
+    && systemctl enable greetd.service intentic-lock-migrate.service \
     && systemctl set-default graphical.target \
     && printf '{"name":"Intentic OS","edition":"desktop","version":"%s","channel":"%s","repository":"%s"}\n' \
         "$VERSION" "$CHANNEL" "$REPOSITORY" > /usr/lib/intentic-os/release.json \

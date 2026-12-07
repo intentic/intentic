@@ -8,20 +8,17 @@ import { manageDeviceSandbox } from "./useDevices";
 
 // This sandbox's runners: one list read by the Devices view, the Access tab and the composer's placement picker, under
 // one cache key. The daemon pushes the `runners` domain whenever a runner's socket opens, closes or announces itself
-// (runtime-state.ts), which refreshes it wherever it is shown.
-// The poll that remains is not for that: each runner's `drift` is worked out at read time against THIS sandbox's
-// settings, which no runner event announces, so a settings change would otherwise leave a stale "out of sync" line.
-const DRIFT_POLL_MS = 60_000;
+// (runtime-state.ts), which refreshes it wherever it is shown. Each runner's `drift` is worked out at read time against
+// THIS sandbox's settings, so the settings file's own push reads it again too (workspace-state.ts): no timer.
 
 // Through the daemon-read wrapper: gated on the sandbox being reachable, so a daemon that is down is not asked, and
 // timed and failure-mapped like every other read.
-export function useRunners(poll = true) {
+export function useRunners() {
     const { query, error } = useSandboxQuery({
         queryKey: RUNNERS.of(),
         queryFn: () => sandboxRaw(`GET /system/runners`),
         // A folder window's sidecar pairs no runners (the composer's placement reads this there too, local/agents/).
         enabled: computed(() => supportsRoute(`GET /system/runners`)),
-        refetchInterval: poll ? DRIFT_POLL_MS : false,
     });
     return {
         runners: computed(() => query.data.value?.runners ?? []),

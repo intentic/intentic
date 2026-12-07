@@ -496,6 +496,8 @@ async fn drive(r: &mut Running, started: Instant) -> String {
     let mut joiner = TextJoiner::default();
     let mut heard = Instant::now();
     let mut disconnected: Option<Instant> = None;
+    // allow(product-polling): str0m is sans-IO, so its own timers (pacing, retransmits, ICE consent, the stats sample)
+    // and this peer's deadlines below are this loop's timeouts; otherwise it wakes on a datagram or the viewer's message.
     loop {
         // str0m hands out one paced packet per timeout: a timeout already due is taken here, not after a trip through
         // tokio's millisecond timer, which spread a frame's packets a millisecond apart (7 ms for a 720p delta on a LAN).
@@ -621,17 +623,23 @@ async fn drive(r: &mut Running, started: Instant) -> String {
             return "the connection ended".into();
         }
         let now = Instant::now();
-        if !open && now.duration_since(started) > OPEN_WITHIN {
+        if !open && now.duration_since(started) >= OPEN_WITHIN {
             return format!("no channels open within {OPEN_WITHIN:?}");
         }
-        if now.duration_since(heard) > SILENT_FOR {
+        if now.duration_since(heard) >= SILENT_FOR {
             return format!("nothing heard for {SILENT_FOR:?}");
         }
-        if disconnected.is_some_and(|at| now.duration_since(at) > DISCONNECTED_FOR) {
+        if disconnected.is_some_and(|at| now.duration_since(at) >= DISCONNECTED_FOR) {
             return "ICE disconnected".into();
         }
-        // Wake for the next timeout, and at least once a second for the deadlines above.
-        let wake = timeout.min(now + Duration::from_secs(1));
+        // Wake for str0m's next timeout, or as the first of the deadlines above comes due.
+        let mut wake = timeout.min(heard + SILENT_FOR);
+        if !open {
+            wake = wake.min(started + OPEN_WITHIN);
+        }
+        if let Some(at) = disconnected {
+            wake = wake.min(at + DISCONNECTED_FOR);
+        }
         tokio::select! {
             datagram = r.datagrams.recv() => {
                 let Some(datagram) = datagram else {

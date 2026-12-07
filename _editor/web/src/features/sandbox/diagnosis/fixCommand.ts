@@ -23,16 +23,34 @@ export const fixCommand = (code: string | undefined, os: CommandOs): string => {
 // Minted codes by sandbox, reused until a minute before they lapse, so a panel shown twice hands out the same command.
 const minted = new Map<string, FixCode>();
 const SPARE_MS = 60_000;
+// setTimeout's ceiling: a longer delay fires at once, so a code that lapses further out is renewed in stretches of this.
+const TIMER_CEILING_MS = 2 ** 31 - 1;
 
-const live = (code: FixCode | undefined, now: number): code is FixCode => code !== undefined && Date.parse(code.expiresAt) - SPARE_MS > now;
+// When a code lapses, in epoch ms; undefined for a deadline that does not parse. Such a code is read as already lapsed:
+// nobody can tell it is still good, so it is not handed out and nothing is set to renew it. Before, its NaN deadline
+// made a NaN renewal delay, which fires at once, so the panel minted a code every millisecond for as long as it showed.
+const lapsesAt = (code: FixCode): number | undefined => {
+    const at = Date.parse(code.expiresAt);
+    return Number.isFinite(at) ? at : undefined;
+};
 
-const mint = async (sandboxId: string): Promise<FixCode | undefined> => {
+const live = (code: FixCode | undefined, now: number): code is FixCode => code !== undefined && (lapsesAt(code) ?? Number.NEGATIVE_INFINITY) - SPARE_MS > now;
+
+// How a code is minted: the platform's own call, unless a caller hands another (a suite's fake).
+export type MintFixCode = (input: { readonly sandboxId: string }) => Promise<FixCode>;
+const platformMint: MintFixCode = (input) => apiClient.sandbox.fixCode(input);
+
+const mint = async (sandboxId: string, fetchCode: MintFixCode): Promise<FixCode | undefined> => {
     const held = minted.get(sandboxId);
     if (live(held, Date.now())) {
         return held;
     }
     try {
-        const fresh = await apiClient.sandbox.fixCode({ sandboxId });
+        const fresh = await fetchCode({ sandboxId });
+        if (lapsesAt(fresh) === undefined) {
+            console.warn("A sandbox fix code came with a deadline that does not parse; the command runs without it", fresh.expiresAt);
+            return undefined;
+        }
         minted.set(sandboxId, fresh);
         return fresh;
     } catch (error) {
@@ -43,7 +61,7 @@ const mint = async (sandboxId: string): Promise<FixCode | undefined> => {
 };
 
 // The code for this sandbox while `wanted` holds, minted once and renewed before it lapses.
-export const useFixCode = (sandboxId: Ref<string | undefined>, wanted: Ref<boolean>): Ref<string | undefined> => {
+export const useFixCode = (sandboxId: Ref<string | undefined>, wanted: Ref<boolean>, fetchCode: MintFixCode = platformMint): Ref<string | undefined> => {
     const code = shallowRef<string | undefined>(undefined);
     let renew: ReturnType<typeof setTimeout> | undefined;
     const refresh = async (): Promise<void> => {
@@ -53,13 +71,14 @@ export const useFixCode = (sandboxId: Ref<string | undefined>, wanted: Ref<boole
             code.value = undefined;
             return;
         }
-        const fresh = await mint(id);
+        const fresh = await mint(id, fetchCode);
         if (sandboxId.value !== id) {
             return;
         }
         code.value = fresh?.code;
-        if (fresh !== undefined) {
-            renew = setTimeout(() => void refresh(), Math.max(SPARE_MS, Date.parse(fresh.expiresAt) - Date.now() - SPARE_MS));
+        const lapses = fresh === undefined ? undefined : lapsesAt(fresh);
+        if (lapses !== undefined) {
+            renew = setTimeout(() => void refresh(), Math.min(TIMER_CEILING_MS, Math.max(SPARE_MS, lapses - Date.now() - SPARE_MS)));
         }
     };
     watch([sandboxId, wanted], () => void refresh(), { immediate: true });

@@ -1,13 +1,15 @@
 use serde_json::{json, Value};
 
 use super::policy::{self, Policy};
+use super::update_trial::{self, Trials};
 use super::{bootc, Paths};
 use crate::util::Result;
 
 /* `ic os status`: where this machine stands, in the one shape every caller reads (_hosts/README.md). bootc's own document
 (`apiVersion: org.containers.bootc/v1`, `kind: BootcHost`) is mapped here and nowhere else, so a change in what bootc
 says is one edit and one test, not one per caller. The mapping is a pure function of what was read: release.json, bootc's
-status, this boot's health verdict, the policy and whether dockerd has the kata runtime. */
+status, this boot's health verdict, the policy, whether dockerd has the kata runtime, and the record of the images staged
+here (update_trial.rs), settled against bootc's status. */
 
 /// `ic os status [--json]`.
 pub fn run(json: bool) -> Result<()> {
@@ -26,12 +28,15 @@ pub fn run(json: bool) -> Result<()> {
         Value::Null
     });
     let health = super::read_json(&paths.health());
+    let mut trials = update_trial::read(&paths);
+    trials.settle(&bootc, None, crate::sandbox::now_ms());
     let status = status_value(
         &release,
         &bootc,
         health.as_ref(),
         &policy::current(),
         policy::kata_available(),
+        &trials,
     );
     if json {
         super::emit_json(&status);
@@ -44,13 +49,15 @@ pub fn run(json: bool) -> Result<()> {
 /// The status document. `image` is the image this machine follows (bootc's spec, which a channel switch changes before
 /// the reboot), else the booted one, else release.json's repository at its channel; `channel` is the booted image's
 /// tag, else release.json's. These four are always strings (empty for what nothing says), as the contract's
-/// `IntenticOsStatusSchema` reads them. Pure.
+/// `IntenticOsStatusSchema` reads them. `failedUpdate` is the last image that failed its boots here and was gone back
+/// from, until a newer one proves itself (update_trial.rs). Pure.
 pub fn status_value(
     release: &Value,
     bootc: &Value,
     health: Option<&Value>,
     policy: &Policy,
     kata_available: bool,
+    trials: &Trials,
 ) -> Value {
     let status = &bootc["status"];
     let booted_ref = status["booted"]["image"]["image"]["image"].as_str();
@@ -84,6 +91,10 @@ pub fn status_value(
         "health": health_of(health),
         "isolation": policy.isolation.word(),
         "vmRuntime": kata_available,
+        "failedUpdate": trials
+            .shown_failure()
+            .map(update_trial::failure_value)
+            .unwrap_or(Value::Null),
     })
 }
 
@@ -175,6 +186,17 @@ fn show(status: &Value) {
         }
         .to_string(),
     ));
+    if status["failedUpdate"].is_object() {
+        fields.push((
+            "Failed update".to_string(),
+            format!(
+                "{} failed its health checks and was rolled back; it is not staged again",
+                status["failedUpdate"]["version"]
+                    .as_str()
+                    .unwrap_or("an unversioned image")
+            ),
+        ));
+    }
     let failed: Vec<String> = status["health"]["failed"]
         .as_array()
         .into_iter()
@@ -301,6 +323,7 @@ mod tests {
             Some(&health),
             &Policy::default(),
             true,
+            &Trials::default(),
         );
         assert_eq!(
             status,
@@ -332,7 +355,8 @@ mod tests {
                 "rebootRequired": true,
                 "health": { "verdict": "green", "failed": [] },
                 "isolation": "auto",
-                "vmRuntime": true
+                "vmRuntime": true,
+                "failedUpdate": null
             })
         );
     }
@@ -341,7 +365,8 @@ mod tests {
     fn nothing_staged_needs_no_reboot_unless_a_rollback_is_queued() {
         let mut bootc = fixture::bootc_status();
         bootc["status"]["staged"] = Value::Null;
-        let quiet = status_value(&release(), &bootc, None, &Policy::default(), false);
+        let none = Trials::default();
+        let quiet = status_value(&release(), &bootc, None, &Policy::default(), false, &none);
         assert_eq!(quiet["staged"], Value::Null);
         assert_eq!(quiet["rebootRequired"], json!(false));
         assert_eq!(
@@ -350,7 +375,7 @@ mod tests {
         );
         assert_eq!(quiet["vmRuntime"], json!(false));
         bootc["status"]["rollbackQueued"] = json!(true);
-        let queued = status_value(&release(), &bootc, None, &Policy::default(), false);
+        let queued = status_value(&release(), &bootc, None, &Policy::default(), false, &none);
         assert_eq!(queued["rollbackQueued"], json!(true));
         assert_eq!(queued["rebootRequired"], json!(true));
     }
@@ -360,7 +385,8 @@ mod tests {
         // Switched to beta, not yet rebooted: the machine follows beta and still runs stable.
         let mut bootc = fixture::bootc_status();
         bootc["spec"]["image"]["image"] = json!("ghcr.io/intentic/os:beta");
-        let switched = status_value(&release(), &bootc, None, &Policy::default(), true);
+        let none = Trials::default();
+        let switched = status_value(&release(), &bootc, None, &Policy::default(), true, &none);
         assert_eq!(switched["image"], json!("ghcr.io/intentic/os:beta"));
         assert_eq!(switched["channel"], json!("stable"));
         // A booted image named by digest alone has no tag: release.json's channel stands.
@@ -369,7 +395,7 @@ mod tests {
         let mut beta = release();
         beta["channel"] = json!("beta");
         assert_eq!(
-            status_value(&beta, &bootc, None, &Policy::default(), true)["channel"],
+            status_value(&beta, &bootc, None, &Policy::default(), true, &none)["channel"],
             json!("beta")
         );
     }
@@ -393,6 +419,7 @@ mod tests {
                 ..Policy::default()
             },
             false,
+            &Trials::default(),
         );
         assert_eq!(
             status["booted"],
@@ -401,7 +428,8 @@ mod tests {
         // Nothing names an image but release.json: its repository at its channel.
         assert_eq!(status["image"], json!("ghcr.io/intentic/os:stable"));
         assert_eq!(status["channel"], json!("stable"));
-        let bare = status_value(&json!({}), &bootc, None, &Policy::default(), false);
+        let none = Trials::default();
+        let bare = status_value(&json!({}), &bootc, None, &Policy::default(), false, &none);
         for key in ["edition", "version", "channel", "image"] {
             assert_eq!(bare[key], json!(""), "{key}");
         }
@@ -414,8 +442,14 @@ mod tests {
         // A verdict the file does not spell right is no verdict.
         let odd = json!({ "verdict": "amber", "failed": [] });
         assert_eq!(
-            status_value(&release(), &bootc, Some(&odd), &Policy::default(), false)["health"]
-                ["verdict"],
+            status_value(
+                &release(),
+                &bootc,
+                Some(&odd),
+                &Policy::default(),
+                false,
+                &none
+            )["health"]["verdict"],
             json!("unknown")
         );
     }
@@ -486,6 +520,16 @@ mod tests {
                 written["at"] = json!(1_791_240_330_000u64);
                 written
             });
+            let trials: Trials = match example["failedUpdate"].as_object() {
+                Some(failed) => serde_json::from_value(json!({ "digests": [{
+                    "digest": failed["digest"],
+                    "version": failed["version"],
+                    "state": "trial-failed",
+                    "at": failed["at"],
+                }] }))
+                .expect("a failure the record can hold"),
+                None => Trials::default(),
+            };
             let isolation = match example["isolation"].as_str() {
                 Some("vm") => Isolation::Vm,
                 Some("container") => Isolation::Container,
@@ -500,6 +544,7 @@ mod tests {
                     ..Policy::default()
                 },
                 example["vmRuntime"] == true,
+                &trials,
             );
             assert_eq!(&made, example);
         }
@@ -507,7 +552,14 @@ mod tests {
 
     #[test]
     fn a_bootc_that_would_not_answer_leaves_the_deployments_null_and_the_rest_said() {
-        let status = status_value(&release(), &Value::Null, None, &Policy::default(), true);
+        let status = status_value(
+            &release(),
+            &Value::Null,
+            None,
+            &Policy::default(),
+            true,
+            &Trials::default(),
+        );
         for key in ["booted", "staged", "rollback"] {
             assert_eq!(status[key], Value::Null, "{key}");
         }

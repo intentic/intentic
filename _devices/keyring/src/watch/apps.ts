@@ -1,3 +1,4 @@
+import { createBackoff } from "@intentic/base/async";
 import { ANSWER_MARK } from "../powershell.js";
 import type { Runner } from "../run.js";
 import { type AskKeyring, type ChipPlace, ChipController, type ChipSurface, WatchEventSchema, type WatchEvent } from "./chip.js";
@@ -7,8 +8,9 @@ import { HIDE_COMMAND, showCommand, WINDOWS_WATCH_COMMAND, windowsWatchArgs } fr
 
 // The chip's watcher as the session helper runs it (helper.ts): started while the vault says remembering from programs
 // is on, stopped when it is turned off. One watcher program per platform reports focus changes (watch-windows.ts,
-// watch-linux.ts); the ChipController decides what to show (chip.ts). A watcher that stops by itself is started again
-// at the next `start`, unless it said it cannot run here at all (no AT-SPI bindings), when it stays off.
+// watch-linux.ts); the ChipController decides what to show (chip.ts). A watcher that stops by itself while it is wanted
+// is started again after a while, longer each time it stops again soon (RESTART), unless it said it cannot run here
+// at all (no AT-SPI bindings), when it stays off.
 
 export interface AppsWatch {
     readonly start: () => void;
@@ -17,6 +19,9 @@ export interface AppsWatch {
 
 // The exit status the Linux watcher gives when python3 has no AT-SPI bindings: nothing to retry.
 const CANNOT_WATCH_HERE = 3;
+// When a watcher that stopped by itself is started again: a minute at first, doubling while it keeps stopping, and back
+// to a minute once one ran ten minutes.
+const RESTART = { floorMs: 60_000, capMs: 30 * 60_000, stableMs: 10 * 60_000 } as const;
 
 /** A watcher line read as an event: the marked JSON line, or undefined for anything else it printed. Pure. */
 export const watchEventOf = (line: string): WatchEvent | undefined => {
@@ -83,43 +88,71 @@ export const appsWatchFor = (
     log: (message: string) => void,
     platform: NodeJS.Platform = process.platform,
     spawn: SpawnLines = spawnLines,
+    // Runs `run` after `ms`, answering how to cancel it; a test passes its own clock.
+    after: (ms: number, run: () => void) => () => void = (ms, run) => {
+        const timer = setTimeout(run, ms);
+        return () => clearTimeout(timer);
+    },
 ): AppsWatch | undefined => {
     const chosen = platformOf(platform);
     if (chosen === undefined) {
         return undefined;
     }
-    let running: LineChild | undefined;
+    let running: { readonly child: LineChild; readonly at: number } | undefined;
+    let wanted = false;
     let never = false;
-    return {
-        start: () => {
-            if (running !== undefined || never) {
+    let restart: (() => void) | undefined;
+    const ladder = createBackoff(RESTART);
+    const launch = (): void => {
+        restart?.();
+        restart = undefined;
+        if (running !== undefined || never || !wanted) {
+            return;
+        }
+        const watcher = spawn(chosen.command, chosen.args);
+        running = { child: watcher, at: Date.now() };
+        // The click comes back through the surface on Linux (the notification's action), so it names the controller late.
+        const controller: ChipController = new ChipController({ ask, surface: chosen.surface(watcher, spawn, () => void controller.onClick()), log });
+        watcher.onLine((line) => {
+            const event = watchEventOf(line);
+            if (event !== undefined) {
+                void controller.onEvent(event);
+            }
+        });
+        watcher.onExit((code) => {
+            if (running?.child !== watcher) {
+                // Stopped from here: nothing to start again.
                 return;
             }
-            const watcher = spawn(chosen.command, chosen.args);
-            running = watcher;
-            // The click comes back through the surface on Linux (the notification's action), so it names the controller late.
-            const controller: ChipController = new ChipController({ ask, surface: chosen.surface(watcher, spawn, () => void controller.onClick()), log });
-            watcher.onLine((line) => {
-                const event = watchEventOf(line);
-                if (event !== undefined) {
-                    void controller.onEvent(event);
-                }
-            });
-            watcher.onExit((code) => {
-                if (running === watcher) {
-                    running = undefined;
-                }
-                if (code === CANNOT_WATCH_HERE) {
-                    never = true;
-                    log("the chip stays off: python3 has no AT-SPI bindings (python3-gi with the Atspi typelib)");
-                } else if (code !== null && code !== 0) {
-                    log(`the focus watcher stopped (exit ${String(code)}); it starts again within a minute`);
-                }
-            });
-            log("watching for password fields, to offer the chip");
+            const ranMs = Date.now() - running.at;
+            running = undefined;
+            if (code === CANNOT_WATCH_HERE) {
+                never = true;
+                log("the chip stays off: python3 has no AT-SPI bindings (python3-gi with the Atspi typelib)");
+                return;
+            }
+            if (!wanted) {
+                return;
+            }
+            const waitMs = ladder.next(ranMs);
+            log(`the focus watcher stopped (exit ${String(code)}); it starts again in ${String(Math.round(waitMs / 1000))} s`);
+            restart = after(waitMs, launch);
+        });
+        log("watching for password fields, to offer the chip");
+    };
+    return {
+        start: () => {
+            wanted = true;
+            // A restart already waiting keeps its time: the switch read on again is no reason to start one sooner.
+            if (restart === undefined) {
+                launch();
+            }
         },
         stop: () => {
-            const watcher = running;
+            wanted = false;
+            restart?.();
+            restart = undefined;
+            const watcher = running?.child;
             running = undefined;
             watcher?.stop();
         },

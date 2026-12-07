@@ -1,5 +1,6 @@
 import { seal, verifyGrant } from "@intentic/sandbox-contract/keyring-seal";
-import { SETTLES, waitFor } from "@intentic/testing/bun";
+import { advanceTimersByTimeAsync, SETTLES, waitFor } from "@intentic/testing/bun";
+import { publishRuntimeChange } from "../../seams/runtime-feed.js";
 import type { NamedSecret } from "../secret-registry.js";
 import { createDeviceSecrets } from "./device-secrets.js";
 import { createKeyringLink } from "./keyring-link.js";
@@ -38,7 +39,7 @@ const setup = (keyrings: Readonly<Record<string, FakeKeyring>>, registry: readon
         devices: () => devices,
         logger,
     });
-    return { device, link, keys, warned, exchanged, resets: () => resets };
+    return { device, devices, link, keys, warned, exchanged, resets: () => resets };
 };
 
 const VPN = pointerOf("VPN_PASSWORD", { hosts: ["vpn.example.com", "*.corp.example.com", "not a host"] });
@@ -108,4 +109,36 @@ test("starting resets the released values' file and reads every computer already
     } finally {
         stop();
     }
+});
+
+describe("the minute refresh", () => {
+    beforeEach(() => jest.useFakeTimers());
+    afterEach(() => jest.useRealTimers());
+
+    test("runs only while a computer with a keyring is connected", async () => {
+        const rog = fakeKeyring([VPN]);
+        const { device, devices, exchanged } = setup({ rog });
+        devices.online.clear();
+        const stop = device.start();
+        try {
+            await advanceTimersByTimeAsync(10 * 60_000);
+            // Nothing to read: no tick ran, so the mailbox never went round either.
+            expect(exchanged).toEqual([]);
+
+            devices.online.add("rog");
+            publishRuntimeChange("hosts");
+            await advanceTimersByTimeAsync(5 * 60_000);
+            // Read as it arrived, then the fifth minute's tick carried the mailbox.
+            expect(exchanged).toEqual(["rog", undefined]);
+
+            devices.online.clear();
+            publishRuntimeChange("hosts");
+            await advanceTimersByTimeAsync(1_000);
+            const before = exchanged.length;
+            await advanceTimersByTimeAsync(10 * 60_000);
+            expect(exchanged).toHaveLength(before);
+        } finally {
+            stop();
+        }
+    });
 });

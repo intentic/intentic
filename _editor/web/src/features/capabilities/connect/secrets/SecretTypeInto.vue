@@ -70,8 +70,14 @@ const type = async (): Promise<void> => {
     left.value = seconds.value;
     phase.value = seconds.value > 0 ? `counting` : `typing`;
     stopTicking();
+    // Read off the wall clock, not counted down tick by tick: a hidden window's timer is throttled, and the countdown it
+    // keeps time beside runs on the other computer regardless.
+    const typesAt = Date.now() + seconds.value * 1000;
+    // allow(primitive-tiers): its own beat rather than the shared seconds clock (useNow), whose phase is whatever its
+    // first follower started it at: a 3-second countdown kept beside the other computer's would read up to a second late.
+    // allow(product-polling): that countdown, at most ten seconds long, ends with the count.
     ticking = setInterval(() => {
-        left.value = Math.max(0, left.value - 1);
+        left.value = Math.max(0, Math.round((typesAt - Date.now()) / 1000));
         if (left.value === 0 && phase.value === `counting`) {
             phase.value = `typing`;
             stopTicking();

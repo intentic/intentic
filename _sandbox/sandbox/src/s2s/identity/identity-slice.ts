@@ -48,6 +48,7 @@ export const startIdentityDomainChecks = (services: Pick<Services, "s2sIdentity"
     const tick = (): void => {
         void services.s2sIdentity.checkDomains().catch((error: Error) => services.logger.warn({ err: error }, "s2s identity: checking the own domains failed"));
     };
+    // allow(product-polling): a daily wall-clock check of DNS, which pushes nothing; a TXT record taken down must drop its domain from the document.
     const timer = setInterval(tick, DOMAIN_CHECK_MS);
     timer.unref();
     tick();

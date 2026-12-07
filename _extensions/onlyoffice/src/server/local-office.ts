@@ -83,6 +83,8 @@ const pathIn = async (request: Request): Promise<string | undefined> => {
 
 // The bundle's download, started unless it is on disk or on its way, and where it ended, saying how far it got meanwhile.
 const downloadBundle = async (bundle: BundleStore, log: (line: string) => void): Promise<OfficePrefetch> => {
+    // allow(product-polling): a progress line in the log while the bundle downloads, rate-limited to PROGRESS_MS and
+    // cleared when the download ends.
     const progress = setInterval(() => {
         const state = bundle.state();
         if (state.state === "downloading") {

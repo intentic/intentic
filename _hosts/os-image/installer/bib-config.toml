@@ -1,8 +1,10 @@
 # bootc-image-builder's config for the installer ISO (disk.sh --type anaconda-iso). An unattended install: it erases
 # one disk (the first internal one; never the USB stick it booted from, never a second disk) and installs Intentic OS
 # on it. Where the machine has a TPM2 the root is encrypted with a random one-time passphrase and bound to the TPM
-# right there, so the first boot unlocks by itself; intentic-tpm-enroll then shows a recovery key once and removes the
-# one-time passphrase. Without a TPM nothing could unlock an unattended disk, so the root is left unencrypted.
+# right there, so the first boot unlocks by itself; intentic-tpm-enroll then adds a recovery key, keeps it for the
+# owner until they acknowledge it (`ic os recovery`), and removes the one-time passphrase, and intentic-boot-password
+# puts a password on editing the boot menu. Without a TPM nothing could unlock an unattended disk, so the root is left
+# unencrypted.
 
 [customizations.installer.kickstart]
 contents = """

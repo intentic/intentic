@@ -406,6 +406,7 @@ export class TurnFailures {
                     return;
                 }
                 if (attempts < profile.tries) {
+                    // allow(product-polling): retry backoff: re-attaching a turn that went quiet, profile.tries at most
                     this.timer = setTimeout(probe, profile.intervalMs);
                     return;
                 }

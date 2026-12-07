@@ -1,5 +1,8 @@
 import { WORKSPACE_ROOT } from "@intentic/constants";
 import type { DevicePairing } from "@intentic/sandbox-contract/schemas/devices";
+import { advanceTimersByTimeAsync } from "@intentic/testing/bun";
+import { pino } from "pino";
+import { RETRY_EVERY_MS, waitingLands, type WaitingLandsDeps } from "../delivery-arrivals.js";
 import { ownNames, pairingIsOurs, writablePath } from "./project-delivery.js";
 
 // Which of a machine's pairings are this sandbox's, and which paths a machine's merge may write into the sandbox's copy.
@@ -70,4 +73,81 @@ describe("writablePath", () => {
             expect(writablePath(path)).toBe(false);
         },
     );
+});
+
+// When the lands waiting for a machine are tried again (delivery-arrivals.ts): on an arrival, on a backoff while any
+// wait, and never on a beat over an empty queue.
+
+// A watch over a queue the test sets, a host list it sets, and a hub announcement it fires by hand.
+const watchOver = (initial: { waiting: number; ready?: string[] }) => {
+    const state = { waiting: initial.waiting, ready: initial.ready ?? [], retries: 0 };
+    let announce: (() => void) | undefined;
+    const deps: WaitingLandsDeps = {
+        logger: pino({ level: "silent" }),
+        hostsChanged: (listener) => {
+            announce = listener;
+            return () => {
+                announce = undefined;
+            };
+        },
+        ready: () => state.ready,
+        waiting: () => state.waiting,
+        retry: async () => {
+            state.retries += 1;
+        },
+        now: Date.now,
+    };
+    return { state, lands: waitingLands(deps), announce: () => announce?.() };
+};
+
+afterEach(() => {
+    jest.useRealTimers();
+});
+
+test("nothing waiting arms no timer, however long the sandbox idles", async () => {
+    jest.useFakeTimers();
+    const { state, lands } = watchOver({ waiting: 0 });
+    const stop = lands.start();
+    lands.waitingAgain();
+    expect(jest.getTimerCount()).toBe(0);
+    await advanceTimersByTimeAsync(24 * 60 * 60_000);
+    expect(state.retries).toBe(0);
+    stop();
+});
+
+test("a waiting land is tried at once, then on the backoff while it still waits, and never once it has gone", async () => {
+    jest.useFakeTimers();
+    const { state, lands } = watchOver({ waiting: 1 });
+    const stop = lands.start();
+    lands.waitingAgain();
+    await advanceTimersByTimeAsync(1);
+    expect(state.retries).toBe(1);
+    await advanceTimersByTimeAsync(RETRY_EVERY_MS - 1);
+    expect(state.retries).toBe(1);
+    await advanceTimersByTimeAsync(1);
+    expect(state.retries).toBe(2);
+    state.waiting = 0;
+    await advanceTimersByTimeAsync(RETRY_EVERY_MS);
+    expect(state.retries).toBe(2);
+    expect(jest.getTimerCount()).toBe(0);
+    stop();
+});
+
+test("a machine that can take the land arriving tries it at once, without waiting out the backoff", async () => {
+    jest.useFakeTimers();
+    const { state, lands, announce } = watchOver({ waiting: 1 });
+    const stop = lands.start();
+    lands.waitingAgain();
+    await advanceTimersByTimeAsync(1);
+    expect(state.retries).toBe(1);
+    state.ready = ["laptop"];
+    announce();
+    await advanceTimersByTimeAsync(1);
+    expect(state.retries).toBe(2);
+    // The same machine announced again is no arrival.
+    announce();
+    await advanceTimersByTimeAsync(1);
+    expect(state.retries).toBe(2);
+    stop();
+    expect(jest.getTimerCount()).toBe(0);
 });

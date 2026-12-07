@@ -37,7 +37,7 @@ const STOP_GRACE: Duration = Duration::from_secs(25);
 const REFUSED_CONFIG: i32 = 78;
 
 // How far back the vitals route counts restarts.
-const RESTART_WINDOW: Duration = Duration::from_secs(10 * 60);
+pub const RESTART_WINDOW: Duration = Duration::from_secs(10 * 60);
 
 // How long a crashed daemon's leftovers get to end on SIGTERM before SIGKILL. Short, since nothing reads what they do
 // any more, and short because the group's id only stays the dead daemon's while a member of it lives: a SIGKILL sent
@@ -68,6 +68,16 @@ impl Restarts {
     /// Returns once a restart was recorded since the last return.
     pub async fn recorded(&self) {
         self.recorded.notified().await;
+    }
+
+    /// When the oldest restart within `RESTART_WINDOW` of `now` leaves it, and the count drops; none while it holds none.
+    pub fn next_expiry(&self, now: Instant) -> Option<Instant> {
+        let mut recent = self.recent.lock().expect("restarts poisoned");
+        forget_before(&mut recent, now);
+        // Past the window, not at its edge, which still counts (`forget_before`).
+        recent
+            .front()
+            .map(|at| *at + RESTART_WINDOW + Duration::from_millis(1))
     }
 
     /// How many restarts fall within `RESTART_WINDOW` of `now`.
@@ -116,6 +126,8 @@ pub async fn supervise(
     // Which start of Node this is, told to each in `GENERATION_ENV` and said back in its hello: the control socket lets a
     // newer start take the link from an older one, and never a copy of the same start (link.rs).
     let mut generation = 0_u64;
+    // allow(product-polling): restart backoff after a crash or a failed start (BACKOFF), never while Node runs; its exit
+    // and `stop` are what end each wait.
     loop {
         let launch = match &command.fallback {
             Some(fallback) => Some(fallback.launch(&command.args).await),
@@ -242,6 +254,8 @@ async fn hold_while_short(container: &Container, stop: &mut watch::Receiver<bool
     let began = Instant::now();
     let mut stopped = false;
     let mut psi = psi;
+    // allow(product-polling): a held restart reads the pressure every `hold_check`, for `hold_at_most` at most, only after a
+    // crash under memory pressure; a PSI trigger fires on a stall rising, and nothing tells one easing.
     while memguard::keeps_holding(psi, began.elapsed(), container.hold_at_most) {
         if wait_or_stop(container.hold_check, stop).await {
             stopped = true;

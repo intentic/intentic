@@ -571,6 +571,8 @@ export const runForeground = async (log: Log, { beforeSignIn = false }: { readon
     const runtime = runtimeOf(supervised, trial, started.kept, started.lease, log);
     const keeps = runtime.keepsSandboxes ? " it keeps the sandboxes on intentic's engine, and" : "";
     log(`serving ${serving(started.served)}${beforeSignIn ? `, started by this PC before anyone signed in:${keeps} the screen tools wait for a sign-in` : ""}`);
+    // allow(product-polling): the pass is the lease and the liveness stamps (pidfile, link stamps) that `status`, the
+    // tray and a sign-in's handover read as this agent's heartbeat, LINK_STAMP_MS apart; config changes ride it
     for (;;) {
         // the tick loop itself, serial by definition
         await tick(runtime, started.lease, log);

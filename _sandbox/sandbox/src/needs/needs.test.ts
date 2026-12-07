@@ -1,4 +1,5 @@
 import type { AgentNeed, Need, NeedRaise, NeedSubject, NeedTold } from "@intentic/sandbox-contract/schemas/needs";
+import { advanceTimersByTimeAsync } from "@intentic/testing/bun";
 import { memoryNeedsStore } from "./needs-store.testing.js";
 import type { TurnStanding } from "../conversations/actor/turn-standing.js";
 import type { Answered, Met, NeedKindHandler, NeedKinds, Resolved } from "./need-kinds.js";
@@ -465,14 +466,45 @@ test("a world change checks open needs at once, reading what it brought rather t
     stop();
 });
 
-test("the fallback timer's pass asks the world afresh", async () => {
-    const h = harness();
-    const passes: boolean[] = [];
-    const needs = createNeeds({ ...h.deps, pollMs: 10, beginCheckPass: (fresh) => void passes.push(fresh) });
-    const stop = needs.start();
-    await until(async () => passes.length >= 3);
-    stop();
-    expect(passes.every(Boolean)).toBe(true);
+describe("the fallback timer", () => {
+    beforeEach(() => jest.useFakeTimers());
+    afterEach(() => jest.useRealTimers());
+
+    test("its pass asks the world afresh, while a need is open", async () => {
+        const h = harness();
+        const passes: boolean[] = [];
+        const needs = createNeeds({ ...h.deps, pollMs: 1_000, beginCheckPass: (fresh) => void passes.push(fresh) });
+        const stop = needs.start();
+        await needs.ask({ raise: raise(), conversationId: "conv-1", signal: signal() });
+        await advanceTimersByTimeAsync(0);
+        const before = passes.length;
+        await advanceTimersByTimeAsync(3_000);
+        stop();
+        expect(passes.slice(before)).toEqual([true, true, true]);
+    });
+
+    test("with no need open it never wakes, and it stops once the last one closes", async () => {
+        const h = harness();
+        const passes: boolean[] = [];
+        const needs = createNeeds({ ...h.deps, pollMs: 1_000, beginCheckPass: (fresh) => void passes.push(fresh) });
+        const stop = needs.start();
+        await advanceTimersByTimeAsync(10_000);
+        // The boot pass alone: nothing is open, so nothing is asked again.
+        expect(passes).toEqual([true]);
+
+        await needs.ask({ raise: raise(), conversationId: "conv-1", signal: signal() });
+        await advanceTimersByTimeAsync(1_000);
+        const raised = passes.length;
+        expect(raised).toBeGreaterThan(1);
+
+        await needs.withdraw("need-1", "conv-1");
+        // One more tick finds nothing open and stops the timer.
+        await advanceTimersByTimeAsync(1_000);
+        const closed = passes.length;
+        await advanceTimersByTimeAsync(10_000);
+        stop();
+        expect(passes.length).toBe(closed);
+    });
 });
 
 test("a pass a stored value starts never settles the need being provided, so who answered it is kept", async () => {

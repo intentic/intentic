@@ -1,0 +1,6 @@
+# Intentic OS images carry cosign signatures beside them in the registry (the sha256-<digest>.sig tag of each image),
+# which /etc/containers/policy.json requires of every ghcr.io/intentic image this machine pulls: bootc's upgrade,
+# switch and update check among them (_hosts/os-image/README.md, "Signed updates").
+docker:
+    ghcr.io/intentic:
+        use-sigstore-attachments: true

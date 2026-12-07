@@ -193,4 +193,41 @@ describe("startAppRest", () => {
         expect(box.up.has("site--docs")).toBe(true);
         rest.dispose();
     });
+
+    it("keeps no timer once every listed app rests, and a start arms the check again", async () => {
+        const box = workspace();
+        box.up.delete("site--docs");
+        const starts = new Set<() => void>();
+        let listed = 0;
+        const rest = startAppRest(
+            {
+                ...box,
+                listed: () => {
+                    listed += 1;
+                    return box.listed();
+                },
+                subscribeStarted: (listener) => {
+                    starts.add(listener);
+                    return () => starts.delete(listener);
+                },
+            },
+            { idleMs: 15 * 60_000, consumerOnly: true },
+        );
+        await minutes(15);
+        expect(box.up.size).toBe(0);
+        // Nothing listed runs, so nothing is read again however long it stays that way.
+        const reads = listed;
+        await minutes(60);
+        expect(listed).toBe(reads);
+        expect(jest.getTimerCount()).toBe(0);
+
+        // A listed app started by hand is heard: the next check finds it, unused for the whole window, and rests it.
+        box.up.add("site--docs");
+        for (const started of starts) {
+            started();
+        }
+        await minutes(1);
+        expect(box.stopped.toSorted()).toEqual(["site--docs", "site--landing"]);
+        rest.dispose();
+    });
 });

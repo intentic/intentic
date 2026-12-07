@@ -148,6 +148,7 @@ export const textWaitScript = (text: string | undefined, textGone: string | unde
     var look = function () { pending = false; var now = check(); if (now.met) finish(now); };
     var observer = new MutationObserver(function () { if (!pending) { pending = true; setTimeout(look, 100); } });
     if (document.documentElement) observer.observe(document.documentElement, { subtree: true, childList: true, characterData: true, attributes: true });
+    // allow(product-polling): innerText also moves with what no mutation reports (a stylesheet arriving, layout); bounded by the caller's cap
     var poll = setInterval(look, 500);
     var cap = setTimeout(function () { finish(check()); }, ${Math.max(0, Math.round(capMs))});
   });

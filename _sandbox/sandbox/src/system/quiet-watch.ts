@@ -203,6 +203,7 @@ export const startQuietWatch = (
         return flight;
     };
     const pass = (): void => void check().catch((error: unknown) => options.logger.warn({ err: error }, "quiet watch: a check failed"));
+    // allow(product-polling): terminal typing (tmux activity) and apps in use (socket tables) push nothing; the keeper reads this on the work signal's beat, and the sleep socket asks a fresh pass before any stop.
     const timer = setInterval(pass, options.checkMs ?? CHECK_INTERVAL_MS);
     // A watchdog must never hold the event loop open on its own.
     timer.unref();

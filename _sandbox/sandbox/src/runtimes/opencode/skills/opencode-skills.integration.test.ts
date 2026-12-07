@@ -4,6 +4,7 @@ import { join } from "node:path";
 import type { OpenCodeClient, OpenCodeEvent } from "@opencode/client";
 import { unstubbed } from "@intentic/testing";
 import { createOpenCodeService, type OpenCodeService } from "../opencode.js";
+import type { OpenCodeListener } from "../opencode-events.js";
 import type { SpawnServer } from "../opencode-serve.js";
 import { eventSubscription } from "../testing/opencode-events.testing.js";
 import { readSkillListing, skillExpectation, skillsChanged, skillsHeld, skillTracker } from "./opencode-skills.js";
@@ -28,13 +29,50 @@ const addSkill = (name: string, text = `---\nname: ${name}\ndescription: ${name}
     return path;
 };
 
-// A server whose skill listing answers what the test says OpenCode holds, counting every time it is asked.
-const server = (holds: () => readonly string[]) => {
-    const list = jest.fn<OpenCodeClient["skill"]["list"]>(async (input) => ({
+const SKILLS_UPDATED: OpenCodeEvent = { id: "evt_skills", created: 0, type: "skill.updated", location: { directory: DIRECTORY }, data: {} };
+
+// A server whose skill listing answers what the test says OpenCode holds, counting every time it is asked, and whose
+// event stream says so when OpenCode re-reads its skills (`rescan`): its own listeners, or `emit` where the test hands
+// the event to a whole stand-in stream.
+const server = (holds: () => readonly string[], emit?: (event: OpenCodeEvent) => void) => {
+    const answer: OpenCodeClient["skill"]["list"] = async (input) => ({
         location: { directory: input?.location?.directory ?? "" },
         data: holds().map((id) => ({ id, name: id, path: join(root, id, "SKILL.md"), content: "" })),
-    }));
-    return { client: unstubbed<OpenCodeClient>("opencode client", { skill: unstubbed<OpenCodeClient["skill"]>("opencode client.skill", { list }) }), list };
+    });
+    const list = jest.fn<OpenCodeClient["skill"]["list"]>(answer);
+    const listeners = new Set<OpenCodeListener>();
+    const rescan = (): void => {
+        if (emit !== undefined) {
+            emit(SKILLS_UPDATED);
+            return;
+        }
+        for (const listener of listeners) {
+            listener.event(SKILLS_UPDATED);
+        }
+    };
+    return {
+        client: unstubbed<OpenCodeClient>("opencode client", { skill: unstubbed<OpenCodeClient["skill"]>("opencode client.skill", { list }) }),
+        events: {
+            listen: (listener: OpenCodeListener) => {
+                listeners.add(listener);
+                return () => void listeners.delete(listener);
+            },
+        },
+        list,
+        rescan,
+        listening: (): number => listeners.size,
+        // What OpenCode's watcher does a moment after a skill is written: once the turn has asked the first time, it
+        // takes the change in and says so on the stream.
+        changesAfterFirstAsk: (change: () => void): void => {
+            list.mockImplementationOnce(async (input) => {
+                setImmediate(() => {
+                    change();
+                    rescan();
+                });
+                return answer(input);
+            });
+        },
+    };
 };
 
 const neverRestart = (): undefined => undefined;
@@ -91,11 +129,13 @@ describe("skill tracker", () => {
         expect(fake.list).not.toHaveBeenCalled();
 
         addSkill("beta");
-        setTimeout(() => held.push("beta"), 120);
+        fake.changesAfterFirstAsk(() => held.push("beta"));
         await tracker.sync(fake, DIRECTORY, neverRestart);
         expect(held).toEqual(["alpha", "beta"]);
-        expect(fake.list.mock.calls.length).toBeGreaterThan(1);
+        // Asked once, then once more when OpenCode said it re-read its skills; nothing between.
+        expect(fake.list).toHaveBeenCalledTimes(2);
         expect(fake.list.mock.calls.every(([input]) => input?.location?.directory === DIRECTORY)).toBe(true);
+        expect(fake.listening()).toBe(0);
     });
 
     test("a removed skill is waited for until OpenCode lets it go", async () => {
@@ -106,10 +146,10 @@ describe("skill tracker", () => {
         const tracker = skillTracker([root], 2_000);
         await tracker.sync(fake, DIRECTORY, neverRestart);
         rmSync(join(root, "beta"), { recursive: true });
-        setTimeout(() => held.pop(), 120);
+        fake.changesAfterFirstAsk(() => held.pop());
         await tracker.sync(fake, DIRECTORY, neverRestart);
         expect(held).toEqual(["alpha"]);
-        expect(fake.list.mock.calls.length).toBeGreaterThan(1);
+        expect(fake.list).toHaveBeenCalledTimes(2);
     });
 
     test("each directory is its own OpenCode location, so a change one has seen is still checked in another", async () => {
@@ -161,7 +201,10 @@ describe("skill tracker", () => {
         const list = jest.fn<OpenCodeClient["skill"]["list"]>(async () => {
             throw new Error("no such route");
         });
-        const broken = { client: unstubbed<OpenCodeClient>("opencode client", { skill: unstubbed<OpenCodeClient["skill"]>("opencode client.skill", { list }) }) };
+        const broken = {
+            client: unstubbed<OpenCodeClient>("opencode client", { skill: unstubbed<OpenCodeClient["skill"]>("opencode client.skill", { list }) }),
+            events: server(() => []).events,
+        };
         const restart = jest.fn(() => Promise.resolve(broken));
         const tracker = skillTracker([root], 2_000);
         await tracker.sync(broken, DIRECTORY, restart);
@@ -193,18 +236,53 @@ describe("the shared service", () => {
         await Promise.all(services.splice(0).map((service) => service.stop()));
     });
 
-    const connected = eventSubscription((options) =>
-        (async function* (): AsyncGenerator<OpenCodeEvent> {
-            yield { id: "evt_connected", type: "server.connected", data: {} };
-            await new Promise<void>((resolve) => options?.signal?.addEventListener("abort", () => resolve()));
-        })(),
-    );
+    // A server-wide stream that connects at once, then carries what the test pushes until it is closed.
+    const stream = () => {
+        const queue: OpenCodeEvent[] = [{ id: "evt_connected", type: "server.connected", data: {} }];
+        let wake = (): void => {};
+        return {
+            subscribe: eventSubscription((options) =>
+                (async function* (): AsyncGenerator<OpenCodeEvent> {
+                    const signal = options?.signal;
+                    signal?.addEventListener("abort", () => wake());
+                    for (;;) {
+                        if (signal?.aborted === true) {
+                            return;
+                        }
+                        const next = queue.shift();
+                        if (next !== undefined) {
+                            yield next;
+                            continue;
+                        }
+                        await new Promise<void>((resolve) => (wake = resolve));
+                    }
+                })(),
+            ),
+            push: (event: OpenCodeEvent): void => {
+                queue.push(event);
+                wake();
+            },
+        };
+    };
 
     const runtime = (syncMs: number) => {
-        const servers: { readonly url: string; readonly held: string[]; readonly fake: ReturnType<typeof server>; closes: number }[] = [];
+        const servers: {
+            readonly url: string;
+            readonly held: string[];
+            readonly fake: ReturnType<typeof server>;
+            readonly subscribe: OpenCodeClient["event"]["subscribe"];
+            closes: number;
+        }[] = [];
         const spawnServer = jest.fn<SpawnServer>(async () => {
             const held: string[] = [];
-            const entry = { url: `http://127.0.0.1:${String(4300 + servers.length)}`, held, fake: server(() => held), closes: 0 };
+            const events = stream();
+            const entry = {
+                url: `http://127.0.0.1:${String(4300 + servers.length)}`,
+                held,
+                fake: server(() => held, events.push),
+                subscribe: events.subscribe,
+                closes: 0,
+            };
             servers.push(entry);
             return {
                 url: entry.url,
@@ -222,11 +300,11 @@ describe("the shared service", () => {
             idleStopMs: 0,
             spawnServer,
             makeClient: ({ url }) => {
-                const client = servers.find((candidate) => candidate.url === url)?.fake.client;
-                if (client === undefined) {
+                const entry = servers.find((candidate) => candidate.url === url);
+                if (entry === undefined) {
                     throw new Error(`no stand-in server listens on ${url}`);
                 }
-                return { ...client, event: unstubbed<OpenCodeClient["event"]>("opencode client.event", { subscribe: connected }) };
+                return { ...entry.fake.client, event: unstubbed<OpenCodeClient["event"]>("opencode client.event", { subscribe: entry.subscribe }) };
             },
         });
         services.push(service);
@@ -243,10 +321,11 @@ describe("the shared service", () => {
         expect(first?.fake.list).not.toHaveBeenCalled();
 
         addSkill("beta");
-        setTimeout(() => first?.held.push("beta"), 100);
+        first?.fake.changesAfterFirstAsk(() => first.held.push("beta"));
         const lease = await fake.service.acquire(GROK, DIRECTORY);
         expect(first?.held).toEqual(["beta"]);
-        expect(first?.fake.list.mock.calls.length).toBeGreaterThan(1);
+        // Heard on the server's own stream, which every turn on it shares.
+        expect(first?.fake.list).toHaveBeenCalledTimes(2);
         expect(fake.spawnServer).toHaveBeenCalledTimes(1);
         lease.release();
     });

@@ -30,7 +30,9 @@ use std::time::{Duration, Instant, UNIX_EPOCH};
 
 use serde::{Deserialize, Serialize};
 use tokio::io::{AsyncReadExt, AsyncWriteExt};
+use tokio::sync::watch;
 
+use crate::link::NodeState;
 use crate::records::{self, NETD_KILLS_FILE, Records};
 
 /// Pre-ready exits in a row that roll back to the kept build, or give the kept build up.
@@ -40,9 +42,14 @@ pub const STRIKES: u32 = 3;
 pub const STRIKE_WINDOW: Duration = Duration::from_secs(10 * 60);
 /// How long a ready daemon keeps running before its build is kept.
 const GRACE: Duration = Duration::from_secs(60);
-/// How often a start not yet ready is asked.
-const ASK_EVERY: Duration = Duration::from_secs(5);
+/// How long a start whose gate answered while `/health` did not yet say ready waits before it is asked again: only a
+/// daemon whose gate holds nothing.
+const ASK_AGAIN: Duration = Duration::from_secs(5);
 const ASK_TIMEOUT: Duration = Duration::from_secs(5);
+/// A request the daemon's boot gate holds (app.ts): no route serves this path, so nothing marks it as one that may be
+/// answered before the boot, and it waits at the gate until the boot converges, then is answered (refused or not found,
+/// whichever). Its answer is the moment the daemon became ready, with no asking every few seconds.
+const GATED: &[u8] = b"GET /system/netd/boot-gate HTTP/1.0\r\nHost: localhost\r\n\r\n";
 
 /// The kept build's directory, for the loader.
 pub const FALLBACK_ROOT_ENV: &str = "INTENTIC_FALLBACK_ROOT";
@@ -363,6 +370,8 @@ pub struct Fallback {
     history: PathBuf,
     hook: PathBuf,
     node_socket: PathBuf,
+    // Node's hellos on the control socket (link.rs): it says one once its HTTP socket listens (netd-door.ts).
+    hellos: watch::Receiver<NodeState>,
     records: Arc<Records>,
     judge: Mutex<Judge>,
 }
@@ -372,6 +381,7 @@ impl Fallback {
     pub fn discover(
         run_dir: &Path,
         node_socket: &Path,
+        hellos: watch::Receiver<NodeState>,
         records: Arc<Records>,
     ) -> Option<Arc<Self>> {
         let mountinfo = std::fs::read_to_string(MOUNTINFO).ok()?;
@@ -391,6 +401,7 @@ impl Fallback {
             history,
             run_dir,
             node_socket,
+            hellos,
             records,
         )))
     }
@@ -400,6 +411,7 @@ impl Fallback {
         history: PathBuf,
         run_dir: &Path,
         node_socket: &Path,
+        hellos: watch::Receiver<NodeState>,
         records: Arc<Records>,
     ) -> Self {
         Self {
@@ -408,6 +420,7 @@ impl Fallback {
             history,
             hook: run_dir.join(HOOK_FILE),
             node_socket: node_socket.to_owned(),
+            hellos,
             records,
             judge: Mutex::default(),
         }
@@ -490,12 +503,7 @@ impl Fallback {
         on_kept: bool,
         ready: Arc<AtomicBool>,
     ) {
-        loop {
-            tokio::time::sleep(ASK_EVERY).await;
-            if says_ready(&self.node_socket).await {
-                break;
-            }
-        }
+        self.until_ready().await;
         ready.store(true, Ordering::SeqCst);
         tokio::time::sleep(GRACE).await;
         let Some(build) = launch_build.filter(|_| !on_kept) else {
@@ -513,6 +521,32 @@ impl Fallback {
             }
         })
         .await;
+    }
+
+    /// Returns once the daemon now starting is ready: its boot gate answered a request it held (`GATED`), and `/health`
+    /// says `boot.ready`. A socket nobody listens on yet is tried again on Node's next hello, which it says once it
+    /// listens.
+    async fn until_ready(&self) {
+        let mut hellos = self.hellos.clone();
+        // allow(product-polling): each wait is an event (Node's hello, or its gate opening); the one timer is a pause
+        // after a gate that answered with `/health` not yet ready, which only a daemon whose gate holds nothing does.
+        loop {
+            hellos.borrow_and_update();
+            match through_gate(&self.node_socket).await {
+                Gate::Unreachable => {
+                    if hellos.changed().await.is_err() {
+                        // Nobody is left to say hello, so nothing will listen either.
+                        std::future::pending::<()>().await;
+                    }
+                }
+                Gate::Answered => {
+                    if says_ready(&self.node_socket).await {
+                        return;
+                    }
+                    tokio::time::sleep(ASK_AGAIN).await;
+                }
+            }
+        }
     }
 
     /// A start ended without being asked to.
@@ -547,6 +581,26 @@ impl Fallback {
         let raw = std::fs::read(self.history.join(BOOT_FAILURE_FILE)).ok()?;
         serde_json::from_slice(&raw).ok()
     }
+}
+
+enum Gate {
+    // Nothing listens on the socket yet, or it took no request.
+    Unreachable,
+    // The gate let the request through: the daemon answered it, or ended it.
+    Answered,
+}
+
+// Sends `GATED` and waits, for as long as the boot takes, for the daemon to answer it.
+async fn through_gate(socket: &Path) -> Gate {
+    let Ok(mut stream) = tokio::net::UnixStream::connect(socket).await else {
+        return Gate::Unreachable;
+    };
+    if stream.write_all(GATED).await.is_err() {
+        return Gate::Unreachable;
+    }
+    let mut answer = Vec::new();
+    let _ = stream.read_to_end(&mut answer).await;
+    Gate::Answered
 }
 
 /// Whether the daemon on `socket` is past its readiness gate. A daemon too old to report a boot is ready once it answers.
@@ -739,6 +793,59 @@ mod tests {
         assert!(!health_ready(b"HTTP/1.1 200 OK\r\n\r\nnot json"));
     }
 
+    // A start is ready the moment its boot gate opens: the socket is tried again on Node's hello, the request the gate
+    // holds is answered once the boot converges, and `/health` then says ready; nothing is asked on a clock.
+    #[tokio::test]
+    async fn a_start_is_ready_the_moment_its_boot_gate_opens() {
+        let root = scratch("gate");
+        let socket = root.join("node.sock");
+        let (hello, hellos) = watch::channel(None);
+        let fallback = Arc::new(Fallback::new(
+            Vec::new(),
+            root.join("history"),
+            &root,
+            &socket,
+            hellos,
+            Arc::new(Records::nowhere()),
+        ));
+        let waiting = tokio::spawn({
+            let fallback = fallback.clone();
+            async move { fallback.until_ready().await }
+        });
+        // Node listens, then says hello.
+        let listener = tokio::net::UnixListener::bind(&socket).expect("bind");
+        hello.send_replace(Some(1));
+        let (mut held, _) = listener.accept().await.expect("the gated request");
+        let mut request = vec![0_u8; GATED.len()];
+        held.read_exact(&mut request).await.expect("read");
+        assert_eq!(request, GATED);
+        tokio::task::yield_now().await;
+        assert!(!waiting.is_finished(), "ready only once the gate answers");
+        // The boot converges: the gate lets the request through, to whatever answers it.
+        held.write_all(b"HTTP/1.1 401 Unauthorized\r\ncontent-length: 0\r\n\r\n")
+            .await
+            .expect("answer");
+        drop(held);
+        let (mut health, _) = listener.accept().await.expect("the health request");
+        let mut asked = Vec::new();
+        while !asked.ends_with(b"\r\n\r\n") {
+            let mut byte = [0_u8; 1];
+            health.read_exact(&mut byte).await.expect("read");
+            asked.push(byte[0]);
+        }
+        assert!(asked.starts_with(b"GET /health "));
+        health
+            .write_all(b"HTTP/1.1 200 OK\r\n\r\n{\"ok\":true,\"boot\":{\"ready\":true}}")
+            .await
+            .expect("answer");
+        drop(health);
+        tokio::time::timeout(Duration::from_secs(5), waiting)
+            .await
+            .expect("ready once /health says so")
+            .expect("the watch ran");
+        let _ = std::fs::remove_dir_all(&root);
+    }
+
     fn scratch(name: &str) -> PathBuf {
         let dir = std::env::temp_dir().join(format!("netd-fallback-{name}-{}", std::process::id()));
         let _ = std::fs::remove_dir_all(&dir);
@@ -836,6 +943,7 @@ mod tests {
             history,
             &root,
             &root.join("node.sock"),
+            watch::channel(None).1,
             records,
         ));
         let args = vec![OsString::from(tree.join("main.js"))];

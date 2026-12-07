@@ -1,3 +1,4 @@
+import { readFile } from "node:fs/promises";
 import { join } from "node:path";
 import type { Logger } from "pino";
 import { type Periodic, startPeriodic } from "@intentic/base/async";
@@ -11,7 +12,10 @@ import { trackedBranch } from "./remote.js";
 import { gitFailureReason } from "../git.js";
 import { AGENT_GIT_AUTHOR } from "../../git-identity.js";
 import { discoverRepos } from "../../workspace/layout/repo-discovery.js";
+import { currentRepos } from "../../workspace/watch/repo-watch.js";
 import { createFailureTracker } from "../../retry/failure-backoff.js";
+import { commonDirOf, gitDirOf } from "../../store/git/git-dir.js";
+import { whileHolds, type WhileHolds } from "../../seams/gates/while-holds.js";
 
 /* MAIN FOLLOWS ITS REMOTE. Every workspace repo on a branch that tracks one is fetched on a clock, and what arrived is
    brought into the main tree while it is quiet: fast-forwarded when the branch has nothing of its own, else merged
@@ -22,7 +26,11 @@ import { createFailureTracker } from "../../retry/failure-backoff.js";
    Nothing here can leave the main tree mid-merge: a conflict, an uncommitted file in the way, or a git operation in
    progress skips the repo until the next round, and says so once. It never runs under a turn working in the main tree
    (whose files would move beneath it), and takes the repo's lock, so it queues with lands and commits rather than
-   racing them. `followOrigin` off, nothing is fetched. */
+   racing them. `followOrigin` off, nothing is fetched.
+
+   The clock runs only while there is something to follow: the setting on, and a workspace repo with a remote. Whatever
+   can change either (a repo cloned or removed, a remote added, the setting switched) is told by its event (`changes`),
+   so a sandbox with no remote to follow wakes for none. */
 
 const TICK_MS = 2 * 60_000;
 // Behind boot's own restores and resumes.
@@ -58,6 +66,9 @@ export interface OriginFollowDeps {
     // What the fetches run with: the credential gateway's git rewrites (capabilities/broker/daemon-git-env.ts), read once a
     // round. Absent, none.
     readonly gitEnv?: () => Promise<Record<string, string>>;
+    // Calls its listener on whatever may change what there is to follow: a repo made or removed, a remote added or
+    // repointed, the setting switched; answers the stop. Absent, what `start` found stands.
+    readonly changes?: (listener: () => void) => () => void;
 }
 
 export interface OriginFollow {
@@ -68,6 +79,29 @@ export interface OriginFollow {
 }
 
 const moved = (outcome: RepoFollowOutcome): boolean => outcome.status === "fast-forwarded" || outcome.status === "merged";
+
+// Whether a repo names any remote, read off its config file so asking spawns nothing: a repo without one has no branch
+// tracking a remote, and a round would fetch nothing for it.
+const REMOTE_SECTION = /^\s*\[remote\s+"/mu;
+const hasRemote = async (dir: string): Promise<boolean> => {
+    const gitDir = await gitDirOf(dir);
+    if (gitDir === undefined) {
+        return false;
+    }
+    // allow(silent-catch): a config that cannot be read names no remote; the next change asks again.
+    const config = await readFile(join(await commonDirOf(gitDir), "config"), "utf8").catch(() => "");
+    return REMOTE_SECTION.test(config);
+};
+
+// Whether a round would have anything to fetch: the setting on, and some workspace repo with a remote.
+const anyToFollow = async (deps: OriginFollowDeps): Promise<boolean> => {
+    if (!(await deps.enabled())) {
+        return false;
+    }
+    const repos = await currentRepos(deps.workspace.root);
+    const remotes = await Promise.all(repos.map((repo) => hasRemote(join(deps.workspace.root, repo))));
+    return remotes.includes(true);
+};
 
 // What is worth a log line once: the same conflict every two minutes is one piece of news, not thirty. A failed fetch
 // is told by the fetch tracker below instead.
@@ -119,6 +153,19 @@ const createFollowReport = (logger: Logger) => {
             }
         },
     };
+};
+
+// The rounds on their clock, behind boot's own work; answers the stop.
+const startClock = (round: () => Promise<readonly RepoFollow[]>): (() => void) => {
+    // allow(product-polling): a remote announces no push to this sandbox; fetched on a clock, backing off a remote that fails, only while the setting is on and a repo has a remote
+    const loop: Periodic = startPeriodic({
+        warmupMs: WARMUP_MS,
+        everyMs: TICK_MS,
+        run: async () => {
+            await round();
+        },
+    });
+    return () => loop.dispose();
 };
 
 export const createOriginFollow = (deps: OriginFollowDeps): OriginFollow => {
@@ -214,20 +261,22 @@ export const createOriginFollow = (deps: OriginFollowDeps): OriginFollow => {
         return running;
     };
 
-    let loop: Periodic | undefined;
+    let gate: WhileHolds | undefined;
+    let unsubscribe: (() => void) | undefined;
     return {
         start: () => {
-            loop ??= startPeriodic({
-                warmupMs: WARMUP_MS,
-                everyMs: TICK_MS,
-                run: async () => {
-                    await round();
-                },
-            });
+            gate ??= whileHolds(
+                () => anyToFollow(deps),
+                () => startClock(round),
+                (error) => deps.logger.warn({ err: error }, "follow origin: could not tell whether a repo has a remote to follow"),
+            );
+            unsubscribe ??= deps.changes?.(() => void gate?.recheck());
         },
         stop: () => {
-            loop?.dispose();
-            loop = undefined;
+            unsubscribe?.();
+            unsubscribe = undefined;
+            gate?.stop();
+            gate = undefined;
         },
         round,
     };

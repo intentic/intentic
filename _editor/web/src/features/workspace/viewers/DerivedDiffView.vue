@@ -32,7 +32,7 @@ const error = ref<string>();
 // A render runs in a child process this pane cannot see into; elapsed time is what tells working from hung.
 const busySince = ref(0);
 const ticking = ref(false);
-const now = useNow(ticking, 250);
+const now = useNow(ticking);
 const startClock = (): void => {
     busySince.value = Date.now();
     ticking.value = true;

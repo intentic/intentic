@@ -82,6 +82,7 @@ export const solveProofOfWork = async (challenge: PowChallenge, insecure: string
         throw new Error(insecure);
     }
     const encoder = new TextEncoder();
+    // allow(product-polling): the proof of work hands the page a turn every batch so it keeps painting, not a wait.
     for (let nonce = 0; ; nonce += 1) {
         const digest = new Uint8Array(await crypto.subtle.digest("SHA-256", encoder.encode(`${challenge.salt}:${nonce}`)));
         if (leadingZeroBits(digest, challenge.difficulty) >= challenge.difficulty) {

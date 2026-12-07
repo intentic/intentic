@@ -125,7 +125,7 @@ fn read_sinks() -> Result<Vec<Sink>> {
 }
 
 /// The status now: the sinks, and the default one's volume when there is one.
-fn read_status() -> Result<Value> {
+pub fn read_status() -> Result<Value> {
     let sinks = read_sinks()?;
     let volume = if sinks.iter().any(|sink| sink.default) {
         volume_of(&wpctl(&["get-volume", DEFAULT_SINK])?)

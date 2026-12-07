@@ -225,6 +225,8 @@ pub async fn run(daemon: Arc<Daemon>, id: String) {
         };
         // Waits out the backoff, unless what it would dial changes first.
         let until = tokio::time::Instant::now() + wait;
+        // allow(product-polling): the retry backoff after a failed or dropped dial (1 s doubling to 30 s, 5 min while
+        // refused); a new address, token or generation in the config ends it at once.
         loop {
             tokio::select! {
                 () = tokio::time::sleep_until(until) => break,

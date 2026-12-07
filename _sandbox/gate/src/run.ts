@@ -324,6 +324,8 @@ export const runExchange = async (call: RunCall, deps: RunDeps): Promise<RunOutc
     const deadline = deps.now() + call.waitS * 1_000;
     let card: AgentCard | undefined;
     let status: RunStatus | undefined;
+    // allow(product-polling): a CI client across the internet waiting on one turn; the daemon offers a control token no
+    // settle stream, so it reads the card every RUN_POLL_MS until it settles or the run's deadline passes.
     while (status === undefined) {
         await deps.sleep(RUN_POLL_MS);
         card = readCard(await answerOf(deps, "the agent card", cardUrl, { method: "GET", headers: headersFor(call) }));

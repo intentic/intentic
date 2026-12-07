@@ -81,10 +81,6 @@ const runFrame = (event: DomainEventMap["run.settled"]): ExtensionEvent => ({
     closing: event.closing.slice(0, EXTENSION_RUN_CLOSING_MAX),
 });
 
-// How often whether a turn runs is read again besides the events: a spawned child's own turns start through the port's
-// `run` and announce nothing (work-signal.ts reads the same way).
-const ACTIVITY_POLL_MS = 10_000;
-
 // Whether any agent turn runs in the sandbox, told to `send` now and again each time it flips; answers the stop. The
 // question the maintenance extension's probe sweep asks before it measures anything (its src/server/probe-runner.ts),
 // which the daemon asked itself while the sweep was its own.
@@ -103,11 +99,9 @@ const watchActivity = (services: Pick<Services, "conversations" | "events">, sen
     const soon = (): void => {
         setTimeout(look, 0).unref();
     };
-    const stops = [services.events.subscribe("run.started", soon), services.events.subscribe("run.settled", soon), services.events.subscribe("turn.finished", soon)];
-    const poll = setInterval(look, ACTIVITY_POLL_MS);
-    poll.unref();
+    // `run.began` is every run's start, a spawned child's own turns included, and `run.settled` every run's end.
+    const stops = [services.events.subscribe("run.began", soon), services.events.subscribe("run.settled", soon), services.events.subscribe("turn.finished", soon)];
     return () => {
-        clearInterval(poll);
         for (const stop of stops) {
             stop();
         }
@@ -201,6 +195,7 @@ export const createExtensionOwnRoutes = (services: Services) => ({
             if (kinds.has("activity")) {
                 stops.push(watchActivity(services, (live) => send({ kind: "activity", live })));
             }
+            // allow(product-polling): a heartbeat on a held-open stream, so a proxy or the reader's own idle deadline never cuts a quiet one; it ends with the stream.
             const beat = setInterval(() => send({ kind: "heartbeat" }), EXTENSION_EVENTS_HEARTBEAT_MS);
             try {
                 await new Promise<void>((resolve) => ndjson.onAbort(resolve));

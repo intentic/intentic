@@ -285,6 +285,7 @@ export const createAnnouncer = (config: Config, logger: Logger, listeners: Annou
         report(next, before);
         const gap = gapAfter(next);
         if (gap !== undefined) {
+            // allow(product-polling): the platform registration's hourly heartbeat, and retry backoff while unregistered.
             void sleep(gap, { signal: mine }).then(() => cycle(run, mine));
         }
         return next;

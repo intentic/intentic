@@ -1,7 +1,7 @@
 import type { NoticeModel } from "@intentic/ui";
 import { noticeFrom,useNow } from "@intentic/ui/async";
 import { useT } from "@intentic/ui/i18n";
-import { computed, type Ref, ref } from "vue";
+import { computed, type Ref, ref, watch } from "vue";
 import { useAuth } from "../../client/auth/useAuth";
 import { type EmailCodeSurface, type Track, useEmailCodeEvents } from "./emailCodeEvents";
 import { CODE_LENGTH, codeDigits, codeSpent, EmailCodeError, plausibleAddress } from "../../client/auth/emailCode";
@@ -40,6 +40,12 @@ const useResendCountdown = () => {
     const until = ref<number>();
     const now = useNow(() => until.value !== undefined);
     const seconds = computed(() => (until.value === undefined ? 0 : Math.max(0, Math.ceil((until.value - now.value) / 1000))));
+    // Over once it reaches nought, so the clock stops with it rather than ticking for as long as the screen is open.
+    watch(seconds, (left) => {
+        if (left === 0) {
+            until.value = undefined;
+        }
+    });
     return { seconds, hold: (): void => void (until.value = Date.now() + RESEND_AFTER_MS) };
 };
 

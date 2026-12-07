@@ -52,6 +52,29 @@ pub fn face(app: &AppHandle, label: &str) -> Option<Webview> {
     face_label(label).and_then(|label| app.get_webview(label))
 }
 
+/// Rung each time a face is added to the frame ([`add_face`]), for [`face_within`].
+static ADDED: tokio::sync::Notify = tokio::sync::Notify::const_new();
+
+/// The face `label` once it has been added, waiting `limit` at most for an add under way: answered as it is added.
+pub async fn face_within(
+    app: &AppHandle,
+    label: &str,
+    limit: std::time::Duration,
+) -> Option<Webview> {
+    let until = tokio::time::Instant::now() + limit;
+    loop {
+        // Listening before the look, so a face added between the two is not missed.
+        let mut added = std::pin::pin!(ADDED.notified());
+        added.as_mut().enable();
+        if let Some(face) = face(app, label) {
+            return Some(face);
+        }
+        if tokio::time::timeout_at(until, added).await.is_err() {
+            return face(app, label);
+        }
+    }
+}
+
 /// Every face added so far.
 pub fn faces(app: &AppHandle) -> Vec<Webview> {
     FACES
@@ -209,6 +232,7 @@ pub fn add_face(
             borders(&frame, &face);
             if built {
                 step_aside_once_painted(app, label);
+                ADDED.notify_waiters();
             }
             Some(face)
         }
@@ -390,12 +414,8 @@ const UNDERLAY_GRACE: std::time::Duration = std::time::Duration::from_millis(500
 fn step_aside_once_painted(app: &AppHandle, label: &'static str) {
     let app = app.clone();
     tauri::async_runtime::spawn(async move {
-        let started = std::time::Instant::now();
-        while !crate::windows::chrome::screen_is_drawn(label)
-            && started.elapsed() < UNDERLAY_LONGEST
-        {
-            tokio::time::sleep(std::time::Duration::from_millis(50)).await;
-        }
+        // On the page's word that its screen is drawn (chrome.rs), not a look every few frames.
+        crate::windows::chrome::screen_drawn_within(label, UNDERLAY_LONGEST).await;
         tokio::time::sleep(UNDERLAY_GRACE).await;
         // Decided on the main thread, where `show` sets what the frame draws, so a press landing now is either seen
         // here or comes after and shows the face again.

@@ -1,4 +1,25 @@
+import { advanceTimersByTimeAsync } from "@intentic/testing/bun";
 import { frontReader } from "./front-reader.js";
+
+// A window's watchers as the window feed counts them, telling the reader each time they come and go.
+const hookedWatchers = () => {
+    let count = 0;
+    let hook: (() => void) | undefined;
+    return {
+        watched: () => count > 0,
+        onWatchers: (changed: () => void) => {
+            hook = changed;
+            return () => {
+                hook = undefined;
+            };
+        },
+        set: (next: number) => {
+            count = next;
+            hook?.();
+        },
+        hooked: () => hook !== undefined,
+    };
+};
 
 // A read the test answers by hand, so what happens while one is under way can be pinned.
 const manualReads = () => {
@@ -76,8 +97,9 @@ describe("which tab a window has in front, asked of Chromium", () => {
         }
     });
 
-    test("the backstop asks only while someone watches the window", async () => {
-        let watched = false;
+    test("the backstop asks only while someone watches, starting at a watcher's arrival and ending at the last one's leaving", async () => {
+        jest.useFakeTimers();
+        const watchers = hookedWatchers();
         let reads = 0;
         const reader = frontReader({
             read: async () => {
@@ -85,20 +107,92 @@ describe("which tab a window has in front, asked of Chromium", () => {
                 return "p1";
             },
             apply: () => undefined,
-            watched: () => watched,
-            backstopMs: 10,
+            watched: watchers.watched,
+            onWatchers: watchers.onWatchers,
+            backstopMs: 1_000,
+            backstopMaxMs: 4_000,
         });
         try {
-            await new Promise((resolve) => setTimeout(resolve, 60));
+            await advanceTimersByTimeAsync(60_000);
+            // A window nobody watches is never asked on a clock.
             expect(reads).toBe(0);
-            watched = true;
-            const asked = (): boolean => reads > 0;
-            for (let waited = 0; waited < 2_000 && !asked(); waited += 10) {
-                await new Promise((resolve) => setTimeout(resolve, 10));
-            }
-            expect(reads).toBeGreaterThan(0);
+            watchers.set(1);
+            await advanceTimersByTimeAsync(0);
+            // A watcher arriving is asked for at once.
+            expect(reads).toBe(1);
+            watchers.set(0);
+            await advanceTimersByTimeAsync(60_000);
+            expect(reads).toBe(1);
         } finally {
             reader.stop();
+            jest.useRealTimers();
+        }
+    });
+
+    test("the backstop waits longer each time it hears the same answer, and starts over at an event or a new answer", async () => {
+        jest.useFakeTimers();
+        const watchers = hookedWatchers();
+        const times: number[] = [];
+        let front = "p1";
+        const started = Date.now();
+        const reader = frontReader({
+            read: async () => {
+                times.push(Date.now() - started);
+                return front;
+            },
+            apply: () => undefined,
+            watched: watchers.watched,
+            onWatchers: watchers.onWatchers,
+            backstopMs: 1_000,
+            backstopMaxMs: 4_000,
+        });
+        try {
+            watchers.set(1);
+            await advanceTimersByTimeAsync(0);
+            // At once, then 1 s, 2 s, 4 s apart, and no further apart than 4 s.
+            await advanceTimersByTimeAsync(11_000);
+            expect(times).toEqual([0, 1_000, 3_000, 7_000, 11_000]);
+            // A new answer brings the backstop back to its floor.
+            front = "p2";
+            await advanceTimersByTimeAsync(4_000);
+            expect(times.slice(5)).toEqual([15_000]);
+            await advanceTimersByTimeAsync(1_000);
+            expect(times.slice(6)).toEqual([16_000]);
+            // So does an event (a tab opening, a person picking one): it asks at once, and the backstop starts over.
+            await advanceTimersByTimeAsync(500);
+            reader.schedule();
+            await advanceTimersByTimeAsync(0);
+            await advanceTimersByTimeAsync(1_000);
+            expect(times.slice(7)).toEqual([16_500, 17_500]);
+        } finally {
+            reader.stop();
+            jest.useRealTimers();
+        }
+    });
+
+    test("a stopped reader's backstop and its watcher hook are gone", async () => {
+        jest.useFakeTimers();
+        const watchers = hookedWatchers();
+        let reads = 0;
+        const reader = frontReader({
+            read: async () => {
+                reads += 1;
+                return "p1";
+            },
+            apply: () => undefined,
+            watched: watchers.watched,
+            onWatchers: watchers.onWatchers,
+            backstopMs: 1_000,
+        });
+        try {
+            watchers.set(1);
+            await advanceTimersByTimeAsync(0);
+            reader.stop();
+            expect(watchers.hooked()).toBe(false);
+            await advanceTimersByTimeAsync(60_000);
+            expect(reads).toBe(1);
+        } finally {
+            jest.useRealTimers();
         }
     });
 });

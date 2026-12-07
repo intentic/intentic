@@ -31,8 +31,10 @@ export const automationsAttention = sandboxPoll<readonly AutomationSummary[]>({
     host,
     everyMs: 10 * 60_000,
     initial: () => [],
-    // Past the host's cache: a switch-on refreshes this, and a cached answer would leave the badge up.
-    read: async (api) => (await api.sandbox.fetch({ ...automationsQuery(), staleTime: 0 })).automations,
+    // Past the host's cache: a switch-on refreshes this, and a cached answer would leave the badge up. Kept while the poll
+    // lives: unobserved and read every ten minutes, the entry was collected after five and added back at the next read,
+    // twice a period of cache churn, and once more in a hidden tab after the backstop had stopped.
+    read: async (api) => (await api.sandbox.fetch({ ...automationsQuery(), staleTime: 0, gcTime: Number.POSITIVE_INFINITY })).automations,
 });
 
 // Below maintainer nothing here is that reader's to switch back on: the daemon floors the switch.

@@ -23,6 +23,7 @@ import {
     SLEEP_DEADLINE_MS,
     sleepArgs,
     type Sleepers,
+    sleepersChanged,
     sleepersHere,
     sleepMinutesOf,
     startWakeRound,
@@ -608,6 +609,7 @@ const relist = async (state: KeeperState, seams: KeeperSeams, records: readonly 
         }
     }
     state.sleepers.counted = state.sleepers.slugs.size;
+    sleepersChanged(state.sleepers);
     const containers = new Set(listed.map((row) => row.slug));
     // allow(silent-catch): a trash that cannot be read is none (keeperScope): no record is taken for a sandbox on a guess
     state.trashed = records.some((slug) => !containers.has(slug)) ? await seams.trashed().catch(() => undefined) : [];
@@ -686,6 +688,7 @@ const sleepForMemory = async (state: KeeperState, seams: KeeperSeams, log: Log):
         if (slept !== undefined) {
             state.sleepers.slugs.add(slept.slug);
             state.sleepers.counted = Math.max(state.sleepers.counted, state.sleepers.slugs.size);
+            sleepersChanged(state.sleepers);
             state.waits.delete(slept.slug);
         }
     } finally {
@@ -809,6 +812,9 @@ export const startKeeper = (log: Log, wiring: KeeperWiring): Rounds => {
     const sleepers = sleepersHere;
     const state = newKeeperState(Date.now(), sleepers);
     const seams = machineKeeperSeams(wiring);
+    // allow(product-polling): the sweep is the keeper's lease with ic (keeper.json, adopted after 30 silent minutes)
+    // and Docker raises nothing for a sandbox that broke; the 10 s look between sweeps costs file reads and in-memory
+    // checks (its trigger, a link down a minute, could be told by the links instead: not yet)
     const keeper = startRounds("keeper", log, FIRST_SWEEP_MS, () => LOOK_EVERY_MS, async () => await runKeeperRound(state, seams, log));
     const wakes = startWakeRound(log, sleepers, {
         wakes: async (args, onLine) => await runIc(args, onLine, {}, { deadlineMs: WAKES_DEADLINE_MS }),

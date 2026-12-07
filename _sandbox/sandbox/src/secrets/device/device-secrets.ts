@@ -185,6 +185,18 @@ export const createDeviceSecrets = (deps: DeviceSecretsDeps): DeviceSecretsServi
             // What an earlier process left for the terminal's masking goes before anything is released in this one.
             void deps.released.reset().catch(warn("the released values file could not be reset"));
             let seen: ReadonlySet<string> = new Set();
+            let ticks = 0;
+            let timer: ReturnType<typeof setInterval> | undefined;
+            const tick = (): void => {
+                look();
+                void deps.link.refresh().catch(warn("the keyrings could not be read"));
+                ticks += 1;
+                if (ticks % EXCHANGE_EVERY_TICKS === 0) {
+                    void deps.sync.exchange().catch(warn("the sync mailbox did not go round"));
+                }
+            };
+            // The refresh runs only while a computer with a keyring is connected: with none there is nothing to read,
+            // and the next one to connect is heard on `hosts` (2026-12-07).
             const look = (): void => {
                 const ready = new Set(deps.devices().ready());
                 for (const machine of ready) {
@@ -196,26 +208,25 @@ export const createDeviceSecrets = (deps: DeviceSecretsDeps): DeviceSecretsServi
                     }
                 }
                 seen = ready;
+                if (ready.size === 0) {
+                    clearInterval(timer);
+                    timer = undefined;
+                } else if (timer === undefined) {
+                    // allow(product-polling): a keyring pushes its changes (keyring-changed), best-effort; this reads what a lost push or a lock never said
+                    timer = setInterval(tick, REFRESH_EVERY_MS);
+                    timer.unref();
+                }
             };
             const unsubscribe = onRuntimeChange((domains) => {
                 if (domains.includes("hosts")) {
                     look();
                 }
             });
-            let ticks = 0;
-            const timer = setInterval(() => {
-                look();
-                void deps.link.refresh().catch(warn("the keyrings could not be read"));
-                ticks += 1;
-                if (ticks % EXCHANGE_EVERY_TICKS === 0) {
-                    void deps.sync.exchange().catch(warn("the sync mailbox did not go round"));
-                }
-            }, REFRESH_EVERY_MS);
-            timer.unref();
             look();
             return () => {
                 unsubscribe();
                 clearInterval(timer);
+                timer = undefined;
             };
         },
     };

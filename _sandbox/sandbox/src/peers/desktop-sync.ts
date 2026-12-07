@@ -286,6 +286,8 @@ export const recordDeviceReport = async (historyRoot: string, presented: string,
         return false;
     }
     reports.set(keyMaterialOf(matched.key), { report, receivedAt: Date.now() });
+    // The only news of a machine's watcher (moving, or stopped): every window showing sync reads it now, not in a minute.
+    publishRuntimeChange("sync");
     const environment = environmentOf(undefined, report);
     if (report.machineId !== undefined && (matched.machineId !== report.machineId || matched.environment !== environment)) {
         // Once both sides of a PC have said which they are, two that shared a name stop sharing it (`distinctLabels`).

@@ -234,6 +234,8 @@ impl DxgiSource {
     /// The monitor, waiting out the moment a mode change re-enumerates outputs.
     fn display(&self) -> Result<Display, String> {
         let deadline = Instant::now() + Duration::from_secs(3);
+        // allow(product-polling): a bounded wait (3 s) after a mode change: re-enumerating outputs has no completion
+        // this thread can wait on, so the monitor is looked for every 100 ms until it is back or the deadline passes.
         loop {
             if let Some(d) = displays::find(&self.id) {
                 return Ok(d);
@@ -374,6 +376,8 @@ pub(crate) fn start(
     if secure_visible {
         crate::follow_input_desktop();
     }
+    // allow(product-polling): bounded retry (10 tries, 100 ms apart) of a DuplicateOutput that failed for a passing
+    // reason; Windows says nothing when a duplication slot frees up.
     let dup = loop {
         match duplicate(&dup_dev, &display.output) {
             Ok(d) => break Some(d),
@@ -616,13 +620,23 @@ impl DxgiCapture {
             monitor: display.monitor.0 as isize,
             last_check: Instant::now(),
         };
-        // Duplication opens with the whole desktop as its first frame; have it before anything reads the mirror.
-        let t = Instant::now();
-        while t.elapsed() < Duration::from_millis(500) {
-            if !me.shared.lock().rects.is_empty() {
+        // Duplication opens with the whole desktop as its first frame; have it before anything reads the mirror. The
+        // producer signals `wake` with everything it reports; the pipeline's first `pump` reads it whatever is drained
+        // here.
+        let until = Instant::now() + Duration::from_millis(500);
+        loop {
+            me.wake.drain();
+            {
+                let s = me.shared.lock();
+                if !s.rects.is_empty() || s.rebuild || s.gone.is_some() || s.unsupported {
+                    break;
+                }
+            }
+            let left = until.saturating_duration_since(Instant::now());
+            if left.is_zero() {
                 break;
             }
-            std::thread::sleep(Duration::from_millis(2));
+            cast_core::wake::wait_any(&[me.wake.waitable()], left.as_millis() as i32 + 1);
         }
         if matches!(me.sink, Sink::Cpu) {
             me.readback(0, me.h)?;
@@ -895,6 +909,8 @@ impl Drop for DxgiCapture {
     fn drop(&mut self) {
         if let Producer::Local { stop, thread } = &mut self.producer {
             stop.store(true, Ordering::Relaxed);
+            // A thread waiting for the display to come on hears it too.
+            session::nudge();
             if let Some(t) = thread.take() {
                 let _ = t.join();
             }
@@ -942,6 +958,9 @@ impl DupThread {
         let mut shape_buf: Vec<u8> = Vec::new();
         let mut last_frame = Instant::now();
         let mut last_display_check = Instant::now();
+        // allow(product-polling): AcquireNextFrame blocks for the next frame itself; its 100 ms timeout is how late a
+        // stop is seen (it cannot be woken), and the display's state is read off an atomic its notification sets. Runs
+        // only while the screen is captured for a viewer.
         while !self.stop.load(Ordering::Relaxed) {
             let mut info = DXGI_OUTDUPL_FRAME_INFO::default();
             let mut image: Option<IDXGIResource> = None;
@@ -1040,11 +1059,9 @@ impl DupThread {
             Blocked::DisplayOff,
             None,
         ));
-        while session::display() == session::Display::Off {
-            if self.stop.load(Ordering::Relaxed) {
-                return None;
-            }
-            std::thread::sleep(Duration::from_millis(250));
+        // Until the display's notification says it is on again, or the capture lets this thread go.
+        if !session::wait_display_on(&self.stop) {
+            return None;
         }
         log::info!("{}: the display is on again", self.name);
         self.again()
@@ -1057,6 +1074,9 @@ impl DupThread {
         let started = Instant::now();
         let mut shown: Option<Blocked> = None;
         let mut said = String::new();
+        // allow(product-polling): retry after Windows refused duplication (50 ms at first, 250 ms once the placeholder
+        // shows): nothing tells this thread when a secure desktop closes, a session reconnects or a monitor returns.
+        // Runs only while the screen is captured for a viewer, and ends on a stop.
         loop {
             if self.stop.load(Ordering::Relaxed) {
                 return None;

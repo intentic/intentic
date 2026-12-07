@@ -39,7 +39,7 @@ pub use platform::{Opened, Platform, Stop};
 
 use crate::daemon::Daemon;
 use crate::status::PersonKind;
-use crate::term::socket::Revocation;
+use crate::term::socket::{DROPPED, Revocation};
 use crate::token;
 
 /// One screen, as `/info` lists it.
@@ -487,16 +487,10 @@ impl cast_core::media::Guard for MediaGuard {
     fn joined(&self, client: &Arc<Client>) {
         let revocation = self.revocation.clone();
         let client = client.clone();
-        // Polled rather than awaited: a drop has seconds to land, and the terminal's revocation keeps its waiting
-        // private to the terminal socket.
+        // Woken by the revocation itself: a drop or the view switch going off closes the socket as it lands.
         let watching = tokio::spawn(async move {
-            let mut every = tokio::time::interval(Duration::from_millis(200));
-            let code = loop {
-                every.tick().await;
-                if let Some(code) = revocation.code() {
-                    break code;
-                }
-            };
+            revocation.wait().await;
+            let code = revocation.code().unwrap_or(DROPPED);
             client.end(code, "this computer's screen was taken from this viewer");
         });
         *self.watcher.lock().expect("guard poisoned") = Some(watching);

@@ -15,7 +15,11 @@ unless-stopped` starts them by itself; this only waits for them, and starts noth
 the reboot is not in the record and is not expected.
 
 What one look found and what it means are kept apart: `verdict` is a pure function of the observations, so the rule
-greenboot's rollback hangs on is a test, not a reading of a polling loop. */
+greenboot's rollback hangs on is a test, not a reading of a polling loop.
+
+The verdict also settles the record of the images staged here (update_trial.rs), since this runs at every boot: a green
+boot promotes the image it booted, and a boot of the old image with the staged one as its rollback marks that one
+failed, so the daily update never stages it again. */
 
 /// How long one read of a sandbox's daemon may take.
 const READ_LIMIT: Duration = Duration::from_secs(15);
@@ -83,6 +87,8 @@ pub fn run(wait: u64) -> Result<()> {
         ));
     }
     let deadline = Instant::now() + Duration::from_secs(wait);
+    // allow(product-polling): greenboot's boot-time wait, with a deadline, that ends as soon as everything answers; a
+    // sandbox's daemon answering has no event to wait on, so it is asked again every 5 s until then.
     let (green, failed) = loop {
         let (green, failed) = verdict(&look(&expected));
         if green || Instant::now() + POLL >= deadline {
@@ -93,6 +99,16 @@ pub fn run(wait: u64) -> Result<()> {
     let body = health_body(green, &failed, now_ms());
     if let Err(err) = super::write_atomic(&paths.health(), format!("{body}\n").as_bytes()) {
         crate::ui::warn(&format!("the verdict was not written: {}", err.0));
+    }
+    // Never a reason for a red boot: bootc not answering here says nothing about whether the sandboxes came back.
+    match super::bootc::status() {
+        Ok(status) => {
+            super::update_trial::settled(&paths, &status, Some(green), now_ms());
+        }
+        Err(err) => crate::ui::warn(&format!(
+            "bootc did not answer, so this boot's verdict was not kept against the OS image: {}",
+            err.0
+        )),
     }
     if !green {
         bail!(

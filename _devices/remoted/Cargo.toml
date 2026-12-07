@@ -134,6 +134,9 @@ windows = { version = "0.62", features = [
     "Win32_System_RemoteDesktop",
     "Win32_System_Services",
     "Win32_System_Threading",
+    # The helper told of each switch of the input desktop (a secure desktop showing) rather than looking for one.
+    "Win32_UI_Accessibility",
+    "Win32_UI_WindowsAndMessaging",
 ] }
 
 [dev-dependencies]

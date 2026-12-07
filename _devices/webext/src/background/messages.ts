@@ -13,6 +13,17 @@ import type { ActivityEntry, Asking, PendingAccess, SandboxKey, Settings } from 
 // is wider than `*://*/*` (it adds file:// and more), so asking for it rejected and the Turn on button did nothing.
 export const ALL_SITES = "*://*/*";
 
+// What the worker tells an open popup, which answers nothing: something the popup shows changed where storage does not
+// say so (a sandbox's socket opened, dropped or started dialling), so it draws again now rather than on a timer. A bare
+// string, which no popup command is.
+export const POPUP_CHANGED = "popup-changed";
+
+/** Tells an open popup to draw again. With none open Chrome has no receiver and rejects, which is the usual case. */
+export const tellPopup = (): void => {
+    // allow(silent-catch): no popup open is no receiver, and nothing waits on an answer
+    chrome.runtime.sendMessage(POPUP_CHANGED).catch(() => undefined);
+};
+
 export type PopupCommand =
     // Everything the popup renders, in one round trip: a popup that made six calls would paint in six stages.
     | { readonly type: "state" }
@@ -50,7 +61,7 @@ export type PopupCommand =
     | { readonly type: "script-toggle"; readonly id: string; readonly on: boolean }
     | { readonly type: "script-remove"; readonly id: string }
     | { readonly type: "script-auto-update"; readonly id: string; readonly on: boolean }
-    // An installed script's code, read on demand: the state the popup polls carries none.
+    // An installed script's code, read on demand: the state the popup draws carries none.
     | { readonly type: "script-source"; readonly id: string };
 
 // An installed script as the popup lists it.

@@ -235,6 +235,7 @@ const videoTrack = (io: {
     let timer: ReturnType<typeof setInterval> | undefined;
     const showStats = (on: boolean): void => {
         clearInterval(timer);
+        // allow(product-polling): WebRTC's getStats has no event; only while the stats overlay is shown
         timer = on ? setInterval(() => void track.stats(castd).then((stats) => stats !== undefined && io.stats(stats)), TRACK_STATS_MS) : undefined;
     };
     return {

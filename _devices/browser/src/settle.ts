@@ -72,6 +72,7 @@ const realClock: SettleClock = { now: Date.now, sleep: async (ms) => await sleep
 // only for that gap, when there is no page to listen in.
 const untilAnswered = async (run: RunInPage, script: (remainingMs: number) => string, capMs: number, clock: SettleClock): Promise<PageAnswer> => {
     const deadline = clock.now() + capMs;
+    // allow(product-polling): the retry while a navigation has left no document to listen in, RETRY_MS apart, bounded by the cap
     while (clock.now() < deadline) {
         try {
             return await run(script(Math.max(1, deadline - clock.now())));

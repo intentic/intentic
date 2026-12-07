@@ -21,9 +21,9 @@ const execFileAsync = promisify(execFile);
 // blocking a turn. Drift's in-memory origin outlives a later watcher event, so credit doesn't shift.
 
 const DEFAULT_SETTLE_MS = 2_000;
-// An install's end is awaited off its pane's own end (managed-processes' whenEnded); this is only the floor under that,
-// for an end no event reports (2026-10-20: was a 2 s poll of `running`).
-const DEFAULT_POLL_MS = 30_000;
+// An install's end is awaited off its pane's own end (managed-processes' whenEnded), which is told exactly when `running`
+// turns false (2026-10-20: was a 2 s poll of `running`; 2026-12-07: the 30 s floor under it went too, since it could
+// never see an end the event had not).
 const DEFAULT_INSTALL_MAX_MS = 30 * 60_000;
 
 const RequestOriginSchema = z.object({
@@ -105,7 +105,6 @@ export interface DependencyCoordinatorDeps {
     readonly logger: Logger;
     readonly requestsPath: string;
     readonly settleMs?: number;
-    readonly pollMs?: number;
     readonly installMaxMs?: number;
     // The line an install's command runs as: the heavy table's install lane, which an agent's own install takes too,
     // so the two never rewrite one tree at once. Absent runs the recipe as it is.
@@ -189,14 +188,12 @@ const installEndedOf = (processes: ManagedProcesses, endings: InstallEndings, di
     return ending;
 };
 
-// Waits out the install panes `keys`, woken by their own ends (2026-10-20); the poll under that is only a floor, and the
-// deadline stays: a pane still running past it is stopped.
+// Waits out the install panes `keys`, woken by their own ends (2026-10-20); the deadline stays: a pane still running past
+// it is stopped.
 const waitForInstalls = async (deps: DependencyCoordinatorDeps, keys: readonly string[]): Promise<void> => {
-    const deadline = Date.now() + (deps.installMaxMs ?? DEFAULT_INSTALL_MAX_MS);
-    const running = (): boolean => keys.some((key) => deps.processes.running(key));
-    const allEnded = running() ? Promise.all(keys.map((key) => deps.processes.whenEnded(key))) : Promise.resolve([]);
-    while (running() && Date.now() < deadline) {
-        await within(allEnded, Math.min(deps.pollMs ?? DEFAULT_POLL_MS, Math.max(0, deadline - Date.now())), undefined, { unref: true });
+    if (keys.some((key) => deps.processes.running(key))) {
+        const allEnded = Promise.all(keys.map((key) => deps.processes.whenEnded(key)));
+        await within(allEnded, deps.installMaxMs ?? DEFAULT_INSTALL_MAX_MS, undefined, { unref: true });
     }
     for (const key of keys.filter((each) => deps.processes.running(each))) {
         deps.logger.warn({ key }, "dependency install exceeded its watch window: stopping it");
@@ -251,6 +248,7 @@ export const createDependencyCoordinator = (deps: DependencyCoordinatorDeps): De
             })
             .join(" ");
     const waitForQuiet = async (signal: AbortSignal): Promise<void> => {
+        // allow(product-polling): a debounce, not a poll: each wait runs to the quiet moment, which a later write moves out
         while (!signal.aborted && quietAfter > Date.now()) {
             await sleep(quietAfter - Date.now(), { signal });
         }

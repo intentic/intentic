@@ -3,6 +3,7 @@ import { noteAudit } from "../audit/audit-http.js";
 import { standbyInfo } from "./standby/standby.js";
 import { type Fence, fenceReaches } from "@intentic/sandbox-contract/policy/fence-paths";
 import type { Hello, RosterFrames, SystemEvent } from "@intentic/sandbox-contract/events/system-events";
+import { RUNTIME_DOMAIN_BINDINGS } from "@intentic/sandbox-contract/state/runtime-state";
 import type { TerminalsList } from "@intentic/sandbox-contract/schemas/terminal";
 import type { SandboxPresentation } from "@intentic/sandbox-contract/schemas/system";
 import type { HeldPresentation } from "./presentation/presentation-store.js";
@@ -63,7 +64,8 @@ const shownProjectDir = (config: Services["config"], fence: Fence): { readonly p
 };
 
 // The stream's first frame: workspace identity (a wipe/recreate gets a new one), the routes and prints this build serves, the
-// codings its uploads and voice sockets speak, build id, boot progress, project folder, and that turns record switches.
+// codings its uploads and voice sockets speak, build id, boot progress, project folder, that turns record switches, and the
+// runtime domains it pushes (a page drops its timer for each).
 // The prints are worked out once, on the first hello, in slices that let the daemon serve between them (sandbox-contract).
 const helloFrame = async (services: Services, fence: Fence): Promise<Hello> => {
     const workspaceId = await workspaceIdentity(services);
@@ -82,6 +84,7 @@ const helloFrame = async (services: Services, fence: Fence): Promise<Hello> => {
         boot: services.boot.progress(),
         ...shownProjectDir(services.config, fence),
         recordsSwitches: true,
+        pushes: RUNTIME_DOMAIN_BINDINGS.map((binding) => binding.domain),
     };
 };
 
@@ -203,6 +206,7 @@ async function* systemEvents(
     }
     abort.addEventListener("abort", onWake);
     try {
+        // allow(product-polling): the /events heartbeat the editor's watchdog requires, carrying the revision audit; every change wakes the loop at once.
         while (!abort.aborted) {
             const framed = backlog.shift();
             if (framed !== undefined) {

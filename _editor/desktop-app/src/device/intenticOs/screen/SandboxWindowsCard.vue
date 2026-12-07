@@ -36,6 +36,7 @@ const read = async (): Promise<void> => {
         problem.value = `readFailure`;
     }
 };
+// allow(product-polling): sandboxes start and stop from elsewhere with no word to this card; read only while it is on screen, and at once when it is shown again
 const reading = usePoll({ everyMs: READ_EVERY_MS, visible: onScreen, check: read });
 onMounted(() => reading.start());
 

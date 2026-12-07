@@ -119,6 +119,7 @@ export const metaLoginDriver =
         const settle = async (): Promise<MintedCredential> => {
             let intervalMs = Math.max(MIN_POLL_INTERVAL_MS, interval * 1_000);
             const deadline = Date.now() + expires_in * 1_000;
+            // allow(product-polling): an OAuth device-code grant (RFC 8628) has no push; Meta's token endpoint is asked at the interval it names until its deadline
             while (Date.now() < deadline) {
                 await sleep(intervalMs, { signal, unref: true });
                 if (signal.aborted) {

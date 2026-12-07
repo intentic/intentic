@@ -17,7 +17,7 @@ export type RoomHold =
     | { readonly conversationId: string; readonly since: number; readonly kind: "door" | "killed"; readonly held: HeldRecord };
 
 // Every low-memory hold, longest waiting first, one per conversation.
-const roomHolds = (services: Pick<Services, "agents" | "conversations">): readonly RoomHold[] => {
+export const roomHolds = (services: Pick<Services, "agents" | "conversations">): readonly RoomHold[] => {
     const queues = services.conversations.refused().map(({ conversationId, since }): RoomHold => ({ conversationId, since, kind: "queue" }));
     const stranded = services.conversations.stranded();
     const doors = stranded.flatMap(({ conversationId, record }): RoomHold[] =>

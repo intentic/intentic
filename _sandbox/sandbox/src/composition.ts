@@ -18,7 +18,7 @@ import { piSpawner } from "./runtimes/pi/pi-rpc.js";
 import { createPiVersionProbe, probePiAgent } from "./runtimes/pi/pi-probe.js";
 import { activityLogDocument, type ActivityStore, fileActivityStore } from "./activity/activity-store.js";
 import { type AuditService, auditServiceOf } from "./audit/audit-service.js";
-import { cliProxyAuthDir, cliProxyConfigPath, cliProxyManagementKey, cliProxyManagementUrl, createCliProxyClient, openCodeGeminiReach } from "./agent/providers/translator.js";
+import { cliProxyAuthDir, cliProxyConfigPath, cliProxyManagementKey, cliProxyManagementUrl, createCliProxyClient, openCodeGeminiReach, translatorRunning } from "./agent/providers/translator.js";
 import { fileWorkflowRunsStore, fileWorkflowsStore, workflowRunsDocument, workflowsDocument } from "./workflows/workflows-store.js";
 import { createTrialService, type TrialService } from "./trial/trial.js";
 import { withTrialEndpoint } from "./trial/trial-endpoint.js";
@@ -262,8 +262,7 @@ export interface Services
     readonly panelUpstreamOf: PanelUpstreamResolver;
 }
 
-// The provider areas, each built by its own directory, and what they share: the translator, OpenCode, and the headroom
-// every account's allowance is read through.
+// The provider areas, each built by its own directory, and what they share: the translator, OpenCode, and quota headroom.
 const createProviderAreas = (config: Config, logger: Logger, authRoot: string, whole: () => Services) => {
     // Hoisted: the turn stream and the translator client both read and record into this same file.
     const accountUsage = fileAccountUsageStore(join(config.historyRoot, accountUsageDocument.path));
@@ -279,6 +278,7 @@ const createProviderAreas = (config: Config, logger: Logger, authRoot: string, w
         verificationPath: join(authRoot, "translator-verification.json"),
         usageStore: accountUsage,
         answers,
+        running: translatorRunning,
     });
     // OpenCode and the Gemini area reference each other; safe since the model read runs lazily, after returning.
     // oxlint-disable-next-line prefer-const -- The config closure reads this binding before assignment.
@@ -390,10 +390,7 @@ const createReaper = ({ conversations, agents, events, logger, resources }: Pick
         },
         liveSessionNames: () =>
             new Set([
-                ...conversations.liveSessionIds().flatMap((sessionId) => {
-                    const session = agentSessionName(sessionId);
-                    return session === undefined ? [] : [session];
-                }),
+                ...conversations.liveSessionIds().flatMap((sessionId) => agentSessionName(sessionId) ?? []),
                 // A session still holding a background job, whose whole point is to outlive the turn that started it:
                 // without this the terminal sweep would kill the pane ten minutes after the conversation stopped, and
                 // the wake armed on the job would time out instead of firing (agent/tools/jobs/background-jobs.ts).
@@ -403,6 +400,7 @@ const createReaper = ({ conversations, agents, events, logger, resources }: Pick
         panePids: withPreviewHolders(panePids, createPreviewKeeper({ logger })),
         keptJobDirs,
         onOwnerStopped: (listener) => events.subscribe("run.settled", (settled) => listener(settled.conversationId)),
+        onWorkBegan: (listener) => events.subscribe("run.began", (began) => listener(began.conversationId)),
         logger,
     });
 

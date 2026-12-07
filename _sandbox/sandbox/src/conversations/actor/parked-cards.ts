@@ -219,8 +219,9 @@ export type NightCard = { readonly questions: readonly AskQuestion[] } | { reado
 // Night hours' answers (agent/night/night-answers.ts): what a card gets now, or undefined while they are not in force.
 export interface NightAnswers {
     readonly answer: (requestId: string, card: NightCard) => AgentReply | undefined;
-    // How often a card still waiting is asked again.
-    readonly recheckMs: number;
+    // Hears each moment `answer` may have changed (a settings write, somebody leaving the editor, the night beginning),
+    // so a card still waiting is asked again then and never on a beat; answers the unsubscribe.
+    readonly onChange: (listener: () => void) => () => void;
 }
 
 // Who the card log names as having answered a card night hours settled.
@@ -231,7 +232,8 @@ const AUTO_APPROVE = "auto-approve";
 export interface NightOnCards {
     // The answer a card gets as it is raised, or undefined while night hours would not answer it.
     readonly onRaise: (requestId: string, card: NightCard | undefined) => AgentReply | undefined;
-    // Asks again while the card waits and hands any answer to `settle`; answers the stop, called once the card settles.
+    // Asks again on each change while the card waits and hands any answer to `settle`; answers the stop, called once the
+    // card settles.
     readonly watch: (requestId: string, card: NightCard | undefined, settle: (reply: AgentReply) => void) => () => void;
 }
 
@@ -244,14 +246,12 @@ const nightOnCards = (night: NightAnswers | undefined): NightOnCards => ({
         if (card === undefined || night === undefined) {
             return NOTHING_TO_STOP;
         }
-        const timer = setInterval(() => {
+        return night.onChange(() => {
             const reply = night.answer(requestId, card);
             if (reply !== undefined) {
                 settle(reply);
             }
-        }, night.recheckMs);
-        timer.unref();
-        return () => clearInterval(timer);
+        });
     },
 });
 

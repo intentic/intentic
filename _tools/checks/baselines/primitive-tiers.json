@@ -73,7 +73,6 @@
     "_editor/web/src/features/agents/board/session/sessionChip.ts": "standing raw interval, visibility read, timer race, JSON fetch or label cut when primitive-tiers took them (2026-12-04)",
     "_editor/web/src/features/auth/googlePress.ts": "standing raw interval, visibility read, timer race, JSON fetch or label cut when primitive-tiers took them (2026-12-04)",
     "_editor/web/src/features/auth/handoffSpent.ts": 2,
-    "_editor/web/src/features/capabilities/connect/secrets/SecretTypeInto.vue": "standing raw interval, visibility read, timer race, JSON fetch or label cut when primitive-tiers took them (2026-12-04)",
     "_editor/web/src/features/chat/transcript/pages/ChatPageAskCard.vue": "standing raw interval, visibility read, timer race, JSON fetch or label cut when primitive-tiers took them (2026-12-04)",
     "_editor/web/src/features/chat/transcript/pages/ChatPageScreen.vue": {
         "count": 3,
@@ -86,9 +85,7 @@
         "why": "standing raw interval, visibility read, timer race, JSON fetch or label cut when primitive-tiers took them (2026-12-04)"
     },
     "_editor/web/src/features/sandbox/privacy-shield/PrivacyValueList.vue": "standing raw interval, visibility read, timer race, JSON fetch or label cut when primitive-tiers took them (2026-12-04)",
-    "_editor/web/src/features/sandbox/secrets/signInClock.ts": "standing raw interval, visibility read, timer race, JSON fetch or label cut when primitive-tiers took them (2026-12-04)",
     "_editor/web/src/features/settings/DesignKit.vue": 2,
-    "_editor/web/src/features/settings/access-map/AccessMap.vue": "standing raw interval, visibility read, timer race, JSON fetch or label cut when primitive-tiers took them (2026-12-04)",
     "_editor/web/src/features/settings/hosted-plan/stripeErrand.ts": {
         "count": 3,
         "why": "standing raw interval, visibility read, timer race, JSON fetch or label cut when primitive-tiers took them (2026-12-04)"
@@ -111,11 +108,11 @@
         "why": "standing raw interval, visibility read, timer race, JSON fetch or label cut when primitive-tiers took them (2026-12-04)"
     },
     "_editor/web/src/lib/streamBudget.ts": "standing raw interval, visibility read, timer race, JSON fetch or label cut when primitive-tiers took them (2026-12-04)",
-    "_editor/web/src/local/LocalEmptyFolder.vue": 3,
     "_editor/web/src/local/bring-back/useBringBack.ts": {
         "count": 3,
         "why": "standing raw interval, visibility read, timer race, JSON fetch or label cut when primitive-tiers took them (2026-12-04)"
     },
+    "_editor/web/src/local/LocalEmptyFolder.vue": 3,
     "_editor/web/src/local/useLocalProject.ts": 3,
     "_editor/web/src/main.ts": "standing raw interval, visibility read, timer race, JSON fetch or label cut when primitive-tiers took them (2026-12-04)",
     "_editor/web/src/models/agent-status/agentStatus-clock.ts": "standing raw interval, visibility read, timer race, JSON fetch or label cut when primitive-tiers took them (2026-12-04)",
@@ -135,7 +132,6 @@
     "_editor/web/src/router/shellGates.ts": "standing raw interval, visibility read, timer race, JSON fetch or label cut when primitive-tiers took them (2026-12-04)",
     "_editor/web/src/shell/rail/railMorph.ts": "standing raw interval, visibility read, timer race, JSON fetch or label cut when primitive-tiers took them (2026-12-04)",
     "_editor/web/src/workbench/browser-tab/readerHere.ts": "standing raw interval, visibility read, timer race, JSON fetch or label cut when primitive-tiers took them (2026-12-04)",
-    "_editor/web/src/workbench/hub/hubWork.ts": "standing raw interval, visibility read, timer race, JSON fetch or label cut when primitive-tiers took them (2026-12-04)",
     "_editor/web/src/workbench/push/nativePush.ts": 5,
     "_editor/web/src/workbench/window/floating.ts": {
         "count": 3,

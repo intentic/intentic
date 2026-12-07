@@ -357,6 +357,7 @@ const schedule = (live: WatcherRuntime, record: WatcherRecord): void => {
     // Never past the deadline: a long interval with little time left checks once more, not sleeping through it.
     const wait = record.recheck ? 0 : Math.min(record.intervalMs, Math.max(0, record.deadlineAt - Date.now()));
     record.recheck = false;
+    // allow(product-polling): the condition is a shell command the agent named, which nothing announces; checked on its interval (10 s at least) up to its deadline, and at once on its signal file or a CI delivery (follow, recheckOnCi).
     record.timer = setTimeout(() => {
         record.timer = undefined;
         runTick(live, record);

@@ -132,6 +132,7 @@ export const notPrivileged = (): string =>
 // terminal either way).
 const startDockerd = async (ctx: CapabilityCtx): Promise<boolean> => {
     await ctx.panels.start(DOCKER_PANEL_KEY, { command: "dockerd", cwd: ctx.workspace.root });
+    // allow(product-polling): dockerd signals readiness only to systemd, which this container lacks; bounded to its 30 s start
     if (await pollUntil(dockerUp, { intervalMs: 1_000, timeoutMs: 30_000 })) {
         ctx.logger.info("docker: daemon started");
         return true;

@@ -24,7 +24,8 @@ export const listingServed = (): boolean => supportsRoute(`GET /s2s/me/listing`)
 /** Whether the daemon searches the directory: an older one leaves the search out of the add-contact pane. */
 export const directoryServed = (): boolean => supportsRoute(`GET /s2s/directory`);
 
-// While the directory has not answered an announce yet, the listing is read again this often, so its state moves on by itself.
+// While the directory has not answered an announce yet, the listing is read again when it does (the daemon's `directory`
+// push), or this often from a daemon that does not push it, so its state moves on by itself.
 const ANNOUNCING_REFRESH_MS = 5000;
 // A search waits for the typing to stop, and asks nothing for fewer letters than this.
 const SEARCH_DEBOUNCE_MS = 300;
@@ -37,7 +38,8 @@ export const useListing = (enabled: MaybeRefOrGetter<boolean>) => {
         queryKey: S2S_LISTING.of(),
         queryFn: () => api.listing(),
         enabled: computed(() => toValue(enabled) && listingServed()),
-        refetchInterval: (read) => (read.state.data?.directory.state === `announcing` ? ANNOUNCING_REFRESH_MS : false),
+        // allow(product-polling): only for a daemon that does not push `directory` (floorUnlessPushed), and only while announcing
+        refetchInterval: (read) => (read.state.data?.directory.state === `announcing` ? floorUnlessPushed(`directory`, ANNOUNCING_REFRESH_MS) : false),
     });
     return { loaded, view: computed(() => query.data.value) };
 };

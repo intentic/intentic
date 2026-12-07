@@ -316,7 +316,12 @@ symmetric throughout, so no quantum computer opens it either. The secret goes to
   their shell, and the polkit agent with it, is up, or which has been active 20 s on a desktop that never reaches it
   (startx from a console, a window manager of its own). Its proof then comes up as the desktop does, once, and the
   first need asks only for itself. Meanwhile a need is answered with the service's own "nobody is signed in to ask".
-  Where loginctl cannot say, it asks as it always did.
+  Where loginctl cannot say, it asks as it always did. It reads all this again when logind rewrites one of its state
+  files under `/run/systemd/` (what `sd_login_monitor` watches too), never on a timer while nobody is signed in; only
+  while a desktop is starting is `graphical-session.target` asked about, once a second for at most those 20 s.
+- The helper finds the service's door as the service publishes it: it cannot list the door's folder (its ACL lets the
+  user through, not read it), so it watches the folder above, where the service's last publishing step, that folder's
+  ACL, shows (`src/service/path-watch.ts`).
 
 ### Undone
 
@@ -393,8 +398,10 @@ compile this code; the Windows Hello script draws nothing and skips it.
 
 ## The app chip
 
-While the person lets Passwords remember what they type in programs (the vault's `remember.apps`, read through the
-`state` op every minute), the session helper watches which field has the keyboard's focus (`src/watch/`). On Windows a
+While the person lets Passwords remember what they type in programs (the vault's `remember.apps`, asked when the
+helper starts or a service is new behind the door, and taken from every `state` and `set-settings` answer passing
+through the helper's pipe), the session helper watches which field has the keyboard's focus (`src/watch/`). A watcher
+that stops by itself is started again after a minute, longer each time it stops again soon. On Windows a
 long-running PowerShell holds a UI Automation focus-changed handler, reporting whether the focused element is a password
 field, its program's executable and where it is; a small topmost window that never takes focus then shows under the
 field, "Fill with Intentic", when `candidates` has an entry for that program, and goes when focus moves or after eight

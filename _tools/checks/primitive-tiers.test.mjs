@@ -52,6 +52,7 @@ test("the document's visibility read in the editor is caught, onScreen and the k
         `_editor/web/src/workbench/window/onScreen.ts`,
         `_editor/desktop-app/src/onScreen.ts`,
         `_editor/ui/src/composables/usePoll.ts`,
+        `_editor/ui/src/composables/useNow.ts`,
     ]) {
         assert.deepEqual(lines(home, text), []);
     }

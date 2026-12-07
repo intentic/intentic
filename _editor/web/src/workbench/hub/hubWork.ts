@@ -1,4 +1,5 @@
-import { inject, type InjectionKey, provide, type Ref, shallowRef } from "vue";
+import { effectScope, inject, type InjectionKey, provide, type Ref, shallowRef } from "vue";
+import { useNow } from "@intentic/ui/async";
 import { activeSandboxId } from "../../app/storage/activeSandbox";
 import { elapsedWords } from "../../components/progress/progress";
 import { t } from "@intentic/ui/i18n";
@@ -25,20 +26,10 @@ let last = 0;
 
 // HOW LONG IT HAS BEEN GOING, in the row's sentence once it outlasts a glance (the same blip a wait line waits out,
 // components/progress/progress.ts): "Cloning acme" read the same after ten seconds as after ten minutes, and the second is the one worth
-// opening the section for. The clock ticks once a second while the ledger holds a run and stands still otherwise, so an
-// idle hub is never woken by it.
-// allow(module-state): the ledger's own clock, ticking only while it holds a run
-const clock = shallowRef(Date.now());
-let ticker: ReturnType<typeof setInterval> | undefined;
-const keepTime = (): void => {
-    if (runs.value.length > 0 && ticker === undefined) {
-        clock.value = Date.now();
-        ticker = setInterval(() => (clock.value = Date.now()), 1000);
-    } else if (runs.value.length === 0 && ticker !== undefined) {
-        clearInterval(ticker);
-        ticker = undefined;
-    }
-};
+// opening the section for. The window's seconds clock (useNow) is followed while the ledger holds a run and not
+// otherwise, so an idle hub is never woken by it; it stands still while the window is out of sight.
+// allow(module-state): the ledger's own view of the clock, outliving any section, armed only while it holds a run
+const clock = effectScope(true).run(() => useNow(() => runs.value.length > 0))!;
 const sayRun = (run: HubRun): string => {
     const elapsed = elapsedWords({ elapsedMs: clock.value - run.startedAt });
     return elapsed === undefined ? run.what : `${run.what} · ${elapsed}`;
@@ -52,10 +43,8 @@ export const beginHubWork = (key: string, what: string): (() => void) => {
     last += 1;
     const id = last;
     runs.value = [...runs.value, { id, key, what, sandboxId: activeSandboxId.value, startedAt: Date.now() }];
-    keepTime();
     return (): void => {
         runs.value = runs.value.filter((run) => run.id !== id);
-        keepTime();
     };
 };
 
@@ -85,7 +74,6 @@ export const hubWorkRunning = (key: string, sandboxId?: string): string | undefi
 /** Test seam: the ledger is module state, and a leaked ticket would follow one test into the next. */
 export const forgetHubWork = (): void => {
     runs.value = [];
-    keepTime();
 };
 
 // The section a view is mounted in, provided by <HubLayout> so no view has to be told its own address. Read at the

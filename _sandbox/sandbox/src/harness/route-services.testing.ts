@@ -142,7 +142,14 @@ const inertOwnMembers = () =>
         // No line allowed with Always on a command card, in memory for the same reason.
         ownerGrants: memoryOwnerGrants(),
         // Inert: archive/discard hard-stop on every press; a route suite has no tmux, processes or browsers to reap.
-        reaper: { start: () => {}, stop: () => {}, sweep: async () => {}, reapConversation: async () => {}, metrics: () => ({}) },
+        reaper: {
+            start: () => {},
+            stop: () => {},
+            sweep: async () => {},
+            sweepScratch: async () => {},
+            reapConversation: async () => {},
+            metrics: () => ({}),
+        },
     }) satisfies Partial<Services>;
 
 // Where `services` leaves what it composed, for the slice fakes that answer through the finished services.

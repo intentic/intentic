@@ -152,6 +152,7 @@ class EmailSignIn(private val ui: Ui, private val say: (String?) -> Unit, privat
             context.getString(R.string.auth_email_sign_in_send_again_in, left.toString())
         }
         main.removeCallbacks(ticking)
+        // allow(product-polling): a countdown on the button (the web's resend wait), once a second until it reaches zero or the screen goes
         if (left > 0 && enter.isAttachedToWindow) {
             main.postDelayed(ticking, 1_000)
         }

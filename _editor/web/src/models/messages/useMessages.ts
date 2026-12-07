@@ -1,6 +1,7 @@
 import { type MaybeRefOrGetter, computed, toValue } from "vue";
 import { useSandboxQuery } from "../../client/sandbox/useSandboxQuery";
 import { supportsRoute } from "../../client/sandbox/useDaemonRoutes";
+import { floorUnlessPushed } from "../../client/sandbox/daemon/runtimePushes";
 import { useTier } from "../../client/sandbox/useTier";
 import { S2S_ATTESTATIONS, S2S_CONTACTS, S2S_ME, S2S_OUTBOX, S2S_TASKS, S2S_THREAD, S2S_THREADS } from "../../lib/queryKeys";
 import { queryClient } from "../../lib/queryPersistence";
@@ -9,8 +10,8 @@ import { messagesBadge, unreadThreads, waitingTasks } from "./messagesView";
 
 // The Messages page's reads, each one shared cache entry: the rail tile's badge, the sandbox's attention and the page read
 // the same threads. The daemon pushes the `messages` domain the moment a message or a contact moves (runtime-state.ts),
-// which reads every one of them again at once; the half-minute poll is only the floor, for a daemon from before that
-// push. A guest is never shown a thread (the daemon floors them at viewer), and a daemon from before contacts serves
+// which reads every one of them again at once; a daemon that does not push it is read every half minute instead
+// (floorUnlessPushed). A guest is never shown a thread (the daemon floors them at viewer), and a daemon from before contacts serves
 // none of these routes, which leaves the tab out rather than drawing it broken.
 
 const THREADS_REFRESH_MS = 30_000;
@@ -26,7 +27,8 @@ export const useThreads = (enabled: MaybeRefOrGetter<boolean> = true) => {
         queryKey: S2S_THREADS.of(),
         queryFn: () => api.threads(),
         enabled: computed(() => toValue(enabled) && !isGuest.value && messagesServed()),
-        refetchInterval: THREADS_REFRESH_MS,
+        // allow(product-polling): only for a daemon that does not push `messages` (floorUnlessPushed); none otherwise
+        refetchInterval: computed(() => floorUnlessPushed(`messages`, THREADS_REFRESH_MS)),
     });
     const threads = computed(() => query.data.value?.threads ?? []);
     return {
@@ -52,7 +54,8 @@ export const useContactTasks = (enabled: MaybeRefOrGetter<boolean> = true) => {
         queryKey: S2S_TASKS.of(),
         queryFn: async () => (await api.tasks()).tasks,
         enabled: computed(() => toValue(enabled) && !isGuest.value && supportsRoute(`GET /s2s/tasks`)),
-        refetchInterval: THREADS_REFRESH_MS,
+        // allow(product-polling): only for a daemon that does not push `messages` (floorUnlessPushed); none otherwise
+        refetchInterval: computed(() => floorUnlessPushed(`messages`, THREADS_REFRESH_MS)),
     });
     const tasks = computed(() => query.data.value ?? []);
     return { loaded, tasks, waiting: computed(() => waitingTasks(tasks.value)) };
@@ -79,7 +82,8 @@ export const useConversation = (partner: MaybeRefOrGetter<string | undefined>) =
         queryKey: computed(() => S2S_THREAD.of(`partner`, toValue(partner), ids.value.join(`,`))),
         queryFn: () => Promise.all(ids.value.map((id) => api.thread(id))),
         enabled: computed(() => toValue(partner) !== undefined && list.value !== undefined),
-        refetchInterval: THREADS_REFRESH_MS,
+        // allow(product-polling): only for a daemon that does not push `messages` (floorUnlessPushed); none otherwise
+        refetchInterval: computed(() => floorUnlessPushed(`messages`, THREADS_REFRESH_MS)),
         placeholderData: (previous, previousQuery) => (previousQuery?.queryKey[2] === toValue(partner) ? previous : undefined),
     });
     return { loaded, summaries, threads: computed(() => query.data.value ?? []) };

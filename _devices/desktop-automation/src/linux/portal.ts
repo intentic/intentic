@@ -1,5 +1,4 @@
 import { readFile, rm } from "node:fs/promises";
-import { setTimeout as sleep } from "node:timers/promises";
 import { errorMessage } from "@intentic/base/errors";
 import { writeFileAtomic } from "@intentic/base/fs";
 import { parseJsonWith } from "@intentic/base/json";
@@ -245,13 +244,18 @@ const unanswered = (): string =>
 const lockedOut = (): string =>
     "The screen of this computer locked, which ended the agent's control of its keyboard and pointer. It comes back without asking once the person unlocks it; until then nothing typed or clicked reaches the desktop.";
 
-// Whether the screen is locked: GNOME answers on org.gnome.ScreenSaver, KDE on org.freedesktop.ScreenSaver.
-const screenLocked = async (bus: DBusConnection): Promise<boolean> => {
-    const savers = [
-        { destination: "org.gnome.ScreenSaver", path: "/org/gnome/ScreenSaver", interface: "org.gnome.ScreenSaver" },
-        { destination: "org.freedesktop.ScreenSaver", path: "/org/freedesktop/ScreenSaver", interface: "org.freedesktop.ScreenSaver" },
-    ];
-    for (const saver of savers) {
+// GNOME answers on org.gnome.ScreenSaver, KDE on org.freedesktop.ScreenSaver.
+const SAVERS = [
+    { destination: "org.gnome.ScreenSaver", path: "/org/gnome/ScreenSaver", interface: "org.gnome.ScreenSaver" },
+    { destination: "org.freedesktop.ScreenSaver", path: "/org/freedesktop/ScreenSaver", interface: "org.freedesktop.ScreenSaver" },
+] as const;
+
+// What the lock's question needs of a session bus, so a test can stand in for one.
+export type LockBus = Pick<DBusConnection, "closed" | "call" | "subscribe" | "onClose">;
+
+// Whether the screen is locked now.
+const screenLocked = async (bus: LockBus): Promise<boolean> => {
+    for (const saver of SAVERS) {
         // allow(silent-catch): a desktop without this screen saver interface is asked through the next one
         const [active] = await bus.call({ ...saver, member: "GetActive", timeoutMs: 2_000 }).catch(() => []);
         if (active === true) {
@@ -261,16 +265,41 @@ const screenLocked = async (bus: DBusConnection): Promise<boolean> => {
     return false;
 };
 
-// Whether the screen locks within a moment of a session's end, looked at a few times since the order is not promised,
-// or the bus went away (a logout): either way the end was not the person's answer.
-const screenLocks = async (bus: DBusConnection): Promise<boolean> => {
-    for (let look = 0; look < 6; look++) {
-        if (bus.closed || (await screenLocked(bus))) {
-            return true;
-        }
-        await sleep(250);
+// How long after a session's end the lock is waited for: the desktop does not promise which it reports first.
+export const LOCK_WAIT_MS = 1_500;
+
+// Whether the screen locks within a moment of a session's end, or the bus went away (a logout): either way the end was not
+// the person's answer. (2026-12-07) Heard as the saver's ActiveChanged signal, where it was asked six times 250 ms apart.
+export const screenLocks = async (bus: LockBus): Promise<boolean> => {
+    if (bus.closed) {
+        return true;
     }
-    return false;
+    return await new Promise<boolean>((resolve) => {
+        let done = false;
+        const stops: (() => void)[] = [];
+        const finish = (locked: boolean): void => {
+            if (done) {
+                return;
+            }
+            done = true;
+            clearTimeout(timer);
+            for (const stop of stops) {
+                stop();
+            }
+            resolve(locked);
+        };
+        const timer = setTimeout(() => finish(false), LOCK_WAIT_MS);
+        bus.onClose(() => finish(true));
+        // Subscribed before the question is asked, so a lock between the two is heard rather than missed.
+        for (const saver of SAVERS) {
+            void bus.subscribe({ interface: saver.interface, member: "ActiveChanged" }, ([active]) => active === true && finish(true)).then(
+                (stop) => (done ? stop() : stops.push(stop)),
+                // allow(silent-catch): a bus that will not deliver this saver's signal still answers the question below
+                () => undefined,
+            );
+        }
+        void screenLocked(bus).then((locked) => locked && finish(true));
+    });
 };
 
 /* The portal session of one session bus: opened at the first input, asked for once, held until idle, stopped, or the

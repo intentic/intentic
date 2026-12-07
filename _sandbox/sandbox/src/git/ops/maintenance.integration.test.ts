@@ -1,6 +1,8 @@
+import { execFileSync } from "node:child_process";
 import { mkdir, mkdtemp, rm, utimes, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
+import { defaultGit, type GitRunner } from "@intentic/base/git";
 import { createLogger } from "../../logger.js";
 import { workspacePaths } from "../../workspace/workspace.js";
 import { runGitMaintenance } from "./maintenance.js";
@@ -14,12 +16,16 @@ afterEach(async () => {
     }
 });
 
-// A workspace root with one nested repo: enough to prove the pass reaches BOTH, which is the whole of its job.
+// A workspace root with one nested repo: enough to prove the pass reaches BOTH, which is the whole of its job. Each has
+// a git dir on disk, the nested one out of tree as the daemon keeps it; what is in them is the stand-in git's to answer.
 const setup = async (): Promise<string> => {
     const work = await mkdtemp(join(tmpdir(), "intentic-maintenance-"));
     tempDirs.push(work);
+    const gitDir = await mkdtemp(join(tmpdir(), "intentic-maintenance-gitdir-"));
+    tempDirs.push(gitDir);
+    await mkdir(join(work, ".git"));
     await mkdir(join(work, "intent"), { recursive: true });
-    await writeFile(join(work, "intent", ".git"), "gitdir: /history/gits/intent\n");
+    await writeFile(join(work, "intent", ".git"), `gitdir: ${gitDir}\n`);
     return work;
 };
 
@@ -102,6 +108,66 @@ test("one failing task costs only itself", async () => {
 
     const withoutCommitGraph = ALL_TASKS.filter((task) => task !== "--task=commit-graph");
     expect(ran).toEqual([...withoutCommitGraph, ...withoutCommitGraph]);
+});
+
+// It used to be, every hour, and every task failed: a root git cannot find a repository in, or only one above it.
+test("a workspace root nobody made a repository in is never handed to git", async () => {
+    const work = await mkdtemp(join(tmpdir(), "intentic-maintenance-none-"));
+    tempDirs.push(work);
+    const asked: string[] = [];
+    await runGitMaintenance(workspacePaths(work), logger, async (_dir, args) => {
+        asked.push(args.join(" "));
+        return packed;
+    });
+    expect(asked).toEqual([]);
+});
+
+describe("a repository nothing has written to since its last pass", () => {
+    const commit = (dir: string, ...args: string[]): void =>
+        void execFileSync("git", ["-c", "user.email=t@t", "-c", "user.name=t", ...args], { cwd: dir, encoding: "utf8" });
+    // A real repository with one commit, as the workspace root is: the stamp is read off what real git writes.
+    const realRepo = async (): Promise<string> => {
+        const work = await mkdtemp(join(tmpdir(), "intentic-maintenance-real-"));
+        tempDirs.push(work);
+        commit(work, "init", "-q", "-b", "main");
+        await writeFile(join(work, "f"), "1\n");
+        commit(work, "add", "f");
+        commit(work, "commit", "-qm", "one");
+        return work;
+    };
+    // One pass through real git, answering what it asked git for; `fail` names a task that fails this time.
+    const passOver = async (work: string, fail?: string): Promise<string[]> => {
+        const asked: string[] = [];
+        const recording: GitRunner = async (dir, args, env) => {
+            asked.push(args.join(" "));
+            if (fail !== undefined && args.includes(fail)) {
+                throw new Error(`error: task '${fail}' failed`);
+            }
+            return defaultGit(dir, args, env);
+        };
+        await runGitMaintenance(workspacePaths(work), logger, recording);
+        return asked;
+    };
+
+    test("is skipped without a git, and a commit, or a branch, sets the next pass off again", async () => {
+        const work = await realRepo();
+        expect(await passOver(work)).toContain("maintenance run --quiet --task=pack-refs");
+        expect(await passOver(work)).toEqual([]);
+        await writeFile(join(work, "f"), "2\n");
+        commit(work, "commit", "-qam", "two");
+        expect(await passOver(work)).toContain("maintenance run --quiet --task=loose-objects");
+        expect(await passOver(work)).toEqual([]);
+        commit(work, "branch", "side");
+        expect(await passOver(work)).toContain("maintenance run --quiet --task=pack-refs");
+        expect(await passOver(work)).toEqual([]);
+    });
+
+    test("is not, where a task failed in its last pass: that pass is run again", async () => {
+        const work = await realRepo();
+        expect(await passOver(work, "--task=commit-graph")).toContain("maintenance run --quiet --task=commit-graph");
+        expect(await passOver(work)).toContain("maintenance run --quiet --task=commit-graph");
+        expect(await passOver(work)).toEqual([]);
+    });
 });
 
 // git takes objects/maintenance.lock for every run and skips, silently and exiting 0, while it exists: a lock left by a

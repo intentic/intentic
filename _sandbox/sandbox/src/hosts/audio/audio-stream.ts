@@ -233,6 +233,7 @@ const endAll = (state: StreamState, reason: AudioEndReason, message: string | un
 
 const run = async (state: StreamState): Promise<void> => {
     let failures = 0;
+    // allow(product-polling): reconnect backoff after a device stream dropped; each try waits on the stream's own events.
     while (!state.closed) {
         const { verdict, heard } = await connectOnce(state);
         if (state.closed) {

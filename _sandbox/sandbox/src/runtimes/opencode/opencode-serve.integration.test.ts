@@ -1,20 +1,14 @@
-import { readFileSync } from "node:fs";
 import { mkdtemp, readFile, rm, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { advanceTimersByTimeAsync, SETTLES, waitFor } from "@intentic/testing/bun";
-import { requires } from "@intentic/testing/requires";
-import { carriesStamp, SPAWN_STAMP_ENV } from "../../workload/workload-class.js";
-import { processAlive, type ServedServer, spawnOpencodeServe, waitForExit } from "./opencode-serve.js";
+import { processAlive, type ServedProcess, type ServedServer, spawnOpencodeServe, waitForExit } from "./opencode-serve.js";
 
 // `spawnOpencodeServe` against a stand-in `opencode`: a shell script in a temp dir that records what it was started with,
 // says what the real one says (or fails as the real one can), then sleeps under the same pid until it is ended.
 
-const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/;
 // What 2.0.26 prints once it accepts connections.
 const LISTENING = "server listening on http://127.0.0.1:41235";
-
-const linuxProc = requires(process.platform === "linux", "Linux /proc, where the grace kill reads a process's spawn stamp");
 
 let dir = "";
 const started: ServedServer[] = [];
@@ -46,7 +40,6 @@ const standIn = async (body: string): Promise<string> => {
         record("pid", "$$"),
         record("args", "$*"),
         record("password", "$OPENCODE_SERVER_PASSWORD"),
-        record("stamp", `$${SPAWN_STAMP_ENV}`),
         record("xdg", "$XDG_DATA_HOME"),
         body,
         "",
@@ -80,7 +73,14 @@ const tracked = <T>(promise: Promise<T>): (() => boolean) => {
 
 const exitOf = (served: ServedServer): Promise<string> => new Promise((resolve) => served.onExit(resolve));
 
-test("a server that prints its address is handed back with it, a per-boot basic credential, and its pid and stamp", async () => {
+const processOf = (served: ServedServer): ServedProcess => {
+    if (served.process === undefined) {
+        throw new Error("the stand-in was started without a pid");
+    }
+    return served.process;
+};
+
+test("a server that prints its address is handed back with it, a per-boot basic credential, and its pid", async () => {
     const binary = await standIn(`echo '${LISTENING}'\nexec sleep 60`);
 
     const served = await serve(binary, { env: { XDG_DATA_HOME: "/data/xdg" } });
@@ -90,25 +90,23 @@ test("a server that prints its address is handed back with it, a per-boot basic 
     // 24 random bytes, base64url: nothing a header or a shell would need escaped.
     expect(password).toMatch(/^[A-Za-z0-9_-]{32}$/);
     expect(served.headers).toEqual({ authorization: `Basic ${Buffer.from(`opencode:${password}`).toString("base64")}` });
-    const stamp = await recorded("stamp");
-    expect(stamp).toMatch(UUID);
-    expect(served.process).toEqual({ pid: Number(await recorded("pid")), stamp });
+    expect(served.process?.pid).toBe(Number(await recorded("pid")));
     expect(await recorded("args")).toBe("serve --hostname 127.0.0.1 --port 0");
     expect(await recorded("xdg")).toBe("/data/xdg");
-    // Handed to the child alone: the daemon's own environment never holds the password or the stamp.
-    expect(Object.keys(process.env).filter((key) => key === "OPENCODE_SERVER_PASSWORD" || key === SPAWN_STAMP_ENV)).toEqual([]);
+    // Handed to the child alone: the daemon's own environment never holds the password.
+    expect(Object.keys(process.env).filter((key) => key === "OPENCODE_SERVER_PASSWORD")).toEqual([]);
 });
 
-test("every boot mints its own password and stamp, and asks for the port it is given", async () => {
+test("every boot mints its own password, and asks for the port it is given", async () => {
     const binary = await standIn(`echo '${LISTENING}'\nexec sleep 60`);
-    const first = await serve(binary);
+    await serve(binary);
     const firstPassword = await recorded("password");
 
     const second = await serve(binary, { port: 4096 });
 
     expect(await recorded("args")).toBe("serve --hostname 127.0.0.1 --port 4096");
     const secondPassword = await recorded("password");
-    expect([secondPassword === firstPassword, second.process?.stamp === first.process?.stamp]).toEqual([false, false]);
+    expect(secondPassword).not.toBe(firstPassword);
     expect(second.headers).toEqual({ authorization: `Basic ${Buffer.from(`opencode:${secondPassword}`).toString("base64")}` });
 });
 
@@ -184,97 +182,71 @@ test("close sends SIGTERM, and waitForExit returns once the server is gone", asy
     const exited = exitOf(served);
 
     served.close();
-    await waitForExit(served.process ?? { pid: 0, stamp: "" }, processAlive);
+    await waitForExit(processOf(served));
 
     expect(await exited).toBe(`OpenCode's server exited (SIGTERM). It said: ${LISTENING}`);
     expect(processAlive(served.process?.pid ?? 0)).toBe(false);
 });
 
 // On CI the real server ran the SIGTERM handlers it had installed and stayed up; the stand-in ignores SIGTERM outright.
-test.skipIf(!linuxProc.runs)(linuxProc.title("waitForExit kills a server that outlives SIGTERM once the three-second grace is over"), async () => {
+test("waitForExit kills a server that outlives SIGTERM once the three-second grace is over, and returns on its exit", async () => {
     const binary = await standIn(`trap '' TERM\necho '${LISTENING}'\nexec sleep 60`);
     const served = await serve(binary);
     const exited = exitOf(served);
-    const pid = served.process?.pid ?? 0;
+    const pid = processOf(served).pid;
     jest.useFakeTimers();
 
     served.close();
-    const waiting = waitForExit(served.process ?? { pid: 0, stamp: "" }, processAlive);
+    const waiting = waitForExit(processOf(served));
     await advanceTimersByTimeAsync(2_999);
     expect(processAlive(pid)).toBe(true);
-    // The wait polls on a 20 ms timer, and on a loaded host the poll after one that fired can be scheduled only once the
-    // clock has stepped on, so stopping it at exactly 3 s could leave the poll that finds the grace over unfired, and the
-    // stand-in to sleep out its minute (run 37926641292). The clock moves on in poll-sized steps until the kill is heard;
-    // a kill at or after the grace is what it holds, which the 2 999 ms look above already bounds from below.
-    const heard = tracked(exited);
-    for (let step = 0; step < 50 && !heard(); step += 1) {
-        // each step must land before the next is taken
-        await advanceTimersByTimeAsync(20);
-    }
+    await advanceTimersByTimeAsync(1);
 
+    // The kill is sent the moment the grace ends, and the exit it causes ends the wait: nothing is looked at again.
     expect(await exited).toBe(`OpenCode's server exited (SIGKILL). It said: ${LISTENING}`);
-    // The wait looks again on its next poll and finds it gone.
-    await advanceTimersByTimeAsync(20);
     await waiting;
 });
 
-// A look at /proc/<pid>/environ taken while the process is mid-exec reads it empty, with no stamp, and the stand-in's own
-// `exec sleep` is such an exec: one look latched for good let it sleep out its minute (run 38916025727, Pacific/Niue).
-test.skipIf(!linuxProc.runs)(linuxProc.title("waitForExit looks for the stamp again when a look past the grace misses it"), async () => {
-    const binary = await standIn(`trap '' TERM\necho '${LISTENING}'\nexec sleep 60`);
-    const served = await serve(binary);
-    const exited = exitOf(served);
-    // The stand-in says it listens BEFORE its own `exec sleep`, and on a loaded runner that exec was still under way as
-    // the looks began, so six more of them read the empty environ (run 39823305195). Waited out on the real clock, until
-    // the process is `sleep` and carries its stamp, so the one miss below is the one this test forces.
-    const own = served.process ?? { pid: 0, stamp: "" };
-    await waitFor(() => expect([readFileSync(`/proc/${String(own.pid)}/comm`, "utf8").trim(), carriesStamp(own.pid, own.stamp)]).toEqual(["sleep", true]), {
-        timeout: 5_000,
-    });
-    // The first look past the grace misses, as one landing inside an exec does; every later one reads the real environ.
-    const looks: boolean[] = [];
-    const carries = (pid: number, stamp: string): boolean => {
-        const seen = looks.length > 0 && carriesStamp(pid, stamp);
-        looks.push(seen);
-        return seen;
-    };
+// A stand-in for the served process, whose exit the test decides and whose kills it counts.
+const heldProcess = () => {
+    const exit = Promise.withResolvers<void>();
+    const kills: NodeJS.Signals[] = [];
+    const served: ServedProcess = { pid: 0, exited: exit.promise, kill: (signal) => void kills.push(signal) };
+    return { served, kills, exit: () => exit.resolve() };
+};
+
+test("waitForExit leaves a server that exits within the grace unkilled", async () => {
     jest.useFakeTimers();
+    const held = heldProcess();
 
-    served.close();
-    const waiting = waitForExit(served.process ?? { pid: 0, stamp: "" }, processAlive, carries);
-    await advanceTimersByTimeAsync(2_999);
-    expect(looks).toEqual([]);
-    const heard = tracked(exited);
-    for (let step = 0; step < 50 && !heard(); step += 1) {
-        // each step must land before the next is taken
-        await advanceTimersByTimeAsync(20);
-    }
-
-    expect(await exited).toBe(`OpenCode's server exited (SIGKILL). It said: ${LISTENING}`);
-    expect(looks).toEqual([false, true]);
-    await advanceTimersByTimeAsync(20);
+    const waiting = waitForExit(held.served);
+    const settled = tracked(waiting);
+    await advanceTimersByTimeAsync(2_000);
+    expect(settled()).toBe(false);
+    held.exit();
     await waiting;
+
+    expect(held.kills).toEqual([]);
+    expect(jest.getTimerCount()).toBe(0);
 });
 
-// A pid the kernel has handed to something else no longer carries this boot's stamp, and must not be killed for it.
-test.skipIf(!linuxProc.runs)(
-    linuxProc.title("waitForExit never kills a process without the boot's stamp, and gives up after ten seconds"),
-    async () => {
-        const binary = await standIn(`trap '' TERM\necho '${LISTENING}'\nexec sleep 60`);
-        const served = await serve(binary);
-        const pid = served.process?.pid ?? 0;
-        jest.useFakeTimers();
+test("waitForExit gives up ten seconds in when even the kill does not end the server", async () => {
+    jest.useFakeTimers();
+    const held = heldProcess();
 
-        const waiting = waitForExit({ pid, stamp: "a-stamp-this-process-never-carried" }, processAlive);
-        const settled = tracked(waiting);
-        await advanceTimersByTimeAsync(9_999);
-        expect([settled(), processAlive(pid)]).toEqual([false, true]);
-        await advanceTimersByTimeAsync(1);
+    const waiting = waitForExit(held.served);
+    const settled = tracked(waiting);
+    await advanceTimersByTimeAsync(2_999);
+    expect(held.kills).toEqual([]);
+    await advanceTimersByTimeAsync(1);
+    expect(held.kills).toEqual(["SIGKILL"]);
+    await advanceTimersByTimeAsync(6_999);
+    expect(settled()).toBe(false);
+    await advanceTimersByTimeAsync(1);
 
-        await expect(waiting).rejects.toThrow(new Error("OpenCode's previous runtime has not finished stopping. Retry once it exits."));
-        expect(processAlive(pid)).toBe(true);
-    },
-);
+    await expect(waiting).rejects.toThrow(new Error("OpenCode's previous runtime has not finished stopping. Retry once it exits."));
+    expect(held.kills).toEqual(["SIGKILL"]);
+});
 
 test("processAlive reads a running process as alive, one that may not be signalled too, and an ended one as gone", async () => {
     const binary = await standIn("exit 0");

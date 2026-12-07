@@ -242,6 +242,7 @@ const LAND_POLL_MS = 50;
 
 const landed = async (registry: ReadonlyMap<string, AgentControl>, ref: string, expected: string): Promise<boolean> => {
     const deadline = Date.now() + LAND_WAIT_MS;
+    // allow(product-polling): dev-only agent controls: a setting that loads before it applies, waited for within LAND_WAIT_MS
     for (;;) {
         await nextTick();
         const value = registry.get(ref)?.state()[`value`];
@@ -305,6 +306,7 @@ const steady = async (registry: ReadonlyMap<string, AgentControl>): Promise<void
     const deadline = Date.now() + STEADY_CAP_MS;
     const count = (): number => locate(registry).filter((located) => located.visible).length;
     let before = count();
+    // allow(product-polling): dev-only agent controls: a view drawing its chunks has no done event, so its controls are counted until two counts agree, within STEADY_CAP_MS
     while (Date.now() < deadline) {
         await sleep(STEADY_POLL_MS);
         const now = count();

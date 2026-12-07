@@ -1,6 +1,7 @@
 import { DesktopError } from "../types.js";
 import type { DBusScalar, DBusValue } from "./dbus-wire.js";
-import { parseStreams, requestPath, streamPoint } from "./portal.js";
+import { advanceTimersByTimeAsync } from "@intentic/testing/bun";
+import { LOCK_WAIT_MS, type LockBus, parseStreams, requestPath, screenLocks, streamPoint } from "./portal.js";
 
 /* Where a screenshot pixel lands in the Remote Desktop portal's streams: GNOME reads a stream position in the monitor's
    own pixels, KDE in layout pixels, and a screenshot is in the screen's own. */
@@ -51,4 +52,69 @@ test("Start's streams read into nodes, places and sizes", () => {
 
 test("a request answers on a path built from the caller's bus name", () => {
     expect(requestPath(":1.42", "intentic_9_1")).toBe("/org/freedesktop/portal/desktop/request/1_42/intentic_9_1");
+});
+
+/* (2026-12-07) Whether a session's end was the screen locking: heard as the saver's ActiveChanged signal within a
+   moment, or read off GetActive when it had already locked, rather than asked six times 250 ms apart. */
+describe("the lock after a session ends", () => {
+    afterEach(() => jest.useRealTimers());
+
+    const fakeBus = (activeNow: boolean) => {
+        const handlers = new Set<Parameters<LockBus["subscribe"]>[1]>();
+        const closers: (() => void)[] = [];
+        let asked = 0;
+        const bus: LockBus = {
+            closed: false,
+            call: async () => {
+                asked += 1;
+                return await Promise.resolve([activeNow]);
+            },
+            subscribe: async (_match, handler) => {
+                handlers.add(handler);
+                return await Promise.resolve(() => void handlers.delete(handler));
+            },
+            onClose: (handler) => void closers.push(() => handler(new Error("gone"))),
+        };
+        const signal = (active: boolean): void => {
+            for (const handler of handlers) {
+                handler([active], { type: 4, flags: 0, serial: 0, signature: "b", body: [active] });
+            }
+        };
+        return { bus, signal, close: () => closers.forEach((close) => close()), handlers, asked: () => asked };
+    };
+
+    test("a lock signalled just after the end is the lock, and nothing is asked again", async () => {
+        jest.useFakeTimers();
+        const fake = fakeBus(false);
+        const locks = screenLocks(fake.bus);
+        await advanceTimersByTimeAsync(300);
+        fake.signal(true);
+        expect(await locks).toBe(true);
+        expect(fake.asked()).toBe(2);
+        expect(fake.handlers.size).toBe(0);
+    });
+
+    test("a screen already locked answers at once", async () => {
+        expect(await screenLocks(fakeBus(true).bus)).toBe(true);
+    });
+
+    test("no lock within the moment is the person's own answer; an unlock signal is not a lock", async () => {
+        jest.useFakeTimers();
+        const fake = fakeBus(false);
+        const locks = screenLocks(fake.bus);
+        await advanceTimersByTimeAsync(10);
+        fake.signal(false);
+        await advanceTimersByTimeAsync(LOCK_WAIT_MS);
+        expect(await locks).toBe(false);
+        expect(jest.getTimerCount()).toBe(0);
+    });
+
+    test("the bus going away (a logout) counts as the lock", async () => {
+        jest.useFakeTimers();
+        const fake = fakeBus(false);
+        const locks = screenLocks(fake.bus);
+        await advanceTimersByTimeAsync(10);
+        fake.close();
+        expect(await locks).toBe(true);
+    });
 });

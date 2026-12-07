@@ -1172,6 +1172,7 @@ const watchGeneration = async (log: Log): Promise<"done" | "stalled"> => {
     const loop = watchLoop(log, generation);
     let timer: NodeJS.Timeout | undefined;
     const stall = new Promise<"stalled">((resolve) => {
+        // allow(product-polling): a stall watchdog over the watcher's own loop: a step that hangs raises no event
         timer = setInterval(() => {
             if (watcherStalled(generation.progress, Date.now())) {
                 resolve("stalled");
@@ -1226,6 +1227,9 @@ const watchLoop = async (log: Log, generation: Generation): Promise<void> => {
     if (watch === undefined) {
         return;
     }
+    // allow(product-polling): a sandbox's daemon pushes no change to its ports (GET /ports is the only way to learn of
+    // a new dev server); POLL_MS apart, backed off per pairing while unreachable (pollBackoffMs), skipped while asleep,
+    // and ended early by `wakeWatcher`; file changes already come pushed (sync-changes.ts)
     for (let tick = 0; watch.live(); tick += 1) {
         // the tick loop itself, serial by definition
         if ((await watchTick(watch, tick)) === "stop") {

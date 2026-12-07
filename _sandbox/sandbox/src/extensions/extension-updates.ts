@@ -598,6 +598,7 @@ export const refreshUpdatesIfStale = (services: Services): void => {
 export const startExtensionUpdateWatch = (services: Services): { stop: () => void } => {
     const initial = setTimeout(() => refreshUpdatesIfStale(services), 60_000);
     initial.unref();
+    // allow(product-polling): a wall-clock schedule against registries that push nothing; the list read's staleness refresh is the floor for a sandbox somebody looks at.
     const timer = setInterval(
         () => void checkExtensionUpdates(services).catch((error: unknown) => services.logger.warn({ err: error }, "extension update check failed")),
         CHECK_INTERVAL_MS,

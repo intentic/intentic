@@ -103,6 +103,36 @@ const RUNTIME_DOMAINS = [
     // every member hears it: each window reads back its own caller's drafts (agents.drafts). The key is the editor's draft
     // store's, which reads them back itself rather than through a cached query (models/conversations/drafts/).
     { domain: "drafts", invalidates: [["drafts"]] },
+
+    // The pushes below replaced an editor timer each (2026-12-07): every one is state the daemon itself moves, which a
+    // page used to ask about every few seconds while it waited.
+
+    // An environment export starting, landing or failing (portability/exports.ts): the export card's list, under /history.
+    { domain: "bundles", invalidates: [["bundle-exports"]] },
+
+    // A model connection's tool-call test starting or landing its verdict (endpoints/endpoint-tool-calls.ts).
+    { domain: "endpoints", invalidates: [["endpoint-tool-calls"]] },
+
+    // Local model weights moving: a download's bytes (folded by the feed's window), its end, a delete.
+    { domain: "local-models", invalidates: [["local-model-fit"]] },
+
+    // A credential ask raised to the owner's computers, or answered there (secrets/device/keyring-needs.ts): the waiting
+    // list Secrets draws, kept under the auth root no file push watches.
+    { domain: "keyring-needs", invalidates: [["secrets-wants"]] },
+
+    // This sandbox's listing heard back from the platform's directory (s2s/directory/directory-listing.ts).
+    { domain: "directory", invalidates: [["s2s-listing"]] },
+
+    // A desktop sync agent filed a report (POST /system/sync/report), the only way "its watcher stopped" is learned.
+    { domain: "sync", invalidates: [["sync-health"]] },
+
+    // A git command run (a push, a stage-all or commit-all) moved: started, a phase passed, settled. No cached read: the
+    // page following one waits on this frame instead of asking every half second (policy/command-run.ts `changed`).
+    { domain: "git-runs", invalidates: [["git-runs"]] },
+
+    // A rebuild or a checkout's swap waiting for the agents to go idle moved on (hosts/idle/): handed to the device, let
+    // through, failed, withdrawn. /environment carries it; the agents it still waits on ride the roster's own frames.
+    { domain: "environment", invalidates: [["environment"]] },
 ] as const satisfies readonly RuntimeDomainBinding[];
 
 export const RUNTIME_DOMAIN_BINDINGS: readonly RuntimeDomainBinding[] = RUNTIME_DOMAINS;

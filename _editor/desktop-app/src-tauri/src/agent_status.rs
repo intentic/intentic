@@ -1,4 +1,5 @@
-use std::time::Duration;
+use std::sync::Mutex;
+use std::time::{Duration, Instant};
 
 use tauri::menu::MenuItem;
 use tauri::{AppHandle, Manager, Wry};
@@ -8,9 +9,14 @@ use crate::scripts;
 /* THE MACHINE AGENT'S OWN ROW IN THE TRAY — whether this device's `intentic-machine` loop is alive, and what it is serving. */
 pub struct TrayAgent(pub MenuItem<Wry>);
 
-/// How often the row is refreshed. Status is a local process spawn (the agent asks Mutagen about its sessions),
+/// How often the row is refreshed where the tray cannot say it is about to be looked at (Linux: the appindicator tells
+/// the app nothing when its menu opens). Status is a local process spawn (the agent asks Mutagen about its sessions),
 /// so it is cheap but not free; the facts it reports move in minutes.
 const REFRESH_EVERY: Duration = Duration::from_secs(60);
+
+/// Where the tray says it is about to be looked at (Windows, macOS: the pointer on its icon, a press on it), the row is
+/// read then, and not again within this, however the pointer comes and goes.
+const LOOKED_AT_MOST: Duration = Duration::from_secs(10);
 
 /// The row's text for one probe result. `None` = no agent installed, which is an ordinary state for a machine
 /// that only runs sandboxes — said plainly rather than hidden, so the row keeps its place in the menu.
@@ -59,21 +65,64 @@ async fn refresh(app: &AppHandle) {
     }
 }
 
-/// Keep the row current for the life of the process. First probe straight away — the menu can be opened within
-/// seconds of login, and "checking…" is only the honest text until there has been time to ask.
+/// Keep the row current. First probe straight away — the menu can be opened within seconds of login, and "checking…"
+/// is only the honest text until there has been time to ask. Then again whenever the reader is about to look at it
+/// ([`about_to_look`]); only where the tray never says so, on a timer. (2026-12-07) It was a spawn every minute
+/// everywhere, for the life of the process, menu open or not.
 pub fn start(app: &AppHandle) {
     let app = app.clone();
     tauri::async_runtime::spawn(async move {
-        loop {
-            refresh(&app).await;
-            tokio::time::sleep(REFRESH_EVERY).await;
+        refresh(&app).await;
+        if cfg!(target_os = "linux") {
+            // allow(product-polling): libappindicator tells the app nothing when its menu opens, and the agent has no change stream; once a minute, as before, only on Linux
+            loop {
+                tokio::time::sleep(REFRESH_EVERY).await;
+                refresh(&app).await;
+            }
         }
     });
 }
 
+/// The tray says its menu may open next (lib.rs: the pointer on its icon, a press on it): the row is read again, unless
+/// it was read within [`LOOKED_AT_MOST`].
+pub fn about_to_look(app: &AppHandle) {
+    static LAST: Mutex<Option<Instant>> = Mutex::new(None);
+    if !due(
+        &mut LAST
+            .lock()
+            .unwrap_or_else(std::sync::PoisonError::into_inner),
+        Instant::now(),
+    ) {
+        return;
+    }
+    let app = app.clone();
+    tauri::async_runtime::spawn(async move {
+        refresh(&app).await;
+    });
+}
+
+/// Whether a look at `now` reads the row again, after the last one at `last` (which it then becomes). Pure but for `last`.
+fn due(last: &mut Option<Instant>, now: Instant) -> bool {
+    if last.is_some_and(|at| now.saturating_duration_since(at) < LOOKED_AT_MOST) {
+        return false;
+    }
+    *last = Some(now);
+    true
+}
+
 #[cfg(test)]
 mod tests {
-    use super::row_text;
+    use super::{due, row_text, LOOKED_AT_MOST};
+    use std::time::{Duration, Instant};
+
+    #[test]
+    fn a_pointer_that_comes_and_goes_reads_the_row_once_in_a_while() {
+        let start = Instant::now();
+        let mut last = None;
+        assert!(due(&mut last, start));
+        assert!(!due(&mut last, start + Duration::from_secs(1)));
+        assert!(due(&mut last, start + LOOKED_AT_MOST));
+    }
 
     #[test]
     fn displays_the_agents_own_sentence_verbatim() {

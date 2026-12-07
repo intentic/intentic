@@ -395,6 +395,7 @@ const poll = async (slug: string, hostId: string): Promise<void> => {
     // the two silences above — never how long a reader has been waiting.
     timers.set(
         slug,
+        // allow(product-polling): a rebuild running on the owner's device, whose log is read only when asked; it goes on out of sight, since its silence deadline (ABANDON_S) counts from the last read
         setTimeout(() => void poll(slug, hostId), POLL_MS),
     );
 };

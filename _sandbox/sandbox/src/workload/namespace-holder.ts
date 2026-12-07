@@ -304,6 +304,7 @@ export const namespaceHolderReady = (
             : `namespace setup did not finish within ${seconds(clock.capMs)}${factsClause(facts(activity))}`;
         finish(new NamespaceSetupError(overdue, message, facts(activity)));
     };
+    // allow(product-polling): the setup's stall and cap deadline clock, only while one namespace setup runs.
     const timer = setInterval(() => {
         clock.tick();
         if (!judging && clock.overdue() !== undefined) {

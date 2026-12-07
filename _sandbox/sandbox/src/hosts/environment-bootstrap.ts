@@ -1,4 +1,4 @@
-import { type Periodic, startPeriodic } from "@intentic/base/async";
+import { startPeriodic } from "@intentic/base/async";
 import {
     HOST_NATIVE_ENVIRONMENT,
     type DeviceFacts,
@@ -13,6 +13,7 @@ import type { PeerState } from "../peers/peer-hub.js";
 import { agentInstallLine, codedInstallLine, exitingLine } from "./device-commands.js";
 import { callTool } from "./device-reports.js";
 import { hostConnectionOf } from "./host-connection.js";
+import { whileHostsConnected } from "./connected/while-hosts.js";
 import { errorMessage } from "@intentic/base/errors";
 
 // Enroll the PC's other environments under the same card: Windows -> listed WSL distros, or WSL -> Windows; only the daemon mints pairings.
@@ -222,10 +223,17 @@ export const reviveSilentWindows = async (services: Services): Promise<void> => 
     }
 };
 
-/** The clock behind reviveSilentWindows, disposed with the daemon. */
-export const startWindowsRevival = (services: Services): Periodic =>
-    startPeriodic({
-        everyMs: REVIVE_SWEEP_MS,
-        run: () => reviveSilentWindows(services),
-        onError: (error) => services.logger.warn({ err: error }, "hosts: could not look for a Windows side gone silent beside its distro"),
-    });
+/** The clock behind reviveSilentWindows, only while a computer is connected (it has nothing to look at otherwise); answers its stop. */
+export const startWindowsRevival = (services: Services): (() => void) =>
+    whileHostsConnected(
+        () => services.hostHub.connected(),
+        () => {
+            // allow(product-polling): a PC's Windows side can drop while its WSL distro stays connected, which no connect event says; only while a computer is connected.
+            const loop = startPeriodic({
+                everyMs: REVIVE_SWEEP_MS,
+                run: () => reviveSilentWindows(services),
+                onError: (error) => services.logger.warn({ err: error }, "hosts: could not look for a Windows side gone silent beside its distro"),
+            });
+            return () => loop.dispose();
+        },
+    );

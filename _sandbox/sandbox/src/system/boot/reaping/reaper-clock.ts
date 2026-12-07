@@ -1,0 +1,79 @@
+import { ONE_SHOT_OWNER } from "../../../seams/workload-stamp.js";
+import type { ScannedProcess } from "../../resources/process-scan.js";
+import { DEADLINE_SLACK_MS } from "../generation-sweep.js";
+
+/* WHEN THE REAPER LOOKS AGAIN (2026-12-07). It looked every minute whatever there was, listing tmux twice each time: 120
+   processes an idle hour on a sandbox holding nothing to reap. Now a pass runs on the events that make something
+   reapable (a run beginning or settling, tmux saying a session, pane or client changed, an archive or discard), and the
+   next is due only for what the last one left on a clock of its own, which no event announces coming due:
+   - a minute on, as before, while work is in flight (what it starts announces nothing: a browser, a detached process),
+     a session of an agent's is left (its idle and stop clocks), a browser runs, a leftover waits out its grace or a
+     forced reap's survivors their SIGKILL, a one-shot helper of its group runs (its parent may die unannounced), or a holder outside
+     tmux (a dev preview, whose idle stop rides the pass);
+   - at the soonest instant one is due, for a detached child's deadline and a young process an untagged pane shields;
+   - never, on a sandbox holding none of these. */
+
+// What one pass left behind, as the clock reads it.
+export interface PassLeft {
+    // Something above that keeps the minute's look.
+    readonly held: boolean;
+    // The soonest instant something comes due, when one does.
+    readonly dueAt: number | undefined;
+}
+
+export const NOTHING_LEFT: PassLeft = { held: false, dueAt: undefined };
+
+const soonest = (a: number | undefined, b: number | undefined): number | undefined => (a === undefined ? b : b === undefined ? a : Math.min(a, b));
+
+/** Two passes' worth (or a pass's parts) as one: held if either is, due at the sooner. */
+export const bothLeft = (a: PassLeft, b: PassLeft): PassLeft => ({ held: a.held || b.held, dueAt: soonest(a.dueAt, b.dueAt) });
+
+/**
+ * What the scanned processes leave on a clock: a one-shot helper in the daemon's process group, the only kind the sweep
+ * can reap, holds the minute; a detached child anywhere is due past its deadline, which the sweep ends whoever started it.
+ */
+export const processesLeft = (scanned: readonly Pick<ScannedProcess, "owner" | "pgrp" | "stamps">[], group: number): PassLeft => {
+    let dueAt: number | undefined;
+    let held = false;
+    for (const { owner, pgrp, stamps } of scanned) {
+        held ||= owner === ONE_SHOT_OWNER && pgrp === group;
+        if (stamps?.deadlineAt !== undefined && stamps.detached !== undefined) {
+            dueAt = soonest(dueAt, stamps.deadlineAt + DEADLINE_SLACK_MS + 1);
+        }
+    }
+    return { held, dueAt };
+};
+
+/** When the next pass is due: a minute on while anything holds, else the soonest due instant, else never. */
+export const nextPassAt = (left: PassLeft, now: number, everyMs: number): number | undefined =>
+    soonest(left.held ? now + everyMs : undefined, left.dueAt === undefined ? undefined : Math.max(left.dueAt, now));
+
+export interface PassClock {
+    /** The next pass at `at`, replacing any armed; none when undefined. */
+    readonly set: (at: number | undefined) => void;
+    readonly stop: () => void;
+}
+
+export const createPassClock = (run: () => void): PassClock => {
+    let timer: ReturnType<typeof setTimeout> | undefined;
+    const clear = (): void => {
+        clearTimeout(timer);
+        timer = undefined;
+    };
+    return {
+        set: (at) => {
+            clear();
+            if (at === undefined) {
+                return;
+            }
+            // allow(product-polling): armed only for what a pass left on a clock of its own (work in flight, an agent's session, a browser, a leftover in its grace, a deadline), none of which announces coming due; on a sandbox holding none it is not armed.
+            timer = setTimeout(() => {
+                timer = undefined;
+                run();
+            }, Math.max(0, at - Date.now()));
+            // The reaper must never be what keeps the daemon alive.
+            timer.unref();
+        },
+        stop: clear,
+    };
+};

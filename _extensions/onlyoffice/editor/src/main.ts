@@ -103,6 +103,8 @@ const applyGuardsWhileBooting = (hooks: FrameHooks, opened: () => boolean): (() 
         }
     };
     const began = Date.now();
+    // allow(product-polling): the vendor editor builds its frame and globals with no hook to say so; only while it boots,
+    // ended once the guards a document needs are in and it opened, and capped at GUARD_POLL_LIMIT_MS.
     const poll = window.setInterval(() => {
         apply();
         if ((guarded && opened()) || Date.now() - began > GUARD_POLL_LIMIT_MS) {

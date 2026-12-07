@@ -30,9 +30,11 @@ const MANIFEST = {
     permissions: ["tabs", "sessions", "debugger"],
 };
 
-// The worker. `audio` is a long poll: it answers at once when the tabs' sound changed since `since`, else at the next
-// change or after `waitMs`, so the daemon hears a tab start playing within a round trip without polling. The interval
-// calls an API every 20 s, which keeps an MV3 worker from being stopped for idleness between calls.
+// The worker. `audio` is a long poll: it answers at once when the tabs changed since `since`, else at the next change
+// or after `waitMs`, so the daemon hears a tab start playing within a round trip without polling. A change is a tab's
+// sound or mute, a tab opening or closing, or another tab coming in front (which the window's front reader hears by it:
+// Chromium's DevTools say nothing of a tab switch, front-reader.ts). The interval calls an API every 20 s, which keeps an
+// MV3 worker from being stopped for idleness between calls.
 const WORKER_SOURCE = `"use strict";
 let version = 0;
 const waiters = new Set();
@@ -40,6 +42,7 @@ const bump = () => { version += 1; for (const wake of waiters) wake(); waiters.c
 chrome.tabs.onUpdated.addListener((_id, change) => { if ("audible" in change || "mutedInfo" in change) bump(); });
 chrome.tabs.onCreated.addListener(bump);
 chrome.tabs.onRemoved.addListener(bump);
+chrome.tabs.onActivated.addListener(bump);
 const tabIdOf = async (targetId) => (await chrome.debugger.getTargets()).find((target) => target.id === targetId)?.tabId;
 const sound = async () => {
     const tabs = new Map((await chrome.tabs.query({})).map((tab) => [tab.id, tab]));
@@ -74,6 +77,7 @@ self.intentic = {
         return true;
     },
 };
+// allow(product-polling): Chromium stops an MV3 worker idle for 30 s, and the daemon's long poll lives in it; a keepalive, no work.
 setInterval(() => chrome.runtime.getPlatformInfo(), 20000);
 `;
 
@@ -114,13 +118,25 @@ export interface TabHelper {
 const POLL_WAIT_MS = 20_000;
 // How long a new window is given to start the extension's worker.
 const WORKER_WAIT_MS = 5000;
-// Between two failed polls: a worker restarting is back within a beat, and one that is gone is not asked in a loop.
+// After a failed poll while the worker is still listed (stopping mid-call): it is not asked again in a loop. A worker
+// that is gone is waited for by its own start (the context's serviceworker event).
 const RETRY_MS = 2000;
 
 const isHelper = (worker: Worker): boolean => worker.url().startsWith("chrome-extension://") && worker.url().endsWith(`/${WORKER_FILE}`);
 
 // The worker as it is now: an MV3 worker can be stopped and started again, and each start is a new Worker.
 const workerOf = (context: BrowserContext): Worker | undefined => context.serviceWorkers().find(isHelper);
+
+// After a call that failed: the worker's next start when it is gone (MV3 stops a worker, and each start is a new
+// Worker), or a beat when it is still listed and stopping. Either ends with the window: a closed context ends the wait.
+const workerBack = async (context: BrowserContext): Promise<void> => {
+    if (workerOf(context) !== undefined) {
+        await sleep(RETRY_MS, { unref: true });
+        return;
+    }
+    // allow(silent-catch): the window closing ends the wait; the loop then sees the browser gone and stops.
+    await context.waitForEvent("serviceworker", { predicate: isHelper, timeout: 0 }).catch(() => undefined);
+};
 
 // The helper of a window that loaded it, once its worker is up; undefined when it never comes.
 export const connectTabHelper = async (context: BrowserContext): Promise<TabHelper | undefined> => {
@@ -151,6 +167,7 @@ export const connectTabHelper = async (context: BrowserContext): Promise<TabHelp
             let stopped = false;
             const loop = async (): Promise<void> => {
                 let since = -1;
+                // allow(product-polling): a long poll, not a clock: each call is answered by the worker at the tabs' next change (chrome.tabs events), its 20 s cap being CDP's call budget; a worker gone is waited for by its start event.
                 for (;;) {
                     const answer = await call(SoundSchema.optional(), "audio", [since, POLL_WAIT_MS], undefined);
                     // A window that has gone has no worker to ask again.
@@ -158,7 +175,7 @@ export const connectTabHelper = async (context: BrowserContext): Promise<TabHelp
                         return;
                     }
                     if (answer === undefined) {
-                        await sleep(RETRY_MS, { unref: true });
+                        await workerBack(context);
                     } else if (answer.version !== since) {
                         since = answer.version;
                         changed(new Map(answer.tabs.map((tab) => [tab.targetId, { audible: tab.audible, muted: tab.muted }])));

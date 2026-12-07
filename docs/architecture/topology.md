@@ -47,6 +47,21 @@ The platform never opens a connection to a sandbox:
   (the VPN server's own rules are the fence there), or for a sandbox granted `shell` on its own machine. A hosted
   sandbox has no LAN to fence: its Fly app has a private network of its own.
 
+## When nothing happens
+
+Every piece reacts to events and never polls (2026-12-07). An idle system does nothing: no timer wakeups, no spawned
+processes, no periodic requests, so a sandbox, a device agent or an open editor nobody is using costs no CPU, battery or
+platform requests, and a hosted machine can sleep. A change shows at once because the event that made it delivers it:
+a file watcher, a child's exit, a socket message, a pushed notice. A timer that has to stay, because nothing offers an
+event for that change, stops when nobody listens, backs off while nothing changes, refreshes on the event that makes new
+data likely (focus, reconnect, the person's own action), and says why at its site with
+`// allow(product-polling): <reason>`. The [`product-polling`](../../_tools/checks/product-polling.mjs) check reads
+product code for intervals, sleeping loops, self-re-arming timeouts and refetch intervals, and ratchets what stands.
+Two suites hold the running pieces to it on a fake clock: the daemon booted idle
+([`idle.integration.test.ts`](../../_sandbox/sandbox/src/bootstrap/idle.integration.test.ts)) and the editor mounted,
+visible and hidden ([`App.idle.integration.test.ts`](../../_editor/web/src/App.idle.integration.test.ts)) each fail an
+idle hour on a timer, process or request their list of kept timers does not name.
+
 ## Trust model
 
 | Party | Can | Cannot |

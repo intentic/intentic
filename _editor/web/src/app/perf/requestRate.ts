@@ -1,4 +1,4 @@
-import { takeRequestTally } from "./perf";
+import { onTallyStarted, requestsTallied, takeRequestTally } from "./perf";
 
 // HOW MANY DAEMON CALLS THIS WINDOW MAKES, AND FOR WHAT. Said once per period from every window, labelled with the
 // window's kind (lib/windows/windowRole.ts), so "the editor feels slow with two windows open" can be answered from the
@@ -33,16 +33,54 @@ export const requestRateFields = (tally: ReadonlyMap<string, number>, periodMs: 
     };
 };
 
-/** Reports this window's calls every period from now on; `context` adds what the window knows about itself then. */
-export const startRequestRateReports = (window: string, context: () => ReportFields, report: (fields: ReportFields) => void): void => {
+export interface RequestRateReports {
+    // The window went out of sight: the period ends now, reported, and a call made out of sight starts none.
+    readonly hidden: () => void;
+    // Seen again: calls made out of sight start the next period, which reports them with what follows.
+    readonly shown: () => void;
+}
+
+/**
+ * Reports this window's calls a period after the first of them, and again for each period after another one is made;
+ * `context` adds what the window knows about itself then. A period starts with its first call, so a window making none
+ * arms nothing: it ran an eleven-minute clock forever instead, hidden or not, to find most periods empty (2026-12-07). The
+ * report's own delivery is not a daemon call this tallies (clientReport.ts), so a report never starts the next period.
+ * Out of sight none runs: the period is said on the way out, and what the window still asks while hidden (its presence
+ * going away) waits in the tally until it is seen again.
+ */
+export const startRequestRateReports = (window: string, context: () => ReportFields, report: (fields: ReportFields) => void): RequestRateReports => {
     takeRequestTally();
-    let since = Date.now();
-    setInterval(() => {
-        const now = Date.now();
-        const fields = requestRateFields(takeRequestTally(), now - since, window);
-        since = now;
+    let period: { readonly since: number; readonly timer: ReturnType<typeof setTimeout> } | undefined;
+    let outOfSight = false;
+    const close = (since: number): void => {
+        clearTimeout(period?.timer);
+        period = undefined;
+        const fields = requestRateFields(takeRequestTally(), Date.now() - since, window);
         if (fields !== undefined) {
             report({ ...fields, ...context() });
         }
-    }, REPORT_EVERY_MS);
+    };
+    const open = (): void => {
+        if (period !== undefined || outOfSight) {
+            return;
+        }
+        const since = Date.now();
+        // allow(product-polling): one report a period after the first call of it (a deadline, armed by that call), so a window that makes none arms nothing; none out of sight
+        period = { since, timer: setTimeout(() => close(since), REPORT_EVERY_MS) };
+    };
+    onTallyStarted(open);
+    return {
+        hidden: () => {
+            outOfSight = true;
+            if (period !== undefined) {
+                close(period.since);
+            }
+        },
+        shown: () => {
+            outOfSight = false;
+            if (requestsTallied()) {
+                open();
+            }
+        },
+    };
 };

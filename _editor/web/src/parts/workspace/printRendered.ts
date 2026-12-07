@@ -62,6 +62,7 @@ const pageSnapshot = (host: HTMLElement): Promise<string> =>
         };
         const ask = (): void => current()?.contentWindow?.postMessage({ intenticPrint: true }, `*`);
         const timer = setTimeout(() => finish(handed()), ANSWER_MS);
+        // allow(product-polling): asks a frame that may not have its listener yet, and postMessage has no delivery signal; the ANSWER_MS deadline ends it
         const asking = setInterval(ask, ASK_EVERY_MS);
         window.addEventListener(`message`, receive);
         ask();

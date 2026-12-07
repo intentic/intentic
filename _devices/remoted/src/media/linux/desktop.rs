@@ -352,12 +352,8 @@ impl Drop for Desktop {
             libc::kill(self.server.id() as i32, libc::SIGTERM);
         }
         let deadline = Instant::now() + Duration::from_secs(3);
-        while Instant::now() < deadline
-            && (matches!(self.session.try_wait(), Ok(None))
-                || matches!(self.server.try_wait(), Ok(None)))
-        {
-            std::thread::sleep(Duration::from_millis(50));
-        }
+        let _ = crate::child::wait_until(&mut self.session, deadline);
+        let _ = crate::child::wait_until(&mut self.server, deadline);
         unsafe {
             libc::kill(-group, libc::SIGKILL);
         }
@@ -381,10 +377,7 @@ fn end(child: &mut Child) {
     unsafe {
         libc::kill(child.id() as i32, libc::SIGTERM);
     }
-    let deadline = Instant::now() + Duration::from_secs(2);
-    while Instant::now() < deadline && matches!(child.try_wait(), Ok(None)) {
-        std::thread::sleep(Duration::from_millis(20));
-    }
+    let _ = crate::child::wait_until(child, Instant::now() + Duration::from_secs(2));
     let _ = child.kill();
     let _ = child.wait();
 }
@@ -641,6 +634,8 @@ fn wait_for_server(
     let deadline = Instant::now() + Duration::from_secs(10);
     let (number, _) = cast_x11::connect::local_display(display).ok_or("a bad display")?;
     let socket = format!("/tmp/.X11-unix/X{number}");
+    // allow(product-polling): the X server's readiness, looked at for 10 s at most while a virtual desktop starts. Its own
+    // signal (`-displayfd`) makes it skip its /tmp/.X<n>-lock, which free_display and forget_stale go by.
     loop {
         if let Ok(Some(status)) = server.try_wait() {
             let words = std::fs::read_to_string(log).unwrap_or_default();
@@ -679,29 +674,28 @@ const SESSION_SETTLES: Duration = Duration::from_millis(800);
 
 /// The session, once it lasted [`SESSION_SETTLES`]; one that exited sooner is an error with its own last words.
 fn settled(mut session: Child, name: &str, log: &Path) -> Result<Child, String> {
-    let deadline = Instant::now() + SESSION_SETTLES;
-    while Instant::now() < deadline {
-        if let Ok(Some(status)) = session.try_wait() {
-            let words = std::fs::read_to_string(log).unwrap_or_default();
-            let tail: Vec<&str> = words
-                .lines()
-                .filter(|l| !l.trim().is_empty())
-                .rev()
-                .take(2)
-                .collect();
-            return Err(format!(
-                "the desktop session ({name}) exited at once ({status}){}",
-                if tail.is_empty() {
-                    String::new()
-                } else {
-                    format!(
-                        ": {}",
-                        tail.into_iter().rev().collect::<Vec<_>>().join(" / ")
-                    )
-                }
-            ));
-        }
-        std::thread::sleep(Duration::from_millis(50));
+    // Woken by its exit; still running at the deadline is settled.
+    if let Ok(Some(status)) =
+        crate::child::wait_until(&mut session, Instant::now() + SESSION_SETTLES)
+    {
+        let words = std::fs::read_to_string(log).unwrap_or_default();
+        let tail: Vec<&str> = words
+            .lines()
+            .filter(|l| !l.trim().is_empty())
+            .rev()
+            .take(2)
+            .collect();
+        return Err(format!(
+            "the desktop session ({name}) exited at once ({status}){}",
+            if tail.is_empty() {
+                String::new()
+            } else {
+                format!(
+                    ": {}",
+                    tail.into_iter().rev().collect::<Vec<_>>().join(" / ")
+                )
+            }
+        ));
     }
     Ok(session)
 }

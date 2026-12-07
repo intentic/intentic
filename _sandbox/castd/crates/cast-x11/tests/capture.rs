@@ -273,6 +273,5 @@ fn the_desktop_thread_says_where_the_pointer_moves() {
             }
         }
     }
-    hub.stopped
-        .store(true, std::sync::atomic::Ordering::Relaxed);
+    hub.stop();
 }

@@ -32,6 +32,8 @@ export const usePushRun = (repo: string, view: ViewScope = SHARED_SCOPE): RunWat
         start: () => sandboxRpc.git.push({ repo }, options),
         state: () => sandboxRpc.git.pushState({ repo }, options),
         cancel: () => sandboxRpc.git.pushCancel({ repo }, options),
+        // The daemon says when a push moves (git/ops/push-run.ts), so its state is read on that rather than every 700 ms.
+        pushed: `git-runs`,
         reveal: (run) => ({ title: t(`workspace.usePushRun.pushing`, { repo }), detail: run.command }),
         quiet: { slowMs: PUSH_SLOW_MS, row: () => ({ label: t(`workspace.usePushRun.pushingLabel`), value: repo }) },
         says: {

@@ -4,7 +4,7 @@ import type { Display } from "../browser/cast/display.js";
 import { mediaMessage, TOKEN_TTL_MS } from "../browser/media/media-view.js";
 import type { Region } from "../browser/cast/region.js";
 import { startXInput, type XInput } from "../browser/cast/xinput.js";
-import { DESKTOP_KEY, OWNER_IDLE_MS, ownerDriving } from "./agent-desktop.js";
+import { DESKTOP_KEY, ownerHoldOpen } from "./agent-desktop.js";
 
 /* The desktop view on castd (desktop-view.ts), for a viewer that asked for it (`media=1`): the picture, the pointer and
    the keys travel on a media socket of the window's own, and the desktop view socket carries `media {path, token,
@@ -16,7 +16,7 @@ import { DESKTOP_KEY, OWNER_IDLE_MS, ownerDriving } from "./agent-desktop.js";
    change of hands, which the viewer reconnects with. At each change castd first ends every read-write socket on the
    picture and refuses the read-write tokens minted before it, so a socket that drove before cannot go on driving
    whatever its client does. The daemon cannot see the keys a media socket carries, so while the view drives, the agent
-   is held out until the view hands back or closes, not until it has been idle. */
+   is held out until the view hands back or closes (an open hold, agent-desktop.ts), not until it has been idle. */
 
 // A fresh token goes out this long before the last lapses.
 const REFRESH_BEFORE_MS = 15_000;
@@ -61,13 +61,15 @@ const startDesktopMedia = async (
     const secret = castdMediaKey();
     let driving = false;
     let stopped = false;
-    let holding: ReturnType<typeof setInterval> | undefined;
+    // The open hold while this view drives: released when it hands back or stops.
+    let holding: (() => void) | undefined;
     const sendMedia = (): void => {
         if (!stopped) {
             send(JSON.stringify(mediaMessage({ path, castd }, secret, !driving)));
         }
     };
     sendMedia();
+    // allow(product-polling): a lease. castd checks a token once, at the upgrade, and a viewer redialling after it lapsed needs a fresh one; the timer ends with the view (stop).
     const refresh = setInterval(sendMedia, TOKEN_TTL_MS - REFRESH_BEFORE_MS);
     const unlisten = castd.onStarted(sendMedia);
     return {
@@ -76,8 +78,8 @@ const startDesktopMedia = async (
                 return;
             }
             driving = next;
-            clearInterval(holding);
-            holding = driving ? setInterval(() => ownerDriving(), OWNER_IDLE_MS / 2) : undefined;
+            holding?.();
+            holding = driving ? ownerHoldOpen() : undefined;
             // Whoever drove before is cut off first, then the view is handed its token, minted after the cut so castd
             // takes it.
             const reason = driving ? "another view took control of the desktop" : "control of the desktop was handed back";
@@ -91,7 +93,8 @@ const startDesktopMedia = async (
             }
             stopped = true;
             clearInterval(refresh);
-            clearInterval(holding);
+            holding?.();
+            holding = undefined;
             unlisten();
             const left = (viewers.get(key) ?? 1) - 1;
             if (left > 0) {

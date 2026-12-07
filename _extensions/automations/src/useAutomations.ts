@@ -25,9 +25,6 @@ export function useSenders(provider: Ref<string>, enabled: Ref<boolean>) {
 // upserts by id; `setEnabled` uses its own route so toggling a row can't discard fields. requireApproval wakes belong
 // to the Approvals page, not here.
 
-// How long after a manual fire to re-read for its outcome; a guard-skip or short wake lands well inside this.
-const RUN_SETTLE_POLL_MS = 5_000;
-
 // Event automation's webhook URL, including its daemon-minted token, for pasting into GitHub/Sentry etc. The token
 // isn't on the record; the daemon attaches it only for a maintainer or owner, so a viewer's list renders none.
 export const webhookUrl = (automation: AutomationSummary): string | undefined => {
@@ -135,13 +132,11 @@ export function useAutomations() {
         onSuccess: invalidate,
     });
     // Fires now without waiting for cron, webhook, or a Discord mention. The daemon acks immediately and runs detached,
-    // so success means "started", not "finished"; a second invalidation lands a few seconds later for the outcome.
+    // so success means "started", not "finished"; the outcome lands in the run ledger, whose write wakes the badge's read
+    // of this same list (attention.ts), so the row shows it without a timer here.
     const run = useMutation({
         mutationFn: (id: string) => api.sandbox.rpc.automations.run({ id }),
-        onSuccess: async () => {
-            await invalidate();
-            setTimeout(() => void invalidate(), RUN_SETTLE_POLL_MS);
-        },
+        onSuccess: invalidate,
     });
     return {
         automations: computed<AutomationSummary[]>(() => query.data.value ?? []),

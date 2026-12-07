@@ -33,6 +33,8 @@ export const roundScheduler = (round: () => Promise<void>, timing: RoundTiming, 
         if (timer !== undefined) {
             clearTimeout(timer);
         }
+        // allow(product-polling): PostHog pushes only its error-tracking lifecycle (the alert door, which nudges a round);
+        // health checks, alerts, Inbox reports and experiments are REST lists, so a round re-arms every `timing.every`.
         timer = setTimeout(() => void refresh(), delay);
     };
 

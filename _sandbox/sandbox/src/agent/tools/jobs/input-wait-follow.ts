@@ -89,6 +89,7 @@ const arm = (): void => {
     if (clock === undefined) {
         // The fleet's one clock, armed by whichever conversation's run is followed first: outside that turn's log context,
         // or every run it finds stalled is logged as that conversation's.
+        // allow(product-polling): the kernel tells nobody that a process blocked reading its terminal; /proc says it only when asked, so it is asked while any run is followed, and the clock stops with the last.
         clock = outsideLogContext(() => setInterval(() => void lookAtRuns(), LOOK_MS));
         clock.unref();
     }

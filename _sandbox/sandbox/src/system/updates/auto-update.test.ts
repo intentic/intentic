@@ -152,6 +152,7 @@ describe("createAutoUpdater", () => {
     const make = (
         activityNow: () => Promise<AutoUpdateActivity> = async () => activity,
         applied: UpdatePolicyFile["applied"] = policyFile.applied,
+        markersWatched = false,
     ): AutoUpdater => {
         updater = createAutoUpdater({
             offer: async () => current,
@@ -172,6 +173,7 @@ describe("createAutoUpdater", () => {
             },
             logger: { info: () => undefined, warn: () => undefined },
             pollMs,
+            markersWatched,
             countdownMs,
             cutoverGraceMs: 10_000,
         });
@@ -371,6 +373,27 @@ describe("createAutoUpdater", () => {
         expect(state.phase).toBe("updating");
         await tick();
         expect(relayed).toEqual([{ host: "rog", flow: { op: "update", slug: "work" } }]);
+    });
+
+    // With the host's markers watched, a sandbox with nothing to take polls nothing; the marker landing is the poke.
+    test("with nothing downloaded and the markers watched, it polls nothing until poked, then waits on its holds", async () => {
+        jest.useFakeTimers();
+        try {
+            current = offer({ staged: undefined });
+            activity = { ...QUIET, working: ["LEDGERLY"] };
+            const auto = make(undefined, undefined, true);
+            await advanceTimersByTimeAsync(0);
+            expect({ phase: (await auto.state()).phase, timers: jest.getTimerCount() }).toEqual({ phase: "idle", timers: 0 });
+            current = offer();
+            auto.poke();
+            await advanceTimersByTimeAsync(1_000);
+            expect((await auto.state()).phase).toBe("waiting");
+            // Waiting, its holds lapse with no event: the poll runs again.
+            expect(jest.getTimerCount()).toBe(1);
+        } finally {
+            updater?.stop();
+            jest.useRealTimers();
+        }
     });
 
     test("now, with nothing downloaded, says so", async () => {

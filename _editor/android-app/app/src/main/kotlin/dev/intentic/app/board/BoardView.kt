@@ -86,6 +86,7 @@ class BoardView(private val activity: Activity, open: (BoardCard) -> Unit, newAg
     private val ticking = object : Runnable {
         override fun run() {
             cards.tick(System.currentTimeMillis())
+            // allow(product-polling): the cards say how long ago each agent moved, a display of elapsed time; ticks once a minute only while the board is on screen
             main.postDelayed(this, MINUTE)
         }
     }
@@ -188,6 +189,16 @@ class BoardView(private val activity: Activity, open: (BoardCard) -> Unit, newAg
     override fun onAttachedToWindow() {
         super.onAttachedToWindow()
         main.postDelayed(ticking, MINUTE)
+    }
+
+    // The app in the background, or another screen over the board: its "minutes ago" stop, and are put right at once
+    // when it is back, rather than ticking for nobody.
+    override fun onWindowVisibilityChanged(visibility: Int) {
+        super.onWindowVisibilityChanged(visibility)
+        main.removeCallbacks(ticking)
+        if (visibility == VISIBLE && isAttachedToWindow) {
+            ticking.run()
+        }
     }
 
     override fun onDetachedFromWindow() {

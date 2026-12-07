@@ -5,10 +5,9 @@ import { killGroup } from "../../workload/process-group.js";
 import { detachedStamp } from "../../seams/workload-stamp.js";
 import { spawnAs } from "../../workload/workload-class.js";
 import { createHash, randomBytes } from "node:crypto";
-import { createInterface } from "node:readline";
 import { createRequire } from "node:module";
 import { fileURLToPath } from "node:url";
-import { anySignal, createBackoff, Delayer, Latest, pollUntil } from "@intentic/base/async";
+import { createBackoff, Delayer, Latest, startPeriodic } from "@intentic/base/async";
 import { errorMessage } from "@intentic/base/errors";
 import { freePort } from "@intentic/base/fs";
 import { extensionApiVersion, satisfiesEngines } from "@intentic/extension-api/protocol";
@@ -21,6 +20,8 @@ import { extensionRuntimeAbsent, RUNTIME_ABSENT_DETAIL } from "../../capabilitie
 import { enabledExtensions, type ExtensionHost, type InstalledExtension } from "../../capabilities/extension-inventory/installed-extensions.js";
 import { listenerOwnershipOf } from "../listener/listener-state.js";
 import { prepareExtensionDirs } from "../runtime/extension-state.js";
+import { whilePresent } from "../../system/presence.js";
+import { forwardHostOutput, healthOnceListening } from "./backend-proxy.js";
 import {
     BACKEND_CONFIG_ENV,
     BACKEND_HOST_HEADER,
@@ -39,8 +40,8 @@ import {
 // otherwise the host restarts. Everything else a converge learns (which tokens resolve, which /x paths are MCP endpoints,
 // which extension is absent or incompatible) is read at request time and lands without either. A restart leaves /x
 // answering 503 and holds the MCP door's requests meanwhile (extension-mcp.ts); the daemon spawns, waits for health,
-// forwards logs, and respawns with backoff. A sweep asks every running backend how it is (its own `health`) on a
-// timer, so a backend that stopped serving says so on its row.
+// forwards logs, and respawns with backoff. While an editor is connected, a sweep asks every running backend how it is
+// (its own `health`) on a timer, so a backend that stopped serving says so on its row.
 // One host for every extension, not one each: a node process costs tens of megabytes resident before any extension
 // code loads, paid on every sandbox for every extension with a backend, most of which idle.
 // Owns the HOST token (proves a request came through the daemon's gate) and the per-extension tokens, one per enabled
@@ -66,6 +67,9 @@ export interface ExtensionBackend {
     restart(): void;
     stop(): void;
     status(): ExtensionBackendState;
+    // Calls `listener` after every move of `status()`; answers the unsubscribe. What a request held across a restart
+    // waits on (extension-mcp.ts heldTarget).
+    onStateChange(listener: () => void): () => void;
     statusOf(id: string): BackendStatus | undefined;
     // Where the /x proxy forwards while the host is up; undefined means answer 503 with the current state's detail.
     proxyTarget(): { readonly port: number; readonly hostToken: string } | undefined;
@@ -111,9 +115,18 @@ const hostCommand = (): { readonly file: string; readonly args: readonly string[
 };
 
 const HEALTH_TIMEOUT_MS = 15_000;
-const HEALTH_POLL_MS = 200;
-// How often every running backend is asked how it is; the first ask follows the host becoming healthy at once.
+// How often every running backend is asked how it is while an editor is connected to read it; the first ask follows the
+// host becoming healthy, and an editor connecting, at once.
 const HEALTH_SWEEP_MS = 30_000;
+
+// Runs `sweep` at once when an editor connects and every HEALTH_SWEEP_MS while one stays; answers the stop.
+const sweepWhileWatched = (sweep: () => Promise<void>): (() => void) =>
+    whilePresent(() => {
+        // allow(product-polling): an extension's own health() is its code's answer, which no backend pushes; asked only while an editor is connected to show it.
+        const sweeping = startPeriodic({ warmupMs: 0, everyMs: HEALTH_SWEEP_MS, run: sweep });
+        return () => sweeping.dispose();
+    });
+
 // What a host's key reads once a reload it was sent went unanswered or refused: no set of backends hashes to it, so the
 // next converge never takes that host for one already running what it wants.
 const UNKNOWN_HOST_KEY = "unknown";
@@ -130,7 +143,10 @@ interface SpawnedHost {
     // by an in-place reload, which keeps the same process, so the object stays the one its exit handler compares.
     key: string;
     runnable: readonly BackendHostExtension[];
+    // Resolves on the host's listening line, its readiness signal (backend-proxy.ts forwardHostOutput).
+    readonly listening: Promise<void>;
 }
+
 
 // A server bundle's content digest: the code the host would load. A bundle it cannot read hashes as absent, which a
 // later converge that can read it tells apart.
@@ -214,10 +230,18 @@ export const createExtensionBackend = (
     let desired = false;
     let host: SpawnedHost | undefined;
     let state: ExtensionBackendState = { state: "stopped", extensions: [] };
+    const stateListeners = new Set<() => void>();
+    const setState = (next: ExtensionBackendState): void => {
+        state = next;
+        // oxlint-disable-next-line unicorn/no-useless-spread -- The spread snapshots the listeners, each of which may remove itself.
+        for (const listener of [...stateListeners]) {
+            listener();
+        }
+    };
     // Climbs while the host keeps dying on arrival; resets the moment one answers /health.
     const ladder = createBackoff({ floorMs: BACKOFF_START_MS, capMs: BACKOFF_CAP_MS });
     // The converge in flight. A newer one, or stop(), aborts it: it then spawns no host that nothing would own, and stops
-    // polling /health for one it no longer wants, rather than carrying on to be ignored.
+    // waiting on /health for one it no longer wants, rather than carrying on to be ignored.
     const converging = new Latest();
     const debounce = new Delayer<void>(RESTART_DEBOUNCE_MS);
     // The wait before trying again after a host died or never answered. A timer and not a Delayer, since its length is
@@ -299,36 +323,6 @@ export const createExtensionBackend = (
         return { runnable, reported, tokenReach, tools, owners: ownership.owners };
     };
 
-    // The host's /health answer, or undefined if it died first, never answered in time, or the converge waiting on it was
-    // aborted; the caller treats every miss alike.
-    const waitHealthy = async (spawned: SpawnedHost, signal: AbortSignal): Promise<BackendHealth | undefined> => {
-        let health: BackendHealth | undefined;
-        await pollUntil(
-            async () => {
-                // A signal death leaves exitCode null; either way there is nothing left to wait for.
-                if (spawned.child.exitCode !== null || spawned.child.signalCode !== null) {
-                    return true;
-                }
-                try {
-                    const response = await fetch(`http://127.0.0.1:${spawned.port}/health`, {
-                        headers: { [BACKEND_HOST_HEADER]: spawned.hostToken },
-                        // The converge's signal too, so a stop cuts a probe already in flight instead of waiting it out.
-                        signal: anySignal(signal, AbortSignal.timeout(HEALTH_POLL_MS * 4)),
-                    });
-                    if (response.ok) {
-                        health = (await response.json()) as BackendHealth;
-                        return true;
-                    }
-                } catch {
-                    // Not up yet; the poll is the wait.
-                }
-                return false;
-            },
-            { intervalMs: HEALTH_POLL_MS, timeoutMs: healthTimeoutMs, signal },
-        );
-        return health;
-    };
-
     // The host's own rows from its last /health, kept so a converge that leaves it running can still report them.
     let hostStatuses: readonly BackendExtensionStatus[] = [];
     // The rows only the supervisor knows (absent, incompatible), as of the last converge, for a sweep to report beside.
@@ -391,12 +385,12 @@ export const createExtensionBackend = (
                 return;
             }
             hostStatuses = health.extensions;
-            state = { state: "running", extensions: [...health.extensions, ...lastReported] };
+            setState({ state: "running", extensions: [...health.extensions, ...lastReported] });
         } catch (error) {
             logger.info({ err: error }, "extension backend health sweep got no answer; the exit handler or the next sweep says more");
         }
     };
-    let sweep: NodeJS.Timeout | undefined;
+    let stopSweep = (): void => undefined;
     // The in-place reload in flight, if any, settling once what the host runs is recorded.
     let reloadLanding: Promise<unknown> | undefined;
 
@@ -442,7 +436,7 @@ export const createExtensionBackend = (
         if (statuses === undefined || host !== spawned) {
             return "restart";
         }
-        state = { state: "running", extensions: [...statuses, ...collected.reported] };
+        setState({ state: "running", extensions: [...statuses, ...collected.reported] });
         void sweepHealth();
         return "done";
     };
@@ -457,7 +451,7 @@ export const createExtensionBackend = (
             // Nothing learnt, so nothing to change: a host already running keeps running on what it was given. Nor does
             // a converge already superseded or stopped report it, over whatever state came after it.
             if (host === undefined && !signal.aborted) {
-                state = { state: "error", detail: errorMessage(error), extensions: [] };
+                setState({ state: "error", detail: errorMessage(error), extensions: [] });
             }
             return;
         }
@@ -479,7 +473,7 @@ export const createExtensionBackend = (
         const key = hostKeyOf(workspaceRoot, collected.runnable);
         // The same backends, the same code, the same activation: the running host is already what this converge wants.
         if (host !== undefined && host.key === key && state.state === "running") {
-            state = { state: "running", extensions: [...hostStatuses, ...collected.reported] };
+            setState({ state: "running", extensions: [...hostStatuses, ...collected.reported] });
             return;
         }
         // Only backends that can be let go of change: the running host replaces them and keeps the rest running.
@@ -490,10 +484,10 @@ export const createExtensionBackend = (
         kill();
         if (collected.runnable.length === 0) {
             hostStatuses = [];
-            state = { state: "stopped", extensions: collected.reported };
+            setState({ state: "stopped", extensions: collected.reported });
             return;
         }
-        state = { state: "starting", extensions: collected.reported };
+        setState({ state: "starting", extensions: collected.reported });
         const port = await freePort();
         // Asked again after the last wait before the spawn: a host started for a converge stopped or superseded meanwhile
         // would belong to nobody, left running after stop() or beside the next converge's own.
@@ -518,19 +512,13 @@ export const createExtensionBackend = (
             detached: true,
             stdio: ["ignore", "pipe", "pipe"],
         });
-        const spawned: SpawnedHost = { child, port, hostToken, workspaceRoot, key, runnable: collected.runnable };
+        const spawned: SpawnedHost = { child, port, hostToken, workspaceRoot, key, runnable: collected.runnable, listening: forwardHostOutput(child, logger) };
         host = spawned;
-        // Both streams feed the daemon log; extension lines carry their own [id] prefix already.
-        for (const stream of [child.stdout, child.stderr]) {
-            if (stream !== null) {
-                createInterface({ input: stream }).on("line", (line) => logger.info(`extension-backend: ${line}`));
-            }
-        }
         // Judged by which host this is, not by the converge that started it: a later converge that left it running
         // still wants its death noticed.
         child.on("error", (error) => {
             if (host === spawned) {
-                state = { state: "error", detail: error.message, extensions: collected.reported };
+                setState({ state: "error", detail: error.message, extensions: collected.reported });
             }
         });
         child.on("exit", (code, exitSignal) => {
@@ -538,11 +526,11 @@ export const createExtensionBackend = (
                 return;
             }
             // Uninvited death: report it and respawn with backoff rather than leave /x dead forever.
-            state = { state: "error", detail: `the backend host exited (${exitSignal ?? code})`, extensions: collected.reported };
+            setState({ state: "error", detail: `the backend host exited (${exitSignal ?? code})`, extensions: collected.reported });
             host = undefined;
             retryLater();
         });
-        const health = await waitHealthy(spawned, signal);
+        const health = await healthOnceListening(spawned, signal, healthTimeoutMs);
         if (signal.aborted) {
             return;
         }
@@ -557,26 +545,25 @@ export const createExtensionBackend = (
             // else restarts it.
             logger.warn({ timeoutMs: healthTimeoutMs }, "extension backend host did not answer /health in time: killing it and retrying");
             kill();
-            state = {
+            setState({
                 state: "error",
                 detail: `the backend host did not become healthy within ${healthTimeoutMs / 1_000}s`,
                 extensions: collected.reported,
-            };
+            });
             retryLater();
             return;
         }
         ladder.reset();
         hostStatuses = health.extensions;
-        state = { state: "running", extensions: [...health.extensions, ...collected.reported] };
+        setState({ state: "running", extensions: [...health.extensions, ...collected.reported] });
         void sweepHealth();
     };
 
     return {
         start: async () => {
             desired = true;
-            clearInterval(sweep);
-            sweep = setInterval(() => void sweepHealth(), HEALTH_SWEEP_MS);
-            sweep.unref();
+            stopSweep();
+            stopSweep = sweepWhileWatched(sweepHealth);
             await converge();
         },
         restart: () => {
@@ -594,11 +581,15 @@ export const createExtensionBackend = (
             converging.abort();
             debounce.cancel();
             clearTimeout(retry);
-            clearInterval(sweep);
+            stopSweep();
             kill();
-            state = { state: "stopped", extensions: [] };
+            setState({ state: "stopped", extensions: [] });
         },
         status: () => state,
+        onStateChange: (listener) => {
+            stateListeners.add(listener);
+            return () => void stateListeners.delete(listener);
+        },
         statusOf: (id) => state.extensions.find((extension) => extension.id === id),
         proxyTarget: () => (host !== undefined && state.state === "running" ? { port: host.port, hostToken: host.hostToken } : undefined),
         isToolPath: (pathname) => {

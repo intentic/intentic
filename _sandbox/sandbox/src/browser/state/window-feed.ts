@@ -15,6 +15,14 @@ export const nextSeq = (): number => {
 };
 
 const watchers = new Map<string, Set<() => void>>();
+// Who hears a window's watchers come and go (its front reader, front-reader.ts), by the window's name.
+const watcherHooks = new Map<string, Set<() => void>>();
+
+const watchersChanged = (name: string): void => {
+    for (const hook of watcherHooks.get(name) ?? []) {
+        hook();
+    }
+};
 
 // Calls `listener` after every change to the window named `name`, including one replacing it under the same name;
 // answers how to stop.
@@ -22,10 +30,30 @@ export const watchWindow = (name: string, listener: () => void): (() => void) =>
     const set = watchers.get(name) ?? new Set();
     set.add(listener);
     watchers.set(name, set);
+    watchersChanged(name);
+    let stopped = false;
     return () => {
+        if (stopped) {
+            return;
+        }
+        stopped = true;
         set.delete(listener);
         if (set.size === 0 && watchers.get(name) === set) {
             watchers.delete(name);
+        }
+        watchersChanged(name);
+    };
+};
+
+// Calls `hook` each time someone starts or stops watching the window named `name`; answers how to stop.
+export const onWindowWatchers = (name: string, hook: () => void): (() => void) => {
+    const set = watcherHooks.get(name) ?? new Set();
+    set.add(hook);
+    watcherHooks.set(name, set);
+    return () => {
+        set.delete(hook);
+        if (set.size === 0 && watcherHooks.get(name) === set) {
+            watcherHooks.delete(name);
         }
     };
 };

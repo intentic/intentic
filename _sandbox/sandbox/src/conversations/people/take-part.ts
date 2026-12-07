@@ -1,10 +1,8 @@
-import { sleep } from "@intentic/base/async";
 import type { TurnSpeaker } from "@intentic/sandbox-contract/schemas/speaker";
 import type { Services } from "../../composition.js";
 import { provenanceOf } from "../../auth/fleet-scope.js";
 import { mentionedYou } from "../../push/notifications.js";
 import { peopleAudience } from "../../push/push-audience.js";
-import type { PersistedAgent } from "../registry/agents-store.js";
 import { mentionedIn, type Person } from "./participation.js";
 
 // TAKING PART, at the doors where a person's words reach a conversation outside a turn's opening (whose asker the
@@ -14,21 +12,10 @@ import { mentionedIn, type Person } from "./participation.js";
 
 type PartServices = Pick<Services, "agents" | "members" | "ownerEmail" | "pushSender" | "logger">;
 
-// A turn's record opens as the turn begins, a moment after its run starts; its mentions wait this long for it, then go
-// unsaid rather than told to people the conversation's own fence was never read for.
+// A turn's record opens as the turn begins, a moment after its run starts; its mentions wait this long for it (told by
+// the registry the moment it opens, never looked for on a beat), then go unsaid rather than told to people the
+// conversation's own fence was never read for.
 const RECORD_WAIT_MS = 10_000;
-const RECORD_POLL_MS = 200;
-
-const recordOf = async (services: PartServices, conversationId: string): Promise<PersistedAgent | undefined> => {
-    for (let waited = 0; waited <= RECORD_WAIT_MS; waited += RECORD_POLL_MS) {
-        const entry = services.agents.entry(conversationId);
-        if (entry !== undefined) {
-            return entry;
-        }
-        await sleep(RECORD_POLL_MS);
-    }
-    return undefined;
-};
 
 /**
  * The members a person's message names with `@` and an address: each takes part from now on and hears so once, on
@@ -43,7 +30,7 @@ const bringInMentioned = async (services: PartServices, conversationId: string, 
         const [owner, members] = await Promise.all([services.ownerEmail(), services.members.list()]);
         const roster = [...(owner === undefined ? [] : [owner]), ...members.map((member) => member.email)];
         const named = mentionedIn(text, roster).filter((email) => email !== by.email.toLowerCase());
-        const entry = named.length === 0 ? undefined : await recordOf(services, conversationId);
+        const entry = named.length === 0 ? undefined : await services.agents.entryOpened(conversationId, RECORD_WAIT_MS);
         if (entry === undefined) {
             return;
         }

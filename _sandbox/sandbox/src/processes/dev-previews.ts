@@ -100,8 +100,9 @@ export const createPreviewKeeper = (deps: PreviewKeeperDeps): PreviewKeeper => {
     };
 };
 
-// The reaper's pane listing with every live preview added as one more pane, so the leftover sweep spares them.
+// The reaper's pane listing with every live preview added as one more pane, so the leftover sweep spares them; `read`
+// passes through (terminal-session.ts TmuxRead).
 export const withPreviewHolders =
-    (panePids: () => Promise<Map<number, string>>, keeper: PreviewKeeper) =>
-    async (): Promise<Map<number, string>> =>
-        new Map([...(await panePids()), ...(await keeper.holders())]);
+    <Read>(panePids: (read?: Read) => Promise<Map<number, string>>, keeper: PreviewKeeper) =>
+    async (read?: Read): Promise<Map<number, string>> =>
+        new Map([...(await panePids(read)), ...(await keeper.holders())]);

@@ -230,10 +230,10 @@ const windowList = computed(() => [
 
 // ===== The live apps =====
 
-const { targets, listed: appsRead, pickable, start, stop, forward, refresh } = usePreviewTargets(browsersOpened);
+const { targets, listed: appsRead, pickable, start, stop, forward } = usePreviewTargets(browsersOpened);
 // Only the apps list's answer can say which apps there are; until then (or while it fails) nothing is picked or promised.
 const settled = pickable;
-const previewActions = { start, stop, forward, refresh };
+const previewActions = { start, stop, forward };
 
 // The app a pin is of, exactly: a `repo:` pin whose repo now runs as apps lands on its first app, as the old picker did,
 // but an id the list does not have is gone rather than quietly some other app under this tab's name.

@@ -7,6 +7,7 @@ import {
     IC_OS_NOT_INTENTIC_OS_EXIT,
     icOsChannelArgs,
     icOsRebootArgs,
+    icOsRecoveryArgs,
     icOsRollbackArgs,
     icOsStatusArgs,
     icOsUpdateArgs,
@@ -15,6 +16,9 @@ import {
     IntenticOsChannelSchema,
     type IntenticOsFacts,
     intenticOsFactsFrom,
+    type IntenticOsRecoveryOp,
+    IntenticOsRecoveryOpSchema,
+    IntenticOsRecoverySchema,
     IntenticOsReleaseSchema,
     IntenticOsStatusSchema,
     IntenticOsUpdateCheckSchema,
@@ -163,6 +167,29 @@ export const osChannel = async (channel: IntenticOsChannel, scopes: DeviceScopes
     return `${said(run, `Staged the ${channel} channel's image.`)}\n\nNothing restarted: it applies at the next boot, like any staged update.`;
 };
 
+// The disk's recovery key (2026-12-07): an encrypted install keeps it, root's alone, until the owner says it is written
+// down, and ic reads it through the image's sudo rule. A secret the owner needs and nobody else: `show` is a read, but
+// one that puts the key into this conversation, so it takes 'Manage sandboxes', as forgetting it does.
+export const osRecovery = async (op: IntenticOsRecoveryOp, scopes: DeviceScopes, deps: OsDeps = OS_DEPS): Promise<string> => {
+    assertScope(scopes, "sandboxes");
+    const run = await deps.ic(icOsRecoveryArgs(op), { deadlineMs: STATUS_DEADLINE_MS });
+    notIntenticOs(run);
+    if (run.code !== 0) {
+        throw new Error(`ic could not ${op === "show" ? "read" : "forget"} this device's disk recovery key.\n\n${run.output}`);
+    }
+    if (op === "acknowledge") {
+        return said(run, "The disk's recovery key is no longer kept on this device.");
+    }
+    const recovery = answerOf(run.output, IntenticOsRecoverySchema, "os recovery show --json");
+    const note =
+        recovery.recoveryKeys.length > 0
+            ? "Give the owner the recovery key to write down and keep away from the machine: it opens the disk if the TPM ever cannot (a new board, changed Secure Boot settings). Once they say it is written down, call os_recovery 'acknowledge' so the device forgets its copy."
+            : recovery.acknowledged
+              ? "The owner has the recovery key already; this device keeps no copy."
+              : "This device's disk is not bound to a TPM, so it has no recovery key.";
+    return `${JSON.stringify(recovery, undefined, 2)}\n\n${note}`;
+};
+
 // What a device on Intentic OS reports in its facts, from release.json's text; undefined for none or for one that does
 // not say its edition, version and channel. Pure, so the reading is asserted without the file.
 export const intenticOsFactsOf = (text: string | undefined): IntenticOsFacts | undefined => {
@@ -182,7 +209,7 @@ const OS_TOOLS = (deps: OsDeps): McpTool<DeviceScopes>[] => [
     tool({
         name: "os_status",
         description:
-            "This device's Intentic OS, as JSON from the device's `ic os status`: its edition, version and the channel it follows, the deployment it booted (`booted`), the update staged for its next boot (`staged`, null when none), the deployment it can go back to (`rollback`), whether a rollback is queued, whether the next boot changes what runs (`rebootRequired`), this boot's health verdict (`health`: green, red or unknown, and which checks failed) and how sandboxes are isolated (`isolation`, `vmRuntime`). Changes nothing: call it first, and again after a reboot. Requires 'Run commands' or 'Manage sandboxes on this device'.",
+            "This device's Intentic OS, as JSON from the device's `ic os status`: its edition, version and the channel it follows, the deployment it booted (`booted`), the update staged for its next boot (`staged`, null when none), the deployment it can go back to (`rollback`), whether a rollback is queued, whether the next boot changes what runs (`rebootRequired`), this boot's health verdict (`health`: green, red or unknown, and which checks failed), how sandboxes are isolated (`isolation`, `vmRuntime`), and the last update that failed its health checks here and was rolled back (`failedUpdate`, null when none; that image is never staged again, and the channel's next one is). Changes nothing: call it first, and again after a reboot. Requires 'Run commands' or 'Manage sandboxes on this device'.",
         effect: "read",
         input: z.object({}),
         run: async (_args, scopes) => textResult(await osStatus(scopes, deps)),
@@ -190,7 +217,7 @@ const OS_TOOLS = (deps: OsDeps): McpTool<DeviceScopes>[] => [
     tool({
         name: "os_update",
         description:
-            "Update this device's Intentic OS through its `ic os update`. 'check' asks the registry whether a newer image is out and changes nothing. 'stage' downloads it and stages it for the next boot: nothing restarts, and the machine runs as it is until it reboots. 'apply' stages it and then REBOOTS THE WHOLE MACHINE into it, which restarts every sandbox on it, the one you are calling from included: your turn ends with the call, so say what will happen and get the owner's yes in chat before calling it. Each sandbox is left a note to pick up again, and a boot that keeps failing its health checks is rolled back by greenboot to the previous deployment. 'check' requires 'Run commands' or 'Manage sandboxes on this device'; 'stage' and 'apply' require 'Manage sandboxes on this device'.",
+            "Update this device's Intentic OS through its `ic os update`. 'check' asks the registry whether a newer image is out and changes nothing. 'stage' downloads it and stages it for the next boot: nothing restarts, and the machine runs as it is until it reboots. 'apply' stages it and then REBOOTS THE WHOLE MACHINE into it, which restarts every sandbox on it, the one you are calling from included: your turn ends with the call, so say what will happen and get the owner's yes in chat before calling it. Each sandbox is left a note to pick up again, and a boot that keeps failing its health checks is rolled back by greenboot to the previous deployment. An image that failed that way is never staged again: 'check' then says `available: false` and names it under `failed`, and 'stage' downloads nothing until the channel has a newer image. 'check' requires 'Run commands' or 'Manage sandboxes on this device'; 'stage' and 'apply' require 'Manage sandboxes on this device'.",
         effect: "write",
         input: z.object({ op: IntenticOsUpdateOpSchema.describe("'check' asks, 'stage' downloads for the next boot, 'apply' stages and reboots.") }),
         run: async ({ op }, scopes) => textResult(await osUpdate(op, scopes, deps)),
@@ -218,6 +245,14 @@ const OS_TOOLS = (deps: OsDeps): McpTool<DeviceScopes>[] => [
         effect: "write",
         input: z.object({ channel: IntenticOsChannelSchema }),
         run: async ({ channel }, scopes) => textResult(await osChannel(channel, scopes, deps)),
+    }),
+    tool({
+        name: "os_recovery",
+        description:
+            "This device's disk recovery key, through its `ic os recovery`. An encrypted Intentic OS install unlocks its disk through the TPM and keeps a recovery key, readable by root alone, until the owner says it is written down; on a server nobody sits at, this is how the owner gets it. 'show' answers the key (`recoveryKeys`, empty once handed over) and the boot menu's password (`bootMenu`, needed only to edit a boot entry), and changes nothing, but puts both into this conversation: call it when the owner asks for them or right after this device was set up, and give them to the owner verbatim. 'acknowledge' makes the device forget its copy of the recovery key for good: call it only after the owner says they have written it down. Requires the 'Manage sandboxes on this device' permission.",
+        effect: "write",
+        input: z.object({ op: IntenticOsRecoveryOpSchema.describe("'show' reads the key and the boot menu's password; 'acknowledge' forgets the key once the owner wrote it down.") }),
+        run: async ({ op }, scopes) => textResult(await osRecovery(op, scopes, deps)),
     }),
 ];
 

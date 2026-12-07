@@ -19,13 +19,14 @@ import type { ServerDocumentOptions, StoredJson } from "./server.js";
 import { sandboxRef, sandboxScopeGuard } from "./scope.js";
 
 // Sandbox-scoped background polling for a badge that needs an answer before its tile opens: state lives at module
-// scope, refreshed by a coalesced interval and a file-change wake. A failed read keeps the last value; a read is
-// dropped if the sandbox switched while it was in flight.
+// scope, refreshed by a file-change wake and a coalesced backstop interval that runs only while the page is seen. A
+// failed read keeps the last value; a read is dropped if the sandbox switched while it was in flight.
 
 export interface SandboxPoll<T> {
     // Sandbox-scoped state (scope.ts); write directly to fold in a local change like "mark as seen".
     readonly state: Ref<T>;
-    // Begins reading on the interval and on the extension's own file writes; push onto context.subscriptions.
+    // Begins reading on the extension's own file writes, on the interval while the page is seen, at once when it is seen
+    // again after the interval went by unseen, and when the browser comes back online; push onto context.subscriptions.
     start(): Disposable;
     // Reads immediately, off-cycle, for a moment that should not wait for the interval.
     refresh(): void;
@@ -34,7 +35,8 @@ export interface SandboxPoll<T> {
 export interface SandboxPollOptions<T> {
     // A function, not the api itself: nothing is bound until activate() runs.
     readonly host: () => IntenticApi;
-    // No default: choose an interval that reflects how fast the answer actually changes.
+    // No default: choose an interval that reflects how fast the answer actually changes. A backstop for what no file write
+    // announces; it does not run while the page is hidden.
     readonly everyMs: number;
     // The value before anything has been read, rebuilt on every sandbox switch (sandboxRef).
     readonly initial: () => T;
@@ -129,10 +131,80 @@ const wakeOnFiles = (host: () => IntenticApi, read: () => void): Disposable => {
     };
 };
 
+// Something that tells events by name: the page its visibility, the window the browser's connection.
+export interface Teller {
+    addEventListener(type: `visibilitychange` | `online`, listener: () => void): void;
+    removeEventListener(type: `visibilitychange` | `online`, listener: () => void): void;
+}
+
+// The page a backstop answers to: hidden, it reads nothing, and shown again it reads at once if a read fell due unseen.
+export interface SeenPage extends Teller {
+    readonly visibilityState: DocumentVisibilityState;
+}
+
+// Where the page's visibility and the browser's connection are told; neither exists in a test's or a worker's scope.
+export interface SeenPlaces {
+    readonly page: SeenPage | undefined;
+    readonly window: Teller | undefined;
+}
+
+const browserPage = (): SeenPlaces => ({
+    page: `document` in globalThis ? globalThis.document : undefined,
+    window: `window` in globalThis ? globalThis.window : undefined,
+});
+
+/* A BACKSTOP NOBODY SEES DOES NOT RUN (2026-12-07). Every `everyMs` while the page is seen; stopped while it is hidden,
+   and read at once when it is seen again if a read fell due meanwhile, or when the browser comes back online. Without a
+   page (a test, a worker) it is the plain interval. `last` is when the poll last read, by any cause. */
+export const seenBackstop = (
+    everyMs: number,
+    read: () => void,
+    last: () => number,
+    { page, window: win }: SeenPlaces = browserPage(),
+    now: () => number = Date.now,
+): Disposable => {
+    let timer: ReturnType<typeof setInterval> | undefined;
+    const arm = (): void => {
+        clearInterval(timer);
+        // allow(product-polling): a backstop for a badge's read no file write announces (hook sets live off /work, a
+        // missed wake); it runs only while the page is seen, and every write the extension declares reads at once.
+        timer = setInterval(read, everyMs);
+    };
+    const shown = (): void => {
+        if (page?.visibilityState === `hidden`) {
+            clearInterval(timer);
+            timer = undefined;
+            return;
+        }
+        if (timer === undefined) {
+            if (now() - last() >= everyMs) {
+                read();
+            }
+            arm();
+        }
+    };
+    const online = (): void => read();
+    page?.addEventListener(`visibilitychange`, shown);
+    win?.addEventListener(`online`, online);
+    if (page?.visibilityState !== `hidden`) {
+        arm();
+    }
+    return {
+        dispose: (): void => {
+            clearInterval(timer);
+            timer = undefined;
+            page?.removeEventListener(`visibilitychange`, shown);
+            win?.removeEventListener(`online`, online);
+        },
+    };
+};
+
 export const sandboxPoll = <T>(options: SandboxPollOptions<T>): SandboxPoll<T> => {
     const state = sandboxRef(options.initial, options.dispose);
 
+    let lastRead = 0;
     const once = async (): Promise<void> => {
+        lastRead = Date.now();
         try {
             const api = options.host();
             if (!api.sandbox.reachable()) {
@@ -157,11 +229,15 @@ export const sandboxPoll = <T>(options: SandboxPollOptions<T>): SandboxPoll<T> =
             if (options.immediate !== false) {
                 scheduleRead(scheduled);
             }
-            const timer = setInterval(() => scheduleRead(scheduled), options.everyMs);
+            const backstop = seenBackstop(
+                options.everyMs,
+                () => scheduleRead(scheduled),
+                () => lastRead,
+            );
             const wake = wakeOnFiles(options.host, () => scheduleRead(scheduled));
             return {
                 dispose: () => {
-                    clearInterval(timer);
+                    backstop.dispose();
                     wake.dispose();
                 },
             };

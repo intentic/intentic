@@ -48,6 +48,7 @@ export const waitForStripe = async (left: string, read: () => Promise<HostedPlan
     window.addEventListener(`focus`, onReturn);
     document.addEventListener(`visibilitychange`, onReturn);
     try {
+        // allow(product-polling): Stripe's webhook reaches the platform, which pushes nothing to a page; deadline-bounded, and woken at once on return
         while (!run.dropped && Date.now() <= deadline) {
             await new Promise<void>((resolve) => {
                 const tick = setTimeout(resolve, POLL_EVERY_MS);

@@ -8,6 +8,7 @@ import { restoreTunnels, type TunnelEntry, tunnelEntries, tunnelUp } from "../tu
 import { upSince } from "../tunnel/tunnel-state.js";
 import { netdiskDrivers } from "./netdisk-drivers.js";
 import { mountPoint, netdiskDir, upMarkerPath } from "./netdisk-paths.js";
+import { netdisksMoved } from "./network-mounts.js";
 import { type NetdiskRelay, openRelay, relayTunnel, releaseRelay } from "./netdisk-relay.js";
 
 // The one place the manifest (which disks exist) is joined to the machine (which are mounted); the capability card,
@@ -68,20 +69,28 @@ async function* mountThrough(entry: NetdiskEntry, via: string, relay: NetdiskRel
     }
 }
 
-// Mounts one disk, streaming progress.
+// Mounts one disk, streaming progress. However it ended, the mount table may have moved (network-mounts.ts).
 export async function* mountNetdisk(entry: NetdiskEntry, relay: NetdiskRelay): AsyncGenerator<IntenticLine> {
     const driver = netdiskDrivers[entry.config.provider];
     const { via } = entry.config;
-    yield* tunnelUp("netdisk", await driver.missingTool(), () => (via === undefined ? driver.mount(entry.id, entry.config) : mountThrough(entry, via, relay)), {
-        dir: netdiskDir(),
-        path: upMarkerPath(entry.id),
-    });
+    try {
+        yield* tunnelUp("netdisk", await driver.missingTool(), () => (via === undefined ? driver.mount(entry.id, entry.config) : mountThrough(entry, via, relay)), {
+            dir: netdiskDir(),
+            path: upMarkerPath(entry.id),
+        });
+    } finally {
+        netdisksMoved();
+    }
 }
 
 // Unmounts one disk; an already-unmounted disk counts as success, since the goal state is just "not mounted". The tunnel
 // it mounted through goes with it, whatever its card says now: an edit that dropped `via` still closes the old one.
 export const unmountNetdisk = async (entry: NetdiskEntry, relay: NetdiskRelay): Promise<void> => {
-    await netdiskDrivers[entry.config.provider].unmount(entry.id, entry.config);
+    try {
+        await netdiskDrivers[entry.config.provider].unmount(entry.id, entry.config);
+    } finally {
+        netdisksMoved();
+    }
     await rm(upMarkerPath(entry.id), { force: true });
     await releaseRelay(entry.id, relay);
 };

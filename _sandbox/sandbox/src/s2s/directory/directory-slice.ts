@@ -1,6 +1,7 @@
 import { join } from "node:path";
 import { resolveAddress } from "@intentic/sandbox-contract/s2s";
 import type { CompositionCore, Services } from "../../composition.js";
+import { publishRuntimeChange } from "../../seams/runtime-feed.js";
 import { defineSlice } from "../../seams/slice.js";
 import { daemonAddressing } from "../s2s-slice.js";
 import { createListing, type S2sListingService } from "./directory-listing.js";
@@ -42,25 +43,27 @@ export const s2sDirectorySlice = defineSlice<S2sDirectorySlice>({
         });
         return {
             s2sDirectory: {
-                listing: createListing({ path: join(config.historyRoot, s2sListingDocument.path), identity, platform, now: Date.now, logger }),
+                listing: createListing({
+                    path: join(config.historyRoot, s2sListingDocument.path),
+                    identity,
+                    platform,
+                    now: Date.now,
+                    logger,
+                    changed: () => publishRuntimeChange("directory"),
+                }),
                 search: search.search,
             },
         };
     },
 });
 
-// The listing's timer looks for what is due this often: a card to sign again, an announce or withdraw whose time came.
-const DIRECTORY_TICK_MS = 60_000;
-
-/** Signs, announces and withdraws what is due, now, every minute, and after every key change. Unref'd. */
+/** Signs, announces and withdraws what is due, now, whenever that falls, and after every key or domain change. Unref'd. */
 export const startS2sDirectory = (services: Pick<Services, "s2sDirectory" | "s2sIdentity">): (() => void) => {
-    const tick = (): void => services.s2sDirectory.listing.kick();
-    const timer = setInterval(tick, DIRECTORY_TICK_MS);
-    timer.unref();
-    tick();
-    const unsubscribe = services.s2sIdentity.onRotated(tick);
+    const { listing } = services.s2sDirectory;
+    const stops = [listing.start(), services.s2sIdentity.onRotated(listing.kick), services.s2sIdentity.onDomainsChanged(listing.kick)];
     return () => {
-        clearInterval(timer);
-        unsubscribe();
+        for (const stop of stops) {
+            stop();
+        }
     };
 };

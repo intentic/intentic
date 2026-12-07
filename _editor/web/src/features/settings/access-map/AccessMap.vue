@@ -1,5 +1,6 @@
 <script setup lang="ts">
 import { Button, Icon, InfoHint, SegmentedControl } from "@intentic/ui";
+import { useNow } from "@intentic/ui/async";
 import { useT } from "@intentic/ui/i18n";
 import { settingKey, storedValue, storeValue } from "@intentic/ui/storage";
 import { computed, onBeforeUnmount, onMounted, ref, shallowRef, watch } from "vue";
@@ -26,9 +27,8 @@ const t = useT();
 const { user } = useAuth();
 const { graph, reads, reading, reread, readNow } = useAccountReach();
 
-// A clock for the "read 2 minutes ago" words, moved twice a minute.
-const now = shallowRef(Date.now());
-let ticking: ReturnType<typeof setInterval> | undefined;
+// A clock for the "read 2 minutes ago" words, moved twice a minute ("read just now" turns into minutes after one).
+const now = useNow(true, 30_000);
 
 const hovered = shallowRef<string>();
 const pinned = shallowRef<string>();
@@ -75,7 +75,6 @@ const observer = new ResizeObserver(([entry]) => {
 });
 onMounted(() => {
     window.addEventListener(`keydown`, onKey);
-    ticking = setInterval(() => (now.value = Date.now()), 30_000);
     if (root.value !== undefined) {
         observer.observe(root.value);
     }
@@ -83,7 +82,6 @@ onMounted(() => {
 onBeforeUnmount(() => {
     window.removeEventListener(`keydown`, onKey);
     clearTimeout(leaving);
-    clearInterval(ticking);
     observer.disconnect();
 });
 

@@ -71,7 +71,8 @@ flowchart LR
   with its reason kept for the next start. The demo's dev script writes the records, the server keeps its own
   current, and the daemon's keeper and the `preview` command read them.
 - `./allow` reads the two exception forms every check and guard suite honours: the site pragma
-  `// allow(<check>): <reason>` and the commit trailer `Allow: <check> — <reason>`.
+  `// allow(<check>): <reason>` (`# allow(…)` where comments start with `#`) and the commit trailer
+  `Allow: <check> — <reason>`.
 - `WORKSPACE_ROOT` and `HISTORY_ROOT` are defaults only: a running daemon reads its real roots from config.
 
 ## Key files

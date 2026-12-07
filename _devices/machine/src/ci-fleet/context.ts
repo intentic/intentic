@@ -36,7 +36,8 @@ export interface FleetContext {
         readonly update: (part: Partial<FleetStatus>) => Promise<void>;
     };
     // Work the service must not restart under (a unit op, a pass, a registration): the self-update waits for none.
-    readonly busy: { readonly hold: () => () => void; readonly count: () => number };
+    // `idle` settles once nothing holds the service (at once when nothing does): an update waits on it to restart.
+    readonly busy: { readonly hold: () => () => void; readonly count: () => number; readonly idle: () => Promise<void> };
 }
 
 // A pass as the status keeps it: its newest lines only.
@@ -61,6 +62,8 @@ export const createFleetContext = async (config: FleetConfig, sys: FleetSys, log
     const inTurn = serialized();
     const statusTurn = serialized();
     let busy = 0;
+    // Who waits for the last hold to be released.
+    const waiting: (() => void)[] = [];
     const holds = {
         read: async () => await readHolds(config.stateDir),
         change: async (change: (holds: Holds) => Holds) =>
@@ -92,10 +95,20 @@ export const createFleetContext = async (config: FleetConfig, sys: FleetSys, log
                     if (!released) {
                         released = true;
                         busy -= 1;
+                        if (busy === 0) {
+                            for (const done of waiting.splice(0)) {
+                                done();
+                            }
+                        }
                     }
                 };
             },
             count: () => busy,
+            idle: async () => {
+                if (busy > 0) {
+                    await new Promise<void>((done) => waiting.push(done));
+                }
+            },
         },
     };
 };

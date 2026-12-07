@@ -6,6 +6,7 @@ import type { CompositionCore } from "../composition.js";
 import { enrolledFleet, type SyncFleet, type SyncMode, syncPairBurns } from "../peers/desktop-sync.js";
 import { type Pairings, pairings } from "../peers/enrollment.js";
 import { createPeerHub } from "../peers/peer-hub.js";
+import { whileHostsConnected } from "./connected/while-hosts.js";
 import { filePeerStore } from "../peers/peer-store.js";
 import { type RedeemCodes, redeemCodes } from "../peers/redeem-codes.js";
 import { defineSlice } from "../seams/slice.js";
@@ -123,6 +124,7 @@ export const hostsSlice = defineSlice<HostsSlice>({
                 seams: pulseSeams(),
                 dir: AUDIO_DIR,
                 logger,
+                whileHosts: (start) => whileHostsConnected(() => whole().hostHub.connected(), start),
             }),
             listening: createListeningSessions({
                 broker: {

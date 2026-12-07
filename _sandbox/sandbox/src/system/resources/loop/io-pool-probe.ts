@@ -1,6 +1,7 @@
 import { stat } from "node:fs";
 import type { Logger } from "pino";
 import { opt } from "../../../opt.js";
+import { type Activity, whileActive } from "../../../seams/gates/activity.js";
 
 /* WHETHER LIBUV'S THREAD POOL STILL ANSWERS (2026-11-24). Every fs, dns.lookup and zlib call the daemon makes runs on one
    pool (UV_THREADPOOL_SIZE=32, docker-entrypoint.sh), and the sandbox mounts SMB shares (netdisk). A mount that stops
@@ -11,6 +12,12 @@ import { opt } from "../../../opt.js";
    more work by the thing watching it. Past STALLED_AFTER_MS it is a stall, logged once with how long, and again when the
    stat finally returns. Its state rides /health (`ioPool`) and every event-loop stall line (loop-watchdog.ts).
    After Orca's daemon-async-io-probe.ts. */
+
+/* IT RUNS WHILE THE POOL CAN BE HELD (2026-12-07). Once `follow` hands it an activity
+   (bootstrap/activity/daemon-activity.ts: work running, an editor connected, or a network filesystem mounted, the one
+   thing that parks the pool's threads for good), its timer runs only while that holds, with a look at once as it begins. While it rests, a read of its state (/health, a
+   stall line) sends a stat of its own when the last is older than the timer's period, so the answer is as fresh as the
+   timer kept it, and notes a stall it finds as the timer would have. */
 
 const PROBE_EVERY_MS = 10_000;
 // A local stat takes microseconds; even 32 threads busy hashing files clear one in well under a second.
@@ -28,6 +35,8 @@ export interface IoPoolState {
 
 export interface IoPoolProbe {
     readonly state: () => IoPoolState;
+    // Runs its timer only while `activity` holds from now on; until then, always.
+    readonly follow: (activity: Activity) => void;
     readonly stop: () => void;
 }
 
@@ -52,15 +61,19 @@ const statBinary = (done: () => void): void => {
 export const startIoPoolProbe = (logger: Pick<Logger, "warn" | "info">, options: IoPoolProbeOptions = {}): IoPoolProbe => {
     const probe = options.probe ?? statBinary;
     const now = options.now ?? (() => performance.now());
+    const everyMs = options.everyMs ?? PROBE_EVERY_MS;
     const stalledAfter = options.stalledAfterMs ?? STALLED_AFTER_MS;
     let startedAt: number | undefined;
+    let sentAt = Number.NEGATIVE_INFINITY;
     let lastMs: number | undefined;
     let stalls = 0;
     let stalled = false;
+    let timer: ReturnType<typeof setInterval> | undefined;
 
     const send = (): void => {
         const began = now();
         startedAt = began;
+        sentAt = began;
         probe(() => {
             const took = Math.round(now() - began);
             startedAt = undefined;
@@ -71,9 +84,9 @@ export const startIoPoolProbe = (logger: Pick<Logger, "warn" | "info">, options:
             }
         });
     };
-    const tick = (): void => {
+    // Said once per stall, by whichever finds it first: the timer, or a read while the timer rests.
+    const check = (): void => {
         if (startedAt === undefined) {
-            send();
             return;
         }
         const pendingMs = Math.round(now() - startedAt);
@@ -86,12 +99,32 @@ export const startIoPoolProbe = (logger: Pick<Logger, "warn" | "info">, options:
             );
         }
     };
-    const timer = setInterval(tick, options.everyMs ?? PROBE_EVERY_MS);
-    // The probe must never be what keeps the daemon alive.
-    timer.unref();
-    send();
+    const tick = (): void => {
+        if (startedAt === undefined) {
+            send();
+            return;
+        }
+        check();
+    };
+    // A look now, then one every period until the answered stop.
+    const run = (): (() => void) => {
+        tick();
+        // allow(product-polling): a watchdog: nothing else can notice libuv's pool not answering; only while work runs, an editor is connected or a network share is mounted.
+        timer = setInterval(tick, everyMs);
+        // The probe must never be what keeps the daemon alive.
+        timer.unref();
+        return () => {
+            clearInterval(timer);
+            timer = undefined;
+        };
+    };
+    let rest = run();
     const made: IoPoolProbe = {
         state: () => {
+            if (timer === undefined && startedAt === undefined && now() - sentAt >= everyMs) {
+                send();
+            }
+            check();
             const pendingMs = startedAt === undefined ? undefined : Math.round(now() - startedAt);
             const isStalled = pendingMs !== undefined && pendingMs >= stalledAfter;
             return {
@@ -101,8 +134,12 @@ export const startIoPoolProbe = (logger: Pick<Logger, "warn" | "info">, options:
                 stalls,
             };
         },
+        follow: (activity) => {
+            rest();
+            rest = whileActive(activity, run);
+        },
         stop: () => {
-            clearInterval(timer);
+            rest();
             if (current === made) {
                 current = undefined;
             }

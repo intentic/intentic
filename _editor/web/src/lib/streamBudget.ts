@@ -293,6 +293,7 @@ const handedOver = (stream: StreamKind, scope: string, claim: StreamClaim, signa
             resolve(taken);
         };
         const ended = (): void => stop(undefined);
+        // allow(product-polling): a watched stream waiting on a full pool, only for its round (OVERFLOW_MS); whether a holder is watched is its caller's function, which signals no change
         const timer = setInterval(() => {
             const taken = claim.wanted() ? takeUnwatched(stream, scope) : undefined;
             if (taken !== undefined) {

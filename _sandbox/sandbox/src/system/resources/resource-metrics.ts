@@ -542,6 +542,7 @@ export const startResourceMetrics = ({
             });
         return inFlight;
     };
+    // allow(product-polling): the minute resource series: memory, CPU and PSI readings have no push, and the series is a record over time.
     const loop = startPeriodic({ warmupMs: 0, everyMs: intervalMs, run: sample });
     return {
         sample,

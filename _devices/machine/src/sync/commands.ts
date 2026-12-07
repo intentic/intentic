@@ -584,6 +584,8 @@ const SESSION_READY_MS = 90_000;
 // here: this is the one-shot CLI, which serves no transport (exec.ts).
 const syncSessionAppears = async (mutagen: string, key: string, withinMs: number): Promise<boolean> => {
     const deadline = Date.now() + withinMs;
+    // allow(product-polling): the one-shot `sync setup` command waiting, bounded, for the resident agent to create a
+    // Mutagen session; Mutagen offers no event for a session appearing
     while ((existingSyncSessions(mutagen, [sessionName(key)]) ?? []).length === 0) {
         if (Date.now() >= deadline) {
             return false;

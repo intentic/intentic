@@ -120,6 +120,7 @@ const endMembers = async (leader: number, procRoot: string, graceMs: number, wit
     signal(first, "SIGTERM");
     const deadline = Date.now() + graceMs;
     let left = first;
+    // allow(product-polling): these are not the daemon's children, so no exit event reaches it; bounded to the grace
     while (left.length > 0 && Date.now() < deadline) {
         await sleep(POLL_MS, { unref: true });
         left = await sessionMembers(leader, procRoot, withLeader);

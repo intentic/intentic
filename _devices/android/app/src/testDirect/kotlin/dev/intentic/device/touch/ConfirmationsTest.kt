@@ -31,7 +31,7 @@ class ConfirmationsTest {
     fun `an Allow tap is a yes, a Deny tap is a no, and the question is taken down either way`() {
         for ((tap, expected) in listOf(true to Answer.ALLOWED, false to Answer.DENIED)) {
             val sink = Sink()
-            val confirmations = Confirmations(sink, paused = { false }, timeoutMs = 2_000, pollMs = 10)
+            val confirmations = Confirmations(sink, paused = { false }, timeoutMs = 2_000)
             answerLater(confirmations, sink, tap)
             assertEquals(expected, confirmations.ask("Your agent wants to tap \"Pay\"", "In Bank."))
             assertEquals(sink.shown.map { it.first }, sink.dismissed.toList())
@@ -42,7 +42,7 @@ class ConfirmationsTest {
     @Test
     fun `no answer is a no after the timeout`() {
         val sink = Sink()
-        val confirmations = Confirmations(sink, paused = { false }, timeoutMs = 120, pollMs = 10)
+        val confirmations = Confirmations(sink, paused = { false }, timeoutMs = 120)
         val started = System.nanoTime()
         assertEquals(Answer.NO_ANSWER, confirmations.ask("t", "x"))
         val tookMs = (System.nanoTime() - started) / 1_000_000
@@ -59,18 +59,31 @@ class ConfirmationsTest {
     fun `pausing the agent while it waits ends the wait as a no`() {
         val sink = Sink()
         val paused = AtomicBoolean(false)
-        val confirmations = Confirmations(sink, paused = { paused.get() }, timeoutMs = 5_000, pollMs = 10)
+        val confirmations = Confirmations(sink, paused = { paused.get() }, timeoutMs = 5_000)
         Thread {
             while (sink.shown.isEmpty()) Thread.sleep(5)
+            // What the switch's own listener does (TouchRuntime): the wait hears it, it does not look for it.
             paused.set(true)
+            confirmations.pauseAll()
         }.start()
+        val started = System.nanoTime()
         assertEquals(Answer.PAUSED, confirmations.ask("t", "x"))
+        val tookMs = (System.nanoTime() - started) / 1_000_000
+        assertTrue("ended on the pause, not the timeout: took $tookMs ms", tookMs < 2_500)
+    }
+
+    @Test
+    fun `a pause made before the question is shown is a no without waiting`() {
+        val sink = Sink()
+        val confirmations = Confirmations(sink, paused = { true }, timeoutMs = 5_000)
+        assertEquals(Answer.PAUSED, confirmations.ask("t", "x"))
+        assertEquals(1, sink.dismissed.size)
     }
 
     @Test
     fun `an answer to a question nobody is waiting on changes nothing`() {
         val sink = Sink()
-        val confirmations = Confirmations(sink, paused = { false }, timeoutMs = 50, pollMs = 10)
+        val confirmations = Confirmations(sink, paused = { false }, timeoutMs = 50)
         assertFalse(confirmations.answer(1234, true))
         confirmations.ask("t", "x")
         assertFalse("a late tap on a question that timed out", confirmations.answer(sink.shown.single().first, true))
@@ -79,7 +92,7 @@ class ConfirmationsTest {
     @Test
     fun `each question has its own id`() {
         val sink = Sink()
-        val confirmations = Confirmations(sink, paused = { false }, timeoutMs = 30, pollMs = 10)
+        val confirmations = Confirmations(sink, paused = { false }, timeoutMs = 30)
         confirmations.ask("a", "x")
         confirmations.ask("b", "x")
         assertEquals(2, sink.shown.map { it.first }.distinct().size)

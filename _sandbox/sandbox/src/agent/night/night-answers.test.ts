@@ -1,4 +1,5 @@
 import type { AskQuestion } from "@intentic/sandbox-contract/events/requests";
+import { advanceTimersByTimeAsync } from "@intentic/testing/bun";
 import { NightHoursSchema } from "@intentic/sandbox-contract/schemas/night-hours";
 import { SandboxSettingsSchema } from "@intentic/sandbox-contract/schemas/settings";
 import { formatAnswers } from "../../sessions/vocabulary/question-answers.js";
@@ -81,6 +82,63 @@ test("the clock answers from its last read, and a saved change is the one the ne
     }
     await reads();
     expect(clock.now()).toBeUndefined();
+});
+
+test("the clock tells its listeners after a saved change is read, when somebody leaves the editor, and as the night begins", async () => {
+    jest.useFakeTimers();
+    try {
+        // 22:00 on the sandbox's clock (UTC), an hour before the window opens.
+        let at = Date.parse("2026-11-04T22:00:00Z");
+        jest.setSystemTime(at);
+        let stored = settingsWith({ on: false });
+        const sets: (() => void)[] = [];
+        const presence: (() => void)[] = [];
+        let atEditor: string[] = ["Ann"];
+        const clock = nightClock({
+            read: () => Promise.resolve(stored),
+            onSet: (listener) => {
+                sets.push(listener);
+                return () => undefined;
+            },
+            onPresence: (listener) => {
+                presence.push(listener);
+                return () => presence.splice(presence.indexOf(listener), 1);
+            },
+            atEditor: () => atEditor,
+            clock: () => at,
+        });
+        let told = 0;
+        const stop = clock.onChange(() => {
+            told += 1;
+        });
+        clock.now();
+        await advanceTimersByTimeAsync(1);
+        // Off: nothing on the clock is armed, however long the evening.
+        expect(jest.getTimerCount()).toBe(0);
+        const afterRead = told;
+        stored = settingsWith({ on: true });
+        for (const listener of sets) {
+            listener();
+        }
+        await advanceTimersByTimeAsync(1);
+        expect(told).toBe(afterRead + 1);
+        // On: one timer, for 23:00.
+        expect(jest.getTimerCount()).toBe(1);
+        atEditor = [];
+        for (const listener of presence) {
+            listener();
+        }
+        expect(told).toBe(afterRead + 2);
+        at = Date.parse("2026-11-04T23:00:00Z");
+        await advanceTimersByTimeAsync(60 * 60_000);
+        expect(told).toBe(afterRead + 3);
+        expect(clock.now()).toEqual(DECIDE);
+        stop();
+        expect(presence).toHaveLength(0);
+        expect(jest.getTimerCount()).toBe(0);
+    } finally {
+        jest.useRealTimers();
+    }
 });
 
 test("the pick is the option the agent marked recommended, else the first, where the ask tool says to put it", () => {

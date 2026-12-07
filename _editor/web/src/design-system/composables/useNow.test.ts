@@ -1,5 +1,5 @@
 import { effectScope, nextTick, ref, watchEffect, type EffectScope, type MaybeRefOrGetter } from "vue";
-import { useNow } from "@intentic/ui/async";
+import { followClockVisibility, useNow } from "@intentic/ui/async";
 
 // The ref-count is the whole point: one interval per cadence however many readouts are up, none once the last one
 // is gone, and a consumer that arms after an idle spell reads a fresh instant rather than the one the clock stopped on.
@@ -199,5 +199,134 @@ describe(`useNow cadences`, () => {
         expect(jest.getTimerCount()).toBe(1);
         steady.scope.stop();
         expect(jest.getTimerCount()).toBe(0);
+    });
+});
+
+// Out of sight nothing ticks, and the moment the window is seen (or focused) every clock still followed reads the instant:
+// a reader coming back never sees the time the window went away at.
+describe(`useNow out of sight`, () => {
+    const scopes: EffectScope[] = [];
+    const seen = ref(true);
+    const follow = (intervalMs = 1_000, active: MaybeRefOrGetter<boolean> = true) => {
+        const scope = effectScope();
+        scopes.push(scope);
+        return scope.run(() => useNow(active, intervalMs))!;
+    };
+
+    beforeEach(() => {
+        jest.useFakeTimers();
+        jest.setSystemTime(60_000_000);
+        seen.value = true;
+        followClockVisibility(seen);
+    });
+    afterEach(() => {
+        for (const scope of scopes.splice(0)) {
+            scope.stop();
+        }
+        followClockVisibility();
+        jest.useRealTimers();
+    });
+
+    it(`stops every clock while hidden and reads the instant at once when seen again`, () => {
+        const second = follow();
+        const minute = follow(60_000);
+        jest.advanceTimersByTime(2_000);
+        expect(second.value).toBe(60_002_000);
+
+        seen.value = false;
+        expect(jest.getTimerCount()).toBe(0);
+        jest.advanceTimersByTime(90_500);
+        expect([second.value, minute.value]).toEqual([60_002_000, 60_000_000]);
+
+        seen.value = true;
+        expect([second.value, minute.value]).toEqual([60_092_500, 60_092_500]);
+        expect(jest.getTimerCount()).toBe(2);
+        // On again from the instant: the seconds clock a second on, the minute clock at the minute's turn.
+        jest.advanceTimersByTime(1_000);
+        expect(second.value).toBe(60_093_500);
+        expect(minute.value).toBe(60_092_500);
+        jest.advanceTimersByTime(26_500);
+        expect(minute.value).toBe(60_120_000);
+    });
+
+    it(`a consumer arming out of sight reads the instant but starts no timer until the window is seen`, () => {
+        seen.value = false;
+        const now = follow();
+        expect(now.value).toBe(60_000_000);
+        expect(jest.getTimerCount()).toBe(0);
+
+        jest.advanceTimersByTime(5_000);
+        seen.value = true;
+        expect(now.value).toBe(60_005_000);
+        jest.advanceTimersByTime(1_000);
+        expect(now.value).toBe(60_006_000);
+    });
+
+    it(`leaves a clock nobody follows alone when the window comes back`, () => {
+        follow(1_000, false);
+        seen.value = false;
+        seen.value = true;
+        expect(jest.getTimerCount()).toBe(0);
+    });
+
+    it(`keeps a clock read out of sight ticking while the rest stand still`, () => {
+        const shown = follow();
+        const scope = effectScope();
+        scopes.push(scope);
+        const title = scope.run(() => useNow(true, 1_000, { whileHidden: true }))!;
+        seen.value = false;
+        expect(jest.getTimerCount()).toBe(1);
+        jest.advanceTimersByTime(3_000);
+        expect([shown.value, title.value]).toEqual([60_000_000, 60_003_000]);
+
+        scope.stop();
+        expect(jest.getTimerCount()).toBe(0);
+    });
+
+    it(`re-reads the instant when the window is focused`, () => {
+        const minute = follow(60_000);
+        jest.advanceTimersByTime(20_000);
+        expect(minute.value).toBe(60_000_000);
+        window.dispatchEvent(new Event(`focus`));
+        expect(minute.value).toBe(60_020_000);
+        expect(jest.getTimerCount()).toBe(1);
+        jest.advanceTimersByTime(40_000);
+        expect(minute.value).toBe(60_060_000);
+    });
+
+    it(`follows the document's own word when no source is handed in`, () => {
+        followClockVisibility();
+        const now = follow();
+        const say = (state: DocumentVisibilityState): void => {
+            Object.defineProperty(document, `visibilityState`, { configurable: true, get: () => state });
+            document.dispatchEvent(new Event(`visibilitychange`));
+        };
+        try {
+            say(`hidden`);
+            expect(jest.getTimerCount()).toBe(0);
+            jest.advanceTimersByTime(3_000);
+            expect(now.value).toBe(60_000_000);
+            say(`visible`);
+            expect(now.value).toBe(60_003_000);
+            expect(jest.getTimerCount()).toBe(1);
+        } finally {
+            Reflect.deleteProperty(document, `visibilityState`);
+        }
+    });
+
+    it(`ticks a minute clock at the turn of the minute and a seconds clock on its own beat`, () => {
+        jest.setSystemTime(60_020_300);
+        const minute = follow(60_000);
+        const second = follow();
+        expect(minute.value).toBe(60_020_300);
+        jest.advanceTimersByTime(1_000);
+        expect(second.value).toBe(60_021_300);
+        jest.advanceTimersByTime(38_699);
+        expect(minute.value).toBe(60_020_300);
+        jest.advanceTimersByTime(1);
+        expect(minute.value).toBe(60_060_000);
+        jest.advanceTimersByTime(60_000);
+        expect(minute.value).toBe(60_120_000);
+        expect(second.value).toBe(60_119_300);
     });
 });

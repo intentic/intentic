@@ -15,7 +15,7 @@ import { lastTerminalActivity } from "../system/sleep/idle-stop.js";
 import { connectedCount, peopleAtEditor, subscribePresence } from "../system/presence.js";
 import { type AutoUpdateActivity, type AutoUpdateOffer, createAutoUpdater, holdAutoUpdater } from "../system/updates/auto-update.js";
 import { breakingNotes } from "../system/updates/release-notes.js";
-import { preparingUpdate, stagedUpdate, updateOutcome } from "../system/updates/staged-update.js";
+import { preparingUpdate, stagedUpdate, updateOutcome, watchUpdateMarkers } from "../system/updates/staged-update.js";
 import { fileUpdatePolicy } from "../system/updates/update-policy.js";
 import { fileUpdateSkip } from "../system/updates/update-skip.js";
 import { checkLatestNow, latestVersion } from "../system/updates/version-check.js";
@@ -64,6 +64,10 @@ export const startAutoUpdate = ({ config, traits, role, services, logger, shutdo
     if (!swappedByIc || slug === undefined) {
         return;
     }
+    // What ic writes on /history (a download staged, running, given up on) is heard as it lands, so nothing is polled
+    // while there is nothing to take; a directory that cannot be watched keeps the poll.
+    let poke = (): void => undefined;
+    const unwatch = watchUpdateMarkers(config.historyRoot, () => poke());
     const updater = createAutoUpdater({
         offer: () => offerOf(services),
         activity: () => activityOf(services),
@@ -75,11 +79,14 @@ export const startAutoUpdate = ({ config, traits, role, services, logger, shutdo
         changed: () => publishRuntimeChange("update"),
         lookForRelease: () => void checkLatestNow(),
         logger,
+        markersWatched: unwatch !== undefined,
     });
+    poke = () => updater.poke();
     const release = holdAutoUpdater(updater);
     // Somebody arriving at the editor, or leaving it, is the likeliest thing to start or stop a countdown.
     const unsubscribe = subscribePresence(() => updater.poke());
     shutdown.push(() => {
+        unwatch?.();
         unsubscribe();
         updater.stop();
         release();

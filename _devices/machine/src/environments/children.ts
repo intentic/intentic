@@ -135,12 +135,12 @@ export const superviseChildren = (log: Log, drop: (distro: string, why: string) 
         child.once("exit", (code) => void exited(distro, entry, child, code));
     };
 
-    // Never boots anything while it waits: each look lists the running distros, and only the backstop starts the session.
     const waitForBoot = (distro: string, entry: Held): void => {
         const wait = {};
         entry.wait = wait;
         const live = (): boolean => current(distro, entry) && entry.wait === wait;
         const look = (): void => {
+            // allow(product-polling): no event says a WSL distro started; each look lists the running ones, never boots one, until the backstop
             entry.timer = setTimeout(() => {
                 void spawner.running().then((running) => {
                     if (!live()) {

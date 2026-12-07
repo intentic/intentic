@@ -176,6 +176,7 @@ const send = async <T>(session: Session, spec: CallSpec, attempt: (url: string, 
     const label = `Google ${method} ${spec.url.split("?")[0] ?? spec.url}`;
     let token = await session.token();
     let refreshed = false;
+    // allow(product-polling): retry after a rate-limit or server error, waiting what Retry-After asks, at most MAX_ATTEMPTS.
     for (let tries = 1; ; tries += 1) {
         const headers: Record<string, string> = { authorization: `Bearer ${token}` };
         if (spec.raw !== undefined) {

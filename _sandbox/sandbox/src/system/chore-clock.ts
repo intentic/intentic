@@ -89,6 +89,7 @@ export const startChoreClock = (deps: ChoreClockDeps, chores: readonly Chore[]):
         const due = chores.filter((chore) => !running.has(chore.name) && choreDue(ran[chore.name], chore.everyMs, now()) && (chore.when?.() ?? true));
         await Promise.all(due.map(runOne));
     };
+    // allow(product-polling): the housekeeping clock: hourly and daily chores on the wall clock, each held by its own `when` read at each tick.
     const loop = startPeriodic({
         warmupMs: deps.warmupMs ?? WARMUP_MS,
         everyMs: deps.tickMs ?? TICK_MS,

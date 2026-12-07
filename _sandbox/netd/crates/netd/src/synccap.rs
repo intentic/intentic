@@ -215,8 +215,11 @@ pub async fn govern(leaves: Leaves) {
         capped: HashSet::new(),
         unmoved: HashSet::new(),
     };
-    let mut tick = tokio::time::interval(LOOK);
     let mut looks: u32 = 0;
+    // allow(product-polling): Mutagen's agent is started by sshd or `docker exec`, outside anything netd runs, and no
+    // event announces a new process inside a container (the proc connector refuses listeners outside the initial pid
+    // namespace); an agent found late reads uncapped until then, so it is looked for every LOOK.
+    let mut tick = tokio::time::interval(LOOK);
     loop {
         tick.tick().await;
         if looks.is_multiple_of(SETTLE_EVERY) {

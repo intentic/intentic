@@ -35,8 +35,6 @@ const PREPARE_DEADLINE: Duration = Duration::from_secs(120);
 const METERED_DEADLINE: Duration = Duration::from_secs(15);
 const PREFETCH_START_DELAY: Duration = Duration::from_secs(3);
 const METERED_RECHECK: Duration = Duration::from_secs(5 * 60);
-/// How often the download's loop looks again while it waits (paused, stepped aside, a retry not yet due).
-const PREFETCH_TICK: Duration = Duration::from_secs(2);
 /// A failed download tries once more by itself after this long, then gives up for this run of the app. Long enough
 /// for a dropped connection or a Wi-Fi hand-over to settle; short enough that the reader still sees it happen. `ic`
 /// already retries a stopped layer four times itself, so what reaches here is rarely a blip.
@@ -64,7 +62,6 @@ const INSTALL_ANNOUNCE_GRACE: Duration = Duration::from_secs(30);
  * reader of 2026-10-12 waited nineteen on the install that followed), so that is when the page says it has gone quiet
  * and offers a way on. */
 const SETUP_STALL_AFTER: Duration = Duration::from_secs(20 * 60);
-const SETUP_STALL_CHECK: Duration = Duration::from_secs(30);
 
 #[cfg_attr(not(windows), allow(dead_code))]
 const REQUIREMENT: &str = "intentic-requirement: ";
@@ -288,6 +285,14 @@ fn lock_store<T>(f: impl FnOnce(&mut Store) -> T) -> T {
 fn emit(app: &AppHandle) {
     let payload = snapshot_payload(app, false);
     let _ = app.emit(EVENT, payload);
+    // The download's loop and the waits below hear every change the page hears (changes.rs).
+    crate::changes::said();
+}
+
+/// The PC setup has ended: [`wait_until_stopped`] hears it at once.
+fn setup_ended() {
+    SETUP_RUNNING.store(false, Ordering::SeqCst);
+    crate::changes::said();
 }
 
 fn now_ms() -> u64 {
@@ -412,7 +417,7 @@ pub fn start_pc_setup_if_needed(app: &AppHandle, consent: bool) -> bool {
     let app = app.clone();
     std::thread::spawn(move || {
         let _ = run_pc_setup(&app);
-        SETUP_RUNNING.store(false, Ordering::SeqCst);
+        setup_ended();
     });
     true
 }
@@ -474,7 +479,7 @@ pub fn begin(app: &AppHandle) {
             }
             mark_setup_started(&handle, Some(parked_at));
             let _ = run_pc_setup(&handle);
-            SETUP_RUNNING.store(false, Ordering::SeqCst);
+            setup_ended();
         });
     }
 }
@@ -616,7 +621,7 @@ pub async fn onboarding_set_up(app: AppHandle, again: Option<bool>) -> Result<()
     let app = app.clone();
     tauri::async_runtime::spawn_blocking(move || {
         let result = run_pc_setup(&app);
-        SETUP_RUNNING.store(false, Ordering::SeqCst);
+        setup_ended();
         result
     })
     .await
@@ -706,23 +711,29 @@ fn wait_for_prefetch_stop(
 }
 
 /// Call `stop` until `active` is cleared, or `timeout` runs out with it still set: then the last error `stop` gave.
+/// `stop` is called again on each change said meanwhile (changes.rs): a run ending, the worker letting go of `active`.
 fn wait_until_stopped(
     active: &AtomicBool,
     timeout: Duration,
     mut stop: impl FnMut() -> Result<(), String>,
 ) -> Result<(), Option<String>> {
-    let until = std::time::Instant::now() + timeout;
     let mut stop_error = None;
-    while active.load(Ordering::SeqCst) {
-        // follow() forgets a PID after joining its readers. TERM may fail against an already exited child
-        // during that interval; only a worker that remains active at the deadline should refuse.
-        if let Err(error) = stop() {
-            stop_error = Some(error);
-        }
-        if std::time::Instant::now() >= until && active.load(Ordering::SeqCst) {
-            return Err(stop_error);
-        }
-        std::thread::sleep(Duration::from_millis(50));
+    let still = crate::changes::wait_while(
+        || {
+            if !active.load(Ordering::SeqCst) {
+                return false;
+            }
+            // follow() forgets a PID after joining its readers. TERM may fail against an already exited child
+            // during that interval; only a worker that remains active at the deadline should refuse.
+            if let Err(error) = stop() {
+                stop_error = Some(error);
+            }
+            true
+        },
+        timeout,
+    );
+    if still && active.load(Ordering::SeqCst) {
+        return Err(stop_error);
     }
     Ok(())
 }
@@ -1099,12 +1110,15 @@ impl StallWatch {
         let watching = Arc::clone(&ended);
         let app = app.clone();
         std::thread::spawn(move || loop {
-            std::thread::sleep(SETUP_STALL_CHECK);
+            // Asleep until the setup would have gone quiet too long since its last line, or the run ends (`Drop`).
+            let seen = crate::changes::seen();
             if watching.load(Ordering::SeqCst) {
                 return;
             }
             let last = SETUP_LAST_LINE_MS.load(Ordering::SeqCst);
-            if !quiet_too_long(now_ms(), last) {
+            let now = now_ms();
+            if !quiet_too_long(now, last) {
+                crate::changes::wait_past(seen, Some(quiet_left(now, last)));
                 continue;
             }
             let newly = lock_store(|store| {
@@ -1120,6 +1134,8 @@ impl StallWatch {
             if newly {
                 emit(&app);
             }
+            // Told, or not running: nothing to do until a line comes again (`heard_setup` says so) or the run ends.
+            crate::changes::wait_past(seen, None);
         });
         StallWatch(ended)
     }
@@ -1128,12 +1144,21 @@ impl StallWatch {
 impl Drop for StallWatch {
     fn drop(&mut self) {
         self.0.store(true, Ordering::SeqCst);
+        crate::changes::said();
     }
 }
 
 /// Whether a setup that last said something at `last_ms` has said nothing for [`SETUP_STALL_AFTER`] by `now_ms`. Pure.
 fn quiet_too_long(now_ms: u64, last_ms: u64) -> bool {
     last_ms > 0 && now_ms.saturating_sub(last_ms) >= SETUP_STALL_AFTER.as_millis() as u64
+}
+
+/// How long from `now_ms` until a setup that last said something at `last_ms` (0: nothing yet) has been quiet for
+/// [`SETUP_STALL_AFTER`]: when the stall watch looks next, unless a line moves it on first. Pure.
+fn quiet_left(now_ms: u64, last_ms: u64) -> Duration {
+    let since = if last_ms == 0 { now_ms } else { last_ms };
+    let left = (since + SETUP_STALL_AFTER.as_millis() as u64).saturating_sub(now_ms);
+    Duration::from_millis(left.max(1))
 }
 
 /// The newest transcript of the run `run` among `names` (`desktop-<run>-<stamp>.log`, scripts.rs `log_path`): the stamp
@@ -1355,6 +1380,8 @@ fn prefetch_wanted(app: &AppHandle) -> bool {
  * no-op answered as `imageInDocker` when it is current, and only a release's new layers when it is not. */
 fn run_prefetch_loop(app: &AppHandle) {
     loop {
+        // Taken before the look, so a change said while the loop decides wakes the rest below at once.
+        let seen = crate::changes::seen();
         let installing = installing();
         let wanted = prefetch_wanted(app);
         let next = lock_store(|store| {
@@ -1380,22 +1407,50 @@ fn run_prefetch_loop(app: &AppHandle) {
                 crate::sidecar::try_office_after_prefetch(app);
                 return;
             }
-            Next::Wait => std::thread::sleep(PREFETCH_TICK),
+            Next::Wait => rest_until_changed(seen),
             Next::AwaitAccount => {
                 if !PREFETCH_AWAITS_ACCOUNT.swap(true, Ordering::SeqCst) {
                     crate::sidecar::try_office_after_prefetch(app);
                 }
-                std::thread::sleep(PREFETCH_TICK);
+                rest_until_changed(seen);
             }
             Next::Yield => {
                 step_aside(app);
-                std::thread::sleep(PREFETCH_TICK);
+                rest_until_changed(seen);
             }
             // The setup it stepped aside for asked the registry itself: a copy it left is current.
             Next::Recheck if image_in_docker() => skip_prefetch(app, "imageInDocker"),
             Next::Recheck | Next::Fetch => fetch_unless_metered(app),
         }
     }
+}
+
+/// The loop at rest until what it decided on may have changed: something said (changes.rs: a pause or resume, a run
+/// starting or ending, someone signing in, the download's own state) or the clock alone moving it ([`clock_due`]).
+fn rest_until_changed(seen: u64) {
+    let due = lock_store(|store| {
+        store
+            .prefetch
+            .retry_at
+            .filter(|_| store.prefetch.state == "failed")
+    });
+    crate::changes::wait_past(
+        seen,
+        clock_due(now_ms(), INSTALL_ANNOUNCED_MS.load(Ordering::SeqCst), due),
+    );
+}
+
+/// How long until the clock alone changes what the loop decides: an install's announcement lapsing
+/// ([`install_announced`]), a failed try's retry falling due (`retry_at`, seconds). `None` when nothing will. Pure.
+fn clock_due(now_ms: u64, announced_ms: u64, retry_at: Option<u64>) -> Option<Duration> {
+    let lapse = install_announced(now_ms, announced_ms)
+        .then(|| (announced_ms + INSTALL_ANNOUNCE_GRACE.as_millis() as u64).saturating_sub(now_ms));
+    let retry = retry_at.map(|at| at.saturating_mul(1000).saturating_sub(now_ms));
+    [lapse, retry]
+        .into_iter()
+        .flatten()
+        .min()
+        .map(|ms| Duration::from_millis(ms.max(1)))
 }
 
 fn fetch_unless_metered(app: &AppHandle) {
@@ -1414,20 +1469,19 @@ fn fetch_unless_metered(app: &AppHandle) {
     run_prefetch_once(app);
 }
 
-/// Up to [`METERED_RECHECK`], cut short by anything that changes what the loop should do.
+/// Up to [`METERED_RECHECK`], cut short by anything that changes what the loop should do, which says so (changes.rs).
+/// The recheck itself stays on the clock: whether a connection is metered is asked of the OS, which is not followed.
 fn wait_out_metered() {
-    let until = std::time::Instant::now() + METERED_RECHECK;
-    while std::time::Instant::now() < until {
-        std::thread::sleep(PREFETCH_TICK);
-        let state = lock_store(|store| store.prefetch.state.clone());
-        if state != "metered"
-            || PREFETCH_ANYWAY.load(Ordering::SeqCst)
-            || PREFETCH_PAUSED.load(Ordering::SeqCst)
-            || installing()
-        {
-            return;
-        }
-    }
+    crate::changes::wait_while(
+        || {
+            let state = lock_store(|store| store.prefetch.state.clone());
+            state == "metered"
+                && !PREFETCH_ANYWAY.load(Ordering::SeqCst)
+                && !PREFETCH_PAUSED.load(Ordering::SeqCst)
+                && !installing()
+        },
+        METERED_RECHECK,
+    );
 }
 
 /// The download stands aside while a setup pulls the image (nothing of it is running by now).
@@ -1463,6 +1517,7 @@ fn install_announced(now_ms: u64, announced_ms: u64) -> bool {
 /// prefetch, or its pull, carries on from where it was. Waits a few seconds at most for it to let go.
 pub fn yield_to_install() {
     INSTALL_ANNOUNCED_MS.store(now_ms(), Ordering::SeqCst);
+    crate::changes::said();
     if !PREFETCH_ACTIVE.load(Ordering::SeqCst) {
         return;
     }
@@ -1496,14 +1551,18 @@ impl YieldWatch {
     fn start() -> YieldWatch {
         let ended = Arc::new(AtomicBool::new(false));
         let watching = Arc::clone(&ended);
-        std::thread::spawn(move || {
-            while !watching.load(Ordering::SeqCst) {
-                if installing() {
-                    PREFETCH_YIELDING.store(true, Ordering::SeqCst);
-                    stop_prefetch_runs();
-                }
-                std::thread::sleep(Duration::from_millis(500));
+        // Woken by a setup's run starting (scripts.rs `remember`), its announcement (`yield_to_install`) or the try's
+        // end (`Drop`), rather than looking twice a second.
+        std::thread::spawn(move || loop {
+            let seen = crate::changes::seen();
+            if watching.load(Ordering::SeqCst) {
+                return;
             }
+            if installing() {
+                PREFETCH_YIELDING.store(true, Ordering::SeqCst);
+                stop_prefetch_runs();
+            }
+            crate::changes::wait_past(seen, None);
         });
         YieldWatch(ended)
     }
@@ -1512,6 +1571,7 @@ impl YieldWatch {
 impl Drop for YieldWatch {
     fn drop(&mut self) {
         self.0.store(true, Ordering::SeqCst);
+        crate::changes::said();
     }
 }
 
@@ -1541,6 +1601,8 @@ fn run_prefetch_once(app: &AppHandle) {
     impl Drop for Active {
         fn drop(&mut self) {
             PREFETCH_ACTIVE.store(false, Ordering::SeqCst);
+            // The loop resting on `Wait` and a pause waiting for the try to let go hear it (changes.rs).
+            crate::changes::said();
         }
     }
     let _active = Active;
@@ -2693,6 +2755,59 @@ intentic-prefetch: {\"state\":\"failed\",\"done\":0,\"total\":0}
         assert!(quiet_too_long(last + after, last));
         // Nothing heard yet is not a stall (the watch starts with the run).
         assert!(!quiet_too_long(last + after, 0));
+    }
+
+    /// The stall watch sleeps until the moment the setup would have gone quiet, not a tick at a time.
+    #[test]
+    fn the_stall_watch_looks_again_when_the_quiet_would_be_too_long() {
+        let last = 10_000_000;
+        let after = SETUP_STALL_AFTER.as_millis() as u64;
+        assert_eq!(
+            quiet_left(last + 1_000, last),
+            Duration::from_millis(after - 1_000)
+        );
+        assert_eq!(
+            quiet_left(last, 0),
+            SETUP_STALL_AFTER,
+            "nothing heard yet: a whole stretch from now"
+        );
+        assert_eq!(
+            quiet_left(last + after, last),
+            Duration::from_millis(1),
+            "never a wait of nothing"
+        );
+    }
+
+    /// The download's loop rests until something is said, or until the clock alone changes its mind: a retry falling
+    /// due, an install's announcement lapsing. With neither, only a change wakes it.
+    #[test]
+    fn the_download_rests_until_a_retry_or_an_announcement_is_due() {
+        let now = 1_000_000_000;
+        let grace = INSTALL_ANNOUNCE_GRACE.as_millis() as u64;
+        assert_eq!(clock_due(now, 0, None), None);
+        assert_eq!(
+            clock_due(now, now - grace - 1, None),
+            None,
+            "an announcement already lapsed"
+        );
+        assert_eq!(
+            clock_due(now, now - 1_000, None),
+            Some(Duration::from_millis(grace - 1_000))
+        );
+        assert_eq!(
+            clock_due(now, 0, Some(now / 1000 + 30)),
+            Some(Duration::from_secs(30))
+        );
+        assert_eq!(
+            clock_due(now, 0, Some(now / 1000 - 5)),
+            Some(Duration::from_millis(1)),
+            "overdue: at once"
+        );
+        assert_eq!(
+            clock_due(now, now - 1_000, Some(now / 1000 + 300)),
+            Some(Duration::from_millis(grace - 1_000)),
+            "the sooner of the two"
+        );
     }
 
     #[test]

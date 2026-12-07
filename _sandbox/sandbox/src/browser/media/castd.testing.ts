@@ -90,6 +90,8 @@ export const fakeCastd = (overrides: Partial<CastdDeps> = {}): FakeCastd => {
             return answers.get(`${method} ${path.split("?")[0]}`);
         },
         displayUp: async () => true,
+        // The fake's socket never says anything: health is asked at the start, and again at the start budget's end.
+        watchSocket: () => () => undefined,
         isCastd: (pid, session) => live.get(pid) === session,
         kill: (pid, signal) => {
             kills.push({ pid, signal });

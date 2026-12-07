@@ -13,12 +13,15 @@
 //! between two DA1 replies is its answer to the query between them. (Rejected: stripping the queries out of `%output`
 //! in netd, which would mean a second escape-sequence parser on the hot path, kept in step with xterm's.)
 
+use std::os::unix::ffi::OsStrExt;
 use std::path::Path;
 use std::process::Stdio;
 use std::sync::atomic::{AtomicU64, Ordering};
 use std::time::Duration;
 
-use tokio::process::Command;
+use tokio::io::{AsyncBufReadExt, AsyncReadExt, BufReader};
+use tokio::net::unix::pipe;
+use tokio::process::{ChildStdout, Command};
 
 use super::Tmux;
 
@@ -48,8 +51,8 @@ const SENTINEL_NAME: &str = "da1";
 // A probe takes well under a tenth of this; past it, nothing is known.
 const PATIENCE: Duration = Duration::from_secs(2);
 
-// How often the probe looks again for the control client and the replies.
-const POLL: Duration = Duration::from_millis(20);
+// What tmux tells a control client once it is attached to its session: the moment the pane may ask its queries.
+const ATTACHED: &[u8] = b"%session-changed ";
 
 // Cleanup after a probe has its own bound, so a hung tmux never holds an attach.
 const CLEANUP_PATIENCE: Duration = Duration::from_secs(1);
@@ -152,18 +155,43 @@ fn tmux(program: &Tmux, socket: &Path) -> Command {
     command
 }
 
-async fn has_client(program: &Tmux, socket: &Path) -> bool {
-    let mut listing = tmux(program, socket);
-    listing.arg("list-clients").stdout(Stdio::piped());
-    listing
-        .output()
-        .await
-        .is_ok_and(|output| !output.stdout.trim_ascii().is_empty())
+// Reads the control client's lines until tmux says it is attached; then drains the rest, so the client never blocks on a
+// full pipe, until it ends with the probe. False when it ended first.
+async fn attached(output: ChildStdout) -> bool {
+    let mut lines = BufReader::new(output);
+    let mut line = Vec::new();
+    loop {
+        line.clear();
+        match lines.read_until(b'\n', &mut line).await {
+            Ok(0) | Err(_) => return false,
+            Ok(_) if line.starts_with(ATTACHED) => break,
+            Ok(_) => {}
+        }
+    }
+    tokio::spawn(async move {
+        let _ = tokio::io::copy(&mut lines, &mut tokio::io::sink()).await;
+    });
+    true
+}
+
+// A FIFO the pane passes every reply into, read as each arrives. Opened for writing too, so no read ever sees an end of
+// file while the pane has not opened it yet.
+fn replies_fifo(path: &Path) -> Option<pipe::Receiver> {
+    let name = std::ffi::CString::new(path.as_os_str().as_bytes()).ok()?;
+    // SAFETY: mkfifo reads a NUL-terminated path that outlives the call.
+    if unsafe { libc::mkfifo(name.as_ptr(), 0o600) } != 0 {
+        return None;
+    }
+    pipe::OpenOptions::new()
+        .read_write(true)
+        .open_receiver(path)
+        .ok()
 }
 
 async fn ask(program: &Tmux, dir: &Path, names: &[String]) -> Option<Vec<String>> {
     let socket = dir.join("s");
     let replies = dir.join("replies");
+    let mut replying = replies_fifo(&replies)?;
     // Raw mode, so the replies are neither echoed nor held for a line. The pane waits for the control client first: some
     // answers (the colours, since tmux 3.4) are an attached client's.
     let pane = format!(
@@ -195,10 +223,13 @@ async fn ask(program: &Tmux, dir: &Path, names: &[String]) -> Option<Vec<String>
     }
     // Lives as long as its stdin is held open, and is killed with the probe.
     let mut client = tmux(program, &socket);
-    client.args(["-C", "attach"]).stdin(Stdio::piped());
-    let _client = client.spawn().ok()?;
-    while !has_client(program, &socket).await {
-        tokio::time::sleep(POLL).await;
+    client
+        .args(["-C", "attach"])
+        .stdin(Stdio::piped())
+        .stdout(Stdio::piped());
+    let mut client = client.spawn().ok()?;
+    if !attached(client.stdout.take()?).await {
+        return None;
     }
     let released = tmux(program, &socket)
         .args(["wait-for", "-S", "go"])
@@ -208,13 +239,17 @@ async fn ask(program: &Tmux, dir: &Path, names: &[String]) -> Option<Vec<String>
     if !released.success() {
         return None;
     }
-    loop {
-        let read = tokio::fs::read(&replies).await.unwrap_or_default();
-        if sentinel_replies(&read).len() >= names.len() {
-            return answered(&read, names);
-        }
-        tokio::time::sleep(POLL).await;
+    let mut read = Vec::new();
+    let mut chunk = [0_u8; 4096];
+    while sentinel_replies(&read).len() < names.len() {
+        let got = replying
+            .read(&mut chunk)
+            .await
+            .ok()
+            .filter(|got| *got > 0)?;
+        read.extend_from_slice(&chunk[..got]);
     }
+    answered(&read, names)
 }
 
 /// The queries `program`'s tmux answers itself, by the names the editor reads; none when it could not be asked (no
@@ -295,6 +330,26 @@ mod tests {
         names.dedup();
         assert_eq!(names.len(), queries.len());
         assert!(!names.contains(&SENTINEL_NAME));
+    }
+
+    // The probe on the installed tmux, where there is one: told when its control client is attached and handed each
+    // reply as the pane passes it on, it names DA1 and what this tmux answers besides.
+    #[tokio::test]
+    async fn the_installed_tmux_is_asked_which_queries_it_answers() {
+        let program = Tmux::default();
+        if std::process::Command::new(&program.program)
+            .arg("-V")
+            .output()
+            .is_err()
+        {
+            return;
+        }
+        let answered = probe(&program).await.expect("tmux answered the probe");
+        assert!(
+            answered.iter().any(|name| name == SENTINEL_NAME),
+            "{answered:?}"
+        );
+        assert!(answered.iter().any(|name| name == "da2"), "{answered:?}");
     }
 
     #[test]

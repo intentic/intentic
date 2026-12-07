@@ -4,7 +4,8 @@ import { forgeAccounts } from "../capabilities/cli/git-access.js";
 import type { ForgeProject } from "../forge/projects.js";
 import type { CapabilitiesStore } from "../capabilities/capabilities-store.js";
 import { parseRemote, remoteUrlsOf } from "../git/remote/remote-urls.js";
-import { discoverRepos, hasGitEntry } from "../workspace/layout/repo-discovery.js";
+import { hasGitEntry } from "../workspace/layout/repo-discovery.js";
+import { currentRepos } from "../workspace/watch/repo-watch.js";
 
 // Maps each workspace repo to the CI project behind it: mapped when any remote's hostname matches a connected
 // github/gitlab capability, which supplies the token and API base (gitHostOf). An unmatched repo (no remote,
@@ -21,7 +22,8 @@ export const ciProjects = async (
     if (accounts.length === 0) {
         return [];
     }
-    const repos = await discoverRepos(services.workspace.root);
+    // The repo watch's memo, walked again only after a write: the mapping changes' events ask this on every remote move.
+    const repos = [...(await currentRepos(services.workspace.root))];
     if (await hasGitEntry(services.workspace.root)) {
         repos.unshift("root");
     }

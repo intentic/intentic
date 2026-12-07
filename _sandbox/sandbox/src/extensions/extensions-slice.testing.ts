@@ -12,6 +12,7 @@ export const extensionsSliceFake = () =>
             restart: () => {},
             stop: () => {},
             status: () => ({ state: "stopped", extensions: [] }),
+            onStateChange: () => () => {},
             statusOf: () => undefined,
             proxyTarget: () => undefined,
             isToolPath: () => false,

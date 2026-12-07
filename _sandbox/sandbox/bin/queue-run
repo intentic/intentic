@@ -545,6 +545,7 @@ next_slot() {
         await_slot "$1"
         return
     fi
+    # allow(product-polling): a bash before 5.1 (no `wait -n -p`) or a box without flock has nothing a slot's release can wake; the image takes the kernel-woken path above.
     while [ "$SECONDS" -lt "$until" ]; do
         sleep "$poll_seconds"
         acquire && return 0

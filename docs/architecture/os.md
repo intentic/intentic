@@ -52,12 +52,53 @@ converging when the agent gets something wrong, the agent is down, or the machin
 - greenboot runs `ic os health` as a required check on every boot: Docker answers, and every sandbox that ran before
   the reboot runs again with its daemon answering. Three red boots in a row roll the machine back to the previous
   deployment. This is the OS's form of the sandbox update probation ([`update-probation.ts`](../../_shared/sandbox-contract/src/state/update-probation.ts)).
+  An image greenboot went back from is never staged or offered again (2026-12-07): ic keeps each digest it stages in
+  `/var` as staged, trial, promoted or trial-failed ([`update_trial.rs`](../../_hosts/ic/src/os/update_trial.rs)),
+  since the daily timer used to stage the same digest the next morning and ask the owner to restart into it again.
+  `ic os status` names it as `failedUpdate`, and the channel's next image is offered as usual.
+- An image reaches a channel only after it booted in a VM (both editions, `os.yml`). Once the OS signing key is
+  committed (not yet: the owner generates it), CI also signs it, and the image's containers policy makes bootc refuse
+  any image of `ghcr.io/intentic` that key did not sign ([os-image README](../../_hosts/os-image/README.md#signed-updates)).
 - The steward never receives the Docker socket. What it may do is what the device's scopes allow, enforced on the
   machine ([`policy.ts`](../../_devices/machine/src/device/policy.ts)) and logged there.
 
 The `intentic` user is in the `docker` group, which is root on the machine in all but name, and has sudo for `bootc`
 and reboot. Its own password stays locked: the screen PIN is the lock screen's, never a way to log in as it. So the boundary that matters is the device scopes, not Unix permissions: an owner who switches
 "Run commands" on for the steward has given it the machine.
+
+An install from the ISO encrypts the disk and binds it to the TPM. Its recovery key stays on the machine, root's alone,
+until the owner says they have it: the desktop shows it at each session start, and the steward reads it to the owner
+with `os_recovery`, behind the same "Manage sandboxes" switch as an update ([_hosts README](../../_hosts/README.md#disk-encryption-and-recovery)).
+The boot menu takes a per-machine password to edit an entry, so nobody at the keyboard can boot the unlocked disk into a
+shell.
+
+## What a rollback puts back
+
+bootc gives each deployment its own `/etc`, copied from the running one when the next is staged, and one `/var` for
+all of them. So a rollback, the owner's or greenboot's, boots the older image with its `/etc` as it was when the machine
+left it, and keeps everything in `/var`. What has to survive a rollback is therefore kept in `/var`, and `/etc` holds
+only configuration that may go back with the image (decided 2026-12-07):
+
+- **The screen lock** is in `/var`: the PIN, its misses and the idle delay, with the session's lock lines in the image's
+  `/usr`, doing nothing without a PIN. Kept in `/etc` until then, a rollback past the day a PIN was set booted with no
+  lock while the PIN stood.
+- **Network profiles** are in `/var/lib/NetworkManager/system-connections`. A Wi-Fi network joined after an update
+  would otherwise be gone after greenboot's rollback, and a box with no wire offline, just when the steward most needs to
+  reach it.
+- **Which images failed here** is in `/var` (`update-trials.json`), and so are which sandboxes may draw on the screen,
+  the sandboxes expected back after a reboot, and Docker with every sandbox's volumes.
+- **The host policy** (`/etc/intentic/os.json`: isolation, LAN pairing, updates, the egress baseline) stays in `/etc`.
+  Only a person at the machine writes it, by hand, and its values are read by the image's own `ic`, which a rollback
+  also takes back: an older `ic` may not know a key a newer one added. A rollback that takes back a change made to it
+  since the update takes back the owner's own edit of a system file, as for any other file in `/etc`.
+- **The keyboard layout and screen settings** (`/etc/intentic/sway.d`) stay in `/etc` as well: sway syntax read by the
+  image's own sway, put back to the older choice by a rollback and set again from This computer. One cost remains. A PIN
+  typed on the number row under a layout a rollback took back may come out as other keys; the keypad types the same
+  digits under every layout.
+
+A deployment from before 2026-12-07 still keeps its lock and network profiles in its own `/etc`, so rolling back to one
+behaves as it always did. Each move happens once, at the first boot of a newer image (`intentic-lock-migrate.service`,
+`intentic-nm-profiles.service`), and leaves the older deployment's `/etc` as it was.
 
 ## Isolation between sandboxes
 
@@ -193,6 +234,36 @@ reaches the OS only through `ic os … --json`, the same verbs the steward's dev
 steward change the machine the same way ([host interface](../../_hosts/README.md#settings)), and moving the shell onto
 a Chromium kiosk later means a loopback service in front of those verbs, not a rewrite.
 
+## Nothing polls
+
+What runs for as long as the machine is up (the app's shell, `ic os watch`, `ic os bar`, `ic os screen serve`, the
+session's scripts) waits on events, never on a clock (2026-12-07). Until then the shell ran `ic os network|sound|power
+status` every 5 s, each starting nmcli or wpctl, and the screen service asked Docker every 3 s: some 180,000 processes a
+day on a machine nobody touched, a processor kept out of its deepest sleep, and a change that took seconds to show. Now
+each source says when it changed, and only then is it read again: NetworkManager's and the sound server's signals
+through one monitor child each, the kernel's uevents, inotify on the files ic and bootc write, `docker events`, sway's
+IPC events ([events.rs](../../_hosts/ic/src/os/events.rs)). The shell follows one `ic os watch --json` for the bar's
+whole state and draws each line it prints
+([status.rs](../../_editor/desktop-app/src-tauri/src/shell/status.rs)).
+
+The rule for what comes next on the screen:
+
+- A new sign on the bar is a part of `ic os watch`, read again when its source announces a change. The shell never runs
+  a verb on a timer to find out.
+- A source that announces nothing is read only while something shows it, as seldom as keeps it true, and by opening a
+  file rather than starting a process where it can. Its loop carries `allow(product-polling): <why>` on the line above
+  it. The battery's level, read every 30 s while there is a battery, is the one such read in `ic os watch`.
+- A monitor child is started once and followed for the life of its reader, and started again when it ends: at once
+  after a long run, backing off while it keeps failing. Never a process per reading.
+- A wall-clock schedule (the bar's clock wakes as the minute turns), a deadline, a retry's backoff and a keepalive are
+  timers, not polls. A loop that sleeps for one carries the same mark.
+
+Two tests hold it, both built on an exec logger ported from Omarchy's shell idle test
+([tests/idle](../../_hosts/ic/tests/idle)): `cargo test --test os_watch` runs the built `ic os watch` against fake
+nmcli, gdbus, wpctl and pactl and fails if it starts any process once its startup has settled, and `checks.sh --idle`
+(smoke.sh's VM and metal.sh's machine pass it) does the same against the real NetworkManager for 30 s. A change that
+makes either fail waits on an event instead.
+
 ## Not done yet
 
 - Kata on bare metal: the shipped isolation default moves to `auto` once a privileged sandbox has run under it.
@@ -202,6 +273,20 @@ a Chromium kiosk later means a loopback service in front of those verbs, not a r
 - A device-code pairing (the box shows a short code, the owner types it in the editor) would replace the setup code;
   it needs a platform route and an editor page.
 - Machine owner keys for out-of-tree kernel modules (NVIDIA), so GPU boxes keep Secure Boot.
+- A TPM policy that follows updates. The disk is bound to PCR 7 only, so any boot Secure Boot accepts unseals it, a
+  Fedora live USB included; the boot menu's password and `rd.shell=0` close the keyboard's way in through the
+  machine's own boot entries, not that one. Binding the kernel and initramfs as well needs a policy that moves with
+  each signed release (a UKI with a signed PCR 11 policy, or systemd-pcrlock); until then the firmware's password and
+  boot order are the owner's to lock.
+- Signed updates are built but off until the owner generates the OS key and commits its public half. Once on, the
+  policy matches by repository, so it does not stop a beta image on a stable machine or a switch back to an older
+  signed image. On a booted VM (2026-12-07, a throwaway key), bootc refused an unsigned image of `ghcr.io/intentic`
+  and let one signed by the key past the policy; the real key and CI's signing have not run yet.
+- The disk's first-boot steps were run against a LUKS2 loop device in a container with the TPM simulated
+  (2026-12-07). In a VM, with the password set by hand (it had no TPM), editing the entry asked for the superuser and
+  refused a wrong password; the entry booting by itself with the password set is GRUB's code (an entry without
+  `grub_users` is unrestricted), not yet seen. Unchecked: an ISO install's first boot end to end, the desktop's
+  recovery notice on a screen, and checks.sh's encrypted-disk checks there.
 - The hosted plan on bare metal: the same image with `isolation: vm` could replace the per-sandbox Fly machine.
 - The desktop shell on physical hardware: the bar, Spaces, sandbox windows, the lock and the settings cards were checked
   piece by piece (a headless sway 1.10 for security contexts, recorded tool output for the settings parsers), never

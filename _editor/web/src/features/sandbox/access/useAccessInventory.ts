@@ -38,7 +38,7 @@ export function useAccessInventory() {
     });
     const devices = useSandboxQuery({ ...rpcQuery(`system.devices`), select: (answer) => answer.devices.length });
     // Not polled from here: the Devices view that polls it, and the daemon's push, keep it fresh.
-    const runners = useRunners(false);
+    const runners = useRunners();
 
     const inventory = computed<AccessInventory>(() => {
         const counted: { -readonly [K in keyof AccessInventory]: AccessInventory[K] } = {};

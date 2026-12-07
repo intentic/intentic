@@ -39,6 +39,7 @@ export const waitForScreenToSettle = async (
     let last: string | undefined;
     let seenAt = 0;
     let readMs = 0;
+    // allow(product-polling): no screen raises an event for done drawing; cheap digests for at most `maxMs` after an action, once per action
     while (deps.now() + readMs < deadline) {
         const started = deps.now();
         const digest = await read();

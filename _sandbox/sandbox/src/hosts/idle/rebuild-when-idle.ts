@@ -3,6 +3,7 @@ import type { EnvironmentRebuildWait } from "@intentic/sandbox-contract/schemas/
 import { askedRestart, type RestartResume } from "../../system/restart-resume.js";
 import type { Services } from "../../composition.js";
 import { errorMessage } from "@intentic/base/errors";
+import { publishRuntimeChange } from "../../seams/runtime-feed.js";
 
 // "REBUILD WHEN THEY'RE IDLE". A rebuild restarts the container every turn here runs in, and the owner pressing Rebuild
 // now while four agents were mid-turn cut all four. This holds the rebuild until nothing a restart would cut is in
@@ -48,6 +49,13 @@ export interface RebuildWhenIdle {
 
 type Held = Omit<EnvironmentRebuildWait, "waitingOn">;
 
+// Every move of a wait, and of what it names, is told to the pages showing it (/environment), which asked every five
+// seconds while one was held.
+const told = <T>(next: T): T => {
+    publishRuntimeChange("environment");
+    return next;
+};
+
 export const createRebuildWhenIdle = (deps: RebuildWhenIdleDeps): RebuildWhenIdle => {
     const now = deps.now ?? Date.now;
     let held: Held | undefined;
@@ -64,7 +72,7 @@ export const createRebuildWhenIdle = (deps: RebuildWhenIdleDeps): RebuildWhenIdl
     // unless this process is still here to say otherwise a while later.
     const start = async (request: Held, slug: string): Promise<void> => {
         stopPolling();
-        held = { ...request, phase: "rebuilding" };
+        held = told({ ...request, phase: "rebuilding" });
         deps.logger.info({ host: request.host, hash: request.hash }, "rebuild when idle: nothing is in flight, the device rebuilds this sandbox now");
         deps.restartResume.announce?.({ by: "daemon", host: request.host, action: "rebuild", reason: "environment rebuild the owner asked for, started once nothing was in flight" });
         const current = (): boolean => held?.phase === "rebuilding" && held.requestedAt === request.requestedAt;
@@ -82,7 +90,7 @@ export const createRebuildWhenIdle = (deps: RebuildWhenIdleDeps): RebuildWhenIdl
         if (!answered) {
             grace = setTimeout(() => {
                 if (current()) {
-                    held = { ...request, phase: "failed", message: LOST };
+                    held = told({ ...request, phase: "failed", message: LOST });
                 }
             }, deps.cutoverGraceMs ?? CUTOVER_GRACE_MS);
             grace.unref?.();
@@ -92,16 +100,20 @@ export const createRebuildWhenIdle = (deps: RebuildWhenIdleDeps): RebuildWhenIdl
             return;
         }
         if (failure === undefined) {
-            held = undefined;
+            held = told(undefined);
             return;
         }
         deps.logger.warn({ host: request.host, failure }, "rebuild when idle: the device did not rebuild this sandbox");
-        held = { ...request, phase: "failed", message: failure };
+        held = told({ ...request, phase: "failed", message: failure });
     };
 
+    // What the wait names (`waitingOn`) as this look last saw it, told when it moves.
+    let named = "";
     const check = (): void => {
         const slug = deps.slug();
-        if (held?.phase !== "waiting" || slug === undefined || deps.working().length > 0) {
+        const working = deps.working();
+        named = held?.phase === "waiting" && working.join("\n") !== named ? told(working.join("\n")) : named;
+        if (held?.phase !== "waiting" || slug === undefined || working.length > 0) {
             return;
         }
         void start(held, slug);
@@ -118,8 +130,9 @@ export const createRebuildWhenIdle = (deps: RebuildWhenIdleDeps): RebuildWhenIdl
             if (held?.phase === "rebuilding") {
                 return undefined;
             }
-            held = { host, hash, requestedAt: now(), phase: "waiting" };
+            held = told({ host, hash, requestedAt: now(), phase: "waiting" });
             stopPolling();
+            // allow(product-polling): only while a rebuild waits: workflows and extension holds announce no end, and the check reads memory only.
             timer = setInterval(check, deps.pollMs ?? POLL_MS);
             timer.unref?.();
             check();
@@ -129,7 +142,7 @@ export const createRebuildWhenIdle = (deps: RebuildWhenIdleDeps): RebuildWhenIdl
             if (held?.phase === "rebuilding") {
                 return "started";
             }
-            held = undefined;
+            held = told(undefined);
             stopPolling();
             return undefined;
         },

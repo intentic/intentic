@@ -75,3 +75,51 @@ it(`preserves the last attention count when its refresh fails on a live connecti
     await waitFor(() => expect(source.read).toHaveBeenCalledTimes(3));
     expect(mounted.result.value.get(`a`)).toEqual({ needsYou: 4, unreachable: false });
 });
+
+it(`runs no clock while the window is out of sight, and asks every box once it is back`, async () => {
+    jest.useFakeTimers();
+    try {
+        const source = sourceOf();
+        source.read.mockResolvedValue({ needsYou: 0 });
+        source.onScreen.value = false;
+        const mounted = inSetup(() => useHomeAttention({ everyMs: 1_000 }, seam(source)));
+        stop = mounted.stop;
+
+        jest.advanceTimersByTime(5_000);
+        expect(source.read).not.toHaveBeenCalled();
+        expect(jest.getTimerCount()).toBe(0);
+
+        source.onScreen.value = true;
+        await nextTick();
+        expect(source.read.mock.calls).toEqual([[`a`, false], [`b`, false]]);
+    } finally {
+        jest.useRealTimers();
+    }
+});
+
+it(`runs no clock while there is no other box to ask`, async () => {
+    jest.useFakeTimers();
+    try {
+        const source = sourceOf();
+        source.read.mockResolvedValue({ needsYou: 0 });
+        source.sandboxes.value = [box(`a`)];
+        const mounted = inSetup(() => useHomeAttention({ everyMs: 1_000, skip: () => `a` }, seam(source)));
+        stop = mounted.stop;
+
+        jest.advanceTimersByTime(5_000);
+        expect(source.read).not.toHaveBeenCalled();
+        expect(jest.getTimerCount()).toBe(0);
+
+        source.sandboxes.value = [box(`a`), box(`b`)];
+        await nextTick();
+        expect(source.read.mock.calls).toEqual([[`b`, false]]);
+        // The first read lands (its promise chain settles) before the clock asks again.
+        for (let turn = 0; turn < 5; turn += 1) {
+            await Promise.resolve();
+        }
+        jest.advanceTimersByTime(1_000);
+        expect(source.read.mock.calls).toEqual([[`b`, false], [`b`, false]]);
+    } finally {
+        jest.useRealTimers();
+    }
+});

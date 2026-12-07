@@ -1,9 +1,10 @@
-import { toValue } from "vue";
+import { ref, toValue, watch } from "vue";
+import type { QueryCacheNotifyEvent } from "@tanstack/vue-query";
 import { useChat } from "../../models/conversations/run/useChat";
 import { onScreen } from "../../workbench/window/onScreen";
 import { queryClient } from "../../lib/queryPersistence";
 import { useSandbox } from "../../client/sandbox/useSandbox";
-import { browserPace, runBackgroundLoader, type LoaderGates } from "./backgroundLoader";
+import { browserPace, runBackgroundLoader, type ChangeFeed, type LoaderGates } from "./backgroundLoader";
 import { agentsWarmSource } from "./sources/agentsWarm";
 import { changesWarmSource } from "./sources/changesWarm";
 import { extensionsWarmSource } from "./sources/extensionsWarm";
@@ -28,6 +29,36 @@ const gates: LoaderGates = {
     busy: () => queryClient.isFetching() > 0 || conversations.value.some((conversation) => conversation.turn.streaming.value),
 };
 
+// A cache event that can change what the plan wants: an entry arriving, landing, failing, going stale or collected.
+// Fetches starting and observers coming and going cannot, and a busy screen makes many of them.
+const DATA_MOVES = new Set([`success`, `error`, `invalidate`]);
+const movesData = (event: QueryCacheNotifyEvent): boolean =>
+    event.type === `added` || event.type === `removed` || (event.type === `updated` && DATA_MOVES.has(event.action.type));
+
+// Moved at each start and stop: a loop waiting on a change wakes to find itself stopped, and a loop of an earlier
+// session never takes a later start for its own.
+const session = ref(0);
+
+// What can hand the loop something to do: this window shown again, the daemon reachable again, the cache's data moving,
+// or the plan naming a wish it did not (a card a push added, which no cache entry announces).
+const changes: ChangeFeed = (wake) => {
+    const stopWatching = watch(
+        [() => session.value, () => onScreen.value, () => toValue(reachable), () => warmPlan().map((task) => task.key).join(`\n`)],
+        wake,
+    );
+    const stopListening = queryClient.getQueryCache().subscribe((event) => {
+        if (movesData(event)) {
+            wake();
+        }
+    });
+    return () => {
+        stopWatching();
+        stopListening();
+    };
+};
+
+const pace = browserPace(changes);
+
 let running = false;
 let disposers: (() => void)[] = [];
 
@@ -36,12 +67,15 @@ export const startBackgroundLoader = (): void => {
         return;
     }
     running = true;
+    session.value += 1;
+    const mine = session.value;
     disposers = SOURCES.map((source) => registerWarmSource(source));
-    void runBackgroundLoader(warmPlan, gates, browserPace, () => !running);
+    void runBackgroundLoader(warmPlan, gates, pace, () => session.value !== mine);
 };
 
 export const stopBackgroundLoader = (): void => {
     running = false;
+    session.value += 1;
     for (const dispose of disposers) {
         dispose();
     }

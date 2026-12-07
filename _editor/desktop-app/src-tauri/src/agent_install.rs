@@ -20,7 +20,7 @@
 use std::path::Path;
 use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::{Arc, Mutex};
-use std::time::{Duration, Instant};
+use std::time::Duration;
 
 use serde_json::Value;
 use tauri::AppHandle;
@@ -184,13 +184,14 @@ pub fn act(app: &AppHandle, act: &str) {
             crate::processes::report(app, ProcessReport::of(KIND, "this", "running"));
             let app = app.clone();
             std::thread::spawn(move || {
-                let since = Instant::now();
-                while (scripts::is_running(crate::commands::SETUP_RUN)
-                    || crate::folder_setup::running())
-                    && since.elapsed() < WAIT_AT_MOST
-                {
-                    std::thread::sleep(Duration::from_millis(500));
-                }
+                // Until the setup's run ends, which says so (scripts.rs `forget`).
+                crate::changes::wait_while(
+                    || {
+                        scripts::is_running(crate::commands::SETUP_RUN)
+                            || crate::folder_setup::running()
+                    },
+                    WAIT_AT_MOST,
+                );
                 let progress = Arc::new(Mutex::new(Progress::new(cfg!(windows), true)));
                 let heard: scripts::Heard = {
                     let progress = Arc::clone(&progress);
@@ -224,11 +225,9 @@ pub fn act(app: &AppHandle, act: &str) {
 }
 
 /// A setup about to start waits for the agent's download, when one runs, rather than starting a second one beside it.
+/// Woken by the download's end (scripts.rs `forget`), not by looking again.
 pub fn wait() {
-    let since = Instant::now();
-    while scripts::is_running(RUN) && since.elapsed() < WAIT_AT_MOST {
-        std::thread::sleep(Duration::from_millis(500));
-    }
+    crate::changes::wait_while(|| scripts::is_running(RUN), WAIT_AT_MOST);
 }
 
 #[cfg(test)]

@@ -1,4 +1,6 @@
 import "@intentic/testing/dom";
+import { focusManager } from "@tanstack/vue-query";
+import { nextTick } from "vue";
 import { onScreen, receiveDesktopShown } from "./onScreen";
 
 /* "Is anyone looking at THIS window", and that is the whole question now. */
@@ -60,5 +62,23 @@ describe(`onScreen inside the desktop app`, () => {
         appSays({});
 
         expect(onScreen.value).toBe(false);
+    });
+});
+
+// Every kept `refetchInterval` reads only while Vue Query thinks the window is focused, and a stale read refetches
+// when it comes back: that has to be this window's word, the desktop app's included.
+describe(`Vue Query's focus`, () => {
+    it(`follows onScreen, the desktop app's word included`, async () => {
+        expect(focusManager.isFocused()).toBe(true);
+
+        appSays({ shown: false });
+        await nextTick();
+
+        expect(focusManager.isFocused()).toBe(false);
+
+        appSays({ shown: true });
+        await nextTick();
+
+        expect(focusManager.isFocused()).toBe(true);
     });
 });

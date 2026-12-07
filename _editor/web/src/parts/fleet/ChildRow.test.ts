@@ -85,7 +85,8 @@ it(`switches from second-rate elapsed to minute-rate age when the subagent settl
     expect(root.textContent).toContain(`now`);
     expect(jest.getTimerCount()).toBe(1);
 
-    await advanceTimersByTimeAsync(60_000);
+    // The minute clock ticks at the turn of the minute: the one after the age reaches a minute.
+    await advanceTimersByTimeAsync(119_000);
     await nextTick();
     expect(root.textContent).toContain(`1m`);
 

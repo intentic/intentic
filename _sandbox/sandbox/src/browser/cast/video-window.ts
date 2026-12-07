@@ -1,7 +1,8 @@
-import { sleep } from "@intentic/base/async";
+import { within } from "@intentic/base/async";
 import type { CDPSession, Page } from "playwright";
 import { type Device, PHONE_BOX, type Phone, phoneFor, putPhoneOn, type Size, takePhoneOff } from "./emulation.js";
 import { phoneRegionOf, readGeometry, readRegion, resizeWindow, windowBoundsFor, type Region, type Screen, type WindowBounds, type WindowGeometry } from "./region.js";
+import { untilReady } from "../events/until-ready.js";
 
 /* The window a video view shows (live-view.ts), sized and measured: to the client's box, or to a phone the owner asked
    for (emulation.ts). Kept apart from the view's picture and hands because it is the one part that knows what the page
@@ -12,32 +13,58 @@ import { phoneRegionOf, readGeometry, readRegion, resizeWindow, windowBoundsFor,
    the phone decides, and asked for again when it comes off. The phone follows the view from page to page, and comes off
    when the view stops, with the window put back as it was before it. */
 
-// Chromium applies window bounds asynchronously: a phone going on or off waits this long before the geometry is
-// re-read, and a resize waits for its bounds this long at most.
+// Chromium applies window bounds asynchronously, in 10-30 ms (measured 2026-11-18): a change of size is waited for by
+// the page's viewport resizing (CDP's Page.frameResized on the view's session, whose Page domain the view enables), this
+// long at most, since a size Chromium will not make never comes.
 const RESIZE_SETTLE_MS = 200;
-// How often a resize asks the page whether the new bounds have landed. Chromium applies them in 10-30 ms, so the
-// fixed settle above left the picture at its old size for ~170 ms of nothing (measured 2026-11-18).
-const SETTLE_POLL_MS = 15;
 
-const settleWindow = (): Promise<void> => sleep(RESIZE_SETTLE_MS);
+// Calls `changed` on each resize of the session's page viewport until the returned stop.
+const onResized = (session: CDPSession, changed: () => void): (() => void) => {
+    session.on("Page.frameResized", changed);
+    return () => session.off("Page.frameResized", changed);
+};
 
-// Sizes the shown page's window so its viewport is `box`, then waits until the page reports that viewport, or
-// RESIZE_SETTLE_MS at most: a size Chromium will not make (narrower than its toolbar allows) never shows, and the refit
-// reads whatever it made. False once `current` says a newer box was asked meanwhile, whose own resize refits instead.
-// Only without a phone, which the page would report instead of its window.
+// Runs `change` (a resize, a phone going on or off), then waits for the viewport to resize after it, or
+// RESIZE_SETTLE_MS at most. Listening from before the change, so an answer quicker than the change's own reply counts.
+const settleWindow = async (session: CDPSession, change: () => Promise<void>): Promise<void> => {
+    let landed: (() => void) | undefined;
+    const resized = new Promise<void>((resolve) => (landed = resolve));
+    const stop = onResized(session, () => landed?.());
+    try {
+        await change();
+        await within(resized, RESIZE_SETTLE_MS, undefined);
+    } finally {
+        stop();
+    }
+};
+
+// Sizes the shown page's window so its viewport is `box`, then waits until the page reports that viewport, asked again
+// on each resize of it, or RESIZE_SETTLE_MS at most: a size Chromium will not make (narrower than its toolbar allows)
+// never shows, and the refit reads whatever it made. False once `current` says a newer box was asked meanwhile, whose
+// own resize refits instead. Only without a phone, which the page would report instead of its window.
 const sizeWindowTo = async (shown: Shown, box: Size, base: WindowGeometry, screen: Screen, current: () => boolean): Promise<boolean> => {
     const bounds = windowBoundsFor(box, base, screen);
-    // allow(silent-catch): a window gone mid-resize leaves nothing to size; the refit after reads what there is.
-    await resizeWindow(shown.session, bounds).catch(() => undefined);
     const width = bounds.width - Math.max(0, base.outerWidth - base.innerWidth);
     const height = bounds.height - Math.max(0, base.outerHeight - base.innerHeight);
-    const deadline = Date.now() + RESIZE_SETTLE_MS;
-    while (current() && Date.now() < deadline) {
-        const read = await readGeometry(shown.page);
-        if (read !== undefined && read.innerWidth === width && read.innerHeight === height) {
-            break;
-        }
-        await sleep(SETTLE_POLL_MS);
+    // Heard from before the resize is sent, handed to the wait below once it starts.
+    let heard: () => void = () => undefined;
+    const stop = onResized(shown.session, () => heard());
+    try {
+        // allow(silent-catch): a window gone mid-resize leaves nothing to size; the refit after reads what there is.
+        await resizeWindow(shown.session, bounds).catch(() => undefined);
+        await untilReady({
+            check: async () => {
+                const read = current() ? await readGeometry(shown.page) : undefined;
+                return !current() || (read !== undefined && read.innerWidth === width && read.innerHeight === height);
+            },
+            watch: (changed) => {
+                heard = changed;
+                return () => (heard = () => undefined);
+            },
+            timeoutMs: RESIZE_SETTLE_MS,
+        });
+    } finally {
+        stop();
     }
     return current();
 };
@@ -164,8 +191,7 @@ export const videoWindow = (host: WindowHost): VideoWindow => {
         }
         wearer = shown;
         // allow(silent-catch): a window gone mid-resize leaves nothing to size; the refit below reads what there is.
-        await resizeWindow(shown.session, windowBoundsFor(worn.size, base, screen)).catch(() => undefined);
-        await settleWindow();
+        await settleWindow(shown.session, () => resizeWindow(shown.session, windowBoundsFor(worn.size, base, screen)).catch(() => undefined));
         await host.refit(true);
     };
 
@@ -181,14 +207,16 @@ export const videoWindow = (host: WindowHost): VideoWindow => {
             return;
         }
         if (box !== undefined && geometry !== undefined && (!stopping || before === undefined)) {
+            const size = box;
+            const around = geometry;
             // allow(silent-catch): a window gone mid-resize leaves nothing to size.
-            await resizeWindow(at, windowBoundsFor(box, geometry, screen)).catch(() => undefined);
-            await settleWindow();
+            await settleWindow(at, () => resizeWindow(at, windowBoundsFor(size, around, screen)).catch(() => undefined));
         } else if (before !== undefined) {
             // By its own id: a popup the phone followed into is another window, and this one is still the phone's size.
-            // allow(silent-catch): a window closed since has nothing to put back.
-            await at.send("Browser.setWindowBounds", { windowId: before.windowId, bounds: { ...before.bounds, windowState: "normal" } }).catch(() => undefined);
-            await settleWindow();
+            await settleWindow(at, async () => {
+                // allow(silent-catch): a window closed since has nothing to put back.
+                await at.send("Browser.setWindowBounds", { windowId: before.windowId, bounds: { ...before.bounds, windowState: "normal" } }).catch(() => undefined);
+            });
         }
         if (!stopping) {
             await host.refit(true);

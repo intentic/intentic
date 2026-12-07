@@ -148,6 +148,7 @@ export const startLocalCertificateRenewal = (
         if (stopped) {
             return;
         }
+        // allow(product-polling): a daily certificate renewal on the wall clock, retried with backoff.
         timer = setTimeout(attempt, delay);
         // Never hold the process open for a renewal check.
         timer.unref();

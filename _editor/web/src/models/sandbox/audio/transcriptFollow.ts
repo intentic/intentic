@@ -73,6 +73,8 @@ export async function* transcriptViews(seams: TranscriptSeams, id: string, signa
     let after: number | undefined;
     // The first read answers at once; later ones hold while there is nothing new to answer.
     let hold = false;
+    // allow(product-polling): each read is a long poll the daemon holds until a new segment lands, so a live session is
+    // followed as it speaks; the only timed wait is the retry after a failed read.
     while (!signal.aborted) {
         const outcome = await readOnce(seams, queryOf(id, after, hold), signal);
         if (signal.aborted) {

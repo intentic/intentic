@@ -340,6 +340,8 @@ class MediaPlayer {
         if (this.follow !== undefined) {
             return;
         }
+        // allow(product-polling): the vendor editor reports no move of a medium's placement (scroll, zoom, slide change);
+        // only while a control shows, let go the moment the medium is gone.
         this.follow = this.frame.setInterval(() => {
             const parts = this.parts;
             const data = this.placementOf(this.api.mediaData ?? this.held);
@@ -381,6 +383,8 @@ class MediaPlayer {
             return;
         }
         let tries = 0;
+        // allow(product-polling): the vendor's slideshow says nothing when a transition ends; at most AUTOPLAY_TRIES looks
+        // after a slide change.
         this.autoplay = this.frame.setInterval(() => {
             tries += 1;
             if (tries > AUTOPLAY_TRIES || this.autoplayed(target)) {

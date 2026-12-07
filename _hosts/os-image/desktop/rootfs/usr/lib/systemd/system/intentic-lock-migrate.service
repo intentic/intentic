@@ -1,0 +1,19 @@
+# Until 2026-12-07 `ic os lock` wrote whether the screen locks into /etc/intentic/sway.d/60-lock.conf, and bootc gives
+# each deployment its own /etc: a rollback past the day a PIN was set booted with no lock while the PIN, in /var, stood.
+# The lock's lines are the image's now (/usr/share/intentic-os/sway/config.d/60-lock.conf) and do nothing without a PIN.
+# This moves the idle delay the old file kept beside the PIN and removes the old file before the session starts: left
+# there, the session would include it after the image's lines, and its `stop` from a day with no PIN would turn the idle
+# lock off at every login. A deployment from before keeps its own /etc, old file included, so going back to one locks as
+# it did.
+[Unit]
+Description=Move the screen lock's settings out of /etc
+ConditionPathExists=/etc/intentic/sway.d/60-lock.conf
+After=systemd-tmpfiles-setup.service
+Before=greetd.service
+
+[Service]
+Type=oneshot
+ExecStart=/usr/libexec/intentic-os/lock-migrate
+
+[Install]
+WantedBy=greetd.service

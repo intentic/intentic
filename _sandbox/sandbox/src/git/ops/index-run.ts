@@ -4,6 +4,7 @@ import type { CommitResult, GitTarget } from "@intentic/sandbox-contract/schemas
 import type { IndexRun, IndexRunHold, IndexRunStart } from "@intentic/sandbox-contract/schemas/git/index-run";
 import type { Services } from "../../composition.js";
 import { gitFailureReason } from "../git.js";
+import { publishRuntimeChange } from "../../seams/runtime-feed.js";
 
 // Stage-all and commit-all as runs (schemas/git/index-run.ts), the push run's shape (push-run.ts) without a terminal:
 // started and answered at once, executed under the repo lock, polled for phase and verdict. One per repo: a second
@@ -78,6 +79,8 @@ const createRunBoard = (logger: IndexRunDeps["logger"]) => {
         const current = live(running);
         if (current !== undefined) {
             runs.set(current.repo, { ...current, ...patch });
+            // A phase passed: the commit box following the run reads it on the frame, not every half second (indexRuns.ts).
+            publishRuntimeChange("git-runs");
         }
     };
     const settle = (running: IndexRun, verdict: Pick<IndexRun, "status"> & Partial<IndexRun>): void => {
@@ -89,6 +92,7 @@ const createRunBoard = (logger: IndexRunDeps["logger"]) => {
         const { phase: _settledPhase, ...gathered } = current;
         const settled: IndexRun = { ...gathered, ...verdict, finishedAt: Date.now() };
         runs.set(settled.repo, settled);
+        publishRuntimeChange("git-runs");
         logger.info(
             { repo: settled.repo, op: settled.op, status: settled.status, files: settled.files?.total, durationMs: Date.now() - (settled.startedAt ?? Date.now()) },
             "index run: settled",
@@ -191,6 +195,7 @@ export const createIndexRuns = (deps: IndexRunDeps): IndexRuns => {
             };
             const abort = new AbortController();
             runs.set(repo, running);
+            publishRuntimeChange("git-runs");
             keys.set(repo, requestKey(request));
             controllers.set(repo, abort);
             // Not awaited: the caller polls the published state; the controller goes once this run is over.

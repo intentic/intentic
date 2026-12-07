@@ -18,37 +18,31 @@ enum class Answer { ALLOWED, DENIED, NO_ANSWER, PAUSED }
 /**
  * Asks the person, on the phone, before an act the confirm rules flag, and waits for their tap. Silence is a no: after
  * [timeoutMs] without an answer the act does not happen, and neither does it if the person pauses the agent meanwhile. An
- * answer arrives from the notification's own buttons ([answer]).
+ * answer arrives from the notification's own buttons ([answer]); a pause, from the switch's own listener ([pauseAll]).
+ * (2026-12-07) The wait is one wait for whichever comes first, where it woke every 200 ms to look at the switch.
  */
 class Confirmations(
     private val sink: PromptSink,
     private val paused: () -> Boolean,
     private val timeoutMs: Long = TIMEOUT_MS,
-    private val pollMs: Long = 200,
 ) {
-    private val waiting = ConcurrentHashMap<Int, CompletableFuture<Boolean>>()
+    private val waiting = ConcurrentHashMap<Int, CompletableFuture<Answer>>()
     private val ids = AtomicInteger(BASE_ID)
 
     fun ask(title: String, text: String): Answer {
         val id = ids.getAndIncrement().let { BASE_ID + Math.floorMod(it - BASE_ID, ID_SPAN) }
-        val future = CompletableFuture<Boolean>()
+        val future = CompletableFuture<Answer>()
+        // Waiting before it is shown, so a pause from here on reaches it ([pauseAll]); one already made is read below.
         waiting[id] = future
         try {
             sink.show(id, title, text)
-            val deadline = System.nanoTime() + TimeUnit.MILLISECONDS.toNanos(timeoutMs)
-            while (true) {
-                if (paused()) {
-                    return Answer.PAUSED
-                }
-                val left = TimeUnit.NANOSECONDS.toMillis(deadline - System.nanoTime())
-                if (left <= 0) {
-                    return Answer.NO_ANSWER
-                }
-                try {
-                    return if (future.get(minOf(pollMs, left), TimeUnit.MILLISECONDS)) Answer.ALLOWED else Answer.DENIED
-                } catch (ignored: TimeoutException) {
-                    // Not yet: look at the pause and the clock again.
-                }
+            if (paused()) {
+                return Answer.PAUSED
+            }
+            return try {
+                future.get(timeoutMs, TimeUnit.MILLISECONDS)
+            } catch (ignored: TimeoutException) {
+                Answer.NO_ANSWER
             }
         } finally {
             waiting.remove(id)
@@ -57,7 +51,14 @@ class Confirmations(
     }
 
     /** The person's tap. False when nothing was waiting on [id] (it timed out, or the notification is an old one). */
-    fun answer(id: Int, allow: Boolean): Boolean = waiting[id]?.complete(allow) ?: false
+    fun answer(id: Int, allow: Boolean): Boolean = waiting[id]?.complete(if (allow) Answer.ALLOWED else Answer.DENIED) ?: false
+
+    /** The person paused the agent: every question still waiting ends as a no, at once. */
+    fun pauseAll() {
+        for (future in waiting.values) {
+            future.complete(Answer.PAUSED)
+        }
+    }
 
     companion object {
         const val TIMEOUT_MS = 60_000L

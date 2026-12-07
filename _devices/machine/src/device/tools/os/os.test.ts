@@ -2,7 +2,7 @@ import type { DeviceScopes } from "@intentic/sandbox-contract/schemas/capabiliti
 import type { IntenticOsStatus } from "@intentic/sandbox-contract/schemas/intentic-os";
 import { ScopeError } from "../../policy.js";
 import { intenticOsLine } from "../describe.js";
-import { intenticOsFactsOf, type OsDeps, osChannel, osReboot, osRollback, osStatus, osUpdate } from "./os.js";
+import { intenticOsFactsOf, type OsDeps, osChannel, osReboot, osRecovery, osRollback, osStatus, osUpdate } from "./os.js";
 import type { IcRun } from "../sandboxes.js";
 import { grantWith } from "../../device-testing.js";
 
@@ -164,5 +164,41 @@ describe("what a device on Intentic OS reports", () => {
             "Intentic OS: the desktop edition, 2026.10.13.0, on the beta channel. os_status says what is staged and how this boot's health checks went; os_update, os_rollback, os_reboot and os_channel manage it through ic. Never bootc directly.",
         ]);
         expect(intenticOsLine({})).toEqual([]);
+    });
+});
+
+describe("os_recovery", () => {
+    const KEPT = {
+        recoveryKeys: [{ volume: "/dev/nvme0n1p3", uuid: null, key: "fhcdcbtb-ldtfnkbl-vrtnnubh-ihgthrgl-dukcretr-lkuvnbvg-kfgtbrdb-dnhjiudn" }],
+        createdAt: "2026-12-07T10:00:00Z",
+        acknowledged: false,
+        bootMenu: { user: "root", password: "k7wq-3mzd-p9xa-hc2v-nr4t-ye8b" },
+    };
+
+    test("shows the kept key as the contract's JSON and says what to do with it, behind a deadline", async () => {
+        const ic = fakeIc(ok(`${JSON.stringify(KEPT)}\n`));
+        const answer = await osRecovery("show", scopes(), ic.deps);
+        expect(JSON.parse(answer.slice(0, answer.indexOf("\n\n")))).toEqual(KEPT);
+        expect(answer).toContain("os_recovery 'acknowledge'");
+        expect(ic.asked).toEqual([{ args: ["os", "recovery", "show", "--json"], deadlineMs: 60_000 }]);
+    });
+
+    test("acknowledging runs ic's verb and answers its last line", async () => {
+        const ic = fakeIc(ok("done: The disk's recovery key is no longer kept on this machine.\n"));
+        expect(await osRecovery("acknowledge", scopes(), ic.deps)).toBe("done: The disk's recovery key is no longer kept on this machine.");
+        expect(ic.asked.map((asked) => asked.args)).toEqual([["os", "recovery", "acknowledge"]]);
+    });
+
+    test("needs 'Manage sandboxes' either way, since the key would enter the conversation", async () => {
+        for (const op of ["show", "acknowledge"] as const) {
+            const ic = fakeIc(ok(JSON.stringify(KEPT)));
+            await expect(osRecovery(op, scopes({ sandboxes: "off" }), ic.deps)).rejects.toBeInstanceOf(ScopeError);
+            expect(ic.asked).toEqual([]);
+        }
+    });
+
+    test("an answer that is not the contract's shape is refused, not relayed", async () => {
+        const ic = fakeIc(ok(JSON.stringify({ ...KEPT, recoveryKeys: [{ volume: null, uuid: null, key: "not-a-key" }] })));
+        await expect(osRecovery("show", scopes(), ic.deps)).rejects.toThrow("did not answer");
     });
 });

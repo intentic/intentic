@@ -8,7 +8,8 @@ import { commonDirOf, gitDirOf } from "../../store/git/git-dir.js";
 // A third change feed (beside the file watcher and repo-set differ): the git dir is often relocated off /work and the
 // file watcher ignores `.git`, so nothing else can say a commit landed. Watches only where a ref or operation marker is
 // written, not `objects/` (rewritten by every fetch/gc):
-// - commondir: refs/**, packed-refs
+// - commondir: refs/**, packed-refs, config (a remote added, removed or repointed moves no ref, and the editor's "work
+//   only here" warning reads the remotes on this frame rather than every five minutes)
 // - gitdir: HEAD, logs/HEAD, MERGE_HEAD/CHERRY_PICK_HEAD/REVERT_HEAD, rebase-merge/rebase-apply/sequencer
 // Both dirs are resolved and watched separately, since a linked worktree splits them (refs are common, HEAD is
 // per-worktree).
@@ -63,6 +64,7 @@ const refNameOf = ({ gitDir, commonDir }: { gitDir: string; commonDir: string },
 const watchPaths = ({ gitDir, commonDir }: { gitDir: string; commonDir: string }): string[] => [
     join(commonDir, "refs"),
     join(commonDir, "packed-refs"),
+    join(commonDir, "config"),
     join(gitDir, "HEAD"),
     join(gitDir, "logs", "HEAD"),
     join(gitDir, "MERGE_HEAD"),

@@ -11,6 +11,7 @@ import { rpcKey } from "../../lib/queryKeys";
 import { queryClient } from "../../lib/queryPersistence";
 import { useOperations } from "../../workbench/operations/operations";
 import { capabilitiesKey } from "../capabilities/useCapabilities";
+import { floorUnlessPushed } from "../../client/sandbox/daemon/runtimePushes";
 import { refreshConnections } from "../conversations/accounts/useChat-accounts";
 import { type HubRowView, holdingOf, hubNote, readyComputers, saveTargets, targetKey, wantKey } from "./connectionHub";
 
@@ -30,14 +31,21 @@ export interface HubWire {
     readonly connectionsChanged: () => Promise<void>;
 }
 
-// How often the hub is read while a take waits for the person at the computer: their yes is not pushed here, and what it
-// makes shows up only on the next read.
+// While a take waits for the person at the computer, their answer is pushed (`keyring-needs`, which reads the hub again,
+// queryKeys.ts) and so is what it makes here (`capabilities`, once the hub's pass lands it). A daemon that does not push
+// `keyring-needs` is read this often while a take waits.
 const WAITING_POLL_MS = 5_000;
 
 const SANDBOX_HUB_WIRE: HubWire = {
     // A computed rather than a function of the query: a function is asked only when a read lands, and the take's own read
     // of the hub lands before its answer says it waits.
-    read: (enabled, polling) => useSandboxQuery({ ...rpcQuery(`hub.state`), enabled, refetchInterval: computed(() => (polling.value ? WAITING_POLL_MS : false)) }).query,
+    read: (enabled, polling) =>
+        useSandboxQuery({
+            ...rpcQuery(`hub.state`),
+            enabled,
+            // allow(product-polling): only for a daemon that does not push `keyring-needs` (floorUnlessPushed), and only while a take waits
+            refetchInterval: computed(() => (polling.value ? floorUnlessPushed(`keyring-needs`, WAITING_POLL_MS) : false)),
+        }).query,
     save: (input) => sandboxRpc.hub.save(input),
     take: (input) => sandboxRpc.hub.take(input),
     hubChanged: () => queryClient.invalidateQueries({ queryKey: rpcKey(`hub.state`) }),

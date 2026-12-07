@@ -73,6 +73,10 @@ const nextPoll = async (times = 1): Promise<void> => {
 beforeEach(() => {
     scope = effectScope();
     jest.useFakeTimers();
+    // The hub row's ledger outlives every test (module state), and while it holds a run (one an earlier test left
+    // building) it keeps the window's one seconds clock armed on that test's fake timers. A focus re-arms every clock in
+    // use on this test's, as it does for a window coming back.
+    window.dispatchEvent(new Event(`focus`));
     runDeviceCommand.mockReset();
     localStorage.clear();
 });

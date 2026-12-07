@@ -3,6 +3,7 @@ import { chmod, mkdir, rm } from "node:fs/promises";
 import { dirname } from "node:path";
 import type { errorMessage } from "@intentic/base/errors";
 import type { JsonValue } from "@intentic/base/fetch-json";
+import { LOCAL_SOCKET_SERVER } from "../../http/local-socket-server.js";
 
 // Whatever an endpoint's answer threw, as errorMessage reads it.
 type Thrown = Parameters<typeof errorMessage>[0];
@@ -41,7 +42,7 @@ export const createHookSocket = (path: string, endpoints: Readonly<Record<string
             await mkdir(dirname(path), { recursive: true });
             // An unclean shutdown can leave the socket behind, failing listen() forever; nothing else owns this path.
             await rm(path, { force: true });
-            const created = createServer((request, response) => {
+            const created = createServer(LOCAL_SOCKET_SERVER, (request, response) => {
                 // Lets a probe tell this daemon's socket from one a second daemon has since re-bound.
                 if (request.url === "/identity") {
                     response.writeHead(200, { "content-type": "application/json" }).end(JSON.stringify({ pid: process.pid }));

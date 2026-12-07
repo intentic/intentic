@@ -14,7 +14,6 @@
 //! ([`act`]) and goes to the run's owner.
 
 use std::collections::HashSet;
-use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::Mutex;
 use std::time::Duration;
 
@@ -457,30 +456,23 @@ fn tell_workspace(app: &AppHandle) {
 fn broadcast(app: &AppHandle) {
     tell_workspace(app);
     let _ = app.emit(EVENT, list(app));
-    keep_heartbeat(app);
 }
 
-/* THE HEARTBEAT: a workspace page loaded after the last change (a reload, a face built since) hears the list again
- * within a few seconds while anything runs, even if it is from before `hello`. */
-const HEARTBEAT_EVERY: Duration = Duration::from_secs(5);
-static BEATING: AtomicBool = AtomicBool::new(false);
+/* A WORKSPACE PAGE LOADED AFTER THE LAST CHANGE (a reload, a face built since) hears the list as it comes up: from its
+ * `hello`, and from its bar's `ready` and its first screen's `drawn` (windows/chrome.rs), which a page from before
+ * `hello` says too, and which cover a `hello` link the webview dropped. (2026-12-07) Until then the list was said again
+ * every five seconds, for the life of the app once anything had run. */
 
-/// Whether the list is worth repeating: anything in it still works or waits. Pure.
-fn heartbeat_due(reports: &[ProcessReport]) -> bool {
+/// Whether the list is worth saying to a page that has just come up: anything in it still works or waits. Pure.
+fn worth_telling(reports: &[ProcessReport]) -> bool {
     reports.iter().any(live)
 }
 
-fn keep_heartbeat(app: &AppHandle) {
-    if BEATING.swap(true, Ordering::SeqCst) {
-        return;
+/// The workspace's page came up (its bar, its first screen): it hears what still works or waits.
+pub fn page_came_up(app: &AppHandle) {
+    if worth_telling(&list(app)) {
+        tell_workspace(app);
     }
-    let app = app.clone();
-    std::thread::spawn(move || loop {
-        std::thread::sleep(HEARTBEAT_EVERY);
-        if heartbeat_due(&list(&app)) {
-            tell_workspace(&app);
-        }
-    });
 }
 
 /* THE READER'S EYE: asked for, never taken. */
@@ -846,10 +838,10 @@ mod tests {
     }
 
     #[test]
-    fn the_list_is_repeated_only_while_something_runs_or_waits() {
-        assert!(!heartbeat_due(&[]));
-        assert!(heartbeat_due(&[setup()]));
-        assert!(!heartbeat_due(&[ProcessReport::of(
+    fn a_page_that_comes_up_hears_the_list_only_while_something_runs_or_waits() {
+        assert!(!worth_telling(&[]));
+        assert!(worth_telling(&[setup()]));
+        assert!(!worth_telling(&[ProcessReport::of(
             "sandbox-setup",
             "x",
             "done"

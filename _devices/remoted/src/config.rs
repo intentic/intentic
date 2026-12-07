@@ -1,6 +1,6 @@
 //! What remoted serves, as the machine agent writes it: one file, mode 0600, holding every uplink's secrets and switches,
-//! read again whenever it changes. The agent never restarts remoted to change a switch: a switch turned off reaches
-//! remoted on the next look (every [`WATCH_EVERY`]), and what stays allowed keeps running.
+//! read again whenever the system says it changed ([`FileChanges`]). The agent never restarts remoted to change a
+//! switch: a switch turned off reaches remoted as the file is renamed into place, and what stays allowed keeps running.
 //!
 //! ```json
 //! { "paused": false, "notBefore": 0,
@@ -20,9 +20,11 @@ use std::time::Duration;
 use serde::{Deserialize, Serialize};
 use tokio::sync::watch;
 
+use crate::file_watch::FileChanges;
 use crate::token;
 
-/// How often the file is looked at: well inside the 2 s a switch has to reach a running remoted.
+/// How often the file is looked at where the system tells no changes (no watch could be had): well inside the 2 s a
+/// switch has to reach a running remoted.
 pub const WATCH_EVERY: Duration = Duration::from_millis(500);
 
 /// What one uplink's people may do, from that sandbox's own grant on this computer, what that sandbox may hear
@@ -232,59 +234,109 @@ fn warn_if_open(path: &Path) {
 #[cfg(not(unix))]
 fn warn_if_open(_path: &Path) {}
 
-/// Follows the file: the receiver holds the newest config that parsed. One that does not parse (a write caught half
-/// way, though the agent renames into place) leaves the last good one standing and is said once.
+/// Follows the file: the receiver holds the newest config that parsed, read again whenever the system says the file
+/// changed ([`FileChanges`]). One that does not parse (a write caught half way, though the agent renames into place)
+/// leaves the last good one standing and is said once.
 pub fn watch(path: PathBuf, named: Option<Named>, first: Config) -> watch::Receiver<Config> {
     let (sender, receiver) = watch::channel(first);
     tokio::spawn(async move {
-        // Read again on the first look: the file may have moved since `first` was read from it.
-        let mut last_text: Option<String> = None;
-        let mut said: Option<String> = None;
+        let mut follower = Follower {
+            path,
+            named,
+            sender,
+            last_text: None,
+            said: None,
+        };
+        // The watch before the first look, so a change between the two is not missed.
+        let changes = FileChanges::new(&follower.path);
+        // Read again now: the file may have moved since `first` was read from it.
+        follower.look().await;
+        match changes {
+            Ok(mut changes) => loop {
+                tokio::select! {
+                    changed = changes.changed() => match changed {
+                        Ok(()) => follower.look().await,
+                        Err(error) => {
+                            log::warn!(
+                                "{}: no longer told of changes ({error}); looking every {WATCH_EVERY:?} instead",
+                                follower.path.display()
+                            );
+                            break;
+                        }
+                    },
+                    () = follower.sender.closed() => return,
+                }
+            },
+            Err(error) => log::warn!(
+                "{}: the system will not tell its changes ({error}); looking every {WATCH_EVERY:?} instead",
+                follower.path.display()
+            ),
+        }
+        // allow(product-polling): only where the system gives no watch on the file's directory (inotify's limits
+        // reached, the directory gone, a platform without a watcher); ends with the last receiver.
         let mut every = tokio::time::interval(WATCH_EVERY);
         every.set_missed_tick_behavior(tokio::time::MissedTickBehavior::Delay);
+        // allow(product-polling): the fallback above's loop.
         loop {
-            every.tick().await;
-            if sender.is_closed() {
-                return;
-            }
-            let text = match tokio::fs::read_to_string(&path).await {
-                Ok(text) => text,
-                Err(error) => {
-                    let words = format!("cannot read {}: {error}", path.display());
-                    if said.as_deref() != Some(&words) {
-                        log::warn!("{words}; keeping the last configuration");
-                        said = Some(words);
-                    }
-                    continue;
-                }
-            };
-            if last_text.as_deref() == Some(text.as_str()) {
-                continue;
-            }
-            match parse(&text, named.as_ref()) {
-                Ok(config) => {
-                    warn_if_open(&path);
-                    last_text = Some(text);
-                    said = None;
-                    sender.send_if_modified(|held| {
-                        if *held == config {
-                            return false;
-                        }
-                        *held = config;
-                        true
-                    });
-                }
-                Err(error) => {
-                    let words = format!("{} does not read: {error}", path.display());
-                    if said.as_deref() != Some(&words) {
-                        log::warn!("{words}; keeping the last configuration");
-                        said = Some(words);
-                    }
-                }
+            tokio::select! {
+                _ = every.tick() => follower.look().await,
+                () = follower.sender.closed() => return,
             }
         }
     });
     receiver
+}
+
+/// The file followed, and what was last read and said of it.
+struct Follower {
+    path: PathBuf,
+    named: Option<Named>,
+    sender: watch::Sender<Config>,
+    last_text: Option<String>,
+    said: Option<String>,
+}
+
+impl Follower {
+    /// Reads the file and hands on what it says when it parses and differs from what the receivers hold.
+    async fn look(&mut self) {
+        let text = match tokio::fs::read_to_string(&self.path).await {
+            Ok(text) => text,
+            Err(error) => {
+                let words = format!("cannot read {}: {error}", self.path.display());
+                self.say(words);
+                return;
+            }
+        };
+        if self.last_text.as_deref() == Some(text.as_str()) {
+            return;
+        }
+        match parse(&text, self.named.as_ref()) {
+            Ok(config) => {
+                warn_if_open(&self.path);
+                self.last_text = Some(text);
+                self.said = None;
+                self.sender.send_if_modified(|held| {
+                    if *held == config {
+                        return false;
+                    }
+                    *held = config;
+                    true
+                });
+            }
+            Err(error) => {
+                let words = format!("{} does not read: {error}", self.path.display());
+                self.say(words);
+            }
+        }
+    }
+
+    // Said once until something else is.
+    fn say(&mut self, words: String) {
+        if self.said.as_deref() != Some(&words) {
+            log::warn!("{words}; keeping the last configuration");
+            self.said = Some(words);
+        }
+    }
 }
 
 #[cfg(test)]
@@ -420,23 +472,72 @@ mod tests {
         assert!(error.to_string().contains("twice"), "{error}");
     }
 
-    #[tokio::test]
-    async fn a_change_to_the_file_reaches_the_watcher_and_a_broken_write_keeps_the_last() {
-        let dir = std::env::temp_dir().join(format!("remoted-config-{}", std::process::id()));
+    fn scratch(tag: &str) -> PathBuf {
+        let dir = std::env::temp_dir().join(format!("remoted-config-{tag}-{}", std::process::id()));
+        let _ = std::fs::remove_dir_all(&dir);
         std::fs::create_dir_all(&dir).unwrap();
+        dir
+    }
+
+    #[tokio::test]
+    async fn a_file_renamed_into_place_reaches_the_watcher_when_it_is_told() {
+        let dir = scratch("rename");
         let path = dir.join("remoted.json");
         std::fs::write(&path, "{}").unwrap();
         let first = read(&path, None).unwrap();
         let mut watching = watch(path.clone(), None, first);
-        std::fs::write(&path, r#"{"paused":true}"#).unwrap();
+        // As the agent writes it: whole, beside, then renamed over the old one.
+        let part = dir.join("remoted.json.part");
+        std::fs::write(&part, r#"{"paused":true}"#).unwrap();
+        std::fs::rename(&part, &path).unwrap();
+        // A deadline for what the rename's event brings at once, not a wait for a look to come round.
         tokio::time::timeout(Duration::from_secs(5), watching.changed())
             .await
             .unwrap()
             .unwrap();
-        assert!(watching.borrow().paused);
-        std::fs::write(&path, r#"{"paused":"#).unwrap();
-        tokio::time::sleep(WATCH_EVERY * 3).await;
         assert!(watching.borrow_and_update().paused);
+        std::fs::write(&path, r#"{"notBefore":9}"#).unwrap();
+        tokio::time::timeout(Duration::from_secs(5), watching.changed())
+            .await
+            .unwrap()
+            .unwrap();
+        assert_eq!(watching.borrow().not_before, 9);
+        std::fs::remove_dir_all(&dir).ok();
+    }
+
+    #[tokio::test]
+    async fn a_broken_write_keeps_the_last_and_is_said_once() {
+        let dir = scratch("broken");
+        let path = dir.join("remoted.json");
+        std::fs::write(&path, r#"{"paused":true}"#).unwrap();
+        let (sender, mut receiver) = watch::channel(Config::default());
+        let mut follower = Follower {
+            path: path.clone(),
+            named: None,
+            sender,
+            last_text: None,
+            said: None,
+        };
+        follower.look().await;
+        assert!(receiver.has_changed().unwrap());
+        assert!(receiver.borrow_and_update().paused);
+        std::fs::write(&path, r#"{"paused":"#).unwrap();
+        follower.look().await;
+        assert!(!receiver.has_changed().unwrap());
+        assert!(receiver.borrow().paused);
+        assert!(
+            follower
+                .said
+                .as_deref()
+                .is_some_and(|said| said.contains("does not read"))
+        );
+        // The same text again changes nothing; a good one is taken and clears what was said.
+        follower.look().await;
+        std::fs::write(&path, "{}").unwrap();
+        follower.look().await;
+        assert!(receiver.has_changed().unwrap());
+        assert!(!receiver.borrow_and_update().paused);
+        assert_eq!(follower.said, None);
         std::fs::remove_dir_all(&dir).ok();
     }
 }

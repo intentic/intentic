@@ -87,6 +87,7 @@ export const createSyncSshRoute = (services: Pick<Services, "logger">) =>
                 raw.on("pong", () => {
                     heardAt = Date.now();
                 });
+                // allow(product-polling): the WebSocket keepalive ping that finds a far end gone silent, only while a sync stream is open.
                 pinger = setInterval(() => {
                     if (streamSilent(heardAt, pingedAt)) {
                         services.logger.info("sync ssh stream: its far end answered nothing since the last ping; closing it");

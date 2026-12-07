@@ -208,7 +208,7 @@ test("notifyUserWrite debounces a burst of pings into ONE user-triggered snapsho
     expect(commits[0]?.join(" ")).toMatch(/snapshot \S+ user/);
 });
 
-test("with a change feed, the interval sweep runs once at start and then only after a reported change", async () => {
+test("with a change feed, the interval sweep runs once at start and then only after a reported change, arming nothing while quiet", async () => {
     const { history, calls } = await fakeHistory();
     let report: (() => void) | undefined;
     let listening = true;
@@ -227,6 +227,7 @@ test("with a change feed, the interval sweep runs once at start and then only af
         });
         expect(await sweepsBefore()).toBe(1);
         await advanceTimersByTimeAsync(3 * 60_000);
+        expect(jest.getTimerCount()).toBe(0);
         expect(await sweepsBefore()).toBe(2);
         report?.();
         await advanceTimersByTimeAsync(60_000);

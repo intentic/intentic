@@ -12,6 +12,7 @@ const config: LinkConfig = { url: "https://ops.example", token: "ilk_x", name: "
 const harness = (outcomes: { card: UpgradeOutcome["kind"]; route: UpgradeOutcome["kind"] }) => {
     let now = 1_000_000;
     const tries: string[] = [];
+    const dues: (number | undefined)[] = [];
     const outcomeOf = (kind: UpgradeOutcome["kind"]): UpgradeOutcome => (kind === "upgraded" ? { kind, contact: "c-1" } : { kind, why: "as the suite says" });
     const sweep = createUpgradeSweep({
         cards: async () => [{ id: "ops", config }],
@@ -26,10 +27,13 @@ const harness = (outcomes: { card: UpgradeOutcome["kind"]; route: UpgradeOutcome
         },
         now: () => now,
         logger: { info: () => undefined, warn: () => undefined },
+        due: (at) => dues.push(at),
     });
     return {
         sweep,
         tries,
+        dues,
+        now: () => now,
         at: (ms: number) => {
             now += ms;
         },
@@ -80,4 +84,15 @@ test("a card's use asks again at once, at most every ten minutes", async () => {
     sweep.used("ops");
     await sweep.sweep();
     expect(tries.slice(2)).toEqual(["card:ops"]);
+});
+
+test("says after each sweep when the soonest retry falls, and that none does once everything is a contact", async () => {
+    const waiting = harness({ card: "later", route: "old" });
+    await waiting.sweep.sweep();
+    // The far side not reached is asked again in a minute; the one too old for contacts only tomorrow.
+    expect(waiting.dues).toEqual([waiting.now() + MINUTE]);
+
+    const done = harness({ card: "upgraded", route: "upgraded" });
+    await done.sweep.sweep();
+    expect(done.dues).toEqual([undefined]);
 });

@@ -13,6 +13,11 @@ export const CHANNELS: readonly IntenticOsChannel[] = [`stable`, `beta`];
 /** What waits for the next boot: an update staged (a switch of channel included), or the previous version queued. */
 export type OsWaiting = `update` | `rollback`;
 
+/** The version that failed its checks on this computer, after which it went back to the one before (ic's
+ * update_trial.rs): ic never installs it again, and says so until a newer version has started well. */
+export const failedUpdateOf = (status: IntenticOsStatus): { readonly version: string | undefined } | undefined =>
+    status.failedUpdate === undefined || status.failedUpdate === null ? undefined : { version: status.failedUpdate.version ?? undefined };
+
 /** A queued rollback outranks a staged image: bootc boots the rollback deployment next. */
 export const waitingOf = (status: IntenticOsStatus): OsWaiting | undefined => {
     if (status.rollbackQueued) {
@@ -104,15 +109,20 @@ export const isolationOf = (status: IntenticOsStatus): OsIsolation => ({
     vmMissing: status.isolation !== `container` && !status.vmRuntime,
 });
 
-/** What a check for updates found, as the card says it. `waiting`: the version it found is the one staged already. */
-export type CheckSaid = { readonly kind: `available`; readonly version: string | undefined } | { readonly kind: `current` } | { readonly kind: `waiting` };
+/** What a check for updates found, as the card says it. `waiting`: the version it found is the one staged already.
+ * `failed`: the newest version is one that failed its checks on this computer, which ic never installs again. */
+export type CheckSaid =
+    | { readonly kind: `available`; readonly version: string | undefined }
+    | { readonly kind: `current` }
+    | { readonly kind: `waiting` }
+    | { readonly kind: `failed`; readonly version: string | undefined };
 
 export const checkSaidOf = (check: IntenticOsUpdateCheck | undefined, status: IntenticOsStatus): CheckSaid | undefined => {
     if (check === undefined) {
         return undefined;
     }
     if (!check.available) {
-        return { kind: `current` };
+        return check.failed === undefined || check.failed === null ? { kind: `current` } : { kind: `failed`, version: check.failed.version ?? undefined };
     }
     if (status.staged !== null && (check.version === null || check.version === status.staged.version)) {
         return { kind: `waiting` };

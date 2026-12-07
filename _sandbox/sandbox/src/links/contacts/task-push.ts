@@ -12,8 +12,8 @@ import { CONTACT_ROUTE_PREFIX } from "./taking.js";
  * (`GET /link/conversations/{id}?after=&wait=`), a contact is sent `task.update` (the `LinkTaskStatus`) whenever its
  * task's version moves, so neither side holds a request open and a hosted asker sleeps through a long task.
  * - Heard off the nudge a held link read waits on (links/link-task-status-wait.ts): every stored move, a run parking on a
- *   card, an answer unparking it. An owner's card answered here unparks a run with no nudge; the sweep every five seconds
- *   over live tasks catches it.
+ *   card, any card settling (an owner's answer here included, links/link-tasks.ts noteLinkCardSettled). Nothing sweeps
+ *   on a clock (2026-12-07; it swept live tasks every five seconds for the owner's answer, which then nudged nothing).
  * - At most one update every five seconds per task, the latest once the five seconds are up, and at once when it settles.
  * - One at a time per task: the next goes once the last has landed (or was let go), and is then whatever the status is.
  *   A version is not an order (it falls back when a run unparks), so the asking side takes any version it has not just
@@ -24,7 +24,6 @@ import { CONTACT_ROUTE_PREFIX } from "./taking.js";
  *   each update from there, through a sleeping asker, for a week. */
 
 const PUSH_EVERY_MS = 5_000;
-const SWEEP_EVERY_MS = 5_000;
 // How far back a boot pushes settled tasks again.
 const BOOT_SETTLED_MS = 60 * 60 * 1000;
 const SETTLED: ReadonlySet<LinkTaskState> = new Set(["finished", "failed", "declined", "stopped"]);
@@ -48,7 +47,7 @@ export interface TaskPusher {
     readonly push: (conversationId: string) => Promise<void>;
     // Every live task looked at again; `boot` pushes each, and each settled in the last hour, whatever was pushed.
     readonly sweep: (boot?: boolean) => Promise<void>;
-    // Sweeps every five seconds until stopped; answers the stop.
+    // Answers the stop, which lets go of every update waiting out its five seconds.
     readonly start: () => () => void;
 }
 
@@ -108,6 +107,16 @@ const send = async (deps: TaskPushDeps, state: PushState, found: { readonly row:
     held.settled = SETTLED.has(status.state);
     held.flight = queued.id;
     state.flights.set(queued.id, task.conversationId);
+    forgetSettled(state, held.at - BOOT_SETTLED_MS);
+};
+
+// A settled task's mark is kept an hour past its last push, against a late nudge, then forgotten: looked over at each push.
+const forgetSettled = (state: PushState, since: number): void => {
+    for (const [conversationId, held] of state.pushed) {
+        if (held.settled && held.timer === undefined && held.flight === undefined && held.at < since) {
+            state.pushed.delete(conversationId);
+        }
+    }
 };
 
 // One look at a task: its status pushed now, deferred to the end of its five seconds or past the update in flight, or not
@@ -167,12 +176,7 @@ const sweeperFor =
                 await look(task.conversationId, boot);
             }
         }
-        // A settled task's mark is kept an hour past its last push, against a late nudge, then forgotten.
-        for (const [conversationId, held] of state.pushed) {
-            if (held.settled && held.timer === undefined && held.flight === undefined && held.at < since) {
-                state.pushed.delete(conversationId);
-            }
-        }
+        forgetSettled(state, since);
     };
 
 export const createTaskPusher = (deps: TaskPushDeps): TaskPusher => {
@@ -199,17 +203,10 @@ export const createTaskPusher = (deps: TaskPushDeps): TaskPusher => {
         },
         push: (conversationId) => look(conversationId, false),
         sweep,
-        start: () => {
-            const timer = setInterval(() => {
-                void sweep().catch((error: Error) => deps.logger.warn({ err: error }, "s2s task: the status sweep failed"));
-            }, SWEEP_EVERY_MS);
-            timer.unref();
-            return () => {
-                clearInterval(timer);
-                for (const held of state.pushed.values()) {
-                    clearTimeout(held.timer);
-                }
-            };
+        start: () => () => {
+            for (const held of state.pushed.values()) {
+                clearTimeout(held.timer);
+            }
         },
     };
 };

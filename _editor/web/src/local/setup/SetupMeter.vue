@@ -24,7 +24,8 @@ const { percent, startedAt, left, measure } = defineProps<{
 }>();
 
 const t = useT();
-const now = useNow();
+// Only a begun measure has a time to count.
+const now = useNow(() => startedAt !== undefined);
 
 const ran = computed(() => (startedAt === undefined ? undefined : Math.max(0, now.value - startedAt) / 1000));
 const elapsed = computed(() => (ran.value === undefined ? undefined : t(`common.waitProgress.elapsed`, { elapsed: formatElapsed(ran.value) })));

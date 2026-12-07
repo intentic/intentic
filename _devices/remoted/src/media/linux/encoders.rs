@@ -226,22 +226,20 @@ fn in_child(name: &str) -> Result<Option<String>, String> {
         .stderr(std::process::Stdio::null())
         .spawn()
         .map_err(|e| format!("the probe did not start: {e}"))?;
-    let started = Instant::now();
-    let status = loop {
-        match child.try_wait() {
-            Ok(Some(status)) => break status,
-            Ok(None) if started.elapsed() < PROBE_PATIENCE => {
-                std::thread::sleep(Duration::from_millis(20))
-            }
-            Ok(None) => {
-                let _ = child.kill();
-                let _ = child.wait();
-                return Err(format!(
-                    "the self-test did not finish in {} s",
-                    PROBE_PATIENCE.as_secs()
-                ));
-            }
-            Err(e) => return Err(format!("the probe was lost: {e}")),
+    let status = match crate::child::wait_until(&mut child, Instant::now() + PROBE_PATIENCE) {
+        Ok(Some(status)) => status,
+        Ok(None) => {
+            let _ = child.kill();
+            let _ = child.wait();
+            return Err(format!(
+                "the self-test did not finish in {} s",
+                PROBE_PATIENCE.as_secs()
+            ));
+        }
+        Err(e) => {
+            let _ = child.kill();
+            let _ = child.wait();
+            return Err(format!("the probe was lost: {e}"));
         }
     };
     let mut out = String::new();

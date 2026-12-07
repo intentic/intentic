@@ -79,6 +79,20 @@ test("a refusal with no reset moves the held turn onto the next open rung, with 
     expect(toSol).toEqual([{ agent: "codex", harness: "native", model: "gpt-6.1-sol", effort: "medium" }]);
 });
 
+test("a move waits for the refused turn's hold, and goes the moment the conversation files it", async () => {
+    const { services, pressed } = await heldWake({ claude: true, cursor: true, codex: false });
+    // A fresh conversation whose refusal the stream reported before the hold landed.
+    const moving = moveWakeOnward(services, { conversationId: "later", ladder: LADDER, ran: OPUS_48 }, { code: "rate_limit" }, NOW);
+    await Promise.resolve();
+    expect(pressed).toEqual([]);
+    services.conversations.send("later", {
+        kind: "turn-held",
+        held: { input: { conversationId: "later", prompt: "run it", agent: "cursor", harness: "native", model: "claude-opus-4-8" }, reason: "limit", ran: false },
+    }, 2);
+    expect(await moving).toEqual({ rung: CURSOR_OPUS, run: "run-moved" });
+    expect(pressed).toHaveLength(1);
+});
+
 test("a wake's ending names what happens next, and only a failure nothing carries on counts against it", async () => {
     const { services } = await heldWake({ claude: true, cursor: true, codex: true });
     const wake = { conversationId: "wake", ladder: LADDER, ran: OPUS_48 };

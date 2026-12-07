@@ -425,6 +425,8 @@ impl Stream {
     fn read(&mut self, pcm: &mut [i16]) -> Result<(), String> {
         let want = FRAME * CHANNELS as usize;
         let start = Instant::now();
+        // allow(product-polling): the packet clock while a viewer listens: WASAPI's event wakes it (the 2 ms poll is
+        // only for a stream opened without one), and its deadline is the 10 ms packet `read` promises.
         loop {
             self.drain()?;
             if self.pending.len() >= want {

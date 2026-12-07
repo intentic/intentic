@@ -219,6 +219,7 @@ sweep='left() { for p in $(ps -e -o pid=,sid= | awk -v s=$$ -v t="$teepid" '"'"'
 pids=$(left)
 if [ -n "$pids" ]; then
 kill -TERM $pids 2>/dev/null
+# allow(product-polling): a bounded 3 s grace for leftovers to go after TERM; not children of this shell, so nothing announces their exit.
 for _ in $(seq 30); do sleep 0.1; pids=$(left); [ -z "$pids" ] && break; done
 [ -n "$pids" ] && kill -KILL $pids 2>/dev/null
 fi'
@@ -445,6 +446,7 @@ queue_clock() {
     done < <(sort -n <<<"$intervals")
     queued_cs=$((queued_cs + merged_end - merged_start))
 }
+# allow(product-polling): the runner's byte on the FIFO ends the wait the moment the status is published; the quarter-second read is the clock for the soft and wall limits and the look at the pane's life and the daemon's input-wait and release files, only while the command runs.
 while [ ! -f "$d/status" ]; do
     [ -z "$jobdir" ] && queue_clock
     if [ -z "$jobdir" ] && [ -f "$d/input-wait" ]; then
@@ -479,8 +481,14 @@ while [ ! -f "$d/status" ]; do
     else
         panealive && { sleep 0.05; continue; }
     fi
-    # Pane gone/dead: a normal fast exit writes status just before the pane dies, so give it a brief grace.
-    for _ in 1 2 3 4 5; do [ -f "$d/status" ] && break; sleep 0.05; done
+    # Pane gone/dead: a normal fast exit writes status just before the pane dies, so give it a brief grace, which the
+    # runner's byte ends at once where there is a FIFO.
+    if [ -n "$wake" ]; then
+        [ -f "$d/status" ] || read -r -n 1 -t 0.25 -u 4 _ 2>/dev/null
+    else
+        # allow(product-polling): a bounded quarter-second grace, only where mkfifo was refused and nothing can wake it.
+        for _ in 1 2 3 4 5; do [ -f "$d/status" ] && break; sleep 0.05; done
+    fi
     break
 done
 # Missing status file means the pane was killed mid-command — report failure honestly. Anything that is not a

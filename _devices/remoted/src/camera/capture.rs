@@ -68,8 +68,9 @@ fn run(seeing: &Arc<Seeing>, capture: &Arc<Capture>, opened: Opened) {
                     "seeing {name}: the camera did not start: {}",
                     refused.words()
                 );
-                capture.opening.send_replace(Opening::Failed(refused));
+                // Out of the hub and the status before the failure is told: the stream answering it finds it gone.
                 seeing.retire(capture, true);
+                capture.opening.send_replace(Opening::Failed(refused));
                 return;
             }
         }
@@ -99,7 +100,7 @@ fn run(seeing: &Arc<Seeing>, capture: &Arc<Capture>, opened: Opened) {
                 running = false;
                 log::info!("seeing {name}: paused by the person at this computer");
             }
-            std::thread::sleep(Duration::from_millis(100));
+            seeing.wait_out_pause(capture);
             continue;
         }
         if !running {
@@ -259,6 +260,8 @@ fn answer(device: &mut dyn Device, capture: &Capture) {
 fn restart(device: &mut dyn Device, seeing: &Seeing, capture: &Arc<Capture>) -> Restarted {
     let mut last = String::new();
     let format = capture.format();
+    // allow(product-polling): a retry backoff after the camera failed, five tries a second apart, before its streams
+    // end `lost` (the contract's promise).
     for attempt in 0..REOPEN_TRIES {
         if attempt > 0 {
             std::thread::sleep(Duration::from_secs(1));

@@ -21,15 +21,19 @@ describe(`markWorkspaceChanged`, () => {
     const key = rpcKeyAt(`sb`, `workspace.tree`, { agent: `c-1` }, UNPERSISTED);
     const modulesKey = rpcKeyAt(`sb`, `workspace.modules`);
 
+    // One fake clock for the whole block, moved on past every refresh's throttle window after each case: a window is
+    // remembered as when it opened (lib/throttleTrailing.ts), and a clock installed afresh starts again at zero.
+    beforeAll(() => jest.useFakeTimers());
+    afterAll(() => jest.useRealTimers());
+
     beforeEach(() => {
-        jest.useFakeTimers();
         queryClient.setQueryData(key, { entries: [] });
         queryClient.setQueryData(modulesKey, { repos: [] });
     });
 
     afterEach(() => {
         jest.runAllTimers();
-        jest.useRealTimers();
+        jest.advanceTimersByTime(60_000);
         queryClient.clear();
     });
 

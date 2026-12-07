@@ -79,6 +79,9 @@ export interface S2sIdentity {
     readonly checkDomain: (domain: string) => Promise<S2sMe | IdentityRefusal>;
     // Every claimed domain checked again: the daily pass.
     readonly checkDomains: () => Promise<void>;
+    // Told after every claim, drop and check of a domain, which may move the document; answers the unsubscribe. What the
+    // directory listing signs a new card on (directory-slice.ts).
+    readonly onDomainsChanged: (listener: () => void) => () => void;
     // A new key set, vouched for by the current one, which is kept to open late arrivals.
     readonly rotate: () => Promise<S2sMe>;
     // A new recovery key, its secret answered this once and never kept.
@@ -255,6 +258,32 @@ const createCore = (deps: IdentityDeps): IdentityCore => {
     return { deps, keysFile, domainsFile, attestationsFile, keys, document, me, tell, onRotated };
 };
 
+// The domain changes, each telling the listeners once it is written, whatever it answered.
+const toldDomainChanges = (changes: ReturnType<typeof domainChanges>): ReturnType<typeof domainChanges> & Pick<S2sIdentity, "onDomainsChanged"> => {
+    const listeners = new Set<() => void>();
+    const told =
+        <A extends unknown[], R>(change: (...args: A) => Promise<R>) =>
+        async (...args: A): Promise<R> => {
+            try {
+                return await change(...args);
+            } finally {
+                for (const listener of listeners) {
+                    listener();
+                }
+            }
+        };
+    return {
+        claimDomain: told(changes.claimDomain),
+        removeDomain: told(changes.removeDomain),
+        checkDomain: told(changes.checkDomain),
+        checkDomains: told(changes.checkDomains),
+        onDomainsChanged: (listener) => {
+            listeners.add(listener);
+            return () => void listeners.delete(listener);
+        },
+    };
+};
+
 export const createS2sIdentity = (deps: IdentityDeps): S2sIdentity => {
     const core = createCore(deps);
     const current = async (): Promise<S2sKeySetV2> => currentKeySetOf((await core.keys()).current);
@@ -271,7 +300,7 @@ export const createS2sIdentity = (deps: IdentityDeps): S2sIdentity => {
             return [doc.host, ...doc.domains];
         },
         me: core.me,
-        ...domainChanges(core),
+        ...toldDomainChanges(domainChanges(core)),
         ...keyChanges(core),
         ...attestationChanges(core),
     };

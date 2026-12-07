@@ -93,6 +93,7 @@ const HIT_TEST = `async (target) => {
   const covered = await steady();
   // Covered there, then at each alignment Playwright's own retries scroll to: a sticky header or footer covers it at one
   // and not another, and then the action finds its way.
+  // allow(product-polling): three alignments, each a scroll and two looks a pause apart, since steadiness is a sample over time with no event for it; a fixed count, inside one check.
   for (const block of ["center", "start", "end"]) {
     target.scrollIntoView({ block, inline: "center", behavior: "instant" });
     await pause();

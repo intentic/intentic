@@ -31,6 +31,8 @@ export const BACKOFF_FLOOR_MS = 60 * 1000;
 const BACKOFF_CAP_MS = 60 * 60 * 1000;
 // A platform that refused the card (4xx) is asked again this much later, or at once when the listing changes.
 export const REFUSED_RETRY_MS = 6 * 60 * 60 * 1000;
+// The longest a Node timer can be set for; anything due later is set again from there.
+const TIMER_MAX_MS = 2 ** 31 - 1;
 
 export interface ListingDeps {
     readonly path: string;
@@ -41,6 +43,9 @@ export interface ListingDeps {
     // In [0, 1): the jitter of the daily announce.
     readonly random?: () => number;
     readonly logger: Pick<Logger, "warn">;
+    // Told when the directory's answer moved the listing (an announce or a withdraw heard back), which a person's put
+    // does not cover: the Identity section reads it again on this, where it asked every five seconds while it waited.
+    readonly changed?: () => void;
 }
 
 export interface S2sListingService {
@@ -51,8 +56,13 @@ export interface S2sListingService {
     readonly card: () => Promise<S2sDirectoryCard | undefined>;
     // Signs a card that is due, then announces or withdraws whatever is due with the directory: what the timer runs.
     readonly tick: () => Promise<void>;
-    // A tick started and not waited for, its failure logged: after a person's change, and on the timer.
+    // A tick started and not waited for, its failure logged: after a person's change, an identity change, and on the timer.
     readonly kick: () => void;
+    // When a tick next has something to do with nobody asking (a retry, the daily announce, a card to renew), or
+    // undefined while there is nothing to keep up (not listed, nothing to withdraw, no platform).
+    readonly dueAt: () => Promise<number | undefined>;
+    // Ticks now, then again whenever the last tick left something due; answers the stop.
+    readonly start: () => () => void;
 }
 
 // What of the identity document a card is made from: a change in any of it signs a new card.
@@ -155,6 +165,7 @@ const talkerOf = (file: JsonFile<ListingFile>, deps: ListingDeps): (() => Promis
                 misses: 0,
             };
         });
+        deps.changed?.();
     };
 
     const withdraw = async (platform: DirectoryPlatform): Promise<void> => {
@@ -171,6 +182,7 @@ const talkerOf = (file: JsonFile<ListingFile>, deps: ListingDeps): (() => Promis
             const { nextAt: _next, ...rest } = current;
             return { ...rest, withdraw: false, misses: 0, directory: { state: "off", at: now } };
         });
+        deps.changed?.();
     };
 
     return async (): Promise<void> =>
@@ -186,6 +198,46 @@ const talkerOf = (file: JsonFile<ListingFile>, deps: ListingDeps): (() => Promis
                 await withdraw(platform);
             }
         });
+};
+
+/** When a tick next has something to do with nobody asking, from the file as held; undefined while nothing is. */
+export const listingDueAt = (held: Pick<ListingFile, "listing" | "card" | "withdraw" | "nextAt">, platform: boolean, now: number): number | undefined => {
+    if (!platform || (!held.listing.listed && !held.withdraw)) {
+        return undefined;
+    }
+    // A withdraw to send, or to try again.
+    if (!held.listing.listed) {
+        return held.nextAt ?? now;
+    }
+    // A listing whose card could not be signed tries again after the backoff's floor.
+    if (held.card === null) {
+        return now + BACKOFF_FLOOR_MS;
+    }
+    return Math.min(held.nextAt ?? now, held.card.validUntil - CARD_RENEW_BEFORE_MS);
+};
+
+// The one timer, set after every tick for whatever that tick left due; none at all while nothing is, or before `start`.
+const dueTimer = (dueAt: () => Promise<number | undefined>, fire: () => void, now: () => number) => {
+    let timer: ReturnType<typeof setTimeout> | undefined;
+    let started = false;
+    return {
+        arm: async (): Promise<void> => {
+            clearTimeout(timer);
+            timer = undefined;
+            const at = started ? await dueAt().catch(() => now() + BACKOFF_FLOOR_MS) : undefined;
+            if (at !== undefined && started) {
+                timer = setTimeout(fire, Math.min(TIMER_MAX_MS, Math.max(0, at - now())));
+                timer.unref();
+            }
+        },
+        start: (): void => {
+            started = true;
+        },
+        stop: (): void => {
+            started = false;
+            clearTimeout(timer);
+        },
+    };
 };
 
 export const createListing = (deps: ListingDeps): S2sListingService => {
@@ -227,9 +279,19 @@ export const createListing = (deps: ListingDeps): S2sListingService => {
             });
         });
 
+    const dueAt = async (): Promise<number | undefined> => listingDueAt(await file.read(), deps.platform !== undefined, deps.now());
+    const timer = dueTimer(dueAt, () => kick(), deps.now);
+
     const tick = async (): Promise<void> => {
-        await refresh();
-        await talk();
+        try {
+            await refresh();
+            await talk();
+        } finally {
+            await timer.arm();
+        }
+    };
+    const kick = (): void => {
+        void tick().catch((error: Error) => deps.logger.warn({ err: error }, "s2s directory: keeping the listing failed"));
     };
 
     const viewOf = (held: ListingFile): S2sListingView => {
@@ -249,8 +311,12 @@ export const createListing = (deps: ListingDeps): S2sListingService => {
             return held.listing.listed && held.card !== null ? held.card : undefined;
         },
         tick,
-        kick: () => {
-            void tick().catch((error: Error) => deps.logger.warn({ err: error }, "s2s directory: keeping the listing failed"));
+        kick,
+        dueAt,
+        start: () => {
+            timer.start();
+            kick();
+            return timer.stop;
         },
     };
 };

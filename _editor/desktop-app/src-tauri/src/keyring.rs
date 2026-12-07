@@ -9,7 +9,7 @@ use std::io::{Read, Write};
 use std::process::{Command, Stdio};
 use std::sync::mpsc::{channel, Sender};
 use std::sync::{Arc, Mutex};
-use std::time::{Duration, Instant};
+use std::time::Duration;
 
 use tauri::Emitter;
 
@@ -29,9 +29,6 @@ const UPGRADE_LIMIT: Duration = Duration::from_secs(15 * 60);
 
 /// How long a finished child's pipes are waited on, the bounded crate's grace: a helper it left behind can hold them.
 const DRAIN_GRACE: Duration = intentic_bounded::DRAIN_GRACE;
-
-/// How often a fed child is asked whether it has exited.
-const POLL: Duration = Duration::from_millis(25);
 
 /// What the webview is told when this computer's agent has no `keyring` verb: it predates the keyring.
 const TOO_OLD: &str =
@@ -352,18 +349,12 @@ pub fn capture_fed(
             drop(input);
         });
     }
-    let deadline = Instant::now() + limit;
-    let (code, timed_out) = loop {
-        match child.try_wait() {
-            Ok(Some(status)) => break (status.code(), false),
-            Ok(None) if Instant::now() < deadline => std::thread::sleep(POLL),
-            Ok(None) | Err(_) => {
-                let _ = intentic_bounded::kill_tree(child.id(), intentic_bounded::Signal::Kill);
-                let _ = child.kill();
-                let _ = child.wait();
-                break (None, true);
-            }
-        }
+    // Its exit waited on, its whole tree killed at the limit (scripts.rs `wait_within`).
+    let (code, timed_out) = match crate::scripts::wait_within(&mut child, limit, |pid| {
+        let _ = intentic_bounded::kill_tree(pid, intentic_bounded::Signal::Kill);
+    }) {
+        (Ok(status), false) => (status.code(), false),
+        _ => (None, true),
     };
     intentic_bounded::await_drain(&drains, 2, DRAIN_GRACE);
     let text = |bytes: &Mutex<Vec<u8>>| {
@@ -670,6 +661,7 @@ pub async fn keyring_upgrade(app: tauri::AppHandle) -> CommandResult<String> {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use std::time::Instant;
 
     const VALUE: &str = "hunter2-correct-horse";
 

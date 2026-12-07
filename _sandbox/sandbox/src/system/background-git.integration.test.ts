@@ -77,7 +77,8 @@ test("the workspace history's sweep runs all of its git under its loop's name", 
     await writeFile(join(work, "notes.md"), "one\n");
     const history = createWorkspaceHistory({ workspace: workspacePaths(work), historyRoot: join(base, "history"), logger });
     const delta = counted();
-    inBackground("history", () => history.start());
+    // No change feed: the sweep the start runs is the one measured.
+    inBackground("history", () => history.start(() => () => {}));
     // Queued behind the sweep the start began, so the sweep has finished once this answers; its own git is the test's.
     await withGitCaller("probe.wait", () => history.snapshot("interval"));
     history.stop();

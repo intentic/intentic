@@ -175,6 +175,7 @@ const WARMUP_MS = 30_000;
 export const startDiskPressureWatch = (deps: DiskPressureDeps): (() => void) => {
     const watch = createDiskPressureWatch(deps);
     active = watch;
+    // allow(product-polling): free space on the history volume (statfs) has no push.
     const periodic = startPeriodic({
         warmupMs: WARMUP_MS,
         everyMs: EVERY_MS,

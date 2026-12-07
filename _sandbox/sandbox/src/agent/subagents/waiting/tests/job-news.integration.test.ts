@@ -1,6 +1,7 @@
 import { appendFileSync, rmSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { unstubbed } from "@intentic/testing";
+import { advanceTimersByTimeAsync } from "@intentic/testing/bun";
 import { capabilitiesOf } from "@intentic/sandbox-contract/models/agent-catalog";
 import type { TranscriptRow } from "@intentic/sandbox-contract/events/transcript";
 import { type LiveRun, RUNS } from "../../../../conversations/actor/conversation-holdings.js";
@@ -12,7 +13,7 @@ import {
     type CacheClock,
     cacheLeftMs,
     FIRST_GAP_MS,
-    HELD_RETRY_MS,
+    HELD,
     type JobNews,
     jobNewsOf,
     jobNewsStarter,
@@ -155,7 +156,7 @@ describe("what a piece of news says", () => {
     it("skips a paced wake with nothing new, and says `(no new output)` at the five-minute cap", () => {
         const { news, steered, at } = stage("conv-news-quiet");
         let next = news.wake(at(40_000));
-        while (next !== undefined && next < at(620_000)) {
+        while (next !== undefined && next !== HELD && next < at(620_000)) {
             next = news.wake(next);
         }
         expect(steered).toEqual([]);
@@ -179,7 +180,7 @@ describe("what a piece of news says", () => {
         const { news, steered, out, at } = stage("conv-news-unreadable");
         rmSync(out);
         let next = news.wake(at(40_000));
-        while (next !== undefined && next < at(620_000)) {
+        while (next !== undefined && next !== HELD && next < at(620_000)) {
             next = news.wake(next);
         }
         news.wake(at(620_000));
@@ -193,13 +194,13 @@ describe("when nothing is said", () => {
         appendFileSync(out, "progress\n");
         const parked = new AbortController();
         const onJob = waitForWork(fleet, job.conversationId, { target: job.id, until: ["finished"], timeoutMs: 30_000, signal: parked.signal });
-        expect(news.wake(at(40_000))).toBe(at(40_000 + HELD_RETRY_MS));
+        expect(news.wake(at(40_000))).toBe(HELD);
         parked.abort();
         await onJob;
         openSpawnedChild({ conversationId: job.conversationId, conversations: fleet, subagentsDir: undefined }, { id: "sub-news", description: "port it" });
         const any = new AbortController();
         const onAny = waitForWork(fleet, job.conversationId, { until: ["finished"], timeoutMs: 30_000, signal: any.signal });
-        expect(news.wake(at(45_000))).toBe(at(45_000 + HELD_RETRY_MS));
+        expect(news.wake(at(45_000))).toBe(HELD);
         expect(steered).toEqual([]);
         any.abort();
         await onAny;
@@ -214,7 +215,7 @@ describe("when nothing is said", () => {
         openSpawnedChild({ conversationId: job.conversationId, conversations: fleet, subagentsDir: undefined }, { id: "sub-other", description: "review it" });
         const parked = new AbortController();
         const onChild = waitForWork(fleet, job.conversationId, { target: "sub-other", until: ["finished"], timeoutMs: 30_000, signal: parked.signal });
-        expect(news.wake(at(40_000))).toBe(at(40_000 + HELD_RETRY_MS));
+        expect(news.wake(at(40_000))).toBe(HELD);
         expect(steered).toEqual([]);
         parked.abort();
         await onChild;
@@ -231,12 +232,12 @@ describe("when nothing is said", () => {
             throw new Error("no call staged");
         }
         call.status = "completed";
-        expect(news.wake(at(40_000))).toBe(at(40_000 + HELD_RETRY_MS));
+        expect(news.wake(at(40_000))).toBe(HELD);
         call.status = "in_progress";
         news.wake(at(45_000));
         expect(steered).toHaveLength(1);
         appendFileSync(out, "two\n");
-        expect(news.wake(at(90_000))).toBe(at(90_000 + HELD_RETRY_MS));
+        expect(news.wake(at(90_000))).toBe(HELD);
         nextCall(rows, "tu-2");
         news.wake(at(95_000));
         expect(steered).toHaveLength(2);
@@ -270,5 +271,44 @@ describe("when nothing is said", () => {
         const { news, out, at } = stage("conv-news-unsteered", { takes: false });
         appendFileSync(out, "more\n");
         expect(news.wake(at(40_000))).toBeUndefined();
+    });
+});
+
+// A wake held back waits for its conversation to move, not for a clock: until 2026-12-07 it looked again every five
+// seconds for as long as a wait stayed parked.
+describe("the follower of a filed job", () => {
+    beforeEach(() => jest.useFakeTimers());
+    afterEach(() => jest.useRealTimers());
+
+    it("holds its news while a wait is parked, asks nothing meanwhile, and says it once the conversation moves", async () => {
+        const conversationId = "conv-news-follow";
+        const steered: string[] = [];
+        const conversations = {
+            ...fleet,
+            steer: (_id: string, text: string): boolean => {
+                steered.push(text);
+                return true;
+            },
+        };
+        const job = openBackgroundJob({ conversationId, profile: {}, conversations: fleet }, { command: "pnpm build", session: `agent-${conversationId}`, description: "Build" });
+        if (job === undefined) {
+            throw new Error("the job dir could not be minted");
+        }
+        dirs.push(job.dir);
+        writeFileSync(join(job.dir, "cmd"), "pnpm build\n");
+        writeFileSync(join(job.dir, "out"), "compiling\n");
+        fleet.holdings(RUNS).hold(conversationId, conversationId, unstubbed<LiveRun>("run", { id: `run-${conversationId}`, rows: [assistantCalling("tu-1")], done: false, expired: () => false, push: () => undefined }));
+        const parked = new AbortController();
+        const waiting = waitForWork(fleet, conversationId, { target: job.id, until: ["finished"], timeoutMs: 60 * 60_000, signal: parked.signal });
+        jobNewsStarter(conversations, { agent: "claude", harness: "native" })?.(job);
+        // Past every wake the schedule would make in ten minutes: each one finds the wait parked.
+        await advanceTimersByTimeAsync(10 * 60_000);
+        expect(steered).toEqual([]);
+        parked.abort();
+        await waiting;
+        // The wait's own tool result is what the conversation hears next.
+        fleet.send(conversationId, { kind: "jobs-shown", jobs: [] });
+        await advanceTimersByTimeAsync(1);
+        expect(steered).toEqual([expect.stringContaining("compiling")]);
     });
 });

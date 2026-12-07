@@ -6,9 +6,10 @@
 //! The display's state comes from `GUID_CONSOLE_DISPLAY_STATE`, a power-setting notification registered once per
 //! process with a callback (no window needed); Windows sends the current state as it registers.
 
+use cast_core::wake::Bell;
 use serde::{Deserialize, Serialize};
-use std::sync::Once;
-use std::sync::atomic::{AtomicU8, Ordering};
+use std::sync::atomic::{AtomicBool, AtomicU8, Ordering};
+use std::sync::{LazyLock, Once};
 
 /// What a desktop that cannot be captured is blocked by, most specific first.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
@@ -58,6 +59,24 @@ pub enum Display {
 
 static DISPLAY: AtomicU8 = AtomicU8::new(u8::MAX);
 static WATCHING: Once = Once::new();
+/// Rung by the display's notification, and by whoever stops a thread waiting in [`wait_display_on`] ([`nudge`]).
+static DISPLAY_RUNG: LazyLock<Bell> = LazyLock::new(Bell::default);
+
+/// Blocks until the display is no longer off, as its notification says, or until `stop` is set (by a caller that
+/// [`nudge`]s after setting it); whether the display is back.
+pub fn wait_display_on(stop: &AtomicBool) -> bool {
+    // Registered before the bell's lock is taken: the notification may answer the registration on this thread.
+    display();
+    DISPLAY_RUNG.wait_until(None, || {
+        stop.load(Ordering::Relaxed) || display() != Display::Off
+    });
+    !stop.load(Ordering::Relaxed)
+}
+
+/// Has every thread in [`wait_display_on`] look at its stop flag again: call it after setting one.
+pub fn nudge() {
+    DISPLAY_RUNG.ring();
+}
 
 /// The display's state now. The first call registers the notification (Windows answers it with the current state at
 /// once); `Unknown` until it has.
@@ -92,6 +111,7 @@ fn watch_display() {
                 DISPLAY.store((*s).Data[0], Ordering::Relaxed);
             }
         }
+        DISPLAY_RUNG.ring();
         0
     }
 

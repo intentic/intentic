@@ -50,8 +50,9 @@ base64 = "0.23.1"
 sha2 = "0.11.1"
 # The update schedule's only need: a sleep that yields rather than one that holds a thread. Tauri's async
 # runtime IS tokio, so this names what is already in the graph instead of adding to it — and the alternative,
-# `spawn_blocking` around `thread::sleep`, would park a pooled worker for six hours at a time.
-tokio = { version = "1.53.3", features = ["time"] }
+# `spawn_blocking` around `thread::sleep`, would park a pooled worker for six hours at a time. `sync` for the waits that
+# are told rather than looked again (windows/chrome.rs: a page saying its screen is drawn, frame.rs: a face added).
+tokio = { version = "1.53.3", features = ["time", "sync"] }
 # The one HTTP call this app makes for a page: a local window's account menu and Settings, sent with the session the
 # workspace signed in with (src/account.rs), since that page cannot hold it. The updater's client, at the updater's
 # features (rustls with no provider of its own), so this names what is already compiled into the graph rather than
@@ -128,6 +129,9 @@ gtk = "=0.18.2"
 gdkwayland-sys = "=0.18.2"
 # sway's IPC for Intentic OS's shell (src/shell/), the copy `ic`'s screen service uses too.
 intentic-sway-ipc = { path = "../../../_hosts/ic/sway-ipc" }
+# The shell's `ic os watch` child dies with the app (PR_SET_PDEATHSIG, src/shell/status.rs). Already in the graph through
+# tokio and getrandom, so this names what is compiled.
+libc = "0.2"
 
 [dev-dependencies]
 # A port bound without listening (src/machine_face.rs's offline test): it refuses every connection and, held, no other

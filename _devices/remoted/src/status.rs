@@ -281,6 +281,8 @@ impl Status {
 
     /// Hands `send` a line now, then one after every change, until it answers false.
     pub async fn each_line(&self, mut send: impl FnMut(String) -> bool) {
+        // allow(product-polling): woken only by a change; the SETTLE after it gathers changes landing together into one
+        // line (a 50 ms debounce, not a tick).
         loop {
             let changed = self.changed.notified();
             let line = serde_json::to_string(&self.line()).expect("a status line serializes");

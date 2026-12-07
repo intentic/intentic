@@ -41,6 +41,7 @@ const LEAD_SECONDS = 20;
 export async function* paced(chunks: AsyncIterable<VoiceChunk>, signal: AbortSignal, lead = LEAD_SECONDS): AsyncGenerator<VoiceChunk> {
     let startedAt: number | undefined;
     let sent = 0;
+    // allow(product-polling): pacing, not polling: a chunk more than LEAD_SECONDS ahead of playback waits its turn.
     for await (const chunk of chunks) {
         startedAt ??= Date.now();
         const ahead = sent - (Date.now() - startedAt) / 1000;

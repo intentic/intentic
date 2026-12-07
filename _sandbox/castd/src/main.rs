@@ -1,7 +1,7 @@
 //! The castd binary: one process per X display (or per window region of one), serving that picture on a Unix socket.
 //! cast-core's pipeline and server, cast-x11's capture, input, cursor and clipboard.
 
-use cast_core::{encoder, hub, input, record, server, video};
+use cast_core::{encoder, hub, record, server, video};
 use cast_x11::screen;
 use castd::config::{Config, USAGE};
 use std::os::unix::fs::PermissionsExt;
@@ -161,11 +161,12 @@ async fn run(cfg: Config) {
         };
         tokio::select! { _ = term.recv() => {}, _ = int.recv() => {} }
         log::info!("shutting down");
-        if let Some(input) = shutdown_hub.input.lock().as_ref() {
-            input.send(input::InputEvent::Shutdown);
+        // The input thread releases held keys and restores the keymap, and says when it has; exit then, or once it
+        // has had half a second.
+        let input = shutdown_hub.input.lock().clone();
+        if let Some(input) = input {
+            input.shutdown(Duration::from_millis(500)).await;
         }
-        // The input thread releases held keys and restores the keymap; give it a moment.
-        tokio::time::sleep(Duration::from_millis(100)).await;
         cast_core::exit(0);
     });
     if let Err(e) = axum::serve(listener, server::router(app)).await {

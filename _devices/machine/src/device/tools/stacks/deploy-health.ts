@@ -82,6 +82,8 @@ export const waitHealthy = async (name: string, health: StackHealth, docker: Doc
     const started = seams.now();
     const until = Math.min(started + health.timeoutSeconds * 1000, deadline);
     await seams.sleep(Math.max(Math.min(HEALTH_SETTLE_MS, until - seams.now()), 0));
+    // allow(product-polling): a URL coming up raises no event, and the containers' health is read beside it;
+    // HEALTH_POLL_MS apart, only during a deploy a tool call asked for, bounded by its timeout
     for (;;) {
         // in order: each look is taken after the wait before it
         const waiting = await notReady(name, health.http, docker, seams, until - seams.now());

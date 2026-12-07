@@ -4,13 +4,13 @@ import { usePollWhile } from "@intentic/ui/async";
 import { computed } from "vue";
 import { sandboxRaw } from "../../../../client/sandbox/sandboxRaw";
 import { ENVIRONMENT_KEY, useEnvironment } from "../../../../models/sandbox/environment/useEnvironment";
+import { pushesDomain } from "../../../../client/sandbox/daemon/runtimePushes";
 import { onScreen } from "../../../../workbench/window/onScreen";
 
 // "REBUILD WHEN THEY'RE IDLE", as the page sees it. The wait itself is the sandbox's (POST /environment/rebuild-when-idle),
 // so a page closed or a phone locked meanwhile loses nothing; this only asks, withdraws, and reads it back off
-// /environment, which says nothing on its own when the wait moves along, so it is asked again while one is under way.
-
-// How often a wait under way is re-read: the sandbox checks its agents about as often.
+// /environment, which the daemon's `environment` push reads again whenever the wait, or what it waits on, moves. A daemon
+// that does not push it is asked again this often while a wait is under way: the sandbox checks its agents about as often.
 const POLL_MS = 5_000;
 
 export function useRebuildWhenIdle() {
@@ -21,8 +21,9 @@ export function useRebuildWhenIdle() {
     // Whether the sandbox can wait for its agents and resume what a restart cuts; an older one offers neither.
     const supported = computed(() => state.value?.waitsForAgents === true);
 
-    // Re-read while the wait moves along; /environment says nothing of its own when it does.
-    usePollWhile(() => wait.value?.phase === `waiting` || wait.value?.phase === `rebuilding`, {
+    // Re-read while the wait moves along, only from a daemon that does not push `environment`.
+    // allow(product-polling): only for a daemon that does not push `environment`, and only while a wait is under way
+    usePollWhile(() => (wait.value?.phase === `waiting` || wait.value?.phase === `rebuilding`) && !pushesDomain(`environment`), {
         everyMs: POLL_MS,
         // Only a reading for the page: out of sight it waits, and the window coming back reads at once.
         visible: onScreen,

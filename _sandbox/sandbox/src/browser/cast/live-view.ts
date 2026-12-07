@@ -20,6 +20,7 @@ import {
     type ScreencastClientMessage,
 } from "./screencast.js";
 import { createStillTaker } from "./stills.js";
+import { followPicture } from "./picture-follow.js";
 import { videoWindow } from "./video-window.js";
 import { encodeVideo, frameGate, grabStill, startVideocast, type Videocast, type VideoFrame } from "./videocast.js";
 import { startXInput, type XInput } from "./xinput.js";
@@ -98,9 +99,7 @@ export interface LiveReady {
     readonly codec?: string;
 }
 
-// How often the shown page is checked for having gone behind another tab or changed shape; the picture itself is the
-// display, so only the cursor, keys and stills are ever this late.
-const FOLLOW_MS = 1000;
+
 
 // Whether the page has a single <select> focused: its menu is native, and only a keystroke on the display reaches it,
 // so the keyboard goes by XTEST while this holds. Walks frames like readSelect, since controls often live in one.
@@ -244,6 +243,7 @@ const startVideoView = (context: BrowserContext, display: Display, sink: Sink, o
             return;
         }
         session = next;
+        following.attached(next);
         // The previous page's still says nothing about this one; the same region keeps its stream.
         stills.reset();
         if (!(await sizing.arrived())) {
@@ -283,15 +283,9 @@ const startVideoView = (context: BrowserContext, display: Display, sink: Sink, o
     for (const page of context.pages()) {
         watchClose(page);
     }
+    // The tab in front and where the picture is, followed on what says they changed (picture-follow.ts).
+    const following = followPicture({ display: display.name, refit, followFront, watchFront: options.front?.watch, endpoint, active: () => !paused && !stopped });
     void followFront();
-    const unwatchFront = options.front?.watch(() => void followFront());
-
-    const ticker = setInterval(() => {
-        if (paused || stopped) {
-            return;
-        }
-        void followFront().then(() => refit());
-    }, FOLLOW_MS);
 
     const probeSelect = (): void => {
         const page = current;
@@ -367,6 +361,8 @@ const startVideoView = (context: BrowserContext, display: Display, sink: Sink, o
                 cast = undefined;
             } else {
                 run();
+                // What moved while paused was not followed: one look now.
+                following.moved();
             }
         },
         input: async (message) => {
@@ -400,8 +396,7 @@ const startVideoView = (context: BrowserContext, display: Display, sink: Sink, o
         stop: async () => {
             stopped = true;
             log(counts, "live view: stopped");
-            clearInterval(ticker);
-            unwatchFront?.();
+            following.stop();
             context.off("page", follow);
             gate.stop();
             cast?.stop();

@@ -180,7 +180,7 @@ const ownChildren = (): number[] => {
 
 // Whether a process still is the one a stamped spawn started (or one it started in turn, which inherits the stamp): a
 // pid the kernel handed to anything else since does not carry it.
-export const carriesStamp = (pid: number, stamp: string): boolean => {
+const carriesStamp = (pid: number, stamp: string): boolean => {
     try {
         return readFileSync(`/proc/${String(pid)}/environ`, "utf8").split("\0").includes(`${SPAWN_STAMP_ENV}=${stamp}`);
     } catch {
@@ -205,6 +205,7 @@ export const applyToStampedChild = async (stamp: string, workload: Workload): Pr
         return undefined;
     }
     const deadline = Date.now() + STAMP_SEARCH_MS;
+    // allow(product-polling): the stamped grandchild's exec has no event; bounded by STAMP_SEARCH_MS.
     for (;;) {
         const pid = ownChildren().find((child) => carriesStamp(child, stamp));
         if (pid !== undefined) {

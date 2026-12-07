@@ -57,7 +57,7 @@ import {
 } from "./installTelemetry";
 import { dockerReady, info } from "./machine";
 import { parkedWaitingFor, pcGate, type PcGate } from "./pcSetup/pcGate";
-import { activeRun, eventsOf, linesOf, running, runOutcome, start } from "./runs";
+import { activeRun, eventsOf, linesOf, noneRunning, running, runOutcome, start } from "./runs";
 import { newSandboxHosted } from "../desktopProcesses";
 import { finishedSetup, handedToHosted, setupProcessId, setupProcessOf } from "./processes/setupProcess";
 import { sleep, within } from "@intentic/base/async";
@@ -138,9 +138,9 @@ const progress = ref<Progress | undefined>(undefined);
 const now = ref(Date.now());
 export const progressShown = computed(() => (progress.value === undefined ? undefined : progressView(progress.value, now.value)));
 
-// The window's shared seconds clock, followed only while a setup runs here. Detached: the setup is this window's, not
-// any one component's. `run()` returns undefined only for a stopped scope; this one is never stopped.
-const setupClock = effectScope(true).run(() => useNow(() => activeRun.value === `setup`))!;
+// The seconds clock, followed only while a setup runs here, and out of sight too: reportPull goes out from it through a
+// pull the window is minimised for. Detached, as the setup is the window's; `run()` is undefined only for a stopped scope.
+const setupClock = effectScope(true).run(() => useNow(() => activeRun.value === `setup`, 1000, { whileHidden: true }))!;
 watch(setupClock, (at) => {
     if (activeRun.value !== `setup`) {
         return;
@@ -362,12 +362,14 @@ const saveParked = async (args: SetupArgs): Promise<void> => {
     }
 };
 
+const probeOnReturn = (): void => void probeDocker();
 const unpark = (): void => {
     pcParked.value = false;
     pcWatch?.();
     pcWatch = undefined;
     clearInterval(pcProbe);
     pcProbe = undefined;
+    window.removeEventListener(`focus`, probeOnReturn);
 };
 
 // Parked: saved so a restart this PC's setup asks for brings it back (commands.rs `park_setup_for_pc`), and followed
@@ -384,7 +386,9 @@ const parkForPc = (args: SetupArgs, gate: PcGate, trigger: InstallTrigger): void
     // A check made before Docker was installed by hand still says it is needed, and so does a launch's Docker probe:
     // both are asked again, once, unless this PC's setup is under way; Docker again every PARKED_PROBE_MS.
     void probeDocker();
+    // allow(product-polling): Docker Desktop installed by hand says nothing to this app; asked only while a setup is parked on it, and at once when the reader comes back to the window
     pcProbe = setInterval(() => void probeDocker(), PARKED_PROBE_MS);
+    window.addEventListener(`focus`, probeOnReturn);
     if (gate === `needsSetup` && setup.value.state !== `running`) {
         void recheckPc(host);
     }
@@ -422,9 +426,7 @@ const carryOn = async (): Promise<void> => {
     }
     carrying = true;
     try {
-        while (running.value) {
-            await sleep(RENEW_PAUSE_MS);
-        }
+        await noneRunning();
         await runSetup(`pcReady`);
         if (!pcParked.value) {
             track(`desktop_install_pc_setup`, { action: `continued` });
@@ -811,13 +813,8 @@ watch(
     () => report.value?.state === `running` || report.value?.state === `waiting`,
     (live) => {
         clearInterval(heartbeat);
-        heartbeat = live
-            ? setInterval(() => {
-                  if (report.value !== undefined) {
-                      tell(report.value);
-                  }
-              }, HEARTBEAT_MS)
-            : undefined;
+        // allow(product-polling): the keepalive the workspace page's setup watch requires (a minute without a report reads as the app gone); only while a setup runs or waits
+        heartbeat = live ? setInterval(() => report.value !== undefined && tell(report.value), HEARTBEAT_MS) : undefined;
     },
 );
 

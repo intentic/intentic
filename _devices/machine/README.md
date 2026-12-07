@@ -299,8 +299,10 @@ flowchart LR
   the agent also serves the OS tools ([`tools/os/os.ts`](src/device/tools/os/os.ts)), thin callers of `ic os` with the
   contract's argv and schemas (`icOsUpdateArgs`, `IntenticOsStatusSchema`): `os_status`, read-only and gated like the
   listing; `os_update`, whose `check` is a read too, `stage` downloads for the next boot and `apply` reboots into it;
-  `os_rollback` (queued, or `apply` to reboot), `os_reboot` and `os_channel`, every change behind `sandboxes`. A
-  reboot takes every sandbox here with it, so the descriptions say the caller's turn ends with the call. Anywhere else
+  `os_rollback` (queued, or `apply` to reboot), `os_reboot` and `os_channel`, every change behind `sandboxes`; and
+  `os_recovery` (2026-12-07; `IntenticOsRecoverySchema`), whose `show` reads the disk's recovery key and the boot
+  menu's password while the machine keeps them and whose `acknowledge` deletes the kept key once the owner has it, both
+  behind `sandboxes` since the key opens the disk. A reboot takes every sandbox here with it, so the descriptions say the caller's turn ends with the call. Anywhere else
   they are not registered, since `ic os` refuses there. The same switch covers `ic os …` and `bootc
   upgrade|switch|rollback` sent through `run_command` or another program door, and the facts carry `intenticOs`
   (edition, version, channel) read off the same file. No tool reaches the screen's sandbox windows (`ic os screen`),
@@ -912,7 +914,8 @@ the keeper had put to sleep at 06:02 the link was still dialling every minute an
 the tray read "0 of 1 sandbox connected". The keeper's sleepers (below, [Sleep and wake](#sleep-and-wake)) are now this
 process's one set (`sleepersHere` in [`sleep.ts`](src/device/sandbox-rounds/sleep.ts)), which the links read: a link
 whose sandbox is in it logs `its sandbox is asleep on this computer, so this link stops dialling it…` once and dials
-nothing, asks no edge probe, and looks at that set every 5 s, which costs no request. A sleep the keeper made is in the
+nothing, asks no edge probe, and waits for the keeper to say the set changed (2026-12-07; it looked every 5 s before), with
+no timer of its own but the backstop below. A sleep the keeper made is in the
 set at once; one made another way (`intentic-machine sandbox sleep`, ic itself, a sandbox's `manage_sandbox`) when its
 next listing reads it, within five minutes, and until then the link is on the ladder as before. It dials at once when the keeper
 says the sandbox is starting (its wake round or its listing, peer-dial's `retryNow`) or stops listing it asleep, and
@@ -1243,7 +1246,9 @@ computer stays short of memory (below).
   asks for a wake, or after 25 s, and the next ask follows at once, so a wake no longer waits up to fifteen seconds for
   the next poll. An ic or a platform from before the held ask is asked every fifteen seconds as before; an ic that
   refuses the flag (clap's exit 2, no JSON) is asked again at once without it, and plainly for an hour. With nothing
-  asleep it asks every five minutes, to catch a sleep made by hand. It runs whatever the keeper's switch says, so a
+  asleep it asks every five minutes, to catch a sleep made by hand, and runs nothing in between (2026-12-07; it woke
+  every fifteen seconds to find nothing to ask): a sleep the keeper makes is told to it and asked about at once. It runs
+  whatever the keeper's switch says, so a
   sandbox asleep when the keeper was switched off still wakes.
   The desktop app on the same computer runs the same command the moment its workspace page has asked
   (`--source app`, the app's `sandbox_wakes.rs`), so a sandbox opened there need not wait for this round.
@@ -1760,7 +1765,8 @@ some link wants it, and enforces the switches ([`device/remote/`](src/device/rem
   `id` (the link's sandbox URL), `url` (that sandbox's daemon as the link's own socket resolves it, loopback when it
   runs here), `device`, `uplinkToken`, `mediaKey`, `allow`, `generation` and, when the sandbox sent them, `iceServers` (the
   STUN servers remoted gathers its screens' outside address from; without them it offers host candidates only). An uplink not `up` for 30 s has its address
-  resolved again, and rewritten if it moved. remoted prints a status line on stdout whenever anything in it changes, and
+  resolved again, and rewritten if it moved: one timer armed from remoted's status lines
+  ([`remote/remote-resolve.ts`](src/device/remote/remote-resolve.ts)), so nothing runs while every uplink is up. remoted prints a status line on stdout whenever anything in it changes, and
   the agent keeps the latest as `remoted-status.json`.
 - **The supervisor** ([`remote/remoted.ts`](src/device/remote/remoted.ts)) keeps one remoted per environment, and it
   outlives the agent (2026-11-24): an upgrade, a watchdog kill or a crash leaves people's terminals and the programs in

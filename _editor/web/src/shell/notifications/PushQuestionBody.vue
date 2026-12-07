@@ -43,7 +43,8 @@ const fixLeads = computed(() => pushFlow.fix.value !== undefined && connectLabel
 const retryQuiet = computed(() => connectLabel.value !== undefined || pushFlow.canSyncAndRetry.value || fixLeads.value);
 
 /* A CARD THAT IS NOT NEWS SAYS SO: raised once when the push is refused, and again on every reopen. */
-const clock = useNow(() => pushFlow.fromMemory.value);
+// Twice a minute: the age it says is "now" under a minute, then whole minutes.
+const clock = useNow(() => pushFlow.fromMemory.value, 30_000);
 const memoryLine = computed<string | undefined>(() => {
     const at = pushFlow.verdictAt.value;
     if (!pushFlow.fromMemory.value || at === undefined) {

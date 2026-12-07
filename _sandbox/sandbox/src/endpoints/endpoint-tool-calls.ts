@@ -11,6 +11,7 @@ import { cacheFile } from "../store/open-document.js";
 import type { EndpointCatalog } from "./endpoint-catalog.js";
 import { versionedBase } from "./endpoint-config.js";
 import { type SmokeOutcome, smokeTestToolCalls } from "./endpoint-smoke.js";
+import { publishRuntimeChange } from "../seams/runtime-feed.js";
 
 // Every endpoint model's tool-call verdict (endpoint-smoke.ts), reached once and kept: stamped onto the catalog's rows
 // as `toolCalls`, where a turn's harness profile reads it (a failed model runs Lean), and served to the endpoint card.
@@ -163,9 +164,12 @@ const testLanes = (store: VerdictStore, options: EndpointToolCallsOptions) => {
         lane.draining = (async () => {
             for (let job = lane.queue.shift(); job !== undefined; job = lane.queue.shift()) {
                 lane.running = job.model.id;
+                // "Testing now" and each verdict reach the connection's card on the push, not on its next ask.
+                publishRuntimeChange("endpoints");
                 const outcome = await smokeTestToolCalls(job.config, job.model, { fetchImpl: options.fetchImpl, ...opt("timeoutMs", options.timeoutMs) });
                 lane.running = undefined;
                 await record(id, lane, job, outcome);
+                publishRuntimeChange("endpoints");
             }
         })().finally(() => {
             lane.running = undefined;

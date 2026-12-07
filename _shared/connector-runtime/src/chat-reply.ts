@@ -146,6 +146,23 @@ const outcomeOf = (state: TurnProgress, stoppedBy: string | undefined): Outcome 
     return state.held === undefined ? undefined : "held";
 };
 
+// Says "typing…" now and again every few seconds, since a provider's indicator lapses unless said again, until the cap
+// or until the caller clears the timer it answers (undefined for a surface with no indicator).
+const keepTyping = (typing: ChatSurface<unknown>["typing"], timing: ReplyTiming): ReturnType<typeof setInterval> | undefined => {
+    const startedAt = timing.now();
+    const say = (): void => {
+        // allow(silent-catch): "typing…" is a courtesy said every few seconds; a room that refuses it still gets its answer
+        void typing?.say().catch(() => undefined);
+    };
+    say();
+    if (typing === undefined) {
+        return undefined;
+    }
+    // allow(product-polling): the provider's typing indicator lapses unless said again; capped at typingMaxMs, cleared when the turns end.
+    const timer = setInterval(() => (timing.now() - startedAt > timing.typingMaxMs ? clearInterval(timer) : say()), typing.everyMs ?? timing.typingEveryMs);
+    return timer;
+};
+
 export const createChatReply = <TCard>(deps: ChatReplyDeps<TCard>, target: ChatReplyTarget): ChatReply => {
     const timing = deps.timing ?? REPLY_TIMING;
     const { surface, log, provider } = deps;
@@ -173,22 +190,7 @@ export const createChatReply = <TCard>(deps: ChatReplyDeps<TCard>, target: ChatR
     };
 
     // "typing…" from the moment the message is heard until its turns end, capped so a stalled turn cannot leak it.
-    const typingStartedAt = timing.now();
-    const sayTyping = (): void => {
-        // allow(silent-catch): "typing…" is a courtesy said every few seconds; a room that refuses it still gets its answer
-        void surface.typing?.say().catch(() => undefined);
-    };
-    sayTyping();
-    const typingTimer =
-        surface.typing === undefined
-            ? undefined
-            : setInterval(() => {
-                  if (timing.now() - typingStartedAt > timing.typingMaxMs) {
-                      clearInterval(typingTimer);
-                      return;
-                  }
-                  sayTyping();
-              }, surface.typing.everyMs ?? timing.typingEveryMs);
+    const typingTimer = keepTyping(surface.typing, timing);
 
     // Marks on the message (and on any message steered into its turn): heard the moment it is, swapped as the answer's
     // state changes.
@@ -265,11 +267,8 @@ export const createChatReply = <TCard>(deps: ChatReplyDeps<TCard>, target: ChatR
             cardWanted = true;
             void prepare();
             paint();
-            refreshTimer = setInterval(() => {
-                if (!progress.state().ended) {
-                    paint();
-                }
-            }, timing.refreshEveryMs);
+            // allow(product-polling): the card shows how long the turn has run, a clock nothing pushes; steps repaint at once.
+            refreshTimer = setInterval(() => (progress.state().ended ? undefined : paint()), timing.refreshEveryMs);
         };
         const repaint = (): void => {
             if (!cardWanted || editTimer !== undefined) {

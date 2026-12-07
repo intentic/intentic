@@ -208,8 +208,13 @@ flowchart LR
   - A kit's in-page helpers refuse to install on any host but the kit's own, so a tab redirected mid-call (a sign-in
     page) is never read.
 - Chrome kills an idle MV3 worker, so the worker holds no state: everything lives in `chrome.storage.local`, and an
-  alarm redials a dropped link. No content script reads storage, so the worker narrows it to the extension's own
-  pages at every start (`setAccessLevel`), where the browser offers that; Firefox does not.
+  alarm redials a dropped link, set only while some sandbox is paired, so a browser with none never wakes the worker
+  for it. No content script reads storage, so the worker narrows it to the extension's own pages at every start
+  (`setAccessLevel`), where the browser offers that; Firefox does not.
+- The open popup draws again on the event that changed what it shows, never on a timer: a storage write, the worker
+  telling it a socket opened or dropped (`tellPopup`, since that lives in the worker's memory), a site granted or taken
+  back, the tab in front changing, and its own window coming back into sight. Its "24s ago" times rewrite themselves
+  when their words change ([`times.ts`](src/popup/times.ts)).
 - **Passwords (optional):** a separate "Turn on" in the popup asks once for `nativeMessaging` and all-site access.
   That grant is only for remembering and filling passwords via the desktop app's native host (`dev.intentic.keyring`);
   the agent still needs its own per-site allow in the list below. While on, a content script captures sign-ins on

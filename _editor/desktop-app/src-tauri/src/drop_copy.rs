@@ -977,19 +977,9 @@ fn copy_error(written: Option<&io::Error>, exited_ok: Option<bool>, said: &str) 
     }
 }
 
-/// Waits for `child` at most `limit`, then kills it.
+/// Waits for `child` at most `limit`, then kills it: its exit waited on, not asked after (scripts.rs `wait_within`).
 fn wait_for(child: &mut Child, limit: Duration) -> io::Result<ExitStatus> {
-    let until = Instant::now() + limit;
-    loop {
-        if let Some(status) = child.try_wait()? {
-            return Ok(status);
-        }
-        if Instant::now() >= until {
-            let _ = child.kill();
-            return child.wait();
-        }
-        std::thread::sleep(Duration::from_millis(20));
-    }
+    crate::scripts::wait_within(child, limit, crate::scripts::kill_one).0
 }
 
 /// `read`'s lines, as they come, on a thread of its own, each passed to `send` until it refuses one. Bytes that are

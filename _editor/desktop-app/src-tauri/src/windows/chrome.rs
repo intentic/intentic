@@ -8,8 +8,8 @@ use super::{raise, show_home, show_workspace, HOME, WORKSPACE};
 use crate::setup_link::WindowVerb;
 use std::collections::HashMap;
 use std::sync::atomic::{AtomicBool, Ordering};
-use std::sync::{Arc, LazyLock, Mutex};
-use std::time::{Duration, Instant};
+use std::sync::{Arc, LazyLock, Mutex, PoisonError};
+use std::time::Duration;
 use tauri::{AppHandle, Manager, Webview};
 
 /* THE TITLE BAR THE PAGE DRAWS, AND THE FRAME THAT COMES BACK IF IT DOES NOT. */
@@ -31,6 +31,10 @@ struct Chrome {
 }
 
 static CHROMES: LazyLock<Mutex<HashMap<String, Arc<Chrome>>>> = LazyLock::new(Mutex::default);
+
+/// Rung whenever a page says something that may make its screen drawn ([`screen_is_drawn`]): its bar up, its `drawn`,
+/// that it has no bar. A face held back for its page waits on it ([`screen_drawn_within`]) rather than looking again.
+static SAID: tokio::sync::Notify = tokio::sync::Notify::const_new();
 
 fn chrome_of(label: &str) -> Arc<Chrome> {
     CHROMES
@@ -92,25 +96,20 @@ pub(super) fn arm_frame_fallback(app: &AppHandle, label: &str) {
     });
 }
 
-/// Whether `page` has drawn its bar ([`BAR_DRAWN`]), within [`BAR_ANSWER`]; a page that does not answer has not.
+/// Whether `page` has drawn its bar ([`BAR_DRAWN`]), within [`BAR_ANSWER`]; a page that does not answer has not. The
+/// answer is awaited as it comes back, not looked for.
 async fn bar_drawn(page: &Webview) -> bool {
-    let (tell, heard) = std::sync::mpsc::channel::<String>();
+    let (tell, heard) = tokio::sync::oneshot::channel::<String>();
+    let tell = Mutex::new(Some(tell));
     let asked = page.eval_with_callback(BAR_DRAWN, move |answer| {
-        let _ = tell.send(answer);
+        if let Some(tell) = tell.lock().unwrap_or_else(PoisonError::into_inner).take() {
+            let _ = tell.send(answer);
+        }
     });
     if asked.is_err() {
         return false;
     }
-    let started = Instant::now();
-    loop {
-        if let Ok(answer) = heard.try_recv() {
-            return says_yes(&answer);
-        }
-        if started.elapsed() >= BAR_ANSWER {
-            return false;
-        }
-        tokio::time::sleep(Duration::from_millis(50)).await;
-    }
+    matches!(tokio::time::timeout(BAR_ANSWER, heard).await, Ok(Ok(answer)) if says_yes(&answer))
 }
 
 /// An evaluated script's answer, as the webview hands it back (JSON), read as a yes.
@@ -137,6 +136,23 @@ pub(crate) fn screen_is_drawn(label: &str) -> bool {
     )
 }
 
+/// Whether the page `label` draws the screen it will be seen with within `limit`: answered as soon as it says so, from the
+/// page's own word ([`SAID`]), or at the limit with how it stands then.
+pub(crate) async fn screen_drawn_within(label: &str, limit: Duration) -> bool {
+    let until = tokio::time::Instant::now() + limit;
+    loop {
+        // Listening before the look, so a word that lands between the two is not missed.
+        let mut said = std::pin::pin!(SAID.notified());
+        said.as_mut().enable();
+        if screen_is_drawn(label) {
+            return true;
+        }
+        if tokio::time::timeout_at(until, said).await.is_err() {
+            return screen_is_drawn(label);
+        }
+    }
+}
+
 /// [`screen_is_drawn`], from what the page has said: its bar up, its promise of a `drawn`, the `drawn`, and whether it
 /// is a page with no bar of its own. Pure.
 fn screen_drawn(ready: bool, screen_follows: bool, drawn: bool, bare: bool) -> bool {
@@ -148,6 +164,7 @@ fn screen_drawn(ready: bool, screen_follows: bool, drawn: bool, bare: bool) -> b
 /// state the page can actually drive either way round.
 fn chrome_is_up(page: &Webview) {
     chrome_of(page.label()).ready.store(true, Ordering::Relaxed);
+    SAID.notify_waiters();
     wear_platform_bar(page, false);
     // Unconditionally, because this is a page that has just loaded: it knows nothing yet about a window that
     // may have been maximised before it got here, or hidden.
@@ -172,6 +189,7 @@ fn leave_stale_fullscreen(page: &Webview) {
 /// face out of sight never puts a bar over the one on screen.
 fn wear_platform_bar(page: &Webview, bare: bool) {
     chrome_of(page.label()).bare.store(bare, Ordering::Relaxed);
+    SAID.notify_waiters();
     if crate::frame::is_face(page.label()) {
         fit_decorations(page.app_handle());
     } else {
@@ -233,8 +251,17 @@ pub(super) fn work_the_window(app: &AppHandle, label: &str, verb: WindowVerb) {
             }
             leave_stale_fullscreen(&page);
             chrome_is_up(&page);
+            if label == WORKSPACE {
+                crate::processes::page_came_up(app);
+            }
         }
-        WindowVerb::Drawn => chrome_of(label).drawn.store(true, Ordering::Relaxed),
+        WindowVerb::Drawn => {
+            chrome_of(label).drawn.store(true, Ordering::Relaxed);
+            SAID.notify_waiters();
+            if label == WORKSPACE {
+                crate::processes::page_came_up(app);
+            }
+        }
         WindowVerb::Shown(sandbox) if label == WORKSPACE => workspace_shown(app, sandbox),
         WindowVerb::Shown(_) => {}
         // Sway owns kiosk sizing: these buttons must not hide the face or cover the system bar.

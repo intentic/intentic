@@ -100,6 +100,34 @@ export const fairOrder = <T>(items: readonly T[], groupOf: (item: T) => string |
         .map(({ item }) => item);
 };
 
+interface HolderWatch {
+    readonly start: () => void;
+    readonly stop: () => void;
+}
+
+// While work is held, the processes reservations name are checked every `holderCheckMs` (0 never), so a holder that died
+// frees its room (`dropGone`) and held work looks again at once.
+const holderWatch = (holderCheckMs: number, dropGone: () => boolean, look: (fresh: boolean) => void): HolderWatch => {
+    let timer: ReturnType<typeof setInterval> | undefined;
+    return {
+        start: () => {
+            if (timer === undefined && holderCheckMs > 0) {
+                // allow(product-polling): a holder (not our child) exiting has no event (no pidfd); only while work waits for room.
+                timer = setInterval(() => {
+                    if (dropGone()) {
+                        look(true);
+                    }
+                }, holderCheckMs);
+                timer.unref();
+            }
+        },
+        stop: () => {
+            clearInterval(timer);
+            timer = undefined;
+        },
+    };
+};
+
 // The queue of held work. `take` reads (fresh, or one a second old), `decide` judges and claims, `dropGone` forgets
 // reservations whose holder exited or aged out and says whether any went.
 export const createHolds = ({
@@ -107,17 +135,19 @@ export const createHolds = ({
     decide,
     dropGone,
     holderCheckMs,
+    onHeld,
 }: {
     readonly take: (fresh: boolean) => Promise<Taken>;
     readonly decide: (request: AdmitRequest, taken: Taken) => RoomJudgement;
     readonly dropGone: () => boolean;
     readonly holderCheckMs: number;
+    // Told when work is first held, and when the last of it leaves.
+    readonly onHeld?: (held: boolean) => void;
 }): Holds => {
     const queue: Waiter[] = [];
     let passing: Promise<void> | undefined;
     let again = false;
     let fresh = false;
-    let holderTimer: ReturnType<typeof setInterval> | undefined;
 
     const judgeQueue = async (): Promise<void> => {
         do {
@@ -157,21 +187,12 @@ export const createHolds = ({
             // allow(silent-catch): a failed look is the waiter's own next look, which rethrows to its caller
             .catch(() => undefined);
     };
-    const watchHolders = (): void => {
-        if (holderTimer === undefined && holderCheckMs > 0) {
-            holderTimer = setInterval(() => {
-                if (dropGone()) {
-                    look(true);
-                }
-            }, holderCheckMs);
-            holderTimer.unref();
-        }
-    };
+    const holders = holderWatch(holderCheckMs, dropGone, look);
     const leave = (waiter: Waiter): void => {
         queue.splice(queue.indexOf(waiter), 1);
         if (queue.length === 0) {
-            clearInterval(holderTimer);
-            holderTimer = undefined;
+            holders.stop();
+            onHeld?.(false);
         }
     };
 
@@ -179,8 +200,12 @@ export const createHolds = ({
         const waiter: Waiter = { request, judged: first, wake: undefined };
         const over = (): boolean => expired(waiter.judged) || signal?.aborted === true;
         queue.push(waiter);
-        watchHolders();
+        if (queue.length === 1) {
+            onHeld?.(true);
+        }
+        holders.start();
         try {
+            // allow(product-polling): memory freeing has no push: a release or change wakes the nap at once (look), the nap is the reading's pace.
             while (waiter.judged.verdict !== "run" && !over()) {
                 await nap(waiter, intervalMs, signal);
                 await pass();
@@ -195,6 +220,6 @@ export const createHolds = ({
         hold,
         settle: () => (queue.length === 0 ? Promise.resolve() : pass()),
         look,
-        stop: () => clearInterval(holderTimer),
+        stop: holders.stop,
     };
 };

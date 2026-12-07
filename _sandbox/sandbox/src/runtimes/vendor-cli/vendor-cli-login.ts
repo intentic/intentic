@@ -3,7 +3,6 @@ import { mkdir, rm } from "node:fs/promises";
 import { join } from "node:path";
 import type { ChildProcessByStdio } from "node:child_process";
 import type { Readable, Writable } from "node:stream";
-import { pollFor } from "@intentic/base/async";
 import { plainText } from "@intentic/base/plain-text";
 import { detachedStamp } from "../../seams/workload-stamp.js";
 import { spawnAs } from "../../workload/workload-class.js";
@@ -19,6 +18,9 @@ import type { CliDeviceCode, VendorCli } from "./vendor-cli.js";
 const LOGIN_WINDOW_MS = 30 * 60_000;
 // How long the CLI may take to print its page.
 const CODE_WAIT_MS = 30_000;
+// How long a CLI that exited gets for its pipes to close, which is what says all it printed has been read. Bounded, since
+// anything it started that kept a pipe open would hold them open for as long as that runs.
+const LAST_WORDS_MS = 500;
 
 interface Attempt {
     readonly child: ChildProcessByStdio<Writable, Readable, Readable>;
@@ -28,6 +30,52 @@ interface Attempt {
     readonly expiresAt: number;
     output: string;
 }
+
+type Offer = { readonly kind: "found"; readonly code: CliDeviceCode } | { readonly kind: "ended" } | { readonly kind: "slow" };
+
+// The page and code, looked for again on each chunk the CLI prints. It has ended once its pipes close with all it printed
+// read, or a short grace after its exit where something it started holds one open; a last look then, so a CLI that
+// printed its code and exited still counts as found. Slow at the deadline. Every listener and timer goes however it ends.
+const offerOf = (attempt: Attempt, exited: Promise<unknown>, codeOf: (output: string) => CliDeviceCode | undefined): Promise<Offer> =>
+    new Promise((resolve) => {
+        const { child } = attempt;
+        let settled = false;
+        let grace: NodeJS.Timeout | undefined;
+        const settle = (offer: Offer): void => {
+            if (settled) {
+                return;
+            }
+            settled = true;
+            clearTimeout(deadline);
+            clearTimeout(grace);
+            child.stdout.off("data", look);
+            child.stderr.off("data", look);
+            child.off("close", ended);
+            resolve(offer);
+        };
+        // Registered after the attempt's own listener, so each chunk is in the output by the time it is looked at.
+        const look = (): void => {
+            const code = codeOf(attempt.output);
+            if (code !== undefined) {
+                settle({ kind: "found", code });
+            }
+        };
+        const ended = (): void => {
+            look();
+            settle({ kind: "ended" });
+        };
+        const deadline = setTimeout(() => settle({ kind: "slow" }), CODE_WAIT_MS);
+        child.stdout.on("data", look);
+        child.stderr.on("data", look);
+        child.once("close", ended);
+        void exited.then(() => {
+            if (!settled) {
+                grace = setTimeout(ended, LAST_WORDS_MS);
+                grace.unref();
+            }
+        });
+        look();
+    });
 
 // Handshake to attempt, in memory: a daemon restart drops a sign-in in flight, and its detached stamp ends the CLI.
 const pending = new Map<string, Attempt>();
@@ -105,13 +153,9 @@ export const startCliLogin = async (cli: VendorCli, binary: string, stagingRoot:
     };
     child.stdout.on("data", heard);
     child.stderr.on("data", heard);
-    let ended = false;
     const exited = new Promise<number | null>((resolve) => {
         child.once("exit", (code) => resolve(code));
         child.once("error", () => resolve(null));
-    }).then((code) => {
-        ended = true;
-        return code;
     });
     const timer = setTimeout(() => void forget(handshake), Math.max(0, expiresAt - Date.now()));
     timer.unref();
@@ -129,32 +173,22 @@ export const startCliLogin = async (cli: VendorCli, binary: string, stagingRoot:
                 : "That sign-in has expired or was cancelled: start it again.",
         );
     });
-    // Read before the code each probe, so a CLI found gone had already printed all it ever will.
-    const offered = await pollFor(
-        async () => {
-            const over = ended;
-            const code = cli.login.deviceCode(attempt.output);
-            if (code === undefined && over) {
-                const said = lastWords(attempt.output);
-                await forget(handshake);
-                throw new Error(
-                    said === ""
-                        ? `${cli.name} ended before it offered a sign-in page.`
-                        : `${cli.name} ended before it offered a sign-in page: ${said}`,
-                );
-            }
-            return code;
-        },
-        { intervalMs: 100, until: Date.now() + CODE_WAIT_MS },
-    );
-    if (offered.kind !== "found") {
+    // allow(silent-catch): the promise is handed on whole and its owner reads the failure; this only stops one that ends
+    // before it has an owner (while the page is still awaited, or when no page comes) from surfacing as unhandled.
+    signedIn.catch(() => undefined);
+    const offered = await offerOf(attempt, exited, cli.login.deviceCode);
+    if (offered.kind === "ended") {
+        const said = lastWords(attempt.output);
+        await forget(handshake);
+        throw new Error(
+            said === "" ? `${cli.name} ended before it offered a sign-in page.` : `${cli.name} ended before it offered a sign-in page: ${said}`,
+        );
+    }
+    if (offered.kind === "slow") {
         await forget(handshake);
         throw new Error(`${cli.name} did not offer a sign-in page in time.`);
     }
-    // allow(silent-catch): the promise is handed on whole and its owner reads the failure; this only stops one that ends
-    // while the page is still awaited from surfacing as unhandled.
-    signedIn.catch(() => undefined);
-    return { ...offered.value, handshake, expiresAt, signedIn };
+    return { ...offered.code, handshake, expiresAt, signedIn };
 };
 
 // Ends an attempt and removes its directory (the home is gone from it once adopted). Unknown ids are a no-op: the attempt

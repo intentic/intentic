@@ -13,7 +13,7 @@ import { sha256Hex } from "@intentic/sandbox-contract/tunnel-ids";
 import type { Services } from "../composition.js";
 import { cacheProblem } from "./apt-cache-rule.js";
 import { AUTO_MARKER, autoDraftedTools, draftContent, draftFileName, named, stepFor } from "./auto-drafts.js";
-import { containerBornAtMs, installLive } from "./drift.js";
+import { containerBornAtMs, installLive, SAME_BIRTH_MS } from "./drift.js";
 import { adviseInstall, groupInstalls, isStale } from "./advice/install-advice.js";
 import { composeEnvironment, containerFacts, customPath, runningBuild, writeComposed } from "./overlay.js";
 import { type OverlayBlock, renderBlocks, splitBlocks, uniqueBlocks } from "./overlay-blocks.js";
@@ -125,9 +125,6 @@ const fileState = async (services: Services, path: string): Promise<{ content: s
     const content = await services.files.read(path);
     return content === undefined ? undefined : { content, hash: sha256Hex(content) };
 };
-
-// bornAt reads differ by clock-read jitter, so "same container" is a tolerance, not an equality.
-const SAME_BIRTH_MS = 5_000;
 
 // How many recurring entries the card is asked to carry; the ledger itself keeps more.
 const RECURRING_SHOWN = 30;

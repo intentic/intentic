@@ -123,6 +123,7 @@ const translatorProviderLabel = (target: KeyedProvider): string => providerSpec(
 // without increasing the account count.
 const pollTranslator = async (target: KeyedProvider, state: string, until: number, before: ReadonlySet<string>): Promise<void> => {
     const signal = translatorPoll.value.next();
+    // allow(product-polling): a sign-in finishes on the provider's site and its catchers (watchers on the owner's machines) come and go, with no frame for either; bounded by the attempt's expiry
     const outcome = await pollFor(
         async () => {
             const result = await sandboxRpc.translator.status({ provider: target, state }, { signal });
@@ -344,6 +345,7 @@ const expireNative = (target: AgentProvider): void => {
 // which the credential still has to land through; only a settle, a cancel or a new start ends it.
 const pollNativeList = async (target: AgentProvider, until: number, before: AccountsBefore): Promise<void> => {
     const signal = nativePoll.value.next();
+    // allow(product-polling): a sign-in finishes on the provider's site and its catchers (watchers on the owner's machines) come and go, with no frame for either; bounded by the attempt's expiry
     const outcome = await pollFor(async () => landedAccount(before, await refreshAccounts(target)), {
         intervalMs: SIGN_IN_POLL_MS,
         until,
@@ -369,6 +371,7 @@ const pollNativeList = async (target: AgentProvider, until: number, before: Acco
 // attempt itself, so adding a second account is not mistaken for done because the first exists.
 const pollNativeStatus = async (target: AgentProvider, handshake: string, until: number): Promise<void> => {
     const signal = nativePoll.value.next();
+    // allow(product-polling): a sign-in finishes on the provider's site and its catchers (watchers on the owner's machines) come and go, with no frame for either; bounded by the attempt's expiry
     const outcome = await pollFor(
         async () => {
             // SAFETY: a native flow is only ever started by startConnect, through the accounts door, for a native provider.

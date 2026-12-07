@@ -6,7 +6,6 @@ import { waitFor, advanceTimersByTimeAsync } from "@intentic/testing/bun";
 import type { DaemonBase } from "../daemon-base.js";
 import type { HostLink } from "./config.js";
 import {
-    ASLEEP_LOOK_MS,
     ASLEEP_REDIAL_MS,
     connect,
     DEVICE_LONG_OUTAGE_MS,
@@ -421,17 +420,34 @@ describe(`a link whose sandbox is asleep on this computer`, () => {
         await connection.done;
     });
 
-    test(`dials within a look once the keeper no longer lists it asleep, with no poke`, async () => {
+    // (2026-12-07) Told, not looked for: the keeper says each change to who sleeps, and the link dials on that word with
+    // no timer of its own; a change that leaves it asleep (another sandbox falling asleep) dials nothing.
+    test(`dials the moment the keeper no longer lists it asleep, with no poke and no look`, async () => {
         jest.useFakeTimers();
         const { dial, sockets } = dialing([]);
         let asleep = true;
-        const connection = connect(link, `1.0.0`, quiet, { ...dial, asleep: () => asleep });
+        const hearers = new Set<() => void>();
+        const told = (): void => {
+            for (const hear of hearers) {
+                hear();
+            }
+        };
+        const onAsleepChange = (hear: () => void): (() => void) => {
+            hearers.add(hear);
+            return () => void hearers.delete(hear);
+        };
+        const connection = connect(link, `1.0.0`, quiet, { ...dial, asleep: () => asleep, onAsleepChange });
 
         await advanceTimersByTimeAsync(60_000);
+        expect(hearers.size).toBe(1);
+        told();
+        await advanceTimersByTimeAsync(0);
         expect(sockets).toHaveLength(0);
+        expect(jest.getTimerCount()).toBe(1);
         asleep = false;
-        await advanceTimersByTimeAsync(ASLEEP_LOOK_MS + 100);
+        told();
         await waitFor(() => expect(sockets).toHaveLength(1));
+        expect(hearers.size).toBe(0);
 
         connection.stop();
         await connection.done;
@@ -451,14 +467,14 @@ describe(`a link whose sandbox is asleep on this computer`, () => {
         };
         const connection = connect(link, `1.0.0`, (line) => void said.push(line), { ...dial, asleep: () => true, gone }, async () => undefined, undefined, undefined, () => clock);
 
-        await advanceTimersByTimeAsync(ASLEEP_LOOK_MS * 3);
+        await advanceTimersByTimeAsync(ASLEEP_REDIAL_MS - 1);
         expect(sockets).toHaveLength(0);
         clock += ASLEEP_REDIAL_MS;
-        await advanceTimersByTimeAsync(ASLEEP_LOOK_MS + 100);
+        await advanceTimersByTimeAsync(1);
         await waitFor(() => expect(sockets).toHaveLength(1));
         sockets[0]?.drops(1002);
         // Past the ladder's longest draw: the next attempt finds it still asleep, and waits again rather than dialling.
-        await advanceTimersByTimeAsync(PEER_LINK_BACKOFF.capMs + ASLEEP_LOOK_MS);
+        await advanceTimersByTimeAsync(PEER_LINK_BACKOFF.capMs + 5_000);
         expect(sockets).toHaveLength(1);
         expect(probes).toBe(0);
         expect(asleepLines(said)).toHaveLength(1);
@@ -467,7 +483,7 @@ describe(`a link whose sandbox is asleep on this computer`, () => {
         // Stopped while it waits (unlinked, or the agent leaving): it dials nothing, so it has no waking to say.
         connection.stop();
         await connection.done;
-        await advanceTimersByTimeAsync(ASLEEP_LOOK_MS);
+        await advanceTimersByTimeAsync(5_000);
         expect(said.filter((line) => line.includes(`awake again`))).toEqual([]);
     });
 });

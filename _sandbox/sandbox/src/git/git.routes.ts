@@ -30,6 +30,7 @@ import { arrivalLanding } from "./remote/project-arrival.js";
 import { gitImplementer, indexRoutes } from "./index.routes.js";
 import { createOffMainLine, mainLineRoutes } from "./main-line.routes.js";
 import { opt } from "../opt.js";
+import { publishRuntimeChange } from "../seams/runtime-feed.js";
 import { branchLandings } from "./review/branch-landings.js";
 import { callerFence } from "../areas/area-scope.js";
 import { refuseFenced } from "../workspace/layout/workspace-fence.js";
@@ -153,12 +154,16 @@ export const routesInView = (services: Services, view?: GitView) => {
             ...opt("discarding", discarding.length > 0 ? discarding : undefined),
         };
     };
+    // A commit starting or ending moves `committing` on the Changes answer, which a refused or empty commit moves nothing
+    // else for: every window's review reads it again on `landings`, where a window that did not press it asked every second.
     const whileCommitting = async <T>(repo: string, run: () => Promise<T>): Promise<T> => {
         committing.add(repo);
+        publishRuntimeChange("landings");
         try {
             return await run();
         } finally {
             committing.delete(repo);
+            publishRuntimeChange("landings");
         }
     };
 

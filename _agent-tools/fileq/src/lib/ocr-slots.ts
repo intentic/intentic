@@ -1,6 +1,5 @@
 import { availableParallelism, tmpdir, totalmem } from "node:os";
 import { join } from "node:path";
-import { sleep } from "@intentic/base/async";
 import { runBounded, type ProcessResult, type RunOptions } from "@intentic/base/process";
 import { onPath } from "./tools.js";
 
@@ -16,8 +15,6 @@ const BYTES_PER_SLOT = 8 * 1024 ** 3;
 const MAX_SLOTS = 2;
 // flock's answer when the lock is held; the OCR command's own exits are 0, 1 and 2.
 const BUSY = 75;
-const POLL_FIRST_MS = 250;
-const POLL_MAX_MS = 2_000;
 
 /** One slot per eight cores and per 8 GiB, at least one and at most two. */
 export const ocrSlotCount = (cores: number = availableParallelism(), memoryBytes: number = totalmem()): number =>
@@ -31,6 +28,27 @@ export interface SlotOptions extends RunOptions {
 
 const lockDirOf = (options: SlotOptions): string => options.lockDir ?? (process.platform === "win32" ? tmpdir() : "/tmp");
 
+const lockOf = (dir: string, slot: number): string => join(dir, `fileq-ocr-${String(slot)}.lock`);
+
+/* WAITS IN THE KERNEL, NOT ON A CLOCK. Every slot was held: one blocking `flock <lock> true` per slot sleeps until that
+   slot's holder exits (the kernel hands the lock over at once), takes it and gives it straight back. The first to return
+   says a slot just came free and ends the rest; the caller then tries the slots again, since another waiter may have won
+   it. Until 2026-12-07 a waiter instead started a `flock --nonblock` per slot every 250 ms to 2 s. */
+const slotFreed = async (dir: string, slots: number, signal: AbortSignal | undefined): Promise<void> => {
+    if (signal?.aborted === true) {
+        return;
+    }
+    const waiting = new AbortController();
+    const stop = (): void => waiting.abort();
+    signal?.addEventListener("abort", stop, { once: true });
+    try {
+        await Promise.race(Array.from({ length: slots }, (_, slot) => runBounded("flock", [lockOf(dir, slot), "true"], { signal: waiting.signal })));
+    } finally {
+        waiting.abort();
+        signal?.removeEventListener("abort", stop);
+    }
+};
+
 /**
  * `command args` run while holding one of the machine's OCR slots, waiting while every slot is held. `flock --no-fork`
  * execs the command in its own place, so the command holds the lock itself and the time limit counts from the moment
@@ -42,9 +60,9 @@ export const runInOcrSlot = async (command: string, args: readonly string[], opt
     }
     const slots = options.slots ?? ocrSlotCount();
     const dir = lockDirOf(options);
-    for (let wait = POLL_FIRST_MS; ; wait = Math.min(wait * 2, POLL_MAX_MS)) {
+    for (;;) {
         for (let slot = 0; slot < slots; slot++) {
-            const lock = join(dir, `fileq-ocr-${String(slot)}.lock`);
+            const lock = lockOf(dir, slot);
             const result = await runBounded("flock", ["--no-fork", "--nonblock", "--conflict-exit-code", String(BUSY), lock, command, ...args], options);
             if (result.exitCode === BUSY) {
                 continue;
@@ -56,6 +74,6 @@ export const runInOcrSlot = async (command: string, args: readonly string[], opt
             // An aborted run never starts, and comes back here as itself.
             return result;
         }
-        await sleep(wait, { signal: options.signal });
+        await slotFreed(dir, slots, options.signal);
     }
 };

@@ -4,6 +4,7 @@ import type { WorkspaceTreeDelta } from "@intentic/sandbox-contract/schemas/work
 import type { Logger } from "pino";
 import { post, serveCalls } from "@intentic/base/worker-calls";
 import { createResidentTree } from "../files/resident-tree.js";
+import { createTreeHeal } from "./tree-heal.js";
 import { viewQueue } from "./view-queue.js";
 import { createWorkspaceWatch, type WatchAsk, type WatchNews } from "./workspace-watch.js";
 
@@ -14,8 +15,8 @@ if (port === null) {
 }
 const { root } = workerData as { root: string };
 
-// A watcher can miss what a link's target did, or an event it dropped under load; listing everything again this often
-// is what heals the tree of either.
+// A watcher can miss what a link's target did, or an event it dropped under load; listing everything again heals the
+// tree of either: at once after a watcher error, and this long after activity (tree-heal.ts), never on an idle tree.
 const RECONCILE_MS = 600_000;
 
 const news = (message: WatchNews): void => post(port, { news: message });
@@ -27,28 +28,36 @@ const announce = (delta: WorkspaceTreeDelta | undefined): void => {
     }
 };
 
-const watcher = createWorkspaceWatch(root, { warn: ({ err }: { err: unknown }) => report(err) } as unknown as Logger);
+// The heal's re-listing joins the queue like any batch; `queue` is bound below, before anything can fire it.
+const heal = createTreeHeal(() => void queue.change(async () => announce(await tree.rebuild())), RECONCILE_MS);
+const watcher = createWorkspaceWatch(root, {
+    warn: ({ err }: { err: unknown }) => {
+        report(err);
+        heal.dropped();
+    },
+} as unknown as Logger);
 
 // Batches and asks in arrival order (view-queue.ts); the first waits for the first listing and the armed watcher both,
 // so a change made after any answer is one the tree will hear of.
 const queue = viewQueue(Promise.all([tree.ready, watcher.ready]), () => tree.view(), (message) => news({ kind: "error", message }));
 watcher.subscribe((paths) => {
     news({ kind: "paths", paths });
+    heal.active();
     void queue.change(async () => announce(await tree.apply(paths)));
 });
-const reconcile = setInterval(() => void queue.change(async () => announce(await tree.rebuild())), RECONCILE_MS).unref();
 serveCalls<WatchAsk & { readonly id: number }>(port, (ask) => {
     switch (ask.kind) {
         case "view":
             return queue.view();
         case "close":
             return queue.change(async () => {
-                clearInterval(reconcile);
+                heal.stop();
                 await watcher.close();
             });
         case "ready":
             return queue.settled();
         case "written":
+            heal.active();
             return queue.change(async () => announce(await tree.apply(ask.paths)));
     }
 });

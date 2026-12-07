@@ -556,6 +556,7 @@ const handNextLink = (): void => {
         return;
     }
     globalThis.location.href = link;
+    // allow(product-polling): a gap between links the desktop app's navigation handler must see one at a time; ends with the queue
     setTimeout(handNextLink, LINK_GAP_MS);
 };
 

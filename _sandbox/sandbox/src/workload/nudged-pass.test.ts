@@ -1,5 +1,5 @@
 import { advanceTimersByTimeAsync } from "@intentic/testing/bun";
-import { type DueAt, nudgedPass } from "./nudged-pass.js";
+import { type DueAt, FAILED_RETRY_MS, nudgedPass, TIMER_CEILING_MS } from "./nudged-pass.js";
 
 // A pass that records when it ran and can be held open, for the nudges and timers around it.
 const counted = (report?: (due: DueAt) => void) => {
@@ -157,4 +157,123 @@ test("a pass not started hears no nudge", async () => {
     passes.nudge();
     await advanceTimersByTimeAsync(50);
     expect(counter.runs).toEqual([]);
+});
+
+// A caller that nudges every change and reports every instant leaves the backstop out: idle, it arms nothing at all.
+test("without a backstop, an idle pass arms no timer", async () => {
+    const counter = counted();
+    const passes = nudgedPass(counter.pass, { settleMs: 10, failed });
+    passes.start();
+    try {
+        expect(jest.getTimerCount()).toBe(0);
+        passes.nudge();
+        await advanceTimersByTimeAsync(10);
+        expect(counter.runs).toHaveLength(1);
+        expect(jest.getTimerCount()).toBe(0);
+    } finally {
+        passes.stop();
+    }
+});
+
+// With no backstop, a pass that threw before it reported anything would otherwise wait for an unrelated event.
+test("without a backstop, a pass that throws runs again after the retry delay, and once it succeeds arms nothing", async () => {
+    let throws = true;
+    const runs: number[] = [];
+    const errors: Error[] = [];
+    const passes = nudgedPass(
+        async (now) => {
+            runs.push(now);
+            if (throws) {
+                throw new Error("manifest unreadable");
+            }
+        },
+        { settleMs: 10, failed: (error) => void errors.push(error) },
+    );
+    passes.start();
+    try {
+        passes.nudge();
+        await advanceTimersByTimeAsync(10);
+        expect(runs).toHaveLength(1);
+        expect(errors.map((error) => error.message)).toEqual(["manifest unreadable"]);
+        expect(jest.getTimerCount()).toBe(1);
+        throws = false;
+        await advanceTimersByTimeAsync(FAILED_RETRY_MS);
+        expect(runs).toHaveLength(2);
+        expect(jest.getTimerCount()).toBe(0);
+    } finally {
+        passes.stop();
+    }
+});
+
+// With no backstop to fall back on, an instant past setTimeout's ceiling is waited for in stretches, never dropped.
+test("without a backstop, an instant past the timer ceiling is still run at its moment", async () => {
+    let reported = false;
+    const counter = counted((due) => {
+        if (!reported) {
+            reported = true;
+            due(Date.now() + TIMER_CEILING_MS + 1_000);
+        }
+    });
+    const passes = nudgedPass(counter.pass, { failed });
+    passes.start();
+    try {
+        const before = Date.now();
+        await passes.run();
+        await advanceTimersByTimeAsync(TIMER_CEILING_MS);
+        expect(counter.runs).toEqual([before]);
+        await advanceTimersByTimeAsync(1_000);
+        expect(counter.runs).toEqual([before, before + TIMER_CEILING_MS + 1_000]);
+    } finally {
+        passes.stop();
+    }
+});
+
+// The resume pass's backstop is there for a held thing's unannounced move: with nothing held it has nothing to catch, so
+// it beats only while the caller says so, read after each pass, and a pass that finds something held again brings it back.
+test("a backstop asked for only while something is held beats only then", async () => {
+    let holding = false;
+    const counter = counted();
+    const passes = nudgedPass(counter.pass, { backstopMs: 1_000, backstopWhile: () => holding, settleMs: 10, failed });
+    passes.start();
+    try {
+        expect(jest.getTimerCount()).toBe(0);
+        await advanceTimersByTimeAsync(5_000);
+        expect(counter.runs).toEqual([]);
+        holding = true;
+        passes.nudge();
+        await advanceTimersByTimeAsync(10);
+        expect(counter.runs).toHaveLength(1);
+        await advanceTimersByTimeAsync(2_000);
+        expect(counter.runs).toHaveLength(3);
+        holding = false;
+        await advanceTimersByTimeAsync(1_000);
+        expect(counter.runs).toHaveLength(4);
+        await advanceTimersByTimeAsync(5_000);
+        expect([counter.runs.length, jest.getTimerCount()]).toEqual([4, 0]);
+    } finally {
+        passes.stop();
+    }
+});
+
+// A due instant past the backstop is left to it only while it beats: taken down, nothing else would run the pass then.
+test("an instant past a backstop that is down is still run at its moment", async () => {
+    let reported = false;
+    const counter = counted((due) => {
+        if (!reported) {
+            reported = true;
+            due(Date.now() + 5_000);
+        }
+    });
+    const passes = nudgedPass(counter.pass, { backstopMs: 1_000, backstopWhile: () => false, failed });
+    passes.start();
+    try {
+        const before = Date.now();
+        await passes.run();
+        await advanceTimersByTimeAsync(4_999);
+        expect(counter.runs).toEqual([before]);
+        await advanceTimersByTimeAsync(1);
+        expect(counter.runs).toEqual([before, before + 5_000]);
+    } finally {
+        passes.stop();
+    }
 });

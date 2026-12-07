@@ -284,6 +284,7 @@ export const startEngineWatch = (host: EngineHost, role: BootRole): { stop: () =
     const check = (): void => void checkAll(host).catch((error: unknown) => host.logger.warn({ err: error }, "engine check could not run"));
     const initial = setTimeout(check, INITIAL_DELAY_MS);
     initial.unref();
+    // allow(product-polling): a daily update check against the engines' registry, which pushes nothing; a wall-clock schedule.
     const timer = setInterval(check, CHECK_INTERVAL_MS);
     timer.unref();
     return {

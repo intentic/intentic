@@ -29,6 +29,21 @@ describe(`throttleTrailing`, () => {
         expect(fn).toHaveBeenCalledTimes(6);
     });
 
+    // An idle workspace keeps no timer alive: a run with nothing after it arms nothing, so nothing wakes to find no work.
+    it(`arms no timer for a window nothing lands in`, () => {
+        const fn = jest.fn();
+        const throttled = throttleTrailing(fn, 1000);
+        throttled();
+        expect(jest.getTimerCount()).toBe(0);
+        jest.advanceTimersByTime(400);
+        throttled();
+        expect(jest.getTimerCount()).toBe(1);
+        // The trailing run comes when the window that began with the first run closes, not a window after the second call.
+        jest.advanceTimersByTime(600);
+        expect(fn).toHaveBeenCalledTimes(2);
+        expect(jest.getTimerCount()).toBe(0);
+    });
+
     // A closed window leaves no timer behind, so an idle stretch doesn't delay the next change.
     it(`runs immediately again once the burst has drained`, () => {
         const fn = jest.fn();

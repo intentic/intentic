@@ -1,0 +1,17 @@
+# NetworkManager keeps its profiles in /var on Intentic OS (/usr/lib/NetworkManager/conf.d/50-intentic-keyfile.conf),
+# since bootc gives each deployment its own /etc and a rollback would take back every network joined since the update.
+# A machine from before 2026-12-07, or one the installer wrote a wired profile for, has them in /etc, which
+# NetworkManager no longer reads: this moves them before it starts, and has nothing to do once /etc holds none. A
+# deployment from before keeps its own /etc and reads its profiles there, as it always did.
+[Unit]
+Description=Move network profiles from /etc to /var
+ConditionDirectoryNotEmpty=/etc/NetworkManager/system-connections
+After=systemd-tmpfiles-setup.service
+Before=NetworkManager.service
+
+[Service]
+Type=oneshot
+ExecStart=/usr/libexec/intentic-os/nm-profiles-to-var
+
+[Install]
+WantedBy=NetworkManager.service

@@ -98,3 +98,57 @@ export const superviseTranslator = (deps: TranslatorSupervisorDeps): TranslatorS
 
     return { start, swapIfStale };
 };
+
+export interface SwapTriggers {
+    // The first start: a pointer moved while it was still on its way to a running proxy (its copy resolved, its spawn
+    // waiting on the tunnel) finds no proxy to swap, so the copy is compared once more as it lands.
+    readonly started: Promise<unknown>;
+    // Whether a turn is running anywhere on this daemon, as the supervisor's own `busy` reads it.
+    readonly busy: () => boolean;
+    // Hears every move of the engine store's pointers (an Update, a revert, a channel switch, the daily check); answers the stop.
+    readonly enginesMoved: (heard: () => void) => () => void;
+    // Hears every run that settles; answers the stop.
+    readonly runSettled: (heard: () => void) => () => void;
+    readonly logger: Pick<Logger, "warn">;
+}
+
+/**
+ * Carries the proxy over to the selected copy the moment the engine store's pointer moves, or, where a turn was running
+ * then, once a run settles and none is: what a 30-second comparison of the store against the running copy did until
+ * 2026-12-07. Answers the stop.
+ */
+export const swapOnEngineMoves = (supervisor: Pick<TranslatorSupervisor, "swapIfStale">, triggers: SwapTriggers): (() => void) => {
+    // Set while a move may not have reached the proxy yet; a settle asks again only then, so an idle daemon reads nothing.
+    let owed = false;
+    const carryOver = (): void => {
+        owed = true;
+        void supervisor
+            .swapIfStale()
+            .then((swapped) => {
+                if (swapped || !triggers.busy()) {
+                    owed = false;
+                }
+            })
+            .catch((error: Error) => triggers.logger.warn({ err: error }, "translator: version swap check failed"));
+    };
+    let stopped = false;
+    void triggers.started.then(() => {
+        if (!stopped) {
+            carryOver();
+        }
+    });
+    const stops = [
+        triggers.enginesMoved(carryOver),
+        triggers.runSettled(() => {
+            if (owed) {
+                carryOver();
+            }
+        }),
+    ];
+    return () => {
+        stopped = true;
+        for (const stop of stops) {
+            stop();
+        }
+    };
+};

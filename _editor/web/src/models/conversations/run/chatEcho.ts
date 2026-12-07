@@ -78,12 +78,21 @@ if (typeof window !== `undefined`) {
             reconcile();
         }
     });
-    // Delivery is transient: a missed startup, scope-switch, or resume message must heal without another edit.
-    setInterval(() => {
-        if (!drawsChat.value) {
-            reconcile();
-        }
-    }, 2_500);
+    // Delivery is transient: a missed startup, scope-switch, or resume message must heal without another edit. Only while
+    // there is a strip to echo and a window to see it: no chat floating elsewhere, or this one hidden, runs no clock.
+    let healing: ReturnType<typeof setInterval> | undefined;
+    watch(
+        () => owner.value !== undefined && !drawsChat.value && onScreen.value,
+        (echoing) => {
+            clearInterval(healing);
+            healing = undefined;
+            if (echoing) {
+                // allow(product-polling): a note between windows has no acknowledgement to retry on; this heals one lost at startup, a scope switch or a resume
+                healing = setInterval(reconcile, 2_500);
+            }
+        },
+        { immediate: true },
+    );
 }
 
 reloadOnHotUpdate(import.meta);

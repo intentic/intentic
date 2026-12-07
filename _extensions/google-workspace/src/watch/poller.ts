@@ -78,6 +78,16 @@ export interface Watcher {
     readonly alive: () => boolean;
 }
 
+// Each kind's beat, while the watcher runs.
+const beats = (options: WatcherOptions, mail: () => void, calendar: () => void): ReturnType<typeof setInterval>[] => [
+    // allow(product-polling): Gmail pushes only through a Cloud Pub/Sub topic of the owner's own project; read against a
+    // history watermark, and only while an automation listens (the gateway holds no connection otherwise).
+    setInterval(mail, options.mailIntervalMs ?? MAIL_INTERVAL_MS),
+    // allow(product-polling): Calendar's push channel needs a public HTTPS address registered with Google; read against a
+    // sync token, and only while an automation listens.
+    setInterval(calendar, options.calendarIntervalMs ?? CALENDAR_INTERVAL_MS),
+];
+
 export const startWatcher = (
     ctx: GatewayCtx,
     connection: Connection,
@@ -256,10 +266,7 @@ export const startWatcher = (
         return inFlight.run(what, () => pollOnce(what, poll));
     };
 
-    const timers = [
-        setInterval(() => void tick("mail", pollMail), options.mailIntervalMs ?? MAIL_INTERVAL_MS),
-        setInterval(() => void tick("calendar", pollCalendar), options.calendarIntervalMs ?? CALENDAR_INTERVAL_MS),
-    ];
+    const timers = beats(options, () => void tick("mail", pollMail), () => void tick("calendar", pollCalendar));
     // Runs once immediately rather than waiting a minute, so a connection added mid-conversation starts watching now.
     void tick("mail", pollMail);
     void tick("calendar", pollCalendar);

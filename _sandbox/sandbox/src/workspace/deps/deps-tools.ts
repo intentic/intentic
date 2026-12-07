@@ -134,6 +134,7 @@ const settle = async (dirs: readonly string[], deps: DepsToolDeps): Promise<Sett
     const seenInstalling = new Set<string>();
     const done = new Map<string, Settled>();
     const pending = (): string[] => dirs.filter((dir) => !done.has(dir));
+    // allow(product-polling): the floor under the install-end events, for an install the daemon did not run (the agent's own); only while the agent waits
     while (pending().length > 0 && Date.now() < deadline && deps.signal?.aborted !== true) {
         // Listening before the scan, so an install that ends while it runs is heard rather than missed.
         const next = nextEnd(pending(), deps, Math.min(deps.pollMs ?? DEFAULT_POLL_MS, Math.max(0, deadline - Date.now())));

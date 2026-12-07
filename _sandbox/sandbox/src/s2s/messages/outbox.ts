@@ -89,6 +89,9 @@ export interface S2sOutbox {
     readonly list: () => Promise<readonly OutboxEntry[]>;
     // Told what each attempt came to, for the entry's thread.
     readonly onSettled: (listener: (entry: OutboxEntry, settled: Settled) => Promise<void>) => void;
+    // Drains now, then again whenever an entry falls due (its retry, its hold rechecked, its record let go); answers the
+    // stop. Nothing is set while nothing waits.
+    readonly start: () => () => void;
 }
 
 // A person-scoped contact's person, which rides the envelope as `as`.
@@ -200,21 +203,77 @@ const attemptOne = async (core: OutboxCore, entry: OutboxEntry): Promise<void> =
     await tell(core, entry, { state: "queued", attempts, reason: verdict.reason });
 };
 
+// The longest a Node timer can be set for; anything due later is set again from there.
+const TIMER_MAX_MS = 2 ** 31 - 1;
+
+// When the soonest entry falls due by itself: a waiting one's next try, an undelivered one's record let go.
+export const soonestDue = (entries: readonly Pick<OutboxEntry, "state" | "nextAt" | "firstAt" | "endedAt">[]): number | undefined => {
+    let soonest: number | undefined;
+    for (const entry of entries) {
+        const due = entry.state === "waiting" ? entry.nextAt : entry.state === "undelivered" ? (entry.endedAt ?? entry.firstAt) + UNDELIVERED_KEPT_MS : undefined;
+        soonest = due === undefined || (soonest !== undefined && soonest <= due) ? soonest : due;
+    }
+    return soonest;
+};
+
+// The one timer the outbox keeps, set after every write for the soonest entry due; none while nothing is, or unstarted.
+const dueTimer = (core: OutboxCore, drain: () => void) => {
+    let timer: ReturnType<typeof setTimeout> | undefined;
+    let started = false;
+    const arm = async (): Promise<void> => {
+        const at = started ? soonestDue(await core.rows.list()) : undefined;
+        clearTimeout(timer);
+        timer = at === undefined || !started ? undefined : setTimeout(drain, Math.min(TIMER_MAX_MS, Math.max(0, at - core.deps.now())));
+        timer?.unref();
+    };
+    return {
+        // Never rejects: a list that failed leaves the timer as it was.
+        arm: (): Promise<void> => arm().catch((error: Error) => core.deps.logger.warn({ err: error }, "s2s outbox: the next try could not be set")),
+        start: (): void => {
+            started = true;
+        },
+        stop: (): void => {
+            started = false;
+            clearTimeout(timer);
+        },
+    };
+};
+
 export const createS2sOutbox = (deps: OutboxDeps): S2sOutbox => {
     const rows = sqliteOutboxRows(deps.store);
     const core: OutboxCore = { deps, rows: deps.changed === undefined ? rows : announcedOutboxRows(rows, deps.changed), listeners: [] };
     const serialize = keyedLock<string>();
 
-    // One entry, read afresh under its lock, tried when it is still waiting and due.
+    // One entry, read afresh under its lock, tried when it is still waiting and due; the timer set again after.
     const tryEntry = async (id: string, force = false): Promise<void> =>
         serialize(id, async () => {
             const entry = await core.rows.read(id);
             if (entry?.state === "waiting" && (force || entry.nextAt <= deps.now())) {
-                await attemptOne(core, entry);
+                try {
+                    await attemptOne(core, entry);
+                } finally {
+                    await timer.arm();
+                }
             }
         });
 
     const list = async (): Promise<readonly OutboxEntry[]> => core.rows.list();
+
+    const drain = async (): Promise<void> => {
+        const now = deps.now();
+        try {
+            for (const entry of await list()) {
+                if (entry.state === "undelivered" && now - (entry.endedAt ?? entry.firstAt) > UNDELIVERED_KEPT_MS) {
+                    await core.rows.remove(entry.id);
+                } else if (entry.state === "waiting" && entry.nextAt <= now) {
+                    await tryEntry(entry.id);
+                }
+            }
+        } finally {
+            await timer.arm();
+        }
+    };
+    const timer = dueTimer(core, () => void drain().catch((error: Error) => deps.logger.warn({ err: error }, "s2s outbox drain failed")));
 
     return {
         enqueue: async (draft) => {
@@ -243,16 +302,7 @@ export const createS2sOutbox = (deps: OutboxDeps): S2sOutbox => {
             void tryEntry(id, true).catch((error: Error) => deps.logger.warn({ err: error, id }, "s2s outbox: an attempt failed"));
             return { id };
         },
-        drain: async () => {
-            const now = deps.now();
-            for (const entry of await list()) {
-                if (entry.state === "undelivered" && now - (entry.endedAt ?? entry.firstAt) > UNDELIVERED_KEPT_MS) {
-                    await core.rows.remove(entry.id);
-                } else if (entry.state === "waiting" && entry.nextAt <= now) {
-                    await tryEntry(entry.id);
-                }
-            }
-        },
+        drain,
         kickContact: async (contactId) => {
             for (const entry of await list()) {
                 if (entry.contact === contactId && entry.state === "waiting") {
@@ -263,6 +313,11 @@ export const createS2sOutbox = (deps: OutboxDeps): S2sOutbox => {
         list,
         onSettled: (listener) => {
             core.listeners.push(listener);
+        },
+        start: () => {
+            timer.start();
+            void drain().catch((error: Error) => deps.logger.warn({ err: error }, "s2s outbox drain failed"));
+            return timer.stop;
         },
     };
 };

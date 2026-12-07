@@ -134,6 +134,7 @@ export interface Streaming {
 export const keepStreaming = async ({ open, line, gap, dropped }: Streaming, signal: AbortSignal): Promise<void> => {
     let connections = 0;
     const backoff = createBackoff({ floorMs: 1_000, capMs: 30_000, stableMs: SILENCE_MS });
+    // allow(product-polling): reconnect backoff after the stream ended or failed; an open stream is waited on, not polled.
     while (!signal.aborted) {
         if (connections > 0) {
             gap();

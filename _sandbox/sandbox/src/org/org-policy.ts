@@ -20,6 +20,16 @@ export const ORG_POLICY_POLL_MS = 5 * 60_000;
 // platform is up; when it is down, the delay a personal sandbox pays once per boot before its first such change.
 export const ORG_POLICY_FIRST_ANSWER_MS = 5_000;
 
+// Asks the platform again every ORG_POLICY_POLL_MS until `signal` ends it.
+const askAgain = async (refresh: (signal: AbortSignal) => Promise<void>, logger: Pick<Logger, "warn">, signal: AbortSignal): Promise<void> => {
+    // allow(product-polling): the platform has no push channel to a sandbox's daemon; an admin's lock reaches every bound sandbox within ORG_POLICY_POLL_MS only because it is asked.
+    while (!signal.aborted) {
+        await refresh(signal).catch((error: Error) => logger.warn({ err: error }, "org policy: could not apply the platform's answer"));
+        // allow(silent-catch): the wait rejects only when stop() aborts it, which is the loop being told to end.
+        await sleep(ORG_POLICY_POLL_MS, { signal }).catch(() => undefined);
+    }
+};
+
 const HeldSchema = z.object({ policy: OrgPolicySchema, receivedAt: z.string() });
 type Held = z.infer<typeof HeldSchema> & { readonly provisional?: true };
 
@@ -179,13 +189,6 @@ export const createOrgPolicyHolder = (deps: {
     let running: AbortController | undefined;
     let first: Promise<void> | undefined;
     let firstDone = false;
-    const loop = async (signal: AbortSignal): Promise<void> => {
-        while (!signal.aborted) {
-            await refresh(signal).catch((error: Error) => deps.logger.warn({ err: error }, "org policy: could not apply the platform's answer"));
-            // allow(silent-catch): the wait rejects only when stop() aborts it, which is the loop being told to end.
-            await sleep(ORG_POLICY_POLL_MS, { signal }).catch(() => undefined);
-        }
-    };
 
     return {
         current: async () => {
@@ -233,7 +236,7 @@ export const createOrgPolicyHolder = (deps: {
                     .finally(() => {
                         firstDone = true;
                     });
-                void first.then(() => loop(signal));
+                void first.then(() => askAgain(refresh, deps.logger, signal));
             }
         },
         stop: () => {

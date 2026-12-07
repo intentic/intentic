@@ -4,7 +4,7 @@ import type { AgentReply } from "@intentic/sandbox-contract/schemas/providers/pl
 import type { AskQuestion } from "@intentic/sandbox-contract/events/requests";
 import { z } from "zod";
 import { opt } from "../../opt.js";
-import { EXPIRED, type TurnWatchdog } from "../decorators/turn-watchdog.js";
+import { EXPIRED, type TurnWatchdog, whenDue } from "../decorators/turn-watchdog.js";
 import { FORM_DISMISSED, FORM_UNRENDERABLE, formAnswer, formQuestions, type OpenCodeForm } from "./opencode-forms.js";
 import type { EventOf } from "./opencode-frames.js";
 import { sessionOf } from "./opencode-frames.js";
@@ -91,12 +91,14 @@ export const turnQueue = () => {
                 if (followUpUntil !== undefined && Date.now() >= followUpUntil) {
                     return SETTLED;
                 }
-                let timer: NodeJS.Timeout | undefined;
+                // Woken by a push or a loss, or once the deadline or the follow-up wait comes (a held clock with neither
+                // sets no timer, and its release wakes this): each pass follows something that happened.
+                let stop = (): void => {};
                 await new Promise<void>((resolve) => {
                     wake = resolve;
-                    timer = setTimeout(resolve, Math.max(1, Math.min(clock.remaining(followUpUntil), 60_000)));
+                    stop = whenDue(clock, resolve, followUpUntil);
                 });
-                clearTimeout(timer);
+                stop();
             }
         },
     };

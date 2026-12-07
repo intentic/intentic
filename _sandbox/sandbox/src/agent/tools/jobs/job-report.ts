@@ -4,7 +4,7 @@ import { opt } from "../../../opt.js";
 import { type BackgroundJob, type Holders, jobCommandLine, jobFinished, jobHandle, jobOutputPath, JOBS, OUTPUT_TAIL_BYTES } from "./background-jobs.js";
 import { inputWaitAt } from "./input-wait-follow.js";
 import { MEMORY_KILL_FILE, OUTPUT_FILE, STATUS_FILE, STOP_REASON_FILE } from "./job-files.js";
-import { settleMemoryKills } from "./memory-kills.js";
+import { settleMemoryKills, whenJobMarked } from "./memory-kills.js";
 import { readRunFile } from "./run-files.js";
 import { fileTail, redirectedOutput } from "./job-redirects.js";
 
@@ -78,9 +78,10 @@ const runningOutput = async (job: BackgroundJob, now: number, procRoot: string) 
    leaves, and the job's runner publishes it the moment the command is gone: the kill's own record (memory-kills.jsonl,
    written by netd's guard or the daemon's OOM detector) can land a moment after. A report of a 137 that has no kill on
    its job yet reads the kills file once more and gives the mark a short while to land, once per job, so a `wait` parked
-   on the job says what killed it rather than a bare code; a 137 nothing killed for memory costs that wait only once. */
+   on the job says what killed it rather than a bare code; a 137 nothing killed for memory costs that wait only once. The
+   mark is heard as the kills follower writes it (memory-kills.ts whenJobMarked), off its watch on the kills file; until
+   2026-12-07 the report read the kills file and the mark every 100 ms of the wait. */
 const KILL_WAIT_MS = 2_000;
-const KILL_POLL_MS = 100;
 const SIGKILLED = 137;
 const waitedForKill = new WeakSet<BackgroundJob>();
 
@@ -91,15 +92,20 @@ const killedForMemory = async (job: BackgroundJob, code: number): Promise<string
         return now;
     }
     waitedForKill.add(job);
-    for (let waited = 0; waited < KILL_WAIT_MS; waited += KILL_POLL_MS) {
+    // Listening before the read, so a mark written between the two is heard by one or the other.
+    const marked = new AbortController();
+    const unhear = whenJobMarked(job.dir, () => marked.abort());
+    try {
         await settleMemoryKills();
-        const marked = await said();
-        if (marked !== undefined) {
-            return marked;
+        const settled = await said();
+        if (settled !== undefined) {
+            return settled;
         }
-        await sleep(KILL_POLL_MS);
+        await sleep(KILL_WAIT_MS, { signal: marked.signal, unref: true });
+        return await said();
+    } finally {
+        unhear();
     }
-    return undefined;
 };
 
 /* AN END HANDED OVER IS AN END TOLD (2026-11-17, the shinobi-society audit). Every reader of a finished job's report is

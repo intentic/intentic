@@ -58,6 +58,13 @@ it(`never reads a hidden page's throttled beats as a sleep`, () => {
     expect(woke).toHaveBeenCalledTimes(0);
 });
 
+it(`runs no beat while the page is hidden, and starts it again on return`, () => {
+    setVisibility(`hidden`);
+    expect(jest.getTimerCount()).toBe(0);
+    setVisibility(`visible`);
+    expect(jest.getTimerCount()).toBe(1);
+});
+
 it(`counts a page the back-forward cache restored as waking, and a fresh page load as nothing`, () => {
     window.dispatchEvent(pageshow(false));
     expect(woke).toHaveBeenCalledTimes(0);

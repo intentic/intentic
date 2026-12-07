@@ -4,17 +4,20 @@ import type { Logger } from "pino";
 import { archiveVanishedWorktrees } from "../conversations/registry/vanished/vanished-worktrees.js";
 import { capabilityCtx } from "../capabilities/capability.js";
 import { unloadIdleLocalModels } from "../capabilities/handlers/localmodel.handler.js";
-import { LOCAL_MODEL_IDLE_MS, LOCAL_MODEL_IDLE_SWEEP_MS } from "../endpoints/local-model-idle.js";
+import { LOCAL_MODEL_IDLE_MS, LOCAL_MODEL_IDLE_SWEEP_MS, whileModelsServe } from "../endpoints/local-model-idle.js";
+import { localModelPanelKey } from "../ports/panel-keys.js";
 import { startWindowsRevival } from "../hosts/environment-bootstrap.js";
 import { startGitIntegrity } from "../git/integrity/crash-check.js";
 import { stopCursorRuntimes } from "../runtimes/cursor/cursor-host.js";
 import { QUARANTINE_MS, quarantineRoot } from "../store/conversation-units.js";
 import { createRepeatGate } from "../logs/repeat-gate.js";
 import { pinTmuxServer, reportTmuxServerNamespace } from "../terminal/tmux-server.js";
+import { startTmuxWatch } from "../terminal/tmux-watch.js";
 import { previousRun, previousRunDied } from "../system/boot/restarts/boot-marker.js";
 import { endedUncleanly } from "../system/boot/restarts/restart-record.js";
 import { DAY_MS } from "../system/chore-clock.js";
 import { sweepStateAtBoot } from "../workspace/watch/state-janitor.js";
+import { backfillWhenBehind } from "../sessions/session-records-watch.js";
 import type { BootPhase } from "./boot-phase.js";
 import { startHousekeeping } from "./boot-chores.js";
 
@@ -88,16 +91,15 @@ const startRootSweeps = (phase: BootPhase): void => {
     // owner's ssh agent socket only where the tmux server is the container's: a daemon on someone's own machine shares
     // their tmux, and their own agent is theirs.
     const serverEnv = role.container ? { SSH_AUTH_SOCK: services.sshAgent.owner } : {};
-    void pinTmuxServer(logger, serverEnv).then(() => reportTmuxServerNamespace(logger));
-    // A minutes-scale diagnosis of a server that outlives this daemon, not housekeeping, so not a chore: it has to keep
-    // watching while the sandbox is busy. The first look is the one above, as the server is pinned.
-    shutdown.add(
-        startPeriodic({
-            everyMs: 15 * 60 * 1000,
-            run: () => reportTmuxServerNamespace(logger),
-            onError: (error) => logger.warn({ err: error }, "tmux: the namespace report failed"),
-        }),
-    );
+    // Once pinned, tmux's own changes are followed (terminal/tmux-watch.ts), so the reaper and the quiet watch list it only
+    // when it says something changed. Its namespace is diagnosed each time a server (re)appears to the watch, the pinned
+    // one first: a running server's namespace cannot move, only a server forked again can sit somewhere else.
+    const watch = { stop: (): void => undefined };
+    shutdown.push(() => watch.stop());
+    void pinTmuxServer(logger, serverEnv).then(() => {
+        // The report never rejects: a check it cannot make is no finding (terminal/tmux-server.ts).
+        watch.stop = startTmuxWatch({ logger, onServer: (pid) => void reportTmuxServerNamespace(logger, pid) });
+    });
 };
 
 // The idle sweep runs every minute, so a failure it keeps meeting wrote its stack every minute. A process that left
@@ -132,19 +134,25 @@ const startContainerSweeps = (phase: BootPhase): void => {
     }
     services.reaper.start();
     void services.reaper.sweep();
-    // Armed whatever this boot started: a model server adopted from a previous daemon idles the same way. Every minute,
-    // because an idle model gives back its memory within minutes: a clock that looks hourly would hold it for hours.
+    // While a model server runs, one this boot started or one adopted from a previous daemon (endpoints/local-model-idle.ts whileModelsServe).
+    // Every minute, because an idle model gives back its memory within minutes: a clock that looks hourly would hold it for hours.
     const modelCtx = capabilityCtx(services);
     const sweepLog = idleSweepLog(services.logger);
-    shutdown.add(
-        startPeriodic({
-            everyMs: LOCAL_MODEL_IDLE_SWEEP_MS,
-            run: () => unloadIdleLocalModels(modelCtx, LOCAL_MODEL_IDLE_MS).then(sweepLog.succeeded, sweepLog.failed),
+    const modelKeys = async (): Promise<string[]> =>
+        (await services.capabilities.list()).flatMap((capability) => (capability.kind === "localmodel" ? [localModelPanelKey(capability.id)] : []));
+    shutdown.push(
+        whileModelsServe({ panels: services.processes, modelKeys, failed: sweepLog.failed }, () => {
+            // allow(product-polling): an idle local model gives its memory back within minutes; its last request is a time, not an event. Only while a model server runs.
+            const sweep = startPeriodic({
+                everyMs: LOCAL_MODEL_IDLE_SWEEP_MS,
+                run: () => unloadIdleLocalModels(modelCtx, LOCAL_MODEL_IDLE_MS).then(sweepLog.succeeded, sweepLog.failed),
+            });
+            return () => sweep.dispose();
         }),
     );
     // A PC's Windows side can drop while its WSL distro stays connected, which no connect event says; a minutes-scale
-    // look puts it back through the distro (hosts/environment-bootstrap.ts, 2026-10-15).
-    shutdown.add(startWindowsRevival(services));
+    // look, while any computer is connected, puts it back through the distro (hosts/environment-bootstrap.ts, 2026-10-15).
+    shutdown.push(startWindowsRevival(services));
 };
 
 // Root-scoped like the sweeps: a guest sharing the history root converts nothing.
@@ -163,6 +171,7 @@ export const startBootSweeps = (phase: BootPhase): void => {
     void services.invariants.run("boot");
     // Minutes-scale, and a check of what is true now rather than housekeeping, so on its own short loop and not a chore.
     shutdown.add(
+        // allow(product-polling): what the invariants check (files, mounts, processes) drifts outside the daemon; a settled turn checks at once too.
         startPeriodic({
             everyMs: 300_000,
             run: async () => {
@@ -179,8 +188,9 @@ export const startBootSweeps = (phase: BootPhase): void => {
     };
     // After the migration, whose every conversion moves the size the index pins a record to.
     void migrateRecords(phase).then(backfillSaid);
-    // Every ten minutes, so a record that grew between presses is searchable within one: a minutes-scale catch-up, not a chore.
-    shutdown.add(startPeriodic({ everyMs: 600_000, run: backfillSaid }));
+    // Again when what is not indexed as it is written moves (sessions/session-records-watch.ts): within ten minutes, and
+    // not at all while nothing does.
+    shutdown.push(backfillWhenBehind(backfillSaid, services.saidIndex.onBehind));
 
     startRootSweeps(phase);
     startContainerSweeps(phase);

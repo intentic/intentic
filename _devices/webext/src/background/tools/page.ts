@@ -21,7 +21,7 @@ import { APPROVAL_HOLD_MS, assertRunning, assertScope, needsConfirm, originPatte
 import { type SandboxKey, store } from "../store.js";
 import { type TargetTab, targetTab } from "./tab-access.js";
 import { fitCapture } from "./fit-capture.js";
-import { untilTabLoaded, untilTabSettled } from "./tab-loaded.js";
+import { untilTabLoaded, untilTabMoves, untilTabSettled } from "./tab-loaded.js";
 import { type WaitAsk, waitOnPage } from "./page-wait.js";
 
 // Each page tool: get a permitted tab, run something in it, return the fresh page state so the model never has to
@@ -89,8 +89,9 @@ export const readable = async (from: SandboxKey, tabId?: number): Promise<string
 // How long the page is given to react to an action that answered before it is read back: a framework's render, a
 // route it changes at once.
 const ANSWERED_SETTLE_MS = 150;
-// How long after an action whose page gave no answer before looking where the tab is: a navigation the action started
-// has begun by then, and Chrome reports the tab as loading until it lands.
+// The longest wait after an action whose page gave no answer before looking where the tab is: a navigation the action
+// started has begun by then, and Chrome reports the tab as loading until it lands. It ends sooner when Chrome says the
+// tab began to move (tab-loaded.ts untilTabMoves).
 const UNANSWERED_SETTLE_MS = 500;
 
 // Ordinary https pages that no extension may script: Chrome's and Edge's extension stores. Named here so the agent is
@@ -147,7 +148,7 @@ const pageAfter = async (from: SandboxKey, permitted: TargetTab): Promise<{ read
     try {
         return await read(permitted);
     } catch {
-        await sleep(UNANSWERED_SETTLE_MS);
+        await untilTabMoves(permitted.id, permitted.url, UNANSWERED_SETTLE_MS);
         await untilTabSettled(permitted.id);
         try {
             return await read(await targetTab(from, "read", permitted.id));
@@ -178,7 +179,7 @@ const unreadable = async (tabId: number, before: DocumentMark, done: Done, reaso
 };
 
 const afterAction = async (from: SandboxKey, tabId: number, before: DocumentMark, done: Done): Promise<string> => {
-    await sleep(done.answered ? ANSWERED_SETTLE_MS : UNANSWERED_SETTLE_MS);
+    await (done.answered ? sleep(ANSWERED_SETTLE_MS) : untilTabMoves(tabId, before.url, UNANSWERED_SETTLE_MS));
     await untilTabSettled(tabId);
     let permitted: TargetTab;
     try {

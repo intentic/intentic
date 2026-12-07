@@ -65,10 +65,14 @@ pub(super) async fn follow(
     }
     let mut paged = false;
     let mut retry = Duration::from_secs(1);
+    // allow(product-polling): the loop waits on events (the daemon becoming known, the board's runs); its only sleeps are retry backoff after a failed read or a dropped stream, doubling to 30 s
     loop {
+        // Listening before the look, so a session minted between the two is not missed.
+        let mut known = std::pin::pin!(client.daemon_known.notified());
+        known.as_mut().enable();
         let Some((base, token)) = client.daemon(&sandbox).await else {
-            // The link has not minted a session yet: it will, or it has said why not.
-            tokio::time::sleep(Duration::from_secs(1)).await;
+            // The link has not minted a session yet: it says when it has (link.rs), or it has said why not.
+            known.await;
             continue;
         };
         if !paged {
@@ -259,6 +263,7 @@ pub(super) async fn fixture(
         held.attached("fixture".into(), Vec::new());
     }
     // A frame's worth at a time, as a daemon's patches arrive between frames.
+    // allow(product-polling): a recorded fixture replayed at frame pace for the bench and the spike (`stream_ms` > 0), never a live conversation, and only until the recording ends
     let mut ticks = tokio::time::interval(Duration::from_millis(16));
     while !stream.done() {
         ticks.tick().await;

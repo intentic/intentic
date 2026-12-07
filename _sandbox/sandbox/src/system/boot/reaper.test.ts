@@ -1,3 +1,4 @@
+import { tmpSweepAgeOf } from "./reaping/scratch-sweep.js";
 import {
     type AgentSessionState,
     parseAgentSessions,
@@ -7,8 +8,7 @@ import {
     reapableTaggedSessionNames,
     sessionKind,
     type TerminalPolicy,
-    tmpSweepAgeOf,
-} from "./reaper.js";
+} from "./reaping/session-policy.js";
 
 /* The terminal half of the reaper's policy: which agent sessions go, decided purely from what tmux lists and the owner stop clock. */
 

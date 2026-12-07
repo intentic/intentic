@@ -220,6 +220,8 @@ export const openTelegramConnection = async (botToken: string, options: OpenOpti
         listen: (onUpdate, onFatal, onRetry) => {
             const ladder = createBackoff({ floorMs: RETRY_MIN_MS, capMs: RETRY_MAX_MS });
             const loop = async (): Promise<void> => {
+                // allow(product-polling): getUpdates is a long poll, held open by Telegram until an update comes;
+                // the webhook needs a public address (taken only around a hosted sleep, wake.ts), and a sleep here is only error backoff.
                 for (;;) {
                     // `closed` flips from the closer below on another task's turn, hence a re-read each pass, not a
                     // loop condition.

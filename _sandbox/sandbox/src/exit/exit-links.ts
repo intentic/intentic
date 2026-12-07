@@ -27,6 +27,7 @@ const OBSERVE_BACKOFF_MS = 2_000;
 const observeWithRetry = async (entry: ExitEntry): Promise<ExitObservation> => {
     const driver = exitDrivers[entry.config.provider];
     let last: Error | undefined;
+    // allow(product-polling): retry backoff: a fresh tunnel fails its first look; three attempts at most.
     for (let attempt = 0; attempt < OBSERVE_ATTEMPTS; attempt += 1) {
         try {
             const seen = await driver.observe(entry.id, entry.config);

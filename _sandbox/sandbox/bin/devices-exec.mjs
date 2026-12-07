@@ -22,6 +22,7 @@ import { closeSync, lstatSync, mkdirSync, mkdtempSync, openSync, readdirSync, re
 import { homedir, hostname, tmpdir } from "node:os";
 import { basename, dirname, isAbsolute, join, relative, resolve, sep } from "node:path";
 import { setTimeout as sleep } from "node:timers/promises";
+import { holdDevice } from "./devices-exec-lock.mjs";
 import { STAGE_PREFIX, stageFiles } from "./devices-exec-scripts.mjs";
 
 export const EXEC_USAGE = `  devices exec <device> [--in native|wsl|wsl:<distro>] [--fetch <path>]… [--include <path>]… [--exclude <path>]…
@@ -281,69 +282,9 @@ const writeState = (path, generation, files) => {
 
 // --- one run at a time per computer -----------------------------------------------------------------------------------
 
-// pid 0 and below name process groups, which kill(…, 0) answers for: never a holder.
-const alive = (pid) => {
-    if (!Number.isInteger(pid) || pid <= 0) {
-        return false;
-    }
-    try {
-        process.kill(pid, 0);
-        return true;
-    } catch (error) {
-        return error.code === "EPERM";
-    }
-};
-
-// What the lock says of its holder. One being written this instant reads as held for a few seconds, then as nobody's.
-const holderOf = (path) => {
-    try {
-        return JSON.parse(readFileSync(path, "utf8"));
-    } catch {
-        // allow(silent-catch): an unreadable lock is judged by its age, and again on the next pass
-        return { pid: 0, fresh: Date.now() - (statSync(path, { throwIfNoEntry: false })?.mtimeMs ?? 0) < 5000 };
-    }
-};
-
-const releaseOnExit = (path, mine) =>
-    process.on("exit", () => {
-        try {
-            if (readFileSync(path, "utf8") === mine) {
-                rmSync(path, { force: true });
-            }
-        } catch {
-            // allow(silent-catch): a lock already gone has nothing left to release
-        }
-    });
-
-// Held from here until this process exits, by every conversation's `devices exec` in this sandbox.
-const holdDevice = async (device, command, say) => {
-    const dir = join(stateRoot(), "locks");
-    mkdirSync(dir, { recursive: true });
-    const path = join(dir, `${nameOf(device)}.lock`);
-    const mine = JSON.stringify({ pid: process.pid, conversation: process.env.INTENTIC_TURN_OWNER ?? "", command: command.slice(0, 120), since: new Date().toISOString() });
-    for (let told = false; ; await sleep(WAIT_EVERY_MS)) {
-        try {
-            writeFileSync(path, mine, { flag: "wx" });
-            releaseOnExit(path, mine);
-            return;
-        } catch (error) {
-            if (error.code !== "EEXIST") {
-                throw error;
-            }
-        }
-        const holder = holderOf(path);
-        if (holder.fresh !== true && !alive(holder.pid)) {
-            rmSync(path, { force: true });
-        } else if (!told) {
-            told = true;
-            const who = holder.conversation ? `conversation ${holder.conversation}` : "another shell here";
-            say(`▸ waiting for ${device}: ${who} runs \`${holder.command ?? "…"}\` there${holder.since ? ` (since ${holder.since})` : ""}; runs on one computer go one at a time`);
-        }
-    }
-};
-
 // A run left going on the computer (its shell here killed) is waited for too.
 const waitForComputer = async (io, device) => {
+    // allow(product-polling): a run on another computer, whose /apps pushes nothing; only while a leftover run holds it.
     for (let told = false; ; await sleep(WAIT_EVERY_MS)) {
         const { runs } = await io.answered("GET", io.deviceRoute(device, "/apps"));
         const busy = runs.find((run) => run.state === "running" && run.name.startsWith(RUN_PREFIX));
@@ -425,6 +366,7 @@ const follow = async (io, device, id, onLine) => {
     for (const signal of ["SIGINT", "SIGTERM", "SIGHUP"]) {
         process.on(signal, stop);
     }
+    // allow(product-polling): the computer's run output route answers a look and streams nothing; only while a run is followed.
     for (let since = 0, lost = false; ; await sleep(FOLLOW_EVERY_MS)) {
         const reply = await io.call("GET", io.deviceRoute(device, `/apps/${encodeURIComponent(id)}/output?since=${since}`)).catch((error) => ({ status: 0, text: error.message }));
         if (stopping) {
@@ -568,7 +510,7 @@ export const execVerb = async (args, io) => {
     }
     const job = await jobOf(io, options);
     const { device, place, state } = job;
-    await holdDevice(device, job.command, io.say);
+    await holdDevice(join(stateRoot(), "locks", `${nameOf(device)}.lock`), device, job.command, io.say);
     await waitForComputer(io, device);
     let outcome = await round(io, { ...job, known: job.fresh ? undefined : state.files, expect: job.fresh ? "" : state.generation });
     if (outcome.stale !== undefined) {

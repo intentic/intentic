@@ -52,7 +52,7 @@ const recovery = async (to: string, origin: string | null = `https://app.intenti
                 matchMedia: () => ({ matches: true }),
                 addEventListener: jest.fn(),
             },
-            document: { documentElement: element(`root`), getElementById: element },
+            document: { documentElement: element(`root`), getElementById: element, hidden: false, addEventListener: jest.fn() },
             location: {
                 protocol: `http:`,
                 host: `tauri.localhost`,
@@ -72,6 +72,7 @@ const recovery = async (to: string, origin: string | null = `https://app.intenti
             setTimeout: jest.fn(),
             clearTimeout: jest.fn(),
             setInterval: jest.fn(),
+            clearInterval: jest.fn(),
             fetch,
         },
         { timeout: RUNAWAY_MS },

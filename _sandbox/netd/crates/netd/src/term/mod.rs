@@ -51,7 +51,7 @@ const QUIET: Duration = Duration::from_secs(45);
 // ...and one silent this long is gone, as a half-open TCP connection never says.
 const SILENT: Duration = Duration::from_secs(90);
 
-// How often the silence is looked at.
+// How often a client already quiet past QUIET is pinged again, until SILENT.
 const LISTEN_EVERY: Duration = Duration::from_secs(15);
 
 // What a closing socket's last frames get to leave before the stream is dropped under them.
@@ -382,8 +382,11 @@ async fn pump<T, E>(
         heard.clone(),
         revocation.clone(),
     ));
-    let mut listening =
-        tokio::time::interval_at(tokio::time::Instant::now() + LISTEN_EVERY, LISTEN_EVERY);
+    // When the browser is next looked at: once it has been quiet for QUIET, then every LISTEN_EVERY while it stays quiet,
+    // until SILENT ends the socket. Anything it sends, a pong included, moves the look on, so a talking browser costs no
+    // wake at all and a quiet one a ping per QUIET.
+    let listening = tokio::time::sleep(QUIET);
+    tokio::pin!(listening);
     let mut deflater = deflate.then(deflate::Deflater::new);
     // Endless output never reaches the select at the bottom, so the revocation is looked at on every frame.
     let serving = async {
@@ -400,6 +403,8 @@ async fn pump<T, E>(
         {
             return;
         }
+        // allow(product-polling): the loop waits on the outbox and the browser; its one timer is the keepalive deadline
+        // above, which a browser's own frames keep moving on.
         while !revocation.revoked() {
             match outbox.take(FRAME_MAX) {
                 Taken::Grid(cols, rows) => {
@@ -446,14 +451,20 @@ async fn pump<T, E>(
                         break;
                     }
                 }
-                _ = listening.tick() => {
+                () = &mut listening => {
                     let silent = heard.silent();
                     if silent >= SILENT {
                         break;
                     }
-                    if silent >= QUIET && sink.send(Message::Ping(Bytes::new())).await.is_err() {
-                        break;
-                    }
+                    let next = if silent >= QUIET {
+                        if sink.send(Message::Ping(Bytes::new())).await.is_err() {
+                            break;
+                        }
+                        LISTEN_EVERY.min(SILENT - silent)
+                    } else {
+                        QUIET - silent
+                    };
+                    listening.as_mut().reset(tokio::time::Instant::now() + next);
                 }
             }
         }

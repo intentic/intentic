@@ -551,52 +551,51 @@ fn find_xvfb_framebuffer(
         if offset + bpl * h as usize > size {
             continue;
         }
-        // Compare a strip of real pixels with what the server reports. The screen may be animating between the two
-        // reads, so retry and accept a near-total match.
+        // Compare a strip of real pixels with what the server reports, the server grabbed meanwhile: no other client
+        // draws between its GetImage and the read of the segment, so an animating screen holds still for the one
+        // comparison instead of being retried on a timer, and a near-total match settles it.
         let (sy, sh) = (height / 2, 16u32.min(height / 2));
         // Where the server's pid is unknown, a strip of one colour (a screen still black as a VM boots) matches any
         // other blank framebuffer as well as the right one, so it proves nothing.
-        let mut ok = false;
-        for _ in 0..10 {
-            let Ok(Ok(img)) = conn
-                .get_image(
-                    ImageFormat::Z_PIXMAP,
-                    root,
-                    0,
-                    sy as i16,
-                    width as u16,
-                    sh as u16,
-                    !0,
-                )
-                .map(|c| c.reply())
-            else {
-                break;
-            };
-            let mut same = 0usize;
-            let total = (width * sh) as usize;
-            for r in 0..sh as usize {
-                let fb = &b[offset + (sy as usize + r) * bpl..][..width as usize * 4];
-                let im = &img.data[r * width as usize * 4..][..width as usize * 4];
-                same += fb
+        let _ = conn.grab_server();
+        let reply = conn
+            .get_image(
+                ImageFormat::Z_PIXMAP,
+                root,
+                0,
+                sy as i16,
+                width as u16,
+                sh as u16,
+                !0,
+            )
+            .map(|c| c.reply());
+        let ok = match reply {
+            Ok(Ok(img)) => {
+                let mut same = 0usize;
+                let total = (width * sh) as usize;
+                for r in 0..sh as usize {
+                    let fb = &b[offset + (sy as usize + r) * bpl..][..width as usize * 4];
+                    let im = &img.data[r * width as usize * 4..][..width as usize * 4];
+                    same += fb
+                        .as_chunks::<4>()
+                        .0
+                        .iter()
+                        .zip(im.as_chunks::<4>().0)
+                        .filter(|(a, c)| a[..3] == c[..3])
+                        .count();
+                }
+                let flat = img
+                    .data
                     .as_chunks::<4>()
                     .0
-                    .iter()
-                    .zip(im.as_chunks::<4>().0)
-                    .filter(|(a, c)| a[..3] == c[..3])
-                    .count();
+                    .windows(2)
+                    .all(|p| p[0][..3] == p[1][..3]);
+                same * 100 >= total * 98 && !(flat && server_pid.is_none())
             }
-            let flat = img
-                .data
-                .as_chunks::<4>()
-                .0
-                .windows(2)
-                .all(|p| p[0][..3] == p[1][..3]);
-            if same * 100 >= total * 98 && !(flat && server_pid.is_none()) {
-                ok = true;
-                break;
-            }
-            std::thread::sleep(std::time::Duration::from_millis(30));
-        }
+            _ => false,
+        };
+        let _ = conn.ungrab_server();
+        let _ = conn.flush();
         if ok {
             return Some((buf, offset, bpl));
         }

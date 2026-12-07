@@ -21,6 +21,7 @@ export const watchDeviceReturns = (): void => {
     const { query } = useSandboxQuery({
         ...rpcQuery(`system.devices`),
         enabled: pending,
+        // allow(product-polling): the daemon pulls a machine's reading on read, which the `devices` push then announces; only while a return is pending, bounded by its deadline
         refetchInterval: () => (pending.value ? RETURN_POLL_MS : false),
     });
     watch(

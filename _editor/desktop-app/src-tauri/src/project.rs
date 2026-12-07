@@ -1217,6 +1217,7 @@ const REREAD_AFTER_REMOVAL: [Duration; 3] = [
 fn reread_after_removal(app: &AppHandle) {
     let app = app.clone();
     std::thread::spawn(move || {
+        // allow(product-polling): the removal lands through the sandbox and its machine agent, which tell this app nothing; three reads at 5, 20 and 60 s after the press, then none
         for wait in REREAD_AFTER_REMOVAL {
             std::thread::sleep(wait);
             crate::bindings::refresh(&app);
@@ -1571,6 +1572,8 @@ impl Drop for Working {
         if let Ok(mut working) = WORKING.lock() {
             working.remove(&self.0);
         }
+        // A quit waiting for this folder's run hears it ended (windows/quit.rs).
+        crate::changes::said();
     }
 }
 

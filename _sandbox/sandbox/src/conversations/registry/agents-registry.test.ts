@@ -371,6 +371,17 @@ describe("agents registry", () => {
         expect(probes).toBe(1);
     });
 
+    it("tells a wait for an entry not yet opened the moment its turn opens it, and gives up at its deadline", async () => {
+        const { agents: registry, conversations } = createFleet(memoryStore(), standings(), presences());
+        await registry.init();
+        const waiting = registry.entryOpened("c1", 60_000);
+        expect(await beginTurn(conversations, turn(), 1_000)).toBe("begun");
+        expect((await waiting)?.id).toBe("c1");
+        // One already there is answered at once; one that never opens, at the deadline.
+        expect((await registry.entryOpened("c1", 0))?.id).toBe("c1");
+        expect(await registry.entryOpened("never", 1)).toBeUndefined();
+    });
+
     it("begin creates an entry with title, branch, and running status", async () => {
         const { agents: registry, conversations } = createFleet(memoryStore(), standings(), presences());
         await registry.init();

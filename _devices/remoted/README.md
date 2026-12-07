@@ -36,8 +36,10 @@ and admin prompts service and `desktop-helper` is that service's helper (below, 
 On Linux, `intentic-remoted encoder-probe <nvenc|vaapi|vaapi-vpp>` is one hardware encoder's self-test, which remoted
 runs in a child process of its own (below, "Encoders"), its answer one JSON line.
 
-- **`--config`** is JSON the agent writes 0600 by rename, read again within 500 ms of a change
-  ([`src/config.rs`](src/config.rs)), so a switch reaches remoted inside the 2 s the agent promises without a restart:
+- **`--config`** is JSON the agent writes 0600 by rename, read again as the system says it changed
+  ([`src/config.rs`](src/config.rs), [`src/file_watch.rs`](src/file_watch.rs): inotify on Linux, `ReadDirectoryChangesW`
+  on Windows, on the file's directory so a rename into place is seen; every 500 ms only where no watch can be had), so a
+  switch reaches remoted inside the 2 s the agent promises without a restart:
   `{ paused, notBefore, uplinks: [{ id, url, device, uplinkToken, mediaKey, allow: {view, control, terminal,
   hearOutput, hearMic, seeCamera}, generation, iceServers? }] }`. `url` is the sandbox's daemon base (loopback when it runs on this computer); `mediaKey`
   is base64url and tokens are checked under its decoded bytes. `iceServers` are the sandbox's `remoteIceServers` URLs
@@ -233,8 +235,9 @@ socket as the daemon does, opens a viewer's WebSocket at `/system/device-termina
 port, and times each keystroke from the WebSocket send to its echo arriving back: browser socket → netd → the yamux
 uplink → remoted's hub → the pseudo-terminal (bash) and back, on loopback. Measured in an Intentic sandbox container
 (Linux under WSL2 on rog), four runs of 20 keys each: median 0.51-0.68 ms, p90 0.62-1.03 ms, worst 1.21 ms. A typed
-command's output arrives about 1 ms after its Enter. An uplink is up about 0.5 s after its config was rewritten, which is
-remoted's half-second re-read of the file; a remoted started fresh reads it at once (69 / 53 ms above). The test also
+command's output arrives about 1 ms after its Enter. An uplink was up about 0.5 s after its config was rewritten, which
+was remoted's half-second re-read of the file; since 2026-12-07 the system tells remoted of the rewrite instead (not
+measured again). A remoted started fresh reads it at once (69 / 53 ms above). The test also
 runs in CI's netd-check job, which builds both binaries.
 
 ## Screens
@@ -451,9 +454,10 @@ On Linux libpulse-simple is opened at run time (cast-core's `pulse-source`), so 
 still starts where PulseAudio is not installed and lists its sources unavailable, saying why. Labels and programs come
 from `pactl -f json` (PulseAudio 16 or pipewire-pulse's); an older pactl leaves plain labels and lists no programs. A
 WSL distro's remoted hears WSLg's pulse server, which is the Windows side's sound. Labels on Windows are the devices'
-own names. PulseAudio moves a stream whose device goes to the default rather than ending it, so a Linux endpoint is
-looked for every second while it is heard (`pactl list short`), and once it is gone its read fails rather than quietly
-hearing another device.
+own names. PulseAudio moves a stream whose device goes to the default rather than ending it, so while a Linux endpoint
+is heard `pactl subscribe` tells remoted of each device removed, the endpoint is looked for then (`pactl list short`),
+and once it is gone its read fails rather than quietly hearing another device (2026-12-07: before, it was looked for
+every second; against a PulseAudio null sink unloaded, the removal was seen in 15-75 ms).
 
 What ran (2026-12-01): the hub, the frames, the pause, the revoke and two sandboxes sharing a capture against a source
 of the tests' own (`src/audio/tests.rs`). Through remoted's own route with the real sources: on rog (Windows 11, build

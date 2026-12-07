@@ -53,17 +53,23 @@ const PUSHED_READS: Readonly<Record<string, readonly ProcedureName[]>> = {
     // A profile's bookmarks moving, from any window: the star, the bar and the manager read them.
     bookmarks: [`bookmarks.list`],
     browsers: [`system.browsers`],
-    capabilities: [`capabilities.list`],
+    // A probe finding a card's status moved; also what a connection taken from the hub landing here moves (hub-reconcile.ts),
+    // which the hub's own read shows.
+    capabilities: [`capabilities.list`, `hub.state`],
     // The CI sweep's board, which the pipelines board, its rail badge and the CI trigger's delivery note all read.
     "ci-runs": [`ci.runs`],
     desktop: [`system.desktop`],
     devices: [`system.devices`],
     // The disk watch: the attention row's level and the Storage card's measurement.
     disk: [`system.diskPressure`, `system.storage`],
+    // A model connection's tool-call test starting or landing (the `endpoints` domain).
+    "endpoint-tool-calls": [`endpoints.toolCalls`],
     extensions: [`extensions.list`],
     "git/changes": WORKING_REVIEW,
     // A standing yes written by a card or taken back, outside any need's answer: only the Allowed list reads them.
     grants: [`needs.grants`],
+    // Local model weights moving: a download's bytes and its end (the `local-models` domain).
+    "local-model-fit": [`endpoints.localModelFit`],
     "loop-designs": [`loops.designs`],
     manifests: [`system.manifestProblems`],
     // What agents wait on people for: the chat's need cards, the conversation strip, the board and the inbox share it.
@@ -79,6 +85,9 @@ const PUSHED_READS: Readonly<Record<string, readonly ProcedureName[]>> = {
     "safety-log": [`safety.log`],
     "safety-policy": [`safety.policy`],
     secrets: [`secrets.list`, `secrets.inventory`, `secrets.gates`],
+    // A credential ask raised to the owner's computers or answered there (the `keyring-needs` domain).
+    // A take from the connections hub waits on one of those answers, so the hub's read moves with it.
+    "secrets-wants": [`secrets.wants`, `hub.state`],
     settings: [`settings.get`],
     skills: [`skills.list`, `skills.read`],
     subagents: [`system.subagents`],

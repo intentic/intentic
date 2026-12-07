@@ -1,7 +1,7 @@
 import type { ChildProcess } from "node:child_process";
 import { existsSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { connect } from "node:net";
-import { pollUntil, SingleFlight } from "@intentic/base/async";
+import { SingleFlight } from "@intentic/base/async";
 import { spawnAs } from "../../workload/workload-class.js";
 import { castdAvailable } from "../media/castd.js";
 
@@ -142,8 +142,38 @@ export const presenceOf = async (number: number): Promise<Presence> => {
 
 const answers = async (number: number): Promise<boolean> => (await presenceOf(number)) === "usable";
 
-const waitForDisplay = async (number: number): Promise<void> => {
-    if (await pollUntil(() => answers(number), { intervalMs: 50, timeoutMs: 5_000 })) {
+// How long a starting X server is given to say it listens.
+const DISPLAY_WAIT_MS = 5_000;
+// The descriptor Xvfb is handed with `-displayfd`: once its sockets listen it writes the display's number there and
+// closes it, which is the X server's own readiness signal. Its closing without a number is the server gone.
+const READY_FD = 3;
+
+// Resolves once the starting server's readiness descriptor closes (it said it listens, or it died), it exits, or the
+// wait runs out; never on a clock of probes.
+const announced = (child: ChildProcess): Promise<void> =>
+    new Promise((resolve) => {
+        const ready = child.stdio[READY_FD];
+        const done = (): void => {
+            clearTimeout(deadline);
+            ready?.destroy();
+            resolve();
+        };
+        const deadline = setTimeout(done, DISPLAY_WAIT_MS);
+        child.once("exit", done);
+        child.once("error", done);
+        if (ready === null || ready === undefined) {
+            done();
+            return;
+        }
+        // Read to its end: the number, then the close.
+        ready.on("data", () => undefined);
+        ready.once("close", done);
+        ready.once("error", done);
+    });
+
+const waitForDisplay = async (number: number, child: ChildProcess): Promise<void> => {
+    await announced(child);
+    if (await answers(number)) {
         return;
     }
     // A missing Xvfb and an unusable display number wear one symptom; naming the wrong one sends owners to rebuild a
@@ -200,15 +230,17 @@ const start = async (key: string, size: DisplaySize): Promise<Display> => {
     // segment castd reads in place instead of copying it out per frame (ffmpeg's x11grab reads it as before). In a
     // process group of its own, since intentic-netd ends a crashed daemon's group with it, and this server is the next
     // daemon's to adopt.
-    const child = spawnAs({ class: "service" }, existsSync(CASTD_XVFB) ? CASTD_XVFB : "Xvfb", [`:${number}`, "-screen", "0", `${size.width}x${size.height}x24`, "-nolisten", "tcp", "-ac", "-shmem"], {
-        stdio: "ignore",
-        detached: true,
-    });
-    // Swallow ENOENT (Xvfb not installed until the owner rebuilds); it surfaces via the display-wait timeout.
+    const child = spawnAs(
+        { class: "service" },
+        existsSync(CASTD_XVFB) ? CASTD_XVFB : "Xvfb",
+        [`:${number}`, "-screen", "0", `${size.width}x${size.height}x24`, "-nolisten", "tcp", "-ac", "-shmem", "-displayfd", String(READY_FD)],
+        { stdio: ["ignore", "ignore", "ignore", "pipe"], detached: true },
+    );
+    // Swallow ENOENT (Xvfb not installed until the owner rebuilds); it surfaces as the display not answering.
     child.on("error", () => {});
     // Unref'd so an idle display never keeps the daemon alive.
     child.unref();
-    await waitForDisplay(number);
+    await waitForDisplay(number, child);
     const display = displayAt(number, size);
     running.set(key, { display, child });
     return display;

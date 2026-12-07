@@ -397,17 +397,30 @@ fn saved_profiles() -> Result<Vec<Profile>> {
     Ok(profiles(&nmcli(&args, READ_LIMIT)?))
 }
 
+/// How this machine is online now ([`status_value`]), and the Wi-Fi device that carries it when Wi-Fi does: `ic os
+/// watch` asks NetworkManager which access point that device is on, to follow its signal.
+pub fn read_status() -> Result<(Value, Option<String>)> {
+    let devices = read_devices()?;
+    let wifi = devices
+        .iter()
+        .find(|device| device.kind == "wifi" && device.connected())
+        .map(|device| device.name.clone());
+    let access_points = if wifi.is_some() {
+        scan(false)?
+    } else {
+        Vec::new()
+    };
+    let status = status_value(&devices, &access_points);
+    let carrying = wifi.filter(|_| status["kind"] == "wifi");
+    Ok((status, carrying))
+}
+
 /// `ic os network status [--json]`.
 pub fn status(json: bool) -> Result<()> {
     if json {
         crate::ui::send_human_to_stderr();
     }
-    let devices = read_devices()?;
-    let wifi_up = devices
-        .iter()
-        .any(|device| device.kind == "wifi" && device.connected());
-    let access_points = if wifi_up { scan(false)? } else { Vec::new() };
-    let status = status_value(&devices, &access_points);
+    let (status, _) = read_status()?;
     if json {
         super::emit_json(&status);
         return Ok(());

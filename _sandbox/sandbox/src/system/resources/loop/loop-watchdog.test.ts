@@ -1,4 +1,6 @@
-import { parseDnsSocketInodes, pausedFor } from "./loop-watchdog.js";
+import pino from "pino";
+import { activityCell } from "../../../seams/gates/activity.js";
+import { onMachineWoke, parseDnsSocketInodes, pausedFor, startLoopWatchdog } from "./loop-watchdog.js";
 
 // Real /proc/net/udp rows, captured in the container. The remote column is little-endian hex, so Docker's
 // embedded resolver at 127.0.0.11:53 reads as `0B00007F:0035`: that row is a lookup still awaiting an answer.
@@ -34,4 +36,83 @@ test("ordinary ticks, a stall the monotonic clock saw too, and a clock set back 
     expect(pausedFor(30_000, 500)).toBeUndefined();
     expect(pausedFor(90_000, 90_000)).toBeUndefined();
     expect(pausedFor(-3_600_000, 500)).toBeUndefined();
+});
+
+test("a machine that slept under the daemon is said to whoever listens, once, and not on an ordinary tick", () => {
+    jest.useFakeTimers();
+    const watchdog = startLoopWatchdog(pino({ level: "silent" }));
+    const woke = jest.fn();
+    const unhear = onMachineWoke(woke);
+    try {
+        jest.advanceTimersByTime(500);
+        expect(woke).not.toHaveBeenCalled();
+        // The lid closed for four hours: the wall clock is set right on waking, the monotonic one stood still.
+        jest.setSystemTime(Date.now() + 4 * 60 * 60 * 1000);
+        jest.advanceTimersByTime(500);
+        expect(woke).toHaveBeenCalledTimes(1);
+        jest.advanceTimersByTime(500);
+        expect(woke).toHaveBeenCalledTimes(1);
+        unhear();
+        jest.setSystemTime(Date.now() + 4 * 60 * 60 * 1000);
+        jest.advanceTimersByTime(500);
+        expect(woke).toHaveBeenCalledTimes(1);
+    } finally {
+        watchdog.stop();
+        jest.useRealTimers();
+    }
+});
+
+// 2026-12-07: the half-second tick was most of what an idle daemon woke for. Following the daemon's activity, it ticks every
+// thirty seconds while nothing runs and nobody is connected, and at full rate, from a tick at once, when either arrives.
+test("idle, a sleep is heard within the slow tick; work or a person arriving hears it at once, and the pace is full again", () => {
+    jest.useFakeTimers();
+    const watchdog = startLoopWatchdog(pino({ level: "silent" }));
+    const busy = activityCell();
+    watchdog.follow(busy, activityCell());
+    const woke = jest.fn();
+    const unhear = onMachineWoke(woke);
+    const sleepFourHours = (): void => jest.setSystemTime(Date.now() + 4 * 60 * 60 * 1000);
+    try {
+        // The tick armed before the hand-over ends at full rate; the one after it is idle.
+        jest.advanceTimersByTime(500);
+        sleepFourHours();
+        jest.advanceTimersByTime(29_000);
+        expect(woke).not.toHaveBeenCalled();
+        jest.advanceTimersByTime(1_000);
+        expect(woke).toHaveBeenCalledTimes(1);
+        // Asleep again, and a turn starts or an editor connects before the idle tick: the wake is told then.
+        sleepFourHours();
+        busy.set(true);
+        expect(woke).toHaveBeenCalledTimes(2);
+        sleepFourHours();
+        jest.advanceTimersByTime(500);
+        expect(woke).toHaveBeenCalledTimes(3);
+        // Work over: the tick in flight ends at full rate, and the next waits the idle interval out.
+        busy.set(false);
+        jest.advanceTimersByTime(500);
+        sleepFourHours();
+        jest.advanceTimersByTime(29_000);
+        expect(woke).toHaveBeenCalledTimes(3);
+        jest.advanceTimersByTime(1_000);
+        expect(woke).toHaveBeenCalledTimes(4);
+    } finally {
+        unhear();
+        watchdog.stop();
+        jest.useRealTimers();
+    }
+});
+
+test("stopped, the watchdog leaves no timer behind and hears no more of the activity it followed", () => {
+    jest.useFakeTimers();
+    const before = jest.getTimerCount();
+    const watchdog = startLoopWatchdog(pino({ level: "silent" }));
+    const busy = activityCell();
+    watchdog.follow(busy, busy);
+    watchdog.stop();
+    busy.set(true);
+    try {
+        expect(jest.getTimerCount()).toBe(before);
+    } finally {
+        jest.useRealTimers();
+    }
 });

@@ -51,6 +51,8 @@ export const streamDoor = ({ onEnvelope, onStatement, lifetimeMs = 10 * 60_000, 
                         write(`event: ${STREAM_EVENTS.keys}\ndata: ${JSON.stringify({ author, statement })}\n\n`);
                     }
                 });
+                // allow(product-polling): an SSE comment line keeps an idle stream through proxies that close a silent
+                // connection; it lives only as long as this one reader's stream.
                 const keepalive = setInterval(() => write(`: keepalive\n\n`), keepaliveMs);
                 const lifetime = setTimeout(() => {
                     stop();

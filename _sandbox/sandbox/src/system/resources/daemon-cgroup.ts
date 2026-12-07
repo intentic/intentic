@@ -283,6 +283,7 @@ export const startDaemonCgroupKeeper = (
     // allow(silent-catch): a pass that cannot read its own cgroup has nothing to keep; the next one tries again.
     const run = (): void => void pass().catch(() => undefined);
     run();
+    // allow(product-polling): cgroupfs announces no change to these files (only cgroup.events and memory.events notify), and a root enables controllers late.
     const timer = setInterval(run, options.intervalMs ?? 60_000);
     timer.unref();
     return { stop: () => clearInterval(timer) };

@@ -1,9 +1,9 @@
 import { open, readdir, stat } from "node:fs/promises";
 import { join } from "node:path";
-import { setTimeout as delay } from "node:timers/promises";
 import { undefinedIfMissing } from "@intentic/base/errors";
 import type { OpenCodeClient } from "@opencode/client";
 import { SKILL_FILE } from "../../../skill-file.js";
+import { lookOnEvents, type OpenCodeEvents } from "../opencode-events.js";
 
 // Skills added or removed while the shared `opencode serve` runs. OpenCode 2 keeps one location per directory a turn
 // runs in, and each reads every skill root as it starts; a turn's prompt waits for that, so the first turn in a directory
@@ -13,11 +13,11 @@ import { SKILL_FILE } from "../../../skill-file.js";
 // skillDiscovery). Restarting the server, or its `location.reload`, which rebuilds every location's services under turns
 // still running on them, costs more than letting the watcher finish. So before a turn the daemon lists the roots (a
 // readdir and a stat per skill), and where they changed since the turn's directory last ran, waits until OpenCode lists
-// the change there.
+// the change there: asked once, then again each time OpenCode says a location re-read its skills (`skill.updated`, sent
+// as the rescan lands; checked against 2.4.5).
 
 // How long a turn waits for OpenCode to list a changed skill set before it goes ahead without it.
 const SKILL_SYNC_TIMEOUT_MS = 5_000;
-const SKILL_POLL_MS = 50;
 
 // One skill on disk: the id OpenCode keys it by (its folder's name) and its SKILL.md.
 interface SkillEntry {
@@ -98,39 +98,43 @@ export const skillsHeld = (listed: readonly { readonly id: string; readonly path
 };
 
 // `held` once OpenCode lists the expectation, `behind` if it still does not by the deadline, `unknown` if it could not be
-// asked (an OpenCode whose skill listing fails is not waited on).
+// asked (an OpenCode whose skill listing fails, or whose stream is gone, is not waited on).
 export type SkillSync = "held" | "behind" | "unknown";
 
-/** Polls OpenCode's skill listing for one directory until it meets the expectation or the time runs out. */
+// A server as a skill wait needs it: its client to list with, and its event stream to hear each rescan on.
+export interface SkillServer {
+    readonly client: OpenCodeClient;
+    readonly events: Pick<OpenCodeEvents, "listen">;
+}
+
+/**
+ * Lists OpenCode's skills for one directory, and again on each rescan any location reports (a rescan is rare, and one
+ * location's path need not be spelled as the turn's), until they meet the expectation or the time runs out.
+ */
 const awaitSkills = async (
-    client: OpenCodeClient,
+    { client, events }: SkillServer,
     directory: string,
     want: SkillExpectation,
     timeoutMs: number = SKILL_SYNC_TIMEOUT_MS,
 ): Promise<SkillSync> => {
-    const deadline = Date.now() + timeoutMs;
-    for (;;) {
-        let listed: readonly { readonly id: string; readonly path: string }[];
-        try {
-            listed = (await client.skill.list({ location: { directory } })).data;
-        } catch {
-            // allow(silent-catch): the skills are a turn's extra, never a reason to refuse it; it goes ahead as OpenCode has them
-            return "unknown";
-        }
-        if (skillsHeld(listed, want)) {
-            return "held";
-        }
-        if (Date.now() >= deadline) {
-            return "behind";
-        }
-        await delay(SKILL_POLL_MS);
+    try {
+        const outcome = await lookOnEvents(
+            events,
+            (event) => event.type === "skill.updated",
+            async () => (skillsHeld((await client.skill.list({ location: { directory } })).data, want) ? true : undefined),
+            timeoutMs,
+        );
+        return outcome.kind === "found" ? "held" : outcome.kind === "expired" ? "behind" : "unknown";
+    } catch {
+        // allow(silent-catch): the skills are a turn's extra, never a reason to refuse it; it goes ahead as OpenCode has them
+        return "unknown";
     }
 };
 
 export interface SkillTracker {
     // The server a turn in `directory` should run on, once that directory lists the skills on disk. `restartIfIdle`
     // restarts the server when nothing else holds it and answers undefined when something does.
-    readonly sync: <S extends { readonly client: OpenCodeClient }>(server: S, directory: string, restartIfIdle: () => Promise<S> | undefined) => Promise<S>;
+    readonly sync: <S extends SkillServer>(server: S, directory: string, restartIfIdle: () => Promise<S> | undefined) => Promise<S>;
     // The server is gone, and every location with it.
     readonly forget: () => void;
 }
@@ -153,7 +157,7 @@ export const skillTracker = (roots: readonly string[] | undefined, timeoutMs: nu
             const before = held.get(directory);
             let running = server;
             if (before !== undefined && skillsChanged(before, now)) {
-                const sync = await awaitSkills(running.client, directory, await skillExpectation(before, now), timeoutMs);
+                const sync = await awaitSkills(running, directory, await skillExpectation(before, now), timeoutMs);
                 const restarted = sync === "behind" ? restartIfIdle() : undefined;
                 running = restarted === undefined ? running : await restarted;
             }

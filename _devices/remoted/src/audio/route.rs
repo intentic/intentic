@@ -304,6 +304,9 @@ async fn write(
     }
     let mut seq = 0_u64;
     let mut last_sent = Instant::now();
+    // allow(product-polling): woken by the capture, the config and the reader going; its one timer is the stream's
+    // tick, a frame at most a second apart while nothing else is sent, which the contract (device-audio.ts) makes the
+    // stream's liveness. None while paused, and none once the sandbox stops reading.
     let why = loop {
         let (allowed, now_paused) = {
             let now = config.borrow_and_update();

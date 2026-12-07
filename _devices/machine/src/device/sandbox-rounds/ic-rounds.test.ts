@@ -39,3 +39,36 @@ test("a round that throws is said under the round's name and still ends", async 
     expect(lines).toEqual(["test: skipped this round — docker is wedged"]);
     rounds.stop();
 });
+
+test("a nudge runs a round at once while waiting, and right after the one under way while one runs", async () => {
+    jest.useFakeTimers();
+    let started = 0;
+    let open: () => void = () => undefined;
+    const rounds = startRounds("test", () => undefined, 60_000, () => 60_000, async () => {
+        started += 1;
+        await new Promise<void>((resolve) => {
+            open = resolve;
+        });
+    });
+    rounds.nudge();
+    await advanceTimersByTimeAsync(1);
+    expect(started).toBe(1);
+    // Nudged while it runs: one more round as soon as it ends, not a minute on, and not two at once.
+    rounds.nudge();
+    rounds.nudge();
+    await advanceTimersByTimeAsync(1);
+    expect(started).toBe(1);
+    open();
+    await advanceTimersByTimeAsync(1);
+    expect(started).toBe(2);
+    open();
+    await advanceTimersByTimeAsync(59_999);
+    expect(started).toBe(2);
+    await advanceTimersByTimeAsync(1);
+    expect(started).toBe(3);
+    rounds.stop();
+    rounds.nudge();
+    open();
+    await advanceTimersByTimeAsync(120_000);
+    expect(started).toBe(3);
+});

@@ -125,6 +125,7 @@ const sliceCards = (
         (requestId, conversationId) => {
             if (conversationId !== undefined) {
                 cardSettled(requestId, conversationId);
+                whole().events.publish("card.settled", { conversationId, requestId });
             }
         },
         // Each card raised, answered and cancelled, so whether one ever reached a person is on file.

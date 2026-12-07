@@ -31,6 +31,7 @@ export const warmQuery = (key: string, band: WarmBand, query: WarmSpec): WarmTas
     key,
     band,
     have: () => heldInCache(toValue(query.queryKey)),
+    cached: () => queryClient.getQueryState([...toValue(query.queryKey)]) !== undefined,
     // No retry: a failed warm leaves nothing cached, so the next click retries for real and can surface the error. A
     // refusal of the person's access is the wish answered, not a failure the loader should pause for.
     read: () =>

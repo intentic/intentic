@@ -18,6 +18,7 @@ import {
     CARD_RENEW_BEFORE_MS,
     cardDue,
     createListing,
+    listingDueAt,
     REFUSED_RETRY_MS,
 } from "./directory-listing.js";
 import type { DirectoryAnnounced } from "@intentic/api-contract/ingress";
@@ -234,4 +235,43 @@ test("reads no-platform while listed on a daemon with no platform, and still ser
     expect(view.directory).toEqual({ state: "no-platform" });
     await listing.tick();
     expect(await listing.card()).toMatchObject({ seq: 1 });
+});
+
+test("says when a tick next has work of its own: the announce, its retry, the renewal, a withdraw; nothing while unlisted", async () => {
+    const { listing, clock, answers, path } = setup();
+    expect(await listing.dueAt()).toBeUndefined();
+    await listing.put(listingOf({}));
+    // Listed and never announced: due now.
+    expect(await listing.dueAt()).toBe(START);
+    await listing.tick();
+    const held = await openListingFile(path).read();
+    // Announced: the daily one, or the card's renewal, whichever falls first.
+    expect(await listing.dueAt()).toBe(Math.min(held.nextAt ?? Number.NaN, (held.card?.validUntil ?? 0) - CARD_RENEW_BEFORE_MS));
+    answers.withdraw.push({ kind: "unreachable", error: "timed out" });
+    await listing.put(listingOf({ listed: false }));
+    await listing.tick();
+    expect(await listing.dueAt()).toBe(clock.now + BACKOFF_FLOOR_MS);
+    clock.now += BACKOFF_FLOOR_MS;
+    await listing.tick();
+    // Withdrawn: nothing left to keep up, so no timer is set at all.
+    expect(await listing.dueAt()).toBeUndefined();
+    expect(listingDueAt({ listing: listingOf({}), card: null, withdraw: false }, false, START)).toBeUndefined();
+});
+
+test("once started, a tick sets the timer for what it left due, and none while nothing is", async () => {
+    jest.useFakeTimers();
+    try {
+        const { listing } = setup();
+        const stop = listing.start();
+        // The start's own tick, and this one after it: unlisted, neither leaves anything due.
+        await listing.tick();
+        expect(jest.getTimerCount()).toBe(0);
+        await listing.put(listingOf({}));
+        await listing.tick();
+        expect(jest.getTimerCount()).toBe(1);
+        stop();
+        expect(jest.getTimerCount()).toBe(0);
+    } finally {
+        jest.useRealTimers();
+    }
 });

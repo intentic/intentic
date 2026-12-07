@@ -1,6 +1,20 @@
 import { advanceTimersByTimeAsync } from "@intentic/testing/bun";
 import { LOCAL_SILENCE_MS } from "../../agent/run/decide/turn-timeouts.js";
-import { beforeDeadline, DEFAULT_TURN_TIMEOUTS, EXPIRED, expiredFrame, idleWait, SETTLED, turnLimitsOf, turnTimeoutsFor, turnWatchdog, watchedPull, withTurnCap } from "./turn-watchdog.js";
+import {
+    beforeDeadline,
+    DEFAULT_TURN_TIMEOUTS,
+    EXPIRED,
+    expiredFrame,
+    idleWait,
+    SETTLED,
+    turnLimitsOf,
+    turnTimeoutsFor,
+    type TurnWatchdog,
+    turnWatchdog,
+    watchedPull,
+    whenDue,
+    withTurnCap,
+} from "./turn-watchdog.js";
 
 // The clock's arithmetic at its edges, with the system time held still, and the waits it drives under fake timers.
 
@@ -87,27 +101,20 @@ test("an expiry names the deadline that passed, so a timed-out turn says whether
     expect(aborted.expiry()).toBe("the loop's own deadline passed 45s into the turn (the last event came 45s ago)");
 });
 
-test("an idle wait ends on a wake, and on its own time when nobody wakes it", async () => {
+test("an idle wait ends on a wake and on nothing else: it sets no timer of its own", async () => {
     jest.useFakeTimers();
     const wait = idleWait();
 
     let woke = false;
-    const parked = wait.park(1_000).then(() => {
+    const parked = wait.park().then(() => {
         woke = true;
     });
+    await advanceTimersByTimeAsync(3_600_000);
+    expect(woke).toBe(false);
+    expect(jest.getTimerCount()).toBe(0);
     wait.wake();
     await parked;
     expect(woke).toBe(true);
-
-    let timedOut = false;
-    const unwoken = wait.park(50).then(() => {
-        timedOut = true;
-    });
-    await advanceTimersByTimeAsync(49);
-    expect(timedOut).toBe(false);
-    await advanceTimersByTimeAsync(1);
-    await unwoken;
-    expect(timedOut).toBe(true);
 });
 
 test("a wake with nothing parked is dropped rather than ending the next wait early", async () => {
@@ -116,12 +123,12 @@ test("a wake with nothing parked is dropped rather than ending the next wait ear
     wait.wake();
 
     let ended = false;
-    const parked = wait.park(50).then(() => {
+    const parked = wait.park().then(() => {
         ended = true;
     });
     await advanceTimersByTimeAsync(10);
     expect(ended).toBe(false);
-    await advanceTimersByTimeAsync(40);
+    wait.wake();
     await parked;
     expect(ended).toBe(true);
 });
@@ -276,7 +283,6 @@ test("a caller's own deadline still runs while the clock is held", () => {
 
 test("a read held on a person outlasts the silence window, which runs again in full from the answer", async () => {
     jest.useFakeTimers();
-    // A window longer than a held wait's look, as the real one is, so the release is noticed before the window ends.
     const clock = turnWatchdog({ inactivityMs: 5_000, maxTurnMs: 600_000 });
     const answers: (string | typeof EXPIRED)[] = [];
     void beforeDeadline(new Promise<string>(() => {}), clock).then((value) => {
@@ -288,6 +294,8 @@ test("a read held on a person outlasts the silence window, which runs again in f
     const release = clock.hold();
     await advanceTimersByTimeAsync(60_000);
     expect(answers).toEqual([]);
+    // The timer set before the hold fired once at its deadline, found the clock held, and set none after it.
+    expect(jest.getTimerCount()).toBe(0);
 
     release();
     await advanceTimersByTimeAsync(4_999);
@@ -308,6 +316,7 @@ test("a pull on a held clock parks without expiring, and expires a whole window 
     });
     await advanceTimersByTimeAsync(30_000);
     expect(answers).toEqual([]);
+    expect(jest.getTimerCount()).toBe(0);
 
     release();
     await advanceTimersByTimeAsync(4_999);
@@ -315,6 +324,114 @@ test("a pull on a held clock parks without expiring, and expires a whole window 
     await advanceTimersByTimeAsync(1);
     await pulled;
     expect(answers).toEqual([EXPIRED]);
+});
+
+// 2026-12-07: a held clock's waits looked again every second for as long as a card stayed open. The release is what
+// wakes them now, so a window shorter than that second is still kept to the millisecond.
+const heldWaits = {
+    "a pull": (clock: TurnWatchdog) => watchedPull({ take: (): string | undefined => undefined, settled: () => false, clock, wait: idleWait() })(),
+    "a stream read": (clock: TurnWatchdog) => beforeDeadline(new Promise<string>(() => {}), clock),
+};
+
+test.each(Object.entries(heldWaits))("%s on a card open for hours sets no timer, and meets a window shorter than a second from the answer", async (_, wait) => {
+    jest.useFakeTimers();
+    const clock = turnWatchdog({ inactivityMs: 100, maxTurnMs: 600_000 });
+    const release = clock.hold();
+    const answers: (string | typeof EXPIRED | typeof SETTLED)[] = [];
+    const waited = wait(clock).then((value) => {
+        answers.push(value);
+    });
+
+    await advanceTimersByTimeAsync(3 * 3_600_000);
+    expect(jest.getTimerCount()).toBe(0);
+
+    release();
+    await advanceTimersByTimeAsync(99);
+    expect(answers).toEqual([]);
+    await advanceTimersByTimeAsync(1);
+    await waited;
+    expect(answers).toEqual([EXPIRED]);
+});
+
+// An ACP stop's grace while a card is open: the grace is the wait's own deadline, and the hold does not suspend it.
+test("a pull's own deadline still ends its wait while the clock is held", async () => {
+    jest.useFakeTimers();
+    const clock = turnWatchdog({ inactivityMs: 100, maxTurnMs: 10_000 });
+    clock.hold();
+    const graceEnds = Date.now() + 20;
+    const answers: (string | typeof EXPIRED | typeof SETTLED)[] = [];
+    const pulled = watchedPull({ take: (): string | undefined => undefined, settled: () => false, clock, wait: idleWait(), until: () => graceEnds })().then(
+        (value) => {
+            answers.push(value);
+        },
+    );
+
+    await advanceTimersByTimeAsync(19);
+    expect(answers).toEqual([]);
+    await advanceTimersByTimeAsync(1);
+    await pulled;
+    expect(answers).toEqual([EXPIRED]);
+});
+
+// A foreground shell's announced wait pushed the window out; the activity after it ends pulls it back in, and a wait
+// armed on the far deadline is told rather than sleeping past the near one.
+test("a touch pulling in a window an announced wait pushed out wakes the wait at the nearer deadline", async () => {
+    jest.useFakeTimers();
+    const clock = turnWatchdog({ inactivityMs: 100, maxTurnMs: 600_000 });
+    clock.extendPast(Date.now() + 10_000);
+    const answers: (string | typeof EXPIRED)[] = [];
+    void beforeDeadline(new Promise<string>(() => {}), clock).then((value) => {
+        answers.push(value);
+    });
+
+    await advanceTimersByTimeAsync(50);
+    clock.touch();
+    await advanceTimersByTimeAsync(99);
+    expect(answers).toEqual([]);
+    await advanceTimersByTimeAsync(1);
+    expect(answers).toEqual([EXPIRED]);
+});
+
+test("the clock tells its listeners when the deadline comes back or moves sooner, and only then", () => {
+    jest.setSystemTime(START);
+    const clock = turnWatchdog({ inactivityMs: 100, maxTurnMs: 10_000 });
+    let told = 0;
+    const unsubscribe = clock.onSooner(() => {
+        told += 1;
+    });
+
+    // Moves that put the deadline later, or suspend it, tell nobody: a wait finds them when its timer fires.
+    jest.setSystemTime(START + 10);
+    clock.touch();
+    clock.extendPast(START + 5_000);
+    const first = clock.hold();
+    const second = clock.hold();
+    first();
+    expect(told).toBe(0);
+
+    // The last release brings the deadline back.
+    second();
+    expect(told).toBe(1);
+
+    // A touch after the announced wait pulls the window back in.
+    jest.setSystemTime(START + 20);
+    clock.touch();
+    expect(told).toBe(2);
+
+    unsubscribe();
+    clock.hold()();
+    expect(told).toBe(2);
+});
+
+test("a wait past the longest timer is set to that timer, not to one that fires at once", () => {
+    jest.useFakeTimers();
+    const set = jest.spyOn(globalThis, "setTimeout");
+    try {
+        whenDue({ remaining: () => 40 * 24 * 3_600_000, onSooner: () => () => {} }, () => {})();
+        expect(set.mock.calls.map(([, ms]) => ms)).toEqual([2_147_483_647]);
+    } finally {
+        set.mockRestore();
+    }
 });
 
 // What a vendor's announced wait has to fit inside: the cap alone, however far the silence window was moved.

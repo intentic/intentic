@@ -22,12 +22,16 @@ export const approvalsAttention = sandboxPoll<QueueSnapshot | undefined>({
     everyMs: 10 * 60_000,
     initial: () => undefined,
     read: async (api) => {
-        // Past the host's cache: the page refreshes this after a press, and a cached answer would leave the badge up.
+        // Past the host's cache: the page refreshes this after a press, and a cached answer would leave the badge up. Kept
+        // while the poll lives: unobserved and read every ten minutes, each entry was collected after five and added back
+        // at the next read, and collected once more in a hidden tab after the backstop had stopped.
         const [list, hooks] = await Promise.all([
-            api.sandbox.fetch({ ...approvalsQuery(), staleTime: 0 }),
+            api.sandbox.fetch({ ...approvalsQuery(), staleTime: 0, gcTime: Number.POSITIVE_INFINITY }),
             // Refused below maintainer, where there is no yes to give. Above it, a failed read fails the poll, which then
             // keeps what it last saw rather than dropping the waiting hook sets.
-            tierAtLeast(api.sandbox.role(), `maintainer`) ? api.sandbox.fetch({ ...hookRequestsQuery(), staleTime: 0 }) : undefined,
+            tierAtLeast(api.sandbox.role(), `maintainer`)
+                ? api.sandbox.fetch({ ...hookRequestsQuery(), staleTime: 0, gcTime: Number.POSITIVE_INFINITY })
+                : undefined,
         ]);
         return { list, hooks };
     },

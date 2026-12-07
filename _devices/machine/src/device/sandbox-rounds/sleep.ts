@@ -130,6 +130,31 @@ export interface Sleepers {
 
 export const newSleepers = (): Sleepers => ({ slugs: new Set(), counted: 0 });
 
+/* A CHANGE TO WHO SLEEPS IS TOLD, NOT LOOKED FOR (2026-12-07). Its readers used to wait on timers: a link whose sandbox
+   slept looked at the set every 5 s, and the wake round, with nothing asleep, woke every 15 s to find nothing to ask.
+   Every writer of a set now says when it changed it (`sleepersChanged`), and a reader that waits on the set hears that
+   (`onSleepersChange`): a link dials the moment its sandbox is no longer taken for asleep, and the wake round asks the
+   moment something falls asleep. */
+const hearers = new WeakMap<Sleepers, Set<() => void>>();
+
+// Calls `hear` after each change to `sleepers`, until the answer is called.
+export const onSleepersChange = (sleepers: Sleepers, hear: () => void): (() => void) => {
+    const held = hearers.get(sleepers) ?? new Set<() => void>();
+    hearers.set(sleepers, held);
+    // Its own entry, so one hearer added twice is two, and each answer removes only its own.
+    const entry = (): void => hear();
+    held.add(entry);
+    return () => void held.delete(entry);
+};
+
+// Said by whatever just changed `sleepers` (the keeper's listing and sleeps, the wake round's starts).
+export const sleepersChanged = (sleepers: Sleepers): void => {
+    // A hearer that stops hearing inside its call (a wait that ends) is skipped from then on, which a Set allows.
+    for (const hear of hearers.get(sleepers) ?? []) {
+        hear();
+    }
+};
+
 /* THIS PROCESS'S ONE SET OF SLEEPERS (2026-12-04). The keeper and its wake round write it (keeper.ts `startKeeper`), and
    the device links (connection.ts) and file sync (mirror.ts) read it, so a sandbox the keeper knows is asleep is waited
    for rather than dialled. Before, only the keeper read it: its link sat on the dial ladder all night, the tray read
@@ -180,6 +205,9 @@ export const runSleep = async (sleepers: Sleepers, seams: SleepSeams, said: Map<
         log(`keeper ${slug}: ${unneeded}, so it is asleep; ${after}`);
     }
     sleepers.counted = Math.max(sleepers.counted, sleepers.slugs.size);
+    if (reading.slept.length > 0) {
+        sleepersChanged(sleepers);
+    }
     return reading.slept;
 };
 
@@ -226,12 +254,18 @@ const askHeldOrPlain = async (state: WakeState, holds: boolean, seams: WakeSeams
     return plain;
 };
 
+// How long until the round owes a look with nothing known asleep: the idle look, or the end of an unavailable ic's wait.
+// A sleep the keeper makes meanwhile is told (`sleepersChanged`) and brings the round forward (startWakeRound).
+const untilDue = (state: WakeState, sleepers: Sleepers, now: number): number =>
+    now < state.unavailableUntil ? state.unavailableUntil - now : sleeping(sleepers) ? WAKE_POLL_MS : Math.max(0, state.nextIdlePollAt - now);
+
 // One look: ask only while something sleeps, or once per IDLE_POLL_MS for a sleep this agent did not see. Answers how
-// long until the next look: at once after an ask the platform held, else WAKE_POLL_MS.
+// long until the next look: at once after an ask the platform held; WAKE_POLL_MS after a plain one while something
+// sleeps (an ic or a platform from before the held ask); else when the idle look is due.
 export const runWakeRound = async (state: WakeState, sleepers: Sleepers, seams: WakeSeams, log: Log): Promise<number> => {
     const now = seams.now();
     if (now < state.unavailableUntil || (!sleeping(sleepers) && now < state.nextIdlePollAt)) {
-        return WAKE_POLL_MS;
+        return untilDue(state, sleepers, now);
     }
     state.nextIdlePollAt = now + IDLE_POLL_MS;
     // Only an ask about something asleep is held: the idle look is for a sleep made by hand, and waits on nothing.
@@ -244,6 +278,7 @@ export const runWakeRound = async (state: WakeState, sleepers: Sleepers, seams: 
         }
         started.add(slug);
         sleepers.slugs.delete(slug);
+        sleepersChanged(sleepers);
         log(alarm ? `keeper ${slug}: something it scheduled is due, so it is starting ahead of it.` : `keeper ${slug}: somebody opened it, so it is starting again.`);
         seams.poke(slug);
     };
@@ -262,7 +297,7 @@ export const runWakeRound = async (state: WakeState, sleepers: Sleepers, seams: 
             state.said.set(":wakes", reading.unavailable);
             log(`keeper: this machine's ic cannot wake sleeping sandboxes yet (${reading.unavailable}); start one with \`intentic-machine sandbox start <slug>\`.`);
         }
-        return WAKE_POLL_MS;
+        return untilDue(state, sleepers, seams.now());
     }
     state.said.delete(":wakes");
     for (const slug of reading.woke) {
@@ -280,22 +315,40 @@ export const runWakeRound = async (state: WakeState, sleepers: Sleepers, seams: 
             }
             sleepers.slugs.clear();
         }
+        sleepersChanged(sleepers);
     }
-    return reading.held ? Math.max(HELD_REPOLL_MS, HELD_SPACING_MS - (seams.now() - now)) : WAKE_POLL_MS;
+    return reading.held ? Math.max(HELD_REPOLL_MS, HELD_SPACING_MS - (seams.now() - now)) : untilDue(state, sleepers, seams.now());
 };
 
 export const startWakeRound = (log: Log, sleepers: Sleepers, seams: WakeSeams): Rounds => {
     const state = newWakeState();
     let next = WAKE_POLL_MS;
-    return startRounds(
+    // Whether the round waits for the idle look, having found nothing asleep: a sleep told meanwhile asks at once.
+    let idle = false;
+    const rounds = startRounds(
         "keeper wakes",
         log,
         WAKE_POLL_MS,
         () => next,
         async () => {
+            idle = false;
             // A round that throws is paced as one the platform did not hold.
             next = WAKE_POLL_MS;
             next = await runWakeRound(state, sleepers, seams, log);
+            idle = !sleeping(sleepers);
         },
     );
+    const unhear = onSleepersChange(sleepers, () => {
+        if (idle && sleeping(sleepers)) {
+            idle = false;
+            rounds.nudge();
+        }
+    });
+    return {
+        stop: () => {
+            unhear();
+            rounds.stop();
+        },
+        running: rounds.running,
+    };
 };

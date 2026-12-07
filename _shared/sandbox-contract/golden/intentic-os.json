@@ -15,12 +15,13 @@
       "image": "ghcr.io/intentic/os:stable",
       "booted": { "image": "ghcr.io/intentic/os:stable", "version": "2026.10.13.0", "digest": "sha256:9a1b2c3d4e5f60718293a4b5c6d7e8f9a0b1c2d3e4f5061728394a5b6c7d8e9f", "timestamp": "2026-10-13T09:12:00Z" },
       "staged": null,
-      "rollback": { "image": "ghcr.io/intentic/os:stable", "version": "2026.10.06.0", "digest": "sha256:0f1e2d3c4b5a69788796a5b4c3d2e1f00f1e2d3c4b5a69788796a5b4c3d2e1f0", "timestamp": null },
+      "rollback": { "image": "ghcr.io/intentic/os:stable", "version": "2026.10.14.0", "digest": "sha256:1111111111111111111111111111111111111111111111111111111111111111", "timestamp": null },
       "rollbackQueued": false,
       "rebootRequired": false,
       "health": { "verdict": "green", "failed": [] },
       "isolation": "auto",
-      "vmRuntime": true
+      "vmRuntime": true,
+      "failedUpdate": { "version": "2026.10.14.0", "digest": "sha256:1111111111111111111111111111111111111111111111111111111111111111", "at": 1791240330000 }
     },
     {
       "os": "intentic-os",
@@ -35,7 +36,8 @@
       "rebootRequired": true,
       "health": { "verdict": "red", "failed": ["sandbox work is not running", "dockerd did not answer"] },
       "isolation": "vm",
-      "vmRuntime": false
+      "vmRuntime": false,
+      "failedUpdate": null
     },
     {
       "os": "intentic-os",
@@ -50,12 +52,14 @@
       "rebootRequired": true,
       "health": { "verdict": "unknown", "failed": [] },
       "isolation": "container",
-      "vmRuntime": false
+      "vmRuntime": false,
+      "failedUpdate": null
     }
   ],
   "updateCheck": [
-    { "available": true, "version": "2026.10.20.0", "digest": "sha256:2222222222222222222222222222222222222222222222222222222222222222" },
-    { "available": false, "version": null, "digest": null }
+    { "available": true, "version": "2026.10.20.0", "digest": "sha256:2222222222222222222222222222222222222222222222222222222222222222", "failed": null },
+    { "available": false, "version": null, "digest": null, "failed": null },
+    { "available": false, "version": null, "digest": null, "failed": { "version": "2026.10.14.0", "digest": "sha256:1111111111111111111111111111111111111111111111111111111111111111" } }
   ],
   "networkStatus": [
     { "connected": true, "kind": "wifi", "name": "Home Fiber", "signal": 72 },
@@ -181,5 +185,17 @@
     { "sandbox": { "slug": "home", "id": "box-a", "trusted": true } },
     { "sandbox": { "slug": "work", "id": null, "trusted": false } },
     { "sandbox": null }
+  ],
+  "recovery": [
+    {
+      "recoveryKeys": [
+        { "volume": "/dev/nvme0n1p3", "uuid": "0b7c5f0e-1d5e-4a8e-9c47-1c1f2b3a4d5e", "key": "fhcdcbtb-ldtfnkbl-vrtnnubh-ihgthrgl-dukcretr-lkuvnbvg-kfgtbrdb-dnhjiudn" }
+      ],
+      "createdAt": "2026-12-07T10:00:00Z",
+      "acknowledged": false,
+      "bootMenu": { "user": "root", "password": "k7wq-3mzd-p9xa-hc2v-nr4t-ye8b" }
+    },
+    { "recoveryKeys": [], "createdAt": null, "acknowledged": true, "bootMenu": { "user": "root", "password": "k7wq-3mzd-p9xa-hc2v-nr4t-ye8b" } },
+    { "recoveryKeys": [], "createdAt": null, "acknowledged": false, "bootMenu": null }
   ]
 }

@@ -61,6 +61,7 @@ export const recheckHandedPorts = (deps: HandedPortsDeps & { readonly scanPorts:
     if (delay === undefined) {
         return;
     }
+    // allow(product-polling): a socket starting to listen is announced to nobody; four looks, further apart each time, while a job left for the person listens nowhere, then none.
     const timer = setTimeout(() => {
         if (portlessHandedJobs(deps.conversations).length === 0) {
             return;

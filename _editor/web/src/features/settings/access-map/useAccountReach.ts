@@ -66,6 +66,7 @@ export function useAccountReach() {
                     ...reachQuery(sandbox.id, true),
                     enabled: stillOf(sandbox) === undefined,
                     staleTime: FRESH_MS,
+                    // allow(product-polling): each sandbox's reach is read across sandboxes, to which this window holds no event stream; Vue Query pauses it out of sight
                     refetchInterval: REREAD_MS,
                     refetchOnWindowFocus: true,
                     retry: false,

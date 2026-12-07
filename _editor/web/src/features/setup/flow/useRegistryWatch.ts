@@ -3,6 +3,7 @@ import type { SandboxSummary } from "@intentic/api-contract";
 import { usePoll } from "@intentic/ui/async";
 import { ref, type Ref } from "vue";
 import { track } from "../../../app/analytics";
+import { onScreen } from "../../../workbench/window/onScreen";
 import type { useSandbox } from "../../../client/sandbox/useSandbox";
 import type { HostedWaitView } from "../hostedWait";
 import { setupFailedEvent, setupReportView } from "../setupReport";
@@ -147,9 +148,10 @@ export const useRegistryWatch = ({ sandbox, row, hosted, mintedFor }: RegistryWa
         }
     };
 
-    // For the life of the scope; a hidden tab (the whole install, inside the app) throttles the interval to far longer,
-    // so the poll checks at once on a return.
-    usePoll({ everyMs: POLL_MS, check, immediate: false }).start();
+    // For the life of the scope, paused while the window is out of sight (the whole install, run in a terminal): the
+    // reader is shown nothing until they come back, and the poll checks at once on a return.
+    // allow(product-polling): the platform's registry, which pushes nothing to a browser; paused out of sight, checked at once on return
+    usePoll({ everyMs: POLL_MS, check, immediate: false, visible: onScreen }).start();
 
     return { status, check };
 };

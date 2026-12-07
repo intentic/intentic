@@ -14,6 +14,7 @@ import {
     readWakesRun,
     refusedFlag,
     runWakeRound,
+    sleepersChanged,
     sleepArgs,
     sleepMinutesOf,
     startWakeRound,
@@ -284,10 +285,10 @@ describe("the wake round", () => {
         // A platform from before the held ask, which answers at once: today's pace.
         expect(await round(NOW + 3 * MIN)).toBe(WAKE_POLL_MS);
         expect(await round(NOW + 4 * MIN)).toBe(WAKE_POLL_MS);
-        // Nothing asleep and the idle look not due: nothing asked, and the round ticks at its pace.
+        // Nothing asleep and the idle look not due: nothing asked, and the next round is the idle look, not a tick before it.
         sleepers.slugs.clear();
         sleepers.counted = 0;
-        expect(await round(NOW + 4 * MIN + 1)).toBe(WAKE_POLL_MS);
+        expect(await round(NOW + 4 * MIN + 1)).toBe(IDLE_POLL_MS - 1);
     });
 
     test("an ic that refuses --wait is asked again at once without it, never read as one that cannot wake, and plainly for an hour", async () => {
@@ -392,6 +393,42 @@ describe("the wake round", () => {
             await advanceTimersByTimeAsync(1);
             expect(asks).toHaveLength(4);
             rounds.stop();
+        } finally {
+            jest.useRealTimers();
+        }
+    });
+
+    // (2026-12-07) With nothing asleep the round used to wake every fifteen seconds to find nothing to ask. It now sleeps
+    // until the idle look, and a sleep the keeper tells (`sleepersChanged`) has it ask, held, at once.
+    test("with nothing asleep nothing runs until the idle look, and a sleep the keeper tells is asked about at once", async () => {
+        jest.useFakeTimers();
+        try {
+            const sleepers = newSleepers();
+            const asks: (readonly string[])[] = [];
+            let clock = NOW;
+            const rounds = startWakeRound(() => undefined, sleepers, {
+                wakes: async (args) => {
+                    asks.push(args);
+                    return await Promise.resolve(run([{ asleep: sleepers.slugs.size }]));
+                },
+                poke: () => undefined,
+                now: () => clock,
+            });
+            clock += WAKE_POLL_MS;
+            await advanceTimersByTimeAsync(WAKE_POLL_MS);
+            expect(asks).toEqual([WAKES_ARGS]);
+            // One timer, the idle look's: nothing in between.
+            expect(jest.getTimerCount()).toBe(1);
+            clock += 2 * MIN;
+            await advanceTimersByTimeAsync(2 * MIN);
+            expect(asks).toHaveLength(1);
+            // The keeper puts a sandbox to sleep and says so.
+            sleepers.slugs.add(SLUG);
+            sleepersChanged(sleepers);
+            await advanceTimersByTimeAsync(1);
+            expect(asks).toEqual([WAKES_ARGS, HELD_WAKES_ARGS]);
+            rounds.stop();
+            expect(jest.getTimerCount()).toBe(0);
         } finally {
             jest.useRealTimers();
         }

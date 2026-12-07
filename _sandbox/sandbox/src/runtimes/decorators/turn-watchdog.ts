@@ -2,7 +2,6 @@
 // cap. Only the clock and the wait live here; what a loop does once one passes (cancel, kill, refuse) stays its own, since
 // each vendor stops differently.
 
-import { within } from "@intentic/base/async";
 import { opt } from "../../opt.js";
 import { CAP_WHILE_ACTIVE } from "../../agent/run/frames/cap-words.js";
 import { LOCAL_SILENCE_MS } from "../../agent/run/decide/turn-timeouts.js";
@@ -59,6 +58,11 @@ export interface TurnWatchdog {
     // Milliseconds until the nearer deadline, or `until` (epoch ms) if that comes first; zero or less means one passed.
     // Infinite while the clock is held and no `until` is given.
     readonly remaining: (until?: number) => number;
+    // Calls `listener` whenever the nearer deadline comes back or moves sooner, the moves a wait armed on `remaining()`
+    // would otherwise miss: the last hold released (an endless wait becomes a finite one), or a touch pulling in a
+    // silence window an announced wait had pushed out. Every other move puts the deadline later, which the wait finds when
+    // its timer fires and it reads the clock again (whenDue). Returns the unsubscribe.
+    readonly onSooner: (listener: () => void) => () => void;
     // Milliseconds until the hard cap alone, whatever the silence window says: what a wait the vendor announced (a
     // retry's next attempt) must fit inside for the turn to still be running when it comes.
     readonly capRemaining: () => number;
@@ -86,11 +90,26 @@ export const turnWatchdog = (timeouts: TurnTimeouts): TurnWatchdog => {
     // Holds open now, and when the first of them was taken.
     let holds = 0;
     let heldSince = startedAt;
+    const listeners = new Set<() => void>();
+    const sooner = (): void => {
+        // The listeners as they stand now: one that re-arms subscribes again, and a Set iterated live would call that
+        // new subscription in the same pass, again and again.
+        const told = Array.from(listeners);
+        for (const listener of told) {
+            listener();
+        }
+    };
     return {
         ...opt("local", timeouts.local === true ? true : undefined),
         touch: () => {
+            const before = inactivityDeadline;
             lastActivity = Date.now();
             inactivityDeadline = lastActivity + timeouts.inactivityMs;
+            // Sooner only after an announced wait pushed the window out (a foreground shell, a retry): every other touch
+            // moves it later, so the frames a turn streams tell nobody.
+            if (holds === 0 && inactivityDeadline < before && inactivityDeadline < turnDeadline) {
+                sooner();
+            }
         },
         extendPast: (instant) => {
             inactivityDeadline = Math.max(inactivityDeadline, instant + timeouts.inactivityMs);
@@ -114,9 +133,18 @@ export const turnWatchdog = (timeouts: TurnTimeouts): TurnWatchdog => {
                 turnDeadline += now - heldSince;
                 lastActivity = now;
                 inactivityDeadline = Math.max(inactivityDeadline, now + timeouts.inactivityMs);
+                sooner();
             };
         },
         remaining: (until = Number.POSITIVE_INFINITY) => (holds > 0 ? until : Math.min(inactivityDeadline, turnDeadline, until)) - Date.now(),
+        onSooner: (listener) => {
+            // Wrapped, so the same function subscribed twice is two subscriptions, each with its own unsubscribe.
+            const entry = (): void => listener();
+            listeners.add(entry);
+            return () => {
+                listeners.delete(entry);
+            };
+        },
         capRemaining: () => (holds > 0 ? Number.POSITIVE_INFINITY : turnDeadline - Date.now()),
         expiry: () => {
             const now = Date.now();
@@ -161,18 +189,48 @@ export const expiredFrame = (clock: Pick<TurnWatchdog, "capRemaining" | "expiry"
     return { kind: "error", ...opt("code", code), message: said(clock.expiry()), own: true };
 };
 
-// How long a wait on a held clock sleeps before it looks again. A timer cannot be set for ever, and the release restarts
-// the silence window a whole window out, so a look this often re-arms well before the next deadline.
-const HELD_LOOK_MS = 1_000;
+// The longest a timer can be set for (2^31 - 1 ms, about 24.8 days): one set longer fires at once. A wait past it is cut
+// to it, and on firing finds its deadline still ahead and is set again, once in 24.8 days: a deadline, not a look.
+const LONGEST_TIMER_MS = 2_147_483_647;
 
-// The timer for a wait of `ms`: a held clock's endless wait becomes a look again.
-const timerFor = (ms: number): number => (Number.isFinite(ms) ? Math.max(0, ms) : HELD_LOOK_MS);
+/**
+ * Calls `due` once the clock's nearer deadline, or `until` (epoch ms) if that comes first, may have come: a timer set to
+ * what remains now, or at once when the deadline comes back or moves sooner (onSooner: the last hold released). A held
+ * clock with no `until` sets no timer at all, so a card open for hours wakes nothing until it is answered. `due` reads
+ * the clock again, since activity may have moved the deadline later meanwhile, and calls this again to wait on: armed
+ * once per deadline that activity moved, never on each touch, which would churn a timer per frame. Returns the cancel.
+ */
+export const whenDue = (
+    clock: Pick<TurnWatchdog, "remaining" | "onSooner">,
+    due: () => void,
+    until?: number,
+    options?: { readonly unref?: boolean },
+): (() => void) => {
+    let timer: ReturnType<typeof setTimeout> | undefined;
+    const stop = (): void => {
+        clearTimeout(timer);
+        unsubscribe();
+    };
+    const fire = (): void => {
+        stop();
+        due();
+    };
+    const unsubscribe = clock.onSooner(fire);
+    const ms = clock.remaining(until);
+    if (Number.isFinite(ms)) {
+        timer = setTimeout(fire, Math.min(Math.max(0, ms), LONGEST_TIMER_MS));
+        if (options?.unref === true) {
+            timer.unref();
+        }
+    }
+    return stop;
+};
 
-// A loop's idle wait: parked until a producer wakes it or the time runs out, whichever is first. A wake with nothing
-// parked is dropped, since the loop re-reads its queue before it parks again.
+// A loop's idle wait: parked until something wakes it, a producer with something to take or the clock (whenDue). A wake
+// with nothing parked is dropped, since the loop re-reads its queue before it parks again.
 export interface IdleWait {
     readonly wake: () => void;
-    readonly park: (ms: number) => Promise<void>;
+    readonly park: () => Promise<void>;
 }
 
 export const idleWait = (): IdleWait => {
@@ -180,14 +238,10 @@ export const idleWait = (): IdleWait => {
     let resolveWake: () => void = idle;
     return {
         wake: () => resolveWake(),
-        park: async (ms) => {
-            await within(
-                new Promise<void>((resolve) => {
-                    resolveWake = resolve;
-                }),
-                ms,
-                undefined,
-            );
+        park: async () => {
+            await new Promise<void>((resolve) => {
+                resolveWake = resolve;
+            });
             resolveWake = idle;
         },
     };
@@ -213,26 +267,29 @@ export const watchedPull =
             if (source.settled()) {
                 return SETTLED;
             }
-            const ms = source.clock.remaining(source.until?.());
-            if (ms <= 0) {
+            const until = source.until?.();
+            if (source.clock.remaining(until) <= 0) {
                 return EXPIRED;
             }
-            await source.wait.park(timerFor(ms));
+            // Each pass follows a producer's wake or the deadline (or a release) coming, never a look of its own.
+            const stop = whenDue(source.clock, source.wait.wake, until);
+            await source.wait.park();
+            stop();
         }
     };
 
 // One pull from a vendor stream raced against the turn's nearer deadline; a pull that loses keeps running, so the caller
-// owns catching it. The deadline is read again whenever the timer fires rather than trusted: a hold taken or released
-// while the pull waits moves it.
+// owns catching it. The deadline is read again whenever it comes rather than trusted: activity moves it later, and a
+// hold taken while the pull waits suspends it until the release.
 export const beforeDeadline = async <T>(pending: Promise<T>, clock: TurnWatchdog): Promise<T | typeof EXPIRED> => {
-    let timer: ReturnType<typeof setTimeout> | undefined;
+    let stop = (): void => {};
     const expired = new Promise<typeof EXPIRED>((resolve) => {
         const look = (): void => {
-            timer = setTimeout(() => (clock.remaining() <= 0 ? resolve(EXPIRED) : look()), timerFor(clock.remaining()));
+            stop = whenDue(clock, () => (clock.remaining() <= 0 ? resolve(EXPIRED) : look()));
         };
         look();
     });
     const result = await Promise.race([pending, expired]);
-    clearTimeout(timer);
+    stop();
     return result;
 };

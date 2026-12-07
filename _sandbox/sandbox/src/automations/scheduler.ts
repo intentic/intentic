@@ -4,10 +4,14 @@ import type { Zone } from "@intentic/sandbox-contract/time/zone";
 import { cronOptions, wallClockIn } from "@intentic/sandbox-contract/time/zone";
 import type { Services } from "../composition.js";
 import { reposOf } from "../conversations/registry/agents-store.js";
-import type { AutomationRecord } from "./automations-store.js";
+import { type AutomationRecord, automationsDocument } from "./automations-store.js";
 import type { ScheduleMark } from "./schedule-coverage.js";
 import { nextDueAfter, nextRunOf, sandboxZone, zoneOf } from "./schedule-zone.js";
 import { type DueAt, nudgedPass } from "../workload/nudged-pass.js";
+import { subscribeWorkspaceChanges } from "../workspace/watch/workspace-watch.js";
+import { onSettingsFileChange } from "../settings/settings-store.js";
+import { onRuntimeChange } from "../seams/runtime-feed.js";
+import { onMachineWoke } from "../system/resources/loop/loop-watchdog.js";
 import { expireAutomation } from "./watch/fire-targets.js";
 import { forgetHeldWake } from "./durable/fire-admission.js";
 import { withdrawApprovalPush } from "./held-wake-answers.js";
@@ -16,8 +20,8 @@ import { fireAutomation, runHeldWake, recordHeldWake } from "./fire/automation-f
 export interface AutomationsScheduler {
     readonly start: () => void;
     readonly stop: () => void;
-    // One poll pass over the manifest; `start` runs it on an interval. A call while a pass still runs joins that pass.
-    // Exposed for tests.
+    // One pass over the manifest; `start` runs one, then one on each nudge and at each instant a pass knew falls due. A
+    // call while a pass still runs joins that pass. Exposed for tests.
     readonly tick: (now?: number) => Promise<void>;
     // A pass soon, or once more after the one running: what a turn settling or an automation saved asks for, since
     // either may have made something due now (a countdown hold waiting for quiet, a schedule saved inside this window).
@@ -222,6 +226,11 @@ const fleetFor = (services: Services, trigger: Trigger["kind"] | undefined, auto
 // retired one-time wake still releases: it was switched off by the very fire now waiting in the queue.
 // A countdown still running reports its end to `due`, so the pass is woken on it rather than up to a poll late; one past
 // it that waits for quiet is woken by the turn settling or the land that brings it (createAutomationsScheduler.nudge).
+// The instant a held wake waiting for quiet gets it by the clock alone: a repair's lands falling quiet, or its cap. A wake
+// waiting for live turns gets it from the last one settling, which nudges (undefined).
+const quietAt = (trigger: Trigger["kind"] | undefined, fleet: { readonly lastLand: number; readonly autoRunAt: number }): number | undefined =>
+    trigger === "workspace" ? Math.min(fleet.lastLand + LAND_QUIET_MS, fleet.autoRunAt + LAND_QUIET_CAP_MS) : undefined;
+
 const releaseCountdownHolds = async (services: Services, now: number, due: DueAt): Promise<void> => {
     // `list` shows a countdown only on a hold the daemon minted, and the release checks it again as it takes the hold out.
     for (const held of await services.heldWakes.list()) {
@@ -233,7 +242,12 @@ const releaseCountdownHolds = async (services: Services, now: number, due: DueAt
             continue;
         }
         const automation = await services.automations.get(held.automationId);
-        if (!heldWakeQuiet(automation?.trigger.kind, now, fleetFor(services, automation?.trigger.kind, held.autoRunAt))) {
+        const fleet = fleetFor(services, automation?.trigger.kind, held.autoRunAt);
+        if (!heldWakeQuiet(automation?.trigger.kind, now, fleet)) {
+            const quiet = quietAt(automation?.trigger.kind, fleet);
+            if (quiet !== undefined) {
+                due(quiet);
+            }
             continue;
         }
         // Only the release that takes the entry runs it: an approval racing this pass has already fired it.
@@ -250,18 +264,46 @@ const releaseCountdownHolds = async (services: Services, now: number, due: DueAt
     }
 };
 
-// Polls the manifest and fires whatever came due since the last pass; fires run detached, since a turn can outlast many
-// polls. Event automations fire from the fire route instead.
-// Every pass of a started scheduler also sets one timer for the soonest moment due within a poll (schedule-zone.ts) or
-// countdown ending, so a schedule fires on its minute rather than up to a poll late. A turn settling, a land and an
-// automation saved nudge a pass at once (boot-schedulers.ts, 2026-10-20): a held wake waiting for no live turn went on
-// the next thirty-second pass after the last turn ended, and a schedule saved due inside the current window was armed
-// only at the next pass. The interval stays as the backstop for anything those miss.
+// What can move a schedule's moment besides a save and a settled turn (boot-schedulers.ts nudges those): the manifest
+// edited by hand or arriving with a definition, the sandbox's zone every schedule without its own is read on, a
+// countdown hold filed by a fire outside a pass, and the machine waking from a sleep. Answers the unsubscribe.
+const scheduleChanges = (services: Services, changed: () => void): (() => void) => {
+    const stops = [
+        subscribeWorkspaceChanges((paths) => {
+            if (paths.includes(automationsDocument.path)) {
+                changed();
+            }
+        }),
+        onSettingsFileChange(services.sandboxSettings, changed),
+        // The held-wakes store publishes `approvals` as it files a hold, a countdown's among them.
+        onRuntimeChange((domains) => {
+            if (domains.includes("approvals")) {
+                changed();
+            }
+        }),
+        // The due timer runs on the monotonic clock, which stands still while the host sleeps: woken, the pass reads the
+        // wall clock again and fires what came due meanwhile, where the timer alone would ring the whole sleep late.
+        onMachineWoke(changed),
+    ];
+    return () => {
+        for (const stop of stops) {
+            stop();
+        }
+    };
+};
+
+// Reads the manifest and fires whatever came due since the last pass; fires run detached, since a turn can outlast many
+// passes. Event automations fire from the fire route instead.
+// Every pass of a started scheduler sets one timer for the soonest moment anything it walked falls due (schedule-zone.ts):
+// a schedule's next run, a countdown ending, a repair's lands falling quiet, an end date. A turn settling and an
+// automation saved nudge a pass at once (boot-schedulers.ts, 2026-10-20), and so do the changes the start subscribes to:
+// a hand edit of the manifest, the sandbox's zone, a countdown hold filed, the machine waking. There is no backstop
+// interval (2026-12-07): the thirty-second pass it kept woke an idle sandbox to find nothing due.
 // What happened while nothing was running is the start's to settle (`catchUp`): a host or platform outage can miss even
 // a promised alarm. Each schedule that missed a moment fires ONCE, however many it missed, late and saying so, through
 // the same gates as any fire: the sessions bar, the guard, an approval hold. A
 // schedule asks for its work to be done regularly, not for a backlog to be replayed.
-export const createAutomationsScheduler = (services: Services, intervalMs = 30_000): AutomationsScheduler => {
+export const createAutomationsScheduler = (services: Services): AutomationsScheduler => {
     // Where the first poll's window opens, and so where the catch-up's ends: a moment is one pass's or the other's.
     let since = Date.now();
     let started = false;
@@ -285,6 +327,9 @@ export const createAutomationsScheduler = (services: Services, intervalMs = 30_0
                     await expireAutomation(services, automation);
                     continue;
                 }
+                if (automation.expiresAt !== undefined) {
+                    due(automation.expiresAt);
+                }
                 const fired = await fireIfDue(services, automation, windowStart, now, sandbox);
                 if (fired !== undefined) {
                     changes[automation.id] = { coveredUntil: fired };
@@ -300,7 +345,8 @@ export const createAutomationsScheduler = (services: Services, intervalMs = 30_0
             due(next);
         }
     };
-    const passes = nudgedPass(pass, { backstopMs: intervalMs, failed: loggedAs(services, "automations pass failed") });
+    const passes = nudgedPass(pass, { failed: loggedAs(services, "automations pass failed") });
+    let unsubscribe: (() => void) | undefined;
 
     const catchUp = async (): Promise<void> => {
         const horizon = since;
@@ -336,9 +382,14 @@ export const createAutomationsScheduler = (services: Services, intervalMs = 30_0
             started = true;
             void catchUp().catch(loggedAs(services, "automations catch-up failed"));
             passes.start();
+            unsubscribe = scheduleChanges(services, passes.nudge);
+            // The first pass arms the soonest moment; with no backstop nothing else would run one before an event.
+            passes.nudge();
         },
         stop: () => {
             started = false;
+            unsubscribe?.();
+            unsubscribe = undefined;
             passes.stop();
         },
     };

@@ -432,6 +432,8 @@
             "unknown": "pas encore vérifié"
         },
         "failedChecks": "Ces vérifications ont échoué au démarrage de cet ordinateur :",
+        "updateFailed": "Une mise à jour n'a pas démarré correctement sur cet ordinateur, qui est donc revenu à la version précédente. Elle ne sera pas réinstallée ; la version suivante le sera.",
+        "updateFailedVersion": "La version {version} n'a pas démarré correctement sur cet ordinateur, qui est donc revenu à la version précédente. Elle ne sera pas réinstallée ; la version suivante le sera.",
         "isolation": {
             "auto": "Les sandboxes qui peuvent utiliser Docker tournent chacun dans sa propre microVM, les autres dans un conteneur.",
             "vm": "Chaque sandbox tourne dans sa propre microVM.",

@@ -1,4 +1,6 @@
+import { advanceTimersByTimeAsync, realYield } from "@intentic/testing/bun";
 import type { RunAnswer, Runner, RunRequest } from "../../run.js";
+import type { FolderWatcher, WatchFolder } from "../path-watch.js";
 import { desktopOf, type DesktopFacts, linuxDesktop, propertiesOf, readDesktopFacts, SETTLE_MS } from "./desktop-linux.js";
 
 /* Whether the session helper, started at boot before anyone signed in, may put its sign-in proof up yet: only once the
@@ -73,7 +75,7 @@ describe("reading the facts", () => {
     test("cannot say without logind, and the helper then asks as it always did", async () => {
         expect(await readDesktopFacts(answering({ "loginctl show-user": { exitCode: null, missing: true } }), "1000")).toBeUndefined();
         expect(await readDesktopFacts(answering({ "loginctl show-user": { exitCode: 1, stderr: "Failed to connect to bus" } }), "1000")).toBeUndefined();
-        await expect(linuxDesktop(answering({ "loginctl show-user": { exitCode: null, missing: true } }), "1000")()).resolves.toBe("ready");
+        await expect(linuxDesktop(answering({ "loginctl show-user": { exitCode: null, missing: true } }), "1000", { folders: [] }).read()).resolves.toBe("ready");
     });
 });
 
@@ -86,12 +88,142 @@ test("a session without the target counts its time from sign-in, or from first b
             "loginctl show-session": { stdout: "Active=yes\nRemote=no\n" },
             "systemctl graphical-session.target": { stdout: `${target}\n` },
         })(request);
-    const desktop = linuxDesktop(runner, "1000", () => now);
-    await expect(desktop()).resolves.toBe("starting");
+    const desktop = linuxDesktop(runner, "1000", { now: () => now, folders: [] });
+    await expect(desktop.read()).resolves.toBe("starting");
     now += SETTLE_MS;
-    await expect(desktop()).resolves.toBe("ready");
+    await expect(desktop.read()).resolves.toBe("ready");
     // A target that comes up is ready at once, whatever the time.
-    const fresh = linuxDesktop(runner, "1000", () => now);
+    const fresh = linuxDesktop(runner, "1000", { now: () => now, folders: [] });
     target = "active";
-    await expect(fresh()).resolves.toBe("ready");
+    await expect(fresh.read()).resolves.toBe("ready");
+});
+
+/* WHEN IT IS READ AGAIN: when logind rewrites a state file, and while a desktop is starting, when its target is reached
+   or SETTLE_MS has passed; never on a timer while nobody is signed in. The folders are fakes here. */
+
+// Folders as a test changes them: `change(dir)` tells whoever watches `dir`.
+const fakeFolders = (unwatchable: readonly string[] = []) => {
+    const listeners = new Map<string, (name: string | null) => void>();
+    const folder: WatchFolder = (dir, listener): FolderWatcher => {
+        if (unwatchable.includes(dir)) {
+            throw Object.assign(new Error("EACCES"), { code: "EACCES" });
+        }
+        listeners.set(dir, listener);
+        return { close: () => listeners.delete(dir), on: () => undefined };
+    };
+    return { folder, listeners, change: (dir: string, name = "2") => listeners.get(dir)?.(name) };
+};
+
+const AWAY = { "loginctl show-user": { stdout: "Display=\n" } } as const satisfies Record<string, Partial<RunAnswer>>;
+
+const settles = async (promise: Promise<void>): Promise<boolean> => {
+    let done = false;
+    void promise.then(() => {
+        done = true;
+    });
+    await realYield();
+    return done;
+};
+
+describe("following the desktop", () => {
+    beforeEach(() => {
+        jest.useFakeTimers();
+    });
+    afterEach(() => {
+        jest.useRealTimers();
+    });
+
+    test("while nobody is signed in, waits for logind to change a state file, however long that takes", async () => {
+        const folders = fakeFolders();
+        const asked: RunRequest[] = [];
+        const desktop = linuxDesktop(answering(AWAY, asked), "1000", { folders: ["/run/systemd/users", "/run/systemd/sessions"], folder: folders.folder });
+        const changes = desktop.changes();
+        expect([...folders.listeners.keys()]).toEqual(["/run/systemd/users", "/run/systemd/sessions"]);
+        await expect(desktop.read()).resolves.toBe("away");
+        const next = changes.next("away");
+        await advanceTimersByTimeAsync(24 * 60 * 60_000);
+        expect(await settles(next)).toBe(false);
+        expect(asked).toHaveLength(1);
+        folders.change("/run/systemd/sessions");
+        expect(await settles(next)).toBe(true);
+        changes.close();
+        expect(folders.listeners.size).toBe(0);
+    });
+
+    test("a change that lands while the desktop is being read is not missed", async () => {
+        const folders = fakeFolders();
+        const desktop = linuxDesktop(answering(AWAY), "1000", { folders: ["/run/systemd/users"], folder: folders.folder });
+        const changes = desktop.changes();
+        folders.change("/run/systemd/users", "1000");
+        expect(await settles(changes.next("away"))).toBe(true);
+        // Told once: the next wait waits again.
+        expect(await settles(changes.next("away"))).toBe(false);
+        changes.close();
+    });
+
+    test("while the desktop is starting, wakes once graphical-session.target is reached, asking about nothing else", async () => {
+        let target = "inactive";
+        const asked: RunRequest[] = [];
+        const runner: Runner = (request) =>
+            answering(
+                {
+                    "loginctl show-user": { stdout: "Display=3\n" },
+                    "loginctl show-session": { stdout: "Active=yes\nRemote=no\n" },
+                    "systemctl graphical-session.target": { stdout: `${target}\n` },
+                },
+                asked,
+            )(request);
+        const desktop = linuxDesktop(runner, "1000", { now: Date.now, folders: [] });
+        await expect(desktop.read()).resolves.toBe("starting");
+        const changes = desktop.changes();
+        const next = changes.next("starting");
+        asked.length = 0;
+        await advanceTimersByTimeAsync(3_000);
+        expect(await settles(next)).toBe(false);
+        expect(asked.map((request) => request.args.join(" "))).toEqual(Array.from({ length: 3 }, () => "--user is-active graphical-session.target"));
+        target = "active";
+        await advanceTimersByTimeAsync(1_000);
+        expect(await settles(next)).toBe(true);
+        changes.close();
+    });
+
+    test("a desktop that never reaches the target is read again once SETTLE_MS has passed since sign-in", async () => {
+        const runner = answering({
+            "loginctl show-user": { stdout: "Display=3\n" },
+            "loginctl show-session": { stdout: "Active=yes\nRemote=no\n" },
+            "systemctl graphical-session.target": { stdout: "inactive\n" },
+        });
+        const desktop = linuxDesktop(runner, "1000", { now: Date.now, folders: [] });
+        await expect(desktop.read()).resolves.toBe("starting");
+        const changes = desktop.changes();
+        const next = changes.next("starting");
+        await advanceTimersByTimeAsync(SETTLE_MS - 1_000);
+        expect(await settles(next)).toBe(false);
+        await advanceTimersByTimeAsync(1_000);
+        expect(await settles(next)).toBe(true);
+        changes.close();
+    });
+
+    test("where logind's folders cannot be watched at all, a desktop nobody is at is read again every 5 s, as before", async () => {
+        const folders = fakeFolders(["/run/systemd/users", "/run/systemd/sessions", "/run/systemd", "/run", "/"]);
+        const desktop = linuxDesktop(answering(AWAY), "1000", { folders: ["/run/systemd/users", "/run/systemd/sessions"], folder: folders.folder });
+        const changes = desktop.changes();
+        const next = changes.next("away");
+        await advanceTimersByTimeAsync(4_999);
+        expect(await settles(next)).toBe(false);
+        await advanceTimersByTimeAsync(1);
+        expect(await settles(next)).toBe(true);
+        changes.close();
+    });
+
+    test("stops waiting when the helper stops", async () => {
+        const folders = fakeFolders();
+        const desktop = linuxDesktop(answering(AWAY), "1000", { folders: ["/run/systemd/users"], folder: folders.folder });
+        const changes = desktop.changes();
+        const stop = new AbortController();
+        const next = changes.next("away", stop.signal);
+        stop.abort();
+        expect(await settles(next)).toBe(true);
+        changes.close();
+    });
 });

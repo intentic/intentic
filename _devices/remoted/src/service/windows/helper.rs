@@ -52,17 +52,7 @@ pub fn main() -> i32 {
     // Which desktop takes input, for the service's state (and so `service status` and remoted's `/info`).
     {
         let say = say.clone();
-        std::thread::spawn(move || {
-            let mut last: Option<Option<String>> = None;
-            loop {
-                let now = cast_win::input_desktop_name();
-                if last.as_ref() != Some(&now) {
-                    say(serde_json::json!({ "desktop": now }));
-                    last = Some(now);
-                }
-                std::thread::sleep(Duration::from_millis(500));
-            }
-        });
+        std::thread::spawn(move || desktop::follow(Box::new(say)));
     }
     // Administrator runs: their own pipe and thread, the same access list, client check and secret, and each run checked
     // against the sandbox's grant.
@@ -105,6 +95,8 @@ pub fn main() -> i32 {
     let sddl = format!("D:P(A;;GA;;;SY)(A;;GRGW;;;{})", config.user_sid);
     log::info!("helper in session {session} listening on {name}");
     let mut first = true;
+    // allow(product-polling): blocks on a client's connect; it pauses only after the pipe could not be made, a retry
+    // after a failure.
     loop {
         let server = match Pipe::create(&name, &sddl, first) {
             Ok(p) => p,
@@ -154,4 +146,121 @@ pub(super) fn check(peer: u32, session: u32, clients: &[std::path::PathBuf]) -> 
         ));
     }
     Ok(())
+}
+
+/// Which desktop takes input, told to the service as it changes: Windows says each switch of the input desktop
+/// (`EVENT_SYSTEM_DESKTOPSWITCH`, a WinEvent delivered while this thread waits for messages), the name is read then and
+/// once more a moment later, in case the event came before the switch was done. Where no hook can be set, the old look
+/// every half second.
+mod desktop {
+    use std::cell::RefCell;
+    use std::time::Duration;
+    use windows::Win32::Foundation::HWND;
+    use windows::Win32::UI::Accessibility::{HWINEVENTHOOK, SetWinEventHook, UnhookWinEvent};
+    use windows::Win32::UI::WindowsAndMessaging::{
+        EVENT_SYSTEM_DESKTOPSWITCH, GetMessageW, KillTimer, MSG, SetTimer, WINEVENT_OUTOFCONTEXT,
+        WM_TIMER,
+    };
+
+    type Say = Box<dyn Fn(serde_json::Value) + Send>;
+
+    /// The name said last, and how to say the next.
+    struct Following {
+        say: Say,
+        last: Option<Option<String>>,
+        /// The one-shot timer for the second look, while one is set.
+        again: usize,
+    }
+
+    thread_local! {
+        static FOLLOWING: RefCell<Option<Following>> = const { RefCell::new(None) };
+    }
+
+    /// How long after a switch the name is read once more.
+    const AGAIN_AFTER: Duration = Duration::from_millis(300);
+
+    fn look() {
+        FOLLOWING.with_borrow_mut(|following| {
+            if let Some(following) = following {
+                let now = cast_win::input_desktop_name();
+                if following.last.as_ref() != Some(&now) {
+                    (following.say)(serde_json::json!({ "desktop": now }));
+                    following.last = Some(now);
+                }
+            }
+        });
+    }
+
+    unsafe extern "system" fn switched(
+        _hook: HWINEVENTHOOK,
+        _event: u32,
+        _window: HWND,
+        _object: i32,
+        _child: i32,
+        _thread: u32,
+        _time: u32,
+    ) {
+        look();
+        FOLLOWING.with_borrow_mut(|following| {
+            if let Some(following) = following
+                && following.again == 0
+            {
+                // SAFETY: a thread timer (no window), killed when it fires.
+                following.again =
+                    unsafe { SetTimer(None, 0, AGAIN_AFTER.as_millis() as u32, None) };
+            }
+        });
+    }
+
+    /// Runs on its own thread for the helper's life.
+    pub fn follow(say: Say) {
+        FOLLOWING.set(Some(Following {
+            say,
+            last: None,
+            again: 0,
+        }));
+        look();
+        // SAFETY: an out-of-context hook for one event, its callback a function that lives for the process.
+        let hook = unsafe {
+            SetWinEventHook(
+                EVENT_SYSTEM_DESKTOPSWITCH,
+                EVENT_SYSTEM_DESKTOPSWITCH,
+                None,
+                Some(switched),
+                0,
+                0,
+                WINEVENT_OUTOFCONTEXT,
+            )
+        };
+        if hook.is_invalid() {
+            log::warn!(
+                "the input desktop is not told by Windows here ({}); looked at every half second",
+                std::io::Error::last_os_error()
+            );
+            // allow(product-polling): only where Windows refused the desktop switch hook.
+            loop {
+                std::thread::sleep(Duration::from_millis(500));
+                look();
+            }
+        }
+        let mut message = MSG::default();
+        // The hook's callback runs inside GetMessageW; the only message this thread gets is the second look's timer.
+        // SAFETY: a message struct for this thread's own queue.
+        while unsafe { GetMessageW(&mut message, None, 0, 0) }.0 > 0 {
+            if message.message == WM_TIMER {
+                FOLLOWING.with_borrow_mut(|following| {
+                    if let Some(following) = following
+                        && following.again != 0
+                    {
+                        // SAFETY: the thread timer set in `switched`.
+                        let _ = unsafe { KillTimer(None, following.again) };
+                        following.again = 0;
+                    }
+                });
+                look();
+            }
+        }
+        // SAFETY: the hook set above.
+        let _ = unsafe { UnhookWinEvent(hook) };
+    }
 }

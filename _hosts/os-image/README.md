@@ -17,8 +17,14 @@ flowchart LR
 
 - **The image is the OS.** bootc boots the image's `/usr` read-only and keeps `/etc` and `/var`. An update is a newer
   image pulled into a second deployment that boots next, with the old one kept for rollback. So the OS is built like
-  any container image (`Containerfile`), versioned by tag, and released by pushing a tag: a machine on `:stable`
-  stages what `:stable` points at.
+  any container image (`Containerfile`), versioned by tag, and released by moving a tag: a machine on `:stable`
+  stages what `:stable` points at. `os.yml` moves a channel's tags only once both editions have booted in a VM and,
+  once the OS key is committed, been signed (Signed updates, below). Each deployment has its own copy of `/etc`,
+  taken from the one before it when it is staged, while `/var` is one for all of them: a rollback puts back the older deployment's `/etc` as it was then. So
+  what the owner or the machine sets and a rollback must keep lives in `/var`: the screen PIN and lock settings, the
+  network profiles (`rootfs/usr/lib/NetworkManager/conf.d/50-intentic-keyfile.conf`, with
+  `intentic-nm-profiles.service` moving an older machine's out of `/etc`), which sandboxes may draw, and which images
+  failed here (docs/architecture/os.md says what stays in `/etc` and why).
 - **Our own base, built from Fedora's packages.** The server edition no longer starts from Fedora's standard bootc
   image (`quay.io/fedora/fedora-bootc:44`, 1055 MB compressed: a generic headless server with sssd, NFS and Samba
   clients, Python with boto, kdump, fwupd, toolbox and qemu-user-static for 17 architectures, none of which anything
@@ -93,7 +99,10 @@ flowchart LR
   installed in the sandboxes that may draw, and this computer's state (docs/architecture/os.md, "The screen"), and the app hides swaybar (`bar mode invisible`) once the page
   drawing the bar says hello. `kiosk-app` runs `swaymsg bar mode dock` whenever the app exits, so a crashed app leaves swaybar on screen. swaybar
   reads `ic os bar`, an i3bar JSON stream: needs-you and working counts (hidden at zero), network, sound, battery, a
-  staged update, and the clock. Missing or failing readers quietly lose their block. Clicks open This computer or the
+  staged update, and the clock. Missing or failing readers quietly lose their block. Both the app and the bar take the
+  machine's state from `ic os watch --json`, which says each change as NetworkManager, the sound server, the kernel or
+  the files it watches announce it, so an idle machine starts no process for the bar (`checks.sh` holds that;
+  docs/architecture/os.md, "Nothing polls"). Clicks open This computer or the
   first sandbox needing attention on its Agents board through a navigation-only `intentic://shell` link. Mako displays
   the app’s existing notifications and their default click action, at the top right.
 - **Screen locking is optional until a PIN is set.** This computer’s Security card calls `ic os lock`. A PIN of
@@ -102,9 +111,14 @@ flowchart LR
   checks it through `/etc/pam.d/swaylock`, whose one line runs `ic os lock check` with pam_exec: four misses in a row
   are free, and the fifth and each one after start a wait (30 s, doubling up to an hour) during which no PIN is checked. The
   `intentic` password stays locked, so the PIN opens no console login, no agreety prompt and no SSH session.
-  `60-lock.conf` in the owner’s sway directory records only the enabled state and idle minutes (1–240, initially 5).
-  Its `exec_always` restarts one systemd user service, so reloads cannot stack swayidle processes, and while a PIN is
-  set its `exec` locks the screen as the session starts: restarting the machine is no way past the PIN.
+  The lock is on exactly while a PIN is stored, and the idle delay (1–240 minutes, initially 5) sits beside the PIN,
+  all in `/var`, which every deployment shares. The lock lines are the image's
+  ([config.d/60-lock.conf](desktop/rootfs/usr/share/intentic-os/sway/config.d/60-lock.conf)): its `exec_always`
+  restarts one systemd user service, so reloads cannot stack swayidle processes, and its `exec` locks the screen as
+  the session starts, so restarting the machine is no way past the PIN; both do nothing while no PIN is stored. Until
+  2026-12-07 they were written to `/etc/intentic/sway.d/60-lock.conf`, and a rollback past the day a PIN was set booted
+  unlocked; `intentic-lock-migrate.service` moves an old file's idle delay beside the PIN and removes it before the
+  session starts.
   `screen-lock` locks only while a PIN is stored, so a missing PIN can never lock the screen shut; swayidle runs it
   before sleep and after the idle delay. Turning locking off forgets the PIN and opens a lock screen that is up.
   greetd’s initial automatic login stays the same. If that session ends, its agreety fallback has no password that
@@ -117,7 +131,8 @@ The desktop sway include `desktop/rootfs/usr/share/intentic-os/sway/config.d/50-
 IPC socket no longer answers, including a stale file left after a crash. This avoids a user unit importing a stale
 display environment; `ic` also holds a file lock so duplicate starts cannot replace a live server's sockets.
 The service serves only the sandboxes the owner allowed (`/var/lib/intentic-os/screen-allowed.json`, empty on a new
-machine). It polls Docker every three seconds, identifies
+machine). It looks again whenever Docker says a container was created, started, stopped, removed or renamed (one
+`docker events` child), the owner's grants file changes, or sway restarts, and never on a clock; it identifies
 each running primary container by its full container id, and commits a security context with engine
 `dev.intentic.sandbox` (`dev.intentic.trusted-sandbox` for a sandbox the owner trusts, `trusted` in the same file),
 app id `<slug>` and instance id `<container id>`. Container replacement, disappearance of a
@@ -203,8 +218,28 @@ erases the first internal disk only, never the stick it booted from. "First" is 
 on a machine with more than one internal disk it need not be the one meant: a data disk on the first SATA port is
 erased before the SSD on the second. Where the machine has a TPM2, the root is LUKS2
 with a random one-time passphrase, bound to the TPM's PCR 7 (the Secure Boot state) during the install, so the first
-boot unlocks by itself. `intentic-tpm-enroll` then adds a recovery key, shows it once on the console, and removes the
-one-time passphrase. Without a TPM nothing could unlock an unattended disk, so the root is left unencrypted.
+boot unlocks by itself. On that boot `intentic-tpm-enroll` adds a recovery key, removes the one-time passphrase,
+prints the key on the console and keeps it, root's alone, until the owner says they have it: the desktop shows it at
+every session start, and the steward reads it to the owner through `ic os recovery`
+([hosts README](../README.md#disk-encryption-and-recovery)). Without a TPM nothing could unlock an unattended disk, so
+the root is left unencrypted.
+
+PCR 7 measures whether Secure Boot is on and which keys it trusts, not the kernel command line (PCR 8) or the kernel
+and initramfs (PCR 9), so the TPM unseals the disk for any boot Secure Boot lets through. Two things keep a person at
+the keyboard from turning that boot into a shell over the open disk:
+
+- The boot menu has a password ([intentic-boot-password](rootfs/usr/libexec/intentic-os/boot-password), on that same
+  first boot): random, one per machine, kept beside the recovery key, with its PBKDF2 hash in `/boot/grub2/user.cfg`,
+  which bootupd's GRUB config reads and no bootc update touches. The entries boot without it; editing one
+  (`init=/bin/sh`, `rd.break`, `systemd.debug_shell`), GRUB's command line and its firmware-settings entry ask for it.
+- The image's kernel arguments carry `rd.shell=0 rd.emergency=reboot`, so an initramfs that fails after the unlock
+  reboots instead of opening dracut's root shell.
+
+Binding PCR 8 or 9 as well would not do: both change with each update's kernel and initramfs, so the disk would stop
+unlocking by itself after every update. What stays open is a boot from other media Secure Boot accepts: a Fedora live
+USB measures the same PCR 7 and can unseal the key. A machine that matters should have a firmware password and booting
+from USB turned off in its firmware settings; closing it properly is a TPM policy that follows signed updates
+([architecture](../../docs/architecture/os.md#not-done-yet)).
 
 Secure Boot works with the stock keys: Fedora's shim and kernel are signed by Microsoft's UEFI CA. A kernel module
 built outside Fedora (NVIDIA's) would need a machine owner key, which this image does not do yet.
@@ -215,6 +250,52 @@ Each release's ISO and qcow2 disk (server edition) are published by [publish-dow
 `intentic-os` R2 bucket, and downloaded from [intentic.dev/download](https://intentic.dev/download/#os) through
 `intentic.dev/os/iso` and `/os/qcow2`. `os.yml` runs it only after `install-test.sh` passed, with an R2 access key in
 the `R2_OS_ACCESS_KEY_ID` and `R2_OS_SECRET_ACCESS_KEY` secrets.
+
+## Signed updates
+
+Once the OS key's public half is committed as `signing/os.pub`, a machine takes an image of `ghcr.io/intentic` only if
+it carries a cosign signature by that key. Until then nothing is signed and nothing checked, and every `os.yml` run
+says so in a warning.
+
+bootc pulls every image (`bootc upgrade`, `switch`, `upgrade --check`) through skopeo's image proxy, which holds each
+pull to `/etc/containers/policy.json` whatever the deployment's origin says (`ostree-unverified-registry:` only means
+ostree-ext does not also insist on a policy that refuses by default). With the key there, the
+[Containerfile](Containerfile) installs [signing/policy.json](signing/policy.json) (images of `ghcr.io/intentic` must
+be `sigstoreSigned` by `/usr/lib/intentic-os/signing/os.pub`, identity `matchRepository`; everything else as Fedora
+ships it, so view.sh's and metal.sh's test registries need no signature) and
+[signing/intentic-os.yaml](signing/intentic-os.yaml) (read the signatures cosign attaches beside the image). On a
+local registry, skopeo under this policy refused an unsigned image and one signed by another key, and took one signed
+by the key (2026-12-07). On a booted VM of this image (built with a throwaway key), `bootc switch
+ghcr.io/intentic/os:beta` failed with "A signature was required, but no signature exists" and, with Fedora's policy put
+back, started downloading; an image signed by the key, served from a local registry in ghcr.io/intentic's place, got
+past the policy (2026-12-07).
+
+The key is in `/usr` and the policy in `/etc`. A machine has never edited Fedora's policy file, so ostree's merge of
+`/etc` takes the image's at the first boot of an image carrying it, and every update after that is checked. A machine
+installed before the key landed is covered from its second update on: the first comes from an image with no policy.
+An owner who edited `/etc/containers/policy.json` keeps their file and no check; checks.sh reports it.
+
+`matchRepository`, because cosign's signature names the repository and not the tag: a signed beta image passes on a
+stable machine, and an older signed image passes a `bootc switch` by digest. The timer follows its channel's tag, so
+neither happens by itself; the policy keeps out images Intentic did not build, not every one it did.
+
+In CI each edition is built and booted in a job of its own and pushed as `:candidate-<channel>`. `publish` then signs
+both candidates by digest (cosign 2.6, without a transparency log, the key from the `OS_COSIGN_PRIVATE_KEY` secret and
+its password from `OS_COSIGN_PASSWORD`), verifies them against `signing/os.pub`, and only then moves `:<channel>` (and
+`:<version>` for stable) to those digests. Cosign 2, not 3: cosign 3 attaches signatures as OCI referrers, which
+containers/image does not read. With the key committed and a secret missing, `publish` fails and no tag moves.
+
+Turning it on is the owner's, once, secrets first (a commit of `os.pub` without them fails the next run):
+
+```bash
+cosign generate-key-pair                         # cosign 2.x; asks for the key's password
+gh secret set OS_COSIGN_PRIVATE_KEY < cosign.key
+gh secret set OS_COSIGN_PASSWORD                 # the password typed above
+cp cosign.pub _hosts/os-image/signing/os.pub     # commit this; keep cosign.key out of the repository
+```
+
+Replacing the key takes two releases: one signed by the old key whose policy accepts both (`keyPaths`), then the
+switch. A lost private key leaves machines unable to update from `ghcr.io/intentic` until someone edits their policy.
 
 ## Looking at it in a VM
 
@@ -343,7 +424,10 @@ console.
 - [Containerfile](Containerfile) — the server edition: that base, `ic`, units, policy, sudo rules.
 - [Containerfile.desktop](Containerfile.desktop) — the desktop edition on top of it.
 - [rootfs/usr/lib/systemd/system/intentic-pair.service](rootfs/usr/lib/systemd/system/intentic-pair.service) — first-boot pairing.
-- [rootfs/usr/libexec/intentic-os/tpm-enroll](rootfs/usr/libexec/intentic-os/tpm-enroll) — the disk bound to the TPM, the recovery key.
+- [rootfs/usr/libexec/intentic-os/tpm-enroll](rootfs/usr/libexec/intentic-os/tpm-enroll) — the disk bound to the TPM, the recovery key kept until acknowledged.
+- [rootfs/usr/libexec/intentic-os/boot-password](rootfs/usr/libexec/intentic-os/boot-password) — the boot menu's password on an encrypted machine.
+- [desktop/rootfs/usr/libexec/intentic-os/recovery-notice](desktop/rootfs/usr/libexec/intentic-os/recovery-notice) — the recovery key over the desktop until the owner has it.
+- [signing/](signing) — the containers policy and registry config that make machines check update signatures, once `os.pub` is there.
 - [rootfs/usr/share/polkit-1/rules.d/50-intentic.rules](rootfs/usr/share/polkit-1/rules.d/50-intentic.rules) — what the `intentic` user may change without an administrator: Wi-Fi, removable drives.
 - [build.sh](build.sh), [disk.sh](disk.sh), [smoke.sh](smoke.sh) — build an image, make a disk or installer, boot and check it.
 - [view.sh](view.sh), [view-qmp.py](view-qmp.py) — an edition in a VM whose screen is the computer's screen in the editor, with screenshots, typing and clicks from a shell.

@@ -1,5 +1,7 @@
 import type { CommandRun } from "@intentic/sandbox-contract/schemas/ci";
 import { followCommandRun } from "@intentic/sandbox-contract/policy/command-run";
+import type { RuntimeDomain } from "@intentic/sandbox-contract/state/runtime-state";
+import { nextRuntimeChange, pushesDomain } from "../../../client/sandbox/daemon/runtimePushes";
 import { messageOr } from "@intentic/ui/async";
 import { computed, type ComputedRef, ref } from "vue";
 import { importOrReload } from "../../../lib/staleChunk";
@@ -8,10 +10,12 @@ import type { useTerminalPanel } from "../../terminal/useTerminalPanel";
 
 // Starts, watches and stops a daemon command, revealing its tmux terminal once: when the session first appears, or for
 // a quiet source only when there is something to read (it failed, or it is taking long).
-// Polls only its verdict while running; poll errors are reported and retried so the surface can still settle.
+// Reads only its verdict while running: again on the daemon's word that it moved (the source's `pushed` domain), or on a
+// timer from a daemon that does not push it; read errors are reported and retried so the surface can still settle.
 // A per-watcher interval keeps re-renders from restarting the run and leaves the terminal's visibility to the user.
 
-// The wait between polls, short enough that the answer follows the terminal's last line, and cheap: memory-only.
+// The wait between reads where nothing is pushed (and before retrying a failed one), short enough that the answer follows
+// the terminal's last line, and cheap: memory-only.
 const POLL_MS = 700;
 
 // What a source says about its run: where it starts, is read, stops, and its words for the terminal panel and
@@ -22,6 +26,8 @@ export interface RunSource<R extends CommandRun> {
     readonly start: () => Promise<unknown>;
     readonly state: () => Promise<R>;
     readonly cancel: () => Promise<unknown>;
+    // The runtime domain the daemon pushes when this source's run moves; absent, its state is read on a timer.
+    readonly pushed?: RuntimeDomain;
     // What the terminal panel is told it's opening on, since the panel can't know; undefined means no panel to open.
     readonly reveal: (run: R) => { readonly title: string; readonly detail: string } | undefined;
     // The error lines' fallbacks, when the failure carries no words of its own: "Could not start the push.", "Lost
@@ -172,8 +178,10 @@ export const createRunWatcher = <R extends CommandRun>(source: RunSource<R>): Ru
         following = follow;
         const began = Date.now();
         // The poll loop is the contract's (followCommandRun); this watcher owns only what each state means to a screen.
+        const pushed = source.pushed;
         const settled = await followCommandRun(source.state, {
             intervalMs: POLL_MS,
+            changed: pushed !== undefined && pushesDomain(pushed) ? (signal) => nextRuntimeChange(pushed, signal) : undefined,
             signal: follow.signal,
             onState: (state) => {
                 run.value = state;

@@ -24,6 +24,14 @@ export const wakesResumePass = (event: ConversationEvent, before: ConversationSt
     return event.kind === "land-released";
 };
 
+/* ITS BACKSTOP BEATS ONLY WHILE SOMETHING IS HELD (2026-12-07). What the 30-second backstop catches is a held thing's
+   later move that nothing below announced. A hold itself is never missed: everything the pass walks (a held turn, a
+   booked send, words a refusal handed back) is put there by a conversation event, which wakesResumePass nudges for. So
+   with nothing held there is nothing for the backstop to catch, and an idle sandbox beat 120 times an hour for it; now
+   it beats only while the last pass left something held, and the event that records the next hold brings it back. */
+export const holdsAnything = (conversations: Pick<Services["conversations"], "stranded" | "booked" | "refused">): boolean =>
+    conversations.stranded().length > 0 || conversations.booked().length > 0 || conversations.refused().length > 0;
+
 /** Wires every event that may make a held turn due to a nudge of the pass; answers the unsubscribe of them all. */
 export const nudgeResumesOn = (
     services: Pick<Services, "conversations" | "events" | "sandboxSettings" | "headroom">,

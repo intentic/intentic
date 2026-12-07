@@ -171,6 +171,7 @@ export const startReleaseNotesCheck = (): { stop: () => void } => {
         return { stop: () => undefined };
     }
     void refreshReleaseNotes();
+    // allow(product-polling): GitHub's releases push nothing (a withdrawal edits an old one); hourly, and at once when a release is found (version-watches.ts).
     const timer = setInterval(() => void refreshReleaseNotes(), REFRESH_MS);
     timer.unref();
     return { stop: () => clearInterval(timer) };

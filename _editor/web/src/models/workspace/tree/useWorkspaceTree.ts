@@ -204,8 +204,7 @@ export function useWorkspaceTree() {
     const { query, error } = useSandboxQuery({
         queryKey: computed(() => workspaceTreeKey()),
         queryFn: fetchWorkspaceTree,
-        // Fallback only: freshness is normally pushed (file-watch → SSE); this self-heals if that chain breaks.
-        refetchInterval: 120_000,
+        // No timer: freshness is pushed (file watch → /events), and a broken stream's reconnect reads it again (its hello).
     });
 
     // Invalidates every scope's tree (the procedure's whole prefix), so every scoped variant refetches, not just the

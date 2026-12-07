@@ -1,4 +1,5 @@
 import { type FakeBrowser, installBrowser, PERSON_TAB } from "./browser-testing.js";
+import { followLinkAlarm, LINK_ALARM } from "./link.js";
 import { handleMcpMessage } from "./mcp.js";
 import { store } from "./store.js";
 
@@ -104,4 +105,24 @@ test("two agents asking for sites keep a request each, and the activity list say
         [FIRST, "https://gitlab.com/*"],
     ]);
     expect((await store.log()).map((entry) => entry.sandbox)).toEqual([FIRST, SECOND, FIRST]);
+});
+
+// The keepalive alarm starts a worker every minute to redial: worth it while a link may need redialling, and nothing but
+// a browser kept busy once no sandbox is paired.
+test("the keepalive alarm is set while any sandbox is paired, and cleared once none is", async () => {
+    const alarms = new Map<string, number | undefined>();
+    Object.assign(chrome, {
+        alarms: {
+            create: (name: string, info: { periodInMinutes?: number }) => alarms.set(name, info.periodInMinutes),
+            clear: async (name: string) => alarms.delete(name),
+        },
+    });
+    await followLinkAlarm();
+    expect(alarms.get(LINK_ALARM)).toBe(1);
+    await store.forgetSandbox(FIRST);
+    await followLinkAlarm();
+    expect(alarms.has(LINK_ALARM)).toBe(true);
+    await store.forgetSandbox(SECOND);
+    await followLinkAlarm();
+    expect(alarms.has(LINK_ALARM)).toBe(false);
 });

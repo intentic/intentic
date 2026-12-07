@@ -52,11 +52,12 @@ describe("the unit and the polkit action", () => {
     });
 });
 
-test("the door opens to the one uid: its folder entered, its socket written, its token read", () => {
+test("the door opens to the one uid: its socket written, its token read, and its folder entered last", () => {
+    // The folder's ACL is the change the helper sees from the folder above, so the door must be readable by then.
     expect(doorAclArgs(linuxServicePaths("1000"))).toEqual([
-        ["-m", "u:1000:--x", "/run/intentic-keyring/1000"],
         ["-m", "u:1000:rw-", "/run/intentic-keyring/1000/door.sock"],
         ["-m", "u:1000:r--", "/run/intentic-keyring/1000/door.json"],
+        ["-m", "u:1000:--x", "/run/intentic-keyring/1000"],
     ]);
 });
 

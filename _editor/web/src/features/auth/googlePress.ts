@@ -86,6 +86,7 @@ export const useGooglePress = (slot: Readonly<Ref<HTMLElement | undefined>>, sur
         }
         waited = 0;
         left = false;
+        // allow(product-polling): Google's sign-in pop-up says nothing when it stalls; only after a press, until it answers or is called stalled
         timer ??= setInterval(tick, TICK_MS);
     };
 

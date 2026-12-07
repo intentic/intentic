@@ -192,12 +192,15 @@ fn remember(id: &str, pid: u32) {
             },
         );
     }
+    crate::changes::said();
 }
 
+/// The run `id` has ended: whoever waits on it hears so at once (changes.rs), rather than at its next look.
 fn forget(id: &str) {
     if let Ok(mut live) = running().lock() {
         live.remove(id);
     }
+    crate::changes::said();
 }
 
 /// One line of the run `id`: an `intentic-move:` line says whether a move between engines is under way in it. A setup
@@ -206,10 +209,14 @@ fn hear_move(id: &str, line: &str) {
     let Some(event) = crate::engine::parse_move_line(line) else {
         return;
     };
-    if let Ok(mut live) = running().lock() {
-        if let Some(run) = live.get_mut(id) {
-            run.moving = crate::setup_move::still_moving(&event);
-        }
+    let moved = running().lock().is_ok_and(|mut live| {
+        live.get_mut(id).is_some_and(|run| {
+            let moving = crate::setup_move::still_moving(&event);
+            std::mem::replace(&mut run.moving, moving) != moving
+        })
+    });
+    if moved {
+        crate::changes::said();
     }
 }
 
@@ -278,6 +285,45 @@ pub fn running_ids() -> Vec<String> {
         .unwrap_or_default();
     ids.sort();
     ids
+}
+
+/// `child`'s exit, waited on rather than asked after, for `limit` at most: a watch beside the wait calls `stop` with the
+/// child's pid when the limit runs out first, which is what ends the wait (the way [`follow`] bounds a run). Answers the
+/// exit and whether the limit was reached. BLOCKING.
+pub fn wait_within(
+    child: &mut Child,
+    limit: Duration,
+    stop: impl FnOnce(u32) + Send + 'static,
+) -> (std::io::Result<std::process::ExitStatus>, bool) {
+    let (exited_now, watch) = channel::<()>();
+    let timed_out = Arc::new(AtomicBool::new(false));
+    let pid = child.id();
+    let late = Arc::clone(&timed_out);
+    let watcher = std::thread::spawn(move || {
+        if watch.recv_timeout(limit) == Err(RecvTimeoutError::Timeout) {
+            late.store(true, Ordering::Relaxed);
+            stop(pid);
+        }
+    });
+    let status = child.wait();
+    drop(exited_now);
+    let _ = watcher.join();
+    (status, timed_out.load(Ordering::Relaxed))
+}
+
+/// The process `pid` ended at once, alone: for a child that does not lead a group of its own ([`wait_within`]'s `stop`).
+pub fn kill_one(pid: u32) {
+    let mut kill = if cfg!(windows) {
+        let mut taskkill = Command::new("taskkill.exe");
+        taskkill.args(["/PID", &pid.to_string(), "/F"]);
+        taskkill
+    } else {
+        let mut kill = Command::new("kill");
+        kill.args(["-KILL", &pid.to_string()]);
+        kill
+    };
+    intentic_bounded::no_window(&mut kill);
+    let _ = kill.stdout(Stdio::null()).stderr(Stdio::null()).status();
 }
 
 /// Whether the run `id` is going right now: a second setup asked for while one runs is refused before it makes anything
@@ -421,6 +467,7 @@ fn stop_marked(mark: &RunMark, grace: Duration) -> bool {
     }
     let _ = intentic_bounded::kill_tree(mark.pid, intentic_bounded::Signal::Term);
     let until = Instant::now() + grace;
+    // allow(product-polling): the run is a leftover of an earlier launch, not this process's child, so nothing tells this one when it exits; looked at for the grace after TERM, then killed
     while alive() && Instant::now() < until {
         std::thread::sleep(Duration::from_millis(200));
     }
@@ -1282,6 +1329,7 @@ fn wait_for_engine(limit: Duration) -> EngineOutcome {
     let started = Instant::now();
     let mut last = String::new();
     let mut erroring = Erroring::default();
+    // allow(product-polling): Docker says nothing when its engine comes up; its socket is looked at every 2 s only while a setup waits for it, bounded by `limit`
     while started.elapsed() < limit {
         if engine_listening() {
             let refusal = daemon_refusal();
@@ -1726,6 +1774,7 @@ pub(crate) fn tail(path: &Path, exited: &AtomicBool, mut line: impl FnMut(&str))
     };
     let mut pending: Vec<u8> = Vec::new();
     let mut chunk = [0u8; 16 * 1024];
+    // allow(product-polling): a regular file gives no readiness signal (a read at its end returns 0) and the run writes to files so it outlives the app; read again every TAIL_EVERY only while a run is followed
     loop {
         let done = exited.load(Ordering::Acquire);
         match file.read(&mut chunk) {

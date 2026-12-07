@@ -359,6 +359,19 @@ flowchart LR
     Which repository the last full backup went into is kept with it (`last-full-backup`, `{at, repo}`), so a newly
     chosen repository is not taken for one that already has backups; `ic sandbox backups` on a repository with none
     (restic exit 10) says there are none yet.
+  - **Into the same repository or nowhere** (2026-12-07, `backup_target.rs`). A folder repository on a NAS or USB drive
+    that is not mounted is an empty mount point on this disk, and ic used to make the folder there and `restic init` a
+    new repository whenever `restic cat config` failed, so those backups landed on the local disk with no error. Now ic
+    makes no folder but its own default one, and `--repo` refuses a folder that does not exist. Before each backup it
+    asks `restic cat config` in a run of its own, and runs `restic init` only when restic answers that there is no
+    repository (exit 10; the pinned restic is 0.19) AND none was backed up into there before; any other failure stops
+    the run. The first backup records the repository in `~/.intentic/backups/<slug>/target.json`
+    (`{repo, repositoryId, filesystem}`, the filesystem being the folder's mount: `uuid:<UUID>` of its block device, or
+    a share's `<type>:<source>`, read on Linux only). A later run that finds the folder missing, on another filesystem,
+    holding no repository or another one stops with one sentence naming the repository and why, which is a failed
+    `--auto` run in the machine agent's log, a warning instead of the pre-swap backup, and an error from `backups`. A
+    repository from before the records counts as backed up into when its `last-full-backup` names it. ic's own folder
+    under `~/.intentic`, on this machine's own disk, is only recorded: one deleted by hand is made again.
   - **Restore anywhere.** `ic sandbox backup-restore <slug> --snapshot <id> --into <target>` takes `--repo` and
     `--key-file` for a repository this machine does not keep (copied from another machine, on a NAS, in a bucket). The
     target must exist (set it up first, under any name). Into the same slug, the carried key is written back to
@@ -566,7 +579,9 @@ flowchart LR
 - **Sandbox windows on Intentic OS desktop.** No sandbox may draw until the owner allows it (`ic os screen allow|deny
   <slug>`, or This computer's card; `/var/lib/intentic-os/screen-allowed.json`). `ic os screen serve` runs inside
   sway's session and registers one security-context-v1 listener per running runc sandbox the owner allowed
-  (`os/screen.rs`). It watches sway's window events through the shared [sway-ipc](sway-ipc) crate and holds every
+  (`os/screen.rs`). It looks again when Docker reports a container made, started, stopped, removed or renamed (one
+  `docker events` child), when the grants file or a served socket's folder changes (inotify), or when its watch on sway
+  falls, never on a clock (until 2026-12-07 it looked every 3 s, two `docker` processes each time). It watches sway's window events through the shared [sway-ipc](sway-ipc) crate and holds every
   sandbox window to its rules itself: fullscreen is taken back, the windows of a sandbox no longer allowed are
   closed, and no socket is served while the watch is down or on a sway older than 1.11. It uses engine `dev.intentic.sandbox`,
   the slug as app id and the full container id as instance id, never an unrestricted Wayland socket. A held close
@@ -602,20 +617,37 @@ flowchart LR
   `IntenticOsStatusSchema` (a test rebuilds each of `golden/intentic-os.json`'s examples field for field); a bootc
   that does not answer leaves the three deployments null and says why on stderr. `update`
   stages the newest image of the channel for the next boot: `--check --json` only asks (`{available, version,
-  digest}`), and `--scheduled`, the daily timer's run, checks nothing under `updates: off`. `rollback` queues the
+  digest, failed}`), and `--scheduled`, the daily timer's run, checks nothing under `updates: off`. Each digest it or
+  `channel` stages is kept in `/var/lib/intentic-os/update-trials.json` (`update_trial.rs`) as staged, then trial once
+  booted, then promoted once a boot of it is green; one staged or on trial that is now bootc's rollback while another
+  deployment runs (greenboot went back) is trial-failed. `update` asks the registry first and downloads nothing when
+  the channel's newest image is a failed digest, `--check` reports it under `failed` with nothing available, and
+  `status` names it as `failedUpdate` until a newer image is promoted (2026-12-07: the daily run used to stage the
+  failed image again and the owner was asked to restart into it every day). `rollback` queues the
   other deployment, and `channel <name>` switches to `<repository>:<name>`. bootc and `systemctl reboot` go through
   `sudo -n` when ic is not root. `update --apply`, `rollback --apply` and `reboot` reboot the orderly way: each
   running sandbox gets the resume ask and the restart intent (`--no-resume` as elsewhere), `ic os record` writes
   which sandboxes run to `/var/lib/intentic-os/expected-running.json`, then systemd reboots. `health [--wait 600]`,
   greenboot's required check, waits for docker and every recorded sandbox's daemon, writes
-  `/run/intentic-os/health.json`, and exits 0 green or 1 red with each failed check named. `pair` is first boot:
+  `/run/intentic-os/health.json`, settles the update record against `bootc status` with its verdict, and exits 0
+  green or 1 red with each failed check named. `pair` is first boot:
   while the machine has no sandbox it takes a setup code typed on the console or pasted on a page it serves on the
   network (port 80, else 8080; it answers only to the machine's own names and refuses a form posted from another
   site), reads the code out of a whole setup command, runs `ic sandbox connect <code> -y` as its own process with
   the output on both, and leaves `/var/lib/intentic-os/paired` once that succeeds. `INTENTIC_OS_ROOT` puts every
   one of these paths under another folder, for tests.
-  On the desktop edition, `ic os bar` streams i3bar JSON with optional attention, network, sound and update
-  readers; clicks only navigate through `intentic://shell`. Its first block names the sandbox whose window has the
+  On the desktop edition, `ic os watch --json` (`os/watch.rs`) prints the system bar's state as one line of JSON,
+  `{network, sound, power, updateStaged, lock}` (each part what its own `status --json` prints, null when its read
+  failed), then the whole state again on a line of its own each time a part changes. It reads a part again only when its
+  source says so (`os/events.rs`): NetworkManager's D-Bus signals through one `gdbus monitor` child (`nmcli monitor`
+  without gdbus; the Wi-Fi strength is taken from the signal itself), the sound server's events through one `pactl
+  subscribe` child, the kernel's power_supply uevents, and inotify on `/run/ostree` (a staged update) and the lock's
+  folder. A burst is read once, 30 ms after it goes quiet. The battery's level, which the kernel announces on few
+  machines, is read every 30 s while there is a battery, opening files and starting nothing. The desktop app's shell runs
+  one and draws the bar from its lines; until 2026-12-07 it ran the three status verbs every 5 s. `ic os bar` streams
+  i3bar JSON from the same state in its own process, with the sandboxes' attention counts beside it (read every 10 s,
+  since each sandbox's daemon pushes nothing to the machine; swaybar stops the bar's process while the app draws the
+  bar) and a clock that wakes as the minute turns; clicks only navigate through `intentic://shell`. Its first block names the sandbox whose window has the
   keyboard, read from sway's tree at each window or workspace event by the security context sway attests (amber for
   an ordinary sandbox, plain for a trusted one), and is absent for the system's own windows. `ic os lock status --json`, `set-pin`, `off` and
   `idle <minutes>` control the optional screen lock. A PIN of 4–12 digits arrives on stdin and is kept as a salted
@@ -623,7 +655,11 @@ flowchart LR
   and never in the settings. `ic os lock check` is what the lock screen asks, through pam_exec in
   `/etc/pam.d/swaylock`: four misses in a row are free, and the fifth and each one after start a wait (30 s, doubling to an
   hour) during which no PIN is checked. A session that starts with a PIN set begins locked. Turning it off forgets
-  the PIN and opens a lock screen that is up. The idle delay is 1–240 minutes, initially 5.
+  the PIN and opens a lock screen that is up. The idle delay is 1–240 minutes, initially 5. All of it is in `/var`, which
+  every bootc deployment shares: the lock is on exactly while the PIN file exists, the delay is `idle-minutes` beside
+  it, and the session's lock lines are the image's (`/usr/share/intentic-os/sway/config.d/60-lock.conf`), doing
+  nothing without a PIN. Until 2026-12-07 they were written into `/etc/intentic/sway.d/60-lock.conf`, so a rollback
+  past the day a PIN was set booted with no lock (`intentic-lock-migrate.service` moves an old file's delay and removes it).
 - **Isolation on Intentic OS.** The policy is `/usr/lib/intentic-os/os.json` with `/etc/intentic/os.json` over it,
   key by key: `isolation` (`auto`, `vm`, `container`; a word nobody knows is `auto`, said), `pairOnLan`, `updates`
   (`stage`, `off`). Connect, every recreate and `runner up` pass the sandbox's run line through `os/policy.rs`. Off

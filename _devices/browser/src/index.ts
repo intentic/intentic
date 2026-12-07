@@ -153,6 +153,7 @@ const setFiles = async (tab: Tab, target: string | undefined, paths: readonly st
 const waitForText = async (tab: Tab, text: string | undefined, textGone: string | undefined, timeoutMs: number): Promise<TextWait & { readonly waitedMs: number }> => {
     const started = Date.now();
     const deadline = started + timeoutMs;
+    // allow(product-polling): the retry after the document went away mid-wait (a navigation), WAIT_RETRY_MS apart, bounded by the caller's timeout
     for (;;) {
         const remaining = Math.max(0, deadline - Date.now());
         try {

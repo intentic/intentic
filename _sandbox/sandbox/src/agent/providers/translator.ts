@@ -16,12 +16,13 @@ import type { Config } from "../../env.config.js";
 import type { Services } from "../../composition.js";
 import { type CompatEntry, compatYaml, endpointCompatEntries, translatedEndpoints } from "../../endpoints/endpoint-translator.js";
 import { DAEMON_OWNER, workloadStamp } from "../../seams/workload-stamp.js";
-import { engineBinary, engineReady, resolveEngine } from "../../engines/engine-resolve.js";
+import { onRuntimeChange } from "../../seams/runtime-feed.js";
+import { engineBinary, engineReady, engineServing, resolveEngine } from "../../engines/engine-resolve.js";
 import type { AccountUsageStore } from "../../usage/account-usage.js";
 import type { HeadroomSource } from "../../usage/headroom.js";
 import { authFileCooling, fetchTranslatorUsage, modelCooldowns, type TranslatorAuthFile } from "../../usage/translator-usage.js";
 import type { AnswerWatch } from "../../usage/drift/answer-vocabulary.js";
-import { superviseTranslator } from "./translator-supervisor.js";
+import { superviseTranslator, swapOnEngineMoves } from "./translator-supervisor.js";
 import { authFilesOnDisk, cliProxyAuthDir, connectedTranslatorProviders, enabledNames, providerFiles } from "./translator-auth-files.js";
 import { createAccountPinning, logPins, type PinReport } from "./translator-prefixes.js";
 import { createCredentialModels, refusedModelsFile } from "./translator-models.js";
@@ -40,6 +41,9 @@ const CLIPROXY_PROVIDER: Record<KeyedProvider, string> = Object.fromEntries(
 
 // The auth dir and what sits in it, read without the proxy (translator-auth-files.ts), named here with the rest.
 export { authFilesOnDisk, cliProxyAuthDir, connectedTranslatorProviders };
+
+// Whether this daemon's proxy process is up: spawned and not yet exited (translator-supervisor.ts).
+export const translatorRunning = (): boolean => engineServing("translator") !== undefined;
 
 // Whether starting the translator would serve anything: a subscription or a user's own endpoint connected.
 export const translatorWanted = async (services: Pick<Services, "authRoot" | "capabilities">): Promise<boolean> =>
@@ -110,9 +114,6 @@ const portOf = (url: string): number | undefined => {
     }
 };
 
-// How often the running proxy is compared against the copy the engine store selects; one small file read.
-const SWAP_CHECK_MS = 30_000;
-
 // How long after spawn the quota sweep runs first: enough for the API to listen, short of an early tab open.
 const WARMUP_DELAY_MS = 15_000;
 
@@ -131,6 +132,7 @@ export const startTranslator = (services: Services): void => {
     const authDir = cliProxyAuthDir(authRoot);
     const configPath = cliProxyConfigPath(config);
 
+    const busy = (): boolean => services.conversations.activeTurnCount() > 0;
     const supervisor = superviseTranslator({
         // Falls back from a store copy, to the pack install, to the bare name, reported as missing.
         resolve: async () => ({ ...(await resolveEngine("translator")), binary: (await engineBinary("translator")) ?? "cli-proxy-api" }),
@@ -155,17 +157,27 @@ export const startTranslator = (services: Services): void => {
                 env: { ...process.env, ...workloadStamp(DAEMON_OWNER) },
             });
         },
-        busy: () => services.conversations.activeTurnCount() > 0,
+        busy,
         logger,
     });
 
-    void supervisor.start().catch((error: unknown) => logger.warn({ err: error }, "translator: initial start failed"));
+    const started = supervisor.start().catch((error: unknown) => logger.warn({ err: error }, "translator: initial start failed"));
 
     // An Update, revert or channel switch on the Environment card (or the daily check) moves the store's pointer, not
-    // the running proxy; this carries the proxy over to the selected copy once nothing is mid-turn.
-    setInterval(() => {
-        void supervisor.swapIfStale().catch((error: unknown) => logger.warn({ err: error }, "translator: version swap check failed"));
-    }, SWAP_CHECK_MS).unref();
+    // the running proxy; this carries the proxy over to the selected copy once nothing is mid-turn. Every pointer move
+    // publishes `engines` (engines/engines.ts, engine-install.ts).
+    swapOnEngineMoves(supervisor, {
+        started,
+        busy,
+        enginesMoved: (heard) =>
+            onRuntimeChange((domains) => {
+                if (domains.includes("engines")) {
+                    heard();
+                }
+            }, logger),
+        runSettled: (heard) => services.events.subscribe("run.settled", heard),
+        logger,
+    });
 
     // Warms headroom once the proxy should be up, so the first tab after a restart isn't cold, and takes any credential
     // that can serve nothing out of the rotation before it catches a turn.
@@ -322,6 +334,26 @@ const staleBench = (file: TranslatorAuthFile, usage: AccountUsage): string | und
     return !(usage.measuredAt > benchedAt) || binding === undefined || binding.utilization >= SPENT_UTILIZATION ? undefined : file.auth_index;
 };
 
+// Every held subscription: read from the running proxy when up, else its auth-dir on disk. The disk fallback is the
+// difference between 'couldn't ask' and 'nothing there' while the proxy boots or restarts; a proxy known to be down is
+// not asked at all.
+const listAuthFiles = async (ask: {
+    readonly fetchFn: typeof fetch;
+    readonly managementUrl: string;
+    readonly auth: Readonly<Record<string, string>>;
+    readonly authDir: string;
+    readonly running: (() => boolean) | undefined;
+}): Promise<TranslatorAuthFile[]> => {
+    if (ask.running?.() === false) {
+        return authFilesOnDisk(ask.authDir);
+    }
+    const response = await ask.fetchFn(`${ask.managementUrl}/auth-files`, { headers: ask.auth }).catch(() => undefined);
+    if (response === undefined || !response.ok) {
+        return authFilesOnDisk(ask.authDir);
+    }
+    return ((await response.json()) as { files?: TranslatorAuthFile[] }).files ?? [];
+};
+
 export const createCliProxyClient = (params: {
     managementUrl: string;
     // The proxy's `secret-key` (cliProxyManagementKey), never the request path's bearer.
@@ -338,6 +370,9 @@ export const createCliProxyClient = (params: {
     fetchFn?: typeof fetch;
     binaryPresent?: () => Promise<boolean>;
     spawnFn?: typeof spawn;
+    // Whether the proxy process is up (translatorRunning). False, nothing asks its Management API: the subscriptions
+    // are read off the auth dir and none of their quotas is read, which only the proxy can. Absent, it is always asked.
+    running?: () => boolean;
 }): CliProxyClient => {
     const { managementUrl, managementKey, configPath, authDir, usageStore } = params;
     const fetchFn = params.fetchFn ?? fetch;
@@ -360,15 +395,7 @@ export const createCliProxyClient = (params: {
             ? new Error("The model translator isn't answering yet: it may still be starting up. Try again in a moment.", { cause })
             : new Error(TRANSLATOR_BINARY_MISSING, { cause });
 
-    // Every held subscription: read from the running proxy when up, else its auth-dir on disk. The disk fallback is the
-    // difference between 'couldn't ask' and 'nothing there' while the proxy boots or restarts.
-    const listFiles = async (): Promise<TranslatorAuthFile[]> => {
-        const response = await fetchFn(`${managementUrl}/auth-files`, { headers: auth }).catch(() => undefined);
-        if (response === undefined || !response.ok) {
-            return authFilesOnDisk(authDir);
-        }
-        return ((await response.json()) as { files?: TranslatorAuthFile[] }).files ?? [];
-    };
+    const listFiles = (): Promise<TranslatorAuthFile[]> => listAuthFiles({ fetchFn, managementUrl, auth, authDir, running: params.running });
 
     // xAI/Kimi logins are device flows over the Management API: returns a verification URL and code, then polls to
     // completion in the background.
@@ -604,6 +631,11 @@ export const createCliProxyClient = (params: {
     // Accounts waiting on their owner are read first: a re-read on the way back from the verify page settles them soonest.
     const headroom: HeadroomSource = {
         targets: async () => {
+            // Every reading goes through the proxy: while it is down there is nothing to read them with, and its start
+            // reads them (startTranslator's warm-up).
+            if (params.running?.() === false) {
+                return [];
+            }
             const [files, awaiting] = await Promise.all([listFiles(), verification.awaiting()]);
             const waits = (name: string): number => (awaiting[name] === undefined ? 1 : 0);
             return readableFiles(files)

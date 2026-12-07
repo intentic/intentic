@@ -484,7 +484,7 @@ impl AppState {
     }
 
     /// Whether the roster names an account: someone is signed in, as the workspace or the platform last said. Read
-    /// without copying the roster, whose rows carry their logos (onboarding.rs asks every few seconds until it is so).
+    /// without copying the roster, whose rows carry their logos (onboarding.rs asks again each time the roster changes).
     pub fn signed_in(&self) -> bool {
         self.roster.lock().unwrap().account.is_some()
     }
@@ -504,6 +504,9 @@ impl AppState {
         }
         write_json(&self.config_dir.join("roster.json"), &roster);
         *held = roster;
+        drop(held);
+        // Someone signed in or out: the image download waiting for an account hears it at once (onboarding.rs).
+        crate::changes::said();
     }
 
     /// Which account each sandbox was last listed under, by platform row.
@@ -834,6 +837,7 @@ const RENAME_WAITS_MS: [u64; 6] = [10, 20, 40, 80, 160, 320];
 /// write of `shown` met the smoke's own read and was lost._
 fn rename_over(temp: &Path, path: &Path) -> std::io::Result<()> {
     let mut waits = RENAME_WAITS_MS.iter();
+    // allow(product-polling): retry backoff after a failed rename; Windows says nothing when another process lets go of a file, and six tries end within 0.7 s
     loop {
         match std::fs::rename(temp, path) {
             Err(error) if target_busy(&error) => match waits.next() {

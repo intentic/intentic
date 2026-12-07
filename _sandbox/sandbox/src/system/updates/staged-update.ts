@@ -3,7 +3,10 @@ import { type PreparingUpdate, PreparingUpdateSchema, type StagedUpdate, StagedU
 import { type UpdateOutcome, UpdateOutcomeSchema } from "@intentic/sandbox-contract/schemas/updates";
 import type { z } from "zod";
 import { defineDocument } from "../../store/evolution/documents.js";
+import { watchFileChanges } from "../../store/plain-files/file-changes.js";
 import { readJsonMarker } from "../../store/plain-files/json-marker.js";
+import { updatePolicyDocument } from "./update-policy.js";
+import { skippedUpdateDocument } from "./update-skip.js";
 
 // What the host says about this sandbox's version, in the files it writes onto /history. Advisory only: the update,
 // the swap and going back are the host's, and each marker is only how the sandbox and its owner hear of them.
@@ -72,3 +75,20 @@ export const preparingUpdate = async (historyRoot: string, now: number): Promise
     const said = await hostMarker(historyRoot, updatePreparingDocument.path, PreparingUpdateSchema);
     return said !== undefined && now - said.at <= PREPARING_FRESH_MS ? said : undefined;
 };
+
+// The files on /history whose change can make an update takeable or not: the host's three markers, and the owner's skip
+// and switch.
+const UPDATE_FILES: ReadonlySet<string> = new Set([
+    stagedUpdateDocument.path,
+    updatePreparingDocument.path,
+    updateOutcomeDocument.path,
+    skippedUpdateDocument.path,
+    updatePolicyDocument.path,
+]);
+
+/**
+ * Calls `changed` whenever one of the update files on `historyRoot` is written or removed, ic's through `docker exec`
+ * included; answers the stop, or undefined when the directory cannot be watched.
+ */
+export const watchUpdateMarkers = (historyRoot: string, changed: () => void): (() => void) | undefined =>
+    watchFileChanges(historyRoot, UPDATE_FILES, changed);

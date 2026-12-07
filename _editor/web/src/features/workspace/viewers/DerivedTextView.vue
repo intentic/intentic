@@ -37,7 +37,7 @@ const error = computed(() => {
 // Follows the shared clock only while something is in flight, so an idle pane holds no timer.
 const busySince = ref(0);
 const ticking = ref(false);
-const now = useNow(ticking, 250);
+const now = useNow(ticking);
 
 const startClock = (): void => {
     busySince.value = Date.now();

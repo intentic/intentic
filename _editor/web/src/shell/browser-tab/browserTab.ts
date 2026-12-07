@@ -87,7 +87,8 @@ export const startBrowserTab = (): void => {
     if (floatingWindowPanel.value !== undefined) {
         return;
     }
-    const availability = useSandboxAvailability();
+    // The title is read in the tab strip while the tab is in the background, so its "offline" still arrives there.
+    const availability = useSandboxAvailability(undefined, { whileHidden: true });
     const { active, connection } = useSandbox();
     // Answered before, here or anywhere: a sandbox still being set up has never announced, and is not "Offline".
     // One /setup opened moments ago counts as still being set up until it answers here (justSetUp.ts).

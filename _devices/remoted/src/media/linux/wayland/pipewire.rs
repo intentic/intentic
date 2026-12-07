@@ -10,7 +10,7 @@
 
 use std::ffi::{CStr, CString, c_char, c_int, c_void};
 use std::os::fd::{IntoRawFd, OwnedFd};
-use std::sync::{Arc, Mutex};
+use std::sync::{Arc, Condvar, Mutex};
 use std::time::{Duration, Instant};
 
 use cast_core::capture::{Capture, Damage};
@@ -240,6 +240,8 @@ struct Latest {
 
 struct Shared {
     latest: Mutex<Latest>,
+    /// Told when the stream's first picture (since its format) arrived or it failed: what `capture` waits for.
+    arrived: Condvar,
     wake: Wake,
     hub: Arc<Hub>,
     /// The stream, for `update_params` from the format callback (PipeWire's thread, under its lock).
@@ -282,6 +284,7 @@ impl Stream {
                 cursor_id: 0,
                 cursor_hidden: false,
             }),
+            arrived: Condvar::new(),
             wake: Wake::new().map_err(|e| format!("a wake pipe: {e}"))?,
             hub,
             stream: std::sync::atomic::AtomicPtr::new(std::ptr::null_mut()),
@@ -385,10 +388,11 @@ impl Stream {
     /// Opens a capture of the stream's picture once it has one, waiting up to `patience`.
     pub fn capture(&self, patience: Duration) -> Result<Box<dyn Capture>, String> {
         let shared = &self.listener.shared;
-        let started = Instant::now();
+        let deadline = Instant::now() + patience;
+        // Woken by the stream's callbacks (`arrived`), never by a timer.
+        let mut latest = shared.latest.lock().expect("stream poisoned");
         loop {
             {
-                let latest = shared.latest.lock().expect("stream poisoned");
                 if let Some(e) = &latest.error {
                     return Err(e.clone());
                 }
@@ -421,10 +425,15 @@ impl Stream {
                     }));
                 }
             }
-            if started.elapsed() > patience {
+            let left = deadline.saturating_duration_since(Instant::now());
+            if left.is_zero() {
                 return Err("the screen cast sent no picture".into());
             }
-            std::thread::sleep(Duration::from_millis(10));
+            latest = shared
+                .arrived
+                .wait_timeout(latest, left)
+                .expect("stream poisoned")
+                .0;
         }
     }
 
@@ -620,6 +629,7 @@ unsafe extern "C" fn on_state(data: *mut c_void, _old: c_int, state: c_int, erro
         };
         log::info!("pipewire: {why}");
         l.shared.latest.lock().expect("stream poisoned").error = Some(why);
+        l.shared.arrived.notify_all();
         l.shared.wake.signal();
     } else if state == STATE_STREAMING {
         log::info!("pipewire: streaming");
@@ -733,6 +743,7 @@ unsafe fn take(l: &Listener, b: &SpaBuffer) {
             latest.error = Some(
                 "the compositor sent DMA-BUF frames, which this remoted cannot read yet".into(),
             );
+            l.shared.arrived.notify_all();
             l.shared.wake.signal();
         }
         return;
@@ -823,6 +834,9 @@ unsafe fn take(l: &Listener, b: &SpaBuffer) {
         }
     }
     latest.pictures += 1;
+    if latest.pictures == 1 {
+        l.shared.arrived.notify_all();
+    }
     if !changed.is_empty() {
         latest.damaged_at.get_or_insert_with(Instant::now);
         for (x0, y0, x1, y1) in changed {

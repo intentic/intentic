@@ -109,6 +109,7 @@ export const startRunnerLink = (
         },
     });
     publish();
+    // allow(product-polling): the link reading's heartbeat: its `at` tells a live daemon from a hung one; every change of the link writes at once.
     const refresh = setInterval(publish, READING_EVERY_MS);
     // A refresh must never hold the event loop open on its own.
     refresh.unref();

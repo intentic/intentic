@@ -598,6 +598,7 @@ mod sway {
         let app = app.clone();
         std::thread::spawn(move || {
             let mut parked = false;
+            // allow(product-polling): bounded wait for sway to map a window just built (MAP_TRIES ticks, once per panel); sway's window event is on the shell's IPC socket (shell/ipc.rs), not reachable from here yet
             for _ in 0..MAP_TRIES {
                 if on_node(hide_command) {
                     parked = true;

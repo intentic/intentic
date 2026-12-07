@@ -27,7 +27,7 @@ export type DaemonPlacement =
     | { readonly kind: `placed`; readonly account: string | undefined; readonly narrowed?: true | undefined }
     | { readonly kind: `pending` };
 
-// Moves with every change to a placement read in the cache (asked, answered, failed, invalidated, collected), so a
+// Moves with every change to a placement read in the cache (asked, answered, failed, invalidated), so a
 // computed reading one is read again when it does: the cache entry under its rpcKey is the answer, this only says when it
 // moved.
 // Subscribed on the first question, not as the module loads: nothing listens before anybody asks, and a module that
@@ -87,10 +87,15 @@ export const daemonPlacement = (provider: AgentProvider, model: string, loop?: s
     const state = queryClient.getQueryState<Placement>(key);
     if (state === undefined || (state.isInvalidated && state.fetchStatus === `idle`)) {
         // After the computed reading this has finished: the ask writes the cache, which moves placementsMoved, which that
-        // computed depends on. A failed ask is the cache's to log, and stays failed until a frame stales it.
+        // computed depends on. A failed ask is the cache's to log, and stays failed until a frame stales it. Kept until
+        // then too: no observer holds the entry, and collected after the cache's five idle minutes, it moved
+        // placementsMoved, the reader asked again, and every placement shown was read twelve times an hour, hidden or
+        // not, with nothing changed (2026-12-07). One entry per provider, model and loop asked, so the set stays small.
         queueMicrotask(() => {
-            // allow(silent-catch): queryPersistence logs every read that finally failed; the window's prediction stands meanwhile.
-            queryClient.fetchQuery({ queryKey: key, queryFn: read.queryFn, staleTime: Number.POSITIVE_INFINITY }).catch(() => undefined);
+            queryClient
+                .fetchQuery({ queryKey: key, queryFn: read.queryFn, staleTime: Number.POSITIVE_INFINITY, gcTime: Number.POSITIVE_INFINITY })
+                // allow(silent-catch): queryPersistence logs every read that finally failed; the window's prediction stands meanwhile.
+                .catch(() => undefined);
         });
     }
     const answer = state?.data;

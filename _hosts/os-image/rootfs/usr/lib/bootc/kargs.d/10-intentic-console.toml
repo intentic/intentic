@@ -3,4 +3,8 @@
 # prompt and the desktop session are; they are still in the journal.
 # rd.luks.options: the initramfs unlocks an encrypted root with the TPM once it is bound (the installer does that),
 # and asks for the passphrase otherwise; the option is inert for a volume with no TPM2 token.
-kargs = ["console=ttyS0,115200n8", "console=tty0", "loglevel=4", "rd.luks.options=tpm2-device=auto"]
+# rd.shell=0 rd.emergency=reboot: an initramfs that fails after the TPM has unlocked the root reboots instead of
+# handing whoever is at the console dracut's root shell over the open disk. Nobody at the keyboard can take these out
+# again: on an encrypted machine the boot menu wants a password to edit an entry (intentic-boot-password). A reboot
+# rather than a halt lets greenboot's boot counter fall back to the previous deployment when a new one keeps failing.
+kargs = ["console=ttyS0,115200n8", "console=tty0", "loglevel=4", "rd.luks.options=tpm2-device=auto", "rd.shell=0", "rd.emergency=reboot"]

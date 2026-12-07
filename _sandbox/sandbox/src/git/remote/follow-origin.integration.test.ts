@@ -5,6 +5,7 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { promisify } from "node:util";
 import type { Logger } from "pino";
+import { advanceTimersByTimeAsync, SETTLES, waitFor } from "@intentic/testing/bun";
 import { createOriginFollow, type OriginFollowDeps } from "./follow-origin.js";
 import { fetchTracked, followTracked } from "./follow-upstream.js";
 import { trackedBranch } from "./remote.js";
@@ -257,4 +258,51 @@ test("the same conflict is said once, not every round", async () => {
 
     expect(logger.warn).toHaveBeenCalledTimes(1);
     expect(logger.warn.mock.calls[0]?.[0]).toMatchObject({ repo: "app", outcome: { status: "conflicted", paths: ["a.txt"] } });
+});
+
+// A sandbox with nothing to follow wakes for nothing: the clock runs only while the setting is on and a repo has a
+// remote, started and stopped by the changes that say so (a clone, the setting switched).
+test("the clock runs only while the setting is on and a repo has a remote to follow", async () => {
+    const { root, other } = await workspace();
+    const repo = join(root, "app");
+    await rm(repo, { recursive: true, force: true });
+    await mkdir(join(root, "local"));
+    await sh(join(root, "local"), "init", "-q", "-b", "main");
+    const listeners = new Set<() => void>();
+    const changed = (): void => {
+        for (const listener of listeners) {
+            listener();
+        }
+    };
+    const setting = { on: true };
+    const fetch = jest.fn(async () => ({ ok: true }) as const);
+    const { deps } = depsFor(root, {
+        enabled: async () => setting.on,
+        fetch,
+        changes: (listener) => {
+            listeners.add(listener);
+            return () => listeners.delete(listener);
+        },
+    });
+    const follower = createOriginFollow(deps);
+    jest.useFakeTimers();
+    try {
+        // Only a repo with no remote: no clock at all.
+        follower.start();
+        await advanceTimersByTimeAsync(10 * 60_000);
+        expect(jest.getTimerCount()).toBe(0);
+        // A clone arrives: its remote is fetched on the clock.
+        await exec("git", ["clone", "-q", join(other, ".git"), repo]);
+        changed();
+        await waitFor(() => expect(jest.getTimerCount()).toBe(1), SETTLES);
+        await advanceTimersByTimeAsync(60_000);
+        await waitFor(() => expect(fetch).toHaveBeenCalledTimes(1), SETTLES);
+        // Switched off: the clock stops.
+        setting.on = false;
+        changed();
+        await waitFor(() => expect(jest.getTimerCount()).toBe(0), SETTLES);
+    } finally {
+        follower.stop();
+        jest.useRealTimers();
+    }
 });

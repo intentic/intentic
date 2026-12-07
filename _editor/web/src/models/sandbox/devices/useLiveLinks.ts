@@ -69,6 +69,7 @@ export function useLiveLinks<K extends LinkKind>(
     const { list } = calls;
     const { query, error } = useSandboxQuery<{ links: (VpnLink | NetdiskLink)[] }>({
         ...list,
+        // allow(product-polling): a VPN or network disk's state is the OS's, probed when the list is read; only while a link exists, faster while one connects
         refetchInterval: (state) =>
             state.state.data?.links.some((link) => link.state === `connecting`)
                 ? TRANSIENT_POLL_MS

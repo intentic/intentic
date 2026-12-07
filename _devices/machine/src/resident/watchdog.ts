@@ -77,6 +77,7 @@ parentPort.on("message", (message) => {
     last = performance.now();
     if (typeof message === "object" && message !== null) record = message;
 });
+// allow(product-polling): the watchdog's own clock: a stalled main thread raises no event, so only a timer on another thread can see it
 setInterval(() => {
     const now = performance.now();
     const wall = Date.now();
@@ -147,6 +148,7 @@ export const startWatchdog = ({
                 asking = false;
             });
     });
+    // allow(product-polling): the heartbeat the watchdog Worker waits for: its absence is the stall
     // oxlint-disable-next-line unicorn/require-post-message-target-origin -- a Worker's postMessage, which takes no origin
     const ping = setInterval(() => worker.postMessage(0), pingMs);
     ping.unref();

@@ -2,7 +2,8 @@
 // change, by the fallback timer, or by the lifecycle itself, with a need being answered kept out of every pass meanwhile.
 
 // Fallback only (2026-10-20): open needs are rechecked on capability, grant, browser and host changes; this interval
-// catches anything those events miss.
+// catches anything those events miss, and runs only while a pass has left some need open (2026-12-07), so a sandbox
+// with nothing asked wakes for nothing.
 const POLL_MS = 45_000;
 
 // What starts a pass besides the lifecycle itself (needs.ts NeedsDeps).
@@ -39,20 +40,40 @@ export const onePassAtATime = (pass: () => Promise<void>): (() => Promise<void>)
 };
 
 // Open-needs passes, one at a time: the boot pass and the fallback timer's ask the world afresh; a pass a world change
-// started reads what that change brought (2026-10-20). `watch` starts both triggers and answers their stop, which also
-// runs `alsoStop`.
+// started reads what that change brought (2026-10-20). `pass` answers whether it left any need open, and the fallback
+// timer runs only while one is: raising a need starts a pass, which arms it, and the pass that finds none left stops it.
+// `watch` starts both triggers and answers their stop, which also runs `alsoStop`.
 export const openNeedsPasses = (
     deps: PassTriggers,
-    pass: (fresh: boolean, heldOut: ReadonlySet<string>) => Promise<void>,
+    pass: (fresh: boolean, heldOut: ReadonlySet<string>) => Promise<boolean>,
 ) => {
     let freshDue = true;
     // Needs being answered right now: the store's own change event starts a pass, which must not settle one first and
     // lose who answered it (2026-10-20).
     const heldOut = new Set<string>();
-    const checkOpen = onePassAtATime(() => {
+    let watching = false;
+    // Whether the last pass that finished left a need open.
+    let open = false;
+    let fallback: ReturnType<typeof setInterval> | undefined;
+    const fallbackPass = (): void => {
+        freshDue = true;
+        void checkOpen();
+    };
+    const keepChecking = (): void => {
+        if (watching && open) {
+            // allow(product-polling): a need can be met by what no event announces (a browser's sites, a tool installed by hand); runs only while one is open
+            fallback ??= setInterval(fallbackPass, deps.pollMs ?? POLL_MS);
+            fallback.unref();
+        } else if (fallback !== undefined) {
+            clearInterval(fallback);
+            fallback = undefined;
+        }
+    };
+    const checkOpen = onePassAtATime(async () => {
         const fresh = freshDue;
         freshDue = false;
-        return pass(fresh, heldOut);
+        open = await pass(fresh, heldOut);
+        keepChecking();
     });
     return {
         checkOpen,
@@ -68,13 +89,11 @@ export const openNeedsPasses = (
         watch: (alsoStop: () => void) => {
             const unsubscribeWorld = deps.subscribeWorldChanges?.(() => void checkOpen()) ?? ((): void => undefined);
             // Only the fallback now: events drive rechecks, and this catches whatever none of them announced.
-            const timer = setInterval(() => {
-                freshDue = true;
-                void checkOpen();
-            }, deps.pollMs ?? POLL_MS);
-            timer.unref();
+            watching = true;
+            keepChecking();
             return () => {
-                clearInterval(timer);
+                watching = false;
+                keepChecking();
                 unsubscribeWorld();
                 alsoStop();
             };

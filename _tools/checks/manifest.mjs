@@ -192,6 +192,16 @@ export const CHECKS = [
         about: "no new real sleep, wall-clock assertion, fixed port, polling loop, in-test import or unexplained timeout in test code (ratcheted)",
     },
     {
+        id: "product-polling",
+        applies: /(?:^|\/)_(?:sandbox|editor|hosts|devices|shared|extensions|platform|agent-tools)\/.*(?:\.(?:[cm]?[jt]sx?|vue|svelte|rs|sh|bash)|\/[^./]+)$/u,
+        ratchet: true,
+        file: "product-polling.mjs",
+        needs: "checkout",
+        gate: "tidy",
+        scoped: true,
+        about: "no new setInterval, sleeping loop, self re-arming timeout or clock-driven refetch in product code; a kept timer says why (ratcheted)",
+    },
+    {
         id: "skip-if-requires",
         applies: /\.(?:test|spec)\.[cm]?[jt]sx?$/u,
         ratchet: true,

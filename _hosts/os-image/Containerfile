@@ -59,6 +59,29 @@ RUN --mount=type=bind,source=rootfs,target=/tmp/rootfs \
     && find /tmp/rootfs -type f -printf '/%P\0' | xargs -0 setfattr -n user.component -v intentic-os \
     && setfattr -n user.component -v intentic-os /usr/bin/ic
 
+# SIGNED UPDATES. bootc pulls every image, `bootc upgrade`, `switch` and `upgrade --check` alike, through skopeo's
+# image proxy, which holds each pull to /etc/containers/policy.json whatever the deployment's origin says
+# (`ostree-unverified-registry:` only means ostree-ext does not also insist on a policy whose default refuses). So the
+# policy here is what stops a machine taking an image of ghcr.io/intentic that os.yml did not sign: cosign's
+# signature by the key in signing/os.pub, read from the registry beside the image (registries.d). The key's public
+# half lives in /usr, where an update replaces it with the image, and the policy in /etc, where Fedora's
+# containers-common keeps its own: a machine has never edited that file, so ostree's merge of /etc takes this one at
+# the first boot of an image carrying it, and every update after that is checked. The update into that image is not:
+# the image it boots from had no policy. Everything else stays as Fedora ships it (any other image, unchecked), so a
+# test registry (view.sh, metal.sh) needs no signature.
+#
+# Only once the key is committed: a policy naming a key file that is not there refuses every pull of ghcr.io/intentic,
+# which would leave every machine unable to update. os.yml signs only when the key is here, and then refuses to move a
+# channel tag to an image whose signature the key does not verify (_hosts/os-image/README.md, "Signed updates").
+RUN --mount=type=bind,source=signing,target=/tmp/signing \
+    if [ -f /tmp/signing/os.pub ]; then \
+        install -D -m 0644 /tmp/signing/os.pub /usr/lib/intentic-os/signing/os.pub \
+        && install -D -m 0644 /tmp/signing/policy.json /etc/containers/policy.json \
+        && install -D -m 0644 /tmp/signing/intentic-os.yaml /etc/containers/registries.d/intentic-os.yaml \
+        && setfattr -n user.component -v intentic-os /usr/lib/intentic-os/signing/os.pub \
+            /etc/containers/policy.json /etc/containers/registries.d/intentic-os.yaml; \
+    fi
+
 # What this image is, read by `ic os` and everything that calls it. Declared here, not at the top: every RUN after an ARG
 # counts its value in its cache key, so a version declared above the package layer rebuilt it for each new version
 # string, and a docker build (which is not rechunked) then made every update download it again.
@@ -74,6 +97,8 @@ RUN printf '{"name":"Intentic OS","edition":"server","version":"%s","channel":"%
 RUN systemctl mask bootc-fetch-apply-updates.timer \
     && systemctl enable docker.service avahi-daemon.service \
         intentic-pair.service intentic-os-record.service intentic-os-update.timer intentic-tpm-enroll.service \
+        intentic-nm-profiles.service \
+        intentic-boot-password.service \
         greenboot-healthcheck.service greenboot-set-rollback-trigger.service
 
 # containers.bootc and ostree.bootable mark a bootable image for bootc and bootc-image-builder; Fedora's image carried

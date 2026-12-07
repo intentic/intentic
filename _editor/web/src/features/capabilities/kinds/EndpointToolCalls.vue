@@ -13,6 +13,7 @@ import { useSandboxQuery } from "../../../client/sandbox/useSandboxQuery";
 import { queryClient } from "../../../lib/queryPersistence";
 import FieldHint from "../../../parts/capabilities/FieldHint.vue";
 import { testsUnderWay, type ToolCallRow, type ToolCallState, toolCallRows } from "./endpointToolCalls";
+import { floorUnlessPushed } from "../../../client/sandbox/daemon/runtimePushes";
 
 const t = useT();
 
@@ -21,7 +22,8 @@ const { endpoint } = defineProps<{
     endpoint: string;
 }>();
 
-// While a test is under way the checks are read again this often; a local server may take minutes over one.
+// While a test is under way the checks are read again on each start and verdict (the daemon's `endpoints` push), or this
+// often from a daemon that does not push it; a local server may take minutes over one.
 const POLL_MS = 2_000;
 // A server with dozens of models (a vendor key) shows this many until asked for the rest.
 const ROWS_SHOWN = 5;
@@ -35,7 +37,8 @@ const { query: checksQuery } = useSandboxQuery(
     {
         ...scope.query(`endpoints.toolCalls`, input),
         enabled: supported,
-        refetchInterval: ({ state }) => (testsUnderWay(state.data?.checks) ? POLL_MS : false),
+        // allow(product-polling): only for a daemon that does not push `endpoints` (floorUnlessPushed), and only while a test runs
+        refetchInterval: ({ state }) => (testsUnderWay(state.data?.checks) ? floorUnlessPushed(`endpoints`, POLL_MS) : false),
     },
     scope.at,
 );

@@ -71,6 +71,8 @@ struct Running {
 impl Drop for Running {
     fn drop(&mut self) {
         self.stop.store(true, Ordering::Relaxed);
+        // A duplication thread waiting for the display to come on hears it too.
+        crate::session::nudge();
         if let Some(t) = self.thread.take() {
             let _ = t.join();
         }
@@ -195,6 +197,7 @@ pub fn serve(pipe: Arc<Pipe>, peer: u32, options: &Options) -> Result<(), String
                     Ok((r, handle, (width, height))) => {
                         running.insert(id, r);
                         options.watched.fetch_add(1, Ordering::Relaxed);
+                        super::notice::changed();
                         let _ = pipe.send(&FromHelper::Opened {
                             id,
                             handle,
@@ -211,6 +214,7 @@ pub fn serve(pipe: Arc<Pipe>, peer: u32, options: &Options) -> Result<(), String
             ToHelper::Close { id } => {
                 if running.remove(&id).is_some() {
                     options.watched.fetch_sub(1, Ordering::Relaxed);
+                    super::notice::changed();
                 }
             }
             ToHelper::Input { monitor, event } => match chord.judge(&event) {
@@ -230,6 +234,7 @@ pub fn serve(pipe: Arc<Pipe>, peer: u32, options: &Options) -> Result<(), String
         }
     };
     options.watched.fetch_sub(running.len(), Ordering::Relaxed);
+    super::notice::changed();
     drop(running);
     for (_, input) in inputs.lock().drain() {
         input.send(InputEvent::Shutdown);

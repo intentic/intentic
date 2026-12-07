@@ -11,6 +11,7 @@ import { readSelection, type ScreencastClientMessage } from "../cast/screencast.
 import { videoWindow, type VideoWindow } from "../cast/video-window.js";
 import { askedDevice, isSteer, openTab, steer } from "../cast/view-steering.js";
 import { frontTab } from "../state/front-tab.js";
+import { followPicture } from "../cast/picture-follow.js";
 
 /* A live view whose picture travels on a media socket of its own (castd's), not on this one. The browser view socket
    sends `media {path, token, expiresAt}` and no picture: no ffmpeg, no stills, no xdotool for this window. What drives
@@ -25,8 +26,6 @@ import { frontTab } from "../state/front-tab.js";
 export const TOKEN_TTL_MS = 60_000;
 // A fresh token goes out this long before the last one lapses, so a viewer reconnecting at any moment holds one valid.
 const REFRESH_BEFORE_MS = 15_000;
-// How often the tab in front is checked, as the video path does.
-const FOLLOW_MS = 1_000;
 
 // The `media` message for a castd, with a token minted now under `key` (media-token.ts).
 export const mediaMessage = (
@@ -193,6 +192,7 @@ const handOut = (window: CastWindow, sink: Sink, readOnly: boolean): Tokens => {
         }
     };
     send();
+    // allow(product-polling): a lease. castd checks a token once, at the upgrade, and a viewer redialling after it lapsed needs a fresh one; the timer ends with the view (stop).
     const refresh = setInterval(send, TOKEN_TTL_MS - REFRESH_BEFORE_MS);
     const unlisten = window.castd.onStarted(send);
     return {
@@ -242,6 +242,7 @@ const mediaView = (context: BrowserContext, window: CastWindow, display: Display
             return;
         }
         session = next;
+        following.attached(next);
         await framer.arrived({ page, session: next });
     };
 
@@ -256,8 +257,8 @@ const mediaView = (context: BrowserContext, window: CastWindow, display: Display
     };
     const opened = (page: Page): void => void attach(page);
     context.on("page", opened);
-    const unwatchFront = options.front?.watch(() => void followFront());
-    const ticker = setInterval(() => void followFront().then(() => framer.follow()), FOLLOW_MS);
+    // The tab in front, and the crop on the viewport (or a kiosk kept fullscreen), followed on what says they changed.
+    const following = followPicture({ display: display.name, refit: () => framer.follow(), followFront, watchFront: options.front?.watch, endpoint: options.endpoint, active: () => !stopped });
     void (firstFront === undefined ? followFront() : attach(firstFront));
 
     return {
@@ -297,9 +298,8 @@ const mediaView = (context: BrowserContext, window: CastWindow, display: Display
         stop: async () => {
             stopped = true;
             tokens.stop();
-            clearInterval(ticker);
+            following.stop();
             unwatch();
-            unwatchFront?.();
             context.off("page", opened);
             await framer.stop();
             const open = session;

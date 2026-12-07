@@ -19,6 +19,7 @@ export const useCameras = (enabled: MaybeRefOrGetter<boolean>) => {
             queryKey: computed(() => scope.key(`camera.cameras`)),
             queryFn: () => api.cameras(),
             enabled: computed(() => toValue(enabled)),
+            // allow(product-polling): a camera plugged in or out on the owner's computer tells the sandbox nothing; only while the list is open
             refetchInterval: CAMERAS_POLL_MS,
             // A refusal is the answer, said where the list would be; asking again at once says it twice.
             retry: false,

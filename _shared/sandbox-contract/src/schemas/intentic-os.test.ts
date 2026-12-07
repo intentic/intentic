@@ -40,6 +40,8 @@ import {
     IntenticOsWifiListSchema,
     IntenticOsFocusSchema,
     IntenticOsScreenStatusSchema,
+    IntenticOsRecoverySchema,
+    icOsRecoveryArgs,
     icOsRebootArgs,
     icOsRollbackArgs,
     icOsStatusArgs,
@@ -139,6 +141,7 @@ test("every settings answer in the golden reads back field for field", () => {
         driveImport: IntenticOsDriveImportSchema,
         screenStatus: IntenticOsScreenStatusSchema,
         focus: IntenticOsFocusSchema,
+        recovery: IntenticOsRecoverySchema,
     } as const;
     for (const [key, schema] of Object.entries(readers)) {
         const examples = GOLDEN[key];
@@ -256,4 +259,15 @@ test("a value that would reach ic as a flag, a path out, or nothing to change ne
         expect(call, String(index)).toThrow();
     }
     expect(icOsWifiForgetArgs("ü".repeat(16))).toHaveLength(6);
+});
+
+test("the recovery verb is spelled one way, and a key of any other shape is no answer", () => {
+    expect(icOsRecoveryArgs("show")).toEqual(["os", "recovery", "show", "--json"]);
+    expect(icOsRecoveryArgs("acknowledge")).toEqual(["os", "recovery", "acknowledge"]);
+    // SAFETY: deliberately not an op: what a caller that skipped its own schema would pass.
+    expect(() => icOsRecoveryArgs("forget" as "show")).toThrow();
+    const kept = { volume: "/dev/vda3", uuid: null, key: "fhcdcbtb-ldtfnkbl-vrtnnubh-ihgthrgl-dukcretr-lkuvnbvg-kfgtbrdb-dnhjiudn" };
+    expect(IntenticOsRecoverySchema.safeParse({ recoveryKeys: [kept], createdAt: null, acknowledged: false, bootMenu: null }).success).toBe(true);
+    expect(IntenticOsRecoverySchema.safeParse({ recoveryKeys: [{ ...kept, key: "1234" }], createdAt: null, acknowledged: false, bootMenu: null }).success).toBe(false);
+    expect(IntenticOsRecoverySchema.safeParse({ recoveryKeys: [], createdAt: null, acknowledged: false, bootMenu: { user: "root", password: "" } }).success).toBe(false);
 });

@@ -69,7 +69,7 @@ describe(`staleQueryKeys`, () => {
     it(`ignores a store's own temp file while it is mid-swap`, () => {
         // writeTextFile's atomic-rename temp name: `.<name>.<pid>.<n>.tmp` beside the target.
         expect(staleQueryKeys([`.intentic/.settings.json.42.7.tmp`], [])).toEqual([]);
-        expect(staleQueryKeys([`.intentic/config/settings.json`], [])).toEqual([`settings`, `manifests`]);
+        expect(staleQueryKeys([`.intentic/config/settings.json`], [])).toEqual([`settings`, `manifests`, `runners`]);
     });
 
     it(`ignores ordinary workspace edits`, () => {

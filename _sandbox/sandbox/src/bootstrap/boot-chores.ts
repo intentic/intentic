@@ -191,6 +191,8 @@ export const retentionChores = (phase: BootPhase): Chore[] => {
         ...(role.container
             ? [
                   { name: "finished-terminal-sessions", everyMs: HOUR_MS, run: () => reapFinishedSessions(reapPolicyOf(phase)) },
+                  // A crashed turn's /tmp scratch (system/boot/reaping/scratch-sweep.ts); the reaper's minute pass carried it before.
+                  { name: "tmp-scratch", everyMs: HOUR_MS, run: () => services.reaper.sweepScratch() },
                   // Cargo targets agents pointed into the container's /tmp, which no checkout sweep sees.
                   { name: "tmp-cargo-targets", everyMs: HOUR_MS, run: async () => void (await reapTmpCargoTargets({ root: "/tmp", now: Date.now(), logger })) },
               ]
@@ -354,6 +356,7 @@ export const startHousekeeping = (phase: BootPhase): void => {
     if (chores.length === 0 || config.historyRoot === "") {
         return;
     }
+    // allow(product-polling): the housekeeping clock (chore-clock.ts): hourly and daily chores on the wall clock.
     const clock = startChoreClock({ historyRoot: config.historyRoot, logger }, chores);
     shutdown.push(clock.stop);
 };

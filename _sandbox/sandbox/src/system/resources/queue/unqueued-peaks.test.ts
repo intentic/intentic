@@ -1,3 +1,4 @@
+import { advanceTimersByTimeAsync } from "@intentic/testing/bun";
 import type { ScannedProcess } from "../process-scan.js";
 import { unqueuedBytes, watchUnqueuedPeaks } from "./unqueued-peaks.js";
 
@@ -113,4 +114,59 @@ test("a peak that cannot be written, or a scan that fails, is a look that measur
     fail = false;
     await expect(watch.look()).resolves.toBeUndefined();
     watch.stop();
+});
+
+// The scan used to walk every process every three seconds on an idle sandbox; now a capture dir appearing starts it, and
+// a look that finds no runner once the dir's grace is out stops it.
+test("sampling runs only while a runner runs or a capture dir has just appeared", async () => {
+    jest.useFakeTimers();
+    let clock = 1_000_000;
+    let scans = 0;
+    let scanned: ScannedProcess[] = [];
+    let appeared: (() => void) | undefined;
+    const watch = watchUnqueuedPeaks({
+        record: async () => undefined,
+        scan: async () => {
+            scans += 1;
+            return scanned;
+        },
+        readText: async () => undefined,
+        pageBytes: async () => PAGE,
+        sampleMs: 3_000,
+        now: () => clock,
+        runsAppear: (heard) => {
+            appeared = heard;
+            return () => {
+                appeared = undefined;
+            };
+        },
+    });
+    const tick = async (ms: number): Promise<void> => {
+        clock += ms;
+        await advanceTimersByTimeAsync(ms);
+    };
+    try {
+        // The boot's look finds nothing, and nothing is sampled after it.
+        await tick(0);
+        expect([scans, jest.getTimerCount()]).toEqual([1, 0]);
+        await tick(60_000);
+        expect(scans).toBe(1);
+        // A dir appears; its runner starts a moment later and is sampled until it goes.
+        appeared?.();
+        await tick(3_000);
+        scanned = [proc(11, 2, { runDir: GEN })];
+        await tick(3_000);
+        await tick(30_000);
+        const whileRunning = scans;
+        expect(jest.getTimerCount()).toBe(1);
+        scanned = [];
+        await tick(3_000);
+        expect([scans, jest.getTimerCount()]).toEqual([whileRunning + 1, 0]);
+        await tick(60_000);
+        expect(scans).toBe(whileRunning + 1);
+    } finally {
+        watch.stop();
+        jest.useRealTimers();
+    }
+    expect(appeared).toBeUndefined();
 });

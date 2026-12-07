@@ -191,6 +191,7 @@ export const useMainWindow = (show: (errand: MainWindowErrand) => void): void =>
         (floats) => {
             if (floats && timer === undefined) {
                 beat();
+                // allow(product-polling): heartbeat between windows: a closed or crashed window says nothing, so silence is how the floating window learns its main window is gone; only while a panel floats
                 timer = setInterval(beat, HEARTBEAT_MS);
             } else if (!floats && timer !== undefined) {
                 clearInterval(timer);

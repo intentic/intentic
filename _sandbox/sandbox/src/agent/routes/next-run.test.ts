@@ -32,7 +32,7 @@ const started = (run: TurnRun | BeginRefusal): TurnRun => {
     return run;
 };
 
-const QUICK = { waitMs: 300, pollMs: 20 };
+const QUICK = { waitMs: 300 };
 
 describe(`the run after one a reader saw end`, () => {
     it(`is the conversation's run at once when it is already another`, async () => {
@@ -46,18 +46,26 @@ describe(`the run after one a reader saw end`, () => {
         const first = started(startTurnRun(deps, ends, { prompt: `one`, conversationId: `c-next` }));
         await first.waitUntilRecorded();
         // A wait far past the test's own: only the announcement can answer it in time.
-        const next = nextRunAfter(deps, `c-next`, first.id, undefined, { waitMs: 60_000, pollMs: 60_000 });
+        const next = nextRunAfter(deps, `c-next`, first.id, undefined, { waitMs: 60_000 });
         const second = started(startTurnRun(deps, runs, { prompt: `two`, conversationId: `c-next` }));
         deps.events.publish(`run.started`, { conversationId: `c-next`, speaker: undefined, prompt: `two`, resume: undefined, errand: undefined });
         expect(await next).toBe(second);
     });
 
-    it(`finds a run nobody announced by looking again`, async () => {
-        const deps = fleet();
+    it(`finds a run nobody announced off its conversation's own events, as its turn begins`, async () => {
+        const actors = memoryFleet().conversations;
+        const deps = { conversations: actors, events: createDomainEvents(() => {}) };
         const first = started(startTurnRun(deps, ends, { prompt: `one`, conversationId: `c-quiet` }));
         await first.waitUntilRecorded();
-        const next = nextRunAfter(deps, `c-quiet`, first.id, undefined, QUICK);
-        const second = started(startTurnRun(deps, runs, { prompt: `two`, conversationId: `c-quiet` }));
+        // A wait far past the test's own, with no announcement: only the conversation's event can answer it in time.
+        const next = nextRunAfter(deps, `c-quiet`, first.id, undefined, { waitMs: 60_000 });
+        // As a child's turn from its parent begins: its stop lent to its conversation's actor, nothing announced.
+        const begins: TurnStarter["stream"] = async function* () {
+            actors.registerTurn(`c-quiet`, { abort: () => undefined });
+            await new Promise(() => {});
+            yield { kind: `done` } satisfies AgentEvent;
+        };
+        const second = started(startTurnRun(deps, begins, { prompt: `two`, conversationId: `c-quiet` }));
         expect(await next).toBe(second);
     });
 
@@ -68,7 +76,7 @@ describe(`the run after one a reader saw end`, () => {
         expect(await nextRunAfter(deps, `c-none`, first.id, undefined, QUICK)).toBeUndefined();
         expect(await nextRunAfter(deps, `c-never`, `any`, undefined, QUICK)).toBeUndefined();
         const gone = new AbortController();
-        const waiting = nextRunAfter(deps, `c-none`, first.id, gone.signal, { waitMs: 60_000, pollMs: 60_000 });
+        const waiting = nextRunAfter(deps, `c-none`, first.id, gone.signal, { waitMs: 60_000 });
         gone.abort();
         expect(await waiting).toBeUndefined();
     });

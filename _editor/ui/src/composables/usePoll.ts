@@ -72,6 +72,7 @@ export const usePoll = ({ everyMs, check, immediate = true, visible }: PollOptio
 
     const runClock = (): void => {
         clearInterval(timer);
+        // allow(product-polling): the one clock behind every usePoll wait: each caller is a wait with an end or a pause, marked at its own call
         timer = setInterval(() => void look(), everyMs);
     };
 
@@ -131,6 +132,7 @@ export const usePoll = ({ everyMs, check, immediate = true, visible }: PollOptio
 
 // The same, asked for as long as `active` holds: started when it turns true, stopped when it turns false.
 export const usePollWhile = (active: MaybeRefOrGetter<boolean>, options: PollOptions): Poll => {
+    // allow(product-polling): the same wait as usePoll, started and stopped with `active`; each caller is marked at its own call
     const poll = usePoll(options);
     watch(
         () => toValue(active),

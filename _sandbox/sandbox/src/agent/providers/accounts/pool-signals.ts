@@ -286,7 +286,9 @@ export const hearPoolSignals = async (
     return filed;
 };
 
+// How often the platform is asked while a turn runs here, and the most the asks grow apart to while none does.
 const HEAR_EVERY_MS = 5 * 60_000;
+const IDLE_HEAR_MAX_MS = 60 * 60_000;
 // The listing asks too, at most this often: a parent fanning out lists providers several times a minute.
 const HEAR_AT_MOST_EVERY_MS = 60_000;
 // How long a listing waits for the platform before it lists what the ledger already holds.
@@ -298,6 +300,12 @@ export interface PoolSignalListener {
     readonly stop: () => void;
 }
 
+/** What paces the hearing: whether a turn runs here now, and each turn that starts. */
+export interface PoolSignalPace {
+    readonly busy: () => boolean;
+    readonly runStarted: (heard: () => void) => () => void;
+}
+
 /** What the daemon hears through: the platform this sandbox is connected to, and the accounts it holds. */
 export const poolSignalDepsOf = (services: Pick<Services, "claudeStore" | "authRoot" | "config" | "logger">): PoolSignalDeps => ({
     held: (key) => heldAccounts(services, key),
@@ -307,9 +315,12 @@ export const poolSignalDepsOf = (services: Pick<Services, "claudeStore" | "authR
 
 /** The daemon's boot: hears on the services' own ledger, and answers the stop its shutdown runs. */
 export const startPoolSignalsFor = (
-    services: Pick<Services, "claudeStore" | "authRoot" | "config" | "logger" | "providerRefusals">,
+    services: Pick<Services, "claudeStore" | "authRoot" | "config" | "logger" | "providerRefusals" | "conversations" | "events">,
 ): (() => void) => {
-    const listener = startPoolSignals(services.providerRefusals, poolSignalDepsOf(services));
+    const listener = startPoolSignals(services.providerRefusals, poolSignalDepsOf(services), {
+        busy: () => services.conversations.activeTurnCount() > 0,
+        runStarted: (heard) => services.events.subscribe("run.started", heard),
+    });
     // The providers listing asks through this port (usage/pool-signal-hearing.ts).
     providePoolSignalHearing(listener);
     return () => {
@@ -318,11 +329,19 @@ export const startPoolSignalsFor = (
     };
 };
 
-/** Hears every five minutes on an unref'd timer, and when the providers listing asks. */
-const startPoolSignals = (store: ProviderRefusalStore, deps: PoolSignalDeps): PoolSignalListener => {
+/**
+ * Hears at once, then every five minutes while a turn runs here and further apart while none does (ten minutes, twenty,
+ * up to an hour), at once again when a turn starts after such a spell, and when the providers listing asks. Until
+ * 2026-12-07 it asked every five minutes whether anything ran or not.
+ */
+export const startPoolSignals = (store: ProviderRefusalStore, deps: PoolSignalDeps, pace: PoolSignalPace): PoolSignalListener => {
     const heard = new Set<string>();
     let last = 0;
     let inFlight: Promise<void> | undefined;
+    let timer: ReturnType<typeof setTimeout> | undefined;
+    let gap = HEAR_EVERY_MS;
+    // Asks in a row made with no turn running, each gap twice the last.
+    let idleRounds = 0;
     const hear = (): Promise<void> => {
         last = Date.now();
         inFlight ??= hearPoolSignals(store, deps, heard)
@@ -333,9 +352,32 @@ const startPoolSignals = (store: ProviderRefusalStore, deps: PoolSignalDeps): Po
             });
         return inFlight;
     };
-    const timer = setInterval(() => void hear(), HEAR_EVERY_MS);
-    timer.unref();
+    const plan = (): void => {
+        clearTimeout(timer);
+        if (pace.busy()) {
+            idleRounds = 0;
+        }
+        gap = Math.min(HEAR_EVERY_MS * 2 ** idleRounds, IDLE_HEAR_MAX_MS);
+        // allow(product-polling): the platform pushes no run-outs to a sandbox; asked on this pace while turns run here, backing off to hourly while none does.
+        timer = setTimeout(() => {
+            idleRounds = pace.busy() ? 0 : idleRounds + 1;
+            void hear();
+            plan();
+        }, gap);
+        timer.unref();
+    };
+    const unhear = pace.runStarted(() => {
+        if (gap <= HEAR_EVERY_MS) {
+            return;
+        }
+        idleRounds = 0;
+        if (inFlight === undefined && Date.now() - last >= HEAR_EVERY_MS) {
+            void hear();
+        }
+        plan();
+    });
     void hear();
+    plan();
     return {
         hearSoon: async () => {
             const pending = inFlight ?? (Date.now() - last >= HEAR_AT_MOST_EVERY_MS ? hear() : undefined);
@@ -343,6 +385,9 @@ const startPoolSignals = (store: ProviderRefusalStore, deps: PoolSignalDeps): Po
                 await Promise.race([pending, sleep(LISTING_WAIT_MS, { unref: true })]);
             }
         },
-        stop: () => clearInterval(timer),
+        stop: () => {
+            clearTimeout(timer);
+            unhear();
+        },
     };
 };

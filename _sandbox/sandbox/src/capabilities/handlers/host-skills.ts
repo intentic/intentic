@@ -418,6 +418,7 @@ the first sandbox paired with a box is the one meant to look after it. Its OS ha
 | \`mcp__devices__os_rollback\` | Queue the previous deployment for the next boot, or \`apply: true\` to reboot into it now. |
 | \`mcp__devices__os_reboot\` | Reboot the orderly way: every sandbox is left a note to pick up again, then the machine restarts. |
 | \`mcp__devices__os_channel\` | Follow \`stable\` or \`beta\`: stages that channel's image for the next boot, restarts nothing. |
+| \`mcp__devices__os_recovery\` | The encrypted disk's recovery key, kept until the owner says it is written down (\`show\`, then \`acknowledge\`), and the boot menu's password. |
 
 1. **Manage the sandboxes and the OS only through the device tools**: these and the sandbox tools above. Never ask for
    the Docker socket, and do not manage either with \`bootc\` or \`docker\` through \`run_command\`: \`ic\` keeps the
@@ -431,7 +432,14 @@ the first sandbox paired with a box is the one meant to look after it. Its OS ha
 5. **After a reboot**, in the next turn: \`os_status\` (\`health\`: its verdict, and which checks \`failed\`) and
    \`list_sandboxes\` (everything that ran before is running again). A boot that keeps failing its health checks is
    rebooted by greenboot and, after three tries, rolled back to the previous deployment by itself: if \`booted\` is not
-   the version you staged, that is what happened, and the owner should hear it from you.
+   the version you staged, that is what happened, and the owner should hear it from you. \`os_status\` then names that
+   image under \`failedUpdate\`. It is never staged again (\`os_update\` \`check\` names it under \`failed\`, and
+   \`stage\` downloads nothing): do not try to install it some other way, and wait for the channel's next image.
+6. **The disk's recovery key** is the owner's: an encrypted box keeps it only until they have written it down, and on a
+   server nobody sits at, you are how they get it. When the box was just set up, or the owner asks, \`os_recovery\`
+   \`show\`; if it lists \`recoveryKeys\`, give them the key verbatim, say it opens the disk when the TPM cannot (a new
+   board, changed Secure Boot settings) and belongs somewhere other than the machine, and call \`acknowledge\` only
+   once they say it is written down. Never put it in a file, a note or a commit.
 
 Its settings have tools of their own too, the same things a person changes from This computer on its own screen:
 

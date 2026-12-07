@@ -109,8 +109,6 @@ export const createSpeechRoute = (
 // A running guess is made at most this often, and never sooner than twice the last one took: a phrase heard in 100 ms
 // updates five times a second, and a box under load backs off on its own.
 const GUESS_EVERY_MS = 400;
-// The guess loop's tick; cheap, since a tick with nothing new to hear does nothing.
-const TICK_MS = 100;
 // Less than this much speech is too little to guess at: on half a second Parakeet cannot yet tell which language it is
 // hearing, and a Polish phrase flashes up as English words before it settles.
 const MIN_GUESS_SAMPLES = 19_200;
@@ -169,6 +167,65 @@ const joined = (phrase: Phrase, keep = phrase.length): Float32Array => {
     return out;
 };
 
+interface PhraseGuesser {
+    // Something happened that could make a guess due: speech arrived, or the model came free (a guess or a final done,
+    // its status moved).
+    readonly consider: () => void;
+    readonly stop: () => void;
+}
+
+// Running guesses at the phrase still being spoken: only when there is new speech to hear, the model is in memory and
+// idle, and the last guess is far enough behind. Each answer is the whole phrase so far, replacing the last. Weighed on
+// what could make one due, never on a clock: one too soon after the last waits out the gap on a single timer.
+const phraseGuesser = (speech: Speech, locale: string | undefined, spoken: () => Phrase | undefined, tell: (message: SpeechServerMessage) => void): PhraseGuesser => {
+    let lastGuessMs = 0;
+    let timer: ReturnType<typeof setTimeout> | undefined;
+    let stopped = false;
+    const guess = async (current: Phrase): Promise<void> => {
+        if (current.length < MIN_GUESS_SAMPLES || !speech.guessable(locale)) {
+            return;
+        }
+        current.guessing = true;
+        current.guessedAt = Date.now();
+        current.guessedLength = current.length;
+        try {
+            const text = await speech.hear(joined(current), locale);
+            lastGuessMs = Date.now() - current.guessedAt;
+            if (!stopped && spoken() === current && text !== "" && text !== current.guessed) {
+                current.guessed = text;
+                tell({ type: "partial", id: current.id, text });
+            }
+        } catch {
+            // allow(silent-catch): a failed guess is only a missing preview; the final says what went wrong, if anything did.
+        } finally {
+            current.guessing = false;
+            consider();
+        }
+    };
+    const consider = (): void => {
+        const current = spoken();
+        if (stopped || timer !== undefined || current === undefined || current.guessing || current.length === current.guessedLength) {
+            return;
+        }
+        const wait = current.guessedAt + Math.max(GUESS_EVERY_MS, 2 * lastGuessMs) - Date.now();
+        if (wait <= 0) {
+            void guess(current);
+            return;
+        }
+        timer = setTimeout(() => {
+            timer = undefined;
+            consider();
+        }, wait);
+    };
+    return {
+        consider,
+        stop: () => {
+            stopped = true;
+            clearTimeout(timer);
+        },
+    };
+};
+
 interface Socket {
     send(data: string): void;
     close(code?: number, reason?: string): void;
@@ -184,8 +241,7 @@ export const createSpeechStreamRoute = (services: SpeechStreamDeps) =>
         let phrase: Phrase | undefined;
         // Finals are heard in the order their phrases ended, whatever the guesses in between do.
         let finals: Promise<void> = Promise.resolve();
-        let lastGuessMs = 0;
-        let ticker: ReturnType<typeof setInterval> | undefined;
+        let guesser: PhraseGuesser | undefined;
         let unsubscribe: (() => void) | undefined;
         let unregisterAccess: (() => void) | undefined;
 
@@ -200,33 +256,6 @@ export const createSpeechStreamRoute = (services: SpeechStreamDeps) =>
             send(ws, { type: "status", status });
         };
 
-        // A guess at the phrase still being spoken: only when there is new speech to hear, the model is in memory and
-        // idle, and the last guess is far enough behind. Each answer is the whole phrase so far, replacing the last.
-        const guess = async (ws: Socket): Promise<void> => {
-            const current = phrase;
-            if (current === undefined || current.guessing || current.length < MIN_GUESS_SAMPLES || current.length === current.guessedLength) {
-                return;
-            }
-            if (Date.now() - current.guessedAt < Math.max(GUESS_EVERY_MS, 2 * lastGuessMs) || !speech.guessable(locale)) {
-                return;
-            }
-            current.guessing = true;
-            current.guessedAt = Date.now();
-            current.guessedLength = current.length;
-            try {
-                const text = await speech.hear(joined(current), locale);
-                lastGuessMs = Date.now() - current.guessedAt;
-                if (phrase === current && text !== "" && text !== current.guessed) {
-                    current.guessed = text;
-                    send(ws, { type: "partial", id: current.id, text });
-                }
-            } catch {
-                // allow(silent-catch): a failed guess is only a missing preview; the final says what went wrong, if anything did.
-            } finally {
-                current.guessing = false;
-            }
-        };
-
         const end = (ws: Socket, ended: Phrase, keep: number): void => {
             const samples = joined(ended, keep);
             const receivedAt = Date.now();
@@ -238,13 +267,14 @@ export const createSpeechStreamRoute = (services: SpeechStreamDeps) =>
                     services.logger.warn({ err: error }, "speech stream could not hear a phrase");
                     send(ws, { type: "error", id: ended.id, message: errorMessage(error) });
                 }
+                guesser?.consider();
             });
         };
 
         const cleanup = (): void => {
             closed = true;
             phrase = undefined;
-            clearInterval(ticker);
+            guesser?.stop();
             unsubscribe?.();
             unregisterAccess?.();
         };
@@ -262,12 +292,13 @@ export const createSpeechStreamRoute = (services: SpeechStreamDeps) =>
                     ws.close(1008, "unauthorized");
                     return;
                 }
-                unsubscribe = speech.subscribe(() => void pushStatus(ws));
+                guesser = guesses ? phraseGuesser(speech, locale, () => phrase, (message) => send(ws, message)) : undefined;
+                unsubscribe = speech.subscribe(() => {
+                    void pushStatus(ws);
+                    guesser?.consider();
+                });
                 // Opening the stream is the person reaching for the mic: fetch and load the model now, while they speak.
                 send(ws, { type: "status", status: await speech.prepare(locale, "press") });
-                if (guesses) {
-                    ticker = setInterval(() => void guess(ws), TICK_MS);
-                }
             },
             onMessage: (event, ws) => {
                 if (closed) {
@@ -279,6 +310,7 @@ export const createSpeechStreamRoute = (services: SpeechStreamDeps) =>
                         const samples = phrase.samplesOf(bytes).subarray(0, MAX_SPEECH_SAMPLES - phrase.length);
                         phrase.chunks.push(samples);
                         phrase.length += samples.length;
+                        guesser?.consider();
                     }
                     return;
                 }

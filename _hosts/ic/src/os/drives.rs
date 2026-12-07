@@ -540,9 +540,11 @@ fn copy_in(asked: &Import, drive: &Drive, slug: &str, container: &str, root: &st
         .spawn()
         .map_err(|err| Fail(format!("could not run docker cp: {err}")))?;
     let began = Instant::now();
-    let mut said = Instant::now();
+    // Each wait ends the moment the copy exits; between exits it ends at the next progress line (docker cp reports
+    // nothing as it goes, so what arrived is measured), only while this copy the owner asked for runs.
     let status = loop {
-        if let Some(status) = child.try_wait()? {
+        let left = COPY_LIMIT.saturating_sub(began.elapsed());
+        if let Some(status) = intentic_bounded::wait_within(&mut child, left.min(PROGRESS_EVERY))? {
             break status;
         }
         if began.elapsed() >= COPY_LIMIT {
@@ -550,15 +552,11 @@ fn copy_in(asked: &Import, drive: &Drive, slug: &str, container: &str, root: &st
             let _ = child.wait();
             bail!("The copy into {slug} did not finish within {} hours and was stopped; what arrived is in {dest}.", COPY_LIMIT.as_secs() / 3600);
         }
-        if said.elapsed() >= PROGRESS_EVERY {
-            said = Instant::now();
-            let arrived = exec(container, None, &["du", "-sb", &dest])
-                .and_then(|du| du.split_whitespace().next()?.parse::<u64>().ok());
-            if let Some(arrived) = arrived {
-                report_progress(asked.json, arrived, bytes);
-            }
+        let arrived = exec(container, None, &["du", "-sb", &dest])
+            .and_then(|du| du.split_whitespace().next()?.parse::<u64>().ok());
+        if let Some(arrived) = arrived {
+            report_progress(asked.json, arrived, bytes);
         }
-        std::thread::sleep(Duration::from_millis(250));
     };
     if !status.success() {
         let mut stderr = String::new();

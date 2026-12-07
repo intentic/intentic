@@ -93,6 +93,25 @@ test("the ranked summary goes to the perf sink beside the slow spans, never to t
     expect(main.lines.every((line) => line["perfSummary"] === undefined)).toBe(true);
 });
 
+// An idle daemon used to wake every ten minutes only to find nothing measured; now nothing is armed until something is.
+test("an idle tracker arms no summary timer, and the first measurement arms one", () => {
+    jest.useFakeTimers();
+    try {
+        const perf = capturing();
+        const tracker = createPerfTracker(capturing().logger, perf.logger);
+        expect(jest.getTimerCount()).toBe(0);
+        tracker.record("git.run", 5, {});
+        tracker.record("git.run", 5, {});
+        expect(jest.getTimerCount()).toBe(1);
+        jest.advanceTimersByTime(SUMMARY_MS);
+        expect(perf.lines.filter((line) => line["perfSummary"] !== undefined)).toHaveLength(1);
+        expect(jest.getTimerCount()).toBe(0);
+        void tracker.stop();
+    } finally {
+        jest.useRealTimers();
+    }
+});
+
 // `windowMs` used to sit beside totals that ran from boot, reading as a ten-minute window it never was.
 test("the summary says its totals run from the daemon's start, and how much of each is new since the last one", () => {
     jest.useFakeTimers();

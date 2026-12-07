@@ -27,6 +27,7 @@ export function useHostedPlan() {
         staleTime: 60_000,
         refetchOnWindowFocus: true,
         // A machine restarting onto a bigger plan is watched every few seconds until it is done, and then no more.
+        // allow(product-polling): the platform's plan state, which pushes nothing to a page; only while a machine moves onto another plan
         refetchInterval: (read) => (planMoving(read.state.data, Date.now()) ? MOVING_EVERY_MS : false),
         retry: 1,
     });

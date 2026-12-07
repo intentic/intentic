@@ -110,11 +110,11 @@ export const liveSocket = <Address, Out extends object = object>(options: LiveSo
                     link.mine?.close();
                     return;
                 }
-                openedAt = Date.now();
-                heardAt = openedAt;
+                heardAt = openedAt = Date.now();
                 ponged = false;
                 options.onOpen?.();
                 if (signal.aborted || channel !== link.mine) {return;}
+                // allow(product-polling): protocol keepalive: the ping that tells a half-open socket from a quiet one
                 ping = window.setInterval(() => {
                     // Replaced: nobody's now, so neither pinged nor judged by the silence clock; its own close ends it.
                     if (channel !== link.mine) {

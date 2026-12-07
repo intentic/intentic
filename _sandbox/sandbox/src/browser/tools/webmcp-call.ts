@@ -116,6 +116,7 @@ const askPage = async (name: string, inputJson: string, graceMs: number): Promis
     const own = async (): Promise<PageTool[]> => (await getTools()).filter((tool) => !("window" in tool) || tool.window === window);
     const deadline = Date.now() + graceMs;
     let tools = await own();
+    // allow(product-polling): a page's modelContext fires no event as a tool is registered, and a page registers its tools as its script runs; bounded by graceMs, inside the one call.
     while (!tools.some((tool) => tool.name === name) && Date.now() < deadline) {
         // allow(primitive-tiers): this runs in the page from its own source text, where no module can be imported.
         await new Promise((resolve) => setTimeout(resolve, 100));

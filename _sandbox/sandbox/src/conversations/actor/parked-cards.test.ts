@@ -397,7 +397,8 @@ test("logs a card raised, answered with its verdict and by whom, and another can
 });
 
 // Night hours (agent/night): the registry answers a card the turn marked as one they may answer, while they are in force.
-const nightOf = (asleep: { value: boolean }): NightAnswers => ({
+// `changed` is the test's hand on what the clock would announce (the night beginning, somebody leaving the editor).
+const nightOf = (asleep: { value: boolean }, changed: Set<() => void> = new Set()): NightAnswers => ({
     answer: (requestId, card) => {
         if (!asleep.value) {
             return undefined;
@@ -406,7 +407,10 @@ const nightOf = (asleep: { value: boolean }): NightAnswers => ({
             ? { kind: "plan", requestId, approve: true, night: { outcome: "approved", until: "07:00" } }
             : { kind: "question", requestId, answers: { Which: ["A (Recommended)"] }, night: { outcome: "picked", until: "07:00" } };
     },
-    recheckMs: 5,
+    onChange: (listener) => {
+        changed.add(listener);
+        return () => changed.delete(listener);
+    },
 });
 const ASKED: NightCard = { questions: [{ question: "Which", header: "Which", multiSelect: false, options: [] }] };
 
@@ -435,18 +439,27 @@ test("a card that names no night, as a consent gate or a permission does, waits 
     expect(await sleeping.waitsOnPerson(id)).toBe(false);
 });
 
-test("a question raised in the evening and left unanswered is answered once the night begins", async () => {
+test("a question raised in the evening and left unanswered is answered the moment the night begins", async () => {
     const asleep = { value: false };
-    const evening = parkedCards(memoryFleet().conversations, undefined, undefined, undefined, nightOf(asleep));
+    const changed = new Set<() => void>();
+    const evening = parkedCards(memoryFleet().conversations, undefined, undefined, undefined, nightOf(asleep, changed));
     const { id, wait } = evening.create("question", onAbort, "c-1", { night: ASKED });
     const settled = wait(new AbortController().signal);
 
     expect(await evening.waitsOnPerson(id)).toBe(true);
+    // A change that leaves the evening an evening answers nothing.
+    for (const tell of changed) {
+        tell();
+    }
     asleep.value = true;
+    for (const tell of changed) {
+        tell();
+    }
     const { reply } = await settled;
     expect(reply).toMatchObject({ kind: "question", requestId: id, night: { outcome: "picked" } });
-    // Answered by the night, so a person's late reply finds nothing left to answer.
+    // Answered by the night, so a person's late reply finds nothing left to answer, and the card listens no longer.
     expect(evening.resolve({ kind: "question", requestId: id, answers: { Which: ["B"] } })).toBe("missing");
+    expect(changed.size).toBe(0);
 });
 
 test("a person's reply never carries night hours' mark, whatever the request said", async () => {

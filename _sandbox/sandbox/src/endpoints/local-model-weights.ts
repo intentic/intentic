@@ -9,6 +9,7 @@ import { type Capability, LOCAL_MODEL_INSTANT, LOCAL_MODEL_WINDOW_DEFAULT, Local
 import type { LocalModelPrefetch } from "@intentic/sandbox-contract/contracts/endpoints.contract";
 import { opt } from "../opt.js";
 import { type LocalModelSource, localModelSource, localModelWeightsPath } from "./local-model.js";
+import { publishRuntimeChange } from "../seams/runtime-feed.js";
 
 // The weights cache: fetching a GGUF into it, resuming an interrupted fetch, and reporting what is in flight. Lives
 // with the endpoint rather than with the capability handler that started this, because a download is about a file in a
@@ -201,6 +202,8 @@ const downloadWeights = async (source: LocalModelSource, destination: string, si
             }
             received += chunk.value.byteLength;
             downloads.set(destination, { received, total: stream.total });
+            // Folded to one frame a second by the feed: what moves the lane's bar, which used to ask every 1.5 s.
+            publishRuntimeChange("local-models");
             hash?.update(chunk.value);
             if (!file.write(chunk.value)) {
                 await once(file, "drain");
@@ -214,6 +217,7 @@ const downloadWeights = async (source: LocalModelSource, destination: string, si
         throw error;
     } finally {
         downloads.delete(destination);
+        publishRuntimeChange("local-models");
     }
 };
 

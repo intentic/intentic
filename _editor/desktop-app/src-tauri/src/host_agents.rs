@@ -83,11 +83,14 @@ pub fn control_line(accepted: bool) -> String {
 /// The file server said how many turns run now.
 pub fn note_running(running: usize) {
     RUNNING.store(running, Ordering::SeqCst);
+    // A quit waiting for the agents' turns hears the count move (windows/quit.rs).
+    crate::changes::said();
 }
 
 /// The file server is gone, and every turn with it.
 pub fn note_stopped() {
     RUNNING.store(0, Ordering::SeqCst);
+    crate::changes::said();
 }
 
 pub fn running() -> usize {

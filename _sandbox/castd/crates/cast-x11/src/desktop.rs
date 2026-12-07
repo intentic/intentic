@@ -7,7 +7,7 @@
 
 use cast_core::clipboard::{ClipContent, MAX_IMAGE};
 use cast_core::hub::Hub;
-use nix::poll::{PollFd, PollFlags, poll};
+use nix::poll::{PollFd, PollFlags, PollTimeout, poll};
 use nix::unistd::{read, write};
 use std::os::fd::{AsFd, OwnedFd};
 use std::sync::Arc;
@@ -161,6 +161,9 @@ pub fn spawn_with(
             // mouse reports (up to 1000 a second), so the position is asked at most every POINTER_EVERY.
             let mut pointer_moved = follows_pointer;
             let mut pointer_asked = std::time::Instant::now() - POINTER_EVERY;
+            // allow(product-polling): rate limit only: raw motion comes up to 1000 times a second, so the pointer's
+            // position is asked at most every POINTER_EVERY after one; otherwise it blocks on the X connection, its wake
+            // pipe and the hub's stop with no timeout.
             loop {
                 // The pipeline stopped: the connection closes, which shows the cursor again and lets the selections go.
                 if hub.is_stopped() {
@@ -183,7 +186,8 @@ pub fn spawn_with(
                 let ev = match conn.poll_for_event() {
                     Ok(Some(ev)) => ev,
                     Ok(None) => {
-                        let mut wait = 1000u16;
+                        // Until the X server says something, a viewer sets the clipboard, or the pipeline stops.
+                        let mut wait = PollTimeout::NONE;
                         if pointer_moved {
                             let since = pointer_asked.elapsed();
                             if since >= POINTER_EVERY {
@@ -191,12 +195,15 @@ pub fn spawn_with(
                                 pointer_asked = std::time::Instant::now();
                                 send_pointer(&conn, root, &hub);
                             } else {
-                                wait = (POINTER_EVERY - since).as_millis() as u16 + 1;
+                                wait = PollTimeout::from(
+                                    (POINTER_EVERY - since).as_millis() as u16 + 1,
+                                );
                             }
                         }
                         let mut p = [
                             PollFd::new(conn.stream().as_fd(), PollFlags::POLLIN),
                             PollFd::new(wake_r.as_fd(), PollFlags::POLLIN),
+                            PollFd::new(hub.stopping.waitable(), PollFlags::POLLIN),
                         ];
                         let _ = poll(&mut p, wait);
                         continue;

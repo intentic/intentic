@@ -7,9 +7,11 @@ import { elementAddress } from "../../../client/endpoint/elementAddress";
 import { t } from "@intentic/ui/i18n";
 import { BUNDLE_EXPORTS } from "../../../lib/queryKeys";
 import { useSandboxQuery } from "../../../client/sandbox/useSandboxQuery";
+import { floorUnlessPushed } from "../../../client/sandbox/daemon/runtimePushes";
 
 // The list of exports, read off the daemon's export directory rather than tracked in component state, so it
-// stays correct across tabs and reloads. Polls only while something is packing.
+// stays correct across tabs and reloads. Read again when an export starts or ends (the daemon's `bundles` push); a daemon
+// that does not push it is asked every two seconds while something packs.
 
 const BUNDLE_EXPORTS_KEY = BUNDLE_EXPORTS.of();
 
@@ -21,7 +23,8 @@ export function useBundleExports() {
     const { query, error } = useSandboxQuery({
         queryKey: BUNDLE_EXPORTS_KEY,
         queryFn: () => sandboxRaw(`GET /bundles`),
-        refetchInterval: (state) => (state.state.data?.exports.some((entry) => entry.status === `packing`) ? PACKING_POLL_MS : false),
+        // allow(product-polling): only for a daemon that does not push `bundles` (floorUnlessPushed), and only while one packs
+        refetchInterval: (state) => (state.state.data?.exports.some((entry) => entry.status === `packing`) ? floorUnlessPushed(`bundles`, PACKING_POLL_MS) : false),
     });
 
     const exports = computed(() => query.data.value?.exports ?? []);

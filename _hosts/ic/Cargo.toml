@@ -36,6 +36,12 @@ intentic-bounded = { path = "bounded" }
 # What docker's refusals mean and where Docker Desktop lives, read the same way by the desktop app (docker-host/src/lib.rs).
 intentic-docker-host = { path = "docker-host" }
 
+# What `ic os watch`, the text bar and the screen service wake on (os/events.rs): inotify, the kernel's uevents, and a
+# monitor child that dies with ic (PR_SET_PDEATHSIG); and the uid the settings verbs act as, asked of the kernel rather
+# than of a spawned `id -u`. Already in the graph through getrandom and tempfile, so this names what is compiled.
+[target.'cfg(unix)'.dependencies]
+libc = "0.2"
+
 # The generated client owns Wayland framing and SCM_RIGHTS. Its default Rust backend needs no libwayland at runtime;
 # keeping it Linux-only leaves the Windows/macOS bootstrap binary unchanged.
 [target.'cfg(target_os = "linux")'.dependencies]

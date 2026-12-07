@@ -24,9 +24,12 @@ flowchart LR
 - A gateway's connection sleeps with a hosted machine. `ctx.api.sleep` (2026-11-27) is how a connector hears what arrives
   meanwhile: point the provider at `ctx.api.sleep.wakeUrl(...)` from a `beforeSleep` handler, and undo it when
   `ctx.api.sleep.boot()` says the last stop was a sleep ([extension-api](../extension-api#hosted-sleep)).
-- `runConnectorGateway` reconciles the connections a connector wants against the daemon's state on a timer, backs off
-  after a fatal connect, reports status, serves `/health`, and shuts down on SIGTERM. A connector supplies only its
-  `GatewayHooks`.
+- `runConnectorGateway` reconciles the connections a connector wants against the daemon's state when something moves:
+  the daemon's poke when an automation or capability changes, a connector's `control.changed()` when a connection it
+  holds ends or its status moves, and the end of a fatal connect's backoff. Each posts status at once. The status post
+  is also the gateway's lease, repeated every 30 s, and a lease tick that finds a connection dead or not yet open
+  reconciles first (`gatewayCadence` in `gateway.ts`). It serves `/health` and shuts down on SIGTERM. A connector
+  supplies only its `GatewayHooks`.
 - `createBufferedPainter` is the simpler path WhatsApp takes: it sends the answer once at the end, since WhatsApp
   flags rapid edits as automation and has no threads to keep a card in.
 - Long text is cut by `chunkMessage`: at a paragraph, line or space when one is near, and a code block cut in two is

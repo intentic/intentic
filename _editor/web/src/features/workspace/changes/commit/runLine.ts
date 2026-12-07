@@ -59,7 +59,8 @@ export const phaseWords = (repo: string, run: IndexRun | undefined, deriving: re
 /** The runs this tab follows, as the one line a bar draws for them; undefined while none runs. */
 export const useRunLine = (deriving: MaybeRefOrGetter<readonly string[]> = []): ComputedRef<RunLine | undefined> => {
     const following = computed(() => [...followedRuns.value.values()].filter((followed) => followed.run.status === `running` && sameScope(followed.view ?? SHARED_SCOPE, workspaceView.value)));
-    const now = useNow(() => following.value.length > 0, 250);
+    // Whole seconds: nothing here moves faster than the slow (1 s) and stuck (10 s) marks it waits for.
+    const now = useNow(() => following.value.length > 0);
     return computed(() => {
         const runs = following.value;
         const [lead] = runs;

@@ -417,6 +417,7 @@ dependencies = [
  "intentic-bounded",
  "intentic-docker-host",
  "intentic-sway-ipc",
+ "libc",
  "pq-suite",
  "rustls",
  "serde",

@@ -1,6 +1,6 @@
 import type { AgentEvent } from "@intentic/sandbox-contract/events/agent-events";
 import { LOCAL_SILENCE_MS } from "../../agent/run/decide/turn-timeouts.js";
-import { expiredFrame, type TurnWatchdog, turnWatchdog } from "./turn-watchdog.js";
+import { expiredFrame, type TurnWatchdog, turnWatchdog, whenDue } from "./turn-watchdog.js";
 
 // A loop that drives its own vendor stream end to end (the Claude Code SDK, Codex's app-server) has no watchdog of its
 // own: until 2026-11-24 a CLI that stopped sending anything while its process lived held its turn until someone pressed
@@ -94,17 +94,15 @@ export async function* stallGuarded<R extends { readonly signal: AbortSignal }>(
     const clock = turnWatchdog({ inactivityMs: silenceMs, maxTurnMs: Number.POSITIVE_INFINITY, local });
     const opened = openings(clock);
     const stalled = new AbortController();
-    let timer: ReturnType<typeof setTimeout> | undefined;
-    // Looked at again whenever the timer fires, since a hold taken or a frame seen meanwhile moved the deadline. A held
-    // clock answers an endless wait, which becomes a look a window out.
+    let stop = (): void => {};
+    // Read again whenever the deadline comes, since a frame seen meanwhile moved it later; a held clock sets no timer and
+    // is read again on the release that ends the hold (whenDue).
     const look = (): void => {
-        const remaining = clock.remaining();
-        if (remaining <= 0) {
+        if (clock.remaining() <= 0) {
             stalled.abort();
             return;
         }
-        timer = setTimeout(look, Number.isFinite(remaining) ? remaining : silenceMs);
-        timer.unref();
+        stop = whenDue(clock, look, undefined, { unref: true });
     };
     look();
     let said = false;
@@ -132,7 +130,8 @@ export async function* stallGuarded<R extends { readonly signal: AbortSignal }>(
             yield stallFrame();
         }
     } finally {
-        clearTimeout(timer);
+        // Before the holds go: their release would otherwise set the deadline again for a turn already over.
+        stop();
         opened.dispose();
     }
 }

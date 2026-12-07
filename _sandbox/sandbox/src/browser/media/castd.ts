@@ -3,6 +3,7 @@ import { existsSync } from "node:fs";
 import { join } from "node:path";
 import { packageRoot } from "@intentic/constants/node";
 import { askSocket } from "./castd-control.js";
+import { watchEntry } from "../events/until-ready.js";
 import { type CastdDeps, CastdProcess, type CastdSpec, isCastdProcess, killQuietly, pidFilesOnDisk, spawnDetached } from "./castd-process.js";
 import { CAST_DIR, ensureMediaKey } from "./media-token.js";
 
@@ -62,6 +63,7 @@ const defaultDeps = (): CastdDeps => ({
     displayUp: async (display) => existsSync(`/tmp/.X11-unix/X${display.replace(/^:/u, "")}`),
     isCastd: isCastdProcess,
     kill: killQuietly,
+    watchSocket: watchEntry,
     pids: pidFilesOnDisk,
     mediaKey: () => ensureMediaKey(CAST_DIR),
     log: () => undefined,

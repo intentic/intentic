@@ -20,6 +20,9 @@ const execFileAsync = promisify(execFile);
 // USER_HZ for /proc's starttime; always 100 on this image's Linux, cheaper than spawning getconf for it.
 const CLOCK_TICKS_PER_SECOND = 100;
 
+// bornAt reads differ by clock-read jitter, so "same container" is a tolerance, not an equality.
+export const SAME_BIRTH_MS = 5_000;
+
 export const containerBornAtMs = async (): Promise<number> => {
     const statLine = await readFile("/proc/1/stat", "utf8");
     // comm field is parenthesised and may contain spaces; everything after the last ')' is fixed-format.

@@ -3,6 +3,13 @@
 //! pam_exec in the desktop image's /etc/pam.d/swaylock) instead of the account database. The `intentic` account's own
 //! password stays locked, so no login (a console, the session's text prompt, SSH) ever accepts the PIN, and the PIN is
 //! never a way in to the account that runs Docker.
+//!
+//! Whether the screen locks is whether a PIN is stored, and nothing else. The session's lock lines are the image's
+//! (/usr/share/intentic-os/sway/config.d/60-lock.conf) and do nothing without a PIN, and the idle delay sits beside the
+//! PIN, so all of it is in /var, which every bootc deployment shares. Until 2026-12-07 ic wrote the lines and the delay
+//! into /etc/intentic/sway.d/60-lock.conf, and each deployment has its own /etc: a rollback past the day a PIN was set
+//! booted with no lock while the PIN still stood. The desktop image's intentic-lock-migrate.service moves an old file's
+//! delay here and removes it.
 
 use std::io::Read;
 use std::num::NonZeroU32;
@@ -15,11 +22,6 @@ use serde::{Deserialize, Serialize};
 use super::Paths;
 use crate::util::{bail, Fail, Result};
 
-const HEADER: &str = "# intentic-lock ";
-
-/// The session's lock screen. It locks only while a PIN is set, so it can never lock with nothing that unlocks.
-const SCREEN_LOCK: &str = "/usr/libexec/intentic-os/screen-lock";
-
 /// PBKDF2-HMAC-SHA256 rounds. Only the account the PIN protects can read the hash, so the lockout below is what stands
 /// between a person at the keyboard and the PIN; the rounds make a copied file slow to search, at about a tenth of a
 /// second per unlock.
@@ -31,6 +33,10 @@ const FREE_MISSES: u32 = 5;
 const FIRST_WAIT_SECS: u64 = 30;
 const LONGEST_WAIT_SECS: u64 = 3600;
 
+/// The idle delay when none was chosen, as the image's idle-lock reads it too.
+const IDLE_MINUTES: u16 = 5;
+
+/// What `ic os lock status --json` answers: `{ "enabled", "idleMinutes" }`.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase")]
 pub struct Settings {
@@ -38,47 +44,16 @@ pub struct Settings {
     pub idle_minutes: u16,
 }
 
-impl Default for Settings {
-    fn default() -> Self {
-        Self {
-            enabled: false,
-            idle_minutes: 5,
-        }
-    }
-}
-
-fn parse_config(config: &str) -> Settings {
-    config
-        .lines()
+/// The idle delay in a file's text: one whole number of minutes, 1 to 240. Pure.
+fn parse_idle(text: &str) -> Option<u16> {
+    text.lines()
         .next()
-        .and_then(|line| line.strip_prefix(HEADER))
-        .and_then(|json| serde_json::from_str::<Settings>(json).ok())
-        .filter(|settings| (1..=240).contains(&settings.idle_minutes))
-        .unwrap_or_default()
-}
-
-fn config(settings: &Settings) -> String {
-    // A user unit owns swayidle. Reloading sway restarts that one unit rather than accumulating idle daemons.
-    let mut text = format!(
-        "{HEADER}{}\n# idle-minutes {}\nexec_always systemctl --user {} intentic-lock.service\n",
-        serde_json::to_string(settings).expect("lock settings"),
-        settings.idle_minutes,
-        if settings.enabled { "restart" } else { "stop" }
-    );
-    if settings.enabled {
-        // `exec`, not exec_always: it runs once, as the session starts. A machine with a PIN starts locked, so turning
-        // it off and on again is no way past the PIN.
-        text.push_str(&format!("exec {SCREEN_LOCK}\n"));
-    }
-    text
-}
-
-fn path(paths: &Paths) -> PathBuf {
-    paths.at("/etc/intentic/sway.d/60-lock.conf")
+        .and_then(|line| line.trim().parse::<u16>().ok())
+        .filter(|minutes| (1..=240).contains(minutes))
 }
 
 /// The PIN's own folder: the `intentic` user's alone (0700), beside the rest of what `ic os` keeps.
-fn folder(paths: &Paths) -> PathBuf {
+pub(super) fn folder(paths: &Paths) -> PathBuf {
     paths.at("/var/lib/intentic-os/screen-lock")
 }
 
@@ -90,16 +65,20 @@ fn attempts_file(paths: &Paths) -> PathBuf {
     folder(paths).join("attempts.json")
 }
 
-fn settings(paths: &Paths) -> Settings {
-    parse_config(&std::fs::read_to_string(path(paths)).unwrap_or_default())
+/// The idle delay, which the image's idle-lock reads as well (a number of minutes on the first line).
+fn idle_file(paths: &Paths) -> PathBuf {
+    folder(paths).join("idle-minutes")
 }
 
-/// What the lock is: on only while the settings say so AND a PIN is stored, since a lock without a PIN cannot open.
-fn current(paths: &Paths) -> Settings {
-    let settings = settings(paths);
+/// What the lock is: on exactly while a PIN is stored, since a lock without one cannot open and the session's lock
+/// lines do nothing without one.
+pub(super) fn current(paths: &Paths) -> Settings {
     Settings {
-        enabled: settings.enabled && pin_file(paths).is_file(),
-        ..settings
+        enabled: pin_file(paths).is_file(),
+        idle_minutes: std::fs::read_to_string(idle_file(paths))
+            .ok()
+            .and_then(|text| parse_idle(&text))
+            .unwrap_or(IDLE_MINUTES),
     }
 }
 
@@ -304,15 +283,15 @@ pub fn check() -> Result<()> {
     result
 }
 
-fn save(paths: &Paths, settings: &Settings) -> Result<()> {
-    super::write_atomic(&path(paths), config(settings).as_bytes())?;
-    // The next login reads the same config. With no desktop session there is nothing to restart now. The session is
-    // looked for rather than read off SWAYSOCK: the machine agent that may call this starts before sway and has none.
+/// Start the session's idle lock again with what is stored now, or stop it when no PIN is. The next login reads the
+/// same files, so with no desktop session there is nothing to do now. The session is looked for rather than read off
+/// SWAYSOCK: the machine agent that may call this starts before sway and has none.
+fn apply(enabled: bool) -> Result<()> {
     if super::sway::socket().is_some() {
         let mut command = Command::new("systemctl");
         command.args([
             "--user",
-            if settings.enabled { "restart" } else { "stop" },
+            if enabled { "restart" } else { "stop" },
             "intentic-lock.service",
         ]);
         let ran = intentic_bounded::capture(
@@ -356,13 +335,7 @@ pub fn set_pin() -> Result<()> {
     pin.fill(0);
     std::hint::black_box(&pin);
     result?;
-    save(
-        &paths,
-        &Settings {
-            enabled: true,
-            ..settings(&paths)
-        },
-    )
+    apply(true)
 }
 
 /// A lock screen already up when the PIN goes (turned off over SSH, or by the machine's agent) would have nothing left
@@ -385,13 +358,7 @@ pub fn off() -> Result<()> {
         Err(err) => bail!("Could not remove the screen PIN: {err}."),
     }
     let _ = std::fs::remove_file(attempts_file(&paths));
-    save(
-        &paths,
-        &Settings {
-            enabled: false,
-            ..settings(&paths)
-        },
-    )?;
+    apply(false)?;
     release_lock_screen();
     Ok(())
 }
@@ -401,13 +368,17 @@ pub fn idle(minutes: u16) -> Result<()> {
         bail!("Choose between 1 and 240 minutes.");
     }
     let paths = Paths::here();
-    save(
-        &paths,
-        &Settings {
-            idle_minutes: minutes,
-            ..settings(&paths)
-        },
-    )
+    store_idle(&paths, minutes)?;
+    // A running idle lock reads the delay as it starts. Without a PIN there is none, and none is started.
+    if current(&paths).enabled {
+        apply(true)?;
+    }
+    Ok(())
+}
+
+fn store_idle(paths: &Paths, minutes: u16) -> Result<()> {
+    private_folder(paths)?;
+    write_private(&idle_file(paths), format!("{minutes}\n").as_bytes())
 }
 
 #[cfg(test)]
@@ -432,30 +403,50 @@ mod tests {
     }
 
     #[test]
-    fn no_pin_means_no_idle_lock() {
-        assert_eq!(
-            parse_config(""),
-            Settings {
-                enabled: false,
-                idle_minutes: 5
-            }
-        );
-        assert_eq!(
-            parse_config("# intentic-lock {\"enabled\":true,\"idleMinutes\":0}"),
-            Settings::default()
-        );
+    fn the_idle_delay_is_one_whole_number_of_minutes_from_1_to_240() {
+        assert_eq!(parse_idle("12\n"), Some(12));
+        assert_eq!(parse_idle(" 240 "), Some(240));
+        assert_eq!(parse_idle("1"), Some(1));
+        for bad in ["", "0", "241", "-5", "5m", "twelve", "\n12"] {
+            assert_eq!(parse_idle(bad), None, "{bad:?}");
+        }
     }
 
+    /* THE BUG THIS GUARDS (2026-12-07): the lock's lines lived in /etc, which bootc gives each deployment its own copy
+    of, so a rollback past the day a PIN was set booted unlocked. They are the image's now, so every deployment from
+    this one on carries them, and each does nothing without the PIN in /var. */
     #[test]
-    fn settings_round_trip_and_a_pin_locks_the_session_from_its_start() {
-        let settings = Settings {
-            enabled: true,
-            idle_minutes: 12,
-        };
-        let rendered = config(&settings);
-        assert_eq!(parse_config(&rendered), settings);
-        assert_eq!(rendered, "# intentic-lock {\"enabled\":true,\"idleMinutes\":12}\n# idle-minutes 12\nexec_always systemctl --user restart intentic-lock.service\nexec /usr/libexec/intentic-os/screen-lock\n");
-        assert_eq!(config(&Settings::default()), "# intentic-lock {\"enabled\":false,\"idleMinutes\":5}\n# idle-minutes 5\nexec_always systemctl --user stop intentic-lock.service\n");
+    fn the_images_lock_lines_lock_only_while_a_pin_is_stored() {
+        let config = include_str!(
+            "../../../os-image/desktop/rootfs/usr/share/intentic-os/sway/config.d/60-lock.conf"
+        );
+        let lines: Vec<&str> = config
+            .lines()
+            .filter(|line| !line.starts_with('#') && !line.trim().is_empty())
+            .collect();
+        assert_eq!(
+            lines,
+            vec![
+                "exec_always systemctl --user restart intentic-lock.service",
+                "exec /usr/libexec/intentic-os/screen-lock",
+            ]
+        );
+        let pin_guard = "[ -s /var/lib/intentic-os/screen-lock/pin ] || exit 0";
+        let screen_lock =
+            include_str!("../../../os-image/desktop/rootfs/usr/libexec/intentic-os/screen-lock");
+        assert!(screen_lock.contains(pin_guard), "{screen_lock}");
+        let idle_lock =
+            include_str!("../../../os-image/desktop/rootfs/usr/libexec/intentic-os/idle-lock");
+        assert!(
+            idle_lock.contains("dir=/var/lib/intentic-os/screen-lock")
+                && idle_lock.contains("[ -s \"$dir/pin\" ] || exit 0")
+                && idle_lock.contains("\"$dir/idle-minutes\"")
+                && idle_lock.contains(&format!("minutes={IDLE_MINUTES}")),
+            "{idle_lock}"
+        );
+        let sway =
+            include_str!("../../../os-image/desktop/rootfs/usr/share/intentic-os/sway/config");
+        assert!(sway.contains("include /usr/share/intentic-os/sway/config.d/*"));
     }
 
     // A PIN stored before ic moved from ring to aws-lc-rs (2026-12-01) must still open the screen: PBKDF2-HMAC-SHA256 is
@@ -556,14 +547,26 @@ mod tests {
     }
 
     #[test]
-    fn the_lock_is_on_only_while_a_pin_is_stored() {
+    fn the_lock_is_on_exactly_while_a_pin_is_stored_and_keeps_its_delay_beside_it() {
+        use std::os::unix::fs::PermissionsExt as _;
         let dir = tempfile::tempdir().unwrap();
         let paths = Paths::under(dir.path());
-        let on = Settings {
-            enabled: true,
-            idle_minutes: 9,
-        };
-        super::super::write_atomic(&path(&paths), config(&on).as_bytes()).unwrap();
+        assert_eq!(
+            current(&paths),
+            Settings {
+                enabled: false,
+                idle_minutes: 5
+            }
+        );
+        store_idle(&paths, 9).unwrap();
+        assert_eq!(
+            std::fs::metadata(idle_file(&paths))
+                .unwrap()
+                .permissions()
+                .mode()
+                & 0o777,
+            0o600
+        );
         assert_eq!(
             current(&paths),
             Settings {
@@ -572,6 +575,18 @@ mod tests {
             }
         );
         store_pin(&paths, b"1234").unwrap();
-        assert_eq!(current(&paths), on);
+        assert_eq!(
+            current(&paths),
+            Settings {
+                enabled: true,
+                idle_minutes: 9
+            }
+        );
+        // Everything the lock keeps is under /var: a deployment's /etc holds none of it.
+        assert!(idle_file(&paths).starts_with(dir.path().join("var/lib/intentic-os")));
+        assert!(!dir.path().join("etc").exists());
+        // A delay the file does not spell right is the default, as idle-lock reads it.
+        std::fs::write(idle_file(&paths), "0\n").unwrap();
+        assert_eq!(current(&paths).idle_minutes, IDLE_MINUTES);
     }
 }

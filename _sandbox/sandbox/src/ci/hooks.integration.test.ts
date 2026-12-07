@@ -4,6 +4,7 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { STATE_DIR } from "@intentic/constants";
 import { defaultGit } from "@intentic/base/git";
+import { advanceTimersByTimeAsync, SETTLES, waitFor } from "@intentic/testing/bun";
 import { fileCapabilitiesStore } from "../capabilities/capabilities-store.js";
 import { fileCiStore } from "./ci-store.js";
 import { createCiHookReconciler, webhookUrlFor } from "./hooks.js";
@@ -109,4 +110,50 @@ test("a rate-limited refusal says the limit is spent until its reset, not that t
         `Can't register a pipeline webhook on acme/web: the connected token's API rate limit is spent until 2030-01-01 12:30 UTC. ` +
             `Its runs are polled instead, so they show up a little later.`,
     );
+});
+
+// A sandbox that maps nothing reads no forge on a clock: the drift pass runs only while some repo maps to a connected
+// account, and what moves the mapping (here the account, as the manifest's watcher would tell) reconciles at once.
+test("the drift pass runs only while a repo is mapped, and a change of mapping reconciles at once", async () => {
+    const root = await workspaceWith("https://github.com/acme/web.git");
+    const services = await servicesFor(root, "https://sandbox.example.com");
+    await services.capabilities.remove("github");
+    const calls: string[] = [];
+    // SAFETY: the reconciler calls its transport with (url, init) only, which this answers whatever they are.
+    const fetchFn: FetchFn = (async (input: RequestInfo | URL, init?: RequestInit) => {
+        calls.push(`${init?.method ?? "GET"} ${String(input)}`);
+        return new Response("[]", { status: 200 });
+    }) as FetchFn;
+    const reconciler = createCiHookReconciler(services, fetchFn);
+    let passes = 0;
+    reconciler.onPass(() => (passes += 1));
+    jest.useFakeTimers();
+    try {
+        reconciler.start();
+        await waitFor(() => expect(passes).toBe(1), SETTLES);
+        // No account: the boot pass maps nothing, and no interval follows it.
+        await advanceTimersByTimeAsync(30 * 60_000);
+        expect([passes, calls]).toEqual([1, []]);
+        // An event that moved nothing (a commit, a status write) runs no pass.
+        await reconciler.noticeChange();
+        expect(passes).toBe(1);
+
+        await services.capabilities.upsert({ id: "github", kind: "cli", config: { provider: "github", token: "T" } });
+        await reconciler.noticeChange();
+        expect(passes).toBe(2);
+        expect(calls).toContain("POST https://api.github.com/repos/acme/web/hooks");
+        // Mapped: the forge is read again on the interval, which no forge would push.
+        await advanceTimersByTimeAsync(10 * 60_000);
+        await waitFor(() => expect(passes).toBe(3), SETTLES);
+
+        // The account dropped: one pass unmaps the repo, and the interval stops with it.
+        await services.capabilities.remove("github");
+        await reconciler.noticeChange();
+        expect(passes).toBe(4);
+        await advanceTimersByTimeAsync(30 * 60_000);
+        expect(passes).toBe(4);
+    } finally {
+        reconciler.stop();
+        jest.useRealTimers();
+    }
 });

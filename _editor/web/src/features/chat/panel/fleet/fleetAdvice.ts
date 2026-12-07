@@ -42,6 +42,7 @@ export const useFleetAdvice = (of: MaybeRefOrGetter<Conversation>, active: Maybe
         {
             ...scope.query(`offload.fleet`, undefined, { unpersisted: true, background: true }),
             enabled: computed(() => open.value && split.value),
+            // allow(product-polling): runners' load is sampled on their machines, and nothing pushes it; only while the split is open
             refetchInterval: POLL_MS,
         },
         scope.at,
@@ -60,6 +61,7 @@ export const useFleetAdvice = (of: MaybeRefOrGetter<Conversation>, active: Maybe
         {
             ...scope.query(`offload.placement`, session, { unpersisted: true, background: true }),
             enabled: computed(() => open.value && !split.value),
+            // allow(product-polling): runners' load is sampled on their machines, and nothing pushes it; only while the strip is open
             refetchInterval: POLL_MS,
         },
         scope.at,

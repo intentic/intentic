@@ -6,6 +6,7 @@ import { defineDocument } from "../../store/evolution/documents.js";
 import { openDocument } from "../../store/open-document.js";
 import { opt } from "../../opt.js";
 import type { DevicePointer, KeyringComputer, KeyringLink, KeyringLogger } from "./keyring-link.js";
+import { publishRuntimeChange } from "../../seams/runtime-feed.js";
 
 // AN AGENT ASKING BY NEED, NOT BY NAME (`secrets want --site github.com`, type_secret aimed at a page or a window): the
 // need goes to the owner's computers with Passwords set up, most recently active first, each matching its own entries by
@@ -51,6 +52,8 @@ export const fileKeyringNeeds = (path: string): KeyringNeedStore => {
         all: async () => Object.values(await file.read()).toSorted((left, right) => right.at - left.at),
         put: async (need) => {
             await file.update((current) => trimmed({ ...current, [need.id]: need }, Date.now()));
+            // Raised or answered: the waiting list in Secrets reads it on this push, where it asked once a minute.
+            publishRuntimeChange("keyring-needs");
         },
     };
 };

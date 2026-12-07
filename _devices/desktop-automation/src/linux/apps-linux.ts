@@ -92,10 +92,11 @@ export const linuxApps = {
             : ([target.split(/\s+/)[0] ?? target, target.split(/\s+/).slice(1)] as const);
         const child = spawn(command, [...args], { detached: true, stdio: "ignore", env: environment() });
         child.unref();
-        // Immediate spawn errors arrive asynchronously; wait one tick so they surface as a refusal, not silence.
+        // Spawn errors arrive asynchronously: answered on the child's own `spawn` or `error`, whichever it raises, rather
+        // than after a fixed 50 ms that a slow spawn could outlast.
         await new Promise<void>((resolvePromise, reject) => {
             child.once("error", (error) => reject(new DesktopError(`Could not start "${target}": ${error.message}`)));
-            setTimeout(resolvePromise, 50);
+            child.once("spawn", () => resolvePromise());
         });
     },
 

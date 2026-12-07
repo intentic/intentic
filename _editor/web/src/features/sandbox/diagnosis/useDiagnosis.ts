@@ -161,6 +161,7 @@ const schedule = (): void => {
         return;
     }
     const every = mirroring() ? MIRROR_EVERY_MS : PROBE_EVERY_MS;
+    // allow(product-polling): only during an outage, when the event stream itself is what is down: probes the sandbox, and mirrors the platform's report of a machine mid-run, which pushes nothing to a page
     timer = setTimeout(() => void probe(), Math.max(0, lastProbeAt + every - Date.now()));
 };
 

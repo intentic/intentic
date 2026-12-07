@@ -817,6 +817,7 @@ const holdLands = async (root, target, device) => {
     if (hold.held !== true) {
         return undefined;
     }
+    // allow(product-polling): a lease the daemon lets lapse unless renewed; cleared when the build ends.
     const renew = setInterval(() => void call("POST", `/devices/builds/${encodeURIComponent(hold.id)}/renew`).catch(() => undefined), hold.renewEveryMs ?? 20_000);
     return {
         repo: hold.repo,
@@ -1011,6 +1012,7 @@ const follow = async (device, id) => {
     process.on("SIGHUP", () => process.exit(0));
     let since;
     let lost = false;
+    // allow(product-polling): the computer's run output route answers a look and streams nothing; only while a run is followed.
     for (;;) {
         const query = since === undefined ? "?lines=50" : `?since=${since}`;
         const reply = await call("GET", deviceRoute(device, `/apps/${encodeURIComponent(id)}/output${query}`)).catch((error) => ({ status: 0, text: error.message }));

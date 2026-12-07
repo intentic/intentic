@@ -101,6 +101,7 @@ export const createPlatformHealth = (deps: PlatformHealthDeps): PlatformHealth =
         if (cancelProbe !== undefined) {
             return;
         }
+        // allow(product-polling): retry while the platform is down (and at once on the browser's `online`): an up platform is heard from the editor's own calls
         cancelProbe = deps.schedule(() => {
             cancelProbe = undefined;
             void checkNow();

@@ -28,6 +28,7 @@ export const ciFeedRoute = (keepAliveMs: number = CI_FEED_KEEPALIVE_MS) => async
         const stop = subscribeCiFeed((event) => write(`data: ${JSON.stringify(event)}\n\n`));
         // Said at once, so the headers go out and the reader knows it is subscribed before the first frame.
         write(": ci feed\n\n");
+        // allow(product-polling): the SSE keepalive a proxy needs (Cloudflare cuts an idle response at 100 s), only while a reader is connected.
         const beat = setInterval(() => write(": keep-alive\n\n"), keepAliveMs);
         try {
             await new Promise<void>((resolve) => sse.onAbort(resolve));

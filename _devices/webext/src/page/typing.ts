@@ -221,9 +221,26 @@ export const checkField = async (ref: string, text: string): Promise<ActionResul
     await tick();
     await tick();
     if (!held()) {
-        // Some pages render a moment after a task or two (a React state update behind the editor).
-        // allow(primitive-tiers): injected into the page, where no import exists
-        await new Promise((done) => setTimeout(done, 150));
+        // Some pages render a moment after a task or two (a React state update behind the editor): looked at again as
+        // the field changes, for up to 150 ms. A change is heard at once even behind the person's window, where a timer
+        // waits about a second.
+        await new Promise<void>((done) => {
+            const finish = (): void => {
+                observer.disconnect();
+                field.removeEventListener("input", look);
+                clearTimeout(cap);
+                done();
+            };
+            const look = (): void => {
+                if (held()) {
+                    finish();
+                }
+            };
+            const cap = setTimeout(finish, 150);
+            const observer = new MutationObserver(look);
+            observer.observe(field, { subtree: true, childList: true, characterData: true, attributes: true });
+            field.addEventListener("input", look);
+        });
     }
     if (held()) {
         return { ok: true, message: `typed` };

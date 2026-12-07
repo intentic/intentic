@@ -1946,6 +1946,7 @@ dependencies = [
  "intentic-bounded",
  "intentic-docker-host",
  "intentic-sway-ipc",
+ "libc",
  "libloading",
  "pq-suite",
  "reqwest",

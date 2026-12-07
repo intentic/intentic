@@ -106,6 +106,7 @@ const evict = async (): Promise<void> => {
 // Kills the tool the moment what it has written passes the ceiling. A declared size can lie; bytes on disk cannot,
 // which is why this counts rather than reading the archive's own table of contents.
 const watchSize = (dir: string, maxBytes: number, stop: AbortController): (() => void) => {
+    // allow(product-polling): bytes on disk are the only honest size and nothing announces them; runs only while the tool unpacks
     const timer = setInterval(() => {
         void oneTreeBytes(dir)
             .then((bytes) => {

@@ -74,6 +74,7 @@ interface Watched {
 // What a subscribed store watches, inside its own effect scope.
 const watchAcross = ({ pollMs, targets, resting, tick, readAll, readEntered }: Watched): void => {
     // The clock, paused off-screen; a tick never waits for a slow box, which readBox's in-flight guard keeps from stacking.
+    // allow(product-polling): other sandboxes, to which this window holds no event stream; paused out of sight, read at once on return
     usePoll({ everyMs: pollMs, immediate: false, visible: onScreen, check: tick }).start();
     // A window regaining focus reads every box now rather than waiting out the rest of a hidden interval.
     watch(onScreen, (visible) => {

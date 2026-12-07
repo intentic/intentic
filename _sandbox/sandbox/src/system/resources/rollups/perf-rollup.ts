@@ -177,7 +177,19 @@ export const createRollupWindows = (now: () => number): RollupWindows => {
     let countingFrom = now();
     let windowStart = alignToWindow(countingFrom);
 
+    // A window that ended with nothing counted in it had no timer armed to close it (startRollups arms one only once
+    // something is counted): it is skipped, not written, and the window `now` is in counts in full, as it did when an idle
+    // window's boundary flush wrote nothing.
+    const skipIdle = (at: number): void => {
+        if (at < windowStart + ROLLUP_WINDOW_MS || [...ops.values()].some((cells) => [...cells.values()].some((cell) => cell.count > 0))) {
+            return;
+        }
+        windowStart = alignToWindow(at);
+        countingFrom = windowStart;
+    };
+
     const add = (op: string, ms: number, fields: PerfFields, failed: boolean): void => {
+        skipIdle(now());
         let cells = ops.get(op);
         if (cells === undefined) {
             cells = new Map();
@@ -262,22 +274,31 @@ export const startRollups = (sink: RollupSink, logger: Pick<Logger, "warn">, now
         }
         return writes;
     };
+    // Armed by the first span a window counts, for that window's boundary: an idle daemon arms nothing and wakes for
+    // nothing, where a timer used to wake it every window to find nothing to write.
     let timer: NodeJS.Timeout | undefined;
-    const schedule = (): void => {
+    const arm = (): void => {
         timer = setTimeout(() => {
             // A wall clock stepped back can wake this early; then it only waits out the rest.
-            if (now() >= windows.endsAt()) {
-                void write(windows.flush("boundary"));
+            if (now() < windows.endsAt()) {
+                arm();
+                return;
             }
-            schedule();
+            timer = undefined;
+            void write(windows.flush("boundary"));
         }, Math.max(0, windows.endsAt() - now()));
         timer.unref();
     };
-    schedule();
     return {
-        add: windows.add,
+        add: (op, ms, fields, failed) => {
+            windows.add(op, ms, fields, failed);
+            if (timer === undefined) {
+                arm();
+            }
+        },
         stop: () => {
             clearTimeout(timer);
+            timer = undefined;
             return write(windows.flush("stop"));
         },
     };

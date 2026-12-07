@@ -86,6 +86,7 @@ export const probePreviewOnce = async (url: string): Promise<PreviewProbe> => {
 export const probePreview = async (url: string, options: ProbeOptions = {}): Promise<PreviewProbe> => {
     const { onWaiting, stillWanted } = options;
     const startedAt = Date.now();
+    // allow(product-polling): a fresh preview address waits on the edge's DNS and proxy, which push nothing; bounded, and ended once nobody wants it (stillWanted)
     for (;;) {
         if (stillWanted?.() === false) {
             return { outcome: "abandoned" };

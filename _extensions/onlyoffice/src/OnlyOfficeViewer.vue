@@ -120,6 +120,8 @@ const load = async (): Promise<void> => {
             status.value = loaded.status;
             waited.value ||= loaded.status.state !== `ready`;
             if (!settled(loaded.status)) {
+                // allow(product-polling): only while the server pulls or starts, the progress the view shows; it ends with
+                // the first settled state.
                 pending = setTimeout(() => void load(), POLL_MS);
             }
         } else if (`framed` in loaded) {

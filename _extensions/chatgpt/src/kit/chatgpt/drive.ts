@@ -31,6 +31,8 @@ export const readable = (url: string | undefined): url is string => url !== unde
 // that moves itself (ChatGPT's own router after "Create project") raises no load the engine could wait on.
 export const untilAddress = async (host: ChatgptHost, page: number, matches: (url: URL) => boolean, waitMs: number): Promise<string | undefined> => {
     const until = Date.now() + waitMs;
+    // allow(product-polling): ChatGPT's router moves the page with no load the engine could wait on,
+    // and the browser server pushes no address; bounded by `waitMs`.
     for (;;) {
         const url = await host.address(page);
         if (readable(url) && matches(new URL(url))) {

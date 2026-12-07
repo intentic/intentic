@@ -4,6 +4,7 @@ import { mkdir, rename, rm, stat } from "node:fs/promises";
 import { uptime } from "node:os";
 import { basename, dirname } from "node:path";
 import { setTimeout } from "node:timers/promises";
+import { within } from "@intentic/base/async";
 import { parseJsonOr } from "@intentic/base/json";
 import { readTextIfExists } from "@intentic/base/fs";
 import { isRecord } from "@intentic/base/escape";
@@ -132,6 +133,8 @@ export const stopProcess = async (pid: number, timeoutMs: number): Promise<void>
     } catch {
         return;
     }
+    // allow(product-polling): the pid is not this process's child (an agent an earlier command started), so its exit raises no
+    // event here; bounded at `timeoutMs`, once per stop
     for (let waited = 0; waited < timeoutMs && isProcessAlive(pid); waited += STOP_POLL_MS) {
         // a bounded wait for one pid, by definition serial
         await setTimeout(STOP_POLL_MS);
@@ -179,16 +182,24 @@ export const ensureLogFolder = async (logPath: string): Promise<void> => {
     await mkdir(dirname(logPath), { recursive: true, mode: 0o700 });
 };
 
+// What a start answers: the agent's pid and, when this process is its parent, its exit to hear.
+interface Started {
+    readonly pid: number;
+    readonly exited?: Promise<void>;
+}
+
 // Starts the agent directly, the way every platform without a stub does.
-const spawnHere = (logPath: string, launcher: CliLauncher, args: readonly string[]): number => {
+const spawnHere = (logPath: string, launcher: CliLauncher, args: readonly string[]): Started => {
     const logFd = openSync(logPath, "a");
     const [command, ...leading] = launcher;
     const child = spawn(command, [...leading, ...args], { detached: true, stdio: ["ignore", logFd, logFd] });
+    // Heard before the unref, which a listener does not undo: the child still keeps nothing alive.
+    const exited = new Promise<void>((done) => child.once("exit", () => done()));
     child.unref();
     if (child.pid === undefined) {
         throw new Error(`could not start ${command} in the background. Details: ${logPath}`);
     }
-    return child.pid;
+    return { pid: child.pid, exited };
 };
 
 /* Read the first complete pid line because the stub exits before its child closes the inherited pipes. */
@@ -252,14 +263,24 @@ export const spawnDetached = async (
     await ensureLogFolder(logPath);
     await rotateIfLarge(logPath);
     const stub = windowsLaunchStub(launcher);
-    const pid = stub === undefined ? spawnHere(logPath, launcher, args) : await spawnThroughStub(stub, logPath, launcher, args);
+    const { pid, exited }: Started = stub === undefined ? spawnHere(logPath, launcher, args) : { pid: await spawnThroughStub(stub, logPath, launcher, args) };
     if (finishes) {
         return pid;
     }
+    const stopped = (): Error => new Error(`the background agent started and stopped immediately (pid ${pid}). Details: ${logPath}`);
+    if (exited !== undefined) {
+        // This process is its parent: its exit is heard, and the window is one timer.
+        if (await within(exited.then(() => true), SETTLE_MS, false, { unref: true })) {
+            throw stopped();
+        }
+        return pid;
+    }
+    // allow(product-polling): through the Windows stub the agent is a grandchild this process holds no handle on, so its exit
+    // raises no event here; looked at for the two seconds of the window, once per start
     for (let waited = 0; waited < SETTLE_MS; waited += SETTLE_POLL_MS) {
         await setTimeout(SETTLE_POLL_MS);
         if (!isProcessAlive(pid)) {
-            throw new Error(`the background agent started and stopped immediately (pid ${pid}). Details: ${logPath}`);
+            throw stopped();
         }
     }
     return pid;

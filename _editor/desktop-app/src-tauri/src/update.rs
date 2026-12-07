@@ -294,6 +294,7 @@ pub fn start(app: &AppHandle) {
         // is what produces a fresh one — cheap, and the alternative is a cache directory that only grows.
         clear_staging(&app);
         tokio::time::sleep(FIRST_CHECK_AFTER).await;
+        // allow(product-polling): a wall-clock schedule: the release feed has no push, so it is asked every few hours (and at once when the workspace comes back on screen, `nudge`)
         loop {
             check_now(&app).await;
             tokio::time::sleep(CHECK_EVERY).await;

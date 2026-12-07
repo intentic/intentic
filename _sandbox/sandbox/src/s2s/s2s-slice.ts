@@ -58,26 +58,27 @@ export const s2sSlice = defineSlice<S2sSlice>({
     },
 });
 
-// The outbox looks for what is due this often; a first retry is 30 seconds after a miss.
-const OUTBOX_DRAIN_MS = 15_000;
-
 /**
- * Retries what is due, replaces the wake secret a person off the roster since held, and tells every contact of a key
- * change; answers the stop. Unref'd: it never holds the daemon up.
+ * Tries the outbox's entries as each falls due, replaces the wake secret a person off the roster since held (at boot here;
+ * after that on each `access.revoked`, auth/members/revoke-held.ts), and tells every contact of a key change;
+ * answers the stop. Unref'd: it never holds the daemon up.
  */
-export const startS2s = (services: Pick<Services, "s2s" | "s2sIdentity" | "logger">): (() => void) => {
-    const tick = (): void => {
-        void services.s2s.outbox.drain().catch((error: Error) => services.logger.warn({ err: error }, "s2s outbox drain failed"));
+export const startS2s = (services: Pick<Services, "s2s" | "s2sIdentity" | "events" | "logger">): (() => void) => {
+    const stopOutbox = services.s2s.outbox.start();
+    const sweepLeavers = (): void => {
         void services.s2s.sweepLeavers().catch((error: Error) => services.logger.warn({ err: error }, "s2s: replacing a departed person's wake secret failed"));
     };
-    const timer = setInterval(tick, OUTBOX_DRAIN_MS);
-    timer.unref();
-    tick();
-    const unsubscribe = services.s2sIdentity.onRotated(() => {
-        void services.s2s.announceRotation().catch((error: Error) => services.logger.warn({ err: error }, "s2s: telling the contacts of a new key failed"));
-    });
+    sweepLeavers();
+    const unsubscribes = [
+        services.events.subscribe("access.revoked", sweepLeavers),
+        services.s2sIdentity.onRotated(() => {
+            void services.s2s.announceRotation().catch((error: Error) => services.logger.warn({ err: error }, "s2s: telling the contacts of a new key failed"));
+        }),
+    ];
     return () => {
-        clearInterval(timer);
-        unsubscribe();
+        stopOutbox();
+        for (const unsubscribe of unsubscribes) {
+            unsubscribe();
+        }
     };
 };

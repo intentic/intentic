@@ -301,6 +301,7 @@ export async function* streamText(
         nudge();
     })();
     try {
+        // allow(product-polling): woken by found files, then a short batching window so a fast tree sends one frame, not one per file
         for (;;) {
             if (outcome.settled) {
                 break;

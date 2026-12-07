@@ -18,6 +18,8 @@ import { withinScope } from "../../app/projectScope";
 import { useChat } from "../conversations/run/useChat";
 import { queryClient, UNPERSISTED } from "../../lib/queryPersistence";
 import { throttleTrailing } from "../../lib/throttleTrailing";
+import { floorUnlessPushed } from "../../client/sandbox/daemon/runtimePushes";
+import { rereadCheckoutAsItsAgentWorks } from "./checkoutReread";
 import { sandboxRpc } from "../../client/sandbox/sandboxRpc";
 import { useSandboxQuery } from "../../client/sandbox/useSandboxQuery";
 import { useTier } from "../../client/sandbox/useTier";
@@ -476,9 +478,10 @@ const syncAll = (targets: readonly SyncTarget[], view: ViewScope = SHARED_SCOPE)
         view,
     );
 
-// Polls while another tab's (or this tab's pre-reload) commit is running — this tab's own splices in directly.
-// Needed since a refused or no-op commit moves no ref, so the ref watcher alone would never end "Committing…". A discard
-// somewhere else is watched the same way, since nothing tells this tab when it ends.
+// Another tab's (or this tab's pre-reload) commit, or a discard pressed somewhere else, ends on the daemon's `landings`
+// push, which a commit and a discard send as they start and end: a refused or no-op commit moves no ref, so the ref
+// watcher alone would never end "Committing…". This tab's own commit splices in directly. A daemon from the releases
+// before that push (it pushes no `git-runs` either, which came with it) is asked every second while one runs.
 const COMMIT_WATCH_MS = 1000;
 
 export function useChanges(view: MaybeRefOrGetter<ViewScope> = SHARED_SCOPE) {
@@ -494,13 +497,13 @@ export function useChanges(view: MaybeRefOrGetter<ViewScope> = SHARED_SCOPE) {
         // re-enabling is itself a refetch, since stale data fetches the moment a query is allowed to run again.
         enabled: computed(() => !landingNow.value),
         // Reads the cached response rather than closing over the query it configures.
+        // allow(product-polling): only for a daemon that does not push a commit's or a discard's end (floorUnlessPushed), and only while one runs
         refetchInterval: (cached) =>
             (commitPress(toValue(view)) === undefined && (cached.state.data?.committing?.length ?? 0) > 0) || (cached.state.data?.discarding?.length ?? 0) > 0
-                ? COMMIT_WATCH_MS
-                : isShared(toValue(view))
-                  ? false
-                  : 10_000,
+                ? floorUnlessPushed(`git-runs`, COMMIT_WATCH_MS)
+                : false,
     });
+    rereadCheckoutAsItsAgentWorks(view, () => changesKey(toValue(view)));
 
     // Also includes repos git couldn't scan (empty lists plus an `error`) and repos that are merely out of sync;
     // both contribute 0 to `count` and the panel splits them into their own rows. Narrowed to the open project

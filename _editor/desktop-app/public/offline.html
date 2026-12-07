@@ -860,7 +860,10 @@
                         },
                     );
                 }
-                setInterval(function () {
+                // THE CLOCK runs only while somebody can see the dial and the network is up: out of sight the window tries
+                // nothing and tries at once when it is back; offline, the `online` event is the try.
+                var clock = null;
+                function countDown() {
                     if (checking || kind === "back") return;
                     left -= 1;
                     if (left <= 0) {
@@ -868,13 +871,29 @@
                     } else {
                         tick();
                     }
-                }, 1000);
+                }
+                function follow() {
+                    var wanted = !document.hidden && navigator.onLine !== false;
+                    if (wanted && clock === null) {
+                        // allow(product-polling): the workspace coming back after an outage says nothing to this page; a try every few seconds, counted down on the dial, only while the window is seen and the network is up
+                        clock = setInterval(countDown, 1000);
+                    } else if (!wanted && clock !== null) {
+                        clearInterval(clock);
+                        clock = null;
+                    }
+                }
                 window.addEventListener("offline", function () {
                     if (kind !== "back") show("offline");
+                    follow();
                 });
                 window.addEventListener("online", function () {
                     if (kind === "offline") show(cause());
                     check();
+                    follow();
+                });
+                document.addEventListener("visibilitychange", function () {
+                    if (!document.hidden) check();
+                    follow();
                 });
                 document.getElementById("retry").addEventListener("click", check);
                 document.getElementById("close").addEventListener("click", function () {
@@ -882,6 +901,7 @@
                 });
                 aim(EVERY, false);
                 tick();
+                follow();
 
                 // The try that brought the window here, drawn once as the page arrives: the route whole, then the spark
                 // dying where it breaks.

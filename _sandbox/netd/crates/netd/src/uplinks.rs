@@ -441,6 +441,8 @@ impl Uplinks {
         };
         let device = device.to_owned();
         Some(tokio::spawn(async move {
+            // allow(product-polling): a pause only after a failed accept (the file limit), so a socket that keeps failing does
+            // not spin; an accepting socket waits on the kernel.
             loop {
                 let mut local = match listener.accept().await {
                     Ok((local, _)) => local,

@@ -1,8 +1,9 @@
 // THE TWO WAYS TO SAY A CHECK'S FINDING IS RIGHT HERE, read the same way by every check and suite that honours them.
 //
 // - A SITE PRAGMA, `// allow(<check>): <reason>`, for one place in the code: on the flagged line, or anywhere in the
-//   comment block directly above it. Markup spells it `<!-- allow(<check>): <reason> -->`. It lives on the declaration
-//   it excuses, so a rename carries it and a deletion takes it away, which a list of names kept somewhere else cannot do.
+//   comment block directly above it. Markup spells it `<!-- allow(<check>): <reason> -->`, and a language whose comments
+//   start with `#` (shell, TOML, YAML) `# allow(<check>): <reason>`. It lives on the declaration it excuses, so a rename
+//   carries it and a deletion takes it away, which a list of names kept somewhere else cannot do.
 // - A COMMIT TRAILER, `Allow: <check> — <reason>`, for a change: what the range adds to that check is accepted, with the
 //   reason in the history. `—`, `–`, `-` or `:` may separate the two.
 //
@@ -10,14 +11,17 @@
 
 const escape = (text) => text.replace(/[.*+?^${}()|[\]\\]/g, String.raw`\$&`);
 
-// Comment openers the pragma may follow: a line comment, a block comment or one of its continuation lines, markup's, or
-// JSX's `{/*`.
-const COMMENT_LINE = /^\s*(?:\/\/|\/\*|\*|<!--|\{\/\*)/;
+// Comment openers the pragma may follow: a line comment, a block comment or one of its continuation lines, markup's,
+// JSX's `{/*`, or a `#` comment. A `#` opens a comment line only when a blank, another `#`, the line's end or the pragma
+// follows it, so a class's `#private` member, a shebang, a Rust `#[attribute]` and a C `#include` stay code. A Markdown
+// heading reads as a comment line, which can only carry a block up past it, never make a pragma of it.
+const COMMENT_LINE = /^\s*(?:\/\/|\/\*|\*|<!--|\{\/\*|#(?:[\s#]|$|allow\())/;
 // The last line of a markup comment that began on an earlier one.
 const MARKUP_TAIL = /^(?!.*<!--).*-->\s*$/;
 
-// A pragma's comment opener, and the closer its comment may end with, which is never its reason.
-const OPENER = String.raw`(?:\/\/|\/\*|\*|<!--)`;
+// A pragma's comment opener, and the closer its comment may end with, which is never its reason. A `#` opens one only
+// at a word's start, as it does in a shell: `sleep 5 # allow(…)` is a comment, `this.#allow(` and `a#b` are not.
+const OPENER = String.raw`(?:\/\/|\/\*|\*|<!--|(?<!\S)#+)`;
 const CLOSER = String.raw`(?:\*\/\}?|-->)`;
 
 /** The reason a pragma for `check` in `text` gives, or undefined when `text` holds none with a reason. */

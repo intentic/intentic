@@ -98,9 +98,11 @@ const changes = useChanges(workspaceView);
 const words = useVocabulary();
 // The push, started here but owned above this panel, so leaving the view doesn't lose the run or its question.
 const pushFlow = usePushFlow();
-// Ticks while a push is in flight, and while a verdict stands unanswered below — that line counts up too, and a
-// frozen "4m ago" over a failure from an hour back is worse than no clock at all.
-const now = useNow(() => pushFlow.running.value || pushFlow.held.value !== undefined);
+// Ticks while a push is in flight, each second for its "running 12s", and while a verdict stands unanswered below, twice a
+// minute — that line counts up too ("4m ago"), and a frozen one over a failure from an hour back is worse than no clock.
+const pushing = useNow(() => pushFlow.running.value);
+const standing = useNow(() => !pushFlow.running.value && pushFlow.held.value !== undefined, 30_000);
+const now = computed(() => (pushFlow.running.value ? pushing.value : standing.value));
 // The rail settles the shared tree's verdicts; a push sent from a conversation's copy or a branch is settled by the
 // panel reading that copy.
 watch(changes.repos, (repos) => pushFlow.settle(repos, workspaceView.value));

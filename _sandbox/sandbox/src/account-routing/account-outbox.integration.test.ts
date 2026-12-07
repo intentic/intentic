@@ -6,7 +6,8 @@ import type { AccountProblem, AccountReport } from "@intentic/sandbox-contract/s
 import { createRouteClient, type PlatformRouteCall, type RouteAnswer } from "./route-client.js";
 import { statePath } from "../state-paths.js";
 import { jsonAnswer } from "../http/cli-answer.js";
-import { accountOutboxOffWorkspaceStep, createAccountOutbox, type Delivery, type DropEntry, OUTBOX_KEEP_MS } from "./account-outbox.js";
+import { advanceTimersByTimeAsync } from "@intentic/testing/bun";
+import { accountOutboxOffWorkspaceStep, createAccountOutbox, type Delivery, drainWhenDue, type DropEntry, OUTBOX_KEEP_MS } from "./account-outbox.js";
 
 // The sending half: what lands is gone, what cannot land waits and folds, what is refused for good is never retried,
 // and nothing waits longer than a week.
@@ -76,6 +77,58 @@ test("an offline sandbox keeps the report, repeats fold into a count, and the dr
     await outbox.drain();
     expect(delivered.at(-1)).toMatchObject({ times: 2 });
     expect(await outbox.list()).toHaveLength(0);
+});
+
+test("a report written to wait says so, and is due at its retry", async () => {
+    const { outbox } = harness([{ status: 0, error: "it did not answer" }]);
+    expect(await outbox.nextDue()).toBeUndefined();
+    let heard = 0;
+    outbox.onQueued(() => (heard += 1));
+    await outbox.send("github.com/acme/app", problem());
+    expect(heard).toBe(1);
+    expect(await outbox.nextDue()).toBe(1_800_000_000_000 + 60_000);
+});
+
+test("the drain runs at once, then only when an entry falls due, and an empty outbox arms nothing", async () => {
+    jest.useFakeTimers();
+    try {
+        let due: number | undefined;
+        let drains = 0;
+        const errors: Error[] = [];
+        const queued = new Set<() => void>();
+        const stop = drainWhenDue(
+            {
+                drain: async () => void (drains += 1),
+                nextDue: async () => due,
+                onQueued: (listener) => {
+                    queued.add(listener);
+                    return () => queued.delete(listener);
+                },
+            },
+            (error) => errors.push(error),
+        );
+        await advanceTimersByTimeAsync(1);
+        expect(drains).toBe(1);
+        expect(jest.getTimerCount()).toBe(0);
+        await advanceTimersByTimeAsync(60 * 60_000);
+        expect(drains).toBe(1);
+        // A send left waiting arms the drain for its retry, and the drain that delivers it arms nothing after.
+        due = Date.now() + 60_000;
+        for (const listener of queued) {
+            listener();
+        }
+        await advanceTimersByTimeAsync(59_999);
+        expect(drains).toBe(1);
+        due = undefined;
+        await advanceTimersByTimeAsync(1);
+        expect(drains).toBe(2);
+        expect(jest.getTimerCount()).toBe(0);
+        stop();
+        expect(queued.size).toBe(0);
+        expect(errors).toEqual([]);
+    } finally {
+        jest.useRealTimers();
+    }
 });
 
 test("a pass refused once is resolved again before giving up the try", async () => {

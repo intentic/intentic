@@ -165,6 +165,8 @@ const pollDevice = async (settings: OAuthSettings, device: TokenAnswer, options:
         client_id: settings.oauthClientId ?? "",
         device_code: device.device_code ?? "",
     });
+    // allow(product-polling): the OAuth device flow (RFC 8628) has no callback: the client asks at the
+    // interval the provider names, slows down when told, and stops at the code's expiry.
     while (now() < deadline) {
         await (options.pause ?? sleep)(interval);
         const answer = await postForm(options.http ?? fetch, tokenUrl(settings), form);

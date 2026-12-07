@@ -116,6 +116,7 @@ const SERVING_POLL_MS = 2_000;
 const waitUntilServing = async (ctx: CapabilityCtx, id: string, signal: AbortSignal): Promise<boolean> => {
     const deadline = Date.now() + SERVING_CEILING_MS;
     const port = localModelPort(id);
+    // allow(product-polling): llama-server tells it has loaded only by answering /health 200; bounded by the load, ended by a dead panel
     while (!signal.aborted && Date.now() < deadline) {
         if (await serverHealthy(port)) {
             return true;

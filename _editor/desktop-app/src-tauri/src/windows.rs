@@ -1,12 +1,14 @@
 use self::bounds::{take_frame, window_on_screen};
-use self::chrome::{arm_frame_fallback, fit_decorations, screen_follows, screen_is_drawn};
+use self::chrome::{
+    arm_frame_fallback, fit_decorations, screen_drawn_within, screen_follows, screen_is_drawn,
+};
 use self::hosted::{app_origin, page_webview};
 use self::mode::settle_face_background;
 use self::present::Press;
 use self::scripts::open_in_place;
 use self::warmth::WARM;
 use crate::state::{AppState, Face};
-use std::time::{Duration, Instant};
+use std::time::Duration;
 use tauri::{AppHandle, Manager, Url, Webview, Window};
 
 pub(crate) mod bounds;
@@ -62,11 +64,10 @@ fn swap_in(app: &AppHandle, label: &'static str, press: Press) -> Option<Webview
 /// bar, the app's offline page among them, is drawn at once (chrome.rs `screen_is_drawn`).
 const FIRST_SCREEN_WAIT: Duration = Duration::from_secs(8);
 
-/// How often a held-back face is looked at, and how long it is given after its page says it is drawn, for the frames
-/// it has painted to reach the screen: under the face on screen on Windows (frame.rs `underlay`). `drawn` goes after a
-/// painted frame, so two more frames is margin; an older page's `ready` goes as the bar mounts, before the page has
-/// painted anything, so it is given longer. The wait is once per face.
-const DRAW_TICK: Duration = Duration::from_millis(16);
+/// How long a held-back face is given after its page says it is drawn, for the frames it has painted to reach the
+/// screen: under the face on screen on Windows (frame.rs `underlay`). `drawn` goes after a painted frame, so two more
+/// frames is margin; an older page's `ready` goes as the bar mounts, before the page has painted anything, so it is given
+/// longer. The wait is once per face, and ends on the page's word (chrome.rs `screen_drawn_within`), not a look.
 const DRAWN_GRACE: Duration = Duration::from_millis(32);
 const BAR_GRACE: Duration = Duration::from_millis(150);
 
@@ -97,11 +98,7 @@ fn when_drawn(
     let shows = crate::frame::shows();
     let app = app.clone();
     tauri::async_runtime::spawn(async move {
-        let started = Instant::now();
-        while !screen_is_drawn(label) && started.elapsed() < FIRST_SCREEN_WAIT {
-            tokio::time::sleep(DRAW_TICK).await;
-        }
-        if screen_is_drawn(label) {
+        if screen_drawn_within(label, FIRST_SCREEN_WAIT).await {
             let grace = if screen_follows(label) {
                 DRAWN_GRACE
             } else {

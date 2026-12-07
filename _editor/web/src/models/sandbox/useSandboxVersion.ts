@@ -22,6 +22,7 @@ export function useSandboxVersion(poll?: Ref<number | false>) {
     const { state: envState, localImage } = useEnvironment();
 
     const read = rpcQuery(`system.info`);
+    // allow(product-polling): a download's progress is a marker the host's `ic` writes, which the daemon reads only when asked; only the open update card passes `poll`
     const { query } = useSandboxQuery(poll === undefined ? read : { ...read, refetchInterval: poll });
     const info = computed(() => query.data.value);
     const installed = computed(() => info.value?.version);

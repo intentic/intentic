@@ -34,6 +34,21 @@ export const vpnLink = async (entry: VpnEntry): Promise<VpnLink> => {
     };
 };
 
+// The owner's standing intent moved: a tunnel came up (its up marker written) or was taken down (removed). The keepalive
+// (vpn-keepalive.ts) hears it, so it watches only while some tunnel is wanted up.
+const intentListeners = new Set<() => void>();
+export const onVpnIntent = (listener: () => void): (() => void) => {
+    intentListeners.add(listener);
+    return () => {
+        intentListeners.delete(listener);
+    };
+};
+const intentMoved = (): void => {
+    for (const listener of intentListeners) {
+        listener();
+    }
+};
+
 // Every configured VPN with its live state, probed concurrently.
 export const vpnLinks = async (capabilities: CapabilitiesStore): Promise<VpnLink[]> =>
     Promise.all(tunnelEntries(await capabilities.list(), "vpn").map((entry) => vpnLink(entry)));
@@ -46,6 +61,7 @@ export async function* connectVpn(entry: VpnEntry, options: { readonly otp?: str
         dir: vpnDir(),
         path: upMarkerPath(entry.id),
     });
+    intentMoved();
     const probing = await enableTcpMtuProbing();
     if (probing !== undefined) {
         yield {
@@ -59,6 +75,7 @@ export async function* connectVpn(entry: VpnEntry, options: { readonly otp?: str
 export const disconnectVpn = async (entry: VpnEntry): Promise<void> => {
     await vpnDrivers[entry.config.provider].disconnect(entry.id, entry.config);
     await rm(upMarkerPath(entry.id), { force: true });
+    intentMoved();
 };
 
 // Boot restore of every auto-connect VPN; a dead gateway logs a warning rather than failing boot.

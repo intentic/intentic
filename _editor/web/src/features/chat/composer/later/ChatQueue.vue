@@ -24,7 +24,8 @@ const letsGo = computed(() => supportsRoute(`agent.queueResume`));
 // The sandbox's own words stranded behind a spent allowance go with the held turn when it reopens (wakesHeldUntil), and
 // not before: the agent is free, yet nothing can take them, so "as soon as the agent is free" and a Send now (which the
 // daemon would answer by letting nothing go) were both untrue. The strip above says the limit and offers its Continue.
-const now = useNow(() => pickUp.value?.readyAt !== undefined);
+// Armed only while the held turn would take what waits (every fact but the instant: hence -Infinity for now).
+const now = useNow(() => wakesHeldUntil(pickUp.value, waiting.value, Number.NEGATIVE_INFINITY) !== undefined);
 const heldUntil = computed(() => wakesHeldUntil(pickUp.value, waiting.value, now.value));
 
 // What happens to what waits: a parked turn takes it once answered, a running one ends first.

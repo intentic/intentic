@@ -47,7 +47,8 @@ export interface ResourcesDeps {
 
 // Builds the resources slice.
 export const createResourcesSlice = ({ workspaceRoot, perf, owners }: ResourcesDeps): ResourcesSlice => {
-    // Samples on a timer of its own, so a death certificate can look back at what the sandbox had.
+    // Samples on a timer of its own while a run of readings is read (resource-budget.ts `follow`), so a death certificate
+    // can look back at what the sandbox had.
     const reading = hostAwareReading();
     const leases = leaseSlot();
     const resources = createResourceBudget({ read: reading.read, leases: leases.read });

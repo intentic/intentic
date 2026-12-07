@@ -7,14 +7,19 @@ import { t } from "@intentic/ui/i18n";
 import { track } from "../../app/analytics";
 import { sandboxRpc } from "../../client/sandbox/sandboxRpc";
 import { supportsRoute } from "../../client/sandbox/useDaemonRoutes";
+import { nextRuntimeChange, pushesDomain } from "../../client/sandbox/daemon/runtimePushes";
 
 // Stage-all and commit-all as the daemon's runs (schemas/git/index-run.ts), followed here instead of held open as one
 // request: over a tree of tens of thousands of files `git add -A` outlives the 45 s header deadline, and a request that
 // dies there tells nobody how git ended. A dropped poll (a reconnect) is not a failed run, so following just goes on;
 // the daemon joins a repeated start to the run already going, so a retry never queues a second one.
 
-// Short enough that a quick commit doesn't feel parked, cheap since the state is memory-only on the daemon.
+// A run is read again when the daemon says it moved (`git-runs`: started, a phase passed, settled), and this often only
+// from a daemon that does not push it, or to retry a read that failed: short enough that a quick commit doesn't feel
+// parked, cheap since the state is memory-only on the daemon.
 const POLL_MS = 500;
+const followPush = (): ((signal: AbortSignal) => Promise<void>) | undefined =>
+    pushesDomain(`git-runs`) ? (signal) => nextRuntimeChange(`git-runs`, signal) : undefined;
 // A run slower than this is reported (`git_op_slow`): what the 53k-file report looked like before anyone wrote in.
 export const SLOW_GIT_OP_MS = 30_000;
 
@@ -98,6 +103,7 @@ const follow = async (repo: string, request: Omit<IndexRunStart, `repo`>, view?:
     try {
         const settled = await followCommandRun(() => sandboxRpc.git.indexRunState(repoInView(repo, view)), {
             intervalMs: POLL_MS,
+            changed: followPush(),
             onState: (run) => show(repo, { run, lostContact: false, since }, view),
             onError: () => show(repo, { run: followedRuns.value.get(runKey(repo, view))?.run ?? started, lostContact: true, since }, view),
         });

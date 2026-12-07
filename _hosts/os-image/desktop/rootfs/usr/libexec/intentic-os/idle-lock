@@ -1,10 +1,12 @@
 #!/bin/sh
-# swayidle for the screen PIN. Started (and restarted) by the session's 60-lock.conf while the lock is on; with no PIN
-# stored it has nothing to do.
+# swayidle for the screen PIN. intentic-lock.service runs it, (re)started by the session's config
+# (/usr/share/intentic-os/sway/config.d/60-lock.conf) and by `ic os lock`. With no PIN stored it has nothing to do.
+# The idle delay is `ic os lock idle`'s, kept beside the PIN; 5 minutes when none was chosen.
 set -eu
-[ -s /var/lib/intentic-os/screen-lock/pin ] || exit 0
-minutes=$(awk '/^# idle-minutes [0-9]+$/ { minutes=$3 } END { print minutes }' /etc/intentic/sway.d/60-lock.conf 2>/dev/null || true)
-[ -n "$minutes" ] || exit 0
+dir=/var/lib/intentic-os/screen-lock
+[ -s "$dir/pin" ] || exit 0
+minutes=$(head -n 1 "$dir/idle-minutes" 2>/dev/null || true)
+[ -n "$minutes" ] || minutes=5
 case "$minutes" in *[!0-9]*) exit 1 ;; esac
 [ "$minutes" -ge 1 ] && [ "$minutes" -le 240 ] || exit 1
 exec swayidle -w timeout "$((minutes * 60))" /usr/libexec/intentic-os/screen-lock \

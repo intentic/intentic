@@ -29,6 +29,7 @@ const look = (): void => {
         away.value = true;
         return;
     }
+    // allow(product-polling): a deadline re-aimed at the last input: inputs are stamped, not timed, so it looks once at each moment the window could first be quiet
     timer = setTimeout(look, AWAY_AFTER_MS - quietFor);
 };
 

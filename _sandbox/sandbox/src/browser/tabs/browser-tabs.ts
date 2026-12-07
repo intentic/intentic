@@ -1,9 +1,8 @@
-import { setTimeout as sleep } from "node:timers/promises";
 import type { BrowserPageAction, OpenBrowserResult } from "@intentic/sandbox-contract/schemas/terminal";
-import type { Page } from "playwright";
 import { takeClosed } from "../state/closed-tabs.js";
 import { shownUrl, wakeDeferred } from "../state/deferred-tabs.js";
 import { pageTargetId } from "../state/page-favicon.js";
+import { recordOfPage } from "../state/page-records.js";
 import { indexAmong, moveEntry } from "../state/tab-order.js";
 import { windowChanged } from "../state/window-feed.js";
 import type { BrowserSessionRecord, PageRecord } from "../state/window-record.js";
@@ -22,23 +21,9 @@ import type { TabHelper } from "./tab-helper.js";
 // How long a tab Chromium was asked to open (a restore, a copy) is waited for before the fresh-tab way is taken.
 const OPEN_WAIT_MS = 3000;
 // How long a tab's own record is waited for once the window has the page: its `page` event registers it.
-const RECORD_TICKS = 20;
-const RECORD_TICK_MS = 25;
+const RECORD_WAIT_MS = 500;
 
 const isOpen = (entry: PageRecord): boolean => !entry.closed;
-
-// The record a page became, once the window's `page` event has registered it; undefined if it never does.
-const recordOf = async (record: BrowserSessionRecord, page: Page): Promise<PageRecord | undefined> => {
-    for (let tick = 0; tick < RECORD_TICKS; tick += 1) {
-        const found = [...record.pages.values()].find((entry) => entry.page === page);
-        if (found !== undefined) {
-            return found;
-        }
-        // waiting on one event, a handful of ticks at most
-        await sleep(RECORD_TICK_MS);
-    }
-    return undefined;
-};
 
 // The tab Chromium opens while `act` runs, when it says it opened one.
 const tabOpenedBy = async (record: BrowserSessionRecord, act: () => Promise<boolean>): Promise<PageRecord | undefined> => {
@@ -52,7 +37,7 @@ const tabOpenedBy = async (record: BrowserSessionRecord, act: () => Promise<bool
         return undefined;
     }
     const page = await opened;
-    return page === undefined ? undefined : recordOf(record, page);
+    return page === undefined ? undefined : recordOfPage(record, page, RECORD_WAIT_MS);
 };
 
 // A new tab sent to `url`, not awaited past setting off.
@@ -161,6 +146,8 @@ const followSound = (record: BrowserSessionRecord, helper: TabHelper): void => {
         }
         record.sound = sound;
         windowChanged(record);
+        // The helper also speaks when another tab came in front, which nothing else hears: the window asks Chromium.
+        record.front?.schedule();
     });
 };
 

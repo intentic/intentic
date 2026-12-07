@@ -107,6 +107,10 @@ pub async fn govern(leaves: Option<Leaves>, node: watch::Receiver<Option<u32>>) 
     let mut refused: HashSet<u32> = HashSet::new();
     let mut waited: HashSet<u32> = HashSet::new();
     let mut returned: HashSet<u32> = HashSet::new();
+    // allow(product-polling): no event announces a fork inside a container (the proc connector refuses listeners outside
+    // the initial pid namespace, and cgroup.procs raises no inotify or poll event), and a stray's memory stays charged
+    // to the no-swap daemon leaf for as long as it sits there (cgroup v2 never moves a charge), so the leaf is read
+    // four times a second: three small procfs reads.
     let mut tick = tokio::time::interval(POLL);
     loop {
         tick.tick().await;

@@ -85,6 +85,16 @@ describe(`elsewhereStrip`, () => {
         expect(posted).toContainEqual({ sandbox: `sb1`, note: { kind: `roll` } });
     });
 
+    it(`asks nobody anything on a clock while no chat floats elsewhere`, async () => {
+        dock();
+        await nextTick();
+        posted.length = 0;
+
+        await advanceTimersByTimeAsync(10_000);
+
+        expect(posted).toEqual([]);
+    });
+
     it(`rejects a competing window's state and keeps the elected owner's entire strip`, () => {
         popOut();
         const current = { ...strip(draftTab(`a`), draftTab(`b`)), panes: [`a`, `b`], run: { runId: `run-1`, mode: `pinned` as const } };

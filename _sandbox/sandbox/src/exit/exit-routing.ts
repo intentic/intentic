@@ -17,6 +17,7 @@ export const bareAddress = (address: string): string => address.split("/")[0] ??
 // Waits for the tunnel's own address: an interface exists before its address does, so a dial returning first is normal.
 export const awaitInterfaceAddress = async (name: string, timeoutMs: number): Promise<string> => {
     let address: string | undefined;
+    // allow(product-polling): an interface's address arriving, during one dial bounded by its timeout.
     await pollUntil(
         async () => {
             address = await interfaceAddress(name);

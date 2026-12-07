@@ -194,6 +194,7 @@ export const createPeakWatch = ({
             }
             watched.set(pid, { pid, startTicks: stat.startTimeTicks, key, command, queuedAs, started: false, members: new Map(), peakBytes: 0 });
             if (timer === undefined && sampleMs > 0) {
+                // allow(product-polling): resident memory has no push; sampled only while a queued command runs, stopped when none is watched.
                 timer = setInterval(() => void look(), sampleMs);
                 timer.unref();
             }

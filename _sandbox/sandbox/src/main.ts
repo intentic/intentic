@@ -5,7 +5,9 @@ import { HISTORY_ROOT } from "@intentic/constants";
 import { startRoomSocket } from "./workload/room-socket.js";
 import { commandPeaks } from "./system/resources/queue/command-peaks.js";
 import { startWorkSignal, type WorkSignal } from "./workload/work-signal.js";
+import { onExtensionHoldsChange } from "./extensions/runtime/extension-holds.js";
 import { startQuietWatch } from "./system/quiet-watch.js";
+import { onSettingsFileChange } from "./settings/settings-store.js";
 import { inBackground } from "./system/background-git.js";
 import { startSleepSocket } from "./system/sleep/sleep-socket.js";
 import { STARTER_APP, STARTER_REPO } from "@intentic/sandbox-contract/state/starter";
@@ -21,6 +23,7 @@ import { startBootSchedulers } from "./bootstrap/boot-schedulers.js";
 import { startBootSweeps } from "./bootstrap/boot-sweeps.js";
 import { startChangeReactions } from "./bootstrap/change-reactions.js";
 import { forgetDaemonOnlyEnv, keepCompiledCode, prepareDaemonProcess, requireAuthWhenReachable } from "./bootstrap/daemon-env.js";
+import { paceDaemonWatches } from "./bootstrap/activity/daemon-activity.js";
 import { startDaemonMetrics } from "./bootstrap/daemon-metrics.js";
 import { wireDependencyCoordinator } from "./bootstrap/deps-coordination.js";
 import { requireNetdSockets, startNetdDoor } from "./bootstrap/netd-door.js";
@@ -50,7 +53,7 @@ import { requireProjectDir } from "./system/project-dir.js";
 import { checks as containerChecks, owner as containerOwner } from "./system/invariant.js";
 import { readCgroup } from "./system/resources/cgroup.js";
 import { startBootProfile } from "./system/resources/loop/boot-profile.js";
-import { startLoopWatchdog } from "./system/resources/loop/loop-watchdog.js";
+import { type LoopWatchdog, startLoopWatchdog } from "./system/resources/loop/loop-watchdog.js";
 import { startDaemonCgroupKeeper } from "./system/resources/daemon-cgroup.js";
 import { answers } from "./ports/port-probe.js";
 import { type RunnerModeEnv, runnerModeRequested, startRunnerMode } from "./runners/runner-mode.js";
@@ -86,6 +89,8 @@ interface Ready {
     readonly sleep: PlatformSleep | undefined;
     // The work a restart cut, as an earlier process left it on file: recovered past the gate (boot-resumes.ts).
     readonly left: readonly LeftWork[];
+    // Running at full rate since before the services, paced by the daemon's activity past the gate.
+    readonly loopWatchdog: LoopWatchdog;
 }
 
 // Everything up to and including the gate opening. Throws whatever stops the boot short of it.
@@ -181,19 +186,19 @@ const bootToGate = async (attempt: BootAttempt, fault: BootFault | undefined): P
         setRunnerEnv({ SSH_AUTH_SOCK: services.sshAgent.owner });
         const room = await startRoomSocket(services.resources, logger, { perf: services.perf, peaks: commandPeaks(config.historyRoot) });
         shutdown.push(() => room.close());
-        // Since when nobody has needed the sandbox, for the host's keeper that puts an unused one to sleep unless its owner
-        // said not to (quiet-watch.ts); a change is written at once rather than on the signal's next beat.
-        // The work signal starts after the quiet watch it reads, so the watch's change reaches it through this slot.
+        // Since when nobody has needed the sandbox, for the host's keeper's sleep (quiet-watch.ts); a change is written at once
+        // through this slot, as the work signal starts after the quiet watch it reads.
         const ticks: WorkSignalSlot = {};
         const quiet = startQuietWatch(quietProbes(services), { logger, onChange: () => void ticks.signal?.tick() });
         shutdown.push(() => quiet.stop());
         // The keeper's fresh answer just before it stops the container: work.json is a minute-old heartbeat.
         const sleepSocket = await startSleepSocket(quiet, () => workingNow(services, "idle-stop").length, logger);
         shutdown.push(() => sleepSocket.close());
-        // How much a restart would cut, for the host's keeper, which then asks before it restarts this sandbox (work-signal.ts).
+        // What a restart would cut, for the host's keeper (work-signal.ts), rewritten on every conversation's actor event.
         const signal = startWorkSignal({
             working: () => workingNow(services, "restart").length,
             events: services.events,
+            changes: [(listener) => services.conversations.observe(() => listener()), onExtensionHoldsChange],
             logger,
             boot: bootFacts,
             quiet: quiet.read,
@@ -205,8 +210,8 @@ const bootToGate = async (attempt: BootAttempt, fault: BootFault | undefined): P
     // addresses (broker/broker-server.ts).
     const credentialGateway = await startCredentialGateway(services, logger, runningTurnOf);
     shutdown.push(() => credentialGateway.stop());
-    // The audit trail's minute: retention, a changed audit setting nobody saved through a route, and the forwarder.
-    services.audit.start();
+    // The audit trail's checks (retention, an audit setting saved outside a route, the inbox), each on its own change.
+    services.audit.start((changed) => onSettingsFileChange(services.sandboxSettings, changed));
     shutdown.push(services.audit.stop);
     // The ssh agent, its SSH half: the owner's socket, and every conversation socket a background job may still hold from
     // before a restart (broker/ssh-agent-sockets.ts). A socket that cannot bind is logged, and ssh then signs nothing.
@@ -260,7 +265,7 @@ const bootToGate = async (attempt: BootAttempt, fault: BootFault | undefined): P
     // What a restart cut is read while the gate is still shut (bootstrap/restart/in-flight-kinds.ts); converged state then opens it.
     const left = await readInFlight(phase);
     services.boot.finish();
-    return { phase, runnerEnv, prewarm, stop, sleep, left };
+    return { phase, runnerEnv, prewarm, stop, sleep, left, loopWatchdog };
 };
 
 // Starts one phase past the gate, so a phase that throws is named in the log and the phases after it still start: none
@@ -277,8 +282,11 @@ const startPhase = (logger: BootPhase["logger"], name: string, start: () => void
 };
 
 // Everything past the gate: none of it is a boot failure, and a throw here is only logged.
-const pastGate = async ({ phase, runnerEnv, prewarm, stop, sleep, left }: Ready, fault: BootFault | undefined): Promise<void> => {
+const pastGate = async ({ phase, runnerEnv, prewarm, stop, sleep, left, loopWatchdog }: Ready, fault: BootFault | undefined): Promise<void> => {
     const { config, logger, role, services } = phase;
+    // From here the loop watchdog, the thread pool's probe and the memory sampler run at full rate only while they can
+    // matter (bootstrap/activity/daemon-activity.ts); through the boot they ran at full rate.
+    paceDaemonWatches(phase, loopWatchdog);
     // This boot got all the way, so the last one's failure is no longer the news: the host reads the record's absence.
     if (role.container) {
         void clearBootFailure(config.historyRoot, logger);

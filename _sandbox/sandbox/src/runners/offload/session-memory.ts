@@ -80,6 +80,7 @@ export const watchSessionPeak = (sid: number): SessionPeak => {
             });
     };
     sample();
+    // allow(product-polling): a session's resident memory has no push; sampled only while its offloaded command runs.
     const timer = setInterval(sample, SAMPLE_MS);
     timer.unref();
     return {

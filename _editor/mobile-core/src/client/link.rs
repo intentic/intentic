@@ -43,6 +43,7 @@ pub(super) async fn run(client: &'static Client, sandbox: SandboxSummary, cookie
     };
     let mut retry = FIRST_RETRY;
     let mut woke = false;
+    // allow(product-polling): retry backoff after a lost link (1 s doubling to 30 s), only while the sandbox is open; the link itself is a stream the daemon pushes on
     loop {
         say(LinkState::Connecting);
         match attempt(client, &sandbox, &cookie).await {
@@ -85,6 +86,8 @@ async fn attempt(client: &'static Client, sandbox: &SandboxSummary, cookie: &str
     if held.as_ref() != Some(&session) {
         let json = serde_json::to_string(&session).unwrap_or_default();
         client.stored(|store| store.put_secret(&key, &json));
+        // A conversation waiting for this sandbox's daemon goes on now (conversations.rs).
+        client.daemon_known.notify_waiters();
     }
     let Some(base) = sandbox.daemon_url.as_deref() else {
         return Ended::Stop(LinkState::Refused {

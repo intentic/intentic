@@ -8,8 +8,12 @@ import { daemonReady } from "../../../client/sandbox/useDaemonBoot";
 import { useVisibleOutage } from "../gates/useVisibleOutage";
 import { sandboxSeemsAlive } from "../diagnosis/useDiagnosis";
 
-/* Component-scoped because useNow registers disposal with the caller's Vue scope. */
-export const useSandboxAvailability = (established?: MaybeRefOrGetter<boolean>): ComputedRef<SandboxAvailability> => {
+/* Component-scoped because useNow registers disposal with the caller's Vue scope. `whileHidden` keeps its clock going while
+   the window is out of sight, for a reading shown there (the browser tab's title); every other one stands still unseen. */
+export const useSandboxAvailability = (
+    established?: MaybeRefOrGetter<boolean>,
+    { whileHidden = false }: { whileHidden?: boolean } = {},
+): ComputedRef<SandboxAvailability> => {
     const { active, connection, activeWakeRefused } = useSandbox();
     const hasEstablishedView = computed(() => connection.value.everOnline || (established !== undefined && toValue(established)));
     // The clock also runs for a first connect that hasn't established: `detached` is a state a sandbox reaches by
@@ -17,7 +21,7 @@ export const useSandboxAvailability = (established?: MaybeRefOrGetter<boolean>):
     const timing = computed(
         () => connection.value.phase !== "online" && connection.value.failure !== undefined && !isBlocked(connection.value.failure),
     );
-    const now = useNow(timing);
+    const now = useNow(timing, 1000, { whileHidden });
     // The removal the machine reported; a platform fact, not a transport one, so it arrives beside the connection.
     const removed = computed(() => (active.value?.removedAt ?? null) !== null);
     // A page woken from sleep spent none of its hidden time waiting, so that time never reads as "busy".

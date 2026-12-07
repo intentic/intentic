@@ -20,12 +20,13 @@ const EDITOR_KIT = /^_editor\/(?:web|ui|desktop-app|share-view)\/src\//;
 // The kit's own clocks: the poll, the shared readout clock, and the motion that rests a hidden loop.
 const CLOCK_HOMES = new Set([`_editor/ui/src/composables/usePoll.ts`, `_editor/ui/src/composables/useNow.ts`, `_editor/ui/src/motion/rest.ts`]);
 // The editor code that can reach an onScreen: the web app and the desktop shell each keep one, and the kit's own
-// followers of visibility (the poll, the motion) take it as a `visible` source.
+// followers of visibility (the poll, the readout clock, the motion) take it as a `visible` source.
 const SCREEN_READERS = /^_editor\/(?:web|ui|desktop-app)\/src\//;
 const SCREEN_HOMES = new Set([
     `_editor/web/src/workbench/window/onScreen.ts`,
     `_editor/desktop-app/src/onScreen.ts`,
     `_editor/ui/src/composables/usePoll.ts`,
+    `_editor/ui/src/composables/useNow.ts`,
     `_editor/ui/src/motion/rest.ts`,
 ]);
 

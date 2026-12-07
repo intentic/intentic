@@ -1,0 +1,20 @@
+#!/bin/sh
+# Once, on a machine from before 2026-12-07 (intentic-lock-migrate.service says why): the idle delay the old
+# /etc/intentic/sway.d/60-lock.conf kept moves beside the PIN, where `ic os lock` keeps it now, unless one is there
+# already; then the old file goes, before the session's config can include it.
+set -eu
+old=/etc/intentic/sway.d/60-lock.conf
+dir=/var/lib/intentic-os/screen-lock
+minutes=$(awk '/^# idle-minutes [0-9]+$/ { minutes=$3 } END { print minutes }' "$old" 2>/dev/null || true)
+case "$minutes" in
+    '' | *[!0-9]*) ;;
+    *)
+        if [ "$minutes" -ge 1 ] && [ "$minutes" -le 240 ] && [ ! -e "$dir/idle-minutes" ]; then
+            mkdir -p "$dir"
+            printf '%s\n' "$minutes" > "$dir/idle-minutes"
+            chown intentic:intentic "$dir/idle-minutes"
+            chmod 0600 "$dir/idle-minutes"
+        fi
+        ;;
+esac
+rm -f "$old"

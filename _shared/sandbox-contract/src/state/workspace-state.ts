@@ -96,7 +96,8 @@ const STATE_FILES = [
         note: "The target composes its own overlay on first boot; rebuild it there to install the tools it names.",
     },
 
-    { path: ".intentic/config/settings.json", invalidates: ["settings", "manifests"], portability: "carry", versioned: true },
+    // `runners` too: each runner's drift is measured against these settings when the list is read (runner-peer.ts).
+    { path: ".intentic/config/settings.json", invalidates: ["settings", "manifests", "runners"], portability: "carry", versioned: true },
     // Safety policy read before every flagged command (safety-policy.ts). `carry`+`versioned`: governs what the agent
     // may do unasked, so a fresh sandbox should start already governed and changes should show in review. Absent falls
     // back to `DEFAULT_SAFETY_POLICY`, not unconfigured.
@@ -264,7 +265,7 @@ const STATE_FILES = [
     {
         path: ".intentic/records/webchat-installs.json",
         invalidates: [],
-        why: "Which origins have loaded a Visitor chat's widget, written by the visitor-chat extension's backend (the daemon until 2026-11-26) on a 30s flush timer while a customer's site serves page views. The install panel that renders it fetches on open and polls itself while it is on screen, which is the whole window in which the answer changes for anyone. Pushing instead would bill every connected browser a refetch per flush, for a panel almost nobody has open.",
+        why: "Which origins have loaded a Visitor chat's widget, written by the visitor-chat extension's backend (the daemon until 2026-11-26): at once for a site seen for the first time, else on a 30s flush timer while a customer's site serves page views. Its one reader, that extension's install panel, declares the file itself (`contributes.files`, key `visitor-chat-installs`), so the refresh is the extension's and reaches only a browser that has the panel open.",
         portability: "carry",
         outsideWriter: "the intentic.visitor-chat extension's backend",
     },

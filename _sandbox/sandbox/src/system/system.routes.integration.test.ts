@@ -452,6 +452,7 @@ test("events: a project sandbox's hello names its folder, workspace-relative, an
         "build",
         "boot",
         "recordsSwitches",
+        "pushes",
     ]);
 });
 

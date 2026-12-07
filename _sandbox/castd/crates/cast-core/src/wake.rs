@@ -88,6 +88,47 @@ impl Wake {
     }
 }
 
+/// A condition other threads make true, waited for without polling: whoever changes what a waiter checks rings it. For
+/// a thread that waits on nothing else (the audio thread while nobody listens); one that also waits on descriptors or
+/// handles uses a [`Wake`].
+#[derive(Default)]
+pub struct Bell {
+    lock: parking_lot::Mutex<()>,
+    rung: parking_lot::Condvar,
+}
+
+impl Bell {
+    /// Has every waiter look again. Never rung while holding a lock a waiter's condition takes.
+    pub fn ring(&self) {
+        let _held = self.lock.lock();
+        self.rung.notify_all();
+    }
+
+    /// Blocks until `ready` holds or `timeout` passes (None: no timeout); whether it holds. `ready` is asked again after
+    /// each ring, under the bell's lock, so a ring between its answer and the wait is never lost.
+    pub fn wait_until(
+        &self,
+        timeout: Option<std::time::Duration>,
+        mut ready: impl FnMut() -> bool,
+    ) -> bool {
+        let deadline = timeout.map(|t| std::time::Instant::now() + t);
+        let mut held = self.lock.lock();
+        loop {
+            if ready() {
+                return true;
+            }
+            match deadline {
+                None => self.rung.wait(&mut held),
+                Some(at) => {
+                    if self.rung.wait_until(&mut held, at).timed_out() {
+                        return ready();
+                    }
+                }
+            }
+        }
+    }
+}
+
 /// Blocks until one of `w` is ready or `timeout_ms` passes (negative: no timeout).
 pub fn wait_any(w: &[Waitable], timeout_ms: i32) {
     #[cfg(unix)]
@@ -183,6 +224,40 @@ mod tests {
             t.elapsed() >= Duration::from_millis(25),
             "a drained wake still woke"
         );
+    }
+
+    #[test]
+    fn a_ring_has_a_waiter_look_again_and_a_timeout_answers_what_holds() {
+        use std::sync::Arc;
+        use std::sync::atomic::{AtomicBool, Ordering};
+        let bell = Arc::new(Bell::default());
+        let flag = Arc::new(AtomicBool::new(false));
+        // Already true: no wait at all.
+        assert!(bell.wait_until(None, || true));
+        // Nothing rings: the timeout ends it with the condition's answer.
+        assert!(!bell.wait_until(Some(Duration::from_millis(1)), || {
+            flag.load(Ordering::SeqCst)
+        }));
+        let (waiting_tx, waiting) = std::sync::mpsc::channel();
+        let waiter = {
+            let (bell, flag) = (bell.clone(), flag.clone());
+            std::thread::spawn(move || {
+                let mut asked = 0;
+                bell.wait_until(None, || {
+                    asked += 1;
+                    if asked == 1 {
+                        let _ = waiting_tx.send(());
+                    }
+                    flag.load(Ordering::SeqCst)
+                });
+                asked
+            })
+        };
+        // The waiter looked once and found nothing; the bell's lock is free once it waits.
+        waiting.recv().unwrap();
+        flag.store(true, Ordering::SeqCst);
+        bell.ring();
+        assert!(waiter.join().unwrap() >= 2);
     }
 
     #[test]

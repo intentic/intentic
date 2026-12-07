@@ -1237,6 +1237,7 @@ export const createCodexAgent = (options: CodexAgentOptions) => {
         // on both of its channels and then dies, and no repeat of it may redden the turn again.
         let surfaced: string | undefined;
         try {
+            // allow(product-polling): a retry backoff, not a look: Codex said this attempt failed retryably and how long to wait; the wait stops the moment the turn is cancelled, since a turn nobody is waiting for must not hold the run open
             for (let attempt = 1; ; attempt += 1) {
                 const outcome = yield* consumeAttempt(runAttempt(), attempt, surfaced);
                 surfaced = outcome.surfaced;
@@ -1244,8 +1245,6 @@ export const createCodexAgent = (options: CodexAgentOptions) => {
                     break;
                 }
                 yield { kind: "provider_retry", attempt, maxAttempts: UPSTREAM_ATTEMPTS, nextAttemptAt: Date.now() + outcome.waitMs };
-                // Waits out the backoff, and stops waiting the moment the turn is cancelled: a turn nobody is waiting
-                // for must not hold the run open for the rest of its wait.
                 await sleep(outcome.waitMs, { signal: request.signal });
                 // A turn cancelled while it waited has no second attempt to run.
                 if (request.signal?.aborted === true) {

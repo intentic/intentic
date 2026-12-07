@@ -1,6 +1,6 @@
-import { randomBytes, randomUUID } from "node:crypto";
-import { setTimeout as delay } from "node:timers/promises";
-import { carriesStamp, SPAWN_STAMP_ENV, spawnAs } from "../../workload/workload-class.js";
+import { randomBytes } from "node:crypto";
+import { within } from "@intentic/base/async";
+import { spawnAs } from "../../workload/workload-class.js";
 
 // Starting and stopping the daemon's own `opencode serve`. OpenCode 2's client ships no spawner, and its CLI otherwise
 // prefers one shared background server per user, which reads none of the caller's environment; so the daemon starts a
@@ -10,8 +10,9 @@ import { carriesStamp, SPAWN_STAMP_ENV, spawnAs } from "../../workload/workload-
 export const BOOT_TIMEOUT_MS = 60_000;
 
 // A server still there after the grace is killed outright: on CI one ran the signal handlers it had installed, which
-// took themselves off, and stayed up and idle until a SIGKILL ended it at once (run 37232648385). Only a process that
-// still carries this boot's spawn stamp is killed, so a pid the kernel has handed to something else is left alone.
+// took themselves off, and stayed up and idle until a SIGKILL ended it at once (run 37232648385). The kill goes through
+// the daemon's own handle on its child, which signals nothing once the child has exited, so a pid the kernel has since
+// handed to something else is never reached.
 const STOP_GRACE_MS = 3_000;
 const STOP_TIMEOUT_MS = 10_000;
 
@@ -26,10 +27,13 @@ const LISTENING = /listening on (http:\/\/\S+)\r?\n/u;
 // been read. Bounded, since anything it started that kept a pipe open would hold them open for as long as it runs.
 const LAST_WORDS_MS = 500;
 
-// The served process: its pid and the stamp its environment carries, by which a later kill knows it is still the one.
+// The served process, as its parent knows it: its pid, its exit the moment it happens, and a kill that reaches it alone.
 export interface ServedProcess {
     readonly pid: number;
-    readonly stamp: string;
+    // Settles once the process has exited.
+    readonly exited: Promise<void>;
+    // Signals the process; does nothing once it has exited.
+    readonly kill: (signal: NodeJS.Signals) => void;
 }
 
 export interface ServeRequest {
@@ -60,13 +64,14 @@ export type SpawnServer = (request: ServeRequest) => Promise<ServedServer>;
  * first is killed and the boot rejects with the tail of what it printed, the only account of why there is.
  */
 export const spawnOpencodeServe: SpawnServer = async ({ binary, port, env, timeoutMs = BOOT_TIMEOUT_MS }) => {
-    const stamp = randomUUID();
     // OpenCode answers every request with a 401 unless it carries this; nothing but this daemon is handed it.
     const password = randomBytes(24).toString("base64url");
     const child = spawnAs({ class: "agentRuntime", spawnDepth: 0 }, binary, ["serve", "--hostname", "127.0.0.1", "--port", String(port)], {
-        env: { ...process.env, ...env, OPENCODE_SERVER_PASSWORD: password, [SPAWN_STAMP_ENV]: stamp },
+        env: { ...process.env, ...env, OPENCODE_SERVER_PASSWORD: password },
         stdio: ["ignore", "pipe", "pipe"],
     });
+    // Heard from the moment of the spawn, so a stop that starts later still meets an exit that already happened.
+    const gone = new Promise<void>((resolve) => child.once("exit", () => resolve()));
     let output = "";
     let exited: string | undefined;
     const exitListeners: ((summary: string) => void)[] = [];
@@ -118,7 +123,7 @@ export const spawnOpencodeServe: SpawnServer = async ({ binary, port, env, timeo
     return {
         url,
         headers: { authorization: `Basic ${Buffer.from(`opencode:${password}`).toString("base64")}` },
-        process: child.pid === undefined ? undefined : { pid: child.pid, stamp },
+        process: child.pid === undefined ? undefined : { pid: child.pid, exited: gone, kill: (signal) => void child.kill(signal) },
         close: () => {
             if (exited === undefined) {
                 child.kill("SIGTERM");
@@ -149,31 +154,80 @@ export const processAlive = (pid: number): boolean => {
     }
 };
 
-/** Waits for a stopped server to be gone, killing it once the grace runs out; rejects if even that does not end it. */
-export const waitForExit = async (
-    { pid, stamp }: ServedProcess,
-    alive: (pid: number) => boolean,
-    carries: (pid: number, stamp: string) => boolean = carriesStamp,
-): Promise<void> => {
-    const started = Date.now();
-    let killed = false;
-    while (alive(pid)) {
-        const waited = Date.now() - started;
-        if (waited >= STOP_TIMEOUT_MS) {
-            throw new Error("OpenCode's previous runtime has not finished stopping. Retry once it exits.");
-        }
-        // The stamp is looked for on every poll past the grace, not once: a process in the middle of an exec reads an
-        // empty environ for a moment (the kernel swaps in the new image before it sets that image's environment), and a
-        // single look landing there left the server to sleep out its own timeout. A pid that never carries the stamp is
-        // still never killed.
-        if (!killed && waited >= STOP_GRACE_MS && carries(pid, stamp)) {
-            killed = true;
-            try {
-                process.kill(pid, "SIGKILL");
-            } catch {
-                // allow(silent-catch): it exited between the look and the kill, which is what the kill was for
-            }
-        }
-        await delay(20);
+/**
+ * Waits for a stopped server to be gone, killing it once the grace runs out; rejects if even that does not end it within
+ * the stop's bound. Its exit is heard, not looked for: the wait ends the moment the process does.
+ */
+export const waitForExit = async ({ exited, kill }: ServedProcess): Promise<void> => {
+    const gone = exited.then(() => true);
+    if (await within(gone, STOP_GRACE_MS, false)) {
+        return;
+    }
+    kill("SIGKILL");
+    if (!(await within(gone, STOP_TIMEOUT_MS - STOP_GRACE_MS, false))) {
+        throw new Error("OpenCode's previous runtime has not finished stopping. Retry once it exits.");
     }
 };
+
+// When the shared server has sat idle long enough to stop (opencode.ts OPENCODE_IDLE_STOP_MS), and the one timer that
+// stops it then.
+
+/** Whether a booted server has been idle long enough to stop: nothing holds it and nothing used it for `idleMs`. */
+export const openCodeIdleStop = (state: {
+    readonly booted: boolean;
+    readonly activeTurns: number;
+    readonly judges: number;
+    readonly lastUsedAt: number;
+    readonly now: number;
+    readonly idleMs: number;
+}): boolean => state.booted && state.activeTurns === 0 && state.judges === 0 && state.now - state.lastUsedAt >= state.idleMs;
+
+/**
+ * How many turns hold the server and when anything last used it, and the one timer that stops it once it has sat idle
+ * for the whole span (`idleMs`; 0 never). Each use, hold and letting go re-arms it for the moment that span would end,
+ * or clears it while anything holds the server, so nothing runs while it waits: it fires once, when the server is due
+ * to go. `state` says what else holds the server (a boot to stop, session judges).
+ */
+export const idleStop = (idleMs: number, state: () => { readonly booted: boolean; readonly judges: number }, stop: () => void) => {
+    let turns = 0;
+    let lastAt = Date.now();
+    let timer: NodeJS.Timeout | undefined;
+    const rearm = (): void => {
+        clearTimeout(timer);
+        timer = undefined;
+        const { booted, judges } = state();
+        if (idleMs <= 0 || !booted || turns > 0 || judges > 0) {
+            return;
+        }
+        // Read again when it fires, though everything that could change the answer re-arms it first.
+        const due = (): boolean => {
+            const now = state();
+            return openCodeIdleStop({ booted: now.booted, activeTurns: turns, judges: now.judges, lastUsedAt: lastAt, now: Date.now(), idleMs });
+        };
+        timer = setTimeout(() => (due() ? stop() : undefined), Math.max(0, lastAt + idleMs - Date.now()));
+        timer.unref();
+    };
+    return {
+        turns: (): number => turns,
+        rearm,
+        // Something used the server (a call, an acquisition): the span restarts from now.
+        touch: (): void => {
+            lastAt = Date.now();
+            rearm();
+        },
+        hold: (): void => {
+            turns += 1;
+            rearm();
+        },
+        letGo: (): void => {
+            turns -= 1;
+            lastAt = Date.now();
+            rearm();
+        },
+        cancel: (): void => {
+            clearTimeout(timer);
+            timer = undefined;
+        },
+    };
+};
+export type IdleStop = ReturnType<typeof idleStop>;

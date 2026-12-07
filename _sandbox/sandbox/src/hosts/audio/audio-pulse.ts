@@ -2,6 +2,7 @@ import { constants, open } from "node:fs";
 import { access, mkdir } from "node:fs/promises";
 import { Socket } from "node:net";
 import { join } from "node:path";
+import { createInterface } from "node:readline";
 import { pollUntil } from "@intentic/base/async";
 import { errorMessage } from "@intentic/base/errors";
 import type { Logger } from "pino";
@@ -21,9 +22,11 @@ import { pulseSourceName } from "./audio-listing.js";
    Each granted source is a `module-pipe-source` reading a FIFO the daemon writes 48 kHz stereo into. Measured on
    PulseAudio 17: a pipe source nobody writes gives a recorder nothing at all (it waits, zero bytes), and one written in
    real time gives it exactly what was written. So nothing is captured on the computer until something here records: the
-   source's recorders are polled every second (`pactl list short source-outputs`), the first one takes a broker reader
-   that writes the sound in (silence filled, so it runs in real time), and once none has recorded for LINGER_MS the
-   reader closes, which closes the computer's stream. The default source is a null source that hears nothing, so a
+   server says every recorder that comes and goes (`pactl subscribe`, a `source-output` event), each is a read of the
+   recorders (`pactl list short source-outputs`), the first one takes a broker reader that writes the sound in (silence
+   filled, so it runs in real time), and once none has recorded for LINGER_MS the reader closes, which closes the
+   computer's stream. The recorders used to be polled every second, a pactl spawned each time while any source was
+   granted (2026-12-07). The default source is a null source that hears nothing, so a
    program recording "the microphone" without naming one never reaches a computer. */
 
 export const AUDIO_DIR = "/run/intentic/audio";
@@ -32,10 +35,10 @@ const PACTL = "/usr/bin/pactl";
 const SILENT_SOURCE = "intentic_silence";
 const DISCARD_SINK = "intentic_discard";
 
-// How often the granted sources are read again, and how often the recorders are.
+// How often the granted sources are read again: what the owner grants on a computer reaches remoted's own listing,
+// which says nothing when it changes.
 const SOURCES_PASS_MS = 15_000;
-export const RECORDERS_PASS_MS = 1_000;
-// A source nobody has recorded for this long lets its reader go: under two seconds with the pass above.
+// A source nobody has recorded for this long lets its reader go, read again at that moment.
 export const LINGER_MS = 1_000;
 // A reader that ended by itself (the switch went off, the computer went away) is not opened again before this.
 export const REOPEN_AFTER_MS = 5_000;
@@ -62,6 +65,9 @@ export interface PulseSeams {
     readonly stop: () => Promise<void>;
     // One pactl call on the server; undefined when it failed.
     readonly pactl: (...args: string[]) => Promise<string | undefined>;
+    // `pactl subscribe` on the server: each line it says (`Event 'new' on source-output #3`) to `heard`, until the
+    // answer is called; `ended` hears it stop by itself (the server went away).
+    readonly subscribe: (heard: (line: string) => void, ended: () => void) => () => void;
     readonly openPipe: (path: string) => Promise<PipeWriter | undefined>;
 }
 
@@ -71,6 +77,9 @@ export interface AudioPulseDeps {
     readonly dir: string;
     readonly logger: Pick<Logger, "info" | "warn">;
     readonly now?: () => number;
+    // Runs what it is handed while a computer is connected (hosts/connected/while-hosts.ts): the sources are its listing, so the
+    // pass looks on its timer only then. Absent, always (a suite driving the pass by hand).
+    readonly whileHosts?: (start: () => () => void) => () => void;
 }
 
 export interface AudioPulseStatus {
@@ -86,7 +95,7 @@ export interface AudioPulse {
     readonly sourcesPass: () => Promise<void>;
     // One read of the recorders: readers taken and let go.
     readonly recordersPass: () => Promise<void>;
-    // Both passes on their timers; answers the stop, which ends the server.
+    // The sources pass on its timer, the recorders on the server's events; answers the stop, which ends the server.
     readonly start: () => () => void;
 }
 
@@ -281,6 +290,43 @@ const recordersPass = async (state: PulseState): Promise<void> => {
     }
 };
 
+// When the recorders must be read again with no event to say so: a reader left idle lets go LINGER_MS on, and a source
+// held back from reopening may be taken once its wait is out. Undefined for neither.
+const nextRecordersLook = (state: Pick<PulseState, "leases" | "reopenAfter" | "now">): number | undefined => {
+    const now = state.now();
+    const lingering = [...state.leases.values()].flatMap((lease) => (lease.idleSince === undefined ? [] : [lease.idleSince + LINGER_MS]));
+    const reopening = [...state.reopenAfter.values()].filter((at) => at > now);
+    const due = [...lingering, ...reopening];
+    return due.length === 0 ? undefined : Math.min(...due);
+};
+
+// A recorder coming or going, among everything `pactl subscribe` says.
+const RECORDER_EVENT = /\bon source-output\b/u;
+
+// One pass at a time, and a call while one runs is one more pass right after it: an event heard mid-pass may have come
+// after the pass read the state.
+const serialized = (pass: () => Promise<void>, failed: (error: Error) => void): (() => void) => {
+    let busy = false;
+    let again = false;
+    const run = (): void => {
+        if (busy) {
+            again = true;
+            return;
+        }
+        busy = true;
+        void pass()
+            .catch(failed)
+            .finally(() => {
+                busy = false;
+                if (again) {
+                    again = false;
+                    run();
+                }
+            });
+    };
+    return run;
+};
+
 export const createAudioPulse = (deps: AudioPulseDeps): AudioPulse => {
     const state: PulseState = {
         deps,
@@ -303,29 +349,65 @@ export const createAudioPulse = (deps: AudioPulseDeps): AudioPulse => {
         sourcesPass: () => sourcesPass(state),
         recordersPass: () => recordersPass(state),
         start: () => {
-            // One pass of each kind at a time: a slow pactl never stacks passes up.
-            const single = (pass: () => Promise<void>, what: string): (() => void) => {
-                let busy = false;
+            let following: (() => void) | undefined;
+            let due: ReturnType<typeof setTimeout> | undefined;
+            const recorders = serialized(async () => {
+                await recordersPass(state);
+                clearTimeout(due);
+                const at = nextRecordersLook(state);
+                if (at !== undefined) {
+                    due = setTimeout(recorders, Math.max(0, at - state.now()));
+                    due.unref();
+                }
+            }, warn("reading the recorders"));
+            // The server's events followed while it runs: a recorder arriving is taken at once, not on the next beat.
+            const follow = (): void => {
+                if (state.running && following === undefined) {
+                    following = deps.seams.subscribe(
+                        (line) => {
+                            if (RECORDER_EVENT.test(line)) {
+                                recorders();
+                            }
+                        },
+                        // The server went away under it: the next sources pass brings it back and follows it again.
+                        () => {
+                            following = undefined;
+                        },
+                    );
+                    recorders();
+                } else if (!state.running && following !== undefined) {
+                    following();
+                    following = undefined;
+                    clearTimeout(due);
+                }
+            };
+            const sources = serialized(async () => {
+                await sourcesPass(state);
+                follow();
+            }, warn("reading the granted sources"));
+            sources();
+            // On a timer only while a computer is connected, whose listing it reads; the last one dropping is one pass
+            // more, which finds its sources gone and lets the server go.
+            const whileHosts = deps.whileHosts ?? ((start: () => () => void) => start());
+            let stopping = false;
+            const stopLooking = whileHosts(() => {
+                sources();
+                // allow(product-polling): what the owner grants on a computer reaches remoted's listing, which pushes nothing; only while a computer is connected.
+                const slow = setInterval(sources, SOURCES_PASS_MS);
+                slow.unref();
                 return () => {
-                    if (!busy) {
-                        busy = true;
-                        void pass()
-                            .catch(warn(what))
-                            .finally(() => {
-                                busy = false;
-                            });
+                    clearInterval(slow);
+                    if (!stopping) {
+                        sources();
                     }
                 };
-            };
-            const sources = single(() => sourcesPass(state), "reading the granted sources");
-            sources();
-            const slow = setInterval(sources, SOURCES_PASS_MS);
-            const fast = setInterval(single(() => recordersPass(state), "reading the recorders"), RECORDERS_PASS_MS);
-            slow.unref();
-            fast.unref();
+            });
             return () => {
-                clearInterval(slow);
-                clearInterval(fast);
+                stopping = true;
+                stopLooking();
+                clearTimeout(due);
+                following?.();
+                following = undefined;
                 if (state.running) {
                     void bringDown(state).catch(warn("stopping the audio server"));
                 }
@@ -393,12 +475,30 @@ export const pulseSeams = (dir: string = AUDIO_DIR): PulseSeams => {
             );
             child.on("error", () => undefined);
             child.unref();
+            // allow(product-polling): a detached PulseAudio starting to answer pushes nothing; one start, bounded at five seconds.
             return pollUntil(answers, { intervalMs: 100, timeoutMs: 5_000 });
         },
         stop: async () => {
             await pactl("exit");
         },
         pactl,
+        subscribe: (heard, ended) => {
+            const child = spawnAs({ class: "service" }, PACTL, ["--server", server, "subscribe"], { stdio: ["ignore", "pipe", "ignore"] });
+            let stopped = false;
+            child.on("error", () => undefined);
+            if (child.stdout !== null) {
+                createInterface({ input: child.stdout }).on("line", heard);
+            }
+            child.once("exit", () => {
+                if (!stopped) {
+                    ended();
+                }
+            });
+            return () => {
+                stopped = true;
+                child.kill();
+            };
+        },
         openPipe,
     };
 };

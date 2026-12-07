@@ -5,7 +5,7 @@ import { armAgentControls, installChunkRecovery, installUi, isStaleChunkError, r
 import { installMotionRest, setDeveloperBuild } from "@intentic/ui/motion";
 import { highlightInWorker } from "@intentic/ui/markdown";
 import { VueQueryPlugin } from "@tanstack/vue-query";
-import { computed, createApp } from "vue";
+import { computed, createApp, watch } from "vue";
 import App from "./App.vue";
 import { startAppI18n } from "./app/i18n";
 import { initAnalytics } from "./app/analytics";
@@ -160,11 +160,13 @@ watchStalledQueries(queryClient);
 // mount, so the first reads already go through it.
 shareQueriesAcrossWindows(queryClient, () => activeSandboxId.value);
 // How many daemon calls this window makes and for what, labelled with which window it is (requestRate.ts).
-startRequestRateReports(
+// A period ends when the window goes out of sight, so a hidden window says it on the way out instead of a quarter hour in.
+const requestRates = startRequestRateReports(
     windowLabel,
     () => ({ visible: onScreen.value, siblings: siblingWindows() }),
     (fields) => reportClient(`perf.requests`, `daemon calls per window`, { level: `warn`, fields }),
 );
+watch(onScreen, (seen) => (seen ? requestRates.shown() : requestRates.hidden()));
 
 // Push taps and app launches, routed in the open page; before mount, so a launch tap is never dropped unheard.
 installNotificationTaps(router);

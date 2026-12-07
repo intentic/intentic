@@ -6,6 +6,7 @@ import { type MaybeRefOrGetter, onScopeDispose, shallowRef, type ShallowRef, toV
 import { SandboxHttpError } from "../../../client/sandbox/sandboxHttpError";
 import { useCameraApi } from "./cameraApi";
 import { eventTime } from "./seeing";
+import { onScreen } from "../../../workbench/window/onScreen";
 
 // A WATCHING SESSION'S EVENTS AS THEY GROW (2026-12-02): each frame it kept and why, the gaps nothing could be seen in, and
 // how it stopped, read from the start and then from the last one in hand. The daemon holds no read open for the next
@@ -40,6 +41,7 @@ const queryOf = (id: string, since: string | undefined): WatchEventsQuery => (si
 export async function* watchEventsViews(seams: WatchEventsSeams, id: string, signal: AbortSignal): AsyncGenerator<WatchEventsView> {
     let view = EMPTY;
     let since: string | undefined;
+    // allow(product-polling): reads a session's events on the watch's frame; the fallback (15 s, paused out of sight) covers a frame missed while the session runs on the owner's computer
     while (!signal.aborted) {
         let answer: WatchEventsRead;
         try {
@@ -93,11 +95,22 @@ export const useWatchEvents = (id: MaybeRefOrGetter<string | undefined>, moved: 
         read: (input, signal) => api.events(input, signal),
         next: (signal) =>
             new Promise<void>((resolve) => {
-                const timer = setTimeout(resolve, FALLBACK_MS);
+                // The fallback runs only while the window is seen; the watch's cue lets it go whenever it comes.
+                let timer: ReturnType<typeof setTimeout> | undefined;
+                let stopFollowing = (): void => undefined;
                 const go = (): void => {
                     clearTimeout(timer);
+                    stopFollowing();
                     resolve();
                 };
+                stopFollowing = watch(
+                    onScreen,
+                    (seen) => {
+                        clearTimeout(timer);
+                        timer = seen ? setTimeout(go, FALLBACK_MS) : undefined;
+                    },
+                    { immediate: true },
+                );
                 cued.push(go);
                 signal.addEventListener(`abort`, go, { once: true });
             }),

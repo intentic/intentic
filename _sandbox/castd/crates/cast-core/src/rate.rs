@@ -90,6 +90,8 @@ pub struct RateCtl {
     /// How much of a track's share the encoder is asked for, so that what it puts out is the share: an encoder that
     /// overshoots its target (openh264 at its QP ceiling on content too busy for the cap) is asked for less.
     track_scale: f64,
+    /// The last evaluation followed a track's estimate.
+    tracking: bool,
 }
 
 /// Starting point for a new session's bitrate cap (kbit/s).
@@ -117,6 +119,7 @@ impl RateCtl {
             encoded_kbps: None,
             encoded_at: None,
             track_scale: 1.0,
+            tracking: false,
         }
     }
 
@@ -155,8 +158,10 @@ impl RateCtl {
         }
         self.last_eval = Instant::now();
         let Some(v) = steer else {
+            self.tracking = false;
             return;
         };
+        self.tracking = v.estimate_kbps.is_some();
         if self.following != Some(v.id) {
             // A new viewer's link says nothing the old one's ceiling knew.
             self.following = Some(v.id);
@@ -241,6 +246,13 @@ impl RateCtl {
                 self.last_inc = now;
             }
         }
+    }
+
+    /// Whether evaluations on a still screen still move the bitrate: a track's scale climbing back to its whole share
+    /// once the encoder puts out less than it. The capture thread steps it every 100 ms while so; once not, nothing
+    /// changes until the next frame, whose own evaluation catches up.
+    pub fn settling(&self) -> bool {
+        self.tracking && self.track_scale < 1.0 && self.encoded_kbps.is_some_and(|k| k > 0.0)
     }
 
     /// Lets the next `update` run now, for tests that step the controller.
@@ -369,6 +381,8 @@ mod tests {
         rc.rewind();
         rc.update(Some(&track));
         assert!(rc.target < 4_000.0 * TRACK_SHARE, "{}", rc.target);
+        // Asked for less, it still settles on a still screen: the capture thread keeps stepping it.
+        assert!(rc.settling());
         // One that puts out less than its share (content that needs less) is given all of it back.
         for _ in 0..20 {
             rc.encoded_kbps = Some(1_000.0);
@@ -376,6 +390,8 @@ mod tests {
             rc.update(Some(&track));
         }
         assert_eq!(rc.target, 4_000.0 * TRACK_SHARE);
+        // Whole again: nothing a still screen's evaluation would move.
+        assert!(!rc.settling());
         // Within the bounds whatever the estimate.
         track.estimate_kbps = Some(1e9);
         rc.rewind();

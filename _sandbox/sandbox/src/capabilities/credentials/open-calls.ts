@@ -1,4 +1,6 @@
 import { createHash } from "node:crypto";
+import type { RuntimeDomain } from "@intentic/sandbox-contract/state/runtime-state";
+import { onRuntimeChange } from "../../seams/runtime-feed.js";
 
 // How many credentialed calls the daemon carries at once for a connected card, and the open ones it cuts when the card
 // stops being theirs to spend. Two doors forward an agent's request with a credential the agent never holds: the
@@ -22,8 +24,18 @@ const CALL_LIMITS = {
     stream: { perConversation: 8, perDoor: 64 },
 } as const satisfies Readonly<Record<CallPool, CallLimits>>;
 
-// How often open calls are checked against their card and the conversation's reach.
+// How often open calls are checked against their card and the conversation's reach, while any is open. A card saved or
+// removed and a grant changed sweep at once (2026-12-07); the clock is for a reach that moved where nothing announces it.
 const SWEEP_EVERY_MS = 10_000;
+
+// What sweeps at once: a card removed or given another credential, or a grant that may narrow a conversation's reach.
+const SWEPT_ON: ReadonlySet<RuntimeDomain> = new Set(["capabilities", "grants"]);
+const cardsOrReachMoved = (sweep: () => void): (() => void) =>
+    onRuntimeChange((domains) => {
+        if (domains.some((domain) => SWEPT_ON.has(domain))) {
+            sweep();
+        }
+    });
 
 /** What one open call was admitted for: re-checked on every sweep. */
 export interface OpenCall {
@@ -52,8 +64,15 @@ export interface OpenCalls {
     readonly size: (pool: CallPool) => number;
     /** Checks every open call with `stillValid` now; what fails it is cut. */
     readonly sweep: (stillValid: (call: OpenCall) => Promise<string | undefined>) => Promise<number>;
-    /** Sweeps every `everyMs` while anything is open; the returned stop ends it. */
-    readonly watch: (stillValid: (call: OpenCall) => Promise<string | undefined>, everyMs?: number) => () => void;
+    /**
+     * Sweeps whenever `changes` reports a move (by default a card or grant change) and every `everyMs` while anything is
+     * open; the returned stop ends both.
+     */
+    readonly watch: (
+        stillValid: (call: OpenCall) => Promise<string | undefined>,
+        everyMs?: number,
+        changes?: (sweep: () => void) => () => void,
+    ) => () => void;
 }
 
 /** A credential's fingerprint: equal while the same credential is in place, never the credential itself. */
@@ -107,8 +126,66 @@ const heldBody = (body: ReadableStream<Uint8Array>, signal: AbortSignal, release
     });
 };
 
+// One watch over a door's open calls: a sweep on every move `changes` reports, and a clock that runs only while a call is
+// open, told by `occupancy` when the first opens and the last ends.
+const watchOpen = (deps: {
+    readonly count: () => number;
+    readonly occupancy: Set<() => void>;
+    readonly sweep: () => Promise<number>;
+    readonly everyMs: number;
+    readonly changes: (sweep: () => void) => () => void;
+}): (() => void) => {
+    let running = false;
+    // A move heard mid-sweep may have come after that sweep checked its call: one more follows it.
+    let again = false;
+    const run = (): void => {
+        if (deps.count() === 0) {
+            return;
+        }
+        if (running) {
+            again = true;
+            return;
+        }
+        running = true;
+        again = false;
+        void deps.sweep().finally(() => {
+            running = false;
+            if (again) {
+                run();
+            }
+        });
+    };
+    let timer: ReturnType<typeof setInterval> | undefined;
+    const clock = (): void => {
+        if (deps.count() === 0) {
+            clearInterval(timer);
+            timer = undefined;
+            return;
+        }
+        // allow(product-polling): a conversation's reach can narrow where no event says so (a role, an area); runs only while a call is open
+        timer ??= setInterval(run, deps.everyMs);
+        timer.unref();
+    };
+    deps.occupancy.add(clock);
+    clock();
+    const unsubscribe = deps.changes(run);
+    return () => {
+        deps.occupancy.delete(clock);
+        clearInterval(timer);
+        timer = undefined;
+        unsubscribe();
+    };
+};
+
 export const createOpenCalls = (limits: Readonly<Record<CallPool, CallLimits>> = CALL_LIMITS): OpenCalls => {
     const open = new Set<Slot>();
+    // Told when the first call opens and when the last one ends: each watch runs its clock only in between.
+    const occupancy = new Set<() => void>();
+    const occupancyMoved = (): void => {
+        for (const listener of occupancy) {
+            listener();
+        }
+    };
     const count = (pool: CallPool, conversationId?: string): number =>
         [...open].filter((slot) => slot.call.pool === pool && (conversationId === undefined || slot.call.conversationId === conversationId)).length;
 
@@ -121,10 +198,16 @@ export const createOpenCalls = (limits: Readonly<Record<CallPool, CallLimits>> =
         }
         const slot: Slot = { call, abort: new AbortController(), released: false };
         open.add(slot);
+        if (open.size === 1) {
+            occupancyMoved();
+        }
         const release = (): void => {
             if (!slot.released) {
                 slot.released = true;
                 open.delete(slot);
+                if (open.size === 0) {
+                    occupancyMoved();
+                }
             }
         };
         const both = AbortSignal.any([signal, slot.abort.signal]);
@@ -169,20 +252,8 @@ export const createOpenCalls = (limits: Readonly<Record<CallPool, CallLimits>> =
         return cutCount;
     };
 
-    const watch = (stillValid: (call: OpenCall) => Promise<string | undefined>, everyMs = SWEEP_EVERY_MS): (() => void) => {
-        let running = false;
-        const timer = setInterval(() => {
-            if (running || open.size === 0) {
-                return;
-            }
-            running = true;
-            void sweep(stillValid).finally(() => {
-                running = false;
-            });
-        }, everyMs);
-        timer.unref();
-        return () => clearInterval(timer);
-    };
+    const watch: OpenCalls["watch"] = (stillValid, everyMs = SWEEP_EVERY_MS, changes = cardsOrReachMoved) =>
+        watchOpen({ count: () => open.size, occupancy, sweep: () => sweep(stillValid), everyMs, changes });
 
     return { admit, cut, size: (pool) => count(pool), sweep, watch };
 };

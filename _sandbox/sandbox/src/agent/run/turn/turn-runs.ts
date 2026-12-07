@@ -397,6 +397,7 @@ export function startTurnRun(
     run.journalled = journalled;
     runs.hold(input.conversationId, input.conversationId, run);
     awaitBegin(deps.conversations, input.conversationId, run);
+    deps.events.publish("run.began", { conversationId: input.conversationId, run: run.id });
     deps.logger?.info(
         {
             conversationId: input.conversationId,

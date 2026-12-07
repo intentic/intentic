@@ -1,5 +1,6 @@
 import { askRoom, COST_BYTES, type MemoryReading } from "@intentic/constants/memory-room";
 import { advanceTimersByTimeAsync, realYield } from "@intentic/testing/bun";
+import { activityCell } from "../seams/gates/activity.js";
 import {
     type Admission,
     type AdmitRequest,
@@ -569,6 +570,55 @@ describe("held work wakes on events", () => {
         expect((await first).verdict).toBe("run");
         later.abort();
         expect((await second).verdict).toBe("refuse");
+        budget.stop();
+    });
+});
+
+// 2026-12-07: the sampler runs while a run of readings is read (work running, an editor connected, a conversation held for
+// memory, work held here), not on a daemon nobody uses.
+describe("the sampler follows what reads a run of readings", () => {
+    const quiet = { waitIntervalMs: 60_000, waitDeadlineMs: 600_000, holderCheckMs: 0 };
+    beforeEach(() => jest.useFakeTimers());
+    afterEach(() => jest.useRealTimers());
+
+    test("it samples only while the activity it follows holds, from a reading at once", async () => {
+        let reads = 0;
+        const read = async (): Promise<MemoryReading> => {
+            reads += 1;
+            return box(16, 4);
+        };
+        const budget = createResourceBudget({ ...quiet, sampleMs: 10_000, read });
+        const busy = activityCell();
+        budget.follow(busy);
+        await advanceTimersByTimeAsync(60 * 60_000);
+        expect(reads).toBe(0);
+        busy.set(true);
+        await advanceTimersByTimeAsync(60_000);
+        expect(reads).toBe(7);
+        busy.set(false);
+        await advanceTimersByTimeAsync(60_000);
+        expect(reads).toBe(7);
+        budget.stop();
+    });
+
+    test("work held for room keeps it sampling whatever it follows, each reading a look for that work", async () => {
+        let reading = box(16, 15.5);
+        let reads = 0;
+        const read = async (): Promise<MemoryReading> => {
+            reads += 1;
+            return reading;
+        };
+        const budget = createResourceBudget({ ...quiet, sampleMs: 2_000, read });
+        budget.follow(activityCell());
+        const admitted = budget.admit({ ...background("a"), wait: {} });
+        await realYield();
+        reading = box(16, 4);
+        await advanceTimersByTimeAsync(10_000);
+        expect((await admitted).verdict).toBe("run");
+        // Nothing held any more: it rests.
+        const settled = reads;
+        await advanceTimersByTimeAsync(60_000);
+        expect(reads).toBe(settled);
         budget.stop();
     });
 });

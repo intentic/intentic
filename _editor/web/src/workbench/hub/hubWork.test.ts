@@ -1,6 +1,7 @@
 // THE LEDGER BEHIND A HUB ROW'S TURNING MARK. What is pinned here is the part a component cannot hold: a run
 // survives the section that started it, the row it belongs to, and how a row with several runs describes itself.
 import { waitFor } from "@intentic/testing/bun";
+import { nextTick } from "vue";
 import { activeSandboxId } from "../../app/storage/activeSandbox";
 import { beginHubWork, forgetHubWork, hubWorkKey, hubWorkRunning, trackHubWork } from "./hubWork";
 
@@ -8,6 +9,14 @@ const DEVICES = hubWorkKey(`sandbox`, `devices`);
 const ENVIRONMENT = hubWorkKey(`sandbox`, `environment`);
 
 afterEach(forgetHubWork);
+
+// The ledger follows the window's clock from the next flush after a run begins, as every useNow reader does; a row is
+// read at render, after it. Until then it reads where its clock last stood, which an earlier test may have mocked ahead.
+const begun = async (key: string, what: string): Promise<() => void> => {
+    const end = beginHubWork(key, what);
+    await nextTick();
+    return end;
+};
 
 it(`says nothing until something runs, the run's own words while it does, and nothing again after`, () => {
     expect(hubWorkRunning(DEVICES)).toBeUndefined();
@@ -31,17 +40,17 @@ it(`says how long a run has been going once it outlasts a glance`, async () => {
 });
 
 // A row is four pixels of glance, so a second run turns the sentence into a number rather than a list.
-it(`counts once a row holds more than one run, and speaks again when one is left`, () => {
-    const first = beginHubWork(DEVICES, `Updating a container`);
-    const second = beginHubWork(DEVICES, `Restarting an agent`);
+it(`counts once a row holds more than one run, and speaks again when one is left`, async () => {
+    const first = await begun(DEVICES, `Updating a container`);
+    const second = await begun(DEVICES, `Restarting an agent`);
     expect(hubWorkRunning(DEVICES)).toBe(`2 running`);
     second();
     expect(hubWorkRunning(DEVICES)).toBe(`Updating a container`);
     first();
 });
 
-it(`keeps one row's runs off another's`, () => {
-    const end = beginHubWork(ENVIRONMENT, `Rebuilding from your checkout`);
+it(`keeps one row's runs off another's`, async () => {
+    const end = await begun(ENVIRONMENT, `Rebuilding from your checkout`);
     expect(hubWorkRunning(DEVICES)).toBeUndefined();
     expect(hubWorkRunning(ENVIRONMENT)).toBe(`Rebuilding from your checkout`);
     end();
@@ -50,6 +59,7 @@ it(`keeps one row's runs off another's`, () => {
 // A mark left turning over a run that already failed is worse than no mark at all.
 it(`ends a tracked run whether the work resolves or throws`, async () => {
     await trackHubWork(DEVICES, `Updating a container`, async () => {
+        await nextTick();
         expect(hubWorkRunning(DEVICES)).toBe(`Updating a container`);
     });
     expect(hubWorkRunning(DEVICES)).toBeUndefined();

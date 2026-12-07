@@ -193,6 +193,8 @@ export const startMemoryLog = (
     let every: NodeJS.Timeout | undefined;
     const first = setTimeout(() => {
         void take();
+        // allow(product-polling): a sampled diagnostic: the agent's memory over time is a reading every ten minutes,
+        // and the OS pushes no growth event
         every = setInterval(() => void take(), everyMs);
         every.unref();
     }, firstMs);

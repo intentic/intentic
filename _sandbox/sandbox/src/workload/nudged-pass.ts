@@ -6,11 +6,25 @@ import { SingleFlight } from "@intentic/base/async";
    a pass runs on three things: a nudge from an event that may have made something due, a timer armed for the soonest
    instant the last pass knew something falls due, and a slow backstop interval for anything an event missed. Every run
    is one pass at a time, as before: a call while a pass runs joins it. A nudge that arrives while a pass runs asks for
-   one more pass after it, since that pass may have read the state before the event changed it. */
+   one more pass after it, since that pass may have read the state before the event changed it.
+
+   NO BACKSTOP AT ALL (2026-12-07). A caller whose every change is nudged and whose every future instant is reported
+   leaves `backstopMs` out: then an idle pass arms nothing but the timer for the soonest instant, however far off (a
+   delay past setTimeout's ceiling waits out the ceiling and arms again), and a sandbox with nothing due wakes for
+   nothing.
+
+   A BACKSTOP ONLY WHILE SOMETHING IS THERE TO MISS (2026-12-07). A caller whose events can only be missed for what it
+   already holds (the resume pass: a held turn's later move may go unannounced, but every hold is recorded by an event it
+   hears) names that with `backstopWhile`, read after every pass: the backstop beats while it answers true and is taken
+   down when a pass leaves nothing held, so a sandbox holding nothing wakes for nothing, and the next event re-arms it. */
 
 export interface NudgedPassOptions {
-    // The backstop: a pass at least this often whatever was heard, for an event that can be missed.
-    readonly backstopMs: number;
+    // The backstop: a pass at least this often whatever was heard, for an event that can be missed. Absent, there is
+    // none: every change must nudge and every future instant must be reported.
+    readonly backstopMs?: number | undefined;
+    // Whether the backstop is wanted now, read after every pass of a started pass: it beats while this answers true and
+    // is taken down while it answers false. Absent, it beats for as long as the pass is started.
+    readonly backstopWhile?: () => boolean;
     // How long a nudge waits before its pass runs, so a burst of events (a turn settling sends several) is one pass.
     readonly settleMs?: number;
     // The least a due timer waits, so an instant that stays in the past (a hold the pass does not fire after all) costs
@@ -33,22 +47,49 @@ export interface NudgedPass {
 
 const SETTLE_MS = 100;
 const FLOOR_MS = 1_000;
+// How long a pass that threw waits to run again. Without a backstop nothing else would: a pass that failed before it
+// reported an instant (a manifest read refused for a moment) armed no timer, and the next pass waited for an unrelated
+// event (2026-12-07, when the automations scheduler gave up its thirty-second backstop).
+export const FAILED_RETRY_MS = 30_000;
+// setTimeout's ceiling (a signed 32-bit count of ms): a longer delay fires at once, so a later instant is waited for in
+// stretches of this.
+export const TIMER_CEILING_MS = 2 ** 31 - 1;
+
+const unrefd = (timer: NodeJS.Timeout): NodeJS.Timeout => {
+    timer.unref();
+    return timer;
+};
+
+// The backstop's beat: up while a started pass wants it (`backstopWhile`), down otherwise.
+const backstopBeat = ({ backstopMs, backstopWhile }: Pick<NudgedPassOptions, "backstopMs" | "backstopWhile">, fire: () => void) => {
+    let beat: NodeJS.Timeout | undefined;
+    return {
+        // Whether it beats now, so a due instant past it may be left to it.
+        beating: (): boolean => beat !== undefined,
+        set: (started: boolean): void => {
+            const wanted = started && backstopMs !== undefined && (backstopWhile?.() ?? true);
+            if (wanted && beat === undefined) {
+                // allow(product-polling): the backstop of a caller that asked for one, for a change no event announces, only while the caller holds something such a change could move (backstopWhile).
+                beat = unrefd(setInterval(fire, backstopMs));
+            } else if (!wanted && beat !== undefined) {
+                clearInterval(beat);
+                beat = undefined;
+            }
+        },
+    };
+};
 
 export const nudgedPass = (pass: (now: number, due: DueAt) => Promise<void>, options: NudgedPassOptions): NudgedPass => {
     const settleMs = options.settleMs ?? SETTLE_MS;
     const floorMs = options.floorMs ?? FLOOR_MS;
     const passes = new SingleFlight<"pass", void>();
     let started = false;
-    let backstop: NodeJS.Timeout | undefined;
+    const backstop = backstopBeat(options, () => fire());
     let soon: NodeJS.Timeout | undefined;
     let dueTimer: NodeJS.Timeout | undefined;
     // A nudge heard while a pass ran: that pass may have read the state before the event, so one more follows it.
     let again = false;
 
-    const unrefd = (timer: NodeJS.Timeout): NodeJS.Timeout => {
-        timer.unref();
-        return timer;
-    };
     // Only a started pass arms its own timers: a test driving `run` with its own clock gets none.
     const armDue = (instants: readonly number[], passNow: number): void => {
         clearTimeout(dueTimer);
@@ -57,8 +98,8 @@ export const nudgedPass = (pass: (now: number, due: DueAt) => Promise<void>, opt
             return;
         }
         const at = Math.min(...instants);
-        // A due past the backstop is the backstop's: setTimeout's ceiling is never reached, and nothing is lost.
-        if (at - Date.now() >= options.backstopMs) {
+        // A due past a beating backstop is the backstop's: setTimeout's ceiling is never reached, and nothing is lost.
+        if (backstop.beating() && options.backstopMs !== undefined && at - Date.now() >= options.backstopMs) {
             return;
         }
         // A timer may ring a moment early, and a pass run then would find its instant not yet come and leave it to the
@@ -67,21 +108,25 @@ export const nudgedPass = (pass: (now: number, due: DueAt) => Promise<void>, opt
         // floor late. A slow pass under load used to cost a moment due inside it a whole second (2026-10-21).
         const ring = (): void => {
             const left = at - Date.now();
-            dueTimer = left > 0 ? unrefd(setTimeout(ring, left)) : undefined;
+            dueTimer = left > 0 ? unrefd(setTimeout(ring, Math.min(left, TIMER_CEILING_MS))) : undefined;
             if (dueTimer === undefined) {
                 fire();
             }
         };
-        dueTimer = unrefd(setTimeout(ring, at > Date.now() ? at - Date.now() : at > passNow ? settleMs : floorMs));
+        dueTimer = unrefd(setTimeout(ring, at > Date.now() ? Math.min(at - Date.now(), TIMER_CEILING_MS) : at > passNow ? settleMs : floorMs));
     };
     const run = (now: number = Date.now()): Promise<void> =>
         passes.run("pass", async () => {
             const instants: number[] = [];
             try {
-                await pass(now, (at) => {
-                    instants.push(at);
-                });
+                await pass(now, (at) => instants.push(at));
+            } catch (error) {
+                // allow(product-polling): a retry after a failed pass, the one thing no event announces; armed only by a failure.
+                instants.push(Date.now() + FAILED_RETRY_MS);
+                throw error;
             } finally {
+                // The backstop first: a due instant past it is left to it only while it beats.
+                backstop.set(started);
                 armDue(instants, now);
                 // By the timer, not at once: this pass is still the one in flight until its promise settles.
                 if (again && started) {
@@ -122,11 +167,11 @@ export const nudgedPass = (pass: (now: number, due: DueAt) => Promise<void>, opt
             }
             started = true;
             // No pass at start: the first comes with the first event, due instant or backstop, as the interval's did.
-            backstop = unrefd(setInterval(fire, options.backstopMs));
+            backstop.set(true);
         },
         stop: () => {
             started = false;
-            clearInterval(backstop);
+            backstop.set(false);
             clearTimeout(soon);
             clearTimeout(dueTimer);
             soon = undefined;

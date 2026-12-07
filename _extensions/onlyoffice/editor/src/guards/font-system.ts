@@ -38,6 +38,8 @@ const FONT_SYSTEM_POLL_MS = 50;
 
 // The same wait as a promise, for callers with no vendor callback to hand over to (the x2t worker proxy).
 export const waitForFontSystem = async (win: FontSystemWindow, timeoutMs = FONT_SYSTEM_WAIT_MS): Promise<boolean> => {
+    // allow(product-polling): the vendor's font loader announces nothing when its files land; bounded by the wait's cap,
+    // and taken only when a conversion asks before the fonts are up.
     for (let waited = 0; waited < timeoutMs; waited += FONT_SYSTEM_POLL_MS) {
         try {
             if (isFontSystemReady(win)) {

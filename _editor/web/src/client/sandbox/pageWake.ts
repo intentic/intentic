@@ -66,17 +66,31 @@ const tick = (): void => {
     }
 };
 
-const join = (watcher: Watcher): (() => void) => {
-    watchers.add(watcher);
-    if (beat === undefined) {
+// Beats only while the document is shown: no watcher reads a hidden page's beat (its own visibility says away, and the
+// return is told by visibility instead), so a hidden window runs no clock.
+let unfollow: (() => void) | undefined;
+const startBeat = (): void => {
+    if (beat === undefined && watchers.size > 0 && documentVisibility.shown()) {
         beatAt = Date.now();
+        // allow(product-polling): a machine that slept with the page on screen says nothing through visibility; only a beat running late tells it
         beat = setInterval(tick, BEAT_MS);
     }
+};
+const stopBeat = (): void => {
+    clearInterval(beat);
+    beat = undefined;
+};
+
+const join = (watcher: Watcher): (() => void) => {
+    watchers.add(watcher);
+    unfollow ??= documentVisibility.follow((shown) => (shown ? startBeat() : stopBeat()));
+    startBeat();
     return () => {
         watchers.delete(watcher);
-        if (watchers.size === 0 && beat !== undefined) {
-            clearInterval(beat);
-            beat = undefined;
+        if (watchers.size === 0) {
+            stopBeat();
+            unfollow?.();
+            unfollow = undefined;
         }
     };
 };

@@ -46,9 +46,11 @@ const { maker } = useAudience();
 const look = computed(() => childLook(props.child, props.provider));
 // A spawned child, the only kind that can go again by itself: an in-process one ends with its parent's turn.
 const spawned = computed(() => (inProcess(props.child) ? undefined : props.child));
-// Ticks each second only while it works or counts to when it goes again; settled dates follow their own minute-rate leaf.
-const tick = useNow(() => look.value.working || (spawned.value !== undefined && selfStartTicks(spawned.value)));
-const now = computed(() => sandboxNow(tick.value));
+// Ticks each second only while it works, its clock counting seconds; twice a minute while it counts to when it goes again,
+// said in whole minutes or a time of day ("⟳ in 27m"). Settled dates follow their own minute-rate leaf.
+const working = useNow(() => look.value.working);
+const counting = useNow(() => !look.value.working && spawned.value !== undefined && selfStartTicks(spawned.value), 30_000);
+const now = computed(() => sandboxNow(look.value.working ? working.value : counting.value));
 // WHEN IT GOES AGAIN BY ITSELF, in the date's seat, as the card's own closing row says it (agentStatus-clock.selfStart):
 // a held turn's re-run ("⟳ in 27m"), a move, a booked send, or when a spent allowance is back. Its age said "4h" beside a
 // clock under a parent sitting in Active, and the hover was the refusal's sentence from when it was refused ("renews in

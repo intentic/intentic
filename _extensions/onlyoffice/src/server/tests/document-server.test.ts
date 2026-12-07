@@ -360,6 +360,42 @@ describe(`the idle stop`, () => {
         }
     });
 
+    // A deadline, not a sweep: nothing is armed while no server runs, and a server in use pushes its deadline back.
+    it(`stops by itself at the end of the idle window, and arms nothing while no server runs`, async () => {
+        jest.useFakeTimers();
+        try {
+            const script = scripted();
+            const docs = server(script);
+            let editors = 0;
+            const letGo = docs.stopWhenIdle(WINDOW, () => editors);
+            expect(jest.getTimerCount()).toBe(0);
+            await docs.start();
+            await docs.settled();
+            expect(jest.getTimerCount()).toBe(1);
+
+            // Due with an editor still connected: held, and armed again for a whole window.
+            editors = 1;
+            jest.advanceTimersByTime(WINDOW);
+            await docs.settled();
+            for (let turn = 0; turn < 5; turn += 1) {
+                await Promise.resolve();
+            }
+            expect(script.calls).not.toContain(`stop ${CONTAINER}`);
+            expect(jest.getTimerCount()).toBe(1);
+
+            editors = 0;
+            jest.advanceTimersByTime(WINDOW);
+            for (let turn = 0; turn < 5; turn += 1) {
+                await Promise.resolve();
+            }
+            expect(script.calls).toContain(`stop ${CONTAINER}`);
+            expect(jest.getTimerCount()).toBe(0);
+            letGo();
+        } finally {
+            jest.useRealTimers();
+        }
+    });
+
     // Stopped, not removed: the next open must find the SAME container on the port the editor was handed, or an idle
     // stop would cost an address as well as a restart.
     it(`comes back on the same container and port, without recreating it`, async () => {

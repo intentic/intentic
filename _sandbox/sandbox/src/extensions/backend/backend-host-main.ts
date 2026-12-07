@@ -1,6 +1,6 @@
 import { serve } from "@hono/node-server";
 import { extensionApiVersion } from "@intentic/extension-api/protocol";
-import { BACKEND_CONFIG_ENV, type BackendDeviceConfig } from "./backend-host-config.js";
+import { BACKEND_CONFIG_ENV, BACKEND_LISTENING_LINE, type BackendDeviceConfig } from "./backend-host-config.js";
 import { createBackendHostApp } from "./backend-host.js";
 
 /* The backend host's process entry, spawned and supervised by the daemon (backend-supervisor.ts). */
@@ -22,7 +22,7 @@ const app = await createBackendHostApp(config);
 serve({ fetch: app.fetch, port: config.port, hostname: "127.0.0.1" }, () => {
     // The line the supervisor's readiness wait reads. Everything else on stdout is forwarded into the daemon
     // log as-is (extension log lines carry their own [id] prefix).
-    console.log(`backend host listening on ${config.port}`);
+    console.log(`${BACKEND_LISTENING_LINE} ${config.port}`);
 });
 
 // The supervisor ends the host's whole process group with SIGTERM and a grace before SIGKILL (process-group.ts): every

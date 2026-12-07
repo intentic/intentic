@@ -1,4 +1,4 @@
-import { computed, ref } from "vue";
+import { computed, ref, watch } from "vue";
 import { parseStep, type RunEvent } from "../desktop";
 import { refresh } from "./machine";
 
@@ -9,6 +9,21 @@ import { refresh } from "./machine";
 export const runs = ref<Record<string, RunEvent[]>>({});
 export const activeRun = ref<string | undefined>(undefined);
 export const running = computed(() => activeRun.value !== undefined);
+
+/** Settles once no run is going: at once when none is, else as the running one ends (its `exit` clears `activeRun`). */
+export const noneRunning = (): Promise<void> =>
+    new Promise((ended) => {
+        if (!running.value) {
+            ended();
+            return;
+        }
+        const stop = watch(running, (now) => {
+            if (!now) {
+                stop();
+                ended();
+            }
+        });
+    });
 
 export const eventsOf = (run: string): RunEvent[] => runs.value[run] ?? [];
 

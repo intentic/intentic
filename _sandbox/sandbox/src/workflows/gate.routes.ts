@@ -46,6 +46,7 @@ const verdictStream = (verdict: Promise<GateVerdict>, hangUp: () => void, heartb
     let open = true;
     const body = new ReadableStream<Uint8Array>({
         start(controller) {
+            // allow(product-polling): a keepalive the edge proxy's idle limit requires on an open response, cleared at the verdict.
             beat = setInterval(() => controller.enqueue(encoder.encode(" ")), heartbeatMs);
             void verdict.then((answer) => {
                 clearInterval(beat);

@@ -767,7 +767,6 @@
         "count": 3,
         "why": "standing when the check arrived (2026-10-16)"
     },
-    "_sandbox/sandbox/src/system/boot/reaper.ts": "standing when the check arrived (2026-10-16)",
     "_sandbox/sandbox/src/system/boot/restarts/daemon-stop.ts": "standing when the check arrived (2026-10-16)",
     "_sandbox/sandbox/src/system/platform-client.ts": "standing when the check arrived (2026-10-16)",
     "_sandbox/sandbox/src/system/resources/daemon-cgroup.ts": "standing when the check arrived (2026-10-16)",

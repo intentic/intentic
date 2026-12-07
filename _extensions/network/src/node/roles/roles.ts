@@ -188,6 +188,8 @@ export const createRoles = (deps: RolesDeps) => {
             };
             timer = setTimeout(() => {
                 run();
+                // allow(product-polling): the shelters' inboxes, the guides and the registry are other nodes over HTTPS,
+                // which push nothing to this one; each part keeps its own gap, and a write is pushed at once (`kick`).
                 timer = setInterval(run, PASS_EVERY_MS);
                 timer.unref();
             }, FIRST_PASS_MS);

@@ -2,6 +2,7 @@ import { startI18n, t } from "@intentic/ui/i18n";
 import { accountKey, sandboxKeys, storedValue, storeValue } from "@intentic/ui/storage";
 import { invoke } from "@tauri-apps/api/core";
 import { registerDesktopCatalog } from "../src/i18n";
+import { lookAgainWhileSeen } from "./lookAgain";
 import { installMachinePlatform, type MachineFace, openingSandbox, rowsOf, sandboxKeyOf, seedSessions } from "./machineFace";
 import { LOCAL_PLATFORM_ORIGIN } from "./origin";
 
@@ -20,7 +21,8 @@ const STORAGE: Pick<Storage, `setItem`> = { setItem: (key, value) => storeValue(
 // (client/session/sandboxSession.ts); a session minted after the editor started reaches it the same way.
 const SESSION_CHANNEL = `intentic.sandbox-auth`;
 
-// How often the face asks whether the online workspace answers again, and looks for a sandbox that woke since.
+// How often the face asks whether the online workspace answers again, and looks for a sandbox that woke since, while its
+// window is seen; at once when the network or the reader comes back (lookAgain.ts).
 const EVERY_MS = 30_000;
 
 // A daemon that keeps refusing a fresh session (a new owner bound, browser access removed) is not asked again sooner.
@@ -153,7 +155,8 @@ const boot = async (): Promise<void> => {
     }
     installMachinePlatform(() => face, LOCAL_PLATFORM_ORIGIN);
     renewRefused(() => face, told);
-    setInterval(() => {
+    // At once when the network or the reader comes back, on a clock only while the window is seen (lookAgain.ts).
+    lookAgainWhileSeen(() => {
         void invoke<boolean>(`machine_face_online`).then((online) => {
             if (online) {
                 offerWorkspace(face.appUrl);

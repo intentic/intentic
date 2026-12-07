@@ -101,3 +101,23 @@ export const subscribePresence = (listener: (users: PresenceUser[]) => void): ((
     listener([...entries.values()]);
     return () => listeners.delete(listener);
 };
+
+// Runs what `start` starts while an editor is connected: from the first connection (now, if one already is) until the
+// last one closes, and again from the next. Answers the unsubscribe, which stops it too. For work worth doing only while
+// somebody is there to see it.
+export const whilePresent = (start: () => () => void): (() => void) => {
+    let stop: (() => void) | undefined;
+    const unsubscribe = subscribePresence(() => {
+        if (entries.size === 0) {
+            stop?.();
+            stop = undefined;
+            return;
+        }
+        stop ??= start();
+    });
+    return () => {
+        unsubscribe();
+        stop?.();
+        stop = undefined;
+    };
+};

@@ -1,7 +1,7 @@
 import { EventEmitter } from "node:events";
 import pino from "pino";
 import { engineServing, noteEngineServing } from "../../../engines/engine-resolve.js";
-import { superviseTranslator, type TranslatorCopy } from "../translator-supervisor.js";
+import { superviseTranslator, swapOnEngineMoves, type TranslatorCopy } from "../translator-supervisor.js";
 
 // The proxy resolves its binary once per spawn; these pin that a pointer move reaches the running process once no turn
 // is in flight, and never under one.
@@ -105,6 +105,78 @@ test("the swap waits while a turn is running, then happens once it ends", async 
     expect(await h.supervisor.swapIfStale()).toBe(true);
     await settle();
     expect(h.spawned.map((entry) => entry.binary)).toEqual([OLD.binary, NEW.binary]);
+});
+
+// The swap reacts to the engine store's pointer moving and to runs settling, never to a clock (2026-12-07).
+const triggered = (h: ReturnType<typeof harness>, busy: () => boolean, started: Promise<unknown> = new Promise(() => {})) => {
+    const moved = new Set<() => void>();
+    const settled = new Set<() => void>();
+    const stop = swapOnEngineMoves(h.supervisor, {
+        started,
+        busy,
+        enginesMoved: (heard) => {
+            moved.add(heard);
+            return () => moved.delete(heard);
+        },
+        runSettled: (heard) => {
+            settled.add(heard);
+            return () => settled.delete(heard);
+        },
+        logger: pino({ level: "silent" }),
+    });
+    const tell = (to: ReadonlySet<() => void>) => () => {
+        for (const heard of to) {
+            heard();
+        }
+    };
+    return { stop, moveEngines: tell(moved), settleRun: tell(settled), listening: () => moved.size + settled.size };
+};
+
+test("a pointer move carries the proxy over at once, and one under a turn is carried over when a run settles idle", async () => {
+    let busy = false;
+    const h = harness(OLD);
+    const swaps = triggered(h, () => busy);
+    await h.supervisor.start();
+
+    h.select(NEW);
+    busy = true;
+    h.setBusy(true);
+    swaps.moveEngines();
+    await settle();
+    expect(h.spawned.map((entry) => entry.binary)).toEqual([OLD.binary]);
+
+    busy = false;
+    h.setBusy(false);
+    swaps.settleRun();
+    await settle();
+    await settle();
+    expect(h.spawned.map((entry) => entry.binary)).toEqual([OLD.binary, NEW.binary]);
+
+    // Nothing owed any more: a settle reads nothing, and a new move swaps again at once.
+    h.select(OLD);
+    swaps.settleRun();
+    await settle();
+    expect(h.spawned.map((entry) => entry.binary)).toEqual([OLD.binary, NEW.binary]);
+    swaps.moveEngines();
+    await settle();
+    await settle();
+    expect(h.spawned.map((entry) => entry.binary)).toEqual([OLD.binary, NEW.binary, OLD.binary]);
+
+    swaps.stop();
+    expect(swaps.listening()).toBe(0);
+});
+
+test("a pointer moved while the first start was on its way is carried over as that start lands", async () => {
+    const h = harness(OLD);
+    const started = h.supervisor.start();
+    // The copy was resolved before the move, and the move found no proxy running to swap.
+    h.select(NEW);
+    const swaps = triggered(h, () => false, started);
+    await started;
+    await settle();
+    await settle();
+    expect(h.spawned.map((entry) => entry.binary)).toEqual([OLD.binary, NEW.binary]);
+    swaps.stop();
 });
 
 test("a crash still restarts on the backoff ladder", async () => {

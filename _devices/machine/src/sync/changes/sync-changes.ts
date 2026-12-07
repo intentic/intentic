@@ -139,6 +139,8 @@ const rest = async (seams: FollowSeams, ms: number, signal: AbortSignal): Promis
 export const followSyncChanges = async (seams: FollowSeams, signal: AbortSignal): Promise<void> => {
     let last: SyncChanges | undefined;
     let failures = 0;
+    // allow(product-polling): a held request (the sandbox answers when its files change), asked again as each answer
+    // lands; the rests are the backoff after a failure and the ten-minute re-ask of a sandbox too old for the route
     while (!signal.aborted) {
         const target = seams.target();
         if (target === undefined) {

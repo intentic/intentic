@@ -14,6 +14,7 @@ import { SWITCH_LABELS } from "../policy.js";
 import { runningBeforeSignIn } from "../session.js";
 import { realRemotedIo, REMOTED_BIN_ENV, resolveRemoted } from "./remoted-binary.js";
 import { connectRemoted, controlProtocolsOf, remotedEndpoint, remotedLogPath } from "./remoted-control.js";
+import { type ResolveWatch, resolveWatch, staleUplinks } from "./remote-resolve.js";
 import {
     allowFrom,
     allowsAnything,
@@ -54,10 +55,6 @@ export const NOTHING_ALLOWED = `Refused: "${remoteView}", "${remoteControl}", "$
 
 // How long remoteStart waits for remoted's uplink to this sandbox to come up before it answers with why not.
 const UP_TIMEOUT_MS = 10_000;
-// How long an uplink may stay down before the sandbox's address is resolved again: the loopback a sandbox on this
-// machine answers on comes and goes with its container, and the public address is the floor.
-const RESOLVE_AGAIN_AFTER_MS = 30_000;
-const RESOLVE_CHECK_MS = 5_000;
 
 // The link a call came in on: its sandbox (the uplink's id), its grant as of now, and the log its lines go to.
 export interface RemoteLink {
@@ -202,7 +199,8 @@ interface RemoteState {
     readonly generations: Map<string, number>;
     // When each uplink's address was last resolved.
     readonly resolvedAt: Map<string, number>;
-    urlWatch: NodeJS.Timeout | undefined;
+    // The resolve owed soonest, armed from remoted's status lines (remote-resolve.ts).
+    readonly resolves: ResolveWatch;
 }
 
 // The config with `change` applied and the person's pause as the `paused` file says now, written when it differs.
@@ -287,13 +285,7 @@ const watchPeople = (seams: RemoteSeams, log: Log) => {
 // An uplink down for RESOLVE_AGAIN_AFTER_MS has its sandbox's address resolved again, and rewritten if it moved.
 const resolveAgain = async (state: RemoteState): Promise<void> => {
     const now = state.seams.now();
-    const stale = (state.process.status()?.uplinks ?? []).filter(
-        (uplink) =>
-            uplink.state !== "up" &&
-            uplink.state !== "withdrawn" &&
-            now - uplink.since >= RESOLVE_AGAIN_AFTER_MS &&
-            now - (state.resolvedAt.get(uplink.id) ?? 0) >= RESOLVE_AGAIN_AFTER_MS,
-    );
+    const stale = staleUplinks(state.process.status(), state.resolvedAt, now);
     for (const { id } of stale) {
         state.resolvedAt.set(id, now);
         // one sandbox at a time, each a /health probe bounded at 1.5 s
@@ -316,16 +308,11 @@ const resolveAgain = async (state: RemoteState): Promise<void> => {
 
 const runRemoted = (state: RemoteState, binary: string): void => {
     state.process.ensure(binary);
-    state.urlWatch ??= setInterval(
-        () => void resolveAgain(state).catch((cause: unknown) => state.log(`remoted: could not resolve a sandbox again (${errorMessage(cause)})`)),
-        RESOLVE_CHECK_MS,
-    );
-    state.urlWatch.unref();
+    state.resolves.arm();
 };
 
 const haltRemoted = async (state: RemoteState): Promise<void> => {
-    clearInterval(state.urlWatch);
-    state.urlWatch = undefined;
+    state.resolves.stop();
     await state.process.stop();
 };
 
@@ -476,12 +463,19 @@ const keepLinks = async (state: RemoteState, links: readonly HostLink[]): Promis
 
 export const createRemote = (seams: RemoteSeams, log: Log): Remote => {
     let queue: Promise<unknown> = Promise.resolve();
+    const people = watchPeople(seams, log);
+    const resolvedAt = new Map<string, number>();
+    // Each status line arms the resolve again; the state and the process it reads are made below, before any line comes.
+    const resolves = resolveWatch({ status: () => process.status(), resolvedAt, now: seams.now, resolve: async () => await resolveAgain(state), log });
     const process = createRemotedProcess({
         spawn: seams.spawn,
         control: seams.control,
         configPath: seams.configPath,
         log,
-        onStatus: watchPeople(seams, log),
+        onStatus: (status) => {
+            people(status);
+            resolves.arm();
+        },
         now: seams.now,
     });
     const state: RemoteState = {
@@ -496,8 +490,8 @@ export const createRemote = (seams: RemoteSeams, log: Log): Remote => {
         },
         held: undefined,
         generations: new Map(),
-        resolvedAt: new Map(),
-        urlWatch: undefined,
+        resolvedAt,
+        resolves,
     };
     return {
         start: async (link, input) => await startRemote(state, link, input),
@@ -511,8 +505,7 @@ export const createRemote = (seams: RemoteSeams, log: Log): Remote => {
         },
         // Not queued: the agent is leaving, and a remoteStart still waiting on a download must not hold it here.
         shutdown: async () => {
-            clearInterval(state.urlWatch);
-            state.urlWatch = undefined;
+            resolves.stop();
             await process.release();
         },
         status: () => process.status(),

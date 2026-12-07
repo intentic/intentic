@@ -202,15 +202,26 @@ async fn run(args: Args, first: config::Config) -> i32 {
     // The screens' input lets go of every key and restores the keymap; a virtual desktop remoted started ends.
     let screens = daemon.screens.clone();
     let _ = tokio::task::spawn_blocking(move || screens.stop_all()).await;
-    let deadline = tokio::time::Instant::now() + END_PATIENCE;
-    while (daemon.terminals.count() > 0
-        || remoted::term::procs::ending() > 0
-        || daemon.hearing.streams() > 0
-        || daemon.seeing.streams() > 0)
-        && tokio::time::Instant::now() < deadline
-    {
-        tokio::time::sleep(Duration::from_millis(50)).await;
-    }
+    // Each terminal ending, each session the terminals started being ended, and each stream letting go of its seat is
+    // heard as it happens: looked at again on each, up to the patience.
+    let _ = tokio::time::timeout(END_PATIENCE, async {
+        loop {
+            let changed = status.changed();
+            let ended = remoted::term::procs::session_ended();
+            if daemon.terminals.count() == 0
+                && remoted::term::procs::ending() == 0
+                && daemon.hearing.streams() == 0
+                && daemon.seeing.streams() == 0
+            {
+                return;
+            }
+            tokio::select! {
+                () = changed => {}
+                () = ended => {}
+            }
+        }
+    })
+    .await;
     // What the terminals started and did not leave on SIGTERM in time: killed now, since the exit would end its wait.
     let _ = tokio::task::spawn_blocking(remoted::term::procs::end_now).await;
     status.write_last(std::io::stdout());

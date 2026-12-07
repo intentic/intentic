@@ -81,7 +81,25 @@ export const handsFreeOn = computed(() => armedComposers.value > 0);
 // The glance window between words appearing and the message going: a countdown, not a confirmation. It starts when
 // the last spoken words land: while the person is speaking again, or a phrase is still being heard, it waits.
 const VOICE_SEND_DELAY_MS = 1200;
-const HOLD_POLL_MS = 200;
+
+// One step of that countdown, and the way to call it off; a composer holds whichever it waits on now (its delay, or the
+// last words landing).
+const countdown = (ms: number, run: () => void): (() => void) => {
+    const timer = setTimeout(run, ms);
+    return () => clearTimeout(timer);
+};
+
+// Runs `done` once `busy` reads false, and the way to call it off: the wait for the last words to land, on the refs that
+// say so (it looked every 200 ms until 2026-12-07).
+const whenQuiet = (busy: () => boolean, done: () => void): (() => void) => {
+    const stop = watch(busy, (still) => {
+        if (!still) {
+            stop();
+            done();
+        }
+    }, { flush: `sync` });
+    return stop;
+};
 // A download's pace is read over at least this long before a time left is promised.
 const ETA_AFTER_MS = 1500;
 
@@ -181,11 +199,11 @@ export const useComposerVoice = (composer: {
     const armed = ref(false);
     // More words of this message are on their way: someone is speaking, or a phrase is still being heard.
     const busy = (): boolean => speaking.value || pending.value > 0;
-    let timer: ReturnType<typeof setTimeout> | undefined;
+    let cancel = (): void => undefined;
     let held = false;
 
     const disarm = (): void => {
-        clearTimeout(timer);
+        cancel();
         armed.value = false;
         held = false;
     };
@@ -194,12 +212,12 @@ export const useComposerVoice = (composer: {
     const fire = (): void => {
         if (busy()) {
             held = true;
-            timer = setTimeout(fire, HOLD_POLL_MS);
+            cancel = whenQuiet(busy, fire);
             return;
         }
         if (held) {
             held = false;
-            timer = setTimeout(fire, VOICE_SEND_DELAY_MS);
+            cancel = countdown(VOICE_SEND_DELAY_MS, fire);
             return;
         }
         armed.value = false;
@@ -243,7 +261,7 @@ export const useComposerVoice = (composer: {
         }
         disarm();
         armed.value = true;
-        timer = setTimeout(fire, VOICE_SEND_DELAY_MS);
+        cancel = countdown(VOICE_SEND_DELAY_MS, fire);
     };
 
     // What was shown as a guess stays in the box as written text: it is what was said, as best it was heard.

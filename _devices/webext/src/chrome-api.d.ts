@@ -61,12 +61,15 @@ declare namespace chrome {
         const local: Area;
         // Cleared when the browser quits: where a window id is kept, since ids start over in the next run.
         const session: Area;
-        // Lets an open popup follow what the worker writes (a new request, the agent's next call) without polling.
+        // Lets an open popup follow what the worker writes (a new request, the agent's next call) without polling; what
+        // the worker holds in memory (a socket's state) it tells the popup itself (messages.ts tellPopup).
         const onChanged: { addListener: (callback: (changes: Record<string, unknown>, area: string) => void) => void };
     }
 
     namespace alarms {
         function create(name: string, info: { periodInMinutes?: number; delayInMinutes?: number }): void;
+        // The keepalive is cleared while no sandbox is paired (link.ts followLinkAlarm).
+        function clear(name: string): Promise<boolean>;
         const onAlarm: { addListener: (callback: (alarm: { name: string }) => void) => void };
     }
 
@@ -106,6 +109,8 @@ declare namespace chrome {
         function reload(tabId: number): Promise<void>;
         // A sign-in's dead-end tab, closed once its address is caught (background/loopback-catch.ts).
         function remove(tabId: number): Promise<void>;
+        // The open popup draws again when the tab in front changes, for its "this tab" card.
+        const onActivated: { addListener: (callback: (active: { tabId: number; windowId: number }) => void) => void };
         // Where a sign-in's redirect is watched for; `url` rides on the change only for a tab this extension may read.
         const onUpdated: {
             addListener: (callback: (tabId: number, change: { url?: string; status?: string }, tab: Tab) => void) => void;

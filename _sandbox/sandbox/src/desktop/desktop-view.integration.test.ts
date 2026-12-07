@@ -144,7 +144,7 @@ describe.skipIf(!x11.runs)(x11.title("one window of the sandbox's desktop, over 
                 expect(readies(wire).at(-1)).toMatchObject({ width: resized.width - (resized.width % 2), height: resized.height - (resized.height % 2) });
                 expect(resized.width).toBe(240);
 
-                // Retitled: no property of the root changes, so only the slow look an open view keeps up says so.
+                // Retitled: no property of the root changes; the watch an open view keeps on each window's own name says so.
                 const heard: number[] = [];
                 const stopHearing = onRuntimeChange((domains) => {
                     if (domains.includes("desktop")) {

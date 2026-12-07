@@ -57,6 +57,7 @@ export function useHostedBuild(sandboxId: () => string | undefined) {
         queryKey: key,
         queryFn: async (): Promise<HostedBuildStatus> => apiClient.sandbox.hostedBuildStatus({ sandboxId: sandboxId() ?? `` }),
         enabled: computed(() => sandboxId() !== undefined),
+        // allow(product-polling): a hosted build runs on the platform, which pushes nothing to a page; only while it builds
         refetchInterval: (current) => (current.state.data?.build?.state === `building` ? POLL_MS : false),
     });
     const build = computed(() => query.data.value?.build ?? undefined);

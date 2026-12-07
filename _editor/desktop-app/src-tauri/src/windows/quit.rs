@@ -67,6 +67,8 @@ pub(super) fn quit_cancelled() {
     QUITTING.store(false, Ordering::SeqCst);
     ANSWERED.store(false, Ordering::SeqCst);
     QUIT_WAIT.lock().unwrap().cancel();
+    // The waiting thread hears it at once and lets go ([`wait_then_quit`]).
+    crate::changes::said();
 }
 
 /// The quit was answered: the exit goes through, and windows with unsaved changes no longer hold it (or an update).
@@ -219,7 +221,9 @@ pub(super) fn wait_then_quit(app: AppHandle, code: i32) {
         return;
     };
     std::thread::spawn(move || {
+        // Each of these says when it moves (changes.rs): a run's end, a move's, a turn's, a project's, a Cancel.
         loop {
+            let seen = crate::changes::seen();
             if !QUIT_WAIT.lock().unwrap().holds(id) {
                 return;
             }
@@ -230,7 +234,7 @@ pub(super) fn wait_then_quit(app: AppHandle, code: i32) {
             {
                 break;
             }
-            std::thread::sleep(Duration::from_secs(1));
+            crate::changes::wait_past(seen, None);
         }
         if !QUIT_WAIT.lock().unwrap().finish(id) {
             return;

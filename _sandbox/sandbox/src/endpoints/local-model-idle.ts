@@ -1,3 +1,7 @@
+import type { ManagedProcesses } from "../processes/managed-processes.js";
+import { LOCAL_MODEL_PREFIX } from "../ports/panel-keys.js";
+import { whileHolds } from "../seams/gates/while-holds.js";
+
 // CPU ticks are the only idleness signal: requests reach llama-server through the translator, never the daemon.
 
 // Long enough that a model in regular use never unloads between turns.
@@ -52,4 +56,54 @@ export const advanceIdle = (
         }
     }
     return { next, idle };
+};
+
+/* WHILE A LOCAL MODEL SERVES (2026-12-07). The idle sweep (local-model-idle.ts) reads each model server's CPU time to
+   give an unused model's memory back, which is a time and not an event, so it runs on a clock; but only while there is
+   a server to read. Each model's llama-server runs in a panel of its own (localModelPanelKey): the sweep starts with the
+   first such panel, whether this daemon started it (a load, a wake) or adopted it from the last one, and stops when the
+   last one ends, however it ends (unloaded, stopped, its session gone). */
+
+export interface ModelServing {
+    readonly panels: Pick<ManagedProcesses, "running" | "whenEnded" | "onStarted">;
+    // The panel keys of every local model entry: what a server adopted before this was asked is found by.
+    readonly modelKeys: () => Promise<readonly string[]>;
+    readonly failed?: (error: Error) => void;
+}
+
+/** Runs what `start` starts while a local model's panel runs; answers the stop. */
+export const whileModelsServe = (deps: ModelServing, start: () => () => void): (() => void) => {
+    const serving = new Set<string>();
+    const gate = whileHolds(() => serving.size > 0, start, deps.failed);
+    const follow = (key: string): void => {
+        if (serving.has(key) || !deps.panels.running(key)) {
+            return;
+        }
+        serving.add(key);
+        void gate.recheck();
+        void deps.panels.whenEnded(key).then(() => {
+            serving.delete(key);
+            // Started again by the time its end was heard (a stop then a start, as a reload is): followed again.
+            follow(key);
+            void gate.recheck();
+        });
+    };
+    const unsubscribe = deps.panels.onStarted((key) => {
+        if (key.startsWith(LOCAL_MODEL_PREFIX)) {
+            follow(key);
+        }
+    });
+    // A server adopted before this subscribed (the boot chain adopts each model's session ahead of the sweeps).
+    deps.modelKeys().then(
+        (keys) => {
+            for (const key of keys) {
+                follow(key);
+            }
+        },
+        (error: Error) => deps.failed?.(error),
+    );
+    return () => {
+        unsubscribe();
+        gate.stop();
+    };
 };

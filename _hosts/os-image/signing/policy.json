@@ -1,0 +1,17 @@
+{
+    "default": [{ "type": "insecureAcceptAnything" }],
+    "transports": {
+        "docker": {
+            "ghcr.io/intentic": [
+                {
+                    "type": "sigstoreSigned",
+                    "keyPath": "/usr/lib/intentic-os/signing/os.pub",
+                    "signedIdentity": { "type": "matchRepository" }
+                }
+            ]
+        },
+        "docker-daemon": {
+            "": [{ "type": "insecureAcceptAnything" }]
+        }
+    }
+}

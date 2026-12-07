@@ -131,9 +131,14 @@ export const createOutbox = (deps: OutboxDeps) => {
             return;
         }
         clearTimeout(timer);
+        // An empty outbox waits for `enqueue`, its only writer, which runs a pass at once.
         const next = queue.nextDue();
-        const wait = next === undefined ? TICK_MAX_MS : Math.min(TICK_MAX_MS, Math.max(1000, next - deps.now()));
-        timer = setTimeout(() => void run(), wait);
+        if (next === undefined) {
+            return;
+        }
+        // allow(product-polling): a waiting delivery's time is looked at again at most a minute apart, so a sandbox
+        // sleep or a clock change does not leave it long past due; nothing is armed while the outbox is empty.
+        timer = setTimeout(() => void run(), Math.min(TICK_MAX_MS, Math.max(1000, next - deps.now())));
         timer.unref?.();
     };
 

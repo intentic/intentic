@@ -5,6 +5,7 @@ import { devices } from "../device-reports.js";
 import { hostRunningSelf } from "../self-host.js";
 import { keepGpuState } from "./gpu-state.js";
 import { createCrashWatch } from "./host-crashes.js";
+import { whileHostsConnected } from "../connected/while-hosts.js";
 
 // How often the heartbeats' crash reports are read: a heartbeat is every 30 s, and a pause a minute after the computer
 // is back is in time for the next GPU job, which a restarted sandbox's agents are only now starting.
@@ -30,12 +31,20 @@ export const startGpuWatch = (services: Services, logger: Pick<Logger, "warn">):
         settings: services.sandboxSettings,
         log: logger,
     });
-    const timer = setInterval(() => {
-        void pass().catch((error: Error) => logger.warn({ err: error }, "host: the host's crash reports could not be kept; the next pass tries again"));
-    }, CRASH_PASS_MS);
-    timer.unref();
+    // Only while a computer is connected: the reports ride its heartbeats, so with none there is nothing to read.
+    const stopPasses = whileHostsConnected(
+        () => services.hostHub.connected(),
+        () => {
+            // allow(product-polling): crash reports ride each host heartbeat (30 s), and the peer hub offers no per-beat hook to hear one land; only while a computer is connected.
+            const timer = setInterval(() => {
+                void pass().catch((error: Error) => logger.warn({ err: error }, "host: the host's crash reports could not be kept; the next pass tries again"));
+            }, CRASH_PASS_MS);
+            timer.unref();
+            return () => clearInterval(timer);
+        },
+    );
     return () => {
-        clearInterval(timer);
+        stopPasses();
         stopState();
     };
 };

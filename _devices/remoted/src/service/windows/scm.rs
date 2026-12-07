@@ -7,22 +7,26 @@ use std::sync::OnceLock;
 use std::sync::atomic::{AtomicBool, Ordering};
 use std::time::{Duration, Instant};
 use windows::Win32::Foundation::{
-    ERROR_CALL_NOT_IMPLEMENTED, ERROR_SERVICE_DOES_NOT_EXIST, NO_ERROR,
+    ERROR_CALL_NOT_IMPLEMENTED, ERROR_SERVICE_DOES_NOT_EXIST, HLOCAL, LocalFree, NO_ERROR,
+    WAIT_IO_COMPLETION,
 };
 use windows::Win32::System::Services::{
     ChangeServiceConfig2W, ChangeServiceConfigW, CloseServiceHandle, ControlService,
-    CreateServiceW, DeleteService, ENUM_SERVICE_TYPE, OpenSCManagerW, OpenServiceW,
-    QueryServiceStatusEx, RegisterServiceCtrlHandlerExW, SC_ACTION, SC_ACTION_RESTART, SC_HANDLE,
-    SC_MANAGER_ALL_ACCESS, SC_MANAGER_CONNECT, SC_STATUS_PROCESS_INFO,
-    SERVICE_ACCEPT_SESSIONCHANGE, SERVICE_ACCEPT_SHUTDOWN, SERVICE_ACCEPT_STOP, SERVICE_ALL_ACCESS,
-    SERVICE_AUTO_START, SERVICE_CONFIG_DESCRIPTION, SERVICE_CONFIG_FAILURE_ACTIONS,
-    SERVICE_CONTROL_INTERROGATE, SERVICE_CONTROL_SESSIONCHANGE, SERVICE_CONTROL_SHUTDOWN,
-    SERVICE_CONTROL_STOP, SERVICE_DESCRIPTIONW, SERVICE_ERROR_NORMAL, SERVICE_FAILURE_ACTIONSW,
-    SERVICE_NO_CHANGE, SERVICE_QUERY_STATUS, SERVICE_RUNNING, SERVICE_START_PENDING,
-    SERVICE_STATUS, SERVICE_STATUS_CURRENT_STATE, SERVICE_STATUS_HANDLE, SERVICE_STATUS_PROCESS,
-    SERVICE_STOP_PENDING, SERVICE_STOPPED, SERVICE_TABLE_ENTRYW, SERVICE_WIN32_OWN_PROCESS,
-    SetServiceStatus, StartServiceCtrlDispatcherW, StartServiceW,
+    CreateServiceW, DeleteService, ENUM_SERVICE_TYPE, NotifyServiceStatusChangeW, OpenSCManagerW,
+    OpenServiceW, QueryServiceStatusEx, RegisterServiceCtrlHandlerExW, SC_ACTION,
+    SC_ACTION_RESTART, SC_HANDLE, SC_MANAGER_ALL_ACCESS, SC_MANAGER_CONNECT,
+    SC_MANAGER_ENUMERATE_SERVICE, SC_STATUS_PROCESS_INFO, SERVICE_ACCEPT_SESSIONCHANGE,
+    SERVICE_ACCEPT_SHUTDOWN, SERVICE_ACCEPT_STOP, SERVICE_ALL_ACCESS, SERVICE_AUTO_START,
+    SERVICE_CONFIG_DESCRIPTION, SERVICE_CONFIG_FAILURE_ACTIONS, SERVICE_CONTROL_INTERROGATE,
+    SERVICE_CONTROL_SESSIONCHANGE, SERVICE_CONTROL_SHUTDOWN, SERVICE_CONTROL_STOP,
+    SERVICE_DESCRIPTIONW, SERVICE_ERROR_NORMAL, SERVICE_FAILURE_ACTIONSW, SERVICE_NO_CHANGE,
+    SERVICE_NOTIFY, SERVICE_NOTIFY_2W, SERVICE_NOTIFY_DELETED, SERVICE_NOTIFY_RUNNING,
+    SERVICE_NOTIFY_STATUS_CHANGE, SERVICE_NOTIFY_STOPPED, SERVICE_QUERY_STATUS, SERVICE_RUNNING,
+    SERVICE_START_PENDING, SERVICE_STATUS, SERVICE_STATUS_CURRENT_STATE, SERVICE_STATUS_HANDLE,
+    SERVICE_STATUS_PROCESS, SERVICE_STOP_PENDING, SERVICE_STOPPED, SERVICE_TABLE_ENTRYW,
+    SERVICE_WIN32_OWN_PROCESS, SetServiceStatus, StartServiceCtrlDispatcherW, StartServiceW,
 };
+use windows::Win32::System::Threading::SleepEx;
 use windows::core::{PCWSTR, PWSTR};
 
 fn wide(s: &str) -> Vec<u16> {
@@ -81,12 +85,102 @@ pub fn query() -> Option<&'static str> {
     Some(process_status(&s).map_or("other", |p| state_word(p.dwCurrentState)))
 }
 
+/// What the service manager told before a deadline.
+enum Told {
+    /// What was asked for happened; the service's status as it was then.
+    Yes(SERVICE_STATUS_PROCESS),
+    TimedOut,
+    /// The manager would not take the ask: the caller looks for itself.
+    Cannot,
+}
+
+/// Asks the service manager to tell when `handle` (a service, or the manager itself for `SERVICE_NOTIFY_DELETED`)
+/// reaches what `mask` names, and waits for that until `deadline`. The manager queues its callback to this thread, which
+/// runs it while waiting alertably (`SleepEx`): nothing is looked at on a timer.
+fn told(handle: SC_HANDLE, mask: SERVICE_NOTIFY, deadline: Instant) -> Told {
+    unsafe extern "system" fn callback(notify: *const core::ffi::c_void) {
+        // SAFETY: the manager hands back the SERVICE_NOTIFY_2W registered below, whose context is its flag.
+        unsafe {
+            let notify = &*notify.cast::<SERVICE_NOTIFY_2W>();
+            (*notify.pContext.cast::<AtomicBool>()).store(true, Ordering::SeqCst);
+        }
+    }
+    // Leaked, both: until its handle closes the manager may still write into the struct and run the callback after a
+    // deadline passed. One small pair per wait, in a command that ends soon after.
+    let fired: &'static AtomicBool = Box::leak(Box::new(AtomicBool::new(false)));
+    let notify: &'static mut SERVICE_NOTIFY_2W = Box::leak(Box::new(SERVICE_NOTIFY_2W {
+        dwVersion: SERVICE_NOTIFY_STATUS_CHANGE,
+        pfnNotifyCallback: Some(callback),
+        pContext: std::ptr::from_ref(fired).cast_mut().cast(),
+        ..Default::default()
+    }));
+    // SAFETY: an open handle and a notify struct that lives for the process.
+    if unsafe { NotifyServiceStatusChangeW(handle, mask, notify) } != NO_ERROR.0 {
+        return Told::Cannot;
+    }
+    loop {
+        let left = deadline.saturating_duration_since(Instant::now());
+        // SAFETY: an alertable sleep, in which the manager's callback runs.
+        let woke = unsafe { SleepEx(u32::try_from(left.as_millis()).unwrap_or(u32::MAX), true) };
+        if fired.load(Ordering::SeqCst) {
+            if !notify.pszServiceNames.is_null() {
+                // SAFETY: the names the manager allocated for a created or deleted service, freed once.
+                unsafe {
+                    let _ = LocalFree(Some(HLOCAL(notify.pszServiceNames.0.cast())));
+                }
+            }
+            return if notify.dwNotificationStatus == NO_ERROR.0 {
+                Told::Yes(notify.ServiceStatus)
+            } else {
+                Told::Cannot
+            };
+        }
+        // Another APC woke it: wait on.
+        if woke != WAIT_IO_COMPLETION.0 {
+            return Told::TimedOut;
+        }
+    }
+}
+
+/// Waits up to `patience` for the service to be gone from the service manager (removed once it stopped and the last
+/// handle on it closed), told of each service deleted. Needs no administrator.
+pub fn wait_deleted(patience: Duration) -> bool {
+    let deadline = Instant::now() + patience;
+    let watching = manager(SC_MANAGER_CONNECT | SC_MANAGER_ENUMERATE_SERVICE).ok();
+    // allow(product-polling): woken by the manager's word of each service deleted; it looks every 250 ms only where
+    // the manager will not take the ask, 15 s at most.
+    loop {
+        if query().is_none() {
+            return true;
+        }
+        match watching
+            .as_ref()
+            .map(|m| told(m.0, SERVICE_NOTIFY_DELETED, deadline))
+        {
+            Some(Told::Yes(_)) => {}
+            Some(Told::TimedOut) => return query().is_none(),
+            Some(Told::Cannot) | None => {
+                if Instant::now() >= deadline {
+                    return false;
+                }
+                std::thread::sleep(Duration::from_millis(250));
+            }
+        }
+    }
+}
+
 /// Stops the service if it runs, waiting up to 15 s for it to end (and so let go of its binary).
 fn stop(s: &Sc) {
     let mut status = SERVICE_STATUS::default();
     // SAFETY: an open service and a status to fill.
     let _ = unsafe { ControlService(s.0, SERVICE_CONTROL_STOP, &mut status) };
     let deadline = Instant::now() + Duration::from_secs(15);
+    match told(s.0, SERVICE_NOTIFY_STOPPED, deadline) {
+        Told::Yes(_) | Told::TimedOut => return,
+        Told::Cannot => {}
+    }
+    // allow(product-polling): only where the manager will not tell (NotifyServiceStatusChange refused): looked at
+    // every 200 ms, 15 s at most.
     while Instant::now() < deadline {
         match process_status(s) {
             Some(p) if p.dwCurrentState != SERVICE_STOPPED => {
@@ -100,6 +194,8 @@ fn stop(s: &Sc) {
 /// Copies `from` over `to`, a few times while the old binary is still held by a process that is ending.
 fn copy_binary(from: &std::path::Path, to: &std::path::Path) -> Result<(), String> {
     let mut last = String::new();
+    // allow(product-polling): a retry after a failed copy, 200 ms apart and 5 s at most, while the process that held
+    // the old binary finishes ending.
     for _ in 0..25 {
         match std::fs::copy(from, to) {
             Ok(_) => return Ok(()),
@@ -279,6 +375,25 @@ pub fn install(clients: &[PathBuf], trust: &[String], trust_pq: &[String]) -> Re
     // SAFETY: an open service, no arguments.
     unsafe { StartServiceW(s.0, None) }.map_err(|e| format!("starting the service: {e}"))?;
     let deadline = Instant::now() + Duration::from_secs(15);
+    // Told as it runs, or as it stops instead (a start that failed says so at once rather than after 15 s).
+    loop {
+        match told(
+            s.0,
+            SERVICE_NOTIFY_RUNNING | SERVICE_NOTIFY_STOPPED,
+            deadline,
+        ) {
+            Told::Yes(status) if status.dwCurrentState == SERVICE_RUNNING => return Ok(()),
+            Told::Yes(_) => {
+                if process_status(&s).is_some_and(|p| p.dwCurrentState == SERVICE_STOPPED) {
+                    return Err("the service stopped as it started (its log says why)".into());
+                }
+            }
+            Told::TimedOut => return Err("the service did not start within 15 s".into()),
+            Told::Cannot => break,
+        }
+    }
+    // allow(product-polling): only where the manager will not tell (NotifyServiceStatusChange refused): looked at
+    // every 200 ms, 15 s at most.
     while Instant::now() < deadline {
         if process_status(&s).is_some_and(|p| p.dwCurrentState == SERVICE_RUNNING) {
             return Ok(());
@@ -307,6 +422,8 @@ pub fn uninstall() -> Result<(), String> {
     }
     let home = home();
     let mut last = None;
+    // allow(product-polling): a retry after a failed removal, 200 ms apart and 5 s at most, while the processes that
+    // held the folder's files finish ending.
     for _ in 0..25 {
         match std::fs::remove_dir_all(&home) {
             Ok(()) => {
@@ -409,17 +526,22 @@ fn report(state: SERVICE_STATUS_CURRENT_STATE, exit: u32) {
     }
 }
 
-/// Wakes the supervisor (a stop, or the console moving to another session).
+/// Wakes the supervisor (a stop, the console moving to another session, the helper ending, an uninstall asked).
 pub fn wake() {
     *WAKE.0.lock() = true;
     WAKE.1.notify_all();
 }
 
-/// Waits up to `limit` for a wake.
-pub fn sleep(limit: Duration) {
+/// Waits for a wake, or up to `limit` when one is given.
+pub fn sleep(limit: Option<Duration>) {
     let mut woken = WAKE.0.lock();
     if !*woken {
-        WAKE.1.wait_for(&mut woken, limit);
+        match limit {
+            Some(limit) => {
+                WAKE.1.wait_for(&mut woken, limit);
+            }
+            None => WAKE.1.wait(&mut woken),
+        }
     }
     *woken = false;
 }

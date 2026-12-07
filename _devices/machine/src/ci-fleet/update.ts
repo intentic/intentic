@@ -14,8 +14,6 @@ import { FLEET_BINARY } from "./paths.js";
    happens. A version that failed is not tried again for an hour. */
 
 const RETRY_MS = 60 * 60_000;
-// How often an update that waits for the service to be idle looks again.
-const IDLE_LOOK_MS = 5_000;
 
 const isRelease = (version: string): boolean => version !== DEV_VERSION && version !== "0.0.0";
 
@@ -26,13 +24,8 @@ export interface Updater {
 export const createUpdater = (context: FleetContext, own: string, exit: () => void, binary: string = FLEET_BINARY): Updater => {
     const tried = new Map<string, number>();
     let underway = false;
-    const exitWhenIdle = (): void => {
-        if (context.busy.count() === 0) {
-            exit();
-            return;
-        }
-        setTimeout(exitWhenIdle, IDLE_LOOK_MS);
-    };
+    // The moment the last request or pass lets go (context.ts `busy`), where it was looked for every 5 s.
+    const exitWhenIdle = (): void => void context.busy.idle().then(exit);
     const update = async (version: string): Promise<void> => {
         const next = `${binary}.next`;
         try {

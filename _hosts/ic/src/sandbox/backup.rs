@@ -10,6 +10,7 @@ use crate::record::{self, Phase};
 use crate::sandbox::at_rest;
 use crate::sandbox::backup_repo::{self, Location};
 use crate::sandbox::backup_seal::{self, KeyPlan, TargetKey};
+use crate::sandbox::backup_target::{self, Identity, Opened, NO_REPOSITORY};
 use crate::sandbox::inside::{self, Read};
 use crate::sandbox::lock::{self, Wait};
 use crate::sandbox::side::{self, Side, Unattended};
@@ -28,7 +29,11 @@ image (RESTIC_IMAGE below), so nothing is installed on the host.
 
 Since 2026-11-11 a backup is self-contained: each snapshot also carries the sandbox's at-rest key, sealed under the backup
 password (backup_seal.rs), so the repository and its key are all a restore on another machine, or into another sandbox,
-needs. And the repository may live elsewhere: a folder or a restic URL saved per sandbox (backup_repo.rs). */
+needs. And the repository may live elsewhere: a folder or a restic URL saved per sandbox (backup_repo.rs).
+
+Since 2026-12-07 a backup goes into the repository it went into before or nowhere (backup_target.rs): ic makes no folder
+but its own, runs `restic init` only where restic says there is no repository and none was ever backed up into, and
+stops when a folder's drive is not mounted, or the repository there is another one. */
 
 const RESTIC_IMAGE: &str =
     "restic/restic:0.19.1@sha256:136600b6ff6843d61d355f7f71f460a166429f35de6fd11b568fece3c9a4d510";
@@ -323,9 +328,6 @@ fn has_backups(slug: &str, location: &Location) -> bool {
     }
 }
 
-/// restic's exit code for "there is no repository there" (restic 0.17 and later).
-const NO_REPOSITORY: i32 = 10;
-
 /// `docker run` of restic with the repository and key mounted, running `script` in the image's shell (restic's image
 /// is Alpine) so a folder repository can be handed back to this user afterwards. A folder repository runs with no
 /// network at all; a remote one gets the default network, the NAMES of the credential variables set here (docker copies
@@ -337,6 +339,39 @@ fn restic(
     script: &str,
     log: &Log,
 ) -> Result<docker::Bounded> {
+    restic_run(slug, repo, mounts, script, log, Writes::Yes)
+}
+
+/// Whether a restic run may write into a folder repository, which is then handed back to this user (`chown -R`, a
+/// walk of every file in it: not paid for a run that only reads).
+#[derive(Clone, Copy, PartialEq, Eq)]
+enum Writes {
+    Yes,
+    No,
+}
+
+fn restic_run(
+    slug: &str,
+    repo: &Repo,
+    mounts: &[String],
+    script: &str,
+    log: &Log,
+    writes: Writes,
+) -> Result<docker::Bounded> {
+    // Never made here, and never left for docker to make (a bind of a missing folder creates it): a folder that is
+    // missing is a drive that is not mounted (backup_target.rs). ic's own is made before this.
+    if let Location::Folder(path) = &repo.location {
+        if !path.is_dir() {
+            bail!(
+                "{}",
+                target_refused(
+                    slug,
+                    &repo.location,
+                    &format!("{} is not there", path.display())
+                )
+            );
+        }
+    }
     let here = side::here();
     let name = worker_name(slug, &here);
     docker::quiet(&["rm", "-f", &name]);
@@ -349,7 +384,6 @@ fn restic(
     let mut setup: Vec<String> = Vec::new();
     match &repo.location {
         Location::Folder(path) => {
-            std::fs::create_dir_all(path)?;
             setup.extend([
                 "--network".to_string(),
                 "none".to_string(),
@@ -379,7 +413,7 @@ fn restic(
         ""
     };
     let chown = owner_ids()
-        .filter(|_| !repo.location.is_remote())
+        .filter(|_| !repo.location.is_remote() && writes == Writes::Yes)
         .map(|ids| format!(" ; status=$?; chown -R {ids} /repo; exit $status"))
         .unwrap_or_default();
     let full_script = format!("{ssh}{script}{chown}");
@@ -456,7 +490,7 @@ pub fn backup_script(
         None => (String::new(), String::new()),
     };
     format!(
-        "(restic cat config >/dev/null 2>&1 || restic init >/dev/null) && {stage_key}restic backup --json --quiet --host {} --tag intentic --tag {} --exclude-caches{exclude_args} {paths}{key_path}",
+        "{stage_key}restic backup --json --quiet --host {} --tag intentic --tag {} --exclude-caches{exclude_args} {paths}{key_path}",
         quoted(slug),
         quoted(reason),
     )
@@ -475,6 +509,117 @@ fn snapshot_of(stdout: &str) -> Option<String> {
         })
 }
 
+/// The sentence a backup refused for its repository stops with: one line, since the machine agent's daily round logs
+/// a failed run's last line. Pure.
+fn target_refused(slug: &str, location: &Location, why: &str) -> String {
+    format!(
+        "Nothing was backed up: {slug}'s backup repository {} cannot be used ({why}). Nothing was written anywhere else; \
+         mount it and back up again, or choose another with `ic sandbox backup {slug} --repo <where>`.",
+        location.spelled()
+    )
+}
+
+/// Make sure `repo` is the repository this sandbox backs up into, before anything is written (backup_target.rs): ic's
+/// own folder is made when missing and no other is, a folder on another filesystem than recorded is refused, restic is
+/// asked what is there, a repository is made only where restic says there is none and none was backed up into before,
+/// and what it is gets recorded. ic's own folder is under its home, on this machine's own disk, which is never
+/// unmounted: there the rules only record, and a repository deleted by hand is made again.
+fn open_repository(slug: &str, repo: &Repo, log: &Log) -> Result<()> {
+    let home = intentic_home();
+    let known = backup_target::recorded_in(&home, slug, &repo.location);
+    let ours = repo.location == Location::Folder(repo_dir(slug));
+    let rules = if ours { None } else { known.as_ref() };
+    let mut filesystem = None;
+    if let Location::Folder(path) = &repo.location {
+        if ours && !path.is_dir() {
+            std::fs::create_dir_all(path)?;
+        }
+        let exists = path.is_dir();
+        filesystem = exists.then(|| backup_target::filesystem_of(path)).flatten();
+        if let Some(why) =
+            backup_target::folder_problem(path, exists, ours, rules, filesystem.as_deref())
+        {
+            bail!("{}", target_refused(slug, &repo.location, &why));
+        }
+    }
+    let expected = !ours && last_full(slug, &repo.location).is_some();
+    let asked = restic_run(slug, repo, &[], "restic cat config", log, Writes::No)?;
+    let config = backup_target::config_of(
+        (!asked.timed_out).then_some(asked.code).flatten(),
+        &asked.stdout,
+    );
+    let id = match backup_target::opened(rules, expected, config) {
+        Ok(Opened::Use(id)) => id,
+        Ok(Opened::Initialise) => {
+            let made = restic(
+                slug,
+                repo,
+                &[],
+                "restic init >/dev/null && restic cat config",
+                log,
+            )?;
+            match backup_target::config_of(
+                (!made.timed_out).then_some(made.code).flatten(),
+                &made.stdout,
+            ) {
+                backup_target::Config::Found(id) => id,
+                _ => bail!(
+                    "{}",
+                    target_refused(
+                        slug,
+                        &repo.location,
+                        &format!(
+                            "restic could not make a repository there; its log is {}",
+                            log.path.display()
+                        )
+                    )
+                ),
+            }
+        }
+        Err(why) => bail!(
+            "{}",
+            target_refused(
+                slug,
+                &repo.location,
+                &format!("{why}; restic's log is {}", log.path.display())
+            )
+        ),
+    };
+    let identity = Identity {
+        repo: repo.location.spelled(),
+        repository_id: id,
+        filesystem: filesystem
+            .or_else(|| known.as_ref().and_then(|known| known.filesystem.clone())),
+    };
+    if known.as_ref() != Some(&identity) {
+        if let Err(Fail(why)) = backup_target::record_in(&home, slug, &identity) {
+            crate::ui::warn(&format!(
+                "{slug}'s backup repository was not recorded, so a later run cannot tell it from another: {why}"
+            ));
+        }
+    }
+    Ok(())
+}
+
+/// Why a folder repository this sandbox has backed up into is not there now, if it is not: what a run that would only
+/// read it, or skip it, says rather than "no backups yet".
+fn folder_gone(slug: &str, location: &Location) -> Option<String> {
+    let Location::Folder(path) = location else {
+        return None;
+    };
+    if *path == repo_dir(slug) {
+        return None;
+    }
+    let backed_up = backup_target::recorded_in(&intentic_home(), slug, location).is_some()
+        || last_full(slug, location).is_some();
+    (backed_up && !path.join("config").exists()).then(|| {
+        format!(
+            "{slug}'s backup repository {} is not there, so the drive or share it is on is not mounted",
+            path.display()
+        )
+    })
+}
+
 /// Take a backup into `location`. Returns the snapshot id. The caller holds the sandbox's lock.
 fn take(slug: &str, scope: Scope, reason: &str, location: Location) -> Result<String> {
     let (work, history) = sources(slug);
@@ -490,6 +635,7 @@ fn take(slug: &str, scope: Scope, reason: &str, location: Location) -> Result<St
         location,
         key: ensure_key(slug)?,
     };
+    open_repository(slug, &repo, &log)?;
     let sealed = sealed_key(slug, &container, &repo, &log);
     let staged = !container.is_empty() && stage_database(&container);
     let mounts = vec![
@@ -722,6 +868,18 @@ pub fn run(slug: Option<String>, repo: Option<String>, auto: bool, as_json: bool
         let location = (raw.trim() != DEFAULT_REPO)
             .then(|| backup_repo::parse(raw))
             .transpose()?;
+        if let Some(Location::Folder(path)) = &location {
+            if !path.is_dir() {
+                bail!(
+                    "{}",
+                    crate::ui::explain(
+                        &format!("Nothing was changed: {} does not exist.", path.display()),
+                        Some("ic never makes a backup folder outside its own: one that is missing is a drive or share that is not mounted, and making it would put the backups on this machine's own disk."),
+                        Some("mount the drive, make the folder on it, then run this again."),
+                    )
+                );
+            }
+        }
         backup_repo::save(&slug, location.as_ref())?;
         if !as_json {
             crate::ui::note(&format!(
@@ -831,6 +989,10 @@ pub fn before_swap(slug: &str) {
         return;
     };
     if !has_backups(slug, &location) {
+        if let Some(why) = folder_gone(slug, &location) {
+            crate::ui::warn(&format!("no backup before the swap: {why}."));
+            return;
+        }
         if let Some(why) = fell_back {
             crate::ui::warn(&format!(
                 "no backup before the swap: {slug}'s saved repository {why}, and there are none there yet."
@@ -873,6 +1035,16 @@ pub fn list(slug: Option<String>, as_json: bool) -> Result<()> {
     };
     // A folder says whether it is a repository; a remote one is asked (restic answers NO_REPOSITORY for none), since
     // it may hold backups this machine never stamped (another machine's, or ones taken before it was saved here).
+    if let Some(why) = folder_gone(&slug, &location) {
+        bail!(
+            "{}",
+            crate::ui::explain(
+                &format!("{slug}'s backups could not be read."),
+                Some(&why),
+                Some("mount it, then run this again.")
+            )
+        );
+    }
     let empty_folder = matches!(&location, Location::Folder(path) if !path.join("config").exists());
     if empty_folder || !key_path(&slug).is_file() {
         none_yet(&location);
@@ -1349,10 +1521,40 @@ mod tests {
             !script.contains("'/src/history/worktrees'") && !script.contains("'/src/history/gits'"),
             "{script}"
         );
-        // A repository that does not exist yet is made first.
+        // The backup never makes a repository: open_repository decides that first, and only where restic says there
+        // is none (backup_target.rs).
+        assert!(script.starts_with("restic backup "), "{script}");
         assert!(
-            script.starts_with("(restic cat config >/dev/null 2>&1 || restic init >/dev/null) && "),
+            !script.contains("init") && !script.contains("cat config"),
             "{script}"
+        );
+    }
+
+    /* THE BUG THIS GUARDS (2026-12-07): a missing folder repository was made, by ic or by docker's bind, on whatever
+    disk held its path: an unmounted share's empty mount point. */
+    #[test]
+    fn a_missing_folder_repository_stops_a_run_before_docker_is_asked_and_says_so_in_one_line() {
+        let dir = tempfile::tempdir().unwrap();
+        let log_path = dir.path().join("backup-test.log");
+        std::fs::write(&log_path, "").unwrap();
+        let log = Log::append(&log_path).unwrap();
+        let gone = dir.path().join("nas").join("work");
+        let repo = Repo {
+            location: Location::Folder(gone.clone()),
+            key: dir.path().join("key"),
+        };
+        let Err(Fail(said)) = restic("work", &repo, &[], "restic snapshots", &log) else {
+            panic!("a missing folder ran restic");
+        };
+        assert!(!gone.exists(), "nothing made it");
+        assert!(!said.contains('\n'), "{said}");
+        assert!(
+            said.starts_with("Nothing was backed up: work's backup repository"),
+            "{said}"
+        );
+        assert!(
+            said.contains("is not there") && said.contains("--repo <where>"),
+            "{said}"
         );
     }
 

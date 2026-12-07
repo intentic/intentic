@@ -62,6 +62,7 @@ export const useAttentionMine = () => {
             ...ATTENTION_QUERY,
             // Through the same gate as Home's readings, so the tile's interval and Home's poll make one call between them.
             queryFn: () => attentionRead(scope),
+            // allow(product-polling): a tile mostly stands in another sandbox, whose daemon this window holds no event stream to; enabled only on screen
             refetchInterval: ATTENTION_EVERY_MS,
             staleTime: ATTENTION_SHARED_MS,
             // Asked only while a window shows it, as Home's readings are.

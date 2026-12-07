@@ -154,12 +154,12 @@ export const createReachReporter = (
         });
     };
 
-    // Probes until its own address answers or the give-up window is spent, backing off between misses.
     const watch = async (signal: AbortSignal): Promise<void> => {
         const deadline = Date.now() + REACH_GIVE_UP_MS;
         const backoff = createBackoff({ floorMs: MIN_BACKOFF_MS, capMs: MAX_BACKOFF_MS });
         // Says "checking" before the first probe resolves, so the page knows a daemon exists and is testing itself.
         await tell("checking", undefined, true);
+        // allow(product-polling): retry backoff probing the public address until it answers or the give-up window is spent.
         while (!signal.aborted) {
             const verdict = await probeSelf(publicUrl, expectedId, signal);
             if (signal.aborted) {

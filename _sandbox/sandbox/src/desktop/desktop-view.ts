@@ -4,6 +4,7 @@ import type { WSContext } from "hono/ws";
 import { z } from "zod";
 import { redeemTicket } from "../auth/tokens/ws-tickets.js";
 import { regionsEqual, type Region } from "../browser/cast/region.js";
+import { watchXEvents } from "../browser/events/x-events.js";
 import { encodeVideo, frameGate, type FrameGate, startVideocast, type Videocast, type VideoFrame } from "../browser/cast/videocast.js";
 import type { XInput } from "../browser/cast/xinput.js";
 import type { Services } from "../composition.js";
@@ -11,6 +12,7 @@ import {
     agentDesktop,
     type AgentDesktop,
     desktopWatched,
+    onDesktopWindows,
     OWNER_IDLE_MS,
     ownerDriving,
     ownerHandedBack,
@@ -27,12 +29,6 @@ import { type DesktopMedia, desktopPicture } from "./desktop-media.js";
  * media=1 in the query, where castd serves the display: `media` (desktop-media.ts) instead of video, and input on the media socket. */
 
 type Socket = WSContext;
-
-// How often a window's view asks where its window is now: a dragged window's picture catches up within this.
-const FOLLOW_MS = 750;
-// How many looks in a row may find a window off the window manager's list before it counts as closed. One could be a
-// list read a moment before the window joined it; a window that is still off it on the next look is gone.
-const UNLISTED_LOOKS = 2;
 
 // Every message the view sends, read at the socket: a frame of any other shape is dropped, never replayed.
 const MouseMessageSchema = z.object({
@@ -149,6 +145,86 @@ const startRegion = async (desk: AgentDesktop, only: string | undefined): Promis
     return place === undefined || place === "gone" ? (only === undefined ? wholeScreen(desk.display) : undefined) : windowRegion(place, desk.display);
 };
 
+// How many looks in a row may find a window off the window manager's list before it counts as closed, for a window the
+// list never named while the view watched it: one look could be of a list read a moment before the window joined it.
+// A window the list did name is gone at the first look that finds it off.
+const UNLISTED_LOOKS = 2;
+
+export interface WindowFollower {
+    // One look now (and one more for each burst of events that came in during it).
+    readonly follow: () => Promise<void>;
+    readonly stop: () => void;
+}
+
+// Follows one window for its view: looks where it is on each event that says it may have moved, the window's own
+// (ConfigureNotify, the synthetic one the window manager sends on a move included; UnmapNotify, DestroyNotify) and the
+// window manager's list changing. `moved` hears each new place, `gone` that it closed; a look while `paused` waits for
+// the next one. A read that failed for another reason changes nothing, and the next event asks again.
+const windowFollower = (
+    desk: AgentDesktop,
+    id: string,
+    on: { readonly moved: (region: Region) => void; readonly gone: () => void; readonly paused: () => boolean; readonly first: Region | undefined },
+): WindowFollower => {
+    let stopped = false;
+    let following = false;
+    let again = false;
+    let unlisted = 0;
+    let seenListed = false;
+    let last = on.first;
+    const look = async (): Promise<void> => {
+        const listed = windowListed(id);
+        seenListed ||= listed === true;
+        unlisted = listed === false ? unlisted + 1 : 0;
+        const place = listed === false && (seenListed || unlisted >= UNLISTED_LOOKS) ? "gone" : await readWindowPlace(desk.display, id);
+        if (stopped || place === undefined) {
+            return;
+        }
+        if (place === "gone") {
+            on.gone();
+            return;
+        }
+        const next = windowRegion(place, desk.display);
+        if (last === undefined || !regionsEqual(last, next)) {
+            last = next;
+            on.moved(next);
+        }
+    };
+    const follow = async (): Promise<void> => {
+        if (following) {
+            again = true;
+            return;
+        }
+        following = true;
+        try {
+            // Looks back to back only while events keep coming in during them.
+            for (;;) {
+                again = false;
+                await look();
+                if (!again || stopped) {
+                    return;
+                }
+            }
+        } finally {
+            following = false;
+        }
+    };
+    const moved = (): void => {
+        if (!stopped && !on.paused()) {
+            void follow();
+        }
+    };
+    const stopEvents = watchXEvents(desk.display.name, id, ["structure"], moved, moved);
+    const stopList = onDesktopWindows(moved);
+    return {
+        follow,
+        stop: () => {
+            stopped = true;
+            stopEvents?.();
+            stopList();
+        },
+    };
+};
+
 // Text as typed, split on newlines here rather than trusted to the writer: a newline is Return, never a second xdotool
 // command.
 const typeLines = (input: XInput, text: string): void => {
@@ -232,9 +308,8 @@ export const createDesktopViewRoute = (services: Services) =>
         // The part of the screen the picture is, and the origin a pointer event is moved by. Undefined until a
         // window's view has found its window.
         let region: Region | undefined;
-        let follower: ReturnType<typeof setInterval> | undefined;
-        let following = false;
-        let unlisted = 0;
+        // Follows a window's view's window (windowFollower); stopped with the view.
+        let follower: WindowFollower | undefined;
         let unwatch: (() => void) | undefined;
         // castd's media path, when the viewer asked and castd answers: no video and no XTEST here then.
         let media: DesktopMedia | undefined;
@@ -290,7 +365,7 @@ export const createDesktopViewRoute = (services: Services) =>
             }
             closed = true;
             clearTimeout(lapse);
-            clearInterval(follower);
+            follower?.stop();
             media?.stop();
             gate?.stop();
             cast?.stop();
@@ -311,39 +386,6 @@ export const createDesktopViewRoute = (services: Services) =>
             ws.send(JSON.stringify({ type: "gone" }));
             cleanup();
             ws.close(1000, "window closed");
-        };
-
-        // Asks where the window is now; a move or a resize restarts the stream on its new place, announced by its own
-        // `ready`. A read that failed for another reason changes nothing, and the next look asks again.
-        const follow = async (ws: Socket): Promise<void> => {
-            const at = desk;
-            const id = only;
-            if (at === undefined || id === undefined || closed || following) {
-                return;
-            }
-            following = true;
-            try {
-                unlisted = windowListed(id) === false ? unlisted + 1 : 0;
-                const place = unlisted >= UNLISTED_LOOKS ? "gone" : await readWindowPlace(at.display, id);
-                if (closed) {
-                    return;
-                }
-                if (place === "gone") {
-                    gone(ws);
-                    return;
-                }
-                if (place === undefined) {
-                    return;
-                }
-                const next = windowRegion(place, at.display);
-                if (region !== undefined && regionsEqual(region, next)) {
-                    return;
-                }
-                region = next;
-                play(ws);
-            } finally {
-                following = false;
-            }
         };
 
         const raise = (): Promise<void> => raiseWindow(desk, only, services);
@@ -415,15 +457,16 @@ export const createDesktopViewRoute = (services: Services) =>
                     return;
                 }
                 // The first look finds the window (or that it is gone), and the stream starts there; later looks follow it.
-                await follow(ws);
-                if (closed) {
-                    return;
-                }
-                follower = setInterval(() => {
-                    if (!paused) {
-                        void follow(ws);
-                    }
-                }, FOLLOW_MS);
+                follower = windowFollower(at, only, {
+                    first: region,
+                    moved: (next) => {
+                        region = next;
+                        play(ws);
+                    },
+                    gone: () => gone(ws),
+                    paused: () => paused,
+                });
+                await follower.follow();
             },
             onMessage: (event, ws) => {
                 if (closed) {
@@ -445,6 +488,8 @@ export const createDesktopViewRoute = (services: Services) =>
                     case "resume":
                         paused = false;
                         play(ws);
+                        // What moved while paused was not followed: one look now.
+                        void follower?.follow();
                         return;
                     case "keyframe":
                         gate?.askKey();

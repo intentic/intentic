@@ -1,12 +1,10 @@
 import { type ChildProcess, spawn } from "node:child_process";
 import { existsSync } from "node:fs";
-import { Socket } from "node:net";
-import { createInterface } from "node:readline";
-import { pollUntil } from "@intentic/base/async";
 import { exec } from "@intentic/base/git";
 import { type Desktop, DesktopError, desktop } from "@intentic/desktop-automation";
 import type { DesktopState, DesktopWindow } from "@intentic/sandbox-contract/schemas/terminal";
 import { adoptDisplay, type Display, displayOf, ensureDisplay } from "../browser/cast/display.js";
+import { watchXEvents } from "../browser/events/x-events.js";
 import { publishRuntimeChange } from "../seams/runtime-feed.js";
 import { desktopShellPrefix, ensureDesktopBus, screenEnv } from "./desktop-bus.js";
 
@@ -32,6 +30,22 @@ export const desktopAvailable = (): boolean => REQUIRED.every((path) => existsSy
 // nothing and wmctrl has nothing to ask: it is what makes the display a desktop.
 const managers = new Map<string, ChildProcess>();
 
+// Whoever waits on the desktop's windows: a window's view following its window off the list, a use waiting for the
+// window manager. Told each time the list or the focus changes, the root's watch ends, or the window manager exits.
+const moved = new Set<() => void>();
+
+const tellMoved = (): void => {
+    for (const listener of moved) {
+        listener();
+    }
+};
+
+/** Calls `listener` each time the desktop's windows may have changed (one opened, closed or took the focus); answers how to stop. */
+export const onDesktopWindows = (listener: () => void): (() => void) => {
+    moved.add(listener);
+    return () => moved.delete(listener);
+};
+
 const managerRunning = (display: Display): boolean => {
     const running = managers.get(display.name);
     return running !== undefined && running.exitCode === null && running.signalCode === null;
@@ -46,19 +60,28 @@ const startWindowManager = (display: Display): void => {
     // its display is, so a crashed daemon's group going with it leaves the desktop whole.
     const child = spawn("openbox", [], { env: { ...process.env, DISPLAY: display.name }, stdio: "ignore", detached: true });
     // Not installed until the sandbox is rebuilt with the browser pack: the desktop still works, undecorated.
-    child.on("error", () => managers.delete(display.name));
+    child.on("error", () => {
+        managers.delete(display.name);
+        tellMoved();
+    });
+    // Exited (another manager already holds the screen): a use waiting for it to take the screen waits no longer.
+    child.on("exit", tellMoved);
     child.unref();
     managers.set(display.name, child);
 };
 
 /* What is on the desktop: which windows, off the window manager's client list (_NET_CLIENT_LIST on the root, the list
-   wmctrl reads), and which of them has the keyboard (_NET_ACTIVE_WINDOW). Watched rather than polled: `xprop -spy`
-   prints both once when it starts and again each time either changes, so the rail tile and the view hear of a window as
-   it opens, closes or takes the focus, and an idle desktop costs one sleeping process. It is what tells an empty desktop,
-   which is all black, from a picture that never arrived. */
+   wmctrl reads), and which of them has the keyboard (_NET_ACTIVE_WINDOW). Watched rather than polled: xev hears every
+   property change on the root (x-events.ts), and a change to either is read once with xprop, so the rail tile and the
+   view hear of a window as it opens, closes or takes the focus, and an idle desktop costs one sleeping process. It is
+   what tells an empty desktop, which is all black, from a picture that never arrived.
 
-// The ids one line of the spy names ("…: window id # 0x400024, 0x400031"), as numbers, none on an empty desktop. Numbers
-// because the spy spells an id 0x400024 and wmctrl 0x00400024. Undefined for anything else, "not found" included: a
+   Not `xprop -spy` on the two properties, as before 2026-12-07: a spy started before openbox has made the two atoms (a
+   fresh display, where both start together) answers "no such atom" once and is deaf for good, which left the list
+   unknown and every first use of the desktop waiting out MANAGER_WAIT_MS (measured). */
+
+// The ids one line of xprop names ("…: window id # 0x400024, 0x400031"), as numbers, none on an empty desktop. Numbers
+// because xprop spells an id 0x400024 and wmctrl 0x00400024. Undefined for anything else, "not found" included: a
 // display with no window manager on it has no list to read.
 export const clientIds = (line: string): readonly number[] | undefined => {
     const list = /^_NET_CLIENT_LIST\(WINDOW\): window id #(.*)$/.exec(line.trim());
@@ -67,64 +90,111 @@ export const clientIds = (line: string): readonly number[] | undefined => {
 
 export const clientCount = (line: string): number | undefined => clientIds(line)?.length;
 
-// The window with the keyboard, off the same spy; 0 when none has it, undefined for a line about something else.
+// The window with the keyboard, off the same read; 0 when none has it, undefined for a line about something else.
 export const activeWindow = (line: string): number | undefined => {
     const active = /^_NET_ACTIVE_WINDOW\(WINDOW\): window id # (0x[0-9a-f]+)/i.exec(line.trim());
     return active?.[1] === undefined ? undefined : Number(active[1]);
 };
 
 const XPROP = "/usr/bin/xprop";
+const ROOT_ATOMS: ReadonlySet<string> = new Set(["_NET_CLIENT_LIST", "_NET_ACTIVE_WINDOW"]);
+// A display that stopped answering must not hold a read of its root forever.
+const ROOT_READ_MS = 3_000;
 
 let clients: readonly number[] | undefined;
 let active: number | undefined;
-let watcher: ChildProcess | undefined;
+// The watch on the root's properties, while there is one: its stop.
+let watcher: (() => void) | undefined;
 
 const sameIds = (left: readonly number[] | undefined, right: readonly number[]): boolean =>
     left !== undefined && left.length === right.length && left.every((id, index) => id === right[index]);
+
+// One line of a read of the root: the list (the first one too, which is what a use waits for, managerUp) or the focus.
+const heardRoot = (display: Display, line: string): void => {
+    const ids = clientIds(line);
+    if (ids !== undefined) {
+        if (!sameIds(clients, ids)) {
+            clients = ids;
+            publishRuntimeChange("desktop");
+            followTitles(display);
+            tellMoved();
+        }
+        return;
+    }
+    const focus = activeWindow(line);
+    if (focus !== undefined && focus !== active) {
+        active = focus;
+        publishRuntimeChange("desktop");
+        tellMoved();
+    }
+};
+
+// One read at a time, and one more for a change that came in during it, each for the watch that asked.
+let reading = false;
+let readAgain = false;
+
+const readRoot = async (display: Display, watch: () => void): Promise<void> => {
+    if (reading) {
+        readAgain = true;
+        return;
+    }
+    reading = true;
+    try {
+        do {
+            readAgain = false;
+            const read = await exec(XPROP, ["-root", "_NET_CLIENT_LIST", "_NET_ACTIVE_WINDOW"], {
+                env: { ...process.env, DISPLAY: display.name },
+                timeout: ROOT_READ_MS,
+            })
+                // allow(silent-catch): a display that did not answer leaves what was heard last; its next change reads again.
+                .catch(() => undefined);
+            if (watcher !== watch) {
+                return;
+            }
+            for (const line of read?.stdout.split("\n") ?? []) {
+                heardRoot(display, line);
+            }
+        } while (readAgain);
+    } finally {
+        reading = false;
+    }
+};
 
 const watchWindows = (display: Display): void => {
     if (watcher !== undefined || !existsSync(XPROP)) {
         return;
     }
-    const child = spawn(XPROP, ["-root", "-spy", "_NET_CLIENT_LIST", "_NET_ACTIVE_WINDOW"], {
-        env: { ...process.env, DISPLAY: display.name },
-        stdio: ["ignore", "pipe", "ignore"],
-    });
-    watcher = child;
-    createInterface({ input: child.stdout }).on("line", (line) => {
-        const ids = clientIds(line);
-        if (ids !== undefined) {
-            if (!sameIds(clients, ids)) {
-                clients = ids;
-                publishRuntimeChange("desktop");
+    const stop = watchXEvents(
+        display.name,
+        "root",
+        ["property"],
+        (event) => {
+            if (event.atom !== undefined && ROOT_ATOMS.has(event.atom)) {
+                void readRoot(display, stop ?? (() => undefined));
             }
-            return;
-        }
-        const focus = activeWindow(line);
-        if (focus !== undefined && focus !== active) {
-            active = focus;
-            publishRuntimeChange("desktop");
-        }
-    });
-    // Its display gone (or the spy itself), the list is nobody's: the next start of the desktop watches afresh.
-    child.on("error", () => undefined);
-    child.on("exit", () => {
-        if (watcher === child) {
-            watcher = undefined;
-            clients = undefined;
-            active = undefined;
-            publishRuntimeChange("desktop");
-        }
-    });
-    // A watcher never keeps the daemon, or a test that started the desktop, alive.
-    child.unref();
-    if (child.stdout instanceof Socket) {
-        child.stdout.unref();
+        },
+        // Its display gone (or the watch itself), the list is nobody's: the next start of the desktop watches afresh.
+        () => {
+            if (watcher === stop) {
+                watcher = undefined;
+                clients = undefined;
+                active = undefined;
+                publishRuntimeChange("desktop");
+                followTitles(display);
+                tellMoved();
+            }
+        },
+    );
+    if (stop === undefined) {
+        return;
     }
+    watcher = stop;
+    // What the root says already: a desktop adopted, or a window manager quicker than the watch.
+    void readRoot(display, stop);
 };
 
-// Whether the window manager still lists this window: undefined while there is no list to ask (the spy has not spoken
-// yet, or there is no window manager), which is not the same as gone.
+// Whether the window manager still lists this window: undefined while there is no list to ask (the root has not been
+// read yet, or there is no window manager), which is not the same as gone.
 export const windowListed = (id: string): boolean | undefined => (clients === undefined ? undefined : clients.includes(Number(id)));
 
 // The desktop as desktop-automation drives it: its display, its session bus and the image's cua-driver, which together
@@ -143,36 +213,87 @@ const readList = async (display: Display): Promise<DesktopWindow[] | undefined> 
     }
 };
 
-/* A title changes on the window, not on the root, so the spy never hears of it. While somebody has the view open the
-   list is read again every few seconds instead, and a change is pushed like any other; with nobody looking nothing
-   polls, and the next look reads it fresh anyway. */
+/* A title changes on the window, not on the root, so the root's watch never hears of it. While somebody has the view
+   open, each listed window is watched for its own name and class changing (an xev per window, its PropertyNotify), and
+   the list is read again on each change and pushed like any other; with nobody looking nothing is watched, and the next
+   look reads the list fresh anyway. */
 
-const RELIST_MS = 2_500;
+// The properties a listed window's title and app are read from (wmctrl's title, desktop-automation's app).
+const TITLE_ATOMS: ReadonlySet<string> = new Set(["WM_NAME", "_NET_WM_NAME", "WM_CLASS"]);
 
 // The list as last answered or pushed, as one string, so a read that finds the same list says nothing.
 let told: string | undefined;
 let viewers = 0;
-let relister: ReturnType<typeof setInterval> | undefined;
+// The watch on each listed window's title, by its id, kept only while a view is open.
+const titleWatches = new Map<number, () => void>();
+// A read under way, and whether a change came in during it: one read at a time, and one more after a burst.
+let relisting = false;
+let relistAgain = false;
 
 const relist = async (): Promise<void> => {
-    const display = displayOf(DESKTOP_KEY);
-    if (display === undefined) {
+    if (relisting) {
+        relistAgain = true;
         return;
     }
-    const list = await readList(display);
-    const said = list === undefined ? undefined : JSON.stringify(list);
-    if (said !== undefined && said !== told) {
-        told = said;
-        publishRuntimeChange("desktop");
+    relisting = true;
+    try {
+        do {
+            relistAgain = false;
+            const display = displayOf(DESKTOP_KEY);
+            const list = display === undefined ? undefined : await readList(display);
+            const said = list === undefined ? undefined : JSON.stringify(list);
+            if (said !== undefined && said !== told) {
+                told = said;
+                publishRuntimeChange("desktop");
+            }
+        } while (relistAgain);
+    } finally {
+        relisting = false;
+    }
+};
+
+// Keeps one title watch per listed window while a view is open, none otherwise: started for a window that joined the
+// list, ended for one that left it (or all of them, once the last view closes or the list is gone).
+const followTitles = (display: Display): void => {
+    const wanted = viewers > 0 ? new Set(clients ?? []) : new Set<number>();
+    for (const [id, stop] of titleWatches) {
+        if (!wanted.has(id)) {
+            stop();
+            titleWatches.delete(id);
+        }
+    }
+    for (const id of wanted) {
+        if (titleWatches.has(id)) {
+            continue;
+        }
+        const stop = watchXEvents(
+            display.name,
+            `0x${id.toString(16)}`,
+            ["property"],
+            (event) => {
+                if (event.atom !== undefined && TITLE_ATOMS.has(event.atom)) {
+                    void relist();
+                }
+            },
+            // The window is gone, which the list says by itself; a later change of the list watches what is left.
+            () => {
+                if (titleWatches.get(id) === stop) {
+                    titleWatches.delete(id);
+                }
+            },
+        );
+        if (stop !== undefined) {
+            titleWatches.set(id, stop);
+        }
     }
 };
 
 // One open desktop view, for as long as the returned release is not called.
 export const desktopWatched = (): (() => void) => {
     viewers += 1;
-    if (relister === undefined) {
-        relister = setInterval(() => void relist(), RELIST_MS);
-        relister.unref();
+    const display = displayOf(DESKTOP_KEY);
+    if (display !== undefined) {
+        followTitles(display);
     }
     let released = false;
     return () => {
@@ -181,9 +302,14 @@ export const desktopWatched = (): (() => void) => {
         }
         released = true;
         viewers -= 1;
-        if (viewers === 0) {
-            clearInterval(relister);
-            relister = undefined;
+        const at = displayOf(DESKTOP_KEY);
+        if (at !== undefined) {
+            followTitles(at);
+        } else if (viewers === 0) {
+            for (const stop of titleWatches.values()) {
+                stop();
+            }
+            titleWatches.clear();
         }
     };
 };
@@ -231,16 +357,30 @@ export interface AgentDesktop {
 /* A window mapped while openbox is still taking the screen is never managed: it stays unmapped and off the client list
    for good, so the first program an agent starts on a desktop just started could never be seen, listed or clicked.
    Measured 2026-11-20: 14 of 20 xmessage windows started together with openbox were lost, none of 70 started once the
-   root carried openbox's client list (about 30 ms after its start). So a use waits for that list, which the spy hears,
-   unless there is no spy to hear it (no xprop) or no window manager starting (openbox absent, or exited because another
-   one already holds the screen, whose list the spy then reads at once). */
+   root carried openbox's client list (about 30 ms after its start). So a use waits for that list, which the root's
+   watch hears, unless there is no watch to hear it (no xprop or xev) or no window manager starting (openbox absent, or
+   exited because another one already holds the screen, whose list the watch then reads at once). */
 const MANAGER_WAIT_MS = 5_000;
-const MANAGER_POLL_MS = 20;
 
-const managerUp = async (display: Display): Promise<void> => {
-    await pollUntil(() => clients !== undefined || watcher === undefined || !managerRunning(display), {
-        intervalMs: MANAGER_POLL_MS,
-        timeoutMs: MANAGER_WAIT_MS,
+// Resolves once one of those holds, each of them told by the event that makes it so (tellMoved): the root's first list,
+// its watch's exit, the window manager's exit. Five seconds at most.
+const managerUp = (display: Display): Promise<void> => {
+    const up = (): boolean => clients !== undefined || watcher === undefined || !managerRunning(display);
+    if (up()) {
+        return Promise.resolve();
+    }
+    return new Promise((resolve) => {
+        const done = (): void => {
+            clearTimeout(deadline);
+            stop();
+            resolve();
+        };
+        const deadline = setTimeout(done, MANAGER_WAIT_MS);
+        const stop = onDesktopWindows(() => {
+            if (up()) {
+                done();
+            }
+        });
     });
 };
 
@@ -280,7 +420,7 @@ export const desktopState = async (): Promise<DesktopState> => {
     const list = await readList(display);
     if (list !== undefined) {
         state.list = list;
-        // The spy may not have spoken yet on a desktop just started or adopted; the list has, and counts the same windows.
+        // The root may not have been read yet on a desktop just started or adopted; the list has, and counts the same windows.
         state.windows ??= list.length;
         told = JSON.stringify(list);
     }
@@ -296,25 +436,43 @@ export const desktopState = async (): Promise<DesktopState> => {
 export const OWNER_IDLE_MS = 20_000;
 
 let ownerUntil = 0;
+// Views driving the desktop through input the daemon never sees (castd's media socket, desktop-media.ts): each holds the
+// desktop until it hands back or closes, however long since its last input.
+let openHolds = 0;
 
 export const ownerDriving = (forMs: number = OWNER_IDLE_MS, now: number = Date.now()): void => {
     ownerUntil = Math.max(ownerUntil, now + forMs);
+};
+
+/** Holds the desktop for the owner until the returned release is called, with no idle lapse. */
+export const ownerHoldOpen = (): (() => void) => {
+    openHolds += 1;
+    let released = false;
+    return () => {
+        if (!released) {
+            released = true;
+            openHolds -= 1;
+        }
+    };
 };
 
 export const ownerHandedBack = (): void => {
     ownerUntil = 0;
 };
 
-export const ownerHolds = (now: number = Date.now()): boolean => now < ownerUntil;
+export const ownerHolds = (now: number = Date.now()): boolean => openHolds > 0 || now < ownerUntil;
 
 export class DesktopHeldError extends DesktopError {}
 
 export const assertAgentMayDrive = (now: number = Date.now()): void => {
     if (ownerHolds(now)) {
+        const when =
+            openHolds > 0
+                ? "when they press Hand back or close their view"
+                : `about ${Math.ceil((ownerUntil - now) / 1_000)}s after their last input, or sooner if they press Hand back`;
         throw new DesktopHeldError(
             `Refused: the owner is using this desktop right now, from their view in the editor. Wait for them to hand it back ` +
-                `(about ${Math.ceil((ownerUntil - now) / 1_000)}s after their last input, or sooner if they press Hand back), then take a fresh screenshot: ` +
-                `the screen will have changed under you.`,
+                `(${when}), then take a fresh screenshot: the screen will have changed under you.`,
         );
     }
 };

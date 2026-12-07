@@ -22,7 +22,8 @@ pub fn format() -> MediaAudio {
 }
 
 /// Where the sound comes from. Runs on the audio thread ([`spawn`]): `open` when the first viewer turns sound on,
-/// `read` until nobody listens (checked every half second), then `close`.
+/// `read` until nobody listens (checked every 50 packets, half a second of sound), then `close`. While nobody listens
+/// the thread sleeps on the hub's `listeners` bell, rung by a viewer turning sound on.
 pub trait AudioSource: Send + 'static {
     /// Starts capturing; an error is logged and the open tried again two seconds later.
     fn open(&mut self) -> Result<(), String>;
@@ -261,18 +262,20 @@ mod opus {
                 .iter()
                 .any(|c| c.audio.load(Ordering::Relaxed))
         };
+        // allow(product-polling): retry backoff after the source failed to open (2 s, cut short when the last listener
+        // leaves or the pipeline stops); otherwise it sleeps on the `listeners` bell until a viewer turns sound on.
         loop {
+            // Until a viewer listens (at once if one does), or the pipeline stops.
+            hub.listeners
+                .wait_until(None, || hub.is_stopped() || want());
             // The pipeline stopped (`video::Video::stop`): so does the sound.
             if hub.is_stopped() {
                 return;
             }
-            if !want() {
-                std::thread::sleep(Duration::from_millis(200));
-                continue;
-            }
             if let Err(e) = source.open() {
                 log::warn!("{e}; retrying");
-                std::thread::sleep(Duration::from_secs(2));
+                hub.listeners
+                    .wait_until(Some(Duration::from_secs(2)), || hub.is_stopped() || !want());
                 continue;
             }
             log::info!("audio capture started");

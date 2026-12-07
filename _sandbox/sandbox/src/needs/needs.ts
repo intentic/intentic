@@ -344,9 +344,12 @@ export const createNeeds = (deps: NeedsDeps): Needs => {
         return checked === undefined || isGone(checked) ? { result: need.outcome ?? "It is done.", use: [] } : checked;
     };
 
-    const checkPass = async (fresh: boolean, heldOut: ReadonlySet<string>): Promise<void> => {
+    // Answers whether it left any need open; one being answered meanwhile counts, since its answer may leave it so.
+    const checkPass = async (fresh: boolean, heldOut: ReadonlySet<string>): Promise<boolean> => {
         deps.beginCheckPass?.(fresh);
-        for (const need of (await deps.store.all()).filter((entry) => isOpenNeed(entry) && !heldOut.has(entry.id))) {
+        const open = (await deps.store.all()).filter(isOpenNeed);
+        let settled = 0;
+        for (const need of open.filter((entry) => !heldOut.has(entry.id))) {
             const checked = await deps.kinds[need.subject.kind].check(need).catch((error: unknown) => {
                 deps.logger.warn({ err: error, need: need.id }, "needs: a check failed; it stays open");
                 return undefined;
@@ -356,7 +359,9 @@ export const createNeeds = (deps: NeedsDeps): Needs => {
             } else if (checked !== undefined) {
                 await settle(need.id, "met", checked.result, undefined, checked);
             }
+            settled += checked === undefined ? 0 : 1;
         }
+        return settled < open.length;
     };
 
     const passes = openNeedsPasses(deps, checkPass);

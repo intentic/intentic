@@ -1,3 +1,5 @@
+import { watch } from "node:fs";
+import { tmpdir } from "node:os";
 import { mapPool } from "@intentic/base/async";
 import { LEARNED_MIN_BYTES } from "@intentic/constants/memory-room";
 import { SIGNATURE_FILE } from "./learned-lines.js";
@@ -22,9 +24,20 @@ import { procUnits, type ScannedProcess, scanProcesses } from "../process-scan.j
    whose recent runs all stayed under the bar stops queueing.
 
    Sampled, not traced: a peak shorter than SAMPLE_MS can be missed, and pages shared between members count once per
-   member, so the figure errs high. Nothing here is on any command's path: a read that fails measures nothing. */
+   member, so the figure errs high. Nothing here is on any command's path: a read that fails measures nothing.
+
+   ONLY WHILE A COMMAND RUNS (2026-12-07). The scan walked every process every three seconds whether or not any agent
+   command ran: an idle sandbox read all of /proc twenty times a minute. Every runner's capture dir is made in the tmp
+   dir (`intentic-run-…`, tmux-run's mktemp and background-jobs.ts's job dir alike) just before its runner starts, so a dir
+   appearing there starts the sampling, and a look that finds no runner, past APPEAR_GRACE_MS of the last one appearing,
+   stops it. */
 
 const SAMPLE_MS = 3_000;
+// How long a capture dir appearing keeps the sampling on with no runner seen yet: its runner starts a moment after the
+// dir is made, once tmux-run has written it and the pane is open.
+const APPEAR_GRACE_MS = 10_000;
+// What every runner's capture dir is named for (process-scan.ts RUNNER, the reaper's tmp sweep).
+const RUN_DIR_PREFIX = "intentic-run-";
 const KIB = 1024;
 // procfs reads in flight at once, as the shared process scan reads them.
 const READ_CONCURRENCY = 8;
@@ -46,7 +59,28 @@ export interface UnqueuedPeaksDeps {
     readonly pageBytes?: () => Promise<number>;
     // 0 takes no timed looks: only `look` does.
     readonly sampleMs?: number;
+    // Calls `heard` whenever a runner's capture dir may have appeared, answering its stop; by default a watch on the tmp
+    // dir. Absent a signal (the watch could not start), the sampling never stops.
+    readonly runsAppear?: (heard: () => void) => (() => void) | undefined;
+    readonly now?: () => number;
 }
+
+// The tmp dir watched for a capture dir appearing; undefined when it cannot be watched.
+const tmpRunsAppear = (heard: () => void): (() => void) | undefined => {
+    try {
+        const watcher = watch(tmpdir(), { persistent: false }, (_event, name) => {
+            if (name === null || name.startsWith(RUN_DIR_PREFIX)) {
+                heard();
+            }
+        });
+        // allow(silent-catch): a watch that fails later only leaves the sampling on, which measures as before
+        watcher.on("error", () => undefined);
+        return () => watcher.close();
+    } catch {
+        // allow(silent-catch): without a watch the sampling runs throughout, as it did before it had one
+        return undefined;
+    }
+};
 
 export interface UnqueuedPeaks {
     // One look now, as the timer takes them.
@@ -95,9 +129,29 @@ export const watchUnqueuedPeaks = ({
     readText: read = readText,
     pageBytes = async () => (await procUnits()).pageBytes,
     sampleMs = SAMPLE_MS,
+    runsAppear = tmpRunsAppear,
+    now: clock = Date.now,
 }: UnqueuedPeaksDeps): UnqueuedPeaks => {
     const runs = new Map<string, Tracked>();
     let looking: Promise<void> | undefined;
+    let timer: ReturnType<typeof setInterval> | undefined;
+    // Until when a capture dir that appeared keeps the sampling on before its runner is seen.
+    let graceUntil = 0;
+    // Whether anything says a capture dir appeared; without it the sampling cannot stop.
+    let heard = false;
+    const sample = (): void => {
+        if (timer === undefined && sampleMs > 0) {
+            // allow(product-polling): resident memory has no push; sampled only while a runner runs or has just appeared.
+            timer = setInterval(() => void look(), sampleMs);
+            timer.unref();
+        }
+    };
+    const idle = (): void => {
+        if (heard && runs.size === 0 && clock() >= graceUntil) {
+            clearInterval(timer);
+            timer = undefined;
+        }
+    };
 
     // A run that went is let go, and its peak recorded where it was heavy and its line has a name.
     const finish = async (dir: string, run: Tracked): Promise<void> => {
@@ -120,6 +174,7 @@ export const watchUnqueuedPeaks = ({
             run.peakBytes = Math.max(run.peakBytes, bytes);
         }
         await Promise.all([...runs].flatMap(([dir, run]) => (now.has(dir) ? [] : [finish(dir, run)])));
+        idle();
     };
 
     const look = (): Promise<void> =>
@@ -130,12 +185,22 @@ export const watchUnqueuedPeaks = ({
                 looking = undefined;
             }));
 
-    const timer = sampleMs > 0 ? setInterval(() => void look(), sampleMs) : undefined;
-    timer?.unref();
+    const unwatch = sampleMs > 0 ? runsAppear(() => {
+        graceUntil = clock() + APPEAR_GRACE_MS;
+        sample();
+    }) : undefined;
+    heard = unwatch !== undefined;
+    // A first look for runners an earlier daemon left running; it stops the sampling again when it finds none.
+    sample();
+    if (sampleMs > 0) {
+        void look();
+    }
     return {
         look,
         stop: () => {
+            unwatch?.();
             clearInterval(timer);
+            timer = undefined;
             runs.clear();
         },
     };

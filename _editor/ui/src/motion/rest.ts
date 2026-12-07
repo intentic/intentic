@@ -85,6 +85,7 @@ export function installMotionRest(): () => void {
         resting = true;
         holdLoops(held);
         root.setAttribute(REST_ATTRIBUTE, ``);
+        // allow(product-polling): a script's Web Animation fires no event as it starts (a CSS one is caught by animationstart); runs only while the window rests
         sweep = setInterval(() => holdLoops(held), SWEEP_MS);
     };
     const wake = (): void => {
@@ -114,6 +115,7 @@ export function installMotionRest(): () => void {
             rest();
             return;
         }
+        // allow(product-polling): a deadline re-aimed at the last input: inputs are stamped, not timed, so it looks once at each moment the window could first rest
         look = setTimeout(lookAgain, wait);
     };
 

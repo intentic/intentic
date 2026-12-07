@@ -1,4 +1,3 @@
-import { pollUntil } from "@intentic/base/async";
 import { errorMessage } from "@intentic/base/errors";
 import { isKindOf, SANDBOX_BROWSER_KINDS } from "@intentic/sandbox-contract/policy/capabilities/capability-kinds";
 import type { Capability } from "@intentic/sandbox-contract/schemas/capabilities";
@@ -145,16 +144,31 @@ const cardFor = async (
 // The backend host restarts on every change to the extension set; a request arriving meanwhile waits this long for it
 // to come back rather than failing the agent's call over a restart it cannot see.
 const RESTART_HOLD_MS = 15_000;
-const RESTART_POLL_MS = 200;
 
+// Waits out a restart: until the host serves, or its state is one no wait changes (error, running), each move heard as
+// the supervisor makes it; at most RESTART_HOLD_MS, and never past `signal`.
 export const heldTarget = async (backend: Services["extensionBackend"], signal: AbortSignal): Promise<ReturnType<Services["extensionBackend"]["proxyTarget"]>> => {
-    await pollUntil(
-        () => {
-            const state = backend.status().state;
-            return backend.proxyTarget() !== undefined || (state !== "starting" && state !== "stopped");
-        },
-        { intervalMs: RESTART_POLL_MS, timeoutMs: RESTART_HOLD_MS, signal },
-    );
+    const settled = (): boolean => {
+        const state = backend.status().state;
+        return backend.proxyTarget() !== undefined || (state !== "starting" && state !== "stopped");
+    };
+    if (!settled() && !signal.aborted) {
+        await new Promise<void>((resolve) => {
+            const finish = (): void => {
+                clearTimeout(deadline);
+                signal.removeEventListener("abort", finish);
+                unsubscribe();
+                resolve();
+            };
+            const unsubscribe = backend.onStateChange(() => {
+                if (settled()) {
+                    finish();
+                }
+            });
+            const deadline = setTimeout(finish, RESTART_HOLD_MS);
+            signal.addEventListener("abort", finish, { once: true });
+        });
+    }
     return backend.proxyTarget();
 };
 

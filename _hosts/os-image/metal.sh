@@ -107,8 +107,15 @@ await() {
 
 check() { # check [checks.sh args…]
     mkdir -p "$STATE/last-check"
+    # The idle check's exec logger, where this machine can build it (checks.sh --idle).
+    local idle=()
+    if command -v cc >/dev/null 2>&1 && mkdir -p "$STATE/idle" &&
+        cc -shared -fPIC -O2 -o "$STATE/idle/exec-log.so" "$HERE/../ic/tests/idle/exec-log.c" -ldl; then
+        cp "$HERE/../ic/tests/idle/idle-spawn.sh" "$STATE/idle/idle-spawn.sh"
+        idle=(--idle "$STATE/idle")
+    fi
     bash "$HERE/checks.sh" --host "$METAL_HOST" --port "$METAL_SSH_PORT" --key "$METAL_SSH_KEY" --pair-url "$METAL_PAIR_URL" \
-        --out "$STATE/last-check" --kata "$@"
+        --out "$STATE/last-check" --kata "${idle[@]}" "$@"
 }
 
 cmd_status() {

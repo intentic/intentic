@@ -118,6 +118,15 @@ export const requestRoute = (method: string, path: string): string =>
         .map((segment) => (ID_SEGMENT.test(segment) || segment.length > LONGEST_ROUTE_WORD ? `:id` : segment))
         .join(`/`)}`;
 
+// Told when a call lands in an empty tally: the first of a period, which is when a report of the period begins.
+let tallyStarted: () => void = () => undefined;
+export const onTallyStarted = (listener: () => void): void => {
+    tallyStarted = listener;
+};
+
+/** Whether this window made a daemon call since the last take. */
+export const requestsTallied = (): boolean => requestTally.size > 0;
+
 /** The daemon calls this window made since the last take, by route; zeroed by the take. */
 export const takeRequestTally = (): ReadonlyMap<string, number> => {
     const taken = new Map(requestTally);
@@ -131,7 +140,11 @@ export const recordPerf = (op: string, ms: number, fields: PerfFields = {}): voi
     if (op === `rpc.request` && isText(path)) {
         const method = fields[`method`];
         const route = requestRoute(isText(method) ? method : `GET`, path);
+        const first = requestTally.size === 0;
         requestTally.set(route, (requestTally.get(route) ?? 0) + 1);
+        if (first) {
+            tallyStarted();
+        }
     }
     const stat = stats.get(op) ?? { op, count: 0, totalMs: 0, maxMs: 0, slowCount: 0 };
     stat.count += 1;

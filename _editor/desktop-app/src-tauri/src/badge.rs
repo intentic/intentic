@@ -115,6 +115,7 @@ fn overlay_later(app: &AppHandle) {
     }
     let app = app.clone();
     tauri::async_runtime::spawn(async move {
+        // allow(product-polling): Windows makes the taskbar button anew with no word that tao passes on (TaskbarButtonCreated is not surfaced); the mark is put back twice, then never
         for wait in [Duration::from_millis(300), Duration::from_millis(1500)] {
             tokio::time::sleep(wait).await;
             if let Some(frame) = crate::frame::frame(&app) {

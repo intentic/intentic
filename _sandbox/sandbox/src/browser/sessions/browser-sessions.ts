@@ -14,8 +14,9 @@ import { freshNavigation, navigationCommitted, watchLoading, watchNavigation } f
 import { type FrontReader, frontReader } from "../state/front-reader.js";
 import { frontTab } from "../state/front-tab.js";
 import { historyOf } from "../state/page-history.js";
+import { pageRecorded, recordOfPage } from "../state/page-records.js";
 import { noteBrowsing } from "../history/browsing-feed.js";
-import { nextSeq, windowChanged, windowWatched } from "../state/window-feed.js";
+import { nextSeq, onWindowWatchers, windowChanged, windowWatched } from "../state/window-feed.js";
 import type { BrowserSessionRecord, PageRecord } from "../state/window-record.js";
 import { summarizeWindow } from "../state/window-summary.js";
 import { armPageTools } from "../permissions/arm-page.js";
@@ -31,8 +32,7 @@ const ATTACH_TIMEOUT_MS = 45_000;
 const ATTACH_POLL_MS = 250;
 
 // How long a new tab's id is waited for after the tab itself exists; see browserSessionNewTab.
-const TAB_ID_TICKS = 10;
-const TAB_ID_TICK_MS = 25;
+const TAB_ID_WAIT_MS = 250;
 
 // How long a finished session stays listable, matching terminal-session.ts's retention window.
 const RETAIN_FINISHED_MS = 2 * 3_600_000;
@@ -104,6 +104,7 @@ const readerFor = (record: BrowserSessionRecord, context: BrowserContext): Front
             }
         },
         watched: () => windowWatched(record.name),
+        onWatchers: (changed) => onWindowWatchers(record.name, changed),
     });
 };
 
@@ -185,6 +186,7 @@ const watchPage = (record: BrowserSessionRecord, page: Page): void => {
     };
     record.nextPageId += 1;
     record.pages.set(entry.id, entry);
+    pageRecorded(page);
     // Opened in front, where Chromium puts a new tab or popup, until Chromium is asked (a Ctrl+click opens one behind).
     bringForward(record, entry.id);
     record.front?.schedule(OPENED_TAB_SETTLE_MS);
@@ -273,6 +275,7 @@ const attach = async (record: BrowserSessionRecord): Promise<BrowserContext | un
     const endpoint = `http://127.0.0.1:${record.port}`;
     const deadline = Date.now() + ATTACH_TIMEOUT_MS;
     const { chromium } = await import("playwright");
+    // allow(product-polling): the agent's Chromium is launched by its MCP server, not this daemon, so neither its process nor its profile's DevToolsActivePort is ours to watch; a cold start's bounded wait (45 s), ending with the session.
     while (Date.now() < deadline && record.finishedAt === undefined) {
         try {
             const browser = await chromium.connectOverCDP(endpoint);
@@ -421,14 +424,9 @@ export const browserSessionNewTab = async (name: string): Promise<{ readonly pag
         return undefined;
     }
     const page = await context.newPage();
-    const idOf = (): string | undefined => [...record.pages.values()].find((entry) => entry.page === page)?.id;
-    // The `page` event normally lands before newPage resolves; a few ticks cover a connection that orders them the
-    // other way, after which the tab is answered without an id rather than waited on.
-    for (let tick = 0; tick < TAB_ID_TICKS && idOf() === undefined; tick += 1) {
-        // waiting on one event, a handful of ticks at most
-        await sleep(TAB_ID_TICK_MS);
-    }
-    return { page, id: idOf() };
+    // The `page` event normally lands before newPage resolves; a connection that orders them the other way is waited
+    // for briefly, after which the tab is answered without an id rather than waited on.
+    return { page, id: (await recordOfPage(record, page, TAB_ID_WAIT_MS))?.id };
 };
 
 // The tab a freshly started window opened on by itself, so the first address goes there rather than into a second tab

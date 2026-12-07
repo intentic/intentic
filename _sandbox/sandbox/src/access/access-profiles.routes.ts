@@ -12,7 +12,7 @@ import { profileGrant, profileRefusal } from "./profile-grant.js";
 // changes what everybody holding it may do, so both writes are for whoever runs people and access, as the roster's and
 // the areas' are: the owner, Full access, or a member given People & access, who never rewrites the profile they hold.
 
-export type AccessProfilesRoutesDeps = Pick<Services, "accessProfiles" | "services" | "members" | "areas" | "roles" | "auth" | "wsTickets" | "mediaTickets">;
+export type AccessProfilesRoutesDeps = Pick<Services, "accessProfiles" | "services" | "members" | "areas" | "roles" | "auth" | "wsTickets" | "mediaTickets" | "events">;
 
 // Undefined identity is the owner's own tool (loopback, a panel), which is already inside every fence.
 const refuseUnlessPeople = async (services: AccessProfilesRoutesDeps, context: OrpcContext, id: string): Promise<void> => {

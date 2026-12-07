@@ -333,6 +333,9 @@ export interface AgentsRegistry {
     readonly get: (id: string) => AgentSummary | undefined;
     // The persisted entry, including the per-repo bases diff and land need.
     readonly entry: (id: string) => PersistedAgent | undefined;
+    // The entry once it exists: at once for one already there, else the moment it opens (a new conversation's record
+    // opens a moment after its run starts), or undefined once `withinMs` passed without it.
+    readonly entryOpened: (id: string, withinMs: number) => Promise<PersistedAgent | undefined>;
     // What of the conversation's work is outstanding against the workspace, as its card's status reads it beneath any
     // ending (land/standing.ts): `ready` or `conflict` while some is, `landed` or `idle` once none is. `idle` for a
     // workspace conversation, which has nothing of its own to land, and for one there is no entry for.
@@ -571,6 +574,43 @@ const checkFailureClearer =
         books.broadcast();
     };
 
+// The registry's writes (`wrote`): each entry owed to the next persist, and whoever waits for one not opened yet
+// (AgentsRegistry.entryOpened) told the moment a write opens it.
+const entryWrites = (entryOf: (id: string) => PersistedAgent | undefined, dirty: Set<string>) => {
+    const opening = new Map<string, Set<(entry: PersistedAgent) => void>>();
+    const wrote = (written: readonly PersistedAgent[]): void => {
+        for (const entry of written) {
+            dirty.add(entry.id);
+            const waiting = opening.size === 0 ? undefined : opening.get(entry.id);
+            opening.delete(entry.id);
+            for (const tell of waiting ?? []) {
+                tell(entry);
+            }
+        }
+    };
+    const entryOpened: AgentsRegistry["entryOpened"] = async (id, withinMs) => {
+        const known = entryOf(id);
+        if (known !== undefined) {
+            return known;
+        }
+        const { promise, resolve } = Promise.withResolvers<PersistedAgent | undefined>();
+        const waiting = opening.get(id) ?? new Set();
+        opening.set(id, waiting.add(resolve));
+        const deadline = setTimeout(() => resolve(undefined), withinMs);
+        deadline.unref();
+        try {
+            return await promise;
+        } finally {
+            clearTimeout(deadline);
+            waiting.delete(resolve);
+            if (waiting.size === 0 && opening.get(id) === waiting) {
+                opening.delete(id);
+            }
+        }
+    };
+    return { wrote, entryOpened };
+};
+
 export const createFleet = (
     store: FleetStore,
     standings: LandStandings,
@@ -614,10 +654,11 @@ export const createFleet = (
         return indexed.byId.get(id);
     };
 
+    const { wrote, entryOpened } = entryWrites(entryOf, dirty);
     const replace = (entry: PersistedAgent): PersistedAgent => {
         const next = withHomeTitle(entry);
         entries = [...entries.filter((held) => held.id !== next.id), next];
-        dirty.add(next.id);
+        wrote([next]);
         return next;
     };
     const rewrite = rewriteIn(entryOf, replace);
@@ -627,9 +668,7 @@ export const createFleet = (
         const next = changed.map(withHomeTitle);
         const ids = new Set(next.map((entry) => entry.id));
         entries = [...entries.filter((held) => !ids.has(held.id)), ...next];
-        for (const id of ids) {
-            dirty.add(id);
-        }
+        wrote(next);
     };
 
     // Every entry changed since the last write and every journal row owed with them, one transaction. Synchronous
@@ -1027,6 +1066,7 @@ export const createFleet = (
             return entry === undefined ? undefined : summaryOf(entry);
         },
         entry: entryOf,
+        entryOpened,
         standingOf: standingIn(entryOf, standings),
         recordWorktree: async (id, repos, composition, parent, branches) => {
             const entry = entryOf(id);

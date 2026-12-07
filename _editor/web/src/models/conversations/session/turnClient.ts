@@ -1188,8 +1188,7 @@ export class TurnClient {
 
     // Follows the turn the queue starts behind one that just ended. One ask: the sandbox waits for that run to start and
     // opens on it (attach `after`), since it, not this window, hears the start. A sandbox from before that answers at
-    // once with the run that just ended, which only it ever does; that one is looked for again a few times, until it is
-    // found or a turn is live, as it always was.
+    // once with the run that just ended; that one is looked for again a few times, until found or a turn is live.
     private async followQueued(ended: string): Promise<void> {
         const signal = this.queuedFollow.next();
         try {
@@ -1197,6 +1196,7 @@ export class TurnClient {
             if (!first.older || signal.aborted || this.streaming.value) {
                 return;
             }
+            // allow(product-polling): the answer named the run that just ended, not the queued one, so it is asked a few more times on a backoff
             for (let attempt = 1; attempt <= FOLLOW_ATTEMPTS; attempt += 1) {
                 await sleep(FOLLOW_MS * attempt, { signal });
                 if (signal.aborted || this.streaming.value || (await this.reattach(ended))) {

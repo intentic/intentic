@@ -29,6 +29,7 @@ import { setDaemonRoutesFor, supportsRoute } from "../../../client/sandbox/useDa
 import { setUploadEncodings } from "../../../client/sandbox/daemon/uploadEncodings";
 import { setVoiceCodecs } from "../../../client/sandbox/daemon/voiceCodecs";
 import { setRecordsSwitches } from "../../../client/sandbox/daemon/recordedSwitches";
+import { heardRuntimeDomains, setPushedDomains } from "../../../client/sandbox/daemon/runtimePushes";
 import { setDaemonVersion } from "../../../client/sandbox/daemon/useDaemonVersion";
 import { useSandbox } from "../../../client/sandbox/useSandbox";
 
@@ -160,6 +161,8 @@ const applyHello = (event: Extract<SystemEvent, { kind: `hello` }>, sandboxId: s
     setVoiceCodecs(event.voiceCodecs);
     // Whether the record says which turn switched provider, account, loop or model, or the chat's own divider must.
     setRecordsSwitches(event.recordsSwitches);
+    // Which runtime domains this daemon pushes: a read one reaches keeps no timer of its own (runtimePushes.ts).
+    setPushedDomains(event.pushes);
     // Which release answers, held against the oldest this app supports: below it, one page says so (SandboxGate).
     setDaemonVersion(event.build, event.surface);
     // Daemon boot state, needed before other daemon queries are allowed to fire this tick.
@@ -182,6 +185,8 @@ const applyHello = (event: Extract<SystemEvent, { kind: `hello` }>, sandboxId: s
     for (const announce of Object.values(reconnectChannels)) {
         announce?.();
     }
+    // A frame missed while away may have been the one a wait was waiting on (a run settling): each looks again.
+    heardRuntimeDomains(event.pushes ?? []);
 };
 
 // Paths the daemon saw change on disk, or the unnamed batch that stands for "something moved and I cannot say what".
@@ -265,6 +270,8 @@ export const applySystemEvent = (event: SystemEvent, sandboxId: string): void =>
             applyRosterChanges(event.agents, event.rev, event.since);
             return;
         case `runtimeChanged`:
+            // What waits on a domain rather than a cached read (a git run being followed) hears it here.
+            heardRuntimeDomains(event.domains);
             // No roster in the frame: invalidation only reaches queries someone is observing, so an idle tab pays
             // nothing.
             for (const key of staleRuntimeQueryKeys(event.domains).flatMap(pushedKeys)) {
@@ -294,6 +301,8 @@ export const applySystemEvent = (event: SystemEvent, sandboxId: string): void =>
             refreshChanges(reached === undefined ? undefined : { sandboxId, ids: reached });
             void invalidatePushedQueries(queryClient, { queryKey: rpcPrefix(`history.list`) });
             void invalidatePushedQueries(queryClient, { queryKey: rpcPrefix(`git.remoteRepos`) });
+            // The starter site's one-commit log, which says whether somebody built on it (useUnbackedWork).
+            void invalidatePushedQueries(queryClient, { queryKey: rpcPrefix(`git.log`) });
             if (worktreeMovedRecently()) {
                 dropEditBuffers();
             }

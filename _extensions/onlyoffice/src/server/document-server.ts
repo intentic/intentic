@@ -98,6 +98,9 @@ export const freeLoopbackPort = (): Promise<number> =>
         });
     });
 
+// The least an idle stop waits before looking again at a server it found still in use, or could not stop.
+const IDLE_RETRY_MS = 5 * 60_000;
+
 export class DocumentServer {
     private phase: Phase = { kind: "idle" };
     // Known once the container answered its healthcheck; unset again when it stops answering.
@@ -107,6 +110,9 @@ export class DocumentServer {
     private lastUsedAt = 0;
     // Counts the runs this backend has brought up (see `run()`).
     private runs = 0;
+    // The idle stop's window and the editors holding the server, once `stopWhenIdle` asked for it, and its deadline.
+    private idle: { readonly ms: number; readonly editors: () => number } | undefined;
+    private idleTimer: ReturnType<typeof setTimeout> | undefined;
     private inFlight: Promise<void> | undefined;
     private readonly healthy: (port: number) => Promise<boolean>;
     private readonly freePort: () => Promise<number>;
@@ -149,6 +155,32 @@ export class DocumentServer {
     //
     // Stopped, not removed: `ensureRunning` finds the stopped container and `bringUp` starts it again on the same
     // published port, so the cost of being wrong is one entrypoint wait, not a lost address.
+    //
+    // Run as a deadline, not a sweep (2026-12-07; until then every five minutes, server up or not): `stopWhenIdle` arms
+    // it when the server comes up, for the end of the idle window, and each time it falls due on a server still in use it
+    // is armed again for what is left of the window, never sooner than IDLE_RETRY_MS. A server that is down arms nothing.
+    // Answers what lets go of the deadline (a deactivate).
+    stopWhenIdle(idleMs: number, editors: () => number): () => void {
+        this.idle = { ms: idleMs, editors };
+        this.armIdle();
+        return () => {
+            this.idle = undefined;
+            clearTimeout(this.idleTimer);
+        };
+    }
+
+    private armIdle(): void {
+        clearTimeout(this.idleTimer);
+        if (this.idle === undefined || this.port === undefined) {
+            return;
+        }
+        const { ms, editors } = this.idle;
+        // allow(product-polling): the idle window's own deadline, armed only while the server runs and again for what is
+        // left of it while the server is still used; a stopped server arms nothing.
+        this.idleTimer = setTimeout(() => void this.stopIfIdle(ms, editors()).then((stopped) => stopped || this.armIdle()), Math.max(this.lastUsedAt + ms - Date.now(), IDLE_RETRY_MS));
+        this.idleTimer.unref?.();
+    }
+
     async stopIfIdle(idleMs: number, editorsConnected = 0): Promise<boolean> {
         if (this.port === undefined || this.busy()) {
             return false;
@@ -339,6 +371,7 @@ export class DocumentServer {
         this.port = port;
         this.runs += 1;
         this.lastUsedAt = Date.now();
+        this.armIdle();
         this.deps.log(`document server answering on 127.0.0.1:${port}`);
     }
 
@@ -365,6 +398,8 @@ export class DocumentServer {
     private async waitReady(port: number, sinceSeconds: number): Promise<void> {
         const deadline = Date.now() + HEALTHY_WITHIN_MS;
         let setupDone = false;
+        // allow(product-polling): only while the server starts, bounded by HEALTHY_WITHIN_MS; its healthcheck answers only
+        // when asked, and the setup banner is read from the container's log.
         while (Date.now() < deadline) {
             if (!setupDone && (await this.deps.engine.logs(CONTAINER, sinceSeconds)).includes(SETUP_DONE_MARKER)) {
                 setupDone = true;

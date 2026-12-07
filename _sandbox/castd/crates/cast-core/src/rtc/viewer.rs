@@ -154,6 +154,8 @@ impl RtcViewer {
     /// Drives the connection until `until`, or until something arrives; false once `until` passed.
     pub async fn pump(&mut self, until: Instant) -> bool {
         let mut buf = vec![0u8; 2048];
+        // allow(product-polling): the tests' and the bench's viewer: str0m is sans-IO, so its own timers and the
+        // caller's deadline are this loop's timeouts; otherwise it wakes on a datagram.
         loop {
             let timeout = loop {
                 match self.rtc.poll_output() {

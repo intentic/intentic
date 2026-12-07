@@ -30,8 +30,9 @@ export type ServerTool = NonNullable<Parameters<ReturnType<typeof sdk>["createSd
 export interface SubagentWaitDeps {
     // The conversation whose children this turn may wait on; a parent supervises only its own.
     readonly conversationId: string | undefined;
-    // Where its children and background commands are held, and the queue a report a wait took is withdrawn from.
-    readonly conversations: Pick<ConversationActors, "holdings" | "queued" | "send">;
+    // Where its children and background commands are held, the queue a report a wait took is withdrawn from, and the
+    // events a wait's name not found yet is looked for again on.
+    readonly conversations: Pick<ConversationActors, "holdings" | "queued" | "send" | "observe">;
     // The turn's own abort; a parked wait settles when the turn is stopped.
     readonly signal: AbortSignal;
     // The child-agent engine (spawn, steer, answer); absent means the spawn/send/answer tools are not offered.

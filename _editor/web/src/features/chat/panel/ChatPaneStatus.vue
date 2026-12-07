@@ -79,7 +79,8 @@ const contextRing = computed(() => {
 const { agentById } = useAgents();
 const card = computed(() => agentById(conversation.value.conversationId));
 const settled = computed(() => card.value !== undefined && !turnInFlight(card.value));
-const now = useNow(() => settled.value && (card.value?.promptCache !== undefined || card.value?.keepWarm !== undefined));
+// Only the cache's own countdown reads it: a hold said kept or gone cold says a time of day, read once.
+const now = useNow(() => settled.value && card.value?.promptCache !== undefined && keptWarm(card.value) === undefined);
 // Whether the next message would read the cache this countdown is about: the held session's, on the model its last turn
 // ran. A pick that starts a fresh session (another provider, account or loop) or moves to another model re-reads the
 // whole conversation uncached, so "Warm · 04:12" under it was a reason to hurry that no longer held. A chat with no

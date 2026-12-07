@@ -224,6 +224,8 @@ pub async fn wait(
     };
     let deadline = start + timeout;
     let mut rx = a.seq.subscribe();
+    // allow(product-polling): deadlines only: it wakes on each change the capture thread notes, and its one timer is
+    // when the quiet period would be over or the request's timeout, whichever comes first.
     let timed_out = loop {
         // Mark the current change seen before looking, so a later one wakes us.
         rx.borrow_and_update();

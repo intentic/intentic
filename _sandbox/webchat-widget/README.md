@@ -24,7 +24,8 @@ flowchart LR
   message goes without one until the sandbox refuses the thread as expired (a 403, which reopens the check).
 - Replies stream back as SSE over a `POST`, in the event names the contract's embed module shares with the extension.
   Answers written later (an approval-gated reply, a human writing as the agent) arrive by polling, which backs off
-  while the sandbox is unreachable. Every message after the first carries the recent transcript, which the daemon reads
+  while the sandbox is unreachable, stops while the visitor's tab is hidden, and collects at once when it is seen
+  again or the network comes back. Every message after the first carries the recent transcript, which the daemon reads
   only when it has expired the thread and starts a fresh conversation.
 - The accent's label colour, the default orange and HTML escaping come from the same embed module as the bug
   reporter's, so the two embeds pick the same readable label for the same accent.

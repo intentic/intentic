@@ -8,12 +8,13 @@ import type { UpgradeOutcome } from "../../s2s/contacts/contact-upgrade.js";
 import { type LinkCard, upgradeLinkCard } from "./link-upgrade-out.js";
 
 // THE ASKING SIDES OF BOTH UPGRADES, run by themselves: every `link` card this sandbox holds, and every route pairing
-// secret, is offered to its far side as a contact, at boot and again on a backoff until it is one, and a card at once
-// when a turn mounts it (its first use since the last try). A far side from before contacts is asked again daily, so
-// one that updates is upgraded then; until then it is left on the old path. What a try came to is kept in memory: a
-// restart tries everything once more, which costs one identity read each.
+// secret, is offered to its far side as a contact, at boot and again on a backoff until it is one, a card at once when
+// a turn mounts it (its first use since the last try), and every card when a link card is added or changed. A far side
+// from before contacts is asked again daily, so one that updates is upgraded then; until then it is left on the old
+// path. What a try came to is kept in memory: a restart tries everything once more, which costs one identity read each.
+// One timer, set for the soonest retry a try left: with everything a contact, nothing wakes (2026-12-07; it swept every
+// minute).
 
-const SWEEP_MS = 60_000;
 const FIRST_RETRY_MS = 60_000;
 const MAX_RETRY_MS = 6 * 60 * 60 * 1000;
 const DAILY_MS = 24 * 60 * 60 * 1000;
@@ -27,6 +28,8 @@ export interface UpgradeSweepDeps {
     readonly upgradeRoute: (held: { readonly target: string; readonly person: string }) => Promise<UpgradeOutcome>;
     readonly now: () => number;
     readonly logger: Pick<Logger, "info" | "warn">;
+    // Told after every sweep when the soonest retry falls, or undefined when nothing waits for one.
+    readonly due?: (at: number | undefined) => void;
 }
 
 interface Tried {
@@ -77,10 +80,12 @@ export const createUpgradeSweep = (deps: UpgradeSweepDeps): UpgradeSweep => {
             }
         }
     };
+    const soonest = (): number | undefined => (tried.size === 0 ? undefined : Math.min(...[...tried.values()].map((entry) => entry.next)));
     // One sweep at a time: a card's use during one waits for it rather than asking twice.
     const sweep = async (): Promise<void> => {
         running ??= once().finally(() => {
             running = undefined;
+            deps.due?.(soonest());
         });
         return running;
     };
@@ -111,7 +116,7 @@ const linkCardsOf = async (services: Pick<Services, "capabilities">): Promise<re
 export type UpgradeServices = Pick<Services, "capabilities" | "s2s" | "linkedChildren" | "config" | "workspace" | "logger">;
 
 /** The sweep over this daemon: its link cards and its route secrets. */
-const upgradeSweepOf = (services: UpgradeServices): UpgradeSweep => {
+const upgradeSweepOf = (services: UpgradeServices, due: (at: number | undefined) => void): UpgradeSweep => {
     const core = services.s2s.core;
     const fetcher = async (url: string, init: RequestInit): Promise<Response> => fetch(url, init);
     const secrets = routeSecretsOf(services);
@@ -133,6 +138,7 @@ const upgradeSweepOf = (services: UpgradeServices): UpgradeSweep => {
             ),
         now: Date.now,
         logger: services.logger,
+        due,
     });
 };
 
@@ -142,18 +148,32 @@ let current: UpgradeSweep | undefined;
 /** A turn mounted this link card (link-mounts.ts): its first use since the last try asks its far side again. */
 export const noteLinkCardUsed = (cardId: string): void => current?.used(cardId);
 
-/** Sweeps at boot and every minute after; answers the stop. Unref'd: it never holds the daemon up. */
+// The longest a Node timer can be set for; a retry further off is set again from there.
+const TIMER_MAX_MS = 2 ** 31 - 1;
+
+/** A link card was added or changed: every card is offered again now, rather than at its first use or the next boot. */
+export const noteLinkCardsChanged = (): void => {
+    void current?.sweep();
+};
+
+/** Sweeps at boot and again when the soonest retry falls due; answers the stop. Unref'd: it never holds the daemon up. */
 export const startUpgradeSweep = (services: UpgradeServices): (() => void) => {
-    const sweep = upgradeSweepOf(services);
+    let timer: NodeJS.Timeout | undefined;
+    let stopped = false;
+    const sweep = upgradeSweepOf(services, (at) => {
+        clearTimeout(timer);
+        timer = at === undefined || stopped ? undefined : setTimeout(tick, Math.min(TIMER_MAX_MS, Math.max(0, at - Date.now())));
+        timer?.unref();
+    });
     current = sweep;
+    // Each sweep's end sets the timer again (`due` above), by then long after this is defined.
     const tick = (): void => {
         void sweep.sweep().catch((error: Error) => services.logger.warn({ err: error }, "upgrade sweep failed"));
     };
-    const timer = setInterval(tick, SWEEP_MS);
-    timer.unref();
     tick();
     return () => {
-        clearInterval(timer);
+        stopped = true;
+        clearTimeout(timer);
         if (current === sweep) {
             current = undefined;
         }

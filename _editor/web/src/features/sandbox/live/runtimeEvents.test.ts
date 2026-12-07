@@ -72,12 +72,12 @@ it(`hands a new repository set to extensions as well as refreshing the panels`, 
 // them are cache entries now, so the frame reaches them the way it reaches every other pushed read.
 it(`refreshes a device's roster, the fleet and the sync state from one hosts frame`, () => {
     applySystemEvent({ kind: `runtimeChanged`, domains: [`hosts`] }, SANDBOX);
-    expect(invalidated).toEqual([[`capabilities`], [`capabilities.list`], [`devices`], [`system.devices`], [`hosts`], [`sync-health`]]);
+    expect(invalidated).toEqual([[`capabilities`], [`capabilities.list`], [`hub.state`], [`devices`], [`system.devices`], [`hosts`], [`sync-health`]]);
 });
 
 it(`refreshes the browser, phone and runner rosters on their own domains`, () => {
     applySystemEvent({ kind: `runtimeChanged`, domains: [`webext`, `phones`, `runners`] }, SANDBOX);
-    expect(invalidated).toEqual([[`capabilities`], [`capabilities.list`], [`webext`], [`phones`], [`runners`]]);
+    expect(invalidated).toEqual([[`capabilities`], [`capabilities.list`], [`hub.state`], [`webext`], [`phones`], [`runners`]]);
 });
 
 it(`asks nothing of a domain this build does not know`, () => {
@@ -147,4 +147,12 @@ it(`reannounces every push-only channel after a disconnected gap`, () => {
         stopRefs.dispose();
         stopRepos.dispose();
     }
+});
+
+// The "work only here" warning reads the remotes and the starter site's log on this frame and on nothing else: a remote
+// added from a terminal arrives as one too, since the daemon's ref watch covers the repository's config.
+it(`re-reads the remotes and the commit log when refs move`, () => {
+    applySystemEvent({ kind: `refsChanged`, repos: [`root`] }, SANDBOX);
+    expect(invalidated).toContainEqual([`git.remoteRepos`]);
+    expect(invalidated).toContainEqual([`git.log`]);
 });

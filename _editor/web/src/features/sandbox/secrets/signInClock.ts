@@ -1,4 +1,5 @@
-import { computed, type ComputedRef, onUnmounted, ref, watch } from "vue";
+import { useNow } from "@intentic/ui/async";
+import { computed, type ComputedRef } from "vue";
 
 // THE TWO FIGURES A SIGN-IN COUNTS, on one clock that ticks only while either is shown: how long a wait on the owner's
 // machine has run (a wait that visibly counts is one that is still alive), and how long the attempt has left before it
@@ -22,18 +23,7 @@ export interface SignInClock {
 }
 
 export const useSignInClock = (expiresAt: () => number | undefined, waitingSince: () => number | undefined): SignInClock => {
-    const clock = ref(Date.now());
-    let ticking: ReturnType<typeof setInterval> | undefined;
-    watch(
-        () => expiresAt() !== undefined || waitingSince() !== undefined,
-        (counting) => {
-            clearInterval(ticking);
-            ticking = counting ? setInterval(() => (clock.value = Date.now()), 1000) : undefined;
-            clock.value = Date.now();
-        },
-        { immediate: true },
-    );
-    onUnmounted(() => clearInterval(ticking));
+    const clock = useNow(() => expiresAt() !== undefined || waitingSince() !== undefined);
 
     const left = computed(() => {
         const at = expiresAt();

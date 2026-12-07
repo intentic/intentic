@@ -432,6 +432,8 @@
             "unknown": "noch nicht geprüft"
         },
         "failedChecks": "Diese Prüfungen sind beim Start dieses Computers fehlgeschlagen:",
+        "updateFailed": "Ein Update ist auf diesem Computer nicht richtig gestartet, deshalb ist er zur vorherigen Version zurückgekehrt. Es wird nicht noch einmal installiert, die nächste Version schon.",
+        "updateFailedVersion": "Version {version} ist auf diesem Computer nicht richtig gestartet, deshalb ist er zur vorherigen Version zurückgekehrt. Sie wird nicht noch einmal installiert, die nächste Version schon.",
         "isolation": {
             "auto": "Sandboxes, die Docker nutzen können, laufen jeweils in einer eigenen MicroVM, die übrigen in einem Container.",
             "vm": "Jede Sandbox läuft in einer eigenen MicroVM.",

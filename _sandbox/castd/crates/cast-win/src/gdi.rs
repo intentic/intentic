@@ -111,9 +111,22 @@ impl GdiCapture {
             }
             crate::session::report(cell, &display.name, next);
         }
-        let t = Instant::now();
-        while me.shared.lock().rects.is_empty() && t.elapsed() < Duration::from_secs(1) {
-            std::thread::sleep(Duration::from_millis(5));
+        // The first picture, which the thread signals `wake` for (or a failure); the pipeline's first `pump` reads what
+        // is drained here.
+        let until = Instant::now() + Duration::from_secs(1);
+        loop {
+            me.wake.drain();
+            {
+                let s = me.shared.lock();
+                if !s.rects.is_empty() || s.failed.is_some() {
+                    break;
+                }
+            }
+            let left = until.saturating_duration_since(Instant::now());
+            if left.is_zero() {
+                break;
+            }
+            cast_core::wake::wait_any(&[me.wake.waitable()], left.as_millis() as i32 + 1);
         }
         me.grab(Band { y0: 0, y1: h })?;
         Ok(me)
@@ -298,6 +311,9 @@ fn poll(
     let mut first = true;
     let mut cursor: Option<isize> = None;
     let mut failures = 0;
+    // allow(product-polling): GDI has no change notification (it stands in where desktop duplication, the event source,
+    // is refused): the screen is read at most 30 times a second and never more than half the time, and only while it
+    // is captured for a viewer.
     while !stop.load(Ordering::Relaxed) {
         let t = Instant::now();
         // SAFETY: the screen's DC, released right after the copy into this thread's own surface.

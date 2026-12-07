@@ -457,6 +457,7 @@ COPY --chmod=755 \
     _sandbox/sandbox/bin/devices \
     _sandbox/sandbox/bin/devices-exec.mjs \
     _sandbox/sandbox/bin/devices-exec-scripts.mjs \
+    _sandbox/sandbox/bin/devices-exec-lock.mjs \
     _sandbox/sandbox/bin/offload-run \
     _sandbox/sandbox/bin/remote-run \
     _sandbox/sandbox/bin/on-screen \

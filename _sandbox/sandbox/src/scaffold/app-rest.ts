@@ -21,6 +21,9 @@ export interface AppRestDeps {
     readonly stop: (key: string) => void | Promise<void>;
     // Starts these listed apps, as boot does.
     readonly start: (keys: ReadonlySet<string>) => Promise<void>;
+    // Called whenever any app starts (a panel's own start included), so the check runs again; absent, only a start of
+    // this rest's own arms it.
+    readonly subscribeStarted?: (listener: () => void) => () => void;
     readonly logger: Pick<Logger, "info" | "warn">;
 }
 
@@ -35,12 +38,33 @@ export interface AppRest {
 
 const CHECK_INTERVAL_MS = 60_000;
 
+// The check's timer, armed only while a listed app may be running: with nothing to rest there is nothing to look at.
+const checkTimer = (check: () => Promise<void>, everyMs: number, logger: Pick<Logger, "warn">) => {
+    let timer: ReturnType<typeof setInterval> | undefined;
+    return {
+        arm: (): void => {
+            if (timer !== undefined) {
+                return;
+            }
+            // allow(product-polling): whether a running app is in use is read off the kernel's socket table (ports/established.ts), which pushes nothing; armed only while a listed app runs, and any start arms it again.
+            timer = setInterval(() => void check().catch((error: unknown) => logger.warn({ err: error }, "app rest: check failed")), everyMs);
+            // A watchdog must never hold the event loop open on its own.
+            timer.unref();
+        },
+        disarm: (): void => {
+            clearInterval(timer);
+            timer = undefined;
+        },
+    };
+};
+
 export const startAppRest = (deps: AppRestDeps, options: { readonly idleMs: number; readonly checkMs?: number; readonly consumerOnly?: boolean }): AppRest => {
     let quietSince = Date.now();
     const visitedAt = new Map<string, number>();
     const rested = new Set<string>();
     const stopping = new Map<string, Promise<void>>();
     let underway: Promise<void> | undefined;
+    const timer = checkTimer(() => check(), options.checkMs ?? CHECK_INTERVAL_MS, deps.logger);
 
     const wake = (keys: ReadonlySet<string>, why: string): void => {
         if (keys.size === 0) {
@@ -51,6 +75,7 @@ export const startAppRest = (deps: AppRestDeps, options: { readonly idleMs: numb
             rested.delete(key);
         }
         deps.logger.info({ apps: [...waking], why }, "app rest: starting rested workspace apps again");
+        timer.arm();
         const starting = stopping.size === 0 ? deps.start(waking) : Promise.all([...waking].map((key) => stopping.get(key))).then(() => deps.start(waking));
         void starting.catch((error: unknown) => {
             for (const key of waking) {
@@ -100,15 +125,13 @@ export const startAppRest = (deps: AppRestDeps, options: { readonly idleMs: numb
             await stopped;
             stopping.delete(key);
         }
+        if (!listed.some((key) => deps.running(key))) {
+            timer.disarm();
+        }
     };
     const check = (): Promise<void> => (underway ??= checkOnce().finally(() => { underway = undefined; }));
-
-    const timer = setInterval(
-        () => void check().catch((error: unknown) => deps.logger.warn({ err: error }, "app rest: check failed")),
-        options.checkMs ?? CHECK_INTERVAL_MS,
-    );
-    // A watchdog must never hold the event loop open on its own.
-    timer.unref();
+    timer.arm();
+    const unsubscribeStarted = deps.subscribeStarted?.(timer.arm);
 
     const unsubscribe = deps.subscribeConnected(() => {
         if (options.consumerOnly !== true && deps.connected() > 0) {
@@ -129,8 +152,9 @@ export const startAppRest = (deps: AppRestDeps, options: { readonly idleMs: numb
         check,
         rested: () => new Set(rested),
         dispose: () => {
-            clearInterval(timer);
+            timer.disarm();
             unsubscribe();
+            unsubscribeStarted?.();
         },
     };
 };

@@ -48,6 +48,8 @@ pub async fn run(
     let mut pace = Pace::default();
     // Said once per run of failures, so a network without UDP is one line, not one every backoff.
     let mut told = false;
+    // allow(product-polling): redial backoff after a failed or dropped QUIC dial (standing::Pace); the edge's declaration
+    // and a close end the wait at once.
     loop {
         tokio::select! {
             waited = declared.wait_for(|declared| *declared) => if waited.is_err() {

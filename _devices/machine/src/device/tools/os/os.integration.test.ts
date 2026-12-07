@@ -34,7 +34,7 @@ test("no release.json, no os_* tools", () => {
     expect(osTools(join(dir, "release.json"), deps)).toEqual([]);
 });
 
-test("on Intentic OS the five tools are offered, and only the status is a read", async () => {
+test("on Intentic OS the six tools are offered, and only the status is a read", async () => {
     const release = join(dir, "release.json");
     await writeFile(release, JSON.stringify(RELEASE));
     const tools = osTools(release, deps);
@@ -44,6 +44,7 @@ test("on Intentic OS the five tools are offered, and only the status is a read",
         ["os_rollback", false, false],
         ["os_reboot", false, false],
         ["os_channel", false, false],
+        ["os_recovery", false, false],
     ]);
     // Every one that reboots says, in its own description, that it takes the caller's sandbox and turn with it.
     for (const name of ["os_update", "os_rollback", "os_reboot"]) {

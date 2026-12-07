@@ -43,7 +43,6 @@ const coordinator = (root: string, started: string[]): DependencyCoordinator =>
         logger: silent,
         requestsPath: join(root, "requests.json"),
         settleMs: 20,
-        pollMs: 1,
         installMaxMs: 200,
     });
 
@@ -93,7 +92,6 @@ test("a queued first-time setup survives until a later coordinator starts it", a
         processes: failing,
         logger: silent,
         requestsPath: join(root, "requests.json"),
-        pollMs: 1,
     });
     const failed: string[] = [];
     stranded.subscribeFailures(({ dir }) => failed.push(dir));
@@ -127,7 +125,6 @@ test("a durable request can be retried by a later status read if its panel did n
         processes: managed,
         logger: silent,
         requestsPath: join(root, "requests.json"),
-        pollMs: 1,
     });
     const failed: string[] = [];
     deps.subscribeFailures(({ dir }) => failed.push(dir));
@@ -295,8 +292,6 @@ test("an install pane's end wakes the coordinator at once, and installEnded repo
         logger: silent,
         requestsPath: join(root, "requests.json"),
         settleMs: 1,
-        // Neither floor fires inside this test: only the pane's end can move it.
-        pollMs: 60_000,
         installMaxMs: 120_000,
     });
     await deps.status();
@@ -345,7 +340,6 @@ test("an install that outruns its watch window is stopped rather than left going
         processes: managed,
         logger: silent,
         requestsPath: join(root, "requests.json"),
-        pollMs: 1,
         installMaxMs: 5,
     });
 
@@ -381,7 +375,6 @@ test("the watcher cannot erase the land that caused a deferred install", async (
         logger: silent,
         requestsPath: join(root, "requests.json"),
         settleMs: 5,
-        pollMs: 1,
     });
     const origins: string[] = [];
     const failed: string[] = [];
@@ -411,7 +404,6 @@ test("a newer land in the same project replaces the older cause", async () => {
         processes: startsOnSecondTry(root),
         logger: silent,
         requestsPath: join(root, "requests.json"),
-        pollMs: 1,
     });
     const agents: Array<string | undefined> = [];
     const failed: string[] = [];
@@ -540,7 +532,6 @@ test("the daemon's own install runs as the line its lane gives it", async () => 
         logger: silent,
         requestsPath: join(root, "requests.json"),
         settleMs: 20,
-        pollMs: 1,
         installMaxMs: 200,
         lane: async (command) => `queued-in-lane ${command}`,
     });

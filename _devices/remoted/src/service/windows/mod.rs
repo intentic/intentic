@@ -152,16 +152,57 @@ fn uninstall_through_helper() -> Result<(), String> {
         .link()
         .ok_or("the helper is not reachable from this session")?;
     link.uninstall()?;
-    let deadline = std::time::Instant::now() + std::time::Duration::from_secs(15);
-    while std::time::Instant::now() < deadline {
-        if scm::query().is_none() {
-            // The folder goes a few seconds after the service ended.
-            std::thread::sleep(std::time::Duration::from_secs(5));
-            return Ok(());
-        }
-        std::thread::sleep(std::time::Duration::from_millis(250));
+    if !scm::wait_deleted(std::time::Duration::from_secs(15)) {
+        return Err("the service did not go within 15 s".into());
     }
-    Err("the service did not go within 15 s".into())
+    // The folder goes a few seconds after the service ended (a `cmd` it left deletes it): waited for, 5 s at most.
+    wait_gone(&home(), std::time::Duration::from_secs(5));
+    Ok(())
+}
+
+/// Waits up to `patience` for the folder at `path` to be removed, told by Windows of each folder its parent loses.
+fn wait_gone(path: &std::path::Path, patience: std::time::Duration) {
+    use std::os::windows::ffi::OsStrExt;
+    use windows::Win32::Foundation::WAIT_OBJECT_0;
+    use windows::Win32::Storage::FileSystem::{
+        FILE_NOTIFY_CHANGE_DIR_NAME, FindCloseChangeNotification, FindFirstChangeNotificationW,
+        FindNextChangeNotification,
+    };
+    use windows::Win32::System::Threading::WaitForSingleObject;
+    let deadline = std::time::Instant::now() + patience;
+    let Some(parent) = path.parent() else {
+        return;
+    };
+    let wide: Vec<u16> = parent.as_os_str().encode_wide().chain([0]).collect();
+    // SAFETY: a NUL-terminated path that outlives the call; the handle is closed below.
+    let change = unsafe {
+        FindFirstChangeNotificationW(
+            windows::core::PCWSTR(wide.as_ptr()),
+            false,
+            FILE_NOTIFY_CHANGE_DIR_NAME,
+        )
+    };
+    let Ok(change) = change else {
+        // Nothing to be told by: the old pause.
+        std::thread::sleep(deadline.saturating_duration_since(std::time::Instant::now()));
+        return;
+    };
+    // The handle is made before the first look, so a removal in between is not missed.
+    while path.exists() {
+        let left = deadline.saturating_duration_since(std::time::Instant::now());
+        // SAFETY: the change handle made above.
+        let woke = unsafe {
+            WaitForSingleObject(change, u32::try_from(left.as_millis()).unwrap_or(u32::MAX))
+        };
+        // SAFETY: as above.
+        if woke != WAIT_OBJECT_0 || unsafe { FindNextChangeNotification(change) }.is_err() {
+            break;
+        }
+    }
+    // SAFETY: the change handle made above, closed once.
+    unsafe {
+        let _ = FindCloseChangeNotification(change);
+    }
 }
 
 pub fn cli(args: &[String]) -> i32 {

@@ -310,6 +310,7 @@ fn watch_platform(app: &AppHandle) {
         return;
     }
     let app = app.clone();
+    // allow(product-polling): the platform keeps a browser hand-off parked for this verifier with no push to the app; asked every 3 s only while a sign-in attempt can still be answered, and the thread ends with the last one
     std::thread::spawn(move || loop {
         std::thread::sleep(POLL_EVERY);
         let pending = app.state::<PendingAuth>();

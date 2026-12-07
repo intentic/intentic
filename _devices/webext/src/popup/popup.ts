@@ -1,9 +1,10 @@
 import type { WebExtGrant, WebExtScopes } from "@intentic/sandbox-contract/webext";
 import { describeCall } from "../background/activity.js";
-import type { PopupState } from "../background/messages.js";
+import { POPUP_CHANGED, type PopupState } from "../background/messages.js";
 import { originPattern, sandboxOwnOrigin, siteOf } from "../background/policy.js";
 import { DEFAULT_SETTINGS } from "../background/settings.js";
 import type { ActivityEntry, Asking, PendingAccess } from "../background/store.js";
+import { tickTimes, when } from "./times.js";
 import { button, byId, favicon, h, icon, type IconName, say, send, show } from "./dom.js";
 import { renderDownloads } from "./downloads-section.js";
 import { renderPasswords } from "./passwords-section.js";
@@ -18,32 +19,6 @@ import { renderWorkspace, saveSettings } from "./workspace-section.js";
 // gesture, and Chrome then refuses without asking.
 
 const modeLabel = (mode: WebExtGrant["mode"]): string => (mode === "act" ? "read and act" : "read only");
-
-// "24s ago" for a sentence, "24s" for the activity column.
-const ago = (at: number, short = false): string => {
-    const seconds = Math.max(0, Math.round((Date.now() - at) / 1000));
-    if (seconds < 5) {
-        return short ? "now" : "just now";
-    }
-    const [value, unit] =
-        seconds < 60
-            ? [seconds, "s"]
-            : seconds < 3600
-              ? [Math.round(seconds / 60), short ? "m" : " min"]
-              : seconds < 172_800
-                ? [Math.round(seconds / 3600), short ? "h" : " h"]
-                : [Math.round(seconds / 86_400), short ? "d" : " days"];
-    return short ? `${value}${unit}` : `${value}${unit} ago`;
-};
-
-// A time that keeps itself current: the tick below rewrites every one of these without redrawing the popup.
-const when = (at: number, short: boolean): HTMLTimeElement => {
-    // zone-checked: the extension has no kit; this formats per call on the reader's own clock and browser language.
-    const node = h("time", { text: ago(at, short), title: new Date(at).toLocaleString() });
-    node.dataset["at"] = String(at);
-    node.dataset["short"] = short ? "1" : "";
-    return node;
-};
 
 // Hands the pick to the worker, then asks Chrome. Chrome closes this popup the moment its own dialog takes focus
 // (crbug.com/40721470), so nothing after the request is sure to run: the worker files the mode once Chrome holds the
@@ -501,9 +476,7 @@ const draw = async (): Promise<void> => {
         renderActivity(state);
         renderFooter(state);
     }
-    for (const node of document.querySelectorAll<HTMLElement>("time[data-at]")) {
-        node.textContent = ago(Number(node.dataset["at"]), node.dataset["short"] === "1");
-    }
+    tickTimes();
 };
 
 // One draw at a time; a change that lands mid-draw asks for one more rather than racing it.
@@ -583,10 +556,31 @@ const wire = (): void => {
     };
     window.addEventListener("scroll", edge, { passive: true });
 
-    // Follows the worker while open: a request arriving, the agent's next call, a pause from another window.
+    // Follows the worker while open, never on a timer: what it stores (a request arriving, the agent's next call, a
+    // pause from another window), and what it holds in memory and tells (a sandbox's socket opening or dropping).
     chrome.storage.onChanged.addListener(() => void refresh());
-    // The link's state lives in the worker, not in storage, and the "ago" times age.
-    setInterval(() => void refresh(), 2500);
+    chrome.runtime.onMessage.addListener((message) => {
+        if (message === POPUP_CHANGED) {
+            void refresh();
+        }
+    });
+    // A site Chrome grants or takes back from its own menu, and the tab in front changing, for the "this tab" card.
+    chrome.permissions.onAdded.addListener(() => void refresh());
+    chrome.permissions.onRemoved.addListener(() => void refresh());
+    chrome.tabs.onActivated.addListener(() => void refresh());
+    chrome.tabs.onUpdated.addListener((_id, change, tab) => {
+        if (tab.active === true && change.url !== undefined) {
+            void refresh();
+        }
+    });
+    // Back in sight: what nothing tells (Passwords locked or unlocked in the desktop app) is read again, and the times
+    // catch up.
+    window.addEventListener("focus", () => void refresh());
+    document.addEventListener("visibilitychange", () => {
+        if (!document.hidden) {
+            void refresh();
+        }
+    });
 };
 
 wire();

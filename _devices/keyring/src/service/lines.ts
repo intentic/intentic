@@ -52,8 +52,9 @@ export class LineSocket {
         }
     }
 
-    // The next line, or undefined when the connection closed or `deadlineMs` passed first.
-    async next(deadlineMs: number): Promise<string | undefined> {
+    // The next line, or undefined when the connection closed or `deadlineMs` passed first; with no deadline, it waits
+    // until a line comes or the connection closes.
+    async next(deadlineMs?: number): Promise<string | undefined> {
         const queued = this.#lines.shift();
         if (queued !== undefined) {
             return queued;
@@ -62,13 +63,16 @@ export class LineSocket {
             return undefined;
         }
         return await new Promise((resolve) => {
-            const timer = setTimeout(() => {
-                const index = this.#waiting.indexOf(done);
-                if (index !== -1) {
-                    this.#waiting.splice(index, 1);
-                }
-                resolve(undefined);
-            }, deadlineMs);
+            const timer =
+                deadlineMs === undefined
+                    ? undefined
+                    : setTimeout(() => {
+                          const index = this.#waiting.indexOf(done);
+                          if (index !== -1) {
+                              this.#waiting.splice(index, 1);
+                          }
+                          resolve(undefined);
+                      }, deadlineMs);
             const done = (line: string | undefined): void => {
                 clearTimeout(timer);
                 resolve(line);
@@ -78,7 +82,7 @@ export class LineSocket {
     }
 
     // The next line read as `schema`'s, or undefined for none in time, one that is not JSON, or one that does not fit.
-    async nextOf<T>(schema: z.ZodType<T>, deadlineMs: number): Promise<T | undefined> {
+    async nextOf<T>(schema: z.ZodType<T>, deadlineMs?: number): Promise<T | undefined> {
         const line = await this.next(deadlineMs);
         if (line === undefined) {
             return undefined;

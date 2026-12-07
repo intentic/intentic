@@ -166,6 +166,7 @@ export const useRemoteStatus = (device: MaybeRefOrGetter<string | undefined>) =>
         queryKey: computed(() => remoteStatusKey(toValue(device) ?? ``)),
         queryFn: () => api.status(toValue(device) ?? ``),
         enabled: computed(() => toValue(device) !== undefined),
+        // allow(product-polling): the owner's computer, which answers only when asked; Vue Query pauses it out of sight
         refetchInterval: (read) => (noScreen(read.state.data) ? NO_SCREEN_POLL_MS : STATUS_POLL_MS),
         // A refusal is the answer (the sentence it carries is the reason shown); asking again at once says it twice.
         retry: false,
@@ -186,6 +187,7 @@ export const useRemoteService = (device: MaybeRefOrGetter<string | undefined>) =
         queryKey: computed(() => remoteServiceKey(toValue(device) ?? ``)),
         queryFn: () => api.service(toValue(device) ?? ``),
         enabled: computed(() => toValue(device) !== undefined),
+        // allow(product-polling): a service set up or removed at the computer itself tells nobody; Vue Query pauses it out of sight
         refetchInterval: SERVICE_POLL_MS,
         // A refusal is the answer, as for the status above.
         retry: false,

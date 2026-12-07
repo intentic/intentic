@@ -1137,6 +1137,7 @@ fn supervise(app: &AppHandle) {
     crate::first_task::on_launch(app);
     let mut launch = true;
     let mut asked = Vec::new();
+    // allow(product-polling): the folders' supervisor asks Docker, the platform and the machine agent, none of which push to this app; every change of ours kicks it at once (`kick`), and it rests two minutes when nothing is under way
     loop {
         round(app, launch, &asked);
         launch = false;
@@ -1323,7 +1324,11 @@ fn create(app: &AppHandle, path: &str, consent: bool) {
             });
             said = true;
         }
-        std::thread::sleep(Duration::from_secs(2));
+        // Woken by the handed-over setup's end (scripts.rs `forget`).
+        let seen = crate::changes::seen();
+        if crate::scripts::is_running(crate::commands::SETUP_RUN) {
+            crate::changes::wait_past(seen, None);
+        }
     }
     // The machine agent being put in place ahead (agent_install.rs): its download is the one this setup would make.
     crate::agent_install::wait();
@@ -1827,6 +1832,7 @@ fn made_ahead(app: &AppHandle, path: &str, sync_unfinished: bool, blocked: Optio
     std::thread::spawn(move || {
         // The supervisor is held by this run until it ends, and takes the copy over then.
         let run = run_id(&path);
+        // allow(product-polling): the first copy is followed in the machine agent's report, which has no change stream; once a second, only while this folder's copy runs
         while crate::scripts::is_running(&run) && record_is(&app, &path, &Standing::Copying) {
             let report = crate::bindings::refresh(&app);
             follow_copies(&app, report.as_ref());
@@ -1967,6 +1973,7 @@ fn follow_live_run(app: &AppHandle, path: &str) -> bool {
         })
         .collect();
     let mut gone = false;
+    // allow(product-polling): a run left by a crashed launch is not this process's child, so its exit sends nothing here; its pid looked at while it is followed, until it ends or the app quits
     while !EXITING.load(Ordering::SeqCst) {
         if !live() {
             gone = true;

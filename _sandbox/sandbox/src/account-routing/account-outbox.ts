@@ -214,10 +214,40 @@ const landed = (id: string, entry: OutboxEntry, tried: Extract<Tried, { kind: "t
         ? { state: "delivered", to: tried.target.name, id: tried.delivery.id ?? id }
         : { state: "queued", to: tried.target.name, reason: tried.delivery.handedOn, times: entry.times };
 
+const FULL = `${OUTBOX_MAX} sends are already waiting to be delivered: let those land first`;
+
+// Why the far side's answer lets the entry go for good, in the words the agent reads; undefined for one that landed or
+// is worth another try.
+const farSideRefusal = (tried: Exclude<Tried, { kind: "refused" }>): string | undefined =>
+    tried.kind === "tried" && tried.delivery.status !== 200 && !retryable(tried.delivery)
+        ? `${tried.target.name} refused it: ${tried.delivery.error ?? tried.delivery.status}`
+        : undefined;
+
+// The soonest instant an entry is owed something: its next try, or its letting go after a week; undefined for none.
+const soonestDue = (entries: readonly OutboxEntry[]): number | undefined =>
+    entries.length === 0 ? undefined : Math.min(...entries.map((entry) => Math.min(entry.nextAt, entry.firstAt + OUTBOX_KEEP_MS + 1)));
+
+// Who hears that an entry was written to wait (drainWhenDue, which arms its retry from it).
+const listenerSet = () => {
+    const listeners = new Set<() => void>();
+    return {
+        listen: (listener: () => void): (() => void) => {
+            listeners.add(listener);
+            return () => listeners.delete(listener);
+        },
+        tell: (): void => {
+            for (const listener of listeners) {
+                listener();
+            }
+        },
+    };
+};
+
 export const createAccountOutbox = (deps: OutboxDeps) => {
     const files = openDirectory(accountOutboxDocument, deps.dir);
     const now = deps.now ?? Date.now;
     const serialize = keyedLock<string>();
+    const queued = listenerSet();
 
     const remove = async (id: string, entry: OutboxEntry): Promise<void> => {
         await files.remove(id);
@@ -230,22 +260,19 @@ export const createAccountOutbox = (deps: OutboxDeps) => {
             await remove(id, entry);
             return { state: "refused", reason: tried.reason };
         }
-        if (tried.kind === "tried" && tried.delivery.status === 200) {
+        const refusal = farSideRefusal(tried);
+        if (tried.kind === "tried" && (tried.delivery.status === 200 || refusal !== undefined)) {
             await remove(id, entry);
-            return landed(id, entry, tried);
-        }
-        if (tried.kind === "tried" && !retryable(tried.delivery)) {
-            await remove(id, entry);
-            return { state: "refused", reason: `${tried.target.name} refused it: ${tried.delivery.error ?? tried.delivery.status}` };
+            return refusal === undefined ? landed(id, entry, tried) : { state: "refused", reason: refusal };
         }
         const reason = waitingBecause(entry, tried);
         const attempts = entry.attempts + 1;
         await files.write(id, { ...entry, attempts, nextAt: now() + waitAfter(attempts), lastError: reason });
+        queued.tell();
         return tried.kind === "tried" ? { state: "queued", to: tried.target.name, reason, times: entry.times } : { state: "queued", reason, times: entry.times };
     };
 
     const full = async (id: string): Promise<boolean> => (await files.read(id)) === undefined && (await files.list()).entries.length >= OUTBOX_MAX;
-    const FULL = `${OUTBOX_MAX} sends are already waiting to be delivered: let those land first`;
 
     // Sends a report now, or keeps it for later; one already waiting about the same problem folds into it.
     const send = async (
@@ -312,10 +339,44 @@ export const createAccountOutbox = (deps: OutboxDeps) => {
         }
     };
 
-    return { send, sendDrop, drain, list: async () => (await files.list()).entries };
+    const nextDue = async (): Promise<number | undefined> => soonestDue((await files.list()).entries);
+    return { send, sendDrop, drain, nextDue, onQueued: queued.listen, list: async () => (await files.list()).entries };
 };
 
 export type AccountOutbox = ReturnType<typeof createAccountOutbox>;
+
+/**
+ * Drains now, then again at the soonest instant an entry is owed a try (its retry backoff, or its week running out), and
+ * re-arms from each entry written to wait. An empty outbox arms nothing: the minute's drain this replaced woke an idle
+ * sandbox to find no file (2026-12-07). Unref'd; answers the stop.
+ */
+export const drainWhenDue = (outbox: Pick<AccountOutbox, "drain" | "nextDue" | "onQueued">, warn: (error: Error) => void): (() => void) => {
+    let timer: NodeJS.Timeout | undefined;
+    let stopped = false;
+    // One arming at a time, so an older read of the outbox never sets the timer over a newer one.
+    let arming = Promise.resolve();
+    const arm = (): void => {
+        arming = arming
+            .then(async () => {
+                const at = await outbox.nextDue();
+                clearTimeout(timer);
+                timer = stopped || at === undefined ? undefined : setTimeout(tick, Math.max(0, at - Date.now()));
+                timer?.unref();
+            })
+            .catch(warn);
+    };
+    function tick(): void {
+        timer = undefined;
+        void outbox.drain().catch(warn).finally(arm);
+    }
+    const unqueued = outbox.onQueued(arm);
+    tick();
+    return () => {
+        stopped = true;
+        unqueued();
+        clearTimeout(timer);
+    };
+};
 
 // The drop deliverer the inbox side registers, once, before the first drain; until then a drop waits in the outbox.
 // allow(module-state): one hook per daemon process, set by the module that owns drops.
@@ -352,19 +413,9 @@ export const accountOutboxOf = (services: Services): AccountOutbox => {
     return outbox;
 };
 
-const OUTBOX_DRAIN_MS = 60_000;
-
-// Retries what is due once a minute; unref'd, so it never holds the daemon up. Answers its stop.
-export const startAccountOutbox = (services: Services): (() => void) => {
-    const outbox = accountOutboxOf(services);
-    const tick = (): void => {
-        void outbox.drain().catch((error: Error) => services.logger.warn({ err: error }, "account outbox drain failed"));
-    };
-    const timer = setInterval(tick, OUTBOX_DRAIN_MS);
-    timer.unref();
-    tick();
-    return () => clearInterval(timer);
-};
+// Retries what is due when it falls due (drainWhenDue); unref'd, so it never holds the daemon up. Answers its stop.
+export const startAccountOutbox = (services: Services): (() => void) =>
+    drainWhenDue(accountOutboxOf(services), (error) => services.logger.warn({ err: error }, "account outbox drain failed"));
 
 // The outbox as releases before 2026-11-24 kept it, in the workspace, where a turn writes as freely as the daemon.
 const LEGACY_DIR = stateRelPath(".intentic/records/outbox/");

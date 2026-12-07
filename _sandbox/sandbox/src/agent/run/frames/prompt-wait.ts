@@ -96,6 +96,7 @@ export async function* withPromptWait(frames: AsyncIterable<AgentEvent>, timing:
     let pending: Promise<IteratorResult<AgentEvent>> | undefined;
     let finished = false;
     try {
+        // allow(product-polling): a display of elapsed time, not a look for a change: the waiting line goes up once a request is unanswered past `afterMs` and says the minutes so far every `everyMs`, while frames pass at once.
         for (;;) {
             pending ??= iterator.next();
             const since = state.open.size === 0 ? state.since : undefined;

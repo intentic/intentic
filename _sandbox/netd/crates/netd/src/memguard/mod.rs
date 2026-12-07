@@ -5,8 +5,9 @@
 //! and every one it restarted, every three minutes, until the kernel's global OOM killer ended the runaway. So netd
 //! watches memory itself, on a thread of its own that needs neither Node nor netd's async runtime:
 //!
-//! - every second it reads the container's memory pressure, and the use and bounds of the `workload` leaf and of the
-//!   whole container, nine small files;
+//! - while memory is short it reads, every second, the container's memory pressure, and the use and bounds of the
+//!   `workload` leaf and of the whole container, nine small files; while it is calm it reads nothing until the kernel
+//!   wakes it (alarm.rs: a pressure trigger on each cgroup in the container, its memory counters, a cgroup made there);
 //! - when the sandbox has been stalling on memory long enough, or the workload leaf has spent its memory and its swap,
 //!   it SIGKILLs the one process whose kill frees the most, outside the daemon's leaf (in `workload`, or in a Docker
 //!   container the sandbox runs itself, under `/docker`), and writes down what it killed and why
@@ -20,6 +21,7 @@
 //! entrypoint's daemon leaf (main.rs): it decides what may die by that leaf, and a netd a test or a developer runs must
 //! never kill anything of theirs.
 
+mod alarm;
 mod procs;
 
 use std::panic::AssertUnwindSafe;
@@ -36,7 +38,8 @@ use crate::records::{
 };
 use procs::{Kill, PROC, Procs, Spared};
 
-// How often the guard reads. Nine small cgroup files a second, which the kernel answers from counters.
+// How often the guard reads while memory is short, or always where no alarm could be armed (alarm.rs). Nine small cgroup
+// files a second, which the kernel answers from counters.
 const POLL: Duration = Duration::from_secs(1);
 
 // THE TRIGGERS. (a) The container's `full` memory pressure, the share of time in which every task in it waited for
@@ -327,6 +330,15 @@ impl Sampler {
     }
 }
 
+/// Whether nothing can come of the next reading unless memory moves: it is not short, neither trigger has a run under
+/// way, and no last sample is owed.
+pub fn calm(reading: &Reading, trigger: &Trigger, sampler: &Sampler) -> bool {
+    !reading.short()
+        && trigger.stalled_since.is_none()
+        && trigger.spent_since.is_none()
+        && sampler.last.is_none()
+}
+
 /// Whether a restart is held: `full` at or above `HOLD_ABOVE` now.
 pub fn holds_restart(psi: Option<Psi>) -> bool {
     psi.is_some_and(|psi| psi.full_avg10 >= HOLD_ABOVE)
@@ -431,17 +443,41 @@ impl Guard {
     // Never returns. A pass that panics (a bug: nothing in it should) is said once and the next pass runs anyway, since
     // a guard that stops is worse than one that misses a second.
     fn run(&mut self) {
+        let mut alarm = alarm::Alarm::arm(&self.container);
+        match &alarm {
+            Some(alarm) => tracing::info!(
+                cgroups = alarm.armed(),
+                "the memory guard reads the sandbox's memory only while it is short, woken by the kernel"
+            ),
+            None => tracing::info!(
+                "no memory pressure trigger could be armed here: the memory guard reads the sandbox's memory every second"
+            ),
+        }
+        let mut calm = false;
+        // allow(product-polling): once a second only while memory is short (a stall persisting or easing raises no event of
+        // its own) or where no PSI trigger could be armed; while it is calm the alarm blocks until the kernel says
+        // something moved.
         loop {
-            std::thread::sleep(POLL);
-            let pass = std::panic::catch_unwind(AssertUnwindSafe(|| self.pass()));
-            if pass.is_err() && !self.failed_said {
-                self.failed_said = true;
-                tracing::error!("a pass of the memory guard failed; it goes on");
+            match alarm.as_mut() {
+                Some(alarm) if calm => alarm.wait(),
+                _ => std::thread::sleep(POLL),
+            }
+            match std::panic::catch_unwind(AssertUnwindSafe(|| self.pass())) {
+                Ok(quiet) => calm = quiet,
+                Err(_) => {
+                    calm = false;
+                    if !self.failed_said {
+                        self.failed_said = true;
+                        tracing::error!("a pass of the memory guard failed; it goes on");
+                    }
+                }
             }
         }
     }
 
-    fn pass(&mut self) {
+    // One look; whether memory is calm after it: not short, no trigger's run under way and no last sample owed, so that
+    // nothing can come of the next look until the kernel says something moved.
+    fn pass(&mut self) -> bool {
         let now = Instant::now();
         let reading = Reading {
             psi: read_psi(&self.container),
@@ -455,6 +491,7 @@ impl Guard {
         if self.sampler.observe(now, reading.short()) {
             self.sample(&reading);
         }
+        calm(&reading, &self.trigger, &self.sampler)
     }
 
     fn spared(&self) -> Spared<'_> {
@@ -856,6 +893,30 @@ mod tests {
             sampler.observe(at(27), true),
             "a new episode starts at once"
         );
+    }
+
+    // The guard sleeps on its alarm only once nothing can come of the next look: memory short, a trigger's run under way
+    // or the last sample owed each keep it reading.
+    #[test]
+    fn the_guard_sleeps_only_once_memory_is_calm_and_the_last_sample_is_written() {
+        let now = Instant::now();
+        let mut trigger = Trigger::default();
+        let mut sampler = Sampler::default();
+        let calm_reading = stalled(1.0);
+        assert!(calm(&calm_reading, &trigger, &sampler));
+        let short = stalled(25.0);
+        assert!(trigger.observe(now, &short).is_none());
+        assert!(sampler.observe(now, short.short()));
+        assert!(!calm(&short, &trigger, &sampler));
+        // Eased: the trigger's run ends and the last sample is written in this same look, after which it may sleep.
+        let later = now + Duration::from_secs(1);
+        assert!(trigger.observe(later, &calm_reading).is_none());
+        assert!(sampler.observe(later, calm_reading.short()));
+        assert!(calm(&calm_reading, &trigger, &sampler));
+        // A sample still owed keeps it reading.
+        let mut owing = Sampler::default();
+        assert!(owing.observe(now, true));
+        assert!(!calm(&calm_reading, &Trigger::default(), &owing));
     }
 
     #[test]

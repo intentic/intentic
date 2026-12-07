@@ -107,6 +107,8 @@ const eventsFor = (grant: Grant, context: ProcedureContext, advertised: Advertis
             boot: { ready: true, startedAt: context.startedAt, steps: [] },
             ...advertised,
         });
+        // allow(product-polling): the event stream's keepalive the editor reads as this server's liveness, as a
+        // daemon's; runs only while a window holds the stream open
         const beat = setInterval(() => sink.emit({ kind: `heartbeat`, rev: 0 }), HEARTBEAT_MS);
         const unsubscribe = context.watches.subscribe(grant.root, (paths) => sink.emit({ kind: `workspaceChanged`, paths: [...paths] }));
         // This folder's conversations, as a daemon says its roster: whole, each time one of them moves.

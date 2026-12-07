@@ -69,8 +69,10 @@ window.env ??= {
 // its own barrel, and a bare key also covers `<key>/…` as Vite's string aliases do.
 const aliases = Object.entries(sourceAliases());
 
-// Vite-only import forms: a `?worker` import yields a Worker constructor, a stylesheet yields nothing a test can read.
+// Vite-only import forms: a `?worker` import yields a Worker constructor, a stylesheet yields nothing a test can read, and
+// main.ts's dev stylesheet module (vite.shared.ts) installs nothing, as in a production build.
 const WORKER_STUB = `export default class WorkerStub { postMessage() {} terminate() {} addEventListener() {} removeEventListener() {} }`;
+const DEV_STYLES_STUB = `export const installDevStyles = () => {};`;
 
 plugin({
     name: `web-test-resolution`,
@@ -81,6 +83,8 @@ plugin({
         });
         build.onResolve({ filter: /\?worker$/ }, ({ path }) => ({ path, namespace: `worker-stub` }));
         build.onLoad({ filter: /.*/, namespace: `worker-stub` }, () => ({ contents: WORKER_STUB, loader: `js` }));
+        // Bun reads `virtual:` as the module's namespace, not part of its path.
+        build.onLoad({ filter: /^intentic-dev-styles$/, namespace: `virtual` }, () => ({ contents: DEV_STYLES_STUB, loader: `js` }));
         build.onLoad({ filter: /\.css$/ }, () => ({ contents: ``, loader: `js` }));
     },
 });

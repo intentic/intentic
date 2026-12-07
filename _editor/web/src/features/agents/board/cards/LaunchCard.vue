@@ -18,7 +18,8 @@ const { launch, dense = false, fit = `full` } = defineProps<{ launch: AgentLaunc
 const emit = defineEmits<{ dismiss: []; back: [path: string] }>();
 
 const refused = computed(() => launch.failure !== undefined);
-const now = useNow(() => !refused.value);
+// Only the wait counts: an answered launch says "Opening…" until its card arrives.
+const now = useNow(() => !refused.value && launch.conversationId === undefined);
 // Answered: the agent exists and its card is a roster frame away.
 const line = computed(() =>
     launch.conversationId !== undefined

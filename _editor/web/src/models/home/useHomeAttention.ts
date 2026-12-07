@@ -85,7 +85,19 @@ export function useHomeAttention({ everyMs = 15_000, skip = () => undefined }: A
             read(id, true);
         }
     });
-    const timer = setInterval(poll, everyMs);
+    // Only while a window shows the rail and the rail has a box to ask: a hidden one asks nobody, and the watch above
+    // asks every box once it is back. A rail with no other box (the sandbox rail of a person with one sandbox, which
+    // skips the one it is inside) ran its clock all the same, waking every interval to ask nobody (2026-12-07).
+    let timer: ReturnType<typeof setInterval> | undefined;
+    watch(
+        () => source.onScreen.value && asked().length > 0,
+        (running) => {
+            clearInterval(timer);
+            // allow(product-polling): other sandboxes' daemons, to which this window holds no event stream; paused out of sight
+            timer = running ? setInterval(poll, everyMs) : undefined;
+        },
+        { immediate: true },
+    );
     onScopeDispose(() => {
         disposed = true;
         clearInterval(timer);

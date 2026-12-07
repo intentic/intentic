@@ -121,6 +121,7 @@ pub fn end_session(shell: Option<u32>) {
                     .lock()
                     .expect("ending poisoned")
                     .retain(|held| *held != sid);
+            ENDED.notify_waiters();
             });
         if started.is_err() {
             // No thread to wait in: what the terminal started is told to go, and killed at once.
@@ -132,10 +133,21 @@ pub fn end_session(shell: Option<u32>) {
                 .lock()
                 .expect("ending poisoned")
                 .retain(|held| *held != sid);
+            ENDED.notify_waiters();
         }
     }
     #[cfg(not(target_os = "linux"))]
     let _ = shell;
+}
+
+// Rung each time a session leaves ENDING, so remoted's exit waits on it rather than looking again.
+static ENDED: std::sync::LazyLock<tokio::sync::Notify> =
+    std::sync::LazyLock::new(tokio::sync::Notify::new);
+
+/// Resolves the next time a session stops being ended. Take it BEFORE reading [`ending`]: a session that ends between the
+/// read and the wait still wakes it.
+pub fn session_ended() -> tokio::sync::futures::Notified<'static> {
+    ENDED.notified()
 }
 
 /// Sessions still being ended.
@@ -189,6 +201,9 @@ fn ladder(sid: i32, patience: Duration) -> usize {
             signal(process.pid, libc::SIGCONT);
         }
     }
+    // allow(product-polling): a session's processes are not remoted's children, so their exit is no event here, and they
+    // may fork while ending (a pidfd per pid would miss those); looked at only while this session is being ended, up to
+    // the patience.
     loop {
         std::thread::sleep(LOOK_EVERY);
         let left = session_members(&table(), sid);

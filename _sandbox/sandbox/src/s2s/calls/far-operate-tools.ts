@@ -74,6 +74,7 @@ const follow = async (far: FarOperate, first: LinkExecStatus, timeoutS: number, 
     let status = first;
     let unreached = 0;
     const deadline = Date.now() + (timeoutS + FOLLOW_GRACE_S) * 1_000;
+    // allow(product-polling): each look is a long-poll the far side holds until the command moves (LINK_OPERATE_WAIT_S_MAX); the sleep is only a retry after a dropped connection.
     while (status.state === "running" && Date.now() < deadline) {
         if (signal?.aborted === true) {
             const stopped = await far.stop(status.id);

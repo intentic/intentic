@@ -515,6 +515,7 @@ export const createRemoteAccess = (deps: RemoteAccessDeps): RemoteAccess => {
             held.running.clear();
             if (uplinks !== undefined) {
                 unreport = uplinks.onReport((devices) => reconcile(held, devices));
+                // allow(product-polling): a device gone away is withdrawn after a lapse (a deadline); only while netd's link is up, and every report reconciles at once.
                 sweeping = setInterval(() => sweep(held), SWEEP_MS);
                 sweeping.unref?.();
             }

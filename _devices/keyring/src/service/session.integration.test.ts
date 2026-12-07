@@ -11,7 +11,7 @@ import { clearingClipboard } from "../typing/clipboard.js";
 import { noTypist } from "../typing/typist.js";
 import { type ProofVerdict, serveDoor } from "./channel.js";
 import { type Challenge, HelperCallSchema, type Proof } from "./door.js";
-import { answerCall, type Desktop, type Hands, keepProving, proofFor } from "./helper.js";
+import { answerCall, type Desktop, type DesktopWatch, type Hands, keepProving, proofFor } from "./helper.js";
 import { LineSocket } from "./lines.js";
 import { ProofGate } from "./proof-gate.js";
 import { HelperLink, remoteChoicePrompt, remoteClipboard, remoteHello, remotePassphrasePrompt, remoteTypist, remoteValuePrompt } from "./remote.js";
@@ -331,10 +331,10 @@ const person = (typing: string[]) => {
 
 const opensWith = (proof: Proof): boolean => proof.method === "passphrase" && proof.passphrase === RECOVERY;
 
-const proving = (doorFile: string, at: Hands, lines: string[] = [], desktop?: () => Promise<Desktop>) => {
+const proving = (doorFile: string, at: Hands, lines: string[] = [], desktop?: DesktopWatch) => {
     const stop = new AbortController();
     const gate = new ProofGate();
-    const done = keepProving({ doorFile, hands: at, gate, log: (line) => lines.push(line), asked: () => undefined, desktop, retryMs: 20, desktopPollMs: { away: 10, starting: 10 }, signal: stop.signal });
+    const done = keepProving({ doorFile, hands: at, gate, log: (line) => lines.push(line), asked: () => undefined, desktop, retryMs: 20, signal: stop.signal });
     return {
         gate,
         stop: async (): Promise<void> => {
@@ -425,6 +425,60 @@ test("a restarted service that wants a person is passed over without a box, unti
     }
 });
 
+/* NOT ON A TIMER (2026-12-07): a helper with no service behind its door, or whose service went away, finds the next
+   door as it is written. The retry here is ten minutes, so only the door being written can have woken it. */
+
+const LONG_RETRY_MS = 600_000;
+
+const provingSlowly = (doorFile: string, at: Hands) => {
+    const stop = new AbortController();
+    const gate = new ProofGate();
+    const done = keepProving({ doorFile, hands: at, gate, log: () => undefined, asked: () => undefined, retryMs: LONG_RETRY_MS, signal: stop.signal });
+    return {
+        gate,
+        stop: async (): Promise<void> => {
+            stop.abort();
+            await done;
+        },
+    };
+};
+
+test("a helper started before its service proves itself once the door is written", async () => {
+    const doorFile = join(dir, "door.json");
+    const helper = provingSlowly(doorFile, person([RECOVERY]).hands);
+    await new Promise((resolve) => setImmediate(resolve));
+    const service = await serviceAt(doorFile, join(dir, "a.sock"), { method: "passphrase" }, opensWith);
+    try {
+        await eventually(() => helper.gate.proven);
+        expect(service.link.ready).toBe(true);
+    } finally {
+        service.close();
+        await helper.stop();
+    }
+});
+
+test("a helper whose service restarted proves itself to the new one as its door is written", async () => {
+    const doorFile = join(dir, "door.json");
+    const before = await serviceAt(doorFile, join(dir, "a.sock"), { method: "passphrase" }, opensWith);
+    const helper = provingSlowly(doorFile, person([RECOVERY, RECOVERY]).hands);
+    try {
+        await eventually(() => helper.gate.proven);
+        // The old door is left behind, as a stopped service on Windows leaves it, and does not answer.
+        before.close();
+        await eventually(() => !helper.gate.proven);
+        const after = await serviceAt(doorFile, join(dir, "b.sock"), { method: "passphrase" }, opensWith);
+        try {
+            await eventually(() => after.link.ready);
+            expect(helper.gate.proven).toBe(true);
+        } finally {
+            after.close();
+        }
+    } finally {
+        before.close();
+        await helper.stop();
+    }
+});
+
 /* AFTER A REBOOT (2026-12-04, Ubuntu 24.04): the helper started before anyone signed in, its polkit proof refused for
    want of anyone to ask, waited for a need, and the need then asked twice. */
 
@@ -433,12 +487,40 @@ test("a helper started before the desktop asks nothing until the person's deskto
     const service = await serviceAt(doorFile, join(dir, "a.sock"), { method: "passphrase" }, opensWith);
     const at = person([RECOVERY]);
     const desktops: Desktop[] = ["away", "away", "starting", "starting"];
+    // Each read answers the next of these, and each change is told once the test says so.
+    let tell: (() => void) | undefined;
+    const told = (): void => {
+        const wake = tell;
+        tell = undefined;
+        wake?.();
+    };
+    const desktop: DesktopWatch = {
+        read: () => Promise.resolve(desktops.shift() ?? "ready"),
+        changes: () => ({
+            next: (_now, signal) =>
+                new Promise<void>((resolve) => {
+                    tell = resolve;
+                    signal?.addEventListener("abort", () => resolve(), { once: true });
+                }),
+            close: () => undefined,
+        }),
+    };
     const lines: string[] = [];
-    const helper = proving(doorFile, at.hands, lines, () => Promise.resolve(desktops.shift() ?? "ready"));
+    const helper = proving(doorFile, at.hands, lines, desktop);
     try {
+        await eventually(() => lines.includes("nobody is signed in at this computer's screen: not asking until someone is"));
+        // Nothing is read again until something changes: the desktop stays as last read, and nobody is asked.
+        await new Promise((resolve) => setImmediate(resolve));
+        expect(desktops).toHaveLength(3);
+        for (let change = 0; change < 3; change++) {
+            await eventually(() => tell !== undefined);
+            told();
+        }
         await eventually(() => lines.includes("the desktop is still starting: asking once it is up"));
         expect(helper.gate.away).toBe(true);
         expect(at.notices).toHaveLength(0);
+        await eventually(() => tell !== undefined);
+        told();
         await eventually(() => helper.gate.proven);
         expect(helper.gate.away).toBe(false);
         expect(at.notices).toHaveLength(1);

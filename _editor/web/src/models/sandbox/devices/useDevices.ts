@@ -52,6 +52,7 @@ export function useDevices({ poll = true }: { poll?: boolean } = {}): {
     /** The same re-read, settling once the answer has landed: for a caller that says "looking" until it has. */
     reread: () => Promise<void>;
 } {
+    // allow(product-polling): the daemon pulls a machine's reading when the list is read, behind a cache, and the `devices` push only announces a reading that landed; Vue Query pauses it out of sight
     const { query, loaded } = useSandboxQuery({ ...rpcQuery(`system.devices`), refetchInterval: poll ? POLL_MS : false });
     return {
         devices: computed(() => query.data.value?.devices ?? []),

@@ -43,6 +43,7 @@ const core = decodeCore({
     },
     now: () => performance.now(),
     every: (ms, run) => {
+        // allow(product-polling): the worker's one clock behind decodeCore's `every`: frame deadlines, the ping and the stats overlay, each marked where it is asked for
         const timer = setInterval(run, ms);
         return () => clearInterval(timer);
     },

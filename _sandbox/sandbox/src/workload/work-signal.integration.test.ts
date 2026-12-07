@@ -1,6 +1,7 @@
 import { mkdtemp, readFile, rm } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
+import { waitFor } from "@intentic/testing/bun";
 import { startWorkSignal, workSignalBody } from "./work-signal.js";
 
 // The file the host's keeper reads before it restarts a sandbox: the count it says must be the count that runs now.
@@ -152,4 +153,39 @@ test("a tick that throws loses only itself: the next one still writes", async ()
         signal.stop();
         await rm(dir, { recursive: true, force: true });
     }
+});
+
+// A spawned child's turn, a land's lease or an extension's hold announces no run.started; each comes in through
+// `changes` and is written at once, where it used to wait for a 10 s poll.
+test("a change signal writes the new count at once, with no poll behind it", async () => {
+    const dir = await mkdtemp(join(tmpdir(), "work-signal-"));
+    const path = join(dir, "work.json");
+    let live = 0;
+    let changed: (() => void) | undefined;
+    const signal = startWorkSignal({
+        working: () => live,
+        events: quietEvents,
+        changes: [
+            (listener) => {
+                changed = listener;
+                return () => {
+                    changed = undefined;
+                };
+            },
+        ],
+        logger: quietLogger,
+        path,
+        now: () => 1_000,
+    });
+    try {
+        await signal.tick();
+        expect(JSON.parse(await readFile(path, "utf8")).liveTurns).toBe(0);
+        live = 1;
+        changed?.();
+        await waitFor(async () => expect(JSON.parse(await readFile(path, "utf8")).liveTurns).toBe(1));
+    } finally {
+        signal.stop();
+        await rm(dir, { recursive: true, force: true });
+    }
+    expect(changed).toBeUndefined();
 });

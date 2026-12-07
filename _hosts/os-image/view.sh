@@ -117,7 +117,7 @@ case "$VERB" in
         need_up
         [ -d "$OUT/web" ] && [ -s "$OUT/web-tls/ca.crt" ] || die "no editor is served to this VM (up --web DIR)"
         # QEMU's 10.0.2.2 is the runner, where view-web.py listens. The app is restarted only when something changed, and
-        # kiosk-app starts it again a second later; the first boot's app may come up only after this, and opens it anyway.
+        # kiosk-app starts it again at once; the first boot's app may come up only after this, and opens it anyway.
         pin='set -e
 ca=/etc/pki/ca-trust/source/anchors/intentic-os-view.crt
 changed=0

@@ -1,11 +1,12 @@
 import { mkdtempSync, rmSync } from "node:fs";
+import { waitFor } from "@intentic/testing/bun";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import type { FromNode } from "@intentic/sandbox-contract/netd-wire";
 import { sha256Hex } from "@intentic/sandbox-contract/tunnel-ids";
 import { filePeerStore } from "../../peers/peer-store.js";
 import { RUNNER_PEER } from "../runner-peer.js";
-import { enrolledRunnersAt, runnerUplinks } from "./runner-uplinks.js";
+import { enrolledRunnersAt, enrollmentChangesAt, runnerUplinks } from "./runner-uplinks.js";
 
 const reported = (uplinks: readonly (readonly [string, boolean])[]) => ({
     kind: "runnerUplinks" as const,
@@ -87,4 +88,20 @@ test("an unreadable enrollment manifest withdraws nothing", async () => {
     await uplinks.reconcile();
     expect(told).toEqual([]);
     uplinks.stop();
+});
+
+// The enrollments used to be read on a 10 s beat for a revocation to reach netd; now the file being replaced is the news.
+test("a runner revoked on the parent is withdrawn from netd as its enrollment file changes, with no beat behind it", async () => {
+    await enroll("r1");
+    const told: FromNode[] = [];
+    const uplinks = runnerUplinks((message) => told.push(message), enrolledRunnersAt(root), failOnError, 1e9, enrollmentChangesAt(root));
+    try {
+        uplinks.heard(reported([]));
+        await waitFor(() => expect(told).toHaveLength(1));
+        uplinks.heard(reported([["r1", true]]));
+        await filePeerStore(root, RUNNER_PEER.store).revoke("r1");
+        await waitFor(() => expect(told.at(-1)).toEqual({ kind: "runnerWithdraw", runner: "r1" }));
+    } finally {
+        uplinks.stop();
+    }
 });

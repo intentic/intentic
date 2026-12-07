@@ -1,4 +1,4 @@
-import { closeSync, existsSync, type FSWatcher, fstatSync, openSync, readSync, watch } from "node:fs";
+import { closeSync, existsSync, type FSWatcher, fstatSync, mkdirSync, openSync, readSync, watch } from "node:fs";
 import { type FileHandle, open } from "node:fs/promises";
 import { join } from "node:path";
 import type { Logger } from "pino";
@@ -46,8 +46,6 @@ export interface MemoryKillDeps {
     readonly conversations: Actors;
     readonly activity: Pick<ActivityStore, "append">;
     readonly logger: Pick<Logger, "info" | "warn">;
-    // A backstop for a change the watch on the logs directory missed.
-    readonly pollMs?: number;
     // How long a conversation's kills are collected into one steer (memory-kill-steers.ts): injected by tests.
     readonly steerWindowMs?: number;
     // The pid leading each job dir's pane, and what the shared scan last saw of a runner and of a job's process, by pid:
@@ -90,6 +88,22 @@ const jobOfKill = async (deps: MemoryKillDeps, kill: MemoryKill): Promise<Killed
     return seen === undefined ? undefined : { dir: seen.dir, record: jobs.get(seen.jobId) };
 };
 
+// Who waits for a job's mark, by its capture dir: a report of a 137 the kill's own line has not reached yet (job-report.ts).
+const MARK_WAITERS = new Map<string, Set<() => void>>();
+
+/** Calls `marked` once this process marks `dir`'s job killed for memory; answers the stop. */
+export const whenJobMarked = (dir: string, marked: () => void): (() => void) => {
+    const waiters = MARK_WAITERS.get(dir) ?? new Set();
+    MARK_WAITERS.set(dir, waiters);
+    waiters.add(marked);
+    return () => {
+        waiters.delete(marked);
+        if (waiters.size === 0 && MARK_WAITERS.get(dir) === waiters) {
+            MARK_WAITERS.delete(dir);
+        }
+    };
+};
+
 // Written once per job: the job's ending says the first kill that ended it, and its output file says it once.
 const markJob = (dir: string, sentence: string): boolean => {
     if (existsSync(join(dir, MEMORY_KILL_FILE))) {
@@ -98,6 +112,9 @@ const markJob = (dir: string, sentence: string): boolean => {
     try {
         writeRunFile(dir, MEMORY_KILL_FILE, `${sentence}\n`);
         appendRunFile(dir, OUTPUT_FILE, `\n--- intentic: ${sentence}\n`);
+        for (const marked of MARK_WAITERS.get(dir) ?? []) {
+            marked();
+        }
         return true;
     } catch {
         // allow(silent-catch): a capture dir the tmp sweep already took has no ending left to mark; the conversation is still told.
@@ -248,6 +265,11 @@ let active: MemoryKillFollower | undefined;
 
 const TOLD_KEPT = 500;
 
+// How often the kills file is read where its directory cannot be watched, and how many broken watches are armed again
+// before it is read that way instead.
+const FALLBACK_READ_MS = 5_000;
+const WATCH_REARMS = 3;
+
 /** The running follower's settle; nothing to wait on where none runs (a local daemon, a test). */
 export const settleMemoryKills = (): Promise<void> => active?.settle() ?? Promise.resolve();
 
@@ -287,25 +309,45 @@ export const startMemoryKillFollower = (deps: MemoryKillDeps): MemoryKillFollowe
         });
         return queue;
     };
+    // Heard off the logs directory's watch: netd and the OOM detector each append a line, and every append is an event.
+    // Until 2026-12-07 a five-second read ran beside it for good; a clock now runs only where the directory cannot be
+    // watched at all.
     let watcher: FSWatcher | undefined;
-    try {
-        watcher = watch(dir, { persistent: false }, (_event, name) => {
-            if (name === MEMORY_KILLS_FILE) {
-                void settle();
+    let fallback: ReturnType<typeof setInterval> | undefined;
+    let rearms = 0;
+    const follow = (): void => {
+        try {
+            if (rearms > WATCH_REARMS) {
+                throw new Error(`the watch broke ${String(rearms)} times`);
             }
-        });
-        // allow(silent-catch): a watch that breaks leaves the poll below, which reads the same lines a few seconds later.
-        watcher.on("error", () => undefined);
-    } catch {
-        // allow(silent-catch): a logs directory that cannot be watched (not made yet) leaves the poll below.
-        watcher = undefined;
-    }
-    const timer = setInterval(() => void settle(), deps.pollMs ?? 5_000);
-    timer.unref();
+            // allow(daemon-sync-io): once at boot, and again only on a broken watch's re-arm; the daemon's own logs made it already.
+            mkdirSync(dir, { recursive: true });
+            const watching = watch(dir, { persistent: false }, (_event, name) => {
+                if (name === MEMORY_KILLS_FILE || name === null) {
+                    void settle();
+                }
+            });
+            // A watch that breaks is armed again, and what landed meanwhile read at once.
+            watching.on("error", (error: Error) => {
+                watching.close();
+                rearms += 1;
+                deps.logger.warn({ err: error, dir }, "memory kill: the watch on the logs directory broke, watching it again");
+                follow();
+                void settle();
+            });
+            watcher = watching;
+        } catch (error) {
+            deps.logger.warn({ err: error, dir }, "memory kill: the logs directory cannot be watched, reading the kills file every few seconds");
+            // allow(product-polling): inotify refused the logs directory, so no append to the kills file can be heard; armed only then.
+            fallback ??= setInterval(() => void settle(), FALLBACK_READ_MS);
+            fallback.unref();
+        }
+    };
+    follow();
     const follower: MemoryKillFollower = {
         settle,
         stop: () => {
-            clearInterval(timer);
+            clearInterval(fallback);
             watcher?.close();
             steers.flush();
             if (active === follower) {

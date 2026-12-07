@@ -5,7 +5,8 @@ import { authStateRelPath, type ProviderModule, providerAccountEntry } from "../
 import { type HarnessPlanDeps, planHarnessTurn } from "../../agent/run/harness/harness-plan.js";
 import type { Services } from "../../composition.js";
 import type { Config } from "../../env.config.js";
-import { type ClaudeStore, fileClaudeStore, startClaudeRefresh } from "../../agent/providers/claude/claude-credentials.js";
+import { type ClaudeStore, fileClaudeStore } from "../../agent/providers/claude/claude-credentials.js";
+import { startClaudeRefresh } from "../../agent/providers/claude/claude-refresh.js";
 import { type ClaudeCatalog, createClaudeCatalog } from "./claude-models.js";
 import { type ClaudeSeatStore, fileClaudeSeatStore } from "../../agent/providers/claude/claude-seats.js";
 import { type ClaudeSeatCheck, claudeSeatProbe, createClaudeSeatCheck } from "../../agent/providers/claude/claude-seat-check.js";

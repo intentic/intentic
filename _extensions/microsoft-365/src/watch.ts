@@ -125,6 +125,8 @@ export const watchMail = async (ctx: GatewayCtx, graph: Graph, fatal: (detail: s
             polling = false;
         }
     };
+    // allow(product-polling): Graph's change notifications need a public address it can validate and a subscription renewed
+    // every few days; read against a delta cursor, and only while an automation listens.
     const timer = setInterval(() => void poll(), POLL_MS);
     void poll();
     return {

@@ -156,6 +156,8 @@ impl Pace {
 #[derive(Default)]
 pub struct Standing {
     inner: Mutex<Inner>,
+    // Raised by every change, for whoever writes the vitals down (vitals.rs `keep_written`).
+    changed: tokio::sync::Notify,
 }
 
 #[derive(Default)]
@@ -171,20 +173,36 @@ struct Inner {
 impl Standing {
     /// A tunnel is configured, or none is; either way nothing is held yet.
     pub fn configure(&self, configured: bool) {
-        let mut inner = self.lock();
-        inner.configured = configured;
-        inner.held = false;
-        inner.quic = false;
-        inner.reason = None;
-        inner.refused = None;
+        {
+            let mut inner = self.lock();
+            inner.configured = configured;
+            inner.held = false;
+            inner.quic = false;
+            inner.reason = None;
+            inner.refused = None;
+        }
+        self.moved();
     }
 
     /// The interactive socket registered.
     pub fn held(&self) {
-        let mut inner = self.lock();
-        inner.held = true;
-        inner.reason = None;
-        inner.refused = None;
+        {
+            let mut inner = self.lock();
+            inner.held = true;
+            inner.reason = None;
+            inner.refused = None;
+        }
+        self.moved();
+    }
+
+    /// Returns once the standing changed since the last return.
+    pub async fn changed(&self) {
+        self.changed.notified().await;
+    }
+
+    // A permit is kept when nobody waits yet, so a change between two waits is not missed.
+    fn moved(&self) {
+        self.changed.notify_one();
     }
 
     /// The interactive socket is not held: it dropped after registering (`was_held`, a flap counted at `at`) or a dial
@@ -196,26 +214,35 @@ impl Standing {
         refused: Option<TunnelRefusal>,
         at: Instant,
     ) {
-        let mut inner = self.lock();
-        inner.held = false;
-        inner.reason = Some(reason);
-        inner.refused = refused;
-        if was_held {
-            forget_before(&mut inner.drops, at);
-            inner.drops.push_back(at);
+        {
+            let mut inner = self.lock();
+            inner.held = false;
+            inner.reason = Some(reason);
+            inner.refused = refused;
+            if was_held {
+                forget_before(&mut inner.drops, at);
+                inner.drops.push_back(at);
+            }
         }
+        self.moved();
     }
 
     /// No tunnel is configured because this copy is on standby, and `host` runs the sandbox.
     pub fn superseded(&self, host: String, reason: String) {
-        let mut inner = self.lock();
-        inner.held = false;
-        inner.reason = Some(reason);
-        inner.refused = Some(TunnelRefusal::Superseded { host });
+        {
+            let mut inner = self.lock();
+            inner.held = false;
+            inner.reason = Some(reason);
+            inner.refused = Some(TunnelRefusal::Superseded { host });
+        }
+        self.moved();
     }
 
     pub fn quic(&self, held: bool) {
-        self.lock().quic = held;
+        let was = std::mem::replace(&mut self.lock().quic, held);
+        if was != held {
+            self.moved();
+        }
     }
 
     /// What Node is told: now, and again whenever a Node says hello.

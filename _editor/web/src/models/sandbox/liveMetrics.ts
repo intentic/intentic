@@ -30,6 +30,7 @@ export function useLiveMetrics(): ComputedRef<SandboxMetrics | undefined> {
         ...rpcQuery(`system.metrics`, undefined, { unpersisted: true }),
         // compat(daemon<1.305.0): the system.metrics route
         enabled: computed(() => showLiveMetrics.value && supportsRoute(`system.metrics`)),
+        // allow(product-polling): CPU and memory are sampled from the OS, which pushes nothing; opt-in, and never in a hidden tab
         refetchInterval: (current) => (current.state.status === `error` ? false : LIVE_METRICS_POLL_MS),
         staleTime: 0,
         retry: false,

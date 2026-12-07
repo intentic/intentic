@@ -12,7 +12,8 @@ use std::io::{BufRead, BufReader, Write};
 use std::os::windows::io::FromRawHandle;
 use std::time::{Duration, Instant};
 use windows::Win32::Foundation::{
-    CloseHandle, HANDLE, HANDLE_FLAG_INHERIT, SetHandleInformation, WAIT_TIMEOUT,
+    CloseHandle, DUPLICATE_SAME_ACCESS, DuplicateHandle, HANDLE, HANDLE_FLAG_INHERIT,
+    SetHandleInformation, WAIT_TIMEOUT,
 };
 use windows::Win32::Security::{
     DuplicateTokenEx, SECURITY_ATTRIBUTES, SecurityImpersonation, SetTokenInformation,
@@ -27,8 +28,8 @@ use windows::Win32::System::Pipes::CreatePipe;
 use windows::Win32::System::RemoteDesktop::WTSGetActiveConsoleSessionId;
 use windows::Win32::System::Threading::{
     CREATE_NO_WINDOW, CREATE_SUSPENDED, CreateProcessAsUserW, GetCurrentProcess,
-    GetExitCodeProcess, OpenProcessToken, PROCESS_INFORMATION, ResumeThread, STARTF_USESTDHANDLES,
-    STARTUPINFOW, TerminateProcess, WaitForSingleObject,
+    GetExitCodeProcess, INFINITE, OpenProcessToken, PROCESS_INFORMATION, ResumeThread,
+    STARTF_USESTDHANDLES, STARTUPINFOW, TerminateProcess, WaitForSingleObject,
 };
 use windows::core::{PCWSTR, PWSTR};
 
@@ -106,6 +107,9 @@ struct Helper {
     stdin: Option<std::fs::File>,
     session: u32,
     pid: u32,
+    started: Instant,
+    /// A thread waits on the process and wakes the supervisor when it ends ([`wake_on_exit`]).
+    watched: bool,
 }
 
 impl Helper {
@@ -149,11 +153,17 @@ fn write_state(state: Option<&HelperState>) {
 }
 
 /// Runs until the service is stopped: one helper in the console session, started again when it ends (after 2 s, at
-/// most every 30 s while it keeps failing) or when the console moves.
+/// most every 30 s while it keeps failing) or when the console moves. It sleeps until something happens: the service
+/// manager's stop or session change, the helper's process ending, the person's remoted asking for an uninstall; a
+/// timer only to start a helper again after its backoff, or while no session is on the console.
 pub fn supervise(prepared: &Prepared) {
     let mut helper: Option<Helper> = None;
     let mut failures = 0u32;
     let mut next_try = Instant::now();
+    let mut no_console = NO_CONSOLE_FIRST;
+    // allow(product-polling): woken by events (above); the only timed sleeps are a restart's backoff after a failure,
+    // the console with no session (a moment between sessions, backing off to 30 s), and a helper no thread could
+    // watch (1 s, the old way).
     while !scm::stopping() && !UNINSTALL.load(std::sync::atomic::Ordering::Relaxed) {
         // SAFETY: a plain query.
         let console = unsafe { WTSGetActiveConsoleSessionId() };
@@ -161,8 +171,10 @@ pub fn supervise(prepared: &Prepared) {
             .as_ref()
             .is_some_and(|h| h.exited() || (console != u32::MAX && h.session != console));
         if stale {
-            if helper.as_ref().is_some_and(Helper::exited) {
-                failures += 1;
+            if let Some(ended) = helper.as_ref().filter(|h| h.exited()) {
+                // A failure counts less for every second the helper ran (as a decay of one a second would).
+                let ran = u32::try_from(ended.started.elapsed().as_secs()).unwrap_or(u32::MAX);
+                failures = failures.saturating_sub(ran) + 1;
                 next_try = Instant::now() + Duration::from_secs(2u64.pow(failures.min(4)).min(30));
             }
             helper = None;
@@ -186,10 +198,20 @@ pub fn supervise(prepared: &Prepared) {
                 }
             }
         }
-        if helper.as_ref().is_some_and(|h| !h.exited()) && failures > 0 {
-            failures = failures.saturating_sub(1);
+        let until = match &helper {
+            Some(h) if h.watched => None,
+            Some(_) => Some(Duration::from_secs(1)),
+            None if console == u32::MAX => {
+                let pause = no_console;
+                no_console = (no_console * 2).min(Duration::from_secs(30));
+                Some(pause)
+            }
+            None => Some(next_try.saturating_duration_since(Instant::now())),
+        };
+        if console != u32::MAX {
+            no_console = NO_CONSOLE_FIRST;
         }
-        scm::sleep(Duration::from_secs(1));
+        scm::sleep(until);
     }
     drop(helper);
     write_state(None);
@@ -198,6 +220,62 @@ pub fn supervise(prepared: &Prepared) {
         scm::remove_self();
     }
     log::info!("service stopped");
+}
+
+/// The first look again when no session is on the console, doubling to 30 s while none is.
+const NO_CONSOLE_FIRST: Duration = Duration::from_secs(1);
+
+/// A duplicate of the helper's process handle, moved to the thread that waits on it (a HANDLE is not Send) and closed
+/// when dropped.
+struct Waited(HANDLE);
+
+// SAFETY: a duplicate handle used and closed by the one thread it is moved to.
+unsafe impl Send for Waited {}
+
+impl Drop for Waited {
+    fn drop(&mut self) {
+        // SAFETY: the duplicate this owns, closed once.
+        unsafe {
+            let _ = CloseHandle(self.0);
+        }
+    }
+}
+
+/// Wakes the supervisor when the helper's process ends, from a thread blocked on a handle of its own (the `Helper`
+/// closes its own when dropped). False when no thread could be set to it.
+fn wake_on_exit(process: HANDLE, pid: u32) -> bool {
+    let mut own = HANDLE::default();
+    // SAFETY: this process's pseudo-handle, the helper's process handle and an out-pointer; the copy is owned by
+    // `Waited` from here on.
+    let duplicated = unsafe {
+        DuplicateHandle(
+            GetCurrentProcess(),
+            process,
+            GetCurrentProcess(),
+            &mut own,
+            0,
+            false,
+            DUPLICATE_SAME_ACCESS,
+        )
+    };
+    if let Err(e) = duplicated {
+        log::warn!("helper {pid}: nothing waits on it ({e}); looked at every second");
+        return false;
+    }
+    let waited = Waited(own);
+    let spawned = std::thread::Builder::new()
+        .name("helper-exit".into())
+        .spawn(move || {
+            // SAFETY: the duplicate made above, alive until `waited` drops.
+            unsafe { WaitForSingleObject(waited.0, INFINITE) };
+            drop(waited);
+            scm::wake();
+        });
+    if let Err(e) = spawned {
+        log::warn!("helper {pid}: nothing waits on it ({e}); looked at every second");
+        return false;
+    }
+    true
 }
 
 /// An anonymous pipe whose `child` end the helper inherits; the other end is the service's.
@@ -360,12 +438,15 @@ fn launch(session: u32, config: &HelperConfig) -> Result<Helper, String> {
             asked(pid, session, &line);
         }
     });
+    let watched = wake_on_exit(pi.hProcess, pid);
     Ok(Helper {
         process: pi.hProcess,
         job,
         stdin: Some(stdin),
         session,
         pid,
+        started: Instant::now(),
+        watched,
     })
 }
 

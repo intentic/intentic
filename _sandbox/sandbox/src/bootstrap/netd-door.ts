@@ -18,7 +18,7 @@ import { createApp } from "../app.js";
 import { connectNetd, type NetdAsks, type NetdLink, type RunnerUplinksReport, type TunnelReport } from "../netd/netd-link.js";
 import { netdUplinks } from "../hosts/remote/netd-uplinks.js";
 import { parentUplink } from "../runners/uplink/parent-uplink.js";
-import { enrolledRunnersAt, runnerUplinks } from "../runners/uplink/runner-uplinks.js";
+import { enrolledRunnersAt, enrollmentChangesAt, runnerUplinks } from "../runners/uplink/runner-uplinks.js";
 import { runnerViewTickets } from "../runners/uplink/runner-view-tickets.js";
 import { tellRunnersRevoked } from "../runners/live/runner-revoke.js";
 import { netdCheckoutFeed, useCheckoutFeed } from "../git/feed/checkout-feed.js";
@@ -324,6 +324,8 @@ const useRunnerUplinks = ({ config, logger, services, shutdown }: BootPhase, lin
         (message) => link.tell(message),
         enrolledRunnersAt(config.historyRoot),
         (error) => logger.warn({ err: error }, "netd door: the runners' uplinks could not be registered with netd"),
+        undefined,
+        enrollmentChangesAt(config.historyRoot),
     );
     shutdown.push(() => runners.stop());
     const untickets = services.auth?.connections.onRevoke((member) => {

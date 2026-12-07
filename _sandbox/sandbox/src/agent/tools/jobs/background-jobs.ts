@@ -11,7 +11,7 @@ import type { ConversationActors } from "../../../conversations/actor/conversati
 import type { Holding } from "../../../conversations/actor/conversation-holdings.js";
 import { untilFileAppears, whenFileAppears } from "../file-appears.js";
 import { tellJobEnded } from "./job-ended.js";
-import { publishRuntimeChange } from "../../../seams/runtime-feed.js";
+import { onRuntimeChange, publishRuntimeChange } from "../../../seams/runtime-feed.js";
 import { endSession } from "../../../seams/session-processes.js";
 import { opt } from "../../../opt.js";
 import { outsideLogContext } from "../../../logger.js";
@@ -163,8 +163,8 @@ export const JOBS: Holding<JobRecord> = { name: "background jobs" };
 // How its recent jobs ended, by job id, newest last, for its card only: apart from JOBS, which forgets a job the moment
 // nothing depends on it. Whether a job ended is its record's to say (JobRecord.ended), never whether it is still here.
 const ENDINGS: Holding<AgentJob> = { name: "job endings" };
-// The one poll that notices every conversation's exits; the fleet's, so held by none of them.
-const END_POLL: Holding<NodeJS.Timeout> = { name: "job end poll" };
+// The one poll that notices every conversation's exits, with its ear on the terminals; the fleet's, so held by none.
+const END_POLL: Holding<{ readonly timer: NodeJS.Timeout; readonly unhear: () => void }> = { name: "job end poll" };
 const END_POLL_ID = "end-poll";
 
 type Actors = Pick<ConversationActors, "holdings" | "send">;
@@ -281,9 +281,10 @@ const sweepEnds = (actors: Actors): void => {
         publish(actors, conversationId);
     }
     const poll = actors.holdings(END_POLL);
-    const timer = poll.get(END_POLL_ID);
-    if (timer !== undefined && !jobs.some(([, record]) => !record.ended)) {
-        clearInterval(timer);
+    const armed = poll.get(END_POLL_ID);
+    if (armed !== undefined && !jobs.some(([, record]) => !record.ended)) {
+        clearInterval(armed.timer);
+        armed.unhear();
         poll.drop(END_POLL_ID);
     }
 };
@@ -291,16 +292,23 @@ const sweepEnds = (actors: Actors): void => {
 /** Writes down every job that exited since the last look, and publishes the conversations it moved. */
 export const sweepJobEnds = (actors: Actors): void => sweepEnds(actors);
 
-// One timer for every running job, stopped once none is left; unref'd, since a job never holds the daemon up. It
-// sweeps the fleet that armed it, and is armed outside the arming turn's log context, since it serves every conversation.
-// Each sweep first writes the end of a job whose runner went with its pane, which nothing else would (job-files.ts).
+// One timer for every running job, stopped once none is left; unref'd, since a job never holds the daemon up. It sweeps
+// the fleet that armed it, outside the arming turn's log context, since it serves every conversation. Each sweep first
+// writes the end of a job whose runner went with its pane, which nothing else would (job-files.ts): a job ending by itself
+// is heard off its status file (followJob), and a change to the terminals (system/runtime-watch.ts) sweeps at once.
 const followEnds = (actors: Actors): void => {
     const poll = actors.holdings(END_POLL);
     if (!poll.has(END_POLL_ID)) {
         const sweep = (): void => void settleRunnerlessJobs(actors.holdings(JOBS).entries().map(([, record]) => record.job)).then(() => sweepEnds(actors));
+        // allow(product-polling): a runner killed with its pane writes no status, and the daemon is not its parent, so no exit event reaches it; /proc is read while any job runs, and stops with the last.
         const timer = outsideLogContext(() => setInterval(sweep, END_POLL_MS));
         timer.unref();
-        poll.hold(undefined, END_POLL_ID, timer);
+        const unhear = onRuntimeChange((domains) => {
+            if (domains.includes("terminals")) {
+                sweep();
+            }
+        });
+        poll.hold(undefined, END_POLL_ID, { timer, unhear });
     }
 };
 

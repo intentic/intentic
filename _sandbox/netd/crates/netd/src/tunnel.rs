@@ -191,9 +191,11 @@ struct Dialled {
     registered: bool,
 }
 
-async fn run(carrier: Carrier, closed: watch::Receiver<Option<Close>>) {
+async fn run(carrier: Carrier, mut closed: watch::Receiver<Option<Close>>) {
     let reports = carrier.lane == Lane::Interactive;
     let mut pace = Pace::default();
+    // allow(product-polling): redial backoff after a failed or dropped dial (standing::Pace); the edge cannot push to a
+    // netd it holds no socket to, and a close ends the wait at once.
     loop {
         let started = Instant::now();
         let Dialled {
@@ -231,7 +233,11 @@ async fn run(carrier: Carrier, closed: watch::Receiver<Option<Close>>) {
                 .not_held(registered, reason, next.refused, Instant::now());
             let _ = carrier.link.tell(&carrier.standing.report());
         }
-        tokio::time::sleep(next.wait).await;
+        // A close (a shutdown, a new tunnel) ends the wait: a carrier left asleep here held `shut` for its whole SHUT_WAIT.
+        tokio::select! {
+            () = tokio::time::sleep(next.wait) => {}
+            _ = tunnel::raised(&mut closed) => return,
+        }
     }
 }
 

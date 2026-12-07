@@ -24,6 +24,8 @@ export const useNetwork = () => {
     const snapshot = useQuery({
         queryKey: snapshotKey(),
         queryFn: (): Promise<Snapshot> => host().backend.json<Snapshot>(routes.snapshot),
+        // allow(product-polling): an extension backend has no push to its views (its state dir is outside the file watcher), and this read
+        // is also what starts sources due while a view is open (service.readDue); 3 s only while a read is in flight, paused hidden.
         refetchInterval: (query) => (query.state.data?.reading === true ? READING_MS : POLL_MS),
     });
     const settle = (next: Snapshot): void => {

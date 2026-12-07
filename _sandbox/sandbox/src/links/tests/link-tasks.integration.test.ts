@@ -18,6 +18,7 @@ import {
     type LinkRefusal,
     type LinkTaskDeps,
     messageTask,
+    noteLinkCardSettled,
     noteLinkTurnAwaiting,
     noteLinkTurnSettled,
     startUnstartedTasks,
@@ -241,6 +242,47 @@ describe("held status reads", () => {
             noteLinkTurnAwaiting({ conversationId: status.conversationId, awaiting: "question", requestId: "q1" });
             await waitFor(() => expect(finished).toBe(true), SETTLES);
             expect(await held).toMatchObject({ state: "blocked", question: { requestId: "q1" } });
+        } finally {
+            gone.abort();
+            await held;
+        }
+    });
+
+    test("a card settling wakes the read once the run folds its resolved frame, with no clock moving", async () => {
+        const { deps, link } = await setup();
+        const status = ok(await askTask(deps, link, asked("r1")));
+        const rows: TranscriptRow[] = [{ role: "assistant", text: "", question: { requestId: "q1", status: "pending", questions: [] } }];
+        const folded = Promise.withResolvers<void>();
+        const run = unstubbed<LiveRun>("run", {
+            id: "run-r1",
+            rows,
+            done: false,
+            expired: () => false,
+            async *frames () {
+                await folded.promise;
+                yield { kind: "resolved", requestId: "q1" };
+            },
+        });
+        deps.conversations.holdings(RUNS).hold(status.conversationId, status.conversationId, run);
+        const task = await deps.links.task(link.id, { requestId: "r1" });
+        if (task === undefined) {
+            throw new Error("filed");
+        }
+        const parked = statusOf(deps, task);
+        expect(parked.state).toBe("blocked");
+        const gone = new AbortController();
+        let finished = false;
+        const held = statusAfter(deps, link, status.conversationId, parked.version, 20, gone.signal).then((result) => { finished = true; return result; });
+        try {
+            // Settled, but the run has not folded it yet: the read still sees the card up, so it is not woken for nothing.
+            noteLinkCardSettled(deps.conversations, { conversationId: status.conversationId, requestId: "q1" });
+            await new Promise((resolve) => setImmediate(resolve));
+            expect(finished).toBe(false);
+
+            rows[0] = { role: "assistant", text: "", question: { requestId: "q1", status: "answered", questions: [] } };
+            folded.resolve();
+            await waitFor(() => expect(finished).toBe(true), SETTLES);
+            expect(await held).toMatchObject({ state: "running" });
         } finally {
             gone.abort();
             await held;

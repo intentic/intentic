@@ -49,6 +49,7 @@ export const postTurn = async (
             signal,
         });
     let receipt = await send();
+    // allow(product-polling): retry backoff: a send the edge did not acknowledge is sent again on a fixed short ladder
     for (const waitMs of RESEND_WAITS_MS) {
         // A conversation in the active sandbox calls with no `at`; the edge's verdict is noted under the sandbox's own id.
         if (!unheard(receipt, host.box.value ?? activeSandboxId.value)) {

@@ -24,6 +24,7 @@ const t = useT();
 /** How often what the cards show is read again while on screen: each read is a few quick `ic os` calls. */
 const SETTINGS_EVERY_MS = 10_000;
 
+// allow(product-polling): a cable pulled or a volume key pressed reaches this page by no event yet (the shell's `ic os watch` stream is not passed to pages); read only while it is on screen, and at once when it is shown again
 const reading = usePoll({ everyMs: SETTINGS_EVERY_MS, visible: onScreen, check: loadSettings });
 onMounted(() => {
     void loadDrives();

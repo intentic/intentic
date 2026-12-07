@@ -1,0 +1,38 @@
+#!/bin/sh
+# The disk's recovery key on the screen, at every session start until the owner says it is written down. The session
+# starts this (sway config); it asks `ic os recovery show`, which reads the root-only key through the image's sudo rule,
+# and shows nothing when no key is kept (an unencrypted disk, or one already acknowledged). The bar sits over the top
+# of the screen, above the app, with the key and the boot menu's password in its details. "I have written it down" runs
+# `ic os recovery acknowledge`, which deletes the machine's copy; closing it with the cross keeps the key for the next
+# start. The machine agent's os_recovery reads and acknowledges the same key for a server's owner.
+set -eu
+answer=$(ic os recovery show --json 2>/dev/null) || exit 0
+keys=$(printf '%s\n' "$answer" | jq -r '.recoveryKeys[]? | .key')
+[ -n "$keys" ] || exit 0
+password=$(printf '%s\n' "$answer" | jq -r '.bootMenu.password // empty')
+
+first=$(printf '%s\n' "$keys" | head -n 1)
+details=$(
+    printf 'The disk is encrypted and unlocks by itself on this computer, through its security chip (TPM).\n'
+    printf 'If the chip ever cannot unlock it (a new mainboard, changed Secure Boot settings), the disk asks for this\n'
+    printf 'recovery key instead. Without it, nothing on the disk can be read again.\n\n'
+    printf 'Recovery key:\n'
+    printf '%s\n' "$answer" | jq -r '.recoveryKeys[] | "    \(.key)    (\(.volume))"'
+    printf '\nWrite it down and keep it somewhere other than this computer. Once you press "I have written it down",\n'
+    printf 'this computer forgets its copy.\n'
+    if [ -n "$password" ]; then
+        printf '\nThe boot menu asks for a password only to change how this computer starts (to repair it):\n'
+        printf '    user root, password %s\n' "$password"
+        printf 'This computer keeps that one; the agent in its sandbox can show it again.\n'
+    fi
+)
+
+printf '%s\n' "$details" | exec swaynag \
+    --edge top --layer overlay \
+    --font 'Noto Sans 12' \
+    --background 292235 --border b6a0ff --border-bottom b6a0ff --text e6e6ef \
+    --button-background 17171f --button-text e6e6ef --details-background 0b0b0f \
+    --message "Write down your disk's recovery key: $first" \
+    --detailed-message --detailed-button 'What is this?' \
+    --button-dismiss-no-terminal 'I have written it down' 'ic os recovery acknowledge' \
+    --dismiss-button 'Later'

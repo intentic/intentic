@@ -1,10 +1,11 @@
 import { randomUUID } from "node:crypto";
+import { watch } from "node:fs";
 import { mkdir, mkdtemp, readFile, rm, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { delimiter, join } from "node:path";
 import type { ChildProcessByStdio } from "node:child_process";
 import type { Readable, Writable } from "node:stream";
-import { pollFor, within } from "@intentic/base/async";
+import { within } from "@intentic/base/async";
 import { undefinedIfMissing } from "@intentic/base/errors";
 import { plainText } from "@intentic/base/plain-text";
 import { parse as parseToml } from "smol-toml";
@@ -31,6 +32,9 @@ const LOGIN_WINDOW_MS = 15 * 60_000;
 // How long the CLI may take to print its page, and to redeem a pasted code.
 const URL_WAIT_MS = 30_000;
 const REDEEM_WAIT_MS = 60_000;
+// How long a CLI that exited gets for its pipes to close, which is what says all it printed has been read. Bounded, since
+// anything it started that kept a pipe open would hold them open for as long as that runs.
+const LAST_WORDS_MS = 500;
 
 export type DevinLoginMode = "browser" | "manual";
 
@@ -123,15 +127,22 @@ const cliEnv = (dir: string): NodeJS.ProcessEnv => ({
 // person's, elsewhere. The CLI takes a zero exit as a browser opened and goes on to wait for the landing, printing no
 // address. It opens pages with `xdg-open` and never reads BROWSER itself, so the script goes first on its PATH under that
 // name: published images carry no xdg-open, and there the CLI found no opener and waited silently with nothing to show.
-// BROWSER names it too, for a CLI version that reads it.
+// BROWSER names it too, for a CLI version that reads it. The address goes down ended by a newline, so a read that lands
+// between the file's creation and the end of its write is not taken for the whole address.
 const OPENER = "xdg-open";
+const OPENED = "browser-url";
 const openerDir = (dir: string): string => join(dir, "bin");
-const openedFile = (dir: string): string => join(dir, "browser-url");
+const openedFile = (dir: string): string => join(dir, OPENED);
 const writeOpener = async (dir: string): Promise<string> => {
     await mkdir(openerDir(dir));
     const path = join(openerDir(dir), OPENER);
-    await writeFile(path, `#!/bin/sh\nprintf '%s' "$1" > ${quoted(openedFile(dir))}\n`, { mode: 0o700 });
+    await writeFile(path, `#!/bin/sh\nprintf '%s\\n' "$1" > ${quoted(openedFile(dir))}\n`, { mode: 0o700 });
     return path;
+};
+// The address the opener wrote down, once all of it is there; empty until then.
+const openedIn = async (dir: string): Promise<string> => {
+    const written = (await readFile(openedFile(dir), "utf8").catch(undefinedIfMissing)) ?? "";
+    return written.endsWith("\n") ? written.trim() : "";
 };
 
 // The two questions the CLI's terminal library asks before it draws (where the cursor is, what the terminal is),
@@ -175,6 +186,74 @@ export const devinLoginOpen = (handshake: string): boolean => {
     const attempt = pending.get(handshake);
     return attempt !== undefined && attempt.expiresAt > Date.now();
 };
+
+type Page = { readonly kind: "found"; readonly url: string } | { readonly kind: "ended" } | { readonly kind: "slow" };
+
+// The page, looked for again on each chunk the CLI prints and, in browser mode, on each change to the opener's file
+// (watched through the attempt's directory, as the file is not there until the opener writes it). The CLI has ended once
+// its pipes close with all it printed read, or a short grace after its exit where something it started holds one open; a
+// last look then, so a CLI that opened its page and exited still counts as found. Slow at the deadline; a look or watch
+// that fails rejects. Every listener, watch and timer goes however it ends.
+const pageWait = (attempt: Attempt, pageOf: () => Promise<string | undefined>): Promise<Page> =>
+    new Promise((resolve, reject) => {
+        const { child } = attempt;
+        const watcher =
+            attempt.mode === "browser"
+                ? watch(attempt.dir, (_event, name) => {
+                      if (name === null || name === OPENED) {
+                          look();
+                      }
+                  })
+                : undefined;
+        let settled = false;
+        let grace: NodeJS.Timeout | undefined;
+        const over = (): boolean => {
+            if (settled) {
+                return false;
+            }
+            settled = true;
+            clearTimeout(deadline);
+            clearTimeout(grace);
+            watcher?.close();
+            child.stdout.off("data", look);
+            child.stderr.off("data", look);
+            child.off("close", ended);
+            return true;
+        };
+        const settle = (page: Page): void => {
+            if (over()) {
+                resolve(page);
+            }
+        };
+        const fail = (error: Error): void => {
+            if (over()) {
+                reject(error);
+            }
+        };
+        // Registered after the attempt's own listener, so each chunk is in the output by the time it is looked at.
+        const look = (): void => {
+            pageOf().then((url) => {
+                if (url !== undefined) {
+                    settle({ kind: "found", url });
+                }
+            }, fail);
+        };
+        const ended = (): void => {
+            pageOf().then((url) => settle(url === undefined ? { kind: "ended" } : { kind: "found", url }), fail);
+        };
+        const deadline = setTimeout(() => settle({ kind: "slow" }), URL_WAIT_MS);
+        watcher?.on("error", fail);
+        child.stdout.on("data", look);
+        child.stderr.on("data", look);
+        child.once("close", ended);
+        void attempt.exited.then(() => {
+            if (!settled) {
+                grace = setTimeout(ended, LAST_WORDS_MS);
+                grace.unref();
+            }
+        });
+        look();
+    });
 
 // Starts the CLI's sign-in and answers with its page once it has one; the CLI then waits for the code or the landing.
 export const startDevinLogin = async (binary: string, mode: DevinLoginMode): Promise<StartedDevinLogin> => {
@@ -229,34 +308,25 @@ export const startDevinLogin = async (binary: string, mode: DevinLoginMode): Pro
         if (mode === "manual") {
             return signInUrlOf(attempt.output);
         }
-        const opened = ((await readFile(openedFile(dir), "utf8").catch(undefinedIfMissing)) ?? "").trim();
+        const opened = await openedIn(dir);
         return opened !== "" ? opened : signInUrlOf(attempt.output);
     };
-    // Read before the page each probe, so a CLI found gone had already printed all it ever will.
-    let ended = false;
-    void exited.then(() => {
-        ended = true;
+    const offered = await pageWait(attempt, pageOf).catch(async (error: Error) => {
+        await forget(handshake);
+        throw error;
     });
-    const offered = await pollFor(
-        async () => {
-            const over = ended;
-            const url = await pageOf();
-            if (url === undefined && over) {
-                await forget(handshake);
-                const said = lastWords(attempt.output);
-                throw new Error(
-                    said === "" ? "Devin's CLI ended before it offered a sign-in page." : `Devin's CLI ended before it offered a sign-in page: ${said}`,
-                );
-            }
-            return url;
-        },
-        { intervalMs: 100, until: Date.now() + URL_WAIT_MS },
-    );
-    if (offered.kind !== "found") {
+    if (offered.kind === "ended") {
+        await forget(handshake);
+        const said = lastWords(attempt.output);
+        throw new Error(
+            said === "" ? "Devin's CLI ended before it offered a sign-in page." : `Devin's CLI ended before it offered a sign-in page: ${said}`,
+        );
+    }
+    if (offered.kind === "slow") {
         await forget(handshake);
         throw new Error("Devin's CLI did not offer a sign-in page in time.");
     }
-    const url = offered.value;
+    const url = offered.url;
     if (mode === "manual") {
         return { url, handshake, expiresAt };
     }

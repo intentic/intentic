@@ -114,6 +114,8 @@ export interface OpenOptions {
     readonly onMessage: (message: WaRawMessage) => void;
     // Session ended for good; the session dir and pool entry are already gone, so the next reconcile re-pairs.
     readonly onLoggedOut: (detail: string) => void;
+    // What `phase()` or `pairing()` answers moved (a code issued or refused, linked, dropped), for a status told at once.
+    readonly onChange?: () => void;
 }
 
 type Socket = ReturnType<typeof makeWASocket>;
@@ -145,15 +147,8 @@ interface Session {
 const digitsOf = (phoneNumber: string): string => phoneNumber.replaceAll(/\D/g, "");
 
 // No-op pino-shaped logger; structural, cast at the boundary instead of depending on pino.
-const silentLogger = {
-    level: "silent",
-    child: (): object => silentLogger,
-    trace: (): void => undefined,
-    debug: (): void => undefined,
-    info: (): void => undefined,
-    warn: (): void => undefined,
-    error: (): void => undefined,
-};
+const quiet = (): void => undefined;
+const silentLogger = { level: "silent", child: (): object => silentLogger, trace: quiet, debug: quiet, info: quiet, warn: quiet, error: quiet };
 // SAFETY: baileys types its logger as pino's ILogger; every method it calls on one is defined above as a no-op.
 const BAILEYS_LOGGER = silentLogger as never;
 
@@ -401,6 +396,7 @@ const requestPairing = (session: Session, socket: Socket): void => {
             if (session.sock === socket) {
                 session.pairing = { state: "code", code, since: Date.now() };
                 options.log.info({ capabilityId: options.capabilityId, answer }, "pairing code issued");
+                options.onChange?.();
             }
         })
         .catch((error: Error) => {
@@ -409,6 +405,7 @@ const requestPairing = (session: Session, socket: Socket): void => {
                 // A refused number is surfaced to the owner via `pairing`, not just logged.
                 session.pairing = { state: "failed", detail: errorMessage(error) };
                 options.log.warn({ err: error, capabilityId: options.capabilityId }, "pairing code request failed");
+                options.onChange?.();
             }
         });
 };
@@ -421,6 +418,7 @@ const onOpen = (session: Session, socket: Socket): void => {
     session.selfJid = me?.id === undefined ? undefined : jidNormalizedUser(me.id);
     session.selfLid = me?.lid === undefined || me.lid === "" ? undefined : jidNormalizedUser(me.lid);
     session.options.log.info({ capabilityId: session.options.capabilityId, selfJid: session.selfJid }, "whatsapp connected");
+    session.options.onChange?.();
     setTimeout(() => void recoverContactBook(session, socket), RECOVERY_DELAY_MS).unref();
 };
 
@@ -455,6 +453,7 @@ const onClose = (session: Session, update: Partial<ConnectionState>): void => {
     if (session.phase === "pairing" && session.pairing?.state === "code") {
         session.pairing = { state: "waiting" };
     }
+    options.onChange?.();
     setTimeout(() => void startSocket(session), wait);
 };
 

@@ -210,6 +210,9 @@ pub async fn serve_guarded(
         let c = client.clone();
         let hub = hub.clone();
         tokio::spawn(async move {
+            // allow(product-polling): a WebSocket ping every 500 ms is the round trip the rate control and exact copies
+            // read and the keepalive the relay needs, and `stats` once a second is what the viewer shows; it runs only
+            // while this viewer's socket is open (aborted with it).
             let mut ping = tokio::time::interval(PING_EVERY);
             let mut last_stats = Instant::now();
             loop {
@@ -276,7 +279,11 @@ pub async fn serve_guarded(
                 {
                     let now = hub.epoch.elapsed().as_micros() as u64;
                     let rtt = (now.saturating_sub(u64::from_be_bytes(sent)) / 1000) as u32;
-                    rtts.push(&client, rtt);
+                    // A viewer drawing exact copies may now be close enough to take them (`takes_copies`): the capture
+                    // thread, waiting on a still screen, looks again.
+                    if rtts.push(&client, rtt) && client.exacting() {
+                        hub.wake();
+                    }
                 }
             }
             Message::Close(_) => break,
@@ -311,13 +318,15 @@ pub async fn serve_guarded(
 struct Rtts(VecDeque<u32>);
 
 impl Rtts {
-    fn push(&mut self, client: &Client, rtt: u32) {
+    /// Notes a round trip; whether the viewer's minimum changed.
+    fn push(&mut self, client: &Client, rtt: u32) -> bool {
         self.0.push_back(rtt.max(1));
         if self.0.len() > 20 {
             self.0.pop_front();
         }
-        if let Some(&min) = self.0.iter().min() {
-            client.min_rtt_ms.store(min, Ordering::Relaxed);
+        match self.0.iter().min() {
+            Some(&min) => client.min_rtt_ms.swap(min, Ordering::Relaxed) != min,
+            None => false,
         }
     }
 
@@ -756,7 +765,10 @@ fn act(app: &App, c: &Arc<Client>, m: BrowserMediaClientMessage, guard: Option<&
             c.video.store(true, Ordering::Relaxed);
             hub.wake();
         }
-        M::Audio { on } => c.audio.store(on && hub.audio.is_some(), Ordering::Relaxed),
+        M::Audio { on } => {
+            c.audio.store(on && hub.audio.is_some(), Ordering::Relaxed);
+            hub.listeners.ring();
+        }
         M::Ping { t } => {
             if let Ok(pong) = serde_json::to_string(&BrowserMediaServerMessage::Pong { t }) {
                 c.send(Out::Text(pong));

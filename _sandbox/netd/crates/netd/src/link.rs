@@ -213,6 +213,8 @@ impl Link {
     pub async fn serve(&'static self, path: &Path) {
         let mut connection = 0_u64;
         let mut binding = BIND_RETRY;
+        // allow(product-polling): bind retry with backoff after a failed bind; nothing announces that a bind would now
+        // succeed.
         loop {
             let _ = std::fs::remove_file(path);
             let listener = match UnixListener::bind(path) {
@@ -226,6 +228,8 @@ impl Link {
             };
             binding = BIND_RETRY;
             let mut failures = Failures::default();
+            // allow(product-polling): accept retry with backoff, only after a failed accept (usually the file limit, which a
+            // pause outlasts); an accepting socket waits on the kernel.
             loop {
                 match listener.accept().await {
                     Ok((stream, _)) => {

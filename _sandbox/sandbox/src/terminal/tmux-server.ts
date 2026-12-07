@@ -117,11 +117,11 @@ export const pinTmuxServer = async (logger: Logger, serverEnv: Readonly<Record<s
 };
 
 // Undefined means no answer to give (no server, no tmux, no namespace link); only a definite mismatch, a server
-// predating this daemon, is a finding.
-export const tmuxServerLeaked = async (): Promise<{ server: string; daemon: string } | undefined> => {
+// predating this daemon, is a finding. `serverPid` when the caller knows it (the watch's arm, tmux-watch.ts), else tmux
+// is asked.
+export const tmuxServerLeaked = async (serverPid?: number): Promise<{ server: string; daemon: string } | undefined> => {
     try {
-        const { stdout } = await forkedExec("tmux", ["display", "-p", "#{pid}"], { timeout: 10_000 });
-        const pid = Number(stdout.trim());
+        const pid = serverPid ?? Number((await forkedExec("tmux", ["display", "-p", "#{pid}"], { timeout: 10_000 })).stdout.trim());
         if (!Number.isInteger(pid) || pid <= 0) {
             return undefined;
         }
@@ -133,9 +133,10 @@ export const tmuxServerLeaked = async (): Promise<{ server: string; daemon: stri
 };
 
 // Logged once per check: an owner whose terminals open in the wrong tree can't tell from inside one, and this is the
-// only place that sees both sides.
-export const reportTmuxServerNamespace = async (logger: Logger): Promise<void> => {
-    const leak = await tmuxServerLeaked();
+// only place that sees both sides. A running server's namespace cannot move, so the check is due each time a server
+// (re)appears, which the daemon's watch says with its pid (bootstrap/boot-sweeps.ts).
+export const reportTmuxServerNamespace = async (logger: Logger, serverPid?: number): Promise<void> => {
+    const leak = await tmuxServerLeaked(serverPid);
     if (leak !== undefined) {
         logger.error(
             { ...leak },

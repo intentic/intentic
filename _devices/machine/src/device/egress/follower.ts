@@ -68,6 +68,9 @@ export const startEgressFollower = (log: Log, seams: FollowerSeams = realFollowe
         let backoff = FIRST_BACKOFF_MS;
         let said = false;
         // until stop() ends it, at one of the two waits below
+        // allow(product-polling): the long `ic sandbox egress --follow` child is the event source; the waits here are
+        // its restart backoff after an exit, and a ten-minute re-ask while ic does not advertise the feature (an ic
+        // update raises nothing this agent hears)
         for (;;) {
             if (stopped()) {
                 return;

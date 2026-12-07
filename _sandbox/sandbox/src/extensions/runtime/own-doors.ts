@@ -61,6 +61,7 @@ export const createExtensionDoors = (services: Services, ownCaller: OwnCaller) =
             // allow(silent-catch): the only failure is a holder that went away, which the abort below also ends
             const beat = (): void => void ndjson.writeln(JSON.stringify({ kind: "heartbeat" } satisfies ExtensionEvent)).catch(() => undefined);
             beat();
+            // allow(product-polling): a heartbeat on a held-open stream, so a proxy or the reader's own idle deadline never cuts a quiet one; it ends with the stream.
             const beating = setInterval(beat, EXTENSION_EVENTS_HEARTBEAT_MS);
             try {
                 await new Promise<void>((resolve) => ndjson.onAbort(resolve));

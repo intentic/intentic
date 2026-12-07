@@ -389,10 +389,8 @@ pub async fn setup_run(app: AppHandle, args: SetupArgs, install: bool) -> Comman
         // The sandbox image, fetched ahead while the setup installs Docker (prefetch.rs); left running however it ends.
         crate::prefetch::begin_for_setup(&handle, install);
         // This computer's own sandbox going up drives the same docker: a setup handed over meanwhile waits its turn
-        // (folder_setup.rs waits for this one the same way).
-        while crate::folder_setup::running() {
-            std::thread::sleep(std::time::Duration::from_secs(2));
-        }
+        // (folder_setup.rs waits for this one the same way), woken by its run's end (scripts.rs `forget`).
+        crate::changes::wait_while(crate::folder_setup::running, std::time::Duration::MAX);
         // The machine agent being put in place ahead (agent_install.rs) would be downloaded a second time beside it.
         crate::agent_install::wait();
         // A setup an earlier launch left going (a crash, or a quit from before a quit stopped it) is stopped first: two

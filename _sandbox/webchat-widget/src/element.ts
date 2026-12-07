@@ -28,7 +28,8 @@ const SEND_ICON = `<svg viewBox="0 0 24 24" aria-hidden="true"><path d="m22 2-7 
 const HISTORY_MAX = 20;
 
 // How often the widget collects replies written after its stream closed: an approval-gated answer, or a human's. Slower
-// with the panel shut, since nobody is watching for it to land; both are gated on the thread having spoken at all.
+// with the panel shut, since nobody is watching for it to land; both are gated on the thread having spoken at all, and
+// neither runs while the visitor's tab is hidden: shown again, or back online, it collects at once.
 const POLL_OPEN_MS = 20_000;
 const POLL_CLOSED_MS = 90_000;
 // Each consecutive failure doubles the wait, to here. A sandbox that is off is the ordinary reason a poll fails, so the
@@ -105,11 +106,26 @@ export class VisitorChatElement extends HTMLElement {
         this.bind();
         // Before anything is opened: a reply written while this visitor was away is what the dot is for.
         void this.collect();
+        document.addEventListener("visibilitychange", this.onSeen);
+        window.addEventListener("online", this.onSeen);
     }
 
     disconnectedCallback(): void {
         window.clearTimeout(this.pollTimer);
+        document.removeEventListener("visibilitychange", this.onSeen);
+        window.removeEventListener("online", this.onSeen);
     }
+
+    // The visitor looking at the page again, or the network coming back, is when a waiting reply is likeliest to matter.
+    private readonly onSeen = (): void => {
+        if (document.visibilityState === "hidden") {
+            window.clearTimeout(this.pollTimer);
+            this.pollTimer = undefined;
+            return;
+        }
+        this.pollFailures = 0;
+        void this.collect();
+    };
 
     private template(): string {
         return `
@@ -231,11 +247,14 @@ export class VisitorChatElement extends HTMLElement {
 
     private schedulePoll(): void {
         window.clearTimeout(this.pollTimer);
-        // Nothing can be queued for a thread that never wrote, so a visitor who is only reading the page never polls.
-        if (!this.spoke) {
+        // Nothing can be queued for a thread that never wrote, so a visitor who is only reading the page never polls, nor
+        // one whose tab is hidden.
+        if (!this.spoke || document.visibilityState === "hidden") {
             return;
         }
         const base = this.open ? POLL_OPEN_MS : POLL_CLOSED_MS;
+        // allow(product-polling): a reply written after the stream closed (an approval, a person) has no push the
+        // visitor's page can hold: an open stream per visitor would keep the sandbox's tunnel busy and the sandbox awake.
         this.pollTimer = window.setTimeout(() => void this.collect(), Math.min(base * 2 ** this.pollFailures, POLL_CEILING_MS));
     }
 

@@ -1,6 +1,7 @@
 import { existsSync, mkdirSync } from "node:fs";
 import { join } from "node:path";
-import { pollUntil, SingleFlight } from "@intentic/base/async";
+import { SingleFlight } from "@intentic/base/async";
+import { untilReady, watchEntry } from "../events/until-ready.js";
 import { spawnAs } from "../../workload/workload-class.js";
 import { CAST_DIR } from "./media-token.js";
 import { probe } from "./display-command.js";
@@ -40,13 +41,15 @@ const MICROPHONE = "intentic_silence";
 // its sink goes with it (releaseWindowSound).
 const sinkOf = (display: string): string => `x${display.replace(/^:/u, "").replace(/[^0-9]/gu, "")}`;
 
-const soundServerOf = (dir: string): string => `unix:${join(dir, "pulse.sock")}`;
+const soundSocketOf = (dir: string): string => join(dir, "pulse.sock");
+const soundServerOf = (dir: string): string => `unix:${soundSocketOf(dir)}`;
 
 const pactl = (server: string, ...args: string[]): Promise<string | undefined> => probe([PACTL, "--server", server, ...args]);
 
 const serverAnswers = async (server: string): Promise<boolean> => (await pactl(server, "info")) !== undefined;
 
-// Starts the sandbox's sound server when nothing answers on its socket; resolves whether one answers now.
+// Starts the sandbox's sound server when nothing answers on its socket; resolves whether one answers now, asked again
+// when its socket appears or changes in the cast directory rather than on a clock, and no once the server exits.
 const startServer = async (dir: string): Promise<boolean> => {
     const server = soundServerOf(dir);
     if (await serverAnswers(server)) {
@@ -67,13 +70,16 @@ const startServer = async (dir: string): Promise<boolean> => {
             "--log-target=stderr",
             "--log-level=error",
             "-L",
-            `module-native-protocol-unix socket=${join(dir, "pulse.sock")} auth-anonymous=1`,
+            `module-native-protocol-unix socket=${soundSocketOf(dir)} auth-anonymous=1`,
         ],
         { detached: true, stdio: "ignore", env: { ...process.env, HOME: dir } },
     );
-    child.on("error", () => undefined);
+    const gone = new Promise<void>((resolve) => {
+        child.once("error", () => resolve());
+        child.once("exit", () => resolve());
+    });
     child.unref();
-    return pollUntil(() => serverAnswers(server), { intervalMs: 100, timeoutMs: 5_000 });
+    return untilReady({ check: () => serverAnswers(server), watch: (changed) => watchEntry(soundSocketOf(dir), changed), gone, timeoutMs: 5_000 });
 };
 
 const starting = new SingleFlight<string, boolean>();

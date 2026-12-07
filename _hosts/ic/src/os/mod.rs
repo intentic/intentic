@@ -27,6 +27,8 @@ pub mod display;
 #[cfg(unix)]
 pub mod drives;
 #[cfg(unix)]
+mod events;
+#[cfg(unix)]
 pub mod health;
 #[cfg(unix)]
 pub mod keyboard;
@@ -39,6 +41,8 @@ pub mod power;
 #[cfg(unix)]
 pub mod reboot;
 #[cfg(unix)]
+pub mod recovery;
+#[cfg(unix)]
 pub mod sound;
 #[cfg(unix)]
 pub mod status;
@@ -48,6 +52,10 @@ pub mod sway;
 mod tool;
 #[cfg(unix)]
 pub mod update;
+#[cfg(unix)]
+pub mod update_trial;
+#[cfg(unix)]
+pub mod watch;
 
 use std::path::{Path, PathBuf};
 
@@ -119,6 +127,13 @@ impl Paths {
     #[cfg_attr(not(unix), allow(dead_code))] // read by the unix-only verbs
     pub fn paired(&self) -> PathBuf {
         self.at("/var/lib/intentic-os/paired")
+    }
+
+    /// Where ostree keeps this boot's runtime state: `staged-deployment` is there while an update waits for the next
+    /// boot (bootc stages through ostree, and ostree-finalize-staged.path waits on the same file).
+    #[cfg_attr(not(unix), allow(dead_code))] // read by the unix-only verbs
+    pub fn ostree_run(&self) -> PathBuf {
+        self.at("/run/ostree")
     }
 
     /// The kernel's power supplies, one folder each: a battery, its charger, a wireless mouse's (os/power.rs).

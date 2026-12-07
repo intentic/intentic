@@ -93,6 +93,7 @@ export function useCapabilities() {
         queryKey: capabilitiesKey,
         queryFn: fetchCapabilities,
         enabled: canShip,
+        // allow(product-polling): a settling connection is probed when it is read (status-cache), and the `capabilities` push follows that probe; only while one settles
         refetchInterval: ({ state }) =>
             (state.data?.capabilities ?? []).some((capability) => capability.status.state === `pending` && capability.status.settling === true)
                 ? PENDING_POLL_MS

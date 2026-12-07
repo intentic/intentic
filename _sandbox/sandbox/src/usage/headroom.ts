@@ -10,7 +10,8 @@ import { createFailureTracker } from "../retry/failure-backoff.js";
 
 // One headroom service for every provider: readings are triggered by what happened (a turn settling, a refusal, a
 // screen opening, a re-measure press) via `refresh(scope, maxAge)`, not on a timer, with an idle floor (`start`) for a
-// quiet sandbox. A source contributes targets (account + reader); every landed reading is announced via `onChange`.
+// quiet sandbox that holds an account to read. A source contributes targets (account + reader); every landed reading is
+// announced via `onChange`.
 
 export interface HeadroomReading {
     readonly windows: readonly UsageWindow[];
@@ -90,7 +91,8 @@ export interface HeadroomService {
     readonly read: AccountUsageStore["read"];
     // Fires on every write, with the account's new snapshot, or undefined when cleared.
     readonly onChange: (listener: (provider: AgentProvider, account: string, usage: AccountUsage | undefined) => void) => () => void;
-    // Idle floor: one sweep now, then one whenever a reading has gone `idleMs` without a trigger.
+    // Idle floor: one sweep now, then one whenever a reading has gone `idleMs` without a trigger, while the last sweep
+    // listed an account to read. A sweep that lists none lets the floor go; the next one that lists one arms it again.
     readonly start: (idleMs?: number) => () => void;
 }
 
@@ -267,13 +269,33 @@ export const createHeadroomService = (deps: {
     const inScope = (target: HeadroomTarget, scope: RefreshScope | undefined): boolean =>
         (scope?.providers === undefined || scope.providers.includes(target.provider)) && (scope?.account === undefined || scope.account === target.key);
 
+    // The idle floor while armed (`start`), and whether the last listing held an account for it to read.
+    let floor: { readonly idleMs: number; timer?: ReturnType<typeof setInterval> | undefined } | undefined;
+    const keepFloor = (accounts: boolean): void => {
+        if (floor === undefined) {
+            return;
+        }
+        if (!accounts) {
+            clearInterval(floor.timer);
+            floor.timer = undefined;
+            return;
+        }
+        const { idleMs } = floor;
+        // allow(product-polling): providers publish no push for quota, and an account's allowance moves with use elsewhere (its owner's own machines); a long idle floor while an account is held, every event that changes a reading reads it at once, and a sweep skips an account read within `idleMs` or still backing off a failure.
+        floor.timer ??= setInterval(() => void refresh({ maxAgeMs: idleMs }), idleMs);
+        // Unref'd like the daemon's other loops: a background refresh must never hold the process open.
+        floor.timer.unref();
+    };
+
     const sweep = async (options: RefreshOptions): Promise<void> => {
         const maxAgeMs = options.maxAgeMs ?? FRESH_MS;
+        let listedAll = true;
         const [targets, stored] = await Promise.all([
             // One source that cannot list its accounts must not starve the others; its numbers stop moving, so it says why.
             Promise.all(
                 deps.sources.map((source) =>
-                    source.targets().catch((error: unknown) => {
+                    source.targets().catch((error: Error) => {
+                        listedAll = false;
                         deps.logger.warn({ err: error }, "headroom: a source could not list its accounts, their readings stand still");
                         return [];
                     }),
@@ -282,6 +304,8 @@ export const createHeadroomService = (deps: {
             deps.store.read(),
             seed(),
         ]);
+        // A source that could not list may hold accounts still: only a whole listing that found none lets the floor go.
+        keepFloor(targets.length > 0 || !listedAll);
         const now = Date.now();
         // A re-measure someone is watching asks for zero and gets it; every other trigger is held to the endpoint's own
         // budget however fresh it asked for, since a trigger that outruns it spends the account's allowance to read the
@@ -341,11 +365,12 @@ export const createHeadroomService = (deps: {
         read: deps.store.read,
         onChange,
         start: (idleMs = IDLE_MS) => {
-            const timer = setInterval(() => void refresh({ maxAgeMs: idleMs }), idleMs);
-            // Unref'd like the daemon's other loops: a background refresh must never hold the process open.
-            timer.unref();
+            floor ??= { idleMs };
             void refresh();
-            return () => clearInterval(timer);
+            return () => {
+                clearInterval(floor?.timer);
+                floor = undefined;
+            };
         },
     };
 };

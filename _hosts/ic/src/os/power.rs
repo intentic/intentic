@@ -102,12 +102,17 @@ fn read_supplies(paths: &Paths) -> Vec<Supply> {
         .collect()
 }
 
+/// The status now, read from sysfs: no service, no process.
+pub fn read_status(paths: &Paths) -> Value {
+    status_value(&read_supplies(paths))
+}
+
 /// `ic os power status [--json]`.
 pub fn status(json: bool) -> Result<()> {
     if json {
         crate::ui::send_human_to_stderr();
     }
-    let status = status_value(&read_supplies(&Paths::here()));
+    let status = read_status(&Paths::here());
     if json {
         super::emit_json(&status);
         return Ok(());

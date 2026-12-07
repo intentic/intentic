@@ -1,7 +1,10 @@
 import { mkdtempSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
-import { fileRuntimeInstallsStore } from "./runtime-installs.js";
+import type { EnvironmentDrift } from "@intentic/sandbox-contract/schemas/environment";
+import pino from "pino";
+import { createDriftSweep } from "./drift-sweep.js";
+import { fileRuntimeInstallsStore, runtimeInstallsDocument, type RuntimeInstallsStore } from "./runtime-installs.js";
 
 const store = () => fileRuntimeInstallsStore(join(mkdtempSync(join(tmpdir(), "runtime-installs-")), "runtime-installs.json"));
 
@@ -86,4 +89,63 @@ test("an empty classification records nothing at all", async () => {
     const ledger = store();
     await ledger.record([], "ls -la", "s1", 1_000);
     expect((await ledger.read()).installs).toEqual([]);
+});
+
+// A sweep of a sandbox nothing was installed into finds what the last one found, and leaves the ledger as it is: each
+// write of it is a workspace change, and with it a history snapshot of nothing new.
+
+const BORN_AT = 1_800_000_000_000;
+const found = (at: number, more: Partial<EnvironmentDrift> = {}): EnvironmentDrift => ({ bornAt: BORN_AT, at, apt: ["gimp"], paths: ["/usr/local/bin/tool"], ...more });
+
+// Sweeps over a fresh workspace, each pass finding the next of `finds`; answers the ledger and how often it was written.
+const sweeping = (finds: readonly EnvironmentDrift[]) => {
+    const root = mkdtempSync(join(tmpdir(), "drift-sweep-"));
+    const ledger = fileRuntimeInstallsStore(join(root, runtimeInstallsDocument.path));
+    const writes = { drift: 0, owners: 0 };
+    const counted: RuntimeInstallsStore = {
+        ...ledger,
+        saveDrift: async (drift) => {
+            writes.drift += 1;
+            await ledger.saveDrift(drift);
+        },
+        saveOwners: async (owners) => {
+            writes.owners += 1;
+            await ledger.saveOwners(owners);
+        },
+    };
+    let pass = 0;
+    const sweep = createDriftSweep({
+        workspace: { root },
+        runtimeInstalls: counted,
+        conversations: { liveSessionIds: () => [] },
+        logger: pino({ level: "silent" }),
+        probe: async () => finds[Math.min(pass++, finds.length - 1)] ?? found(0),
+        owners: async () => [],
+    });
+    return { sweep, ledger, writes };
+};
+
+test("a sweep that finds what the last one found writes nothing, its clock and the birth read's jitter aside", async () => {
+    const { sweep, ledger, writes } = sweeping([found(1), found(2, { bornAt: BORN_AT + 3 }), found(3, { bornAt: BORN_AT - 2 })]);
+    await sweep.refresh();
+    await sweep.refresh();
+    await sweep.refresh();
+    expect(writes).toEqual({ drift: 1, owners: 1 });
+    expect((await ledger.read()).drift).toEqual(found(1));
+});
+
+test("a sweep that finds something new writes it", async () => {
+    const { sweep, ledger, writes } = sweeping([found(1), found(2, { apt: ["gimp", "nsis"] })]);
+    await sweep.refresh();
+    await sweep.refresh();
+    expect(writes.drift).toBe(2);
+    expect((await ledger.read()).drift).toEqual(found(2, { apt: ["gimp", "nsis"] }));
+});
+
+test("a container born again is written down, though it holds what the last one did", async () => {
+    const { sweep, ledger, writes } = sweeping([found(1), found(2, { bornAt: BORN_AT + 60_000 })]);
+    await sweep.refresh();
+    await sweep.refresh();
+    expect(writes.drift).toBe(2);
+    expect((await ledger.read()).drift?.bornAt).toBe(BORN_AT + 60_000);
 });

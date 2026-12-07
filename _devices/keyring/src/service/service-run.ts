@@ -68,10 +68,10 @@ export const provenBy = async (run: Pick<ServiceRun, "proven">, files: KeyringPa
     }
 };
 
-// How long a setup waits for the session helper. The service and the helper start together and the helper looks for
-// the door every 5 s, so a setup sent the moment the service answers found no helper: Hello was skipped as "not here"
-// (a vault the recovery key alone opens, asked for at every sign-in and every yes), and the helper, arriving a moment
-// later, asked for a recovery key the person had not been shown yet.
+// How long a setup waits for the session helper. The service and the helper start together, and when the helper looked
+// for the door every 5 s (it watches for it now), a setup sent the moment the service answered found no helper: Hello
+// was skipped as "not here" (a vault the recovery key alone opens, asked for at every sign-in and every yes), and the
+// helper, arriving a moment later, asked for a recovery key the person had not been shown yet.
 const SETUP_WAITS_FOR_HELPER_MS = 12_000;
 
 // The core's handler, with a setup held until the session helper is there to enrol Hello and answer for this session,

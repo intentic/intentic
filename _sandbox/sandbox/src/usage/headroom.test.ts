@@ -1,5 +1,6 @@
 import type { AccountUsage } from "@intentic/sandbox-contract/schemas/providers/plan-limits";
 import { pino } from "pino";
+import { advanceTimersByTimeAsync } from "@intentic/testing/bun";
 import type { AccountUsageStore } from "./account-usage.js";
 import { createHeadroomService, FRESH_MS, type HeadroomReading, type HeadroomSource, type HeadroomTarget } from "./headroom.js";
 import { memoryUsageParkStore, type UsageParkStore } from "./usage-parks.js";
@@ -452,6 +453,51 @@ test("a failing account's background reads back off, doubling, while a watched r
         expect(readOffsets).toEqual([...backgroundReads, 570_000]);
     } finally {
         draw.mockRestore();
+        jest.useRealTimers();
+    }
+});
+
+// A sandbox holding no account to read wakes for none: the floor is armed by a sweep that lists one (a sign-in's own read,
+// a turn's, a screen's) and let go by one that lists none.
+test("the idle floor runs only while a sweep lists an account to read", async () => {
+    jest.useFakeTimers();
+    jest.setSystemTime(NOW);
+    try {
+        const held: string[] = [];
+        const counts = { listings: 0, reads: 0 };
+        const accounts: HeadroomSource = {
+            targets: async () => {
+                counts.listings += 1;
+                return held.map((key) => ({
+                    key,
+                    provider: "claude" as const,
+                    read: async () => {
+                        counts.reads += 1;
+                        return WINDOWS;
+                    },
+                }));
+            },
+        };
+        const service = createHeadroomService({ store: memoryStore().store, parks: memoryUsageParkStore(), sources: [accounts], logger: silent });
+        const stop = service.start(15 * 60_000);
+        await advanceTimersByTimeAsync(60 * 60_000);
+        // The boot sweep listed nothing, and nothing followed it.
+        expect(counts).toEqual({ listings: 1, reads: 0 });
+
+        held.push("a");
+        await service.refresh();
+        expect(counts).toEqual({ listings: 2, reads: 1 });
+        await advanceTimersByTimeAsync(15 * 60_000);
+        expect(counts).toEqual({ listings: 3, reads: 2 });
+
+        // The account went: the next floor sweep lists none and lets the floor go.
+        held.length = 0;
+        await advanceTimersByTimeAsync(15 * 60_000);
+        expect(counts).toEqual({ listings: 4, reads: 2 });
+        await advanceTimersByTimeAsync(60 * 60_000);
+        expect(counts).toEqual({ listings: 4, reads: 2 });
+        stop();
+    } finally {
         jest.useRealTimers();
     }
 });

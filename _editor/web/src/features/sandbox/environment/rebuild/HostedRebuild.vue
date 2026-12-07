@@ -29,8 +29,9 @@ const props = defineProps<{
 const { build, applied, rebuild } = useHostedBuild(() => props.sandboxId);
 const { busy, notice, run } = useHostedRebuildStart(rebuild);
 
-// Ticks once a minute: what it moves is "started 12 minutes ago" and the end of the swap's window.
-const now = useNow(true, 60_000);
+// Ticks once a minute, while this build is under way or built: what it moves is "started 12 minutes ago" and the end of
+// the swap's window. Another build's, or a failed one, says nothing timed.
+const now = useNow(() => build.value?.hash === props.hash && build.value.state !== `failed`, 60_000);
 const phase = computed(() => hostedBuildPhase(build.value, applied.value, props.hash, now.value));
 
 const start = (): Promise<void> => run(props.hash, props.content);

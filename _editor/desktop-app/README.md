@@ -66,8 +66,8 @@ flowchart LR
   web's `processReport.ts` holds the shape and its rules). Every run on this computer or for it is one report in one
   list: what it is (`kind`, an `id` of `<kind>:<what>`), how it stands (`running`, `waiting` and on what, `failed` and
   why, `stopped`, `done`), how far, what it asks of the reader (`needs`), and what can be done about it (`actions`). The
-  workspace hears the whole list as the `intentic-processes` event (again every few seconds while anything runs, and at
-  once when its page says `intentic://process?hello=1`); a local window by `desktop://processes` and `processes_list`.
+  workspace hears the whole list as the `intentic-processes` event (on every change, and again as its page comes up:
+  its `intentic://process?hello=1`, its bar's `ready` and its first screen's `drawn`); a local window by `desktop://processes` and `processes_list`.
   Both draw each process as a tile in their own rail and a page in their own place, so the reader follows and answers
   it where they are. Writers: the main window's page for the runs it drives (`process_report`: a setup, this PC's own,
   a Docker start, a sync, a fix, a recreate, a move between engines), the app itself for its own (`auth.rs` a sign-in
@@ -95,7 +95,8 @@ flowchart LR
   whose daemon refuses its session, gets one minted again and handed over on the editor's own session channel. The
   daemon admits the face's origin on the loopback port alone (the sandbox daemon's README). The page is granted
   `machine_face`, `machine_face_renew` and `machine_face_online` (`capabilities/machine-face.json`) as local content
-  in the workspace window, which the hosted editor in the same window never is. Every 30 s it asks whether the
+  in the workspace window, which the hosted editor in the same window never is. When the network comes back, when the
+  reader comes back to the window, and every 30 s while the window is seen (`local/lookAgain.ts`), it asks whether the
   workspace answers again and then offers it ("Intentic is answering again", said of Intentic rather than the
   internet, since the face is as often up while only the platform is down), never taking the page away. On Linux (so
   on Intentic OS) `offline.rs` decides: a load of the workspace that fails for a network reason (WebKitGTK's
@@ -223,7 +224,8 @@ flowchart LR
   `/desktop`. Where the app says `osPanels`, a sign opens its own small panel under it instead
   (`?panel=network|sound|power|update&x=…&y=…&w=…`, the system bar's panels below). The bar draws its Desktop corner only when the app says `osDesktop`. In kiosk mode the page draws the system bar (the web's `shell/os/`): the
   app tells it so (`osShell` on `__INTENTIC_DESKTOP__`), pushes the machine's network, sound, battery and staged update
-  into every face as the `intentic-os-status` event (`shell/status.rs`), and on the page's first
+  into every face as the `intentic-os-status` event (`shell/status.rs`, from the one `ic os watch --json` it keeps
+  running, a line per change, started again when it ends), and on the page's first
   `intentic://shell?status=hello` pushes it again and hides swaybar, which `kiosk-app` docks again when the app exits.
   The desktop edition’s Security card calls `ic os lock` through local-only commands; PINs travel on stdin, and
   settings store no PIN. The machine agent’s lock tools are separate from this shell.
@@ -977,7 +979,8 @@ flowchart LR
   network's name goes after `--`), and read ic's answers strictly, tested against the contract's golden examples.
   The statuses are read as the page opens and every 10 seconds while it is on screen; the Wi-Fi list (a rescan of
   seconds) as the card opens and at Look again. A thread of the app's (`os_settings::start`) asks `ic os drives list`
-  every 3 seconds while the app runs on Intentic OS and tells every window when the list changes
+  when the system says the drives changed (`udevadm monitor` for block devices, `findmnt --poll` for mounts; every 3
+  seconds only where neither runs) while the app runs on Intentic OS, and tells every window when the list changes
   (`desktop://os-drives`). A drive plugged in after its first read is fresh: it gets a system notification ("USB drive
   KINGSTON plugged in", "Choose where it goes") whose press opens Devices, where the Drives card is brought into
   view with the drive lit up. Once the card has been on screen a few seconds the drive is seen, and its notification is
@@ -1363,7 +1366,9 @@ was 2.1 GB before anyone had signed in, for a computer that may only ever use th
 can pause it from Devices' card; a metered connection waits until unmetered or the reader starts it anyway. Metered is
 Windows' connection cost (fixed, variable, roaming or over its limit) and, on Linux, NetworkManager's `Metered` (yes or
 guess-yes); a Linux without NetworkManager counts as unmetered. The office editor download (`sidecar.rs`
-`prefetch-office`) waits until that prefetch is `done` or `failed`, or is waiting for an account.
+`prefetch-office`) waits until that prefetch is `done` or `failed`, or is waiting for an account. The download's loop
+waits on nothing on a clock: a pause, a resume, someone signing in, a setup's run starting or ending and its own state
+each say so (`changes.rs`), and only a failed try's retry and a setup's announcement lapsing are timed.
 
 "Set up this PC", the `/device` setup flow, and a folder's "Work on this with an agent" when Docker is not ready all
 run the same consenting setup: `ic docker prepare --yes` with `INSTALL_DOCKER=1` (`onboarding_set_up`). When the PC is

@@ -1,9 +1,10 @@
 import type { ChildProcessWithoutNullStreams } from "node:child_process";
 import { spawnAs } from "../../workload/workload-class.js";
 import { stopTree } from "../../workload/process-group.js";
-import { sleep, whenAborted } from "@intentic/base/async";
+import { whenAborted } from "@intentic/base/async";
 import type { NamespaceEntryReference } from "../../workload/namespace-entry.js";
 import { codexAppServerArgv } from "./startup/codex-cli-config.js";
+import { requiredServers } from "./startup/required-mcp.js";
 import { CODEX_BINARY_MISSING, codexBinary } from "./codex-path.js";
 import { type CodexSubagentThreads, codexSubagentThreads } from "./codex-subagents.js";
 import { opt } from "../../opt.js";
@@ -459,6 +460,9 @@ export interface CodexAppServerConnection {
     readonly request: (method: string, params: unknown) => Promise<unknown>;
     readonly notify: (method: string, params: unknown) => void;
     readonly messages: AsyncIterable<AppServerMessage>;
+    // Hears each notification as it arrives, beside the queue rather than from it, so a wait before the turn starts
+    // (required MCP servers) takes nothing the turn's own reading of `messages` needs; until the returned function is called.
+    readonly watch: (listener: (notification: AppServerNotification) => void) => () => void;
     readonly close: () => void;
 }
 
@@ -534,6 +538,27 @@ class AsyncQueue<T> implements AsyncIterable<T> {
     }
 }
 
+// The queue a turn reads, which also hands each notification to every watcher the moment it is pushed.
+class WatchedQueue extends AsyncQueue<AppServerMessage> {
+    readonly #watchers = new Set<(notification: AppServerNotification) => void>();
+
+    override push(value: AppServerMessage): void {
+        if (value.kind === "notification") {
+            for (const watcher of this.#watchers) {
+                watcher(value);
+            }
+        }
+        super.push(value);
+    }
+
+    readonly watch = (listener: (notification: AppServerNotification) => void): (() => void) => {
+        this.#watchers.add(listener);
+        return () => {
+            this.#watchers.delete(listener);
+        };
+    };
+}
+
 type CodexSpawn = (binary: string, args: readonly string[], env: Record<string, string>, spawnDepth: number) => ChildProcessWithoutNullStreams;
 
 // Detached, so it leads a process group and its stop reaches what it started (MCP servers, a tool's children) too.
@@ -549,7 +574,7 @@ export const stdioConnector =
         }
         const argv = codexAppServerArgv(binary, turn);
         const child = spawnProcess(argv.command, argv.args, turn.env, turn.spawnDepth ?? 0);
-        const messages = new AsyncQueue<AppServerMessage>();
+        const messages = new WatchedQueue();
         const pending = new Map<number, { readonly resolve: (value: unknown) => void; readonly reject: (error: unknown) => void }>();
         let requestId = 0;
         let closing = false;
@@ -641,7 +666,6 @@ export const stdioConnector =
             } else {
                 waiter.resolve(message["result"]);
             }
-            return;
         };
 
         void (async () => {
@@ -694,6 +718,7 @@ export const stdioConnector =
             request,
             notify: (method, params) => write({ method, params }),
             messages,
+            watch: messages.watch,
             close: () => {
                 closing = true;
                 unwatchAbort();
@@ -1418,37 +1443,6 @@ const collaborationModeOf = (options: CodexThreadOptions): JsonValue | undefined
               mode: options.collaborationMode,
               settings: { model: options.model, reasoning_effort: options.modelReasoningEffort ?? null, developer_instructions: null },
           };
-
-const McpStatusSchema = z.object({ data: z.array(z.object({ name: z.string(), runtimeStatus: z.string().nullish().catch(undefined) }).loose()) });
-
-// How long a required server may take to connect, and how often its status is asked meanwhile. A door server is the
-// daemon's own and connects in milliseconds; past this something is wrong, and the turn must not run without it.
-const REQUIRED_MCP_WAIT_MS = 30_000;
-const REQUIRED_MCP_POLL_MS = 100;
-const NOT_CONNECTING = new Set(["failed", "cancelled", "disabled", "authenticationRequired"]);
-
-export const requiredMcpMissing = (name: string, state: string | undefined): string =>
-    `The sandbox's ${name} server did not connect to Codex (${state ?? "no status"}), and this turn's safety policy runs through it, so the turn was not started. Send the message again; if it keeps happening, the daemon's log says why.`;
-
-// Waits until every required server reads connected on the thread's own MCP runtime; throws when one cannot.
-const requiredServers = async (connection: CodexAppServerConnection, threadId: string, names: readonly string[], signal: AbortSignal): Promise<void> => {
-    const deadline = Date.now() + REQUIRED_MCP_WAIT_MS;
-    for (const name of names) {
-        for (;;) {
-            const listed = McpStatusSchema.safeParse(await connection.request("mcpServerStatus/list", { threadId, serverName: name, detail: "toolsAndAuthOnly" }));
-            const state = listed.success ? (listed.data.data.find((server) => server.name === name)?.runtimeStatus ?? undefined) : undefined;
-            if (state === "connected") {
-                break;
-            }
-            const refused = state !== undefined && NOT_CONNECTING.has(state);
-            if (refused || Date.now() >= deadline || signal.aborted) {
-                throw new Error(requiredMcpMissing(name, state));
-            }
-            // Short enough to need no abort of its own: the check above reads the signal on the next look.
-            await sleep(REQUIRED_MCP_POLL_MS);
-        }
-    }
-};
 
 async function* startCodexTurn(connection: CodexAppServerConnection, turn: CodexTurn): AsyncGenerator<CodexEvent, StartedCodexTurn> {
     await connection.request("initialize", {

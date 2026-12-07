@@ -56,19 +56,22 @@ machine that is not Intentic OS (no `/usr/lib/intentic-os/release.json`).
 | Verb | What it does | Needs root |
 | --- | --- | --- |
 | `ic os bar` | Desktop system bar: an i3bar JSON stream with navigation-only click actions | no |
+| `ic os watch --json` | The system bar's state as it changes: one line `{"network", "sound", "power", "updateStaged", "lock"}` (each part what its own `status --json` prints, null when unread), then a whole line again per change, on NetworkManager's, the sound server's and the kernel's events, never on a clock but for a battery's level (every 30 s) | no |
 | `ic os lock status --json` | Desktop screen lock: `{ "enabled": bool, "idleMinutes": number }` | no |
 | `ic os lock set-pin` | Set or change the screen PIN (4–12 digits on stdin, kept as a salted hash); turns the lock on | no |
 | `ic os lock off` | Turn the lock off, forget the PIN, and open a lock screen that is up | no |
 | `ic os lock check` | Exit 0 when stdin is the screen PIN: what `/etc/pam.d/swaylock` asks, with a lockout after five misses | no |
 | `ic os lock idle <minutes>` | Set the idle delay, 1–240 minutes; does not enable a lock without a PIN | no |
 | `ic os status --json` | One line of JSON, the shape below | no (bootc status through `sudo -n`) |
-| `ic os update --check --json` | Asks the registry whether a newer image is out: `{"available", "version", "digest"}` | sudo |
-| `ic os update` | Downloads and stages the newer image for the next boot; nothing restarts | sudo |
+| `ic os update --check --json` | Asks the registry whether a newer image is out: `{"available", "version", "digest", "failed"}`; an image that failed here is not available, and `failed` names it | sudo |
+| `ic os update` | Downloads and stages the newer image for the next boot; nothing restarts. Never an image that failed its boots here | sudo |
 | `ic os update --apply` | Stages it, then reboots into it (see Reboots); no reboot when nothing new was staged | sudo |
 | `ic os update --scheduled` | What the daily timer runs: `ic os update`, or nothing when the policy says `updates: off` | root |
 | `ic os rollback [--apply]` | Queues the previous deployment for the next boot; `--apply` reboots into it | sudo |
 | `ic os channel <stable\|beta>` | Stages the same edition from another channel (`bootc switch`) | sudo |
 | `ic os reboot` | Reboots, the orderly way (see Reboots) | sudo |
+| `ic os recovery show [--json]` | The disk's recovery key while the machine still keeps it, and the boot menu's password (see Disk encryption and recovery) | sudo (its own rule) |
+| `ic os recovery acknowledge` | The owner has the key: the machine deletes its copy and stops showing it | sudo (its own rule) |
 | `ic os record` | Writes which sandboxes run now to `/var/lib/intentic-os/expected-running.json` | docker |
 | `ic os health [--wait <s>]` | The boot's health verdict; exit 0 when healthy (greenboot calls it) | docker |
 | `ic os pair` | First boot: waits for a setup code on the console and on a LAN page, then `ic sandbox connect` | docker |
@@ -104,7 +107,8 @@ machine that is not Intentic OS (no `/usr/lib/intentic-os/release.json`).
     "rebootRequired": false,
     "health": { "verdict": "green", "failed": [] },
     "isolation": "container",
-    "vmRuntime": true
+    "vmRuntime": true,
+    "failedUpdate": null
 }
 ```
 
@@ -118,6 +122,11 @@ machine that is not Intentic OS (no `/usr/lib/intentic-os/release.json`).
 - `rebootRequired` is `staged != null || rollbackQueued`.
 - `health` is the last verdict `ic os health` wrote for this boot (`/run/intentic-os/health.json`), `unknown` before
   it ran. `failed` says each failed check in words (`sandbox <slug> is not running`).
+- `failedUpdate` is `{version, digest, at}` of the last image that failed its boots on this machine (greenboot went
+  back from it), until a newer image boots green; `null` otherwise. ic keeps each digest it stages in
+  `/var/lib/intentic-os/update-trials.json` (staged, trial, promoted or trial-failed), settled at every boot by
+  `ic os health` and before every `ic os update`, and never stages a failed digest again: the daily run would otherwise
+  stage it once more and ask the owner to restart into it every day. The channel's next image is offered as usual.
 - `isolation` is the host policy below, `vmRuntime` whether dockerd has the `kata` runtime.
 
 #### Reboots
@@ -146,6 +155,35 @@ refuses a form posted from another site, so a page elsewhere cannot pair the box
 the same network who reaches it first still can, which is why the console is the place to pair a box on a shared
 network. When port 80 cannot be opened the page moves to 8080 and says so.
 
+#### Disk encryption and recovery
+
+An install from the ISO on a machine with a TPM2 encrypts the root (LUKS2) and binds it to the TPM, so the machine
+unlocks it by itself ([image README](os-image/README.md#installing)). On its first boot `intentic-tpm-enroll` adds a
+recovery key, prints it on the console, and keeps it in `/var/lib/intentic-os-recovery/disk-recovery-key.json`
+(root's alone, 0600, in a 0700 folder) until the owner says they have it. `intentic-boot-password` gives the boot
+menu a random password of its own and keeps it beside the key. Until then:
+
+- the desktop edition shows the key over the top of the screen at every session start
+  (`/usr/libexec/intentic-os/recovery-notice`); "I have written it down" runs `ic os recovery acknowledge`;
+- the steward reads it with the machine agent's `os_recovery` tool, gives it to the owner in chat, and acknowledges it
+  only once the owner says it is written down.
+
+`ic os recovery show --json` answers
+
+```json
+{"recoveryKeys":[{"volume":"/dev/nvme0n1p3","uuid":"0b7c5f0e-…","key":"fhcdcbtb-ldtfnkbl-…"}],"createdAt":"2026-12-07T10:00:00Z","acknowledged":false,"bootMenu":{"user":"root","password":"k7wq-3mzd-p9xa-hc2v-nr4t-ye8b"}}
+```
+
+with `recoveryKeys: []` and `acknowledged: true` once acknowledged (or both empty and false on a machine with no
+encrypted disk), and `bootMenu: null` where no password was set. Acknowledging writes the `acknowledged` mark, then
+overwrites the key file and removes it; the boot menu's password stays, since repairing the machine needs it. The
+`intentic` user runs both verbs through one sudo rule naming exactly these two command lines (`/usr/bin/ic os
+recovery show --json`, `/usr/bin/ic os recovery acknowledge`); `ic` re-runs itself through it when not root.
+
+A machine encrypted before this (its key shown once, on the console only) gets a second recovery key at its next
+boot: the TPM unlocks the disk for `systemd-cryptenroll`, the new key is kept as above, and the old one, if the owner
+wrote it down, keeps working.
+
 #### Settings
 
 What a person changes in the desktop app's This computer cards, the agent in the machine's own sandbox changes through
@@ -159,7 +197,8 @@ each in `golden/intentic-os.json`.
   that needs an administrator. `/usr/share/polkit-1/rules.d/50-intentic.rules` lets the `intentic` user turn Wi-Fi on
   and off, scan, join and leave networks and add or delete the machine's connection profiles, and mount, unmount and
   power off removable drives (udisks' `drive.removable`), and nothing else. A Wi-Fi profile is the machine's, so it
-  rejoins at boot before anyone signs in. The user is in the `audio` group, so its sound server opens the sound card
+  rejoins at boot before anyone signs in, and it is kept in `/var` (2026-12-07): bootc gives each deployment its own
+  `/etc`, and a rollback to one from before a network was joined would have left a box with no wire offline. The user is in the `audio` group, so its sound server opens the sound card
   with nobody at the screen.
 - **A password never rides on a command line**, which anyone on the machine can read: `wifi connect --password-stdin`
   takes it on stdin and hands it to NetworkManager the same way (a `passwd-file` on nmcli's stdin). A new profile is
@@ -281,12 +320,17 @@ lists the protocols sway withholds and the remaining limits.
 | `/usr/lib/intentic-os/os.json` | The policy defaults |
 | `/etc/intentic/os.json` | The owner's policy |
 | `/var/lib/intentic-os/expected-running.json` | `{ "recordedAt": <ms>, "slugs": [...] }` |
+| `/var/lib/intentic-os/update-trials.json` | `{ "digests": [{ "digest", "version", "state": "staged"\|"trial"\|"promoted"\|"trial-failed", "at" }] }`: each image ic staged and whether it stuck |
 | `/run/intentic-os/health.json` | `{ "verdict": "green"\|"red", "failed": [...], "at": <ms> }` |
 | `/run/user/1990/intentic/screen/<slug>/wayland-0` | The sandbox's security-context Wayland listener; its directory is bind-mounted |
-| `/etc/sudoers.d/intentic-os` | The `intentic` user may run `bootc` and `systemctl reboot` without a password |
-| `/etc/intentic/sway.d/60-lock.conf` | Desktop only: screen-lock enabled state, idle minutes and the user-service reload command; no PIN |
+| `/etc/sudoers.d/intentic-os` | The `intentic` user may run `bootc`, `systemctl reboot` and the two `ic os recovery` command lines without a password |
+| `/usr/share/intentic-os/sway/config.d/60-lock.conf` | Desktop only: the session's lock lines (restart the idle lock, lock at login), which do nothing while no PIN is stored. Until 2026-12-07 ic wrote them to `/etc/intentic/sway.d/60-lock.conf`, which a rollback took back |
+| `/var/lib/intentic-os-recovery/` | Root's alone (0700): `disk-recovery-key.json` (`{ "createdAt", "keys": [{ "volume", "uuid", "key" }] }`, 0600) until acknowledged, then `acknowledged`; `boot-menu.json` (`{ "user", "password", "setAt" }`, 0600) |
+| `/boot/grub2/user.cfg` | `GRUB2_PASSWORD=` the boot menu password's PBKDF2 hash (0600), on encrypted machines; on `/boot`, so no update replaces it |
+| `/etc/containers/policy.json`, `/etc/containers/registries.d/intentic-os.yaml` | Once the signing key is committed: images of `ghcr.io/intentic` must carry a cosign signature by `/usr/lib/intentic-os/signing/os.pub` ([image README](os-image/README.md#signed-updates)) |
 | `/etc/ssh/sshd_config.d/40-intentic.conf` | The `intentic` user signs in over SSH with a key only, never a password or keyboard-interactive login |
-| `/var/lib/intentic-os/screen-lock/` | Desktop only, the `intentic` user's alone (0700): the screen PIN's salted hash (`pin`) and its misses (`attempts.json`) |
+| `/var/lib/intentic-os/screen-lock/` | Desktop only, the `intentic` user's alone (0700): the screen PIN's salted hash (`pin`), its misses (`attempts.json`) and the idle delay (`idle-minutes`). The lock is on exactly while `pin` exists |
+| `/var/lib/NetworkManager/system-connections/` | The machine's network profiles, there rather than in `/etc` (`/usr/lib/NetworkManager/conf.d/50-intentic-keyfile.conf`) so a rollback keeps every network joined since an update |
 | `/etc/pam.d/swaylock` | Desktop only: the lock screen takes the screen PIN through `ic os lock check`, never an account password |
 | `/usr/share/polkit-1/rules.d/50-intentic.rules` | The `intentic` user may change Wi-Fi and open, close and power off removable drives without a password |
 | `/etc/intentic/sway.d/40-keyboard.conf`, `50-display.conf` | The keyboard layout and each screen's mode and scale, written by `ic os keyboard\|display set` |

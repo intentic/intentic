@@ -469,6 +469,7 @@ const uploadViaTar = async (items: readonly QueueFile[], signal: AbortSignal): P
 const uploadChunk = async (chunk: readonly QueueFile[], signal: AbortSignal): Promise<void> => {
     // Once an archive fell back, this chunk stays on the per-file pool: re-packing it would resend what already landed.
     let archive = true;
+    // allow(product-polling): retry backoff: an upload chunk resent on an exponential ladder, RETRY_ATTEMPTS at most
     for (let attempt = 0; attempt < RETRY_ATTEMPTS; attempt++) {
         if (signal.aborted) {
             return;

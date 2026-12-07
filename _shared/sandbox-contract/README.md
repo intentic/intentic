@@ -67,7 +67,9 @@ flowchart LR
 - The daemon names the routes it implements on the `/events` hello frame, and the browser diffs that list against its
   own build, so a route an older daemon lacks shows as a missing feature instead of a 404. The desktop app's folder
   sidecar sends the same frame with `surface: "folder"` and only the few routes it serves, which the browser offers
-  and never reads as out of date.
+  and never reads as out of date. (2026-12-07) The hello also names the runtime domains the daemon pushes on
+  `runtimeChanged` (`pushes`, every `RUNTIME_DOMAIN_BINDINGS` entry): a page keeps a timer on a read only while the
+  daemon it talks to does not push that read's domain (the editor's `floorUnlessPushed`).
 - (2026-11-28) Attestations: one sandbox's signed word about another, carried in the other's identity document
   (`S2sAttestationSchema`, the identity document's `attestations`). `signAttestation` makes a `sandbox-vouch` under a
   key set for the sign domain `attestation`; `verifyAttestation(attestation, document, { now, trustedIssuers })` checks

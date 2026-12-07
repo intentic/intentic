@@ -160,6 +160,7 @@ const retryLoop = (pass: () => Promise<boolean>, first: number, log: Logger): ((
             passing = undefined;
             failures = clean ? 0 : failures + 1;
             if (!clean) {
+                // allow(product-polling): retry backoff while the daemon refuses kept messages; a clean pass arms nothing.
                 timer = setTimeout(() => void replay(), retryAfter(failures, first));
                 timer.unref();
             }
@@ -236,6 +237,8 @@ export const spoolDispatches = <TConfig>(daemon: DaemonClient<TConfig>, options:
         }
         const deadline = Date.now() + (options.streamPatienceMs ?? STREAM_PATIENCE_MS);
         try {
+            // allow(product-polling): retry backoff while the daemon does not take a message being answered live, bounded by
+            // the reply's patience.
             for (let tries = 1; ; tries += 1) {
                 let admitted = false;
                 const onKept = (): void => {

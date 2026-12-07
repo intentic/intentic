@@ -6,4 +6,7 @@ Cmnd_Alias INTENTIC_OS = /usr/bin/bootc status, /usr/bin/bootc status *, \
     /usr/bin/bootc rollback, \
     /usr/bin/bootc switch ghcr.io/intentic/os\:*, /usr/bin/bootc switch ghcr.io/intentic/os-desktop\:*, \
     /usr/bin/systemctl reboot
-intentic ALL=(root) NOPASSWD: INTENTIC_OS
+# The disk's recovery key and the boot menu's password, which only root may read: `ic os recovery` runs itself through
+# these when the intentic user (the desktop session, the machine agent) asks. The exact argv, nothing else of ic's.
+Cmnd_Alias INTENTIC_OS_RECOVERY = /usr/bin/ic os recovery show --json, /usr/bin/ic os recovery acknowledge
+intentic ALL=(root) NOPASSWD: INTENTIC_OS, INTENTIC_OS_RECOVERY

@@ -9,6 +9,7 @@ import { PUSH_SESSION } from "../../terminal/terminal-session.js";
 import { pushRefusal, pushRefusalReason } from "../git.js";
 import { pushPlan } from "../remote/remote.js";
 import type { TerminalRunner, TerminalRunOptions } from "../../terminal/terminal-run.js";
+import { publishRuntimeChange } from "../../seams/runtime-feed.js";
 
 // Started and answered at once, executed in the `job-push` terminal, polled for its verdict; the repository's own
 // pre-push hook is the only gate a push passes. One per repo (a second start for a running repo joins it), and pushes
@@ -117,6 +118,13 @@ export const daemonPushRuns = (whole: () => PushRunDeps & Pick<Services, "daemon
         get workspace() { return whole().workspace; },
     });
 
+// Files a run's state where its reads find it, and tells the card following it, which used to ask every 700 ms
+// (runWatcher.ts).
+const filed = (runs: Map<string, PushRun>, run: PushRun): void => {
+    runs.set(run.repo, run);
+    publishRuntimeChange("git-runs");
+};
+
 // `ceiling` is injectable only for the test proving a hung push times out rather than running forever; the daemon never
 // overrides it.
 // `services` is read per run, never at creation, so the daemon composes its set before the services it reads are done.
@@ -135,9 +143,7 @@ export const createPushRuns = (
     const owed = new Map<string, { readonly dir: string; readonly options: PushStartOptions }>();
     const listeners = new Set<(run: PushRun) => void>();
 
-    const publish = (run: PushRun): void => {
-        runs.set(run.repo, run);
-    };
+    const publish = (run: PushRun): void => filed(runs, run);
 
     // What a settled run means to everyone but the poller; one path whether the push ran or never started.
     const report = (settled: PushRun): PushRun => {

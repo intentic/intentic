@@ -38,8 +38,8 @@ const QUIET: Duration = Duration::from_secs(45);
 // ...and drops one silent this long.
 const SILENT: Duration = Duration::from_secs(90);
 
-// How often silence and the token's age are looked at.
-const LISTEN_EVERY: Duration = Duration::from_secs(15);
+// How often a client that stays quiet past QUIET is pinged again, until SILENT.
+const PING_AGAIN: Duration = Duration::from_secs(15);
 
 const CLOSE_PATIENCE: Duration = Duration::from_secs(1);
 
@@ -71,7 +71,8 @@ impl Revocation {
         Some(self.code.load(Ordering::SeqCst)).filter(|code| *code != 0)
     }
 
-    async fn wait(&self) {
+    /// Resolves once it is revoked (at once if it already is).
+    pub async fn wait(&self) {
         let woken = self.woken.notified();
         if self.code().is_none() {
             woken.await;
@@ -176,6 +177,32 @@ impl Heard {
             .elapsed()
             .saturating_sub(Duration::from_millis(self.millis.load(Ordering::Relaxed)))
     }
+
+    /// When the client was last heard from.
+    fn at(&self) -> tokio::time::Instant {
+        self.since + Duration::from_millis(self.millis.load(Ordering::Relaxed))
+    }
+}
+
+/// What the socket's liveness does next, and when: the moment the client has been silent `SILENT` (dropped), its token
+/// is past the grace (closed 4002), or it has been quiet `QUIET` (pinged, then again every `PING_AGAIN`). A frame
+/// heard or a fresh token moves the moment on, which the socket finds when it wakes there and looks again.
+fn next_look(
+    heard: tokio::time::Instant,
+    pinged: Option<tokio::time::Instant>,
+    expires_ms: u64,
+    grace_ms: u64,
+    now_ms: u64,
+    now: tokio::time::Instant,
+) -> tokio::time::Instant {
+    let drop_at = heard + SILENT;
+    let ping_at = match pinged {
+        Some(pinged) if pinged >= heard => pinged + PING_AGAIN,
+        _ => heard + QUIET,
+    };
+    let expire_at =
+        now + Duration::from_millis(expires_ms.saturating_add(grace_ms).saturating_sub(now_ms));
+    drop_at.min(ping_at).min(expire_at)
 }
 
 /// Serves the socket until the viewer leaves, goes silent, is revoked or outlives its token, or the terminal ends.
@@ -203,10 +230,11 @@ where
         },
     ));
     let outbox = viewing.seat.outbox.clone();
-    let mut listening =
-        tokio::time::interval_at(tokio::time::Instant::now() + LISTEN_EVERY, LISTEN_EVERY);
+    let mut pinged: Option<tokio::time::Instant> = None;
     let mut deflater = viewing.deflate.then(deflate::Deflater::default);
     let serving = async {
+        let look = tokio::time::sleep_until(tokio::time::Instant::now() + QUIET);
+        tokio::pin!(look);
         if deflater.is_some()
             && sink
                 .send(text(&TerminalServerMessage::Deflate))
@@ -261,6 +289,17 @@ where
                 }
                 Taken::Nothing => {}
             }
+            let at = next_look(
+                heard.at(),
+                pinged,
+                expires.load(Ordering::Relaxed),
+                grace,
+                crate::token::now_ms(),
+                tokio::time::Instant::now(),
+            );
+            if look.deadline() != at {
+                look.as_mut().reset(at);
+            }
             tokio::select! {
                 () = outbox.changed() => {}
                 reply = answering.recv() => {
@@ -271,17 +310,25 @@ where
                         return;
                     }
                 }
-                _ = listening.tick() => {
+                () = &mut look => {
                     let silent = heard.silent();
                     if silent >= SILENT {
                         return;
                     }
-                    if crate::token::now_ms() > expires.load(Ordering::Relaxed).saturating_add(grace) {
+                    if crate::token::now_ms() >= expires.load(Ordering::Relaxed).saturating_add(grace) {
                         revocation.revoke(EXPIRED);
                         return;
                     }
-                    if silent >= QUIET && sink.send(Message::Ping(Bytes::new())).await.is_err() {
-                        return;
+                    let now = tokio::time::Instant::now();
+                    let ping_due = match pinged {
+                        Some(at) if at >= heard.at() => now >= at + PING_AGAIN,
+                        _ => silent >= QUIET,
+                    };
+                    if ping_due {
+                        if sink.send(Message::Ping(Bytes::new())).await.is_err() {
+                            return;
+                        }
+                        pinged = Some(now);
                     }
                 }
             }
@@ -383,6 +430,32 @@ mod tests {
         assert_eq!(size_of("cols=0&rows=nope"), (80, 24));
         assert!(away("away=1&deflate=1"));
         assert!(!away("away=0"));
+    }
+
+    #[test]
+    fn the_liveness_wakes_at_the_first_of_silence_a_ping_due_and_the_token_past_its_grace() {
+        let now = tokio::time::Instant::now();
+        let s = Duration::from_secs;
+        // Heard just now, a token good for an hour: the ping at QUIET comes first.
+        assert_eq!(next_look(now, None, 3_600_000, 0, 0, now), now + QUIET);
+        // Pinged after it was last heard: again PING_AGAIN on, and never past the drop at SILENT.
+        assert_eq!(
+            next_look(now, Some(now + s(45)), 3_600_000, 0, 0, now),
+            now + s(60)
+        );
+        assert_eq!(
+            next_look(now, Some(now + s(80)), 3_600_000, 0, 0, now),
+            now + SILENT
+        );
+        // Heard again since the ping: QUIET from then.
+        assert_eq!(
+            next_look(now + s(50), Some(now + s(45)), 3_600_000, 0, 0, now),
+            now + s(95)
+        );
+        // The token's grace ends sooner: that comes first, exactly when it ends.
+        assert_eq!(next_look(now, None, 10_000, 5_000, 0, now), now + s(15));
+        // Already past it: now.
+        assert_eq!(next_look(now, None, 10_000, 0, 20_000, now), now);
     }
 
     #[test]

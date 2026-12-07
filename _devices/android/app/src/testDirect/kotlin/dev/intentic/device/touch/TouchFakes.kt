@@ -168,7 +168,6 @@ class TouchRig {
                 },
                 paused = { paused },
                 timeoutMs = 150,
-                pollMs = 10,
             )
             val policy = AppPolicy(
                 ownPackage = "dev.intentic.device",

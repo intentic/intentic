@@ -52,6 +52,8 @@ const waitForResident = async (reask?: () => Promise<unknown>): Promise<PidRecor
         }
         return held !== undefined;
     };
+    // allow(product-polling): a one-shot command (`run --start`, a restart) waiting, bounded at START_TIMEOUT_MS, for
+    // the agent its supervisor starts; the same loop re-asks a logon task still winding down, which only a timer can do
     await pollUntil(came, { intervalMs: START_POLL_MS, timeoutMs: START_TIMEOUT_MS });
     return held;
 };

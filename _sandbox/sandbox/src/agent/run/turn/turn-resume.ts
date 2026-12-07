@@ -2,12 +2,7 @@ import type { AgentEvent } from "@intentic/sandbox-contract/events/agent-events"
 import type { AgentReply, ResumeRouting } from "@intentic/sandbox-contract/schemas/providers/plan-limits";
 import { type AgentTurn, profileOf, withRuntimeDefaults } from "@intentic/sandbox-contract/schemas/agent";
 import type { ParkedRequest } from "@intentic/sandbox-contract/events/requests";
-import {
-    breakArmed,
-    RETRY_LADDER_TRIES,
-    retryLadderDelay,
-    type TurnBreak,
-} from "@intentic/sandbox-contract/schemas/turn-break";
+import { breakArmed, RETRY_LADDER_TRIES, retryLadderDelay, type TurnBreak } from "@intentic/sandbox-contract/schemas/turn-break";
 import type { TranscriptRow } from "@intentic/sandbox-contract/events/transcript";
 import { CONTINUATION_NOTE, RESTART_LOSSES, RESUME_NOTES, type ResumeReason, resumeNoteWith, withoutResumeNote, withResumeNote } from "@intentic/sandbox-contract/events/resume";
 import type { HandoffMode } from "@intentic/sandbox-contract/schemas/providers/handoff";
@@ -51,6 +46,7 @@ import type { HeldReason, HeldTurn } from "./holds/held-turn.js";
 import { breakPolicyFor } from "./break-policy.js";
 import { keepStandingTrue } from "./holds/held-standing.js";
 import { releaseBooked } from "./booked-release.js";
+import { holdsAnything } from "./holds/resume-nudges.js";
 import { type DueAt, nudgedPass } from "../../../workload/nudged-pass.js";
 import { droppedForHalt } from "./holds/halted-holds.js";
 
@@ -597,9 +593,8 @@ const wakesReopened = (services: Services, conversationId: string, held: HeldRec
     return true;
 };
 
-// The backstop between passes no event or known instant woke (2026-10-20): every hold the pass fires is now woken by the
-// event that made it due (a hold recorded, a turn settled, a land, a setting or an account changed) or by a timer at the
-// instant it falls due, so this beat only catches what both missed.
+// The backstop between passes no event or known instant woke (2026-10-20): every hold the pass fires is woken by the event
+// that made it due or a timer at its instant, so this beat catches what both missed, only while a hold is (holdsAnything).
 const RESUME_BACKSTOP_MS = 30_000;
 
 // One pass over every held turn, oldest first; snapshotted, since every rung stamps or drops the records it walks.
@@ -636,6 +631,7 @@ export const createTurnResumeScheduler = (services: Services, backstopMs = RESUM
     };
     const passes = nudgedPass(pass, {
         backstopMs,
+        backstopWhile: () => holdsAnything(services.conversations),
         failed: (error) => services.logger.error({ err: error }, "resume pass failed, the next one tries again"),
     });
 

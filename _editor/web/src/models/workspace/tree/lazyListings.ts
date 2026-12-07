@@ -269,6 +269,7 @@ export const keepUnnamedListings = (lookedAt: (path: string) => boolean): void =
             stop();
             if (seen) {
                 relistUnnamed();
+                // allow(product-polling): folders the daemon's file watcher ignores move with no frame; only while a listing of one is on screen
                 unnamedClock = setInterval(relistUnnamed, UNNAMED_RELIST_MS);
             }
         },

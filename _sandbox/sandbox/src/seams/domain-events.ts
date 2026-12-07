@@ -50,10 +50,19 @@ export interface DomainEventMap {
         // How many files went with the words (account-routing/person-opening.ts).
         readonly attachments?: number;
     };
+    // A detached run began, however it was started: through the port's `start` or its `run` (a spawned child's own turns,
+    // which `run.started` does not announce). Told the moment the run is held, so whatever counts live runs reads it.
+    readonly "run.began": { readonly conversationId: string; readonly run: string };
     // A turn begun through the port's `start` parked on its person; may happen several times a turn. `requestId` is the
     // card it parked on, which the push announcing it reads by (push/awaiting-detail.ts).
     // `insist`: told to the owner's devices even while they are active elsewhere (guard/card-offers.ts).
     readonly "turn.awaiting": { readonly conversationId: string; readonly awaiting: ParkKind; readonly requestId: string; readonly insist?: boolean };
+    // A card a conversation's run parked on settled, however: answered, a standing yes, an abort. The run unparks without
+    // a stored move, which whatever reads its parking hears here (links/link-tasks.ts noteLinkCardSettled).
+    readonly "card.settled": { readonly conversationId: string; readonly requestId: string };
+    // What a person's browser held here was revoked because their grant changed or went (auth/members/revoke-held.ts);
+    // the wake secret a contact of a person now off the roster was handed is replaced on it (s2s/s2s-slice.ts).
+    readonly "access.revoked": { readonly email: string };
     // That same turn ended, exactly once; `error` only for a real failure, a stop ends it clean.
     readonly "turn.finished": {
         readonly conversationId: string;
@@ -82,7 +91,10 @@ export const createDomainEvents = (failed: (name: DomainEventName, error: unknow
         workspace: new Set(),
         "run.settled": new Set(),
         "run.started": new Set(),
+        "run.began": new Set(),
         "turn.awaiting": new Set(),
+        "card.settled": new Set(),
+        "access.revoked": new Set(),
         "turn.finished": new Set(),
         "tree.changed": new Set(),
     };

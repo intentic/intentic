@@ -338,3 +338,30 @@ test("Enter goes to the filled field even when focus wandered to another element
     expect(pressEnterInField().ok).toBe(true);
     expect(heard).toEqual(["q"]);
 });
+
+// A page that renders the text a moment later (a React state update behind the editor) is read again as the field
+// changes, not after a fixed pause: behind the person's window a timer waits about a second, a change is heard at once.
+test("a field the page fills in a moment later is called typed as soon as it holds the text", async () => {
+    document.body.innerHTML = `<div contenteditable="true" role="textbox" aria-label="Ask" id="box"></div>`;
+    collectPage();
+    expect((await focusField("e0")).ok).toBe(true);
+    const box = document.getElementById("box");
+    // From here no timer runs unless the test moves the clock, and it never does.
+    jest.useFakeTimers();
+    try {
+        let answer: ActionResult | undefined;
+        const checking = checkField("e0", "hello").then((value) => {
+            answer = value;
+        });
+        // The page's own render, with no timer moved.
+        for (let turn = 0; turn < 5; turn++) {
+            await new Promise((resolve) => setImmediate(resolve));
+        }
+        expect(answer).toBeUndefined();
+        box?.append(document.createTextNode("hello"));
+        await checking;
+        expect(answer).toEqual({ ok: true, message: "typed" });
+    } finally {
+        jest.useRealTimers();
+    }
+});

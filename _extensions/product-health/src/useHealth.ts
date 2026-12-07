@@ -64,6 +64,8 @@ export function useHealth() {
     const api = host();
     const queryClient = useQueryClient();
     const spec = snapshotQuery();
+    // allow(product-polling): the snapshot joins the agents roster at read time and nothing tells this view the roster or the
+    // backend's state moved (its state dir is outside the file watcher); paused while the tab is hidden, a press refreshes at once.
     const { data, error, isPending } = useQuery({ ...spec, enabled: computed(() => api.sandbox.reachable()), refetchInterval: POLL_MS });
     const settle = async (): Promise<void> => {
         await queryClient.invalidateQueries({ queryKey: spec.queryKey });

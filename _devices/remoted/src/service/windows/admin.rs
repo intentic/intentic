@@ -146,6 +146,8 @@ pub fn serve(serving: Serving) {
         serving.grants.keys()
     );
     let mut first = true;
+    // allow(product-polling): blocks on a client's connect; it pauses only after the pipe could not be made, a retry
+    // after a failure.
     loop {
         let server = match Pipe::create(&name, &sddl, first) {
             Ok(p) => p,
@@ -195,25 +197,21 @@ const LINGER: Duration = Duration::from_secs(5);
 /// `DisconnectNamedPipe` (the pipe's drop) throws away what the caller has not read yet, so a refusal sent just before
 /// it reached the caller as a broken pipe ("lost") rather than as the refusal it was (found on rog, 2026-11-23).
 fn linger(pipe: &Arc<Pipe>) {
-    let done = Arc::new(AtomicBool::new(false));
-    let (weak, flag) = (Arc::downgrade(pipe), done.clone());
+    // Dropped once the caller hung up, which ends the timer's wait at once.
+    let (done, hung_up) = std::sync::mpsc::channel::<()>();
+    let weak = Arc::downgrade(pipe);
     let _ = std::thread::Builder::new()
         .name("admin-run-linger".into())
         .spawn(move || {
-            let until = Instant::now() + LINGER;
-            while Instant::now() < until {
-                if flag.load(Ordering::Relaxed) {
-                    return;
-                }
-                std::thread::sleep(Duration::from_millis(50));
-            }
-            if let Some(pipe) = weak.upgrade() {
+            if hung_up.recv_timeout(LINGER) == Err(std::sync::mpsc::RecvTimeoutError::Timeout)
+                && let Some(pipe) = weak.upgrade()
+            {
                 pipe.cancel();
             }
         });
     // Ends when the caller hangs up (or the timer cancels it); anything it still says is of no use now.
     let _ = pipe.recv::<ToAdmin>();
-    done.store(true, Ordering::Relaxed);
+    drop(done);
 }
 
 /// One caller: its hello, its one run, the run's output and exit code.
@@ -851,6 +849,8 @@ fn relay(pipe: &Arc<Pipe>, peer: u32, child: Child) {
     for reader in readers {
         // A read blocked on a pipe something left running holds: cancelled, again until the thread notices `stop`.
         let deadline = Instant::now() + Duration::from_secs(1);
+        // allow(product-polling): CancelSynchronousIo cancels only a read already pending, so a thread caught between
+        // reads is cancelled again 10 ms on; 1 s at most, and only when the run left its output held open.
         while !reader.is_finished() && Instant::now() < deadline {
             // SAFETY: a live thread's handle; cancels its synchronous read, if one is pending.
             unsafe {
@@ -905,6 +905,8 @@ const SET_UP: &str = "from this device's Remote access section in Intentic (one 
 /// Whether the administrator pipe is listening: asked a few times, as the moment between one caller's connection and
 /// the helper's next instance reads as none.
 fn listening(name: &str) -> bool {
+    // allow(product-polling): WaitNamedPipe answers at once when no instance exists, which is the moment between the
+    // helper's instances: four more tries 200 ms apart, once per administrator run.
     (0..5).any(|i| {
         if i > 0 {
             std::thread::sleep(Duration::from_millis(200));

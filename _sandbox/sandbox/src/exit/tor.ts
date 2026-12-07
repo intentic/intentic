@@ -122,6 +122,7 @@ const livePid = (id: string): Promise<number | undefined> => livePidOf(pidPath(i
 // circuit.
 const awaitBootstrap = async (id: string): Promise<void> => {
     const deadline = Date.now() + BOOTSTRAP_TIMEOUT_MS;
+    // allow(product-polling): tor's bootstrap is read off its log (the SOCKS port opens before a circuit can be built), and its exit is checked beside it; one start, bounded by its deadline.
     for (;;) {
         const log = await readFile(logPath(id), "utf8").catch(() => "");
         if (/Bootstrapped 100%/.test(log)) {

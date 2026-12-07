@@ -7,7 +7,7 @@ import { agentWindow, forgetClosedWindow, rememberBounds, showTab } from "./agen
 import { answerAsking, clearStaleAsking } from "./asking.js";
 import { redeemPairing } from "./enroll.js";
 import { connecting } from "./connecting.js";
-import { closeLink, ensureLinks, linkState } from "./link.js";
+import { closeLink, ensureLinks, followLinkAlarm, LINK_ALARM, linkState } from "./link.js";
 import type { PopupCommand, PopupState, SandboxState } from "./messages.js";
 import { type PairedSandbox, sandboxKey, sandboxName, store } from "./store.js";
 import { currentGrants, fileUnmodedGrants } from "./tools/tab-access.js";
@@ -33,11 +33,6 @@ import { answerScriptRequest, personAutoUpdate, personRemove, personToggle } fro
 // since Chrome rebuilds this module from scratch on every run; only storage and these listeners survive. A
 // long-lived object here would be a bug invisible until thirty idle seconds pass.
 
-// The keepalive: a safety net, not the mechanism. Chrome's 1-minute alarm floor is longer than the worker's idle
-// timeout, but an open socket's own heartbeat traffic keeps it alive; this re-dials after a gap (sleep, sandbox
-// restart, network change).
-const ALARM = "intentic-link";
-
 // Keeps the paired sandboxes' tokens out of reach of any content script: none of this extension's reads storage, so
 // only its own pages and this worker need it. Absent in Firefox, and a Chrome whose local area cannot be narrowed
 // refuses the call; either way storage stays as the browser keeps it by default.
@@ -51,10 +46,12 @@ const trustedStorageOnly = async (): Promise<void> => {
 
 const wake = (): void => {
     void trustedStorageOnly();
-    chrome.alarms.create(ALARM, { periodInMinutes: 1 });
     // A build from before several sandboxes could be paired kept its one in other keys: moved first, so the first dial
-    // finds it.
-    void store.migrate().then(ensureLinks);
+    // finds it, and the keepalive alarm (set only while some sandbox is paired) counts it.
+    void store
+        .migrate()
+        .then(followLinkAlarm)
+        .then(ensureLinks);
     void refreshBadge();
     void passwordsStartup();
     void clearStaleAsking();
@@ -73,7 +70,7 @@ chrome.runtime.onInstalled.addListener((details) => {
 });
 chrome.runtime.onStartup.addListener(wake);
 chrome.alarms.onAlarm.addListener((alarm) => {
-    if (alarm.name === ALARM) {
+    if (alarm.name === LINK_ALARM) {
         void ensureLinks();
         void followAvailability();
     }
@@ -182,6 +179,7 @@ const pairWith = async (pairing: PairedSandbox): Promise<{ ok: boolean; message:
     if (again) {
         closeLink(key);
     }
+    await followLinkAlarm();
     await ensureLinks();
     await syncPasswordContentScript().catch((error: unknown) => console.warn("intentic: the Passwords content script could not be brought in step", error));
     await refreshBadge();
@@ -198,6 +196,7 @@ const unpair = async (url: string): Promise<{ ok: true }> => {
     const sandbox = await store.sandbox(key);
     closeLink(key);
     await store.forgetSandbox(key);
+    await followLinkAlarm();
     // Its scripts stay: the person installed them. A script it was still asking for goes with it.
     await kept.dropRequestsOf(key);
     if (sandbox !== undefined) {

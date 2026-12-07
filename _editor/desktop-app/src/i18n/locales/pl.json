@@ -432,6 +432,8 @@
             "unknown": "jeszcze nie sprawdzony"
         },
         "failedChecks": "Te sprawdzenia nie powiodły się przy uruchamianiu tego komputera:",
+        "updateFailed": "Aktualizacja nie uruchomiła się poprawnie na tym komputerze, więc wrócił on do poprzedniej wersji. Nie zostanie zainstalowana ponownie; następna wersja tak.",
+        "updateFailedVersion": "Wersja {version} nie uruchomiła się poprawnie na tym komputerze, więc wrócił on do poprzedniej wersji. Nie zostanie zainstalowana ponownie; następna wersja tak.",
         "isolation": {
             "auto": "Sandboxy z dostępem do Dockera działają każdy we własnej mikromaszynie wirtualnej, pozostałe w kontenerze.",
             "vm": "Każdy sandbox działa we własnej mikromaszynie wirtualnej.",

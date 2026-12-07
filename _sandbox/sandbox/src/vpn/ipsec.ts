@@ -220,6 +220,7 @@ export const parseIpsecLoaded = (conn: string, output: string): boolean =>
 // charon's `no config named` error. Waits for the connection to appear before `ipsec up`.
 const CONN_LOAD_TIMEOUT_MS = 20_000;
 const waitForConn = (conn: string): Promise<boolean> =>
+    // allow(product-polling): charon announces no loaded connection through its CLI; one dial, bounded at CONN_LOAD_TIMEOUT_MS.
     pollUntil(
         async () => {
             const { stdout } = await exec("ipsec", ["statusall", conn]).catch(() => ({ stdout: "" }));

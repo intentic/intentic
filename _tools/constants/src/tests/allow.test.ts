@@ -13,6 +13,15 @@ describe("pragmaReason", () => {
         expect(pragmaReason("<!-- allow(buttons): -->", "buttons")).toBeUndefined();
     });
 
+    it("reads a pragma in a `#` comment, whole-line or trailing, and only where `#` starts a word", () => {
+        expect(pragmaReason("# allow(product-polling): the watchdog's own beat", "product-polling")).toBe("the watchdog's own beat");
+        expect(pragmaReason("    sleep 5  # allow(product-polling): docker has no event", "product-polling")).toBe("docker has no event");
+        expect(pragmaReason("#allow(product-polling): tight", "product-polling")).toBe("tight");
+        expect(pragmaReason("# allow(product-polling):", "product-polling")).toBeUndefined();
+        expect(pragmaReason("this.#allow(product-polling): x", "product-polling")).toBeUndefined();
+        expect(pragmaReason("a#allow(product-polling): x", "product-polling")).toBeUndefined();
+    });
+
     it("refuses a pragma with no reason, for another check, or outside a comment", () => {
         expect(pragmaReason("// allow(silent-catch):   ", "silent-catch")).toBeUndefined();
         expect(pragmaReason("// allow(module-state): why", "silent-catch")).toBeUndefined();
@@ -39,6 +48,16 @@ describe("allowedAt", () => {
         expect(allowedAt(["<!-- a note", "     about it -->", "<Button"], 3, "buttons")).toBe(false);
         expect(allowingLine(["{/* allow(tailwind): half the dot plus half the rule */}", '<span class="w-px" />'], 2, "tailwind")).toBe(1);
         expect(pragmaReason("{/* allow(tailwind): half the dot */}", "tailwind")).toBe("half the dot");
+    });
+
+    it("reads a block of `#` comments above a site as one, and keeps `#` code out of it", () => {
+        const shell = ["# allow(product-polling): the socket has no event", "# for a container's exit", "while true; do", "    sleep 5", "done"];
+        expect(allowingLine(shell, 3, "product-polling")).toBe(1);
+        expect(allowingLine(["#", "## allow(product-polling): a header", "#", "until ready; do"], 4, "product-polling")).toBe(2);
+        const code = ["// allow(module-state): a pragma above code", "#count = 0;", "x();"];
+        expect(allowedAt(code, 3, "module-state")).toBe(false);
+        expect(allowedAt(["// allow(silent-catch): above an attribute", "#[derive(Debug)]", "struct A;"], 3, "silent-catch")).toBe(false);
+        expect(allowedAt(["// allow(silent-catch): above a shebang", "#!/bin/sh", "x"], 3, "silent-catch")).toBe(false);
     });
 
     it("names the line of the pragma that excuses a site", () => {

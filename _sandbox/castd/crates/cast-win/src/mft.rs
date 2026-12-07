@@ -463,6 +463,9 @@ impl Mft {
             return Ok(!want_output);
         };
         let deadline = Instant::now() + Duration::from_secs(2);
+        // allow(product-polling): an asynchronous MFT's GetEvent either blocks with no deadline or returns at once (an
+        // IMFAsyncCallback would be the push); a hardware encoder that holds pictures back must not hang the encode
+        // thread, so the event for the picture just submitted is waited for in 200 µs steps, for 2 s at most.
         loop {
             // SAFETY: a poll of the transform's event queue.
             match unsafe { events.GetEvent(MF_EVENT_FLAG_NO_WAIT) } {

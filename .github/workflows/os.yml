@@ -1,15 +1,20 @@
-# INTENTIC OS IMAGES: built, booted and published.
+# INTENTIC OS IMAGES: built, booted, signed and published.
 #
 # Two channels, two sources. `beta` is main: every push that touches the OS's files or `ic` builds both editions with
-# an `ic` compiled from that commit, boots the server edition in a VM (smoke.sh), and pushes `:beta` only once it booted.
-# `stable` is a release: release.yml's dispatch-publish.sh starts this AT THE TAG v<x> (a `release: published` trigger
-# never fired, since the Release is published with GITHUB_TOKEN, whose events start no workflow). It builds both
-# editions from that release's own `ic` and desktop app, boots, and pushes `:stable` and `:<x>`, then makes the
-# installer ISO and a VM disk, installs from the ISO, and publishes both to R2, where intentic.dev/os/iso serves them.
+# an `ic` compiled from that commit. `stable` is a release: release.yml's dispatch-publish.sh starts this AT THE TAG v<x>
+# (a `release: published` trigger never fired, since the Release is published with GITHUB_TOKEN, whose events start no
+# workflow), and it builds both editions from that release's own `ic` and desktop app.
+#
+# Each edition is built and booted in a VM (smoke.sh) in a job of its own, the two side by side, and only an image that
+# booted goes up, under `:candidate-<channel>`, a tag no machine follows. Once both have booted, `publish` signs each
+# candidate by digest with the OS signing key (cosign, once its public half is committed: _hosts/os-image/README.md,
+# "Signed updates"), checks that signature against the public key the images carry, and only then points `:<channel>`
+# (and `:<x>` for stable) at those digests. A stable release then makes the installer ISO and a VM disk, installs from
+# the ISO, and publishes both to R2, where intentic.dev/os/iso serves them.
 #
 # A machine on a channel follows it by itself: intentic-os-update.timer stages what the tag points at, and the
-# owner (or the agent, with the owner's yes) reboots into it. So pushing a tag here is releasing the OS; nothing is
-# pushed that did not boot first.
+# owner (or the agent, with the owner's yes) reboots into it. So moving a channel tag here is releasing the OS: no
+# edition gets one that did not boot first, and none, once the key is in the repository, that is not signed.
 #
 # GitHub-hosted, not the self-hosted pool: the VM needs /dev/kvm, and bootc-image-builder a rootful podman, which the
 # hosted ubuntu image has and the pool's runners deliberately do not.
@@ -36,31 +41,15 @@ permissions:
   contents: read
 
 jobs:
-  images:
+  # One version string for both editions, whichever leg starts first.
+  plan:
     runs-on: ubuntu-24.04
-    timeout-minutes: 180
-    permissions:
-      contents: read
-      packages: write
-      id-token: write
-      attestations: write
-    env:
-      OS_ENGINE: sudo podman
+    timeout-minutes: 5
+    outputs:
+      channel: ${{ steps.plan.outputs.channel }}
+      version: ${{ steps.plan.outputs.version }}
+      push: ${{ steps.plan.outputs.push }}
     steps:
-      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
-        with:
-          persist-credentials: false
-
-      # Each edition is built and then rechunked (build.sh), so podman's store holds the base, both rechunked editions,
-      # the desktop's unchunked build and the rechunker's working copy at once, beside the OCI layouts the push reads:
-      # up to 20 GB during the desktop's rechunking (measured 2026-10-20), on top of the cargo build and the boot test's
-      # disk. The preinstalled SDKs this job never touches make the room.
-      - name: Disk space
-        run: |
-          df -h /
-          sudo rm -rf /usr/local/lib/android /usr/share/dotnet /opt/ghc /usr/local/.ghcup /opt/hostedtoolcache/CodeQL
-          df -h /
-
       - name: What to build
         id: plan
         env:
@@ -80,19 +69,60 @@ jobs:
             if [ "$EVENT" = push ] || [ "$PUSH_INPUT" = true ]; then echo "push=true" >> "$GITHUB_OUTPUT"; else echo "push=false" >> "$GITHUB_OUTPUT"; fi
           fi
 
+  # Build an edition, boot it, and push it as the channel's candidate. The desktop leg builds the server edition first
+  # (its base), so it takes longer; side by side, the two take about as long as the desktop leg alone.
+  images:
+    needs: plan
+    name: images (${{ matrix.edition }})
+    runs-on: ubuntu-24.04
+    timeout-minutes: 180
+    permissions:
+      contents: read
+      packages: write
+    strategy:
+      fail-fast: true
+      matrix:
+        include:
+          - edition: server
+            name: os
+          - edition: desktop
+            name: os-desktop
+    env:
+      OS_ENGINE: sudo podman
+      CHANNEL: ${{ needs.plan.outputs.channel }}
+      VERSION: ${{ needs.plan.outputs.version }}
+      EDITION: ${{ matrix.edition }}
+      NAME: ${{ matrix.name }}
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+
+      # Each edition is built and then rechunked (build.sh), so podman's store holds the base, both rechunked editions,
+      # the desktop's unchunked build and the rechunker's working copy at once, beside the OCI layouts the push reads:
+      # up to 20 GB during the desktop's rechunking (measured 2026-10-20), on top of the cargo build and the boot test's
+      # disk. The preinstalled SDKs this job never touches make the room.
+      - name: Disk space
+        run: |
+          df -h /
+          sudo rm -rf /usr/local/lib/android /usr/share/dotnet /opt/ghc /usr/local/.ghcup /opt/hostedtoolcache/CodeQL
+          df -h /
+
       - name: ic and the desktop app, from the release
-        if: steps.plan.outputs.channel == 'stable'
+        if: needs.plan.outputs.channel == 'stable'
         env:
           GH_TOKEN: ${{ github.token }}
           TAG: ${{ github.ref_name }}
         run: |
           mkdir -p _hosts/ic/dist-bin _editor/desktop-app/dist-bin
           gh release download "$TAG" --repo "$GITHUB_REPOSITORY" --pattern ic-linux-amd64 --dir _hosts/ic/dist-bin
-          gh release download "$TAG" --repo "$GITHUB_REPOSITORY" --pattern '*x86_64.rpm' --dir _editor/desktop-app/dist-bin
+          if [ "$EDITION" = desktop ]; then
+            gh release download "$TAG" --repo "$GITHUB_REPOSITORY" --pattern '*x86_64.rpm' --dir _editor/desktop-app/dist-bin
+          fi
           chmod +x _hosts/ic/dist-bin/ic-linux-amd64
 
       - name: ic, from this commit
-        if: steps.plan.outputs.channel != 'stable'
+        if: needs.plan.outputs.channel != 'stable'
         run: |
           cargo build --release --locked --manifest-path _hosts/ic/Cargo.toml
           mkdir -p _hosts/ic/dist-bin
@@ -104,67 +134,177 @@ jobs:
           sudo udevadm control --reload-rules
           sudo udevadm trigger --name-match=kvm
 
-      - name: Build the server edition
+      - name: Build the ${{ matrix.edition }} edition
         env:
-          CHANNEL: ${{ steps.plan.outputs.channel }}
-          VERSION: ${{ steps.plan.outputs.version }}
-        run: bash _hosts/os-image/build.sh --edition server --channel "$CHANNEL" --version "$VERSION"
+          GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+        run: bash _hosts/os-image/build.sh --edition "$EDITION" --channel "$CHANNEL" --version "$VERSION"
+
+      # The desktop leg is done with the server edition it built on; its image and OCI layout give the boot test's disk
+      # the room. The builder image stays: disk.sh builds in it.
+      - name: Room for the boot test
+        if: matrix.edition == 'desktop'
+        run: |
+          sudo podman rmi "ghcr.io/intentic/os:$CHANNEL" || true
+          sudo rm -rf _hosts/os-image/out/oci/os
+          sudo podman image prune -f
+          df -h /
 
       - name: Boot it
-        env:
-          CHANNEL: ${{ steps.plan.outputs.channel }}
-        run: bash _hosts/os-image/smoke.sh --image "ghcr.io/intentic/os:$CHANNEL"
-
-      - name: Build the desktop edition
-        env:
-          CHANNEL: ${{ steps.plan.outputs.channel }}
-          VERSION: ${{ steps.plan.outputs.version }}
-          GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
-        run: bash _hosts/os-image/build.sh --edition desktop --channel "$CHANNEL" --version "$VERSION"
+        run: bash _hosts/os-image/smoke.sh --image "ghcr.io/intentic/$NAME:$CHANNEL"
 
       - uses: ./.github/actions/ghcr-login
-        if: steps.plan.outputs.push == 'true'
+        if: needs.plan.outputs.push == 'true'
         with:
           username: ${{ github.actor }}
           password: ${{ secrets.GITHUB_TOKEN }}
 
-      - name: Push
-        id: push
-        if: steps.plan.outputs.push == 'true'
-        env:
-          CHANNEL: ${{ steps.plan.outputs.channel }}
-          VERSION: ${{ steps.plan.outputs.version }}
+      # The login above is docker's; skopeo reads the same auth file. The image goes up from the OCI layout build.sh's
+      # rechunking wrote, byte for byte, not from podman's store: a push from the store drops the layer annotations
+      # the next build reads its layer layout from (build.sh, rechunk). Its digest is what publish signs and tags.
+      - name: Push the candidate
+        if: needs.plan.outputs.push == 'true'
         run: |
-          # The login above is docker's; skopeo reads the same auth file. Each edition goes up from the OCI layout
-          # build.sh's rechunking wrote, byte for byte, not from podman's store: a push from the store drops the
-          # layer annotations the next build reads its layer layout from (build.sh, rechunk).
           export REGISTRY_AUTH_FILE="$HOME/.docker/config.json"
-          for repo in ghcr.io/intentic/os ghcr.io/intentic/os-desktop; do
-            name="${repo##*/}"
-            skopeo copy --digestfile "$RUNNER_TEMP/$name.digest" "oci:_hosts/os-image/out/oci/$name" "docker://$repo:$CHANNEL"
-            if [ "$CHANNEL" = stable ]; then
-              skopeo copy "oci:_hosts/os-image/out/oci/$name" "docker://$repo:$VERSION"
-            fi
-            echo "$name=$(cat "$RUNNER_TEMP/$name.digest")" >> "$GITHUB_OUTPUT"
+          mkdir -p "$RUNNER_TEMP/digest"
+          skopeo copy --digestfile "$RUNNER_TEMP/digest/$NAME" \
+            "oci:_hosts/os-image/out/oci/$NAME" "docker://ghcr.io/intentic/$NAME:candidate-$CHANNEL"
+          echo "ghcr.io/intentic/$NAME@$(cat "$RUNNER_TEMP/digest/$NAME")"
+
+      - uses: ./.github/actions/upload-artifact-retry
+        if: needs.plan.outputs.push == 'true'
+        with:
+          name: os-digest-${{ matrix.name }}
+          path: ${{ runner.temp }}/digest/${{ matrix.name }}
+          if-no-files-found: error
+          retention-days: 7
+
+      - name: Boot log
+        if: always()
+        run: |
+          sudo cat _hosts/os-image/out/smoke/serial.log 2>/dev/null | tail -n 200 || true
+          sudo cat _hosts/os-image/out/smoke/journal.txt 2>/dev/null || true
+
+  # Both editions booted: sign them, move the channel's tags to them, and for a release make and test the installer.
+  publish:
+    needs: [plan, images]
+    if: needs.plan.outputs.push == 'true'
+    runs-on: ubuntu-24.04
+    timeout-minutes: 150
+    permissions:
+      contents: read
+      packages: write
+      id-token: write
+      attestations: write
+    env:
+      OS_ENGINE: sudo podman
+      CHANNEL: ${{ needs.plan.outputs.channel }}
+      VERSION: ${{ needs.plan.outputs.version }}
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+
+      - uses: ./.github/actions/download-artifact-retry
+        with:
+          name: os-digest-os
+          path: ${{ runner.temp }}/digest
+      - uses: ./.github/actions/download-artifact-retry
+        with:
+          name: os-digest-os-desktop
+          path: ${{ runner.temp }}/digest
+
+      - name: The candidates
+        id: digests
+        run: |
+          for name in os os-desktop; do
+            digest="$(cat "$RUNNER_TEMP/digest/$name")"
+            [[ "$digest" =~ ^sha256:[0-9a-f]{64}$ ]] || { echo "::error::no digest for $name: $digest"; exit 1; }
+            echo "$name=$digest" >> "$GITHUB_OUTPUT"
           done
 
-      # Provenance a machine can check before it switches to an image: `gh attestation verify oci://ghcr.io/intentic/os:stable`.
+      - uses: ./.github/actions/ghcr-login
+        with:
+          username: ${{ github.actor }}
+          password: ${{ secrets.GITHUB_TOKEN }}
+
+      # The key's public half in the repository is what turns signing on, here and in the images: they carry it with a
+      # containers policy that refuses any image of ghcr.io/intentic it does not verify (Containerfile, "SIGNED
+      # UPDATES"). cosign 2, not 3: cosign 3 attaches its signatures as OCI referrers, which containers/image, and so
+      # bootc, does not read; it reads the `.sig` tags cosign 2 writes. No transparency log: the policy checks the key,
+      # and a public log of every beta build says nothing a machine checks.
+      - name: Sign
+        id: sign
+        env:
+          COSIGN_PRIVATE_KEY: ${{ secrets.OS_COSIGN_PRIVATE_KEY }}
+          COSIGN_PASSWORD: ${{ secrets.OS_COSIGN_PASSWORD }}
+          OS: ${{ steps.digests.outputs.os }}
+          OS_DESKTOP: ${{ steps.digests.outputs.os-desktop }}
+        run: |
+          key=_hosts/os-image/signing/os.pub
+          if [ ! -f "$key" ]; then
+            echo "::warning title=OS images unsigned::$key is not committed, so these images go out unsigned and machines check no signature (_hosts/os-image/README.md, Signed updates)."
+            exit 0
+          fi
+          [ -n "$COSIGN_PRIVATE_KEY" ] || { echo "::error::$key is committed but the OS_COSIGN_PRIVATE_KEY secret is not set: an unsigned image would be refused by every machine."; exit 1; }
+          curl -fsSL --retry 3 -o "$RUNNER_TEMP/cosign" https://github.com/sigstore/cosign/releases/download/v2.6.6/cosign-linux-amd64
+          echo "5fa3aa8eb78b8bdb29f129ee080a7581b411fa2240e270174f8b0ce18ef78905  $RUNNER_TEMP/cosign" | sha256sum --check --status
+          chmod 0755 "$RUNNER_TEMP/cosign"
+          for ref in "ghcr.io/intentic/os@$OS" "ghcr.io/intentic/os-desktop@$OS_DESKTOP"; do
+            "$RUNNER_TEMP/cosign" sign --yes --key env://COSIGN_PRIVATE_KEY --tlog-upload=false "$ref"
+            "$RUNNER_TEMP/cosign" verify --key "$key" --insecure-ignore-tlog=true "$ref" > /dev/null
+            echo "signed and verified $ref"
+          done
+
+      # A tag is a manifest put: copying the candidate by digest uploads no layer again, and --preserve-digests refuses
+      # rather than rewrite it, so the channel names exactly the image that booted and was signed.
+      - name: Move the channel tags
+        env:
+          OS: ${{ steps.digests.outputs.os }}
+          OS_DESKTOP: ${{ steps.digests.outputs.os-desktop }}
+        run: |
+          export REGISTRY_AUTH_FILE="$HOME/.docker/config.json"
+          for pair in "os@$OS" "os-desktop@$OS_DESKTOP"; do
+            repo="ghcr.io/intentic/${pair%@*}"
+            skopeo copy --preserve-digests "docker://$repo@${pair#*@}" "docker://$repo:$CHANNEL"
+            if [ "$CHANNEL" = stable ]; then
+              skopeo copy --preserve-digests "docker://$repo@${pair#*@}" "docker://$repo:$VERSION"
+            fi
+          done
+
+      # Provenance anyone can check before switching to an image: `gh attestation verify oci://ghcr.io/intentic/os:stable
+      # --owner intentic`. Machines do not check it (containers/image reads no attestation); they check the signature.
       - uses: actions/attest-build-provenance@4d101475d8b20a2381f78447822ac1eab6504dd8 # v4.2.2
-        if: steps.plan.outputs.push == 'true'
         with:
           subject-name: ghcr.io/intentic/os
-          subject-digest: ${{ steps.push.outputs.os }}
+          subject-digest: ${{ steps.digests.outputs.os }}
           push-to-registry: true
       - uses: actions/attest-build-provenance@4d101475d8b20a2381f78447822ac1eab6504dd8 # v4.2.2
-        if: steps.plan.outputs.push == 'true'
         with:
           subject-name: ghcr.io/intentic/os-desktop
-          subject-digest: ${{ steps.push.outputs.os-desktop }}
+          subject-digest: ${{ steps.digests.outputs.os-desktop }}
           push-to-registry: true
 
-      - name: Installer and VM disk
-        if: steps.plan.outputs.channel == 'stable'
+      - name: Disk space
+        if: needs.plan.outputs.channel == 'stable'
         run: |
+          sudo rm -rf /usr/local/lib/android /usr/share/dotnet /opt/ghc /usr/local/.ghcup /opt/hostedtoolcache/CodeQL
+          df -h /
+
+      - name: KVM for the install test
+        if: needs.plan.outputs.channel == 'stable'
+        run: |
+          echo 'KERNEL=="kvm", GROUP="kvm", MODE="0666", OPTIONS+="static_node=kvm"' | sudo tee /etc/udev/rules.d/99-kvm.rules
+          sudo udevadm control --reload-rules
+          sudo udevadm trigger --name-match=kvm
+
+      # bootc-image-builder reads the image from rootful podman's store, under the name the installed machine will follow.
+      - name: Installer and VM disk
+        if: needs.plan.outputs.channel == 'stable'
+        env:
+          OS: ${{ steps.digests.outputs.os }}
+        run: |
+          sudo podman pull --authfile "$HOME/.docker/config.json" "ghcr.io/intentic/os@$OS"
+          sudo podman tag "ghcr.io/intentic/os@$OS" ghcr.io/intentic/os:stable
           bash _hosts/os-image/disk.sh --type anaconda-iso --image ghcr.io/intentic/os:stable --out "$RUNNER_TEMP/iso"
           bash _hosts/os-image/disk.sh --type qcow2 --image ghcr.io/intentic/os:stable --out "$RUNNER_TEMP/qcow2"
           sudo chown -R "$(id -u)" "$RUNNER_TEMP/iso" "$RUNNER_TEMP/qcow2"
@@ -172,7 +312,7 @@ jobs:
       # The installer as a person meets it: a blank disk, Secure Boot and a TPM (software ones), an unattended install,
       # then a first boot that must unlock its encrypted root by itself.
       - name: Install from the ISO
-        if: steps.plan.outputs.channel == 'stable'
+        if: needs.plan.outputs.channel == 'stable'
         run: bash _hosts/os-image/install-test.sh --iso "$RUNNER_TEMP/iso/bootiso/install.iso" --out "$RUNNER_TEMP/install-test"
 
       # THE DOWNLOAD. The ISO is past a release asset's 2 GB cap, so both files go to the R2 bucket the site worker
@@ -180,9 +320,8 @@ jobs:
       # manifest for /os/iso, /os/qcow2 and /os/latest.json, so it never names a file that is not up yet. Only an ISO
       # that installed and booted above gets here. The newest three versions stay; older ones are deleted.
       - name: Publish the installer to intentic.dev/os
-        if: steps.plan.outputs.channel == 'stable'
+        if: needs.plan.outputs.channel == 'stable'
         env:
-          VERSION: ${{ steps.plan.outputs.version }}
           R2_ACCOUNT_ID: ${{ secrets.CLOUDFLARE_ACCOUNT_ID }}
           AWS_ACCESS_KEY_ID: ${{ secrets.R2_OS_ACCESS_KEY_ID }}
           AWS_SECRET_ACCESS_KEY: ${{ secrets.R2_OS_SECRET_ACCESS_KEY }}
@@ -191,9 +330,3 @@ jobs:
           AWS_REQUEST_CHECKSUM_CALCULATION: when_required
           AWS_RESPONSE_CHECKSUM_VALIDATION: when_required
         run: bash _hosts/os-image/publish-download.sh --version "$VERSION" --iso "$RUNNER_TEMP/iso/bootiso/install.iso" --qcow2 "$RUNNER_TEMP/qcow2/qcow2/disk.qcow2"
-
-      - name: Boot log
-        if: always()
-        run: |
-          sudo cat _hosts/os-image/out/smoke/serial.log 2>/dev/null | tail -n 200 || true
-          sudo cat _hosts/os-image/out/smoke/journal.txt 2>/dev/null || true

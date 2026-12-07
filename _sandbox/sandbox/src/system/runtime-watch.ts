@@ -142,6 +142,7 @@ export const createRuntimeSampler = (probes: RuntimeProbes = defaultRuntimeProbe
             }
             // Baseline immediately, so the first real change is caught one interval from now rather than two.
             void tick(failed);
+            // allow(product-polling): nothing announces a pane dying or a port opening; sampled only while an /events connection is subscribed.
             interval = setInterval(() => void tick(failed), intervalMs);
             interval.unref();
         },

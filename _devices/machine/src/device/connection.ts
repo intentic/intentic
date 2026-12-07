@@ -8,7 +8,7 @@ import { RPCHandler } from "@orpc/server/websocket";
 import { type DaemonBase, resolveDaemonBase } from "../daemon-base.js";
 import { pairingSlugs } from "../sync/config.js";
 import { answeredGone, GONE_RECHECK_MS, GONE_RETIRE_MS } from "../sync/gone.js";
-import { asleepUnder } from "./sandbox-rounds/sleep.js";
+import { asleepUnder, onSleepersChange, sleepersHere } from "./sandbox-rounds/sleep.js";
 import { type HostLink, type LinkReading, rememberScopes, removeLinks, updateDeviceConfig } from "./config.js";
 import { type Indicator, machineIndicator } from "./indicator.js";
 import { createHostRouter } from "./router.js";
@@ -28,6 +28,8 @@ export interface Dial {
     readonly gone?: (sandboxUrl: string) => Promise<boolean>;
     // Whether this machine's keeper knows the sandbox is asleep (sleep.ts `sleepersHere`); absent in a test that never asks.
     readonly asleep?: (sandboxUrl: string) => boolean;
+    // Calls `hear` whenever what the keeper knows sleeps changes (sleep.ts `onSleepersChange`), until the answer is called.
+    readonly onAsleepChange?: (hear: () => void) => () => void;
 }
 
 /* A LINK TO A SANDBOX ASLEEP ON THIS COMPUTER WAITS FOR IT TO WAKE (2026-12-04). A sleeping sandbox holds no tunnel, so
@@ -35,11 +37,11 @@ export interface Dial {
    sandbox the keeper had put to sleep at 06:02 the link was still dialling it every minute and a half at 10:25, 193
    attempts later, with a line in the log every ten minutes and "0 of 1 sandbox connected" on the tray. The keeper knows
    which of this side's sandboxes sleep (ic's records), so a link to one of them dials nothing while it sleeps: it says so
-   once, looks at that knowledge every ASLEEP_LOOK_MS (no request), and dials the moment the keeper says the sandbox is
-   starting (`retryNow`, from its wake round or its listing) or stops listing it asleep. A dial every ASLEEP_REDIAL_MS
-   is the backstop for a wake the keeper did not see (it is switched off, or another sleeper hides the count dropping),
-   and what that dial's failure would say is not written: the line that the sandbox is asleep already said it. */
-export const ASLEEP_LOOK_MS = 5_000;
+   once, and dials the moment the keeper says the sandbox is starting (`retryNow`, from its wake round or its listing)
+   or stops listing it asleep (2026-12-07: told by the keeper, `onAsleepChange`, where it was looked for every 5 s). A
+   dial every ASLEEP_REDIAL_MS is the backstop for a wake the keeper did not see (it is switched off, or another
+   sleeper hides the count dropping), and what that dial's failure would say is not written: the line that the sandbox
+   is asleep already said it. */
 export const ASLEEP_REDIAL_MS = 15 * 60_000;
 
 // What a link knows of its sandbox sleeping, and the wait it makes for that: since when it has been waiting, and the cut
@@ -58,23 +60,28 @@ const sleepWatch = (config: HostLink, dial: Dial, now: () => number, linkLog: Lo
     return {
         // Before each dial: no wait for a sandbox that is not asleep; for one that is, until it wakes or the backstop is due.
         whileAsleep: async (signal: AbortSignal): Promise<void> => {
-            const backstop = now() + ASLEEP_REDIAL_MS;
-            while (!signal.aborted && asleep()) {
+            if (!signal.aborted && asleep()) {
                 if (since === undefined) {
                     since = now();
                     linkLog("its sandbox is asleep on this computer, so this link stops dialling it and connects again as soon as it wakes.");
                 }
-                if (now() >= backstop) {
-                    // Dialled while still taken for asleep: its failure says nothing new, and an answer clears `since` (`opened`).
-                    return;
-                }
                 const cut = new AbortController();
                 woken = cut;
-                // one look at a time, by design: each costs a set lookup
-                await sleep(ASLEEP_LOOK_MS, { signal: anySignal(signal, cut.signal) });
-                woken = undefined;
-                if (cut.signal.aborted) {
-                    break;
+                const unhear = dial.onAsleepChange?.(() => {
+                    if (!asleep()) {
+                        cut.abort();
+                    }
+                });
+                try {
+                    // The backstop: a single timer, ended early by the keeper's word or the link's stop.
+                    await sleep(ASLEEP_REDIAL_MS, { signal: anySignal(signal, cut.signal) });
+                } finally {
+                    unhear?.();
+                    woken = undefined;
+                }
+                if (!cut.signal.aborted) {
+                    // Dialled while still taken for asleep: its failure says nothing new, and an answer clears `since` (`opened`).
+                    return;
                 }
             }
             // A link stopped while it waited dials nothing, so it has no waking to say.
@@ -172,6 +179,7 @@ const realDial: Dial = {
     socket: (url) => new WebSocket(url),
     gone: async (sandboxUrl) => await probeEdge(sandboxUrl),
     asleep: (sandboxUrl) => asleepUnder(pairingSlugs(sandboxUrl)),
+    onAsleepChange: (hear) => onSleepersChange(sleepersHere, hear),
 };
 
 // A link as device.json may hold it: its enrollment, and since when its sandbox has been said to be gone.
@@ -230,6 +238,8 @@ const goneWatch = (config: HostLink, dial: Dial, forget: (sandboxUrl: string) =>
     // A link said to be gone dials nothing: it asks the edge, now and then every hour, until the sandbox answers (dial
     // again) or the trash window has passed (forget the link, and end the loop). Answers whether to dial.
     const whileGone = async (signal: AbortSignal): Promise<boolean> => {
+        // allow(product-polling): the platform pushes nothing about a sandbox it says no longer exists; one edge probe
+        // an hour until it answers or the week is up
         while (goneSince !== undefined && !signal.aborted) {
             // one look an hour, by design
             const step = goneLinkStep(goneSince, now(), (await dial.gone?.(config.sandboxUrl)) === true);

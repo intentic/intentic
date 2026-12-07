@@ -16,15 +16,16 @@
 
 use std::collections::HashSet;
 use std::path::{Path, PathBuf};
-use std::time::{Duration, Instant};
+use std::time::Duration;
 
+use futures_util::StreamExt;
+use inotify::{Inotify, WatchMask};
 use serde::Serialize;
 
 // /proc of a process stalled on memory can block a reader on its mmap lock; past this the kill goes ahead without it.
 const CAPTURE_WITHIN: Duration = Duration::from_secs(5);
 // How long a report gets to be written once asked for: a turning loop writes it in well under a second.
 const REPORT_WITHIN: Duration = Duration::from_secs(5);
-const REPORT_POLL: Duration = Duration::from_millis(200);
 // One per stuck kill; enough to compare a few, small enough to never matter on the volume.
 const CAPTURES_KEPT: usize = 10;
 const CAPTURE_PREFIX: &str = "netd-stuck.";
@@ -270,8 +271,17 @@ fn reports_of(dir: &Path, pid: u32) -> HashSet<String> {
         .unwrap_or_default()
 }
 
-// Sends the report signal and waits for a new report of `pid` that parses whole; its path, or none in time.
+// Sends the report signal and waits for a new report of `pid` that parses whole; its path, or none in time. The
+// report's directory is watched before the signal goes, and each file closed after writing (or moved in) is looked at
+// as it lands; without a watch (no inotify to spare) it is looked at once, at the deadline.
 async fn ask_for_report(pid: u32, target: &ReportTarget) -> Option<String> {
+    let mut landed = Inotify::init().ok().and_then(|inotify| {
+        inotify
+            .watches()
+            .add(&target.dir, WatchMask::CLOSE_WRITE | WatchMask::MOVED_TO)
+            .ok()?;
+        inotify.into_event_stream([0_u8; 4096]).ok()
+    });
     let before = {
         let dir = target.dir.clone();
         tokio::task::spawn_blocking(move || reports_of(&dir, pid))
@@ -285,24 +295,47 @@ async fn ask_for_report(pid: u32, target: &ReportTarget) -> Option<String> {
     if unsafe { libc::kill(signalled, target.number) } != 0 {
         return None;
     }
-    let deadline = Instant::now() + REPORT_WITHIN;
-    while Instant::now() < deadline {
-        tokio::time::sleep(REPORT_POLL).await;
-        let dir = target.dir.clone();
+    let dir = target.dir.clone();
+    let new_whole = move || {
+        let dir = dir.clone();
         let before = before.clone();
-        let written = tokio::task::spawn_blocking(move || {
-            reports_of(&dir, pid)
-                .into_iter()
-                .filter(|name| !before.contains(name))
-                .map(|name| dir.join(name))
-                .find(|path| whole(path))
-        })
-        .await
-        .ok()
-        .flatten();
-        if let Some(path) = written {
-            return Some(path.display().to_string());
+        async move {
+            tokio::task::spawn_blocking(move || {
+                reports_of(&dir, pid)
+                    .into_iter()
+                    .filter(|name| !before.contains(name))
+                    .map(|name| dir.join(name))
+                    .find(|path| whole(path))
+            })
+            .await
+            .ok()
+            .flatten()
         }
+    };
+    let waiting = async {
+        let Some(landed) = landed.as_mut() else {
+            return std::future::pending().await;
+        };
+        while let Some(Ok(event)) = landed.next().await {
+            let ours = event
+                .name
+                .as_deref()
+                .and_then(|name| name.to_str())
+                .is_some_and(|name| is_report_of(name, pid));
+            if ours && let Some(path) = new_whole().await {
+                return Some(path);
+            }
+        }
+        // The watch failed: the look at the deadline is all that is left.
+        std::future::pending().await
+    };
+    let written = match tokio::time::timeout(REPORT_WITHIN, waiting).await {
+        Ok(written) => written,
+        // One last look: the only one without a watch, and a report closed in the moment the wait ended.
+        Err(_) => new_whole().await,
+    };
+    if let Some(path) = written {
+        return Some(path.display().to_string());
     }
     tracing::warn!(
         pid,

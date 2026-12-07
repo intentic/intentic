@@ -7,7 +7,8 @@ import {
     type IntenticOsPanel,
 } from "@intentic/sandbox-contract/schemas/intentic-os";
 import type { IconName } from "@intentic/ui";
-import { onScopeDispose, shallowRef, type ShallowRef } from "vue";
+import { useNow } from "@intentic/ui/async";
+import { type ComputedRef, onScopeDispose, shallowRef, type ShallowRef } from "vue";
 import { desktopApp, openDesktopLink } from "../../app/environments/desktop";
 
 // INTENTIC OS'S OWN SCREEN, DRAWN BY THE EDITOR (docs/architecture/os.md "The screen"). On a machine running Intentic OS
@@ -123,19 +124,9 @@ export function useOsStatus(): Readonly<ShallowRef<OsStatus | undefined>> {
     return status;
 }
 
-/** The clock in the corner: the minute, moved on as each one turns, while the calling scope lives. */
-export function useMinuteClock(): Readonly<ShallowRef<number>> {
-    const now = shallowRef(Date.now());
-    let timer: ReturnType<typeof setTimeout> | undefined;
-    const tick = (): void => {
-        now.value = Date.now();
-        // To the next minute's turn, so the clock never shows a minute that has gone.
-        timer = setTimeout(tick, 60_000 - (now.value % 60_000) + 50);
-    };
-    tick();
-    onScopeDispose(() => clearTimeout(timer));
-    return now;
-}
+/** The clock in the corner: the minute, moved on as each one turns (useNow's minute clock ticks on the turn), while the
+ *  calling scope lives and the window is seen; the right minute again the moment it is. */
+export const useMinuteClock = (): ComputedRef<number> => useNow(true, 60_000);
 
 /* THE PRESSES, as the app takes them (its setup_link.rs `shell_target`): each only moves the screen. */
 

@@ -50,6 +50,8 @@ export function useRunJobs(run: Ref<PipelineRun | undefined>) {
             return backendCall<CiJobsResponse>(api, JOBS_ROUTE, () => api.sandbox.rpc.ci.jobs({ repo: r.repo, runId: r.runId }), posting({ repo: r.repo, runId: r.runId }));
         },
         enabled,
+        // allow(product-polling): only an open row's in-flight run, for a forge whose webhook is silent; a `ci` push
+        // landing on the board re-reads it at once (boardLanded below).
         refetchInterval: computed(() => jobsPollMs(run.value)),
         staleTime: computed(() => (inFlight.value ? 0 : SETTLED_STALE_MS)),
     });

@@ -190,6 +190,21 @@ describe(`words as they are spoken`, () => {
         expect(sent).toEqual([`First part. Second part.`]);
     });
 
+    it(`give the glance window from the moment the last words land, with no clock running while they come`, () => {
+        jest.useFakeTimers();
+        const { voice, input, sent, say } = mounted();
+        voice.toggle();
+        say(`Only part.`);
+        input.speaking.value = true;
+        jest.advanceTimersByTime(1200);
+        expect(jest.getTimerCount()).toBe(0);
+        input.speaking.value = false;
+        jest.advanceTimersByTime(1199);
+        expect(sent).toEqual([]);
+        jest.advanceTimersByTime(1);
+        expect(sent).toEqual([`Only part.`]);
+    });
+
     it(`go into the box but are not sent when they land after the mic was stopped`, () => {
         jest.useFakeTimers();
         const { voice, draft, sent, say } = mounted();

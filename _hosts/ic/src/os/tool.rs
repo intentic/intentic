@@ -23,19 +23,26 @@ pub fn capture(program: &str, args: &[&str], limit: Duration) -> Result<String> 
 /// names the session's folder, which the machine agent's user service and the screen's session both set, and which a
 /// shell without a login (or root at the console) may not.
 pub fn capture_in_session(program: &str, args: &[&str], limit: Duration) -> Result<String> {
-    let mut command = Command::new(program);
+    let mut command = in_session(program);
     command.args(args);
-    let inherited = std::env::var_os("XDG_RUNTIME_DIR").filter(|dir| !dir.is_empty());
-    let uid = uid();
-    if inherited.is_none() || uid == Some(0) {
-        command.env("XDG_RUNTIME_DIR", session_runtime_dir(uid));
-    }
     finish(
         program,
         args,
         limit,
         crate::docker::bounded(command, limit)?,
     )
+}
+
+/// `program` set to reach the session's own services, as [`capture_in_session`] runs it: also how `ic os watch` starts
+/// `pactl subscribe` on the sound server.
+pub fn in_session(program: &str) -> Command {
+    let mut command = Command::new(program);
+    let inherited = std::env::var_os("XDG_RUNTIME_DIR").filter(|dir| !dir.is_empty());
+    let uid = uid();
+    if inherited.is_none() || uid == Some(0) {
+        command.env("XDG_RUNTIME_DIR", session_runtime_dir(uid));
+    }
+    command
 }
 
 /// The same, with `input` on its stdin and then stdin closed: how a secret reaches a tool without riding on its command
@@ -112,11 +119,12 @@ pub fn exit_with(code: i32, message: &str) -> ! {
     std::process::exit(code);
 }
 
-/// The uid ic runs as, as `id -u` says it. The settings verbs reach the `intentic` user's own session services (its
-/// sound server, its screen), whose sockets live under `/run/user/<uid>`.
+/// The uid ic runs as. The settings verbs reach the `intentic` user's own session services (its sound server, its
+/// screen), whose sockets live under `/run/user/<uid>`. Asked of the kernel: it was a spawned `id -u` before every
+/// wpctl call (2026-12-07).
 pub fn uid() -> Option<u32> {
-    let said = crate::docker::run_bounded("id", &["-u"], Duration::from_secs(5)).ok()?;
-    said.stdout.trim().parse().ok()
+    // SAFETY: getuid cannot fail and touches no memory.
+    Some(unsafe { libc::getuid() })
 }
 
 /// The uid of the `intentic` user, fixed by the image (sysusers.d/intentic.conf): whose session root reaches into.

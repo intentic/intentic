@@ -114,6 +114,7 @@ export interface GitQuietProbe {
 // status polls are short, so a busy sandbox still has such moments.
 export const waitForNoGit = async (probe: GitQuietProbe, polls: number, pollMs: number): Promise<boolean | undefined> => {
     let running: boolean | undefined;
+    // allow(product-polling): no event says the last git process ended; a few looks, only when stale locks were found
     for (let look = 1; look <= polls; look += 1) {
         running = await (probe.gitRunning ?? gitProcessRunning)();
         if (running === false || look === polls) {

@@ -1,4 +1,5 @@
-import { advanceIdle, type IdleSample, LOCAL_MODEL_BUSY_TICKS_PER_MINUTE } from "./local-model-idle.js";
+import { realYield } from "@intentic/testing/bun";
+import { advanceIdle, type IdleSample, LOCAL_MODEL_BUSY_TICKS_PER_MINUTE, whileModelsServe } from "./local-model-idle.js";
 
 /* When a loaded model has stopped earning the memory it holds, decided from CPU samples alone. */
 
@@ -83,4 +84,95 @@ test("a server that stopped drops its sample, so coming back starts its clock ag
 test("a window of zero switches unloading off rather than unloading everything", () => {
     const previous = new Map([["qwen", seen(1_000, NOW - 10 * IDLE)]]);
     expect(advanceIdle(previous, new Map([["qwen", 1_000]]), NOW, 0).idle).toEqual([]);
+});
+
+// The panel manager's three facts the sweep's gate reads, held by hand: what runs, who hears a start, who waits on an end.
+const panelsByHand = (running: readonly string[] = []) => {
+    const live = new Set(running);
+    const started = new Set<(key: string) => void>();
+    const ends = new Map<string, Array<() => void>>();
+    return {
+        running: (key: string) => live.has(key),
+        onStarted: (listener: (key: string) => void) => {
+            started.add(listener);
+            return () => void started.delete(listener);
+        },
+        whenEnded: (key: string) =>
+            live.has(key) ? new Promise<void>((resolve) => ends.set(key, [...(ends.get(key) ?? []), resolve])) : Promise.resolve(),
+        start: (key: string) => {
+            live.add(key);
+            for (const listener of started) {
+                listener(key);
+            }
+        },
+        end: (key: string) => {
+            live.delete(key);
+            for (const resolve of ends.get(key) ?? []) {
+                resolve();
+            }
+            ends.delete(key);
+        },
+    };
+};
+
+const settle = async (): Promise<void> => {
+    for (let i = 0; i < 5; i += 1) {
+        await realYield();
+    }
+};
+
+test("the sweep runs from the first model server's start to the last one's end, and never for another panel", async () => {
+    const panels = panelsByHand();
+    const runs: string[] = [];
+    const stop = whileModelsServe({ panels, modelKeys: async () => ["model-a", "model-b"] }, () => {
+        runs.push("started");
+        return () => runs.push("stopped");
+    });
+    await settle();
+    expect(runs).toEqual([]);
+    panels.start("site--web");
+    await settle();
+    expect(runs).toEqual([]);
+    panels.start("model-a");
+    panels.start("model-b");
+    await settle();
+    expect(runs).toEqual(["started"]);
+    panels.end("model-a");
+    await settle();
+    expect(runs).toEqual(["started"]);
+    panels.end("model-b");
+    await settle();
+    expect(runs).toEqual(["started", "stopped"]);
+    stop();
+});
+
+test("a server adopted from the last daemon, running before anyone subscribed, starts the sweep at once", async () => {
+    const panels = panelsByHand(["model-a"]);
+    const runs: string[] = [];
+    const stop = whileModelsServe({ panels, modelKeys: async () => ["model-a"] }, () => {
+        runs.push("started");
+        return () => runs.push("stopped");
+    });
+    await settle();
+    expect(runs).toEqual(["started"]);
+    stop();
+    expect(runs).toEqual(["started", "stopped"]);
+});
+
+test("a reload, its stop heard after its start, keeps the sweep running", async () => {
+    const panels = panelsByHand(["model-a"]);
+    const runs: string[] = [];
+    const stop = whileModelsServe({ panels, modelKeys: async () => ["model-a"] }, () => {
+        runs.push("started");
+        return () => runs.push("stopped");
+    });
+    await settle();
+    panels.end("model-a");
+    panels.start("model-a");
+    await settle();
+    expect(runs).toEqual(["started"]);
+    panels.end("model-a");
+    await settle();
+    expect(runs).toEqual(["started", "stopped"]);
+    stop();
 });

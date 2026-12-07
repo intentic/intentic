@@ -62,6 +62,7 @@ export const waitForStarter = async (
     deps: StarterProbe & { readonly processes: Pick<ManagedProcesses, "portOf"> },
     options: { readonly maxMs: number; readonly pollMs?: number },
 ): Promise<StarterReadiness> => {
+    // allow(product-polling): one image-build prewarm, bounded by its deadline: a dev server starting to answer HTTP pushes nothing.
     const outcome = await pollFor(
         async (): Promise<Exclude<StarterReadiness, "timed-out"> | undefined> => {
             const port = deps.processes.portOf(deps.starterKey);

@@ -214,6 +214,7 @@ export const pruneBuildOutputs = async (
         if (!(await disposable(checkout, output))) {
             continue;
         }
+        // allow(product-polling): `paceMs` rate-limits the removals so a sweep never saturates the disk under a running turn.
         for (const path of await unitsOf(output, options.scope ?? "all")) {
             if (options.proceed?.() === false) {
                 skipped.push(relative(checkout, path));

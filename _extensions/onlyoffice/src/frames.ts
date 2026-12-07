@@ -101,6 +101,8 @@ export const drop = (id: string): void => {
 const expire = (id: string): void => {
     const found = parked.value.get(id);
     if (found?.holding?.() === true) {
+        // allow(product-polling): a parked editor's keep window, extended while it still holds unsaved edits; one without
+        // edits is let go at the first deadline.
         parked.value.set(id, { ...found, timer: setTimeout(() => expire(id), KEEP_MS) });
         return;
     }

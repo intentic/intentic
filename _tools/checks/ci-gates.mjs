@@ -65,6 +65,7 @@ export const CI_REPORTED = {
     "terminal-output": "where CLI output is printed from (ratcheted)",
     "daemon-sync-io": "event-loop blocking the daemon already carries; a new call is charged to the change that adds it (ratcheted)",
     "timing-hazards": "a flake risk in test code, not a broken product; a new one is charged to the change that adds it (ratcheted)",
+    "product-polling": "an idle cost, not a broken product; a new poll is charged to the change that adds it (ratcheted)",
     "skip-if-requires": "how a test stands down; a bare skip still runs wherever its condition holds (ratcheted)",
     "test-dynamic-import": "a flake risk in test code, not a broken product (ratcheted)",
     "unstubbed-home": "where a test helper is defined",

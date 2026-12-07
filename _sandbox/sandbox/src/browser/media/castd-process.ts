@@ -3,6 +3,7 @@ import { closeSync, openSync, rmSync, writeFileSync } from "node:fs";
 import { readTextIfExistsSync } from "@intentic/base/fs";
 import { join } from "node:path";
 import { createBackoff, pollUntil } from "@intentic/base/async";
+import { untilReady } from "../events/until-ready.js";
 import { signalGroup } from "../../workload/process-group.js";
 import { spawnAs, type Workload } from "../../workload/workload-class.js";
 import { type Ask, castControl, type CastControl, type CropRect } from "./castd-control.js";
@@ -11,7 +12,9 @@ import type { MediaKey } from "./media-token.js";
 /* One castd for one display, from its first start to its stop (castd.ts keeps one per display key). Started detached in
    a process group of its own, like the display it serves, so a daemon restart leaves it running and the next daemon
    adopts it by its pid file and socket. A castd that dies on its own is started again with backoff while its display
-   answers; one that never answers its health check within the start budget is killed and counts as a death. */
+   answers; one that never answers its health check within the start budget is killed and counts as a death. Its health
+   is asked when its socket appears or changes in the cast directory (castd binds it, then sets its mode), not on a
+   clock, and its exit ends the wait at once. */
 
 // How a castd frames its display. `screen`: the window is the X screen (a kiosk Chromium the daemon launched), which
 // castd resizes with RandR to the driving viewer's box × pixel ratio. `crop`: a window the daemon did not launch, whose
@@ -44,6 +47,8 @@ export interface CastdDeps {
     // Whether `pid` is a running castd serving `session`: a pid file outlives its process, and the number is reused.
     readonly isCastd: (pid: number, session: string) => boolean;
     readonly kill: (pid: number, signal: NodeJS.Signals) => void;
+    // Calls `changed` each time castd's socket file appears, goes or changes; answers how to stop (until-ready.ts).
+    readonly watchSocket: (socket: string, changed: () => void) => () => void;
     // The pid each castd was started with, kept beside its socket so a daemon that adopts it after a restart can end it.
     readonly pids: PidFiles;
     // The key castd checks tokens with and its file (media-token.ts), made on first use.
@@ -127,6 +132,19 @@ export const castdArgs = (spec: CastdSpec, session: string, socket: string, keyF
     }
     return args;
 };
+
+// How long a SIGTERM is given before SIGKILL.
+const END_MS = 2_000;
+
+// Whether `child` exits within `ms`, by its exit event.
+const exitWithin = (child: ChildProcess, ms: number): Promise<boolean> =>
+    new Promise((resolve) => {
+        const timer = setTimeout(() => resolve(false), ms);
+        child.once("exit", () => {
+            clearTimeout(timer);
+            resolve(true);
+        });
+    });
 
 const sameRect = (left: CropRect, right: CropRect): boolean => left.x === right.x && left.y === right.y && left.width === right.width && left.height === right.height;
 
@@ -234,16 +252,24 @@ export class CastdProcess {
         }
     }
 
-    // Ends the running castd: SIGTERM (castd removes its socket), SIGKILL if it is still there two seconds on.
+    // Ends the running castd: SIGTERM (castd removes its socket), SIGKILL if it is still there two seconds on. Its exit
+    // says so where it is this process's child; an adopted one is read off /proc.
     private async end(): Promise<void> {
         const running = this.pid;
+        const child = this.child;
         this.child = undefined;
         this.pid = undefined;
         if (running === undefined) {
             return;
         }
+        const exited = child === undefined ? undefined : exitWithin(child, END_MS);
         this.deps.kill(running, "SIGTERM");
-        if (!(await pollUntil(() => !this.deps.isCastd(running, this.session), { intervalMs: 50, timeoutMs: 2_000 }))) {
+        const ended =
+            exited === undefined
+                ? // allow(product-polling): an adopted castd is no child of this process, so no exit event reaches it and Node has no pidfd to wait on; /proc is read until it is gone, two seconds at most.
+                  await pollUntil(() => !this.deps.isCastd(running, this.session), { intervalMs: 50, timeoutMs: END_MS })
+                : await exited;
+        if (!ended) {
             this.deps.kill(running, "SIGKILL");
         }
     }
@@ -274,6 +300,7 @@ export class CastdProcess {
 
     // An adopted castd is no child of this process: its death is read off /proc instead of an exit event.
     private watchAdopted(adopted: number): void {
+        // allow(product-polling): an adopted castd (a daemon restart left it running) is no child of this process, so no exit event reaches it, Node has no pidfd, and castd's socket closes idle connections; one /proc read per beat until it is replaced.
         const timer = setInterval(() => {
             if (this.stopped || this.pid !== adopted) {
                 clearInterval(timer);
@@ -345,7 +372,13 @@ export class CastdProcess {
                 this.restartLater(Date.now() - startedAt);
             }
         });
-        this.readyNow = pollUntil(() => this.control.healthy(), { intervalMs: 50, timeoutMs: this.deps.startMs }).then((up) => {
+        const exited = new Promise<void>((resolve) => started.once("exit", () => resolve()));
+        this.readyNow = untilReady({
+            check: () => this.control.healthy(),
+            watch: (changed) => this.deps.watchSocket(this.socket, changed),
+            gone: exited,
+            timeoutMs: this.deps.startMs,
+        }).then((up) => {
             if (this.child !== started || this.stopped) {
                 return up;
             }

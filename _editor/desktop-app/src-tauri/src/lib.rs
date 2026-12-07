@@ -7,6 +7,7 @@ mod auth;
 mod autostart;
 mod badge;
 mod bindings;
+mod changes;
 mod cli_path;
 mod commands;
 mod desktop_entry;
@@ -697,6 +698,15 @@ fn create_tray(app: &AppHandle) -> tauri::Result<()> {
         .menu(&menu)
         .show_menu_on_left_click(true)
         .tooltip("Intentic")
+        // The pointer on the icon, or a press on it: its menu may open next, so the agent's row is read again.
+        .on_tray_icon_event(|tray, event| {
+            if matches!(
+                event,
+                tauri::tray::TrayIconEvent::Enter { .. } | tauri::tray::TrayIconEvent::Click { .. }
+            ) {
+                agent_status::about_to_look(tray.app_handle());
+            }
+        })
         .on_menu_event(|app, event| match event.id().as_ref() {
             "open" => windows::show_last_face(app, TRAY),
             "manager" => windows::show_home(app, TRAY),

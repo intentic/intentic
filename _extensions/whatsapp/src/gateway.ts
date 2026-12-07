@@ -29,10 +29,8 @@ const firstReady = (): WhatsAppConnection | undefined => [...whatsappConnections
 void runConnectorGateway<WhatsAppConnectorConfig, WhatsAppConnection>({
     provider: "whatsapp",
     connectWithoutAutomations: true,
-    // Faster than other gateways' status cadence, so a fresh pairing code isn't delayed on the card.
-    statusMs: 5_000,
     publishGatewayUrl: true,
-    create: (ctx) => {
+    create: (ctx, control) => {
         // The extension's own state directory, made by the daemon before this process started: the paired sessions
         // and the media they received.
         const runtimeDir = ctx.api.stateDir;
@@ -60,9 +58,13 @@ void runConnectorGateway<WhatsAppConnectorConfig, WhatsAppConnection>({
                         }
                     },
                     onLoggedOut: (detail) => {
-                        // Pool entry is already gone; `alive` releases the slot next tick and a fresh pairing begins.
+                        // Pool entry is already gone; the reconcile `changed` asks for releases the slot and a fresh
+                        // pairing begins.
                         void ctx.daemon.failure(detail);
+                        control.changed();
                     },
+                    // A fresh code, a refusal, a link or a drop reaches the card at once, not on the status lease.
+                    onChange: () => control.changed(),
                 });
                 return connection;
             },

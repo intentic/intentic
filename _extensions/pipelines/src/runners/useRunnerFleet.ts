@@ -11,10 +11,9 @@ import { type FleetDevice, type FleetRead, fleetDevices, shownReads } from "./ru
 // computer, together as one entry so a computer that does not answer is one failed row rather than a failed section.
 
 // A runner picks a job up within seconds, so the section reads faster than the board's runs do. Like the board's own
-// reads it is a vue-query interval, which pauses while the tab is hidden and stops once the view unmounts.
+// reads it is a vue-query interval, which pauses while the tab is hidden and stops once the view unmounts. The device
+// list is not polled: a computer pairing, connecting or dropping pushes `hosts`, which refreshes `system.devices`.
 const RUNNERS_POLL_MS = 15_000;
-// Computers come and go far less often than runners change, and the device list asks every machine for its sandboxes.
-const DEVICES_POLL_MS = 60_000;
 
 /** The answer to one press, or its refusal, under the computer it was pressed on. */
 export interface RunnerNote {
@@ -33,7 +32,6 @@ export function useRunnerFleet() {
         queryFn: () => api.sandbox.rpc.system.devices(),
         select: (answer): FleetDevice[] => fleetDevices(answer.devices),
         enabled: allowed,
-        refetchInterval: DEVICES_POLL_MS,
     });
     const devices = computed(() => devicesRead.query.data.value ?? []);
 
@@ -47,6 +45,8 @@ export function useRunnerFleet() {
         queryKey: fleetsKey,
         queryFn: () => Promise.all(devices.value.map(readOne)),
         enabled: computed(() => allowed.value && devices.value.length > 0),
+        // allow(product-polling): a runner on the owner's computer tells the daemon nothing when it takes a job; read only
+        // while the section is open and the tab is seen, and at once after a press (refresh).
         refetchInterval: RUNNERS_POLL_MS,
     });
     const reads = computed(() => shownReads(fleetsRead.query.data.value ?? []));

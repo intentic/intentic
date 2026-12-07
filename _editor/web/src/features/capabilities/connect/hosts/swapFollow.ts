@@ -2,6 +2,7 @@ import type { SwapVerdict } from "@intentic/sandbox-contract/state/sandbox-build
 import { usePoll } from "@intentic/ui/async";
 import { t } from "@intentic/ui/i18n";
 import { effectScope, watch } from "vue";
+import { onScreen } from "../../../../workbench/window/onScreen";
 
 // FROM THE PRESS UNTIL THE SANDBOX ANSWERS ON WHAT IT WAS SWAPPED ONTO. Every swap HostRecreate runs is relayed by the
 // daemon it replaces, so its stream should die at the cutover; but a relayed stream can stay half-open (one did for
@@ -116,9 +117,7 @@ export const followSwap = (options: SwapFollowOptions): SwapFollow => {
         const observed = connection;
         // allow(silent-catch): a sandbox still coming up refuses its reads; that is "not landed yet", and the next poll asks again
         const verdict = await options.verdict(now).catch((): SwapVerdict => `waiting`);
-        if (!watching()) {
-            return;
-        }
+        if (!watching()) {return;}
         phase = `watching`;
         if (!options.here() || !options.reachable() || observed !== connection) {
             return;
@@ -129,7 +128,8 @@ export const followSwap = (options: SwapFollowOptions): SwapFollow => {
     live.add(stop);
     options.progress(now);
     scope.run(() => {
-        usePoll({ everyMs: LANDED_POLL_MS, check, immediate: false }).start();
+        // allow(product-polling): a swap runs on the owner's computer; bounded by its deadlines, paused out of sight, and a reconnect checks at once
+        usePoll({ everyMs: LANDED_POLL_MS, check, immediate: false, visible: onScreen }).start();
         // Undefined while another sandbox is on screen: its connection says nothing about this one, so the clock waits.
         watch(
             () => (options.here() ? options.reachable() : undefined),

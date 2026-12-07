@@ -82,6 +82,8 @@ export function usePipelines() {
 
     const { query, loaded } = api.sandbox.query({
         ...spec,
+        // allow(product-polling): a forge whose webhook is silent pushes nothing; every delivery that does arrive pushes
+        // `ci` and re-reads at once. vue-query pauses it while the tab is hidden and drops it with the view.
         refetchInterval: ({ state }) => runsPollMs(state.data?.runs),
     });
     const invalidate = (): Promise<void> => queryClient.invalidateQueries({ queryKey });

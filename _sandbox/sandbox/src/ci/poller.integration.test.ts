@@ -6,7 +6,7 @@ import { STATE_DIR } from "@intentic/constants";
 import { defaultGit } from "@intentic/base/git";
 import { unstubbed } from "@intentic/testing";
 import { SandboxSettingsSchema } from "@intentic/sandbox-contract/schemas/settings";
-import { SETTLES, waitFor } from "@intentic/testing/bun";
+import { advanceTimersByTimeAsync, SETTLES, waitFor } from "@intentic/testing/bun";
 import { sqliteTurnJournal } from "../store/journals/turn-journal.js";
 import { conversationsDbPath, openConversationsDb } from "../store/conversations-db.js";
 import { fileAutomationsStore } from "../automations/automations-store.js";
@@ -50,7 +50,26 @@ const run = (id: number, conclusion: string | null, branch = "main", status = "c
     actor: { login: "alice" },
 });
 
-const harness = async (warned: boolean, narrow: { branch?: string } = {}) => {
+// The hook reconciler's half the poller reads: its warnings, and its passes, told by hand.
+const hookPasses = (warned: boolean) => {
+    const listeners = new Set<() => void>();
+    const hooks = {
+        warned,
+        warnings: () => new Map(hooks.warned ? [["web", { reason: "Pipeline webhooks are off: this sandbox has no public URL." }]] : []),
+        onPass: (listener: () => void) => {
+            listeners.add(listener);
+            return () => listeners.delete(listener);
+        },
+        pass: () => {
+            for (const listener of listeners) {
+                listener();
+            }
+        },
+    };
+    return hooks;
+};
+
+const harness = async (warned: boolean, narrow: { branch?: string } = {}, hooks = hookPasses(warned)) => {
     const root = mkdtempSync(join(tmpdir(), "ci-poll-"));
     const dir = join(root, "web");
     await mkdir(dir, { recursive: true });
@@ -86,9 +105,7 @@ const harness = async (warned: boolean, narrow: { branch?: string } = {}) => {
         // The owner's guardrails as a fresh sandbox has them (Comfort): a CI wake's gate reads `outside.strangers`.
         guardrails: guardrailsAt(),
         ciRuns: createRunsCache(60_000),
-        ciHooks: unstubbed<Services["ciHooks"]>("ciHooks", {
-            warnings: () => new Map(warned ? [["web", { reason: "Pipeline webhooks are off: this sandbox has no public URL." }]] : []),
-        }),
+        ciHooks: unstubbed<Services["ciHooks"]>("ciHooks", { warnings: hooks.warnings, onPass: hooks.onPass }),
         threadSessions: fileThreadSessionsStore(join(root, `${STATE_DIR}`, "records", "thread-sessions.json"), () => false),
         senders: fileSendersStore(join(root, `${STATE_DIR}`, "records", "senders.json")),
         turnJournal: sqliteTurnJournal(openConversationsDb(conversationsDbPath(root))),
@@ -231,4 +248,31 @@ test("a refused token is asked again only after a pause that grows, and a new to
     await poller.poll();
     expect(refusing.asked).toBe(3);
     expect(await services.ciStore.announcedRuns("web")).toEqual([1]);
+});
+
+// A sandbox whose every repo is wired, or that maps none, polls nothing: the poll starts when a hook pass leaves a repo
+// unwired, runs on its interval while one is left, and stops at the pass that wires the last.
+test("the poll runs only while a hook pass leaves a repo unwired", async () => {
+    const hooks = hookPasses(false);
+    const { poller, refusing } = await harness(false, {}, hooks);
+    jest.useFakeTimers();
+    try {
+        poller.start();
+        await advanceTimersByTimeAsync(5 * 60_000);
+        expect(refusing.asked).toBe(0);
+        // A pass could not wire the repo: it is polled at once, then on the interval.
+        hooks.warned = true;
+        hooks.pass();
+        await waitFor(() => expect(refusing.asked).toBe(1), SETTLES);
+        await advanceTimersByTimeAsync(60_000);
+        await waitFor(() => expect(refusing.asked).toBe(2), SETTLES);
+        // The next pass wired it: no more polls.
+        hooks.warned = false;
+        hooks.pass();
+        await advanceTimersByTimeAsync(10 * 60_000);
+        expect(refusing.asked).toBe(2);
+    } finally {
+        poller.stop();
+        jest.useRealTimers();
+    }
 });

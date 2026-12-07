@@ -1,9 +1,10 @@
-import { setTimeout as sleep } from "node:timers/promises";
 import type { OpenCodeClient } from "@opencode/client";
+import { sleep } from "@intentic/base/async";
 import type { OauthAccount } from "@intentic/sandbox-contract/schemas/providers/provider-oauth";
 import type { Services } from "../../composition.js";
 import { forgetAccountState } from "../../agent/providers/accounts/account-identity.js";
 import type { AccountDoor } from "../../agent/providers/provider-module.js";
+import type { OpenCodeLease } from "../opencode/opencode.js";
 import { OPENCODE_XAI_PROVIDER } from "../opencode/xai-models.js";
 
 // xAI subscription OAuth relayed through OpenCode, which owns the protocol and token storage. Uses the headless
@@ -17,12 +18,13 @@ const DEVICE_METHOD = "device";
 // The longest a sign-in is waited on, whatever OpenCode says its attempt allows.
 const DEVICE_WINDOW_MS = 15 * 60_000;
 type PollPause = (signal: AbortSignal) => Promise<void>;
-const pollPause: PollPause = async (signal) => void (await sleep(5_000, undefined, { signal }));
+const pollPause: PollPause = (signal) => sleep(5_000, { signal });
 
 // OpenCode loads its integration catalog just after it starts listening; until then it answers that xAI is unknown.
 const CATALOG_WAIT_MS = 10_000;
 const awaitIntegration = async (client: OpenCodeClient): Promise<void> => {
     const deadline = Date.now() + CATALOG_WAIT_MS;
+    // allow(product-polling): OpenCode says nothing when its integration catalog has loaded (2.4.5), so a just-booted server is asked again every 250 ms for at most ten seconds
     for (;;) {
         try {
             await client.integration.get({ integrationID: OPENCODE_XAI_PROVIDER });
@@ -44,30 +46,66 @@ const startDevice = async (client: OpenCodeClient): Promise<{ attempt: string; u
     return { attempt: data.attemptID, url: data.url, code, expiresAt: Math.min(data.time.expires, Date.now() + DEVICE_WINDOW_MS) };
 };
 
+// Hears xAI's credential land on the server's stream (or the stream come back, having perhaps missed it): a pause then
+// ends at once, or the next one is skipped when it landed while nobody was pausing.
+const credentialLanding = (lease: Pick<OpenCodeLease, "listen">) => {
+    let landed = false;
+    let wake = (): void => {};
+    const land = (): void => {
+        landed = true;
+        wake();
+    };
+    const stop = lease.listen({
+        event: (event) => {
+            if (event.type === "credential.updated" && event.data.integrationID === OPENCODE_XAI_PROVIDER) {
+                land();
+            }
+        },
+        resumed: land,
+        lost: () => {},
+    });
+    const pause = async (wait: PollPause, signal: AbortSignal): Promise<void> => {
+        if (!landed) {
+            const woken = new AbortController();
+            wake = () => woken.abort();
+            // allow(silent-catch): cut short by the caller, which the poll reads next, or by the credential landing, which reads the attempt now
+            await wait(AbortSignal.any([signal, woken.signal])).catch(() => {});
+            wake = () => {};
+        }
+        landed = false;
+    };
+    return { pause, stop };
+};
+
 // OpenCode exchanges the device code itself and keeps the attempt in process memory, so the caller holds its runtime
-// lease until this ends; an attempt given up on is cancelled, which stops OpenCode polling xAI for it.
-const pollDeviceApproval = async (client: OpenCodeClient, attempt: string, signal: AbortSignal, pause: PollPause): Promise<void> => {
-    while (!signal.aborted) {
-        try {
-            await pause(signal);
-        } catch {
-            break;
-        }
-        if (signal.aborted) {
-            break;
-        }
-        try {
-            const { data } = await client.integration.oauth.status({ integrationID: OPENCODE_XAI_PROVIDER, attemptID: attempt }, { signal });
-            if (data.status !== "pending") {
-                return;
+// lease until this ends; an attempt given up on is cancelled, which stops OpenCode polling xAI for it. An approved
+// sign-in stores xAI's credential, which OpenCode says on its stream at once (`credential.updated`), and the attempt is
+// read then; a failed or expired one says nothing (2.4.5), so a pause also ends on its own and the attempt is read anyway.
+const pollDeviceApproval = async (lease: Pick<OpenCodeLease, "client" | "listen">, attempt: string, signal: AbortSignal, pause: PollPause): Promise<void> => {
+    const { client } = lease;
+    const landing = credentialLanding(lease);
+    try {
+        // allow(product-polling): OpenCode publishes nothing when a device attempt fails or expires, so the attempt is read again after each pause, and at once when xAI's credential lands
+        while (!signal.aborted) {
+            await landing.pause(pause, signal);
+            if (signal.aborted) {
+                break;
             }
-        } catch (error) {
-            // An attempt OpenCode no longer knows is over; anything else is transient: keep polling until approval or
-            // the caller's deadline or cancellation.
-            if ((error as { readonly name?: unknown }).name === "IntegrationAttemptNotFoundError") {
-                return;
+            try {
+                const { data } = await client.integration.oauth.status({ integrationID: OPENCODE_XAI_PROVIDER, attemptID: attempt }, { signal });
+                if (data.status !== "pending") {
+                    return;
+                }
+            } catch (error) {
+                // An attempt OpenCode no longer knows is over; anything else is transient: keep polling until approval or
+                // the caller's deadline or cancellation.
+                if ((error as { readonly name?: unknown }).name === "IntegrationAttemptNotFoundError") {
+                    return;
+                }
             }
         }
+    } finally {
+        landing.stop();
     }
     // allow(silent-catch): an attempt that already ended has nothing left to cancel
     await client.integration.oauth.cancel({ integrationID: OPENCODE_XAI_PROVIDER, attemptID: attempt }).catch(() => {});
@@ -89,7 +127,7 @@ export const grokAccountDoor = (services: GrokAccountDeps, options: { readonly p
                 const { expiresAt } = authorization;
                 const expiry = setTimeout(() => controller.abort(), Math.max(0, expiresAt - Date.now())).unref();
                 poll = { handshake, controller };
-                void pollDeviceApproval(lease.client, authorization.attempt, controller.signal, options.pause ?? pollPause).finally(() => {
+                void pollDeviceApproval(lease, authorization.attempt, controller.signal, options.pause ?? pollPause).finally(() => {
                     clearTimeout(expiry);
                     if (poll?.handshake === handshake) {
                         poll = undefined;

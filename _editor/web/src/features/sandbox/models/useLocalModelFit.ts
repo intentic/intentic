@@ -5,13 +5,15 @@ import { rpcKey } from "../../../lib/queryKeys";
 import { rpcQuery } from "../../../client/sandbox/rpcQuery";
 import { sandboxRpc } from "../../../client/sandbox/sandboxRpc";
 import { useSandboxQuery } from "../../../client/sandbox/useSandboxQuery";
+import { floorUnlessPushed } from "../../../client/sandbox/daemon/runtimePushes";
 
 // What this machine can run, read from the daemon rather than reasoned about here: a cgroup cap, the memory free now,
 // and weights already on disk are all facts only the sandbox holds. The connect view's local
 // lane draws entirely from this.
 
-// Only while bytes are moving. The figures change on a rebuild or a download landing, neither of which the browser is
-// told about, and a page sitting open on a finished download must not keep asking.
+// The daemon pushes `local-models` as a download's bytes move (a frame a second at most) and when it ends, which is what
+// reads this again. A daemon that does not push it is asked this often, only while bytes are moving: a page sitting open
+// on a finished download must not keep asking.
 const DOWNLOAD_POLL_MS = 1_500;
 
 export interface LocalModelFitView {
@@ -43,7 +45,8 @@ export const deleteLocalModelWeights = async (model: string): Promise<void> => {
 export const useLocalModelFit = (): LocalModelFitView => {
     const { query } = useSandboxQuery({
         ...rpcQuery(`endpoints.localModelFit`),
-        refetchInterval: ({ state }) => (state.data?.prefetch.state === `downloading` ? DOWNLOAD_POLL_MS : false),
+        // allow(product-polling): only for a daemon that does not push `local-models` (floorUnlessPushed), and only mid-download
+        refetchInterval: ({ state }) => (state.data?.prefetch.state === `downloading` ? floorUnlessPushed(`local-models`, DOWNLOAD_POLL_MS) : false),
     });
     return {
         fit: computed(() => query.data.value),

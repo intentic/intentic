@@ -1226,6 +1226,7 @@ mod stuck {
         unsafe { WaitForSingleObject(process.0, 5_000) };
         let mutex = HSTRING::from(format!("{IDENTIFIER}-sim"));
         let deadline = std::time::Instant::now() + Duration::from_secs(5);
+        // allow(product-polling): Windows has no wait for a named mutex to be gone; looked at for 5 s at most after the old instance was terminated
         while std::time::Instant::now() < deadline {
             match unsafe { OpenMutexW(SYNCHRONIZATION_SYNCHRONIZE, false, &mutex) } {
                 Ok(held) => {

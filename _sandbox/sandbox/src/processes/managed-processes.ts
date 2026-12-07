@@ -201,6 +201,9 @@ export interface ManagedProcesses {
     readonly launchOf: (repo: string) => PanelLaunch | undefined;
     // SIGTERM shutdown path, kill every managed panel.
     readonly stopAll: () => void;
+    // Calls `listener` with the key of every panel started from here on; answers the unsubscribe. What the workspace
+    // apps' rest re-arms its check on (scaffold/app-rest.ts).
+    readonly onStarted: (listener: (repo: string) => void) => () => void;
 }
 
 // One key the manager is running.
@@ -238,6 +241,22 @@ const createEndings = () => {
     };
 };
 
+// Who hears a value, each told in the order they came; `add` answers the unsubscribe.
+const listeners = <T>() => {
+    const heard = new Set<(value: T) => void>();
+    return {
+        tell: (value: T): void => {
+            for (const listener of heard) {
+                listener(value);
+            }
+        },
+        add: (listener: (value: T) => void): (() => void) => {
+            heard.add(listener);
+            return () => void heard.delete(listener);
+        },
+    };
+};
+
 // Manages long-running tmux sessions (panels, dev servers, dockerd, one-shot jobs) by key. `running` means
 // session-alive, not process-alive; a oneShot also completes once its shell returns to prompt.
 export const createManagedProcesses = (runner: ProcessRunner = defaultRunner, options: ManagedProcessesOptions = {}): ManagedProcesses => {
@@ -248,6 +267,7 @@ export const createManagedProcesses = (runner: ProcessRunner = defaultRunner, op
     // has (one per project per check), and a re-run replaces its own entry.
     const finishedRuns = new Map<string, number>();
     const endings = createEndings();
+    const started = listeners<string>();
     let timer: NodeJS.Timeout | undefined;
     let unwatchPrompts: (() => void) | undefined;
 
@@ -282,6 +302,7 @@ export const createManagedProcesses = (runner: ProcessRunner = defaultRunner, op
         void sweep(fromPrompt, timed).catch((error: unknown) => options.logger?.warn({ err: error }, "managed processes: tmux panes could not be listed"));
 
     const ensureWatching = (): void => {
+        // allow(product-polling): tmux announces no pane exit and a port opening pushes nothing; only while a panel is tracked, and a shell prompt sweeps at once.
         timer ??= setInterval(() => sweepLogged(false, true), POLL_MS);
         unwatchPrompts ??= watchPrompts(() => sweepLogged(true));
     };
@@ -356,7 +377,9 @@ export const createManagedProcesses = (runner: ProcessRunner = defaultRunner, op
             // The session exists but isn't serving yet; the port sampler's later frame is what turns the row healthy.
             publishRuntimeChange("panels", "terminals");
             ensureWatching();
+            started.tell(key);
         },
+        onStarted: started.add,
         adopt: async (key, spec) => {
             const command = (await runner.states()).get(panelSession(key));
             if (command === undefined) {

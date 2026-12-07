@@ -81,6 +81,9 @@ pub trait InputSink: Send + 'static {
 pub struct Input {
     tx: mpsc::Sender<InputEvent>,
     types_key: fn(&str, Option<&str>) -> bool,
+    /// Turns true once the input thread has handled `Shutdown` and flushed; None for a platform's own thread
+    /// ([`Input::from_channel`]), which says nothing.
+    shut: Option<tokio::sync::watch::Receiver<bool>>,
 }
 
 impl Input {
@@ -89,11 +92,28 @@ impl Input {
         tx: mpsc::Sender<InputEvent>,
         types_key: fn(&str, Option<&str>) -> bool,
     ) -> Input {
-        Input { tx, types_key }
+        Input {
+            tx,
+            types_key,
+            shut: None,
+        }
     }
 
     pub fn send(&self, ev: InputEvent) {
         let _ = self.tx.send(ev);
+    }
+
+    /// Sends `Shutdown` and waits until the input thread has released what viewers held and undone what it changed (a
+    /// keymap), at most `within`; whether it said so. A platform's own thread says nothing: no wait.
+    pub async fn shutdown(&self, within: std::time::Duration) -> bool {
+        self.send(InputEvent::Shutdown);
+        let Some(mut shut) = self.shut.clone() else {
+            return false;
+        };
+        matches!(
+            tokio::time::timeout(within, shut.wait_for(|done| *done)).await,
+            Ok(Ok(_))
+        )
     }
 
     pub fn types_key(&self, key: &str, code: Option<&str>) -> bool {
@@ -104,6 +124,7 @@ impl Input {
 /// Starts the input thread (named `input`) on `sink`.
 pub fn spawn<S: InputSink>(mut sink: S) -> Result<Input, String> {
     let (tx, rx) = mpsc::channel::<InputEvent>();
+    let (shut_tx, shut) = tokio::sync::watch::channel(false);
     std::thread::Builder::new()
         .name("input".into())
         .spawn(move || {
@@ -125,6 +146,7 @@ pub fn spawn<S: InputSink>(mut sink: S) -> Result<Input, String> {
                         sink.handle(other);
                         if shutdown {
                             sink.flush();
+                            shut_tx.send_replace(true);
                         }
                     }
                 };
@@ -142,6 +164,7 @@ pub fn spawn<S: InputSink>(mut sink: S) -> Result<Input, String> {
     Ok(Input {
         tx,
         types_key: S::types_key,
+        shut: Some(shut),
     })
 }
 
@@ -317,21 +340,43 @@ mod tests {
             input.send(ev);
         }
         gate.send(()).unwrap();
-        let deadline = std::time::Instant::now() + std::time::Duration::from_secs(5);
-        while !log.lock().unwrap().iter().any(|e| e == "shutdown") {
-            assert!(
-                std::time::Instant::now() < deadline,
-                "the input thread never got there"
-            );
-            std::thread::sleep(std::time::Duration::from_millis(5));
-        }
+        // The thread says when it has handled the shutdown and flushed: no waiting on a clock.
+        let mut shut = input.shut.clone().unwrap();
+        let rt = tokio::runtime::Builder::new_current_thread()
+            .enable_time()
+            .build()
+            .unwrap();
+        rt.block_on(async {
+            tokio::time::timeout(std::time::Duration::from_secs(5), shut.wait_for(|d| *d))
+                .await
+                .expect("the input thread never got there")
+                .unwrap();
+        });
         let seen: Vec<String> = log.lock().unwrap().clone();
+        // The batch's own flush may not have run yet: the shutdown's flush is what `shutdown` waits for.
         assert_eq!(
-            seen,
+            seen[..6],
             [
-                "key slow", "move 3,0", "key a", "move 4,0", "shutdown", "flush", "flush"
+                "key slow", "move 3,0", "key a", "move 4,0", "shutdown", "flush"
             ],
         );
+    }
+
+    #[test]
+    fn shutdown_returns_once_the_thread_has_released_everything() {
+        let log = Arc::new(Mutex::new(Vec::new()));
+        let (_gate, gated) = mpsc::channel();
+        let input = spawn(Recorder(log.clone(), gated)).unwrap();
+        input.send(key("a"));
+        let rt = tokio::runtime::Builder::new_current_thread()
+            .enable_time()
+            .build()
+            .unwrap();
+        assert!(rt.block_on(input.shutdown(std::time::Duration::from_secs(5))));
+        let seen: Vec<String> = log.lock().unwrap().clone();
+        let at = seen.iter().position(|e| e == "shutdown").unwrap();
+        assert!(seen[..at].iter().any(|e| e == "key a"), "{seen:?}");
+        assert_eq!(seen[at + 1], "flush", "{seen:?}");
     }
 
     #[test]
@@ -340,6 +385,13 @@ mod tests {
         let input = Input::from_channel(tx, |key, _| key.chars().count() == 1);
         input.send(mv(7));
         assert!(matches!(rx.try_recv(), Ok(InputEvent::Mouse { x: 7, .. })));
+        // Its thread says nothing of a shutdown: the event goes, and nothing is waited for.
+        let rt = tokio::runtime::Builder::new_current_thread()
+            .enable_time()
+            .build()
+            .unwrap();
+        assert!(!rt.block_on(input.shutdown(std::time::Duration::from_secs(60))));
+        assert!(matches!(rx.try_recv(), Ok(InputEvent::Shutdown)));
         assert!(input.types_key("x", None) && !input.types_key("Enter", None));
     }
 }

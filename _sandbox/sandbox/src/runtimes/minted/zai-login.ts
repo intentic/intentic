@@ -198,6 +198,7 @@ const startMediated = async (context: MintedLoginContext, hosts: ZaiLoginHosts):
     const settle = async (): Promise<MintedCredential> => {
         const intervalMs = Math.max(MIN_POLL_INTERVAL_MS, poll_interval_sec * 1_000);
         let consecutiveErrors = 0;
+        // allow(product-polling): Z.ai's CLI sign-in has no push; its poll endpoint is asked at the interval it names until its own expiry
         while (Date.now() < expiresAt) {
             await sleep(intervalMs, { signal, unref: true });
             if (signal.aborted) {

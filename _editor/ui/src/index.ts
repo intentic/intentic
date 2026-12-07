@@ -401,7 +401,7 @@ export { type StickyTop, useStickyTop } from "./composables/useStickyTop.js";
 // at its bare address.
 export { useRailMemory } from "./composables/useRailMemory.js";
 // Shared wall clock and mutation-report shape, for any view with a live readout or a user-facing mutation.
-export { useNow } from "./composables/useNow.js";
+export { followClockVisibility, type NowOptions, useNow } from "./composables/useNow.js";
 export { type Poll, type PollOptions, usePoll, usePollWhile } from "./composables/usePoll.js";
 export { useLatest } from "./composables/useLatest.js";
 export { type SettledOptions, useSettled } from "./composables/useSettled.js";

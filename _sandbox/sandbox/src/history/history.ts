@@ -29,6 +29,7 @@ export type { HistoryGitRunner, WorkspaceHistoryOptions } from "./history-git.js
 // only turn/user/pre-restore/restore snapshots; a checkpoint diffs against the previous visible one, not its raw
 // parent.
 
+// The least time between two hidden safety sweeps: a change reported sooner after the last one waits out the rest.
 const SNAPSHOT_INTERVAL_MS = 60_000;
 // Trailing debounce for user-write pings; coalesces a multi-file drop into one snapshot.
 const USER_WRITE_DEBOUNCE_MS = 2_000;
@@ -42,8 +43,9 @@ const VISIBLE_TRIGGERS: ReadonlySet<SnapshotTrigger> = new Set(["turn", "user", 
 export type ChangeFeed = (changed: () => void) => () => void;
 
 export interface WorkspaceHistory {
-    // With a feed, the interval sweep runs only after the feed reported a change since the last one; without, every tick.
-    readonly start: (changes?: ChangeFeed) => void;
+    // A sweep at start, then one after each change the feed reports, at most one a SNAPSHOT_INTERVAL_MS: a quiet workspace
+    // is never swept (2026-12-07: a minute's interval woke to find nothing changed).
+    readonly start: (changes: ChangeFeed) => void;
     readonly stop: () => void;
     // Returns the snapshot id, or undefined if nothing changed; a label becomes the checkpoint's timeline title.
     readonly snapshot: (trigger: SnapshotTrigger, label?: string) => Promise<string | undefined>;
@@ -81,6 +83,38 @@ interface CheckpointSide {
 // patch of the changed regions instead of two whole sides.
 const overCap = (side: CheckpointSide | undefined): boolean =>
     side !== undefined && side.bytes !== undefined && side.content === undefined && side.binary !== true;
+
+// The hidden safety sweeps: one at start, since boot knows nothing, then one after each change the feed reports, a burst
+// of them one a SNAPSHOT_INTERVAL_MS at most. An idle sweep is twenty-odd git processes that find nothing, so a quiet
+// workspace is never swept (2026-12-07: a minute's interval woke to find nothing changed). A sweep that failed is owed
+// again, as a change is. Answers the stop.
+const changeSweeps = (changes: ChangeFeed, sweep: () => Promise<void>, failed: (error: Error) => void): (() => void) => {
+    let lastSweep = Number.NEGATIVE_INFINITY;
+    let timer: NodeJS.Timeout | undefined;
+    let stopped = false;
+    const run = (): void => {
+        timer = undefined;
+        lastSweep = Date.now();
+        void sweep().catch((error: Error) => {
+            failed(error);
+            changed();
+        });
+    };
+    function changed(): void {
+        if (timer !== undefined || stopped) {
+            return;
+        }
+        timer = setTimeout(run, Math.max(0, lastSweep + SNAPSHOT_INTERVAL_MS - Date.now()));
+        timer.unref();
+    }
+    const unsubscribe = changes(changed);
+    run();
+    return () => {
+        stopped = true;
+        unsubscribe();
+        clearTimeout(timer);
+    };
+};
 
 export const createWorkspaceHistory = (
     options: WorkspaceHistoryOptions,
@@ -404,43 +438,22 @@ export const createWorkspaceHistory = (
         indexRead.changed();
     };
 
-    let timer: NodeJS.Timeout | undefined;
+    let stopSweeps: (() => void) | undefined;
     // Unref'd: a pending user snapshot never holds the daemon open.
     const userWrites = new Delayer<void>(USER_WRITE_DEBOUNCE_MS, { unref: true });
-    let unsubscribe: (() => void) | undefined;
     const snapshot = (trigger: SnapshotTrigger, label?: string): Promise<string | undefined> => serialize(() => snapshotAll(trigger, label));
 
     return {
         start: (changes) => {
-            if (timer !== undefined) {
-                return;
-            }
-            // An idle sweep is twenty-odd git processes that find nothing; the first always runs, since boot knows nothing.
-            let dirty = true;
-            unsubscribe = changes?.(() => {
-                dirty = true;
-            });
-            const tick = (): void => {
-                if (changes !== undefined && !dirty) {
-                    return;
-                }
-                dirty = false;
-                void snapshot("interval").catch((error: unknown) => {
-                    dirty = true;
-                    logger.warn({ err: error }, "history: interval snapshot failed");
-                });
-            };
-            tick();
-            timer = setInterval(tick, SNAPSHOT_INTERVAL_MS);
-            timer.unref();
+            stopSweeps ??= changeSweeps(
+                changes,
+                async () => void (await snapshot("interval")),
+                (error) => logger.warn({ err: error }, "history: interval snapshot failed"),
+            );
         },
         stop: () => {
-            unsubscribe?.();
-            unsubscribe = undefined;
-            if (timer !== undefined) {
-                clearInterval(timer);
-                timer = undefined;
-            }
+            stopSweeps?.();
+            stopSweeps = undefined;
             userWrites.cancel();
         },
         snapshot,

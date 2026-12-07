@@ -21,15 +21,72 @@ import type { GatewayCtx } from "./context.js";
 import { createLog, type Logger } from "./log.js";
 
 // The connector gateway shell: a baked extension's autoStart process that reconciles a connector's desired connections
-// against the daemon's listener state, reports status on a cadence, serves /health and the connector's control routes,
-// and shuts down on SIGTERM/SIGINT/SIGHUP. The daemon holds no provider connection; the gateway does.
+// against the daemon's listener state when something moves (gatewayCadence below), reports status, serves /health and the
+// connector's control routes, and shuts down on SIGTERM/SIGINT/SIGHUP. The daemon holds no provider connection; the
+// gateway does.
 
 // How long a fatal connect (revoked token, missing intent, webhook conflict) pauses reconnecting.
 const FATAL_RETRY_MS = 300_000;
-const RECONCILE_MS = 30_000;
+// The status lease: the daemon ages a gateway's status out after 90 s (listener-status.ts), three missed posts.
 const STATUS_MS = 30_000;
 // How long a close may hold up shutdown before it proceeds anyway.
 const SHUTDOWN_TIMEOUT_MS = 3_000;
+
+// WHAT MOVES A GATEWAY, AND THE ONE TIMER IT KEEPS (2026-12-07). The daemon pokes /reconcile when an automation or a
+// capability changes, a connector says `changed` when a connection it holds moved (it ended, a pairing code came), and a
+// fatal connect's backoff ends on a timer of its own: each reconciles and then posts status at once. The status post is
+// also the gateway's lease, since the daemon ages a status out after 90 s so a gateway that died reads as gone, so it
+// repeats every `leaseMs`; a lease tick that finds the gateway unsettled (the last state read failed, a held connection
+// is dead, a wanted one is not open) reconciles first, which is how a connector that never says `changed` still gets
+// its slot back. Until then every gateway also read the daemon's listener state every 30 s whether anything moved.
+
+export interface CadenceDeps {
+    readonly reconcile: () => Promise<void>;
+    readonly post: () => Promise<void>;
+    // Whether a reconcile could change anything without the daemon saying so: read on each lease tick.
+    readonly unsettled: () => boolean;
+    readonly leaseMs: number;
+}
+
+export interface Cadence {
+    // Reconciles, then posts what the connections are now; for a poke, a connector's `changed`, and the first boot.
+    readonly settle: () => Promise<void>;
+    // Settles once `ms` from now: the end of a fatal connect's backoff.
+    readonly settleIn: (ms: number) => void;
+    // Begins the lease; answers what stops it and any backoff still waiting.
+    readonly start: () => () => void;
+}
+
+export const gatewayCadence = ({ reconcile, post, unsettled, leaseMs }: CadenceDeps): Cadence => {
+    const settle = async (): Promise<void> => {
+        await reconcile();
+        await post();
+    };
+    const waiting = new Set<ReturnType<typeof setTimeout>>();
+    return {
+        settle,
+        settleIn: (ms) => {
+            const timer = setTimeout(() => {
+                waiting.delete(timer);
+                void settle();
+            }, ms);
+            timer.unref?.();
+            waiting.add(timer);
+        },
+        start: () => {
+            // allow(product-polling): the status post is the gateway's lease (the daemon ages it out after 90 s, so a dead
+            // gateway reads as gone); every change already posts at once, and a tick reconciles only an unsettled gateway.
+            const lease = setInterval(() => void (unsettled() ? settle() : post()), leaseMs);
+            return () => {
+                clearInterval(lease);
+                for (const timer of waiting) {
+                    clearTimeout(timer);
+                }
+                waiting.clear();
+            };
+        },
+    };
+};
 
 export interface ConnectorEntry<TConfig> {
     readonly id: string;
@@ -100,13 +157,16 @@ export interface GatewayHooks<TConfig, THandle> {
 // still report the same fatal backoff an open failure would.
 export interface GatewayControl {
     readonly markFatal: (key: string, detail: string) => void;
+    // Something a held connection's status reads moved (its phase, a pairing code), or the connection ended: reconciles,
+    // reopening a dead slot, and posts status at once rather than on the next lease.
+    readonly changed: () => void;
 }
 
 export interface GatewaySpec<TConfig extends { readonly provider: string }, THandle> {
     readonly provider: string;
     // Hold connections while a connector exists, automations or not (whatsapp: pairing starts on capability add).
     readonly connectWithoutAutomations?: boolean;
-    // Status cadence override (whatsapp: 5s).
+    // Status lease override; a change posts at once whatever this says.
     readonly statusMs?: number;
     // Writes the provider's extensionGatewayUrlFile so the agent's CLI can find the control surface (readGatewayUrl).
     readonly publishGatewayUrl?: boolean;
@@ -207,20 +267,30 @@ export const runConnectorGateway = async <TConfig extends { readonly provider: s
 
     const markFatal = (key: string, detail: string): void => {
         fatalUntil.set(key, Date.now() + FATAL_RETRY_MS);
+        cadence.settleIn(FATAL_RETRY_MS);
         void daemon.failure(detail);
     };
-    const hooks = spec.create({ api: runtime.api, daemon, workspaceRoot, log }, { markFatal });
+    const hooks = spec.create({ api: runtime.api, daemon, workspaceRoot, log }, { markFatal, changed: () => void cadence.settle() });
     let connectors: ReadonlyArray<ConnectorEntry<TConfig>> = [];
     let holding = false;
     let anyDesired = false;
+    // What the last reconcile wanted held, and whether the daemon's state could not be read: what a lease tick checks.
+    let desired = new Map<string, TConfig>();
+    let unread = true;
 
     const alive = hooks.alive ?? ((): boolean => true);
+    const backingOff = (config: TConfig): boolean => Date.now() < (fatalUntil.get(hooks.keyOf(config)) ?? 0);
+    const unsettled = (): boolean =>
+        unread ||
+        [...wired].some(([slotId, slot]) => !alive(slotId, slot.handle)) ||
+        [...desired].some(([slotId, config]) => !wired.has(slotId) && !connecting.has(slotId) && !backingOff(config));
 
     const reconcile = async (): Promise<void> => {
         const state = await daemon.state().catch((error: unknown) => {
             log.error({ err: error }, "listener state fetch failed");
             return undefined;
         });
+        unread = state === undefined;
         if (state === undefined) {
             return;
         }
@@ -228,7 +298,7 @@ export const runConnectorGateway = async <TConfig extends { readonly provider: s
         // hooks.desired runs every tick even while not holding; the shell alone decides whether to keep the result.
         holding = spec.connectWithoutAutomations === true || state.automations.length > 0;
         const wanted = hooks.desired(connectors);
-        const desired = new Map(holding ? wanted : []);
+        desired = new Map(holding ? wanted : []);
         anyDesired = desired.size > 0;
         // Deleting the current key during a Map iteration is safe (the iterator skips removed entries).
         for (const [slotId, slot] of wired) {
@@ -242,7 +312,7 @@ export const runConnectorGateway = async <TConfig extends { readonly provider: s
         }
         for (const [slotId, config] of desired) {
             const key = hooks.keyOf(config);
-            if (wired.has(slotId) || connecting.has(slotId) || Date.now() < (fatalUntil.get(key) ?? 0)) {
+            if (wired.has(slotId) || connecting.has(slotId) || backingOff(config)) {
                 continue;
             }
             connecting.add(slotId);
@@ -295,6 +365,12 @@ export const runConnectorGateway = async <TConfig extends { readonly provider: s
         // The features say what this build does that an older one did not, for a daemon newer than this gateway.
         await daemon.status({ connections, ...hooks.statusExtras?.(), features: [DELIVER_ID_FEATURE] });
     };
+    const cadence = gatewayCadence({
+        reconcile: reconcileNow,
+        post: postStatus,
+        unsettled,
+        leaseMs: spec.statusMs ?? STATUS_MS,
+    });
 
     // Loopback surface: /health always, plus the connector's control routes when it has a CLI; binds PORT.
     const server: Server = createServer((req, res) => {
@@ -311,7 +387,7 @@ export const runConnectorGateway = async <TConfig extends { readonly provider: s
                 // Daemon pokes this when an automation or capability changes; awaited, so it returns only once
                 // connections match.
                 if (req.method === "POST" && path === "/reconcile") {
-                    await reconcileNow();
+                    await cadence.settle();
                     return send("ok");
                 }
                 if (req.method === "POST" && path === "/deliver") {
@@ -363,10 +439,8 @@ export const runConnectorGateway = async <TConfig extends { readonly provider: s
     // SIGHUP is also handled for a gateway still run under a pty, whose vanishing delivers this signal.
     process.on("SIGHUP", shutdown);
 
-    await reconcileNow();
-    setInterval(() => void reconcileNow(), RECONCILE_MS);
+    await cadence.settle();
     // What an earlier process heard and the daemon never took goes to it now, oldest first.
     void daemon.replay();
-    await postStatus();
-    setInterval(() => void postStatus(), spec.statusMs ?? STATUS_MS);
+    cadence.start();
 };

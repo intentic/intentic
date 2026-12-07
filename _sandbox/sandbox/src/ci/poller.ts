@@ -10,12 +10,15 @@ import { isMainLine } from "./main-line.js";
 import { forgeClientFor as ciClientFor, type ForgeClient as CiClient, type FailedStep } from "../forge/client.js";
 import type { FetchFn } from "../forge/http.js";
 import { ciProjects, type CiProject } from "./projects.js";
+import { whileHolds } from "../seams/gates/while-holds.js";
 
 // REST fallback for the `ci` trigger: polls only the repos in ciHooks.warnings() (no live webhook), never one that has
-// it. Not a general-purpose poller or a freshness mechanism for the Pipelines view; it exists only to fire the events a
-// webhook would have delivered: a finished run, and a job of a main line's run still going that failed, which main's fix
-// agent starts on (the pipelines extension hears it on the CI feed). In-flight runs are read on main lines only, since a
-// job webhook would have said it at once there and every other branch's failure is heard with its run.
+// it, and runs only while there is one: the hook reconciler's every pass says what it left (hooks.ts onPass), and the
+// poll starts on the first unwired repo and stops when none is left. Not a general-purpose poller or a freshness
+// mechanism for the Pipelines view; it exists only to fire the events a webhook would have delivered: a finished run,
+// and a job of a main line's run still going that failed, which main's fix agent starts on (the pipelines extension
+// hears it on the CI feed). In-flight runs are read on main lines only, since a job webhook would have said it at once
+// there and every other branch's failure is heard with its run.
 
 // Deep enough per pass that a push burst between polls can't push a finished run out of the window.
 const RUNS_PER_POLL = 20;
@@ -34,7 +37,7 @@ interface Refusal {
 export interface CiPoller {
     readonly start: () => void;
     readonly stop: () => void;
-    // One pass over every unwired repo; start also runs it immediately then on the interval.
+    // One pass over every unwired repo; start runs it as the first one appears, then on the interval while one is left.
     readonly poll: () => Promise<void>;
 }
 
@@ -80,6 +83,25 @@ const failedInFlight = async (services: Services, client: CiClient, project: CiP
     }
 };
 
+// The poll on its interval while the hook reconciler leaves a repo unwired: a first pass as one appears, none once every
+// repo is wired, looked at again after each of its passes. Answers the stop.
+const whileUnwired = (ciHooks: Services["ciHooks"], pollLogged: () => void, intervalMs: number): (() => void) => {
+    const unwired = whileHolds(
+        () => ciHooks.warnings().size > 0,
+        () => {
+            pollLogged();
+            // allow(product-polling): the REST stand-in for a repo whose webhook could not be wired: the forge pushes nothing there; only while such a repo is left, which each hook pass says.
+            const timer = setInterval(pollLogged, intervalMs);
+            return () => clearInterval(timer);
+        },
+    );
+    const unsubscribe = ciHooks.onPass(() => void unwired.recheck());
+    return () => {
+        unsubscribe();
+        unwired.stop();
+    };
+};
+
 export const createCiPoller = (
     services: Services,
     fetchFn: FetchFn = fetch,
@@ -87,7 +109,7 @@ export const createCiPoller = (
     now: () => number = Date.now,
     random: () => number = Math.random,
 ): CiPoller => {
-    let timer: NodeJS.Timeout | undefined;
+    let stopPolling: (() => void) | undefined;
     const serially = serialLock();
     const failures = createCiFailureLog(services.logger, "ci: poll failed", "ci: poll works again", now);
     // repo → the refused token and when to try it again.
@@ -165,19 +187,19 @@ export const createCiPoller = (
         }
     };
 
-    // Serializes poll calls; a manual poll during the interval's pass chains after it instead of racing the
-    // announced-ids record.
+    // Serializes poll calls; a manual poll during the interval's pass chains after it, not racing the announced ids.
     const poll = (): Promise<void> => serially(pollOnce);
+
+    const pollLogged = (): void => void poll().catch((error: unknown) => services.logger.warn({ err: error }, "ci: poll pass failed"));
 
     return {
         poll,
         start: () => {
-            void poll().catch((error: unknown) => services.logger.warn({ err: error }, "ci: poll pass failed"));
-            timer = setInterval(
-                () => void poll().catch((error: unknown) => services.logger.warn({ err: error }, "ci: poll pass failed")),
-                intervalMs,
-            );
+            stopPolling ??= whileUnwired(services.ciHooks, pollLogged, intervalMs);
         },
-        stop: () => clearInterval(timer),
+        stop: () => {
+            stopPolling?.();
+            stopPolling = undefined;
+        },
     };
 };

@@ -357,6 +357,7 @@ const SURFACE_SLICE_MS = 8;
 export const routeSurfaceOf = async (contract: Readonly<Record<string, object>>, raw: Readonly<Record<string, RawRouteSchemas>>, sliceMs = SURFACE_SLICE_MS): Promise<RouteSurface> => {
     const steps = surfaceSteps(contract, raw);
     let sliceStart = performance.now();
+    // allow(product-polling): a timer's turn between slices of CPU work so I/O runs meanwhile, not a wait for anything.
     for (;;) {
         const step = steps.next();
         if (step.done === true) {

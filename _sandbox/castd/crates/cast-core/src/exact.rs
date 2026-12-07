@@ -144,6 +144,12 @@ impl CopyPace {
         self.wait
     }
 
+    /// Whether a copy went out and has not yet held for `wait`: the moment it has is due a `still`, which brings the
+    /// pace back.
+    pub fn unproven(&self) -> bool {
+        self.unproven
+    }
+
     /// Notes a copy sent now.
     pub fn sent(&mut self) {
         self.unproven = true;
@@ -267,12 +273,16 @@ mod tests {
         // Motion with no copy out says nothing about copies.
         pace.moved(ms(5));
         assert_eq!(pace.wait(), MAX_COPY_WAIT);
-        // A copy that held for its whole wait brings it back to the base.
+        // A copy that held for its whole wait brings it back to the base, and until it has a still screen's capture
+        // thread has that moment to wake for.
+        assert!(!pace.unproven());
         pace.sent();
+        assert!(pace.unproven());
         pace.still(ms(1999));
         assert_eq!(pace.wait(), MAX_COPY_WAIT);
         pace.still(MAX_COPY_WAIT);
         assert_eq!(pace.wait(), ms(100));
+        assert!(!pace.unproven());
         // Motion long after a copy that held changes nothing (a caret's blink after a keystroke's copy).
         pace.sent();
         pace.moved(ms(430));

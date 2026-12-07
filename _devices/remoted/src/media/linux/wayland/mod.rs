@@ -110,6 +110,8 @@ impl Wayland {
         *self.consent.lock().expect("wayland poisoned") = Consent::Asking(Instant::now());
         let consent = self.consent.clone();
         let address = address.to_owned();
+        // Told once the portal answered (the answer is in `consent` by then), or dropped with the task.
+        let (answered, answer) = std::sync::mpsc::sync_channel::<()>(1);
         runtime.spawn(async move {
             let outcome = portal::start(&address).await;
             let mut c = consent.lock().expect("wayland poisoned");
@@ -149,17 +151,16 @@ impl Wayland {
                     Consent::Failed(e.to_string())
                 }
             };
+            drop(c);
+            let _ = answered.send(());
         });
-        let started = Instant::now();
-        while started.elapsed() < portal::QUICK_ANSWER {
-            match &*self.consent.lock().expect("wayland poisoned") {
-                Consent::Granted(s) => return Ok(s.clone()),
-                Consent::Refused(_, why) | Consent::Failed(why) => return Err(why.clone()),
-                _ => {}
-            }
-            std::thread::sleep(Duration::from_millis(25));
+        // A restore token answers within the moment; a dialog is left running past it.
+        let _ = answer.recv_timeout(portal::QUICK_ANSWER);
+        match &*self.consent.lock().expect("wayland poisoned") {
+            Consent::Granted(s) => Ok(s.clone()),
+            Consent::Refused(_, why) | Consent::Failed(why) => Err(why.clone()),
+            _ => Err(ASKING.into()),
         }
-        Err(ASKING.into())
     }
 
     /// Opens the shared screen: the session, a PipeWire stream of its first monitor, and its input.

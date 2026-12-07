@@ -54,6 +54,22 @@ const THROTTLE_MS: Record<RuntimeDomain, number> = {
     // A chat: the first move of a message goes out at once, and the writes one envelope makes in the next moments (filed,
     // the contact heard from, a delivery settled) fold into one more frame, soon enough that the other side reads as live.
     messages: 100,
+    // An export's start and its end, minutes apart.
+    bundles: 250,
+    // One verdict per tested model; a background sweep of a long list lands one every few seconds.
+    endpoints: 250,
+    // A download publishes on every chunk; a second is how often its bar needs to move.
+    "local-models": 1000,
+    // An ask, or a person's answer to it: one press each.
+    "keyring-needs": 250,
+    // The directory's answer to one announce.
+    directory: 250,
+    // Every enrolled machine reports on its own beat; machines reporting together fold into one frame.
+    sync: 1000,
+    // A run's phases pass in quick succession on a small tree; a reader needs the gist within a quarter second.
+    "git-runs": 250,
+    // A wait's handover, its release, its end: one move each.
+    environment: 250,
 };
 
 /**
@@ -91,6 +107,7 @@ const arm = (at: number): void => {
         clearTimeout(timer);
     }
     timerDueAt = at;
+    // allow(product-polling): rate limiting, armed by a publish and re-armed only while a throttled domain is pending
     timer = setTimeout(() => void flush(), Math.max(0, at - now()));
     timer.unref();
 };

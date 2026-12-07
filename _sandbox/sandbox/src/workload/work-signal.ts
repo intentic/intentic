@@ -16,9 +16,10 @@ import type { QuietReading } from "../system/quiet-watch.js";
 // business.
 export const WORK_SIGNAL_PATH = "/run/intentic/work.json";
 
-// Events say a turn began or ended at once; the poll catches what no event announces (a spawned child's own turns run
-// through the port's `run`) and keeps `at` fresh, so ic can tell a live count from one a hung daemon left behind.
-const POLL_MS = 10_000;
+// Events say at once that the count may have moved: a turn began or ended, any conversation's actor took an event (a
+// spawned child's turns, a land's lease), an extension took or let go a hold (`changes`, wired by main.ts). The beat
+// only keeps `at` fresh, so ic can tell a live count from one a hung daemon left behind (ic chain.rs believes a signal
+// for 3 minutes); it used to be a 10 s poll as well, for the child turns no event announced (2026-12-07).
 const REFRESH_MS = 60_000;
 
 // What the signal says about this boot (2026-10-05), so a keeper deciding on a restart can see the sandbox is already in
@@ -46,6 +47,8 @@ export interface WorkSignalDeps {
     // while it is 0 (`idle_limit`). Absent for a daemon that offers no sleep.
     readonly quiet?: () => QuietReading;
     readonly events: Pick<DomainEvents, "subscribe">;
+    // Further signals that what `working` counts may have moved, each answering its unsubscribe.
+    readonly changes?: readonly ((listener: () => void) => () => void)[];
     readonly logger: Pick<Logger, "warn">;
     readonly path?: string;
     readonly now?: () => number;
@@ -87,7 +90,7 @@ const sameQuiet = (a: QuietReading | undefined, b: QuietReading | undefined): bo
     a?.workedAt === b?.workedAt &&
     a?.keepAwake === b?.keepAwake;
 
-export const startWorkSignal = ({ working, events, logger, boot, quiet, path = WORK_SIGNAL_PATH, now = Date.now }: WorkSignalDeps): WorkSignal => {
+export const startWorkSignal = ({ working, events, changes = [], logger, boot, quiet, path = WORK_SIGNAL_PATH, now = Date.now }: WorkSignalDeps): WorkSignal => {
     let written: { liveTurns: number; at: number; quiet: QuietReading | undefined } | undefined;
     let failing = false;
     let chain: Promise<void> = Promise.resolve();
@@ -97,11 +100,12 @@ export const startWorkSignal = ({ working, events, logger, boot, quiet, path = W
             logger.warn({ err: error }, "the work signal could not read this boot's facts, so it carries none");
             return undefined;
         }) ?? Promise.resolve(undefined);
-    const write = async (): Promise<void> => {
+    // `beat`: written whatever it says, the heartbeat ic reads freshness off; otherwise only a change, or an old stamp.
+    const write = async (beat = false): Promise<void> => {
         const liveTurns = working();
         const at = now();
         const reading = quiet?.();
-        if (written !== undefined && written.liveTurns === liveTurns && sameQuiet(written.quiet, reading) && at - written.at < REFRESH_MS) {
+        if (!beat && written !== undefined && written.liveTurns === liveTurns && sameQuiet(written.quiet, reading) && at - written.at < REFRESH_MS) {
             return;
         }
         try {
@@ -119,16 +123,33 @@ export const startWorkSignal = ({ working, events, logger, boot, quiet, path = W
     };
     // One write at a time, in order, so a stale count never lands after a fresher one; both arms, so a write that threw
     // does not leave the chain rejected and every later tick with it.
-    const tick = (): Promise<void> => {
-        chain = chain.then(write, write);
+    const queue = (beat: boolean): Promise<void> => {
+        const next = (): Promise<void> => write(beat);
+        chain = chain.then(next, next);
         return chain;
     };
-    // After the event has been handled, so the actor's own state already says whether the turn runs.
+    const tick = (): Promise<void> => queue(false);
+    // After the event has been handled, so the actor's own state already says whether the turn runs; a burst of events
+    // (a turn settling tells several) is one look.
+    let pending = false;
     const soon = (): void => {
-        setTimeout(() => void tick(), 0).unref();
+        if (pending) {
+            return;
+        }
+        pending = true;
+        setTimeout(() => {
+            pending = false;
+            void tick();
+        }, 0).unref();
     };
-    const unsubscribes = [events.subscribe("run.started", soon), events.subscribe("run.settled", soon)];
-    const timer = setInterval(() => void tick(), POLL_MS);
+    const unsubscribes = [
+        events.subscribe("run.started", soon),
+        events.subscribe("run.began", soon),
+        events.subscribe("run.settled", soon),
+        ...changes.map((change) => change(soon)),
+    ];
+    // allow(product-polling): the heartbeat ic's keeper reads freshness off (stale after 3 minutes); every change is evented.
+    const timer = setInterval(() => void queue(true), REFRESH_MS);
     timer.unref();
     void tick();
     return {

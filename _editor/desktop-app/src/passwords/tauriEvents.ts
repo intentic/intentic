@@ -106,6 +106,7 @@ export const pollPasswordEvents = (listener: (event: PasswordsEvent) => void, { 
         if (stopped || reading || every === undefined) {
             return;
         }
+        // allow(product-polling): intentic-keyring's pipe answers questions and pushes nothing; read only while the window is seen, slower behind another, and at once when the reader comes back
         timer = setTimeout(() => void run(), Math.max(0, lastAt + every - Date.now()));
     };
     const run = async (): Promise<void> => {

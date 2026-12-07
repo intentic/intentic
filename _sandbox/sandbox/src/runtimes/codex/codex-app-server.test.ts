@@ -10,8 +10,8 @@ import { forgetNamespaceEntry, registerMountEntry } from "../../workload/namespa
 import { rootExecution } from "../../workload/agent-execution.testing.js";
 import { z } from "zod";
 import { CODEX_INPUT_LIMIT, CodexRpcError } from "./turn/codex-steering.js";
+import { requiredMcpMissing } from "./startup/required-mcp.js";
 import {
-    requiredMcpMissing,
     type AppServerNotification,
     type CodexAppServerConnector,
     type CodexEvent,
@@ -40,6 +40,12 @@ interface FakeAppServerOptions {
     readonly steeredTurnId?: string;
     // What mcpServerStatus/list reports for the server asked about, one answer per ask, the last repeating.
     readonly mcpStatus?: readonly string[];
+    // The startup states Codex then reports for that server (mcpServer/startupStatus/updated), in order: told to
+    // watchers right after the first status answer, or before it, as Codex may send one while the ask is in flight.
+    readonly mcpStartup?: readonly string[];
+    readonly mcpStartupBeforeAnswer?: boolean;
+    // The thread the startup reports name; the turn's own unless a test says otherwise.
+    readonly mcpStartupThread?: string;
 }
 
 const InputParamsSchema = z.object({ input: z.array(z.object({ text: z.string().optional() }).loose()).optional(), expectedTurnId: z.string().optional() }).loose();
@@ -66,6 +72,14 @@ const fakeAppServer = (incoming: readonly Incoming[], options: FakeAppServerOpti
     let active = false;
     let starts = 0;
     const accepted: unknown[] = [];
+    const watchers = new Set<(notification: AppServerNotification) => void>();
+    const reportStartup = (): void => {
+        for (const status of options.mcpStartup ?? []) {
+            for (const watcher of watchers) {
+                watcher({ method: "mcpServer/startupStatus/updated", params: { threadId: options.mcpStartupThread ?? "thr-new", name: "gate", status } });
+            }
+        }
+    };
     const connector: CodexAppServerConnector = async () => ({
         request: async (method, params) => {
             requests.push({ method, params });
@@ -92,6 +106,13 @@ const fakeAppServer = (incoming: readonly Incoming[], options: FakeAppServerOpti
             if (method === "mcpServerStatus/list") {
                 const asked = requests.filter((call) => call.method === method).length;
                 const status = options.mcpStatus?.[Math.min(asked, options.mcpStatus.length) - 1];
+                if (asked === 1) {
+                    if (options.mcpStartupBeforeAnswer === true) {
+                        reportStartup();
+                    } else {
+                        setImmediate(reportStartup);
+                    }
+                }
                 return { data: [{ name: "gate", runtimeStatus: status ?? null }] };
             }
             if (method === "turn/steer") {
@@ -109,6 +130,12 @@ const fakeAppServer = (incoming: readonly Incoming[], options: FakeAppServerOpti
             throw new Error(`unstubbed app-server request ${method}`);
         },
         notify: (method, params) => notices.push({ method, params }),
+        watch: (listener) => {
+            watchers.add(listener);
+            return () => {
+                watchers.delete(listener);
+            };
+        },
         messages: (async function* () {
             for (const message of incoming) {
                 if ("await" in message) {
@@ -129,7 +156,7 @@ const fakeAppServer = (incoming: readonly Incoming[], options: FakeAppServerOpti
             closed = true;
         },
     });
-    return { connector, requests, notices, answered, accepted, closed: () => closed };
+    return { connector, requests, notices, answered, accepted, closed: () => closed, watching: () => watchers.size };
 };
 
 const TRANSLATOR_CONFIG: NonNullable<CodexTurn["config"]> = {
@@ -1361,15 +1388,72 @@ test("a proposed plan is its own item", async () => {
 
 // The hooks' gate (codex-hooks.ts): Codex calls a hook's server without waiting for it, so the turn waits instead.
 test("a turn waits for a required server to connect before it starts, and does not start without it", async () => {
-    const ready = fakeAppServer([COMPLETED], { mcpStatus: ["starting", "connected"] });
-    await collect(createCodexAppServerRunner(ready.connector)({ ...turn(), requiredMcp: ["gate"] }));
-    const methods = ready.requests.map((call) => call.method);
-    expect(methods.filter((method) => method === "mcpServerStatus/list")).toHaveLength(2);
+    const connected = fakeAppServer([COMPLETED], { mcpStatus: ["connected"] });
+    await collect(createCodexAppServerRunner(connected.connector)({ ...turn(), requiredMcp: ["gate"] }));
+    const methods = connected.requests.map((call) => call.method);
+    expect(methods.filter((method) => method === "mcpServerStatus/list")).toHaveLength(1);
     expect(methods.indexOf("mcpServerStatus/list")).toBeLessThan(methods.indexOf("turn/start"));
+    expect(connected.watching()).toBe(0);
 
     const failed = fakeAppServer([COMPLETED], { mcpStatus: ["failed"] });
     await expect(collect(createCodexAppServerRunner(failed.connector)({ ...turn(), requiredMcp: ["gate"] }))).rejects.toThrow(requiredMcpMissing("gate", "failed"));
     expect(failed.requests.map((call) => call.method)).not.toContain("turn/start");
+});
+
+// Asked once: a server still starting is waited on through the startup Codex reports, never by asking again.
+test.each([
+    ["after the status answer", false],
+    ["while the status ask is in flight", true],
+])("a server still starting is waited on until Codex reports it ready, %s", async (_case, beforeAnswer) => {
+    const ready = fakeAppServer([COMPLETED], { mcpStatus: ["starting"], mcpStartup: ["starting", "ready"], mcpStartupBeforeAnswer: beforeAnswer });
+    await collect(createCodexAppServerRunner(ready.connector)({ ...turn(), requiredMcp: ["gate"] }));
+    const methods = ready.requests.map((call) => call.method);
+    expect(methods.filter((method) => method === "mcpServerStatus/list")).toHaveLength(1);
+    expect(methods).toContain("turn/start");
+    expect(ready.watching()).toBe(0);
+});
+
+test("a server whose startup Codex reports failed stops the turn before it starts", async () => {
+    const failed = fakeAppServer([COMPLETED], { mcpStatus: ["starting"], mcpStartup: ["failed"] });
+    await expect(collect(createCodexAppServerRunner(failed.connector)({ ...turn(), requiredMcp: ["gate"] }))).rejects.toThrow(requiredMcpMissing("gate", "failed"));
+    expect(failed.requests.map((call) => call.method)).not.toContain("turn/start");
+});
+
+test("a server that never reports ready on the turn's own thread stops the turn once the thirty seconds are over", async () => {
+    jest.useFakeTimers();
+    try {
+        // Another thread's server turning ready is not this turn's.
+        const silent = fakeAppServer([COMPLETED], { mcpStatus: ["starting"], mcpStartup: ["ready"], mcpStartupThread: "thr-other", mcpStartupBeforeAnswer: true });
+        const outcome = collect(createCodexAppServerRunner(silent.connector)({ ...turn(), requiredMcp: ["gate"] })).then(
+            () => "started",
+            (error: unknown) => (error instanceof Error ? error.message : String(error)),
+        );
+        await advanceTimersByTimeAsync(29_999);
+        expect(silent.requests.map((call) => call.method)).not.toContain("turn/start");
+        await advanceTimersByTimeAsync(1);
+        expect(await outcome).toBe(requiredMcpMissing("gate", "starting"));
+        // Asked once more at the deadline, in case it connected unreported.
+        expect(silent.requests.filter((call) => call.method === "mcpServerStatus/list")).toHaveLength(2);
+    } finally {
+        jest.useRealTimers();
+    }
+});
+
+test("a Codex that sends no startup reports still starts a server that connected, asked again only at the deadline", async () => {
+    jest.useFakeTimers();
+    try {
+        const unreported = fakeAppServer([COMPLETED], { mcpStatus: ["starting", "connected"] });
+        const outcome = collect(createCodexAppServerRunner(unreported.connector)({ ...turn(), requiredMcp: ["gate"] }));
+        await advanceTimersByTimeAsync(29_999);
+        expect(unreported.requests.filter((call) => call.method === "mcpServerStatus/list")).toHaveLength(1);
+        await advanceTimersByTimeAsync(1);
+        await outcome;
+        const methods = unreported.requests.map((call) => call.method);
+        expect(methods.filter((method) => method === "mcpServerStatus/list")).toHaveLength(2);
+        expect(methods).toContain("turn/start");
+    } finally {
+        jest.useRealTimers();
+    }
 });
 
 test("a hook of the turn's own that failed is reported with the call it was about; a subagent's or a finished one is not", async () => {

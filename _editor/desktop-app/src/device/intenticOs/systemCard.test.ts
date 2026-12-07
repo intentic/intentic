@@ -9,6 +9,7 @@ import {
     endOf,
     endSaidOf,
     foldRun,
+    failedUpdateOf,
     healthOf,
     isolationOf,
     nextChannelOf,
@@ -133,12 +134,31 @@ describe(`the boot's health and isolation`, () => {
     });
 });
 
+describe(`an update that failed here`, () => {
+    it(`names the version that failed and was gone back from, and nothing when none did or ic is older`, () => {
+        expect(failedUpdateOf(BOOTED)).toBeUndefined();
+        expect(failedUpdateOf({ ...BOOTED, failedUpdate: null })).toBeUndefined();
+        expect(failedUpdateOf({ ...BOOTED, failedUpdate: { version: `2026.10.14.0`, digest: `sha256:b`, at: 1 } })).toEqual({ version: `2026.10.14.0` });
+        expect(failedUpdateOf({ ...BOOTED, failedUpdate: { version: null, digest: `sha256:b`, at: 1 } })).toEqual({ version: undefined });
+    });
+});
+
 describe(`what a check for updates found`, () => {
     it(`offers a newer version, says when there is none, and nothing before a check`, () => {
         expect(checkSaidOf(undefined, BOOTED)).toBeUndefined();
         expect(checkSaidOf({ available: true, version: `2026.10.20.0`, digest: `sha256:c` }, BOOTED)).toEqual({ kind: `available`, version: `2026.10.20.0` });
         expect(checkSaidOf({ available: true, version: null, digest: null }, BOOTED)).toEqual({ kind: `available`, version: undefined });
         expect(checkSaidOf({ available: false, version: null, digest: null }, BOOTED)).toEqual({ kind: `current` });
+        expect(checkSaidOf({ available: false, version: null, digest: null, failed: null }, BOOTED)).toEqual({ kind: `current` });
+    });
+
+    it(`says the newest version failed here rather than that this computer is up to date`, () => {
+        const failed = { version: `2026.10.14.0`, digest: `sha256:b` };
+        expect(checkSaidOf({ available: false, version: null, digest: null, failed }, BOOTED)).toEqual({ kind: `failed`, version: `2026.10.14.0` });
+        expect(checkSaidOf({ available: false, version: null, digest: null, failed: { ...failed, version: null } }, BOOTED)).toEqual({
+            kind: `failed`,
+            version: undefined,
+        });
     });
 
     it(`offers nothing to download when the version it found is already staged`, () => {

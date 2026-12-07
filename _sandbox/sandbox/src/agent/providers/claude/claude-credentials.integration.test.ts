@@ -3,7 +3,7 @@ import { mkdir, readFile, stat, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { pino } from "pino";
-import { stubGlobal, unstubAllGlobals, waitFor, SETTLES } from "@intentic/testing/bun";
+import { advanceTimersByTimeAsync, stubGlobal, unstubAllGlobals, waitFor, SETTLES } from "@intentic/testing/bun";
 import {
     buildAuthorizeUrl,
     type ClaudeStore,
@@ -14,12 +14,12 @@ import {
     fileClaudeStore,
     newAccount,
     renameAccount,
-    startClaudeRefresh,
     type StoredAccount,
     toAccount,
     TokenRequestError,
     type TokenSet,
 } from "./claude-credentials.js";
+import { startClaudeRefresh } from "./claude-refresh.js";
 
 const silent = pino({ level: "silent" });
 
@@ -376,6 +376,46 @@ test("stopping the refresh loop unhooks the release trigger", async () => {
     release();
     await new Promise((resolve) => setTimeout(resolve, 10));
     expect(store.current()?.accessToken).toBe("held");
+});
+
+// The look is timed to when a token next wants one, never a clock ticking past it (2026-12-07).
+test("the next look waits for the token's quiet-gap window: nothing before it, a rotation once it opens, then quiet", async () => {
+    jest.useFakeTimers();
+    try {
+        const store = memoryStore(stored({ accessToken: "early", refreshToken: "r", expiresAt: Date.now() + 4 * 60 * 60_000 + 60_000 }));
+        let refreshed = 0;
+        const stop = startClaudeRefresh(store, 5 * 60_000, async () => {
+            refreshed += 1;
+            return { accessToken: "rotated", expiresAt: Date.now() + 8 * 60 * 60_000 };
+        });
+        await advanceTimersByTimeAsync(50_000);
+        expect(refreshed).toBe(0);
+        await advanceTimersByTimeAsync(20_000);
+        expect(store.current()?.accessToken).toBe("rotated");
+        // The new token's window opens four hours on; nothing is read or refreshed before then.
+        await advanceTimersByTimeAsync(3 * 60 * 60_000);
+        expect(refreshed).toBe(1);
+        stop();
+    } finally {
+        jest.useRealTimers();
+    }
+});
+
+test("a sign-in written while the refresh runs is planned for at once", async () => {
+    const dir = storeDir();
+    const store = fileClaudeStore(dir, silent);
+    let refreshed = 0;
+    const stop = startClaudeRefresh(store, 60 * 60_000, async () => {
+        refreshed += 1;
+        return { accessToken: "rotated", expiresAt: Date.now() + 8 * 60 * 60_000 };
+    });
+    try {
+        // Already inside its quiet-gap window when it lands: the write itself brings the look that rotates it.
+        await store.write({ id: "acct-new", connectedAt: 1, accessToken: "signed-in", refreshToken: "r", expiresAt: Date.now() + 60 * 60_000 });
+        await waitFor(() => expect(refreshed).toBe(1), SETTLES);
+    } finally {
+        stop();
+    }
 });
 
 describe("the token endpoint", () => {

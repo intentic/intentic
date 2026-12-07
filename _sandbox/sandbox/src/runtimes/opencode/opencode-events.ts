@@ -1,5 +1,5 @@
 import type { OpenCodeClient, OpenCodeEvent } from "@opencode/client";
-import { sleep, within } from "@intentic/base/async";
+import { sleep, unlessAborted, within } from "@intentic/base/async";
 
 // One server's event stream, read once and handed to every listener. OpenCode 2 publishes a single stream for the whole
 // server, every directory and session on it, live only: what happens while nobody is subscribed is never sent again.
@@ -24,6 +24,68 @@ export interface OpenCodeEvents {
     // reported to `ended`: the caller already knows.
     readonly lose: (reason: Error) => void;
 }
+
+// What a wait on the server's own state ended on: the answer, the time up first, or the stream gone first.
+export type LookOutcome<T> = { readonly kind: "found"; readonly value: T } | { readonly kind: "expired" } | { readonly kind: "lost" };
+
+/**
+ * Asks `look` now, then again each time an event `concerns` it, and whenever the stream reopened (what went by while it
+ * was down was never heard), until it answers with a value, `timeoutMs` passes, or the stream is lost. Listening starts
+ * before the first ask, so a change that lands while it is in flight is asked about again rather than missed. Nothing
+ * runs between events: what OpenCode says changed is what is asked about. A `look` that throws ends the wait with it.
+ */
+export const lookOnEvents = async <T>(
+    events: Pick<OpenCodeEvents, "listen">,
+    concerns: (event: OpenCodeEvent) => boolean,
+    look: () => Promise<T | undefined>,
+    timeoutMs: number,
+): Promise<LookOutcome<T>> => {
+    let due = true;
+    let lost = false;
+    let wake = (): void => {};
+    const nudge = (): void => {
+        due = true;
+        wake();
+    };
+    const unlisten = events.listen({
+        event: (event) => {
+            if (concerns(event)) {
+                nudge();
+            }
+        },
+        resumed: nudge,
+        lost: () => {
+            lost = true;
+            wake();
+        },
+    });
+    const expiry = new AbortController();
+    const deadline = setTimeout(() => expiry.abort(), timeoutMs);
+    try {
+        for (;;) {
+            if (due) {
+                due = false;
+                // each ask follows the event that made it due
+                const value = await look();
+                if (value !== undefined) {
+                    return { kind: "found", value };
+                }
+                continue;
+            }
+            if (lost) {
+                return { kind: "lost" };
+            }
+            if (expiry.signal.aborted) {
+                return { kind: "expired" };
+            }
+            await unlessAborted(new Promise<void>((resolve) => (wake = resolve)), expiry.signal, undefined);
+            wake = () => {};
+        }
+    } finally {
+        clearTimeout(deadline);
+        unlisten();
+    }
+};
 
 // How long the stream gets to say it is connected; a server that has printed its address answers within milliseconds.
 const CONNECT_TIMEOUT_MS = 15_000;
@@ -110,10 +172,9 @@ export const openEventStream = async (
             return error instanceof Error ? error : new Error(String(error));
         }
     };
-    // One subscription to the end, then another while the server runs and tries remain; a stream that came back and said
-    // so starts its count of tries again.
     void (async () => {
         let reopens = 0;
+        // allow(product-polling): one subscription to the end, then another after a backoff while the server runs and tries remain (a stream that came back and said so starts its count again): a retry after a failure, never a look
         for (;;) {
             const failure = await subscribeOnce();
             if (!reopening) {
@@ -125,7 +186,8 @@ export const openEventStream = async (
             }
             reopens += 1;
             reopening = true;
-            await sleep(REOPEN_BACKOFF_MS * reopens);
+            // Cut short by a close, which the check below then reads.
+            await sleep(REOPEN_BACKOFF_MS * reopens, { signal: stop.signal });
             if (closed) {
                 return;
             }

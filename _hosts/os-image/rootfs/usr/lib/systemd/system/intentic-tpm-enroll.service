@@ -1,12 +1,13 @@
 # An install with an encrypted root (the installer's kickstart) leaves a one-time passphrase in
-# /etc/intentic/luks-initial-key. On the first boot this binds the disk to this machine's TPM2, prints a recovery key
-# once on the console, and removes the one-time passphrase: from then on the disk unlocks itself on this machine and
-# nowhere else. Without that file (an unencrypted install, a VM image) it does nothing.
+# /etc/intentic/luks-initial-key. On the first boot this binds the disk to this machine's TPM2, enrolls a recovery key
+# and keeps it, readable by root alone, in /var/lib/intentic-os-recovery/ until the owner says it is written down
+# (`ic os recovery`), and removes the one-time passphrase: from then on the disk unlocks itself on this machine and
+# nowhere else. A machine encrypted before the key was kept gets one the same way, unlocking through its TPM. On an
+# unencrypted machine (a VM image), or once the key is kept or handed over, it finds nothing to do.
 [Unit]
-Description=Bind the encrypted root to this machine's TPM2
-ConditionPathExists=/etc/intentic/luks-initial-key
+Description=Bind the encrypted root to this machine's TPM2 and keep its recovery key
 After=local-fs.target
-Before=intentic-pair.service getty@tty1.service greetd.service
+Before=intentic-pair.service getty@tty1.service greetd.service intentic-boot-password.service
 
 [Service]
 Type=oneshot

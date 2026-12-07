@@ -8,7 +8,7 @@ import { z } from "zod";
 import { baseDir } from "../../config.js";
 
 /* WHAT THE AGENT AND intentic-remoted SAY TO EACH OTHER THROUGH FILES (2026-11-20). The agent writes `remoted.json`,
-   which remoted re-reads within 500 ms of a change: one uplink per link, what each allows (people's three switches, the
+   which remoted re-reads the moment it is renamed into place (a watch on its folder; every 500 ms only where none can be made): one uplink per link, what each allows (people's three switches, the
    sandbox's two hearing ones and its camera one), the person's pause, and the
    moment before which every person is dropped. remoted answers with a status line on its stdout whenever anything in it
    changes, which the agent keeps as `remoted-status.json` for `intentic-machine remote status`. Both live beside the

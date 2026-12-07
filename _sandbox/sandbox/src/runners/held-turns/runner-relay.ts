@@ -142,6 +142,7 @@ const awaitRunner = async (
     tried: RunnerClient | undefined,
     clock: { readonly downAt: number; readonly deadline: number },
 ): Promise<RunnerClient | "down" | undefined> => {
+    // allow(product-polling): the runner's reconnect is awaited as an event; past the down line its machine is asked once a minute, which pushes nothing.
     for (;;) {
         const now = Date.now();
         const until = context.hostAnswering === undefined ? clock.deadline : Math.min(clock.deadline, now < clock.downAt ? clock.downAt : now + AWAKE_RECHECK_MS);

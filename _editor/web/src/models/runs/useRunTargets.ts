@@ -8,6 +8,7 @@ import { rpcKey, rpcPrefix } from "../../lib/queryKeys";
 import { type ProcedureOutput, sandboxRpc } from "../../client/sandbox/sandboxRpc";
 import { useSandboxQuery } from "../../client/sandbox/useSandboxQuery";
 import { useOperations } from "../../workbench/operations/operations";
+import { onScreen } from "../../workbench/window/onScreen";
 import { useTerminalPanel } from "../terminal/useTerminalPanel";
 
 // What one computer answers about what runs on it.
@@ -132,6 +133,7 @@ export function useEveryDeviceRuns(devices: Ref<readonly string[]>, active: Ref<
             return Object.fromEntries(lists);
         },
         enabled: computed(() => active.value && devices.value.length > 0),
+        // allow(product-polling): what runs on the owner's computers, which answer only when asked; Vue Query pauses it out of sight
         refetchInterval: pollMs,
     });
     return {
@@ -147,6 +149,8 @@ export function useRunLog(device: Ref<string | undefined>, id: Ref<string | unde
     let since: number | undefined;
     let timer: ReturnType<typeof setTimeout> | undefined;
     let generation = 0;
+    // The read left waiting while the window was out of sight, taken up the moment it is back.
+    let parked: number | undefined;
 
     const read = async (mine: number): Promise<void> => {
         const where = device.value;
@@ -175,13 +179,26 @@ export function useRunLog(device: Ref<string | undefined>, id: Ref<string | unde
             }
             failure.value = errorMessage(error);
         }
+        if (!onScreen.value) {
+            parked = mine;
+            return;
+        }
+        // allow(product-polling): a log on one of the owner's computers, read only when asked; parked out of sight
         timer = setTimeout(() => void read(mine), LOG_POLL_MS);
     };
 
     const stop = (): void => {
         generation += 1;
+        parked = undefined;
         clearTimeout(timer);
     };
+
+    watch(onScreen, (shown) => {
+        if (shown && parked === generation) {
+            parked = undefined;
+            void read(generation);
+        }
+    });
 
     watch(
         [device, id, open],

@@ -1,4 +1,6 @@
-import { computed, type ComputedRef, ref } from "vue";
+import { focusManager } from "@tanstack/vue-query";
+import { computed, type ComputedRef, ref, watch } from "vue";
+import { followClockVisibility } from "@intentic/ui/async";
 import { DESKTOP_SHOWN_EVENT, type DesktopShownEvent } from "../../app/environments/desktop";
 import { followPushVisibility } from "../../lib/pushInvalidation";
 
@@ -18,8 +20,20 @@ const shown = ref(true);
 export const onScreen: ComputedRef<boolean> = computed(() => visible.value && shown.value);
 
 // A push reads nothing while the window is out of sight (lib/pushInvalidation.ts); told from here, since lib may not
-// import the workbench.
+// import the workbench. The kit's readout clocks (useNow) stand still out of sight on the same word.
 followPushVisibility(onScreen);
+followClockVisibility(onScreen);
+
+// Vue Query's own idea of "seen", which gates every `refetchInterval` (no read while unfocused) and refetches what went
+// stale on the way back: by default the document's visibility alone, which a window the desktop app hid in the tray
+// never loses, so its kept polls went on reading all day. Only a change is said, so loading this module refetches
+// nothing; a window that starts hidden says so at once.
+focusManager.setEventListener((setFocused) => {
+    if (!onScreen.value) {
+        setFocused(false);
+    }
+    return watch(onScreen, (seen) => setFocused(seen));
+});
 
 /** The app's word on whether this window is shown; exported for tests, which have no app to say it. */
 export const receiveDesktopShown = (said: boolean): void => {

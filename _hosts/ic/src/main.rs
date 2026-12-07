@@ -157,6 +157,14 @@ enum OsCommand {
     Screen(ScreenCommand),
     /// The desktop system bar (i3bar JSON stream with click events)
     Bar,
+    /// Follow the network, the sound, the battery, a staged update and the screen lock: the whole state as one line, then
+    /// a line each time any of it changes, read on the system's own events (no polling). What the desktop's bar draws
+    Watch {
+        /// One line of JSON per state: {"network","sound","power","updateStaged","lock"}; every human line goes to
+        /// stderr
+        #[arg(long)]
+        json: bool,
+    },
     /// The optional screen PIN and automatic screen lock
     #[command(subcommand)]
     Lock(LockCommand),
@@ -247,6 +255,21 @@ enum OsCommand {
     /// USB drives and memory cards: list them, copy one into a sandbox, eject it
     #[command(subcommand)]
     Drives(OsDrivesCommand),
+    /// The encrypted disk's recovery key, kept until the owner says it is written down, and the boot menu's password
+    #[command(subcommand)]
+    Recovery(OsRecoveryCommand),
+}
+
+#[derive(Subcommand)]
+enum OsRecoveryCommand {
+    /// Print the disk's recovery key (while it is kept) and the boot menu's password; root's, through sudo otherwise
+    Show {
+        /// One line of JSON: {"recoveryKeys":[{"volume","uuid","key"}],"createdAt","acknowledged","bootMenu"}
+        #[arg(long)]
+        json: bool,
+    },
+    /// The owner has written the recovery key down: overwrite and delete the copy this machine keeps
+    Acknowledge,
 }
 
 #[derive(Subcommand)]
@@ -1935,6 +1958,7 @@ fn allowed_during_a_move(command: &Command) -> bool {
         Command::Docker(DockerCommand::Prepare { dry_run, .. }) => *dry_run,
         // The lock screen's check reads nothing of an engine, and refusing it would keep the owner out of their screen.
         Command::Os(OsCommand::Lock(LockCommand::Check | LockCommand::Status { .. })) => true,
+        Command::Os(OsCommand::Recovery(OsRecoveryCommand::Show { .. })) => true,
         _ => false,
     }
 }
@@ -1980,6 +2004,7 @@ fn run_os(command: OsCommand) -> util::Result<()> {
         OsCommand::Bar => Err(util::Fail(
             "The desktop system bar requires Intentic OS on Linux.".to_string(),
         )),
+        OsCommand::Watch { json } => os::watch::run(json),
         OsCommand::Lock(command) => match command {
             LockCommand::Status { json } => os::lock::status(json),
             LockCommand::SetPin => os::lock::set_pin(),
@@ -2051,6 +2076,8 @@ fn run_os(command: OsCommand) -> util::Result<()> {
             }),
             OsDrivesCommand::Eject { device } => os::drives::eject(&device),
         },
+        OsCommand::Recovery(OsRecoveryCommand::Show { json }) => os::recovery::show(json),
+        OsCommand::Recovery(OsRecoveryCommand::Acknowledge) => os::recovery::acknowledge(),
     }
 }
 
@@ -2899,6 +2926,14 @@ mod tests {
         assert!(matches!(
             os(&["drives", "eject", "/dev/sdb1"]),
             OsCommand::Drives(OsDrivesCommand::Eject { device }) if device == "/dev/sdb1"
+        ));
+        assert!(matches!(
+            os(&["recovery", "show", "--json"]),
+            OsCommand::Recovery(OsRecoveryCommand::Show { json: true })
+        ));
+        assert!(matches!(
+            os(&["recovery", "acknowledge"]),
+            OsCommand::Recovery(OsRecoveryCommand::Acknowledge)
         ));
         for refused in [
             // A password on the command line is not a flag ic has.

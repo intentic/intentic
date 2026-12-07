@@ -128,6 +128,7 @@ const startHeartbeat = (
     answered: (pinged: Pinged) => void,
     failed: (fields: ReturnType<typeof peerFailureFields>) => void,
 ): NodeJS.Timeout =>
+    // allow(product-polling): a heartbeat: a half-open socket neither answers nor closes, so only an unanswered ping tells a peer is gone.
     setInterval(() => {
         void client
             .ping(undefined, { signal: AbortSignal.timeout(heartbeatMs) })

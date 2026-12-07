@@ -102,6 +102,7 @@ const landed = async (id: AgentProvider, ticket: number): Promise<void> => {
 
 // Watches the attempt itself, not the account list: a list that already named an account says nothing about this one.
 const watchAttempt = async (id: AgentProvider, ticket: number, start: LoginStart): Promise<void> => {
+    // allow(product-polling): a provider's sign-in completes on its own site; the daemon learns it from the callback, and this asks until the attempt lands, fails or expires
     while (live(id, ticket)) {
         if (Date.now() > start.expiresAt) {
             put(id, { phase: `failed`, error: t(`chat.computer.harness.timedOut`) });

@@ -108,6 +108,8 @@ const idleClock = (
         let waited = 0;
         const wait = (): void => {
             const next = Math.min(step, idleMs - waited);
+            // allow(product-polling): only while an idle model process holds memory, at most idleMs / shortIdleMs looks; the
+            // daemon's room is a reading it offers no push for, and the next phrase ends the spell at once.
             timer = setTimeout(() => void look(next), next);
             timer.unref?.();
         };

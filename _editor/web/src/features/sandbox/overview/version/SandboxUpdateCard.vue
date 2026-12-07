@@ -141,7 +141,7 @@ const parkedReady = computed(() => {
     const until = info.value?.lastUpdate?.keepUntil;
     return until !== undefined && until > Date.now();
 });
-const clock = useNow(parkedReady);
+const clock = useNow(parkedReady, 60_000);
 const minute = computed(() => Math.floor(clock.value / 60_000));
 // Whether there is a way back from here at all: the platform's word for a hosted sandbox; for one on the owner's own,
 // the image the last swap replaced or the version it parked, and a machine to run the rollback on.

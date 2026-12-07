@@ -1,0 +1,20 @@
+#!/bin/sh
+# Once, on a machine from before 2026-12-07 (intentic-nm-profiles.service says why): NetworkManager's profiles move from
+# /etc to /var/lib/NetworkManager/system-connections, where it keeps them now. A profile already there by the same name
+# wins, and the one in /etc stays where it is rather than being lost. Each is copied whole before its original goes, so
+# a power cut leaves it in one place or both, never in neither.
+set -eu
+from=/etc/NetworkManager/system-connections
+to=/var/lib/NetworkManager/system-connections
+mkdir -p "$to"
+chmod 0700 "$to"
+for file in "$from"/*; do
+    [ -f "$file" ] || continue
+    name=${file##*/}
+    [ -e "$to/$name" ] && continue
+    cp -p "$file" "$to/.$name.moving"
+    mv "$to/.$name.moving" "$to/$name"
+    rm -f "$file"
+done
+# Labelled as NetworkManager's state rather than as the /etc files they were copied from.
+restorecon -R "$to" 2>/dev/null || true

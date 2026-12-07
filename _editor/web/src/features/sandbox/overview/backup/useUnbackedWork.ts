@@ -11,11 +11,13 @@ import { holdsWork, onlyStarter, starterStateOf } from "./madeWork";
 // repository in it pointing at a remote. Both halves matter — a fresh sandbox has no remote either, and telling somebody
 // to connect a repository before they have made anything is a nag about nothing.
 
-// Repo/ref events and publishing invalidate this read; polling also catches remote edits made outside the app.
-const REMOTES_POLL_MS = 5 * 60_000;
+// Read again on /events `refsChanged` (systemEvents.ts), which the daemon's ref watch also sends when a repository's
+// config moves: a remote added, removed or repointed from a terminal, no ref touched. Reconnecting reads it again too.
+// It used to be read every five minutes besides.
+const REMOTES_STALE_MS = 5 * 60_000;
 
 export function useUnbackedWork() {
-    const { query } = useSandboxQuery({ ...rpcQuery(`git.remoteRepos`), refetchInterval: REMOTES_POLL_MS, staleTime: REMOTES_POLL_MS });
+    const { query } = useSandboxQuery({ ...rpcQuery(`git.remoteRepos`), staleTime: REMOTES_STALE_MS });
 
     // Undefined while unread: "no repository has a remote" and "nobody has looked" are the difference between a
     // standing warning and a lie, and this one draws a warning.
@@ -37,8 +39,8 @@ export function useUnbackedWork() {
     const starterOnly = computed(() => remotes.value?.length === 0 && onlyStarter(names.value));
     const { query: log } = useSandboxQuery({
         ...rpcQuery(`git.log`, { repo: STARTER_REPO, limit: 1 }),
+        // A commit on it moves its refs, and `refsChanged` reads this again.
         enabled: starterOnly,
-        refetchInterval: REMOTES_POLL_MS,
     });
     const { query: changes } = useSandboxQuery({ ...rpcQuery(`git.changes`), enabled: starterOnly });
     const starter = computed(() =>

@@ -3,7 +3,7 @@ use std::fs::{self, File};
 use std::os::unix::fs::{FileTypeExt, PermissionsExt};
 use std::path::{Path, PathBuf};
 use std::sync::atomic::{AtomicBool, Ordering};
-use std::sync::{Arc, Mutex};
+use std::sync::{mpsc, Arc, Mutex};
 use std::time::Duration;
 
 use intentic_sway_ipc as ipc;
@@ -18,6 +18,12 @@ mod wayland;
 /* ic os screen serve grants per-sandbox security-context-v1 Wayland sockets only after owner opt-in in screen-allowed.json.
  * Read-only socket-folder mounts let allow/deny take effect without recreate; contexts block protocols for reading/driving other windows.
  * Reject fullscreen to preserve the amber sandbox frame/name. If the sway watch fails, close sockets and no-longer-allowed windows.
+ *
+ * WHEN IT LOOKS (2026-12-07). The service looks again only when something that decides what it serves changes: Docker's
+ * container events (one `docker events` child: a sandbox made, started, stopped, removed, renamed), the grants file and
+ * each served socket's folder (inotify), and its own watch on sway falling. A pass that failed (sway's subscription,
+ * Docker's listing) is tried again after a backoff from 1 s to a minute. Until then it looked every 3 s for the whole
+ * session, two `docker` processes and a status file each time, about 57k processes a day on a machine nobody touched.
  *
  * THE OWNER'S OWN APPS (2026-12-07). The owner's everyday browser lives in a sandbox too, and the rules above made it a
  * stranger on its own screen: no keyboard as it opens, never fullscreen, an amber title over every window. A sandbox the
@@ -43,8 +49,45 @@ pub fn engine_for(trusted: bool) -> &'static str {
     }
 }
 
-const POLL: Duration = Duration::from_secs(3);
 const DOCKER_LIMIT: Duration = Duration::from_secs(20);
+/// The longest the service waits before trying again what failed (sway's subscription, Docker's listing).
+const LONGEST_RETRY: Duration = Duration::from_secs(60);
+/// A burst of events (a sandbox recreated is a die, a destroy, a create and a start) is looked at once, this long after
+/// it goes quiet, or this long after it began.
+const QUIET: Duration = Duration::from_millis(50);
+const BURST_MOST: Duration = Duration::from_millis(250);
+
+/// What wakes the service to look again.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+enum Wake {
+    /// A sandbox's container was made, started, stopped, removed or renamed (`docker events`), or Docker came back.
+    Docker,
+    /// The owner's grants changed (screen-allowed.json, by `ic os screen allow|deny`).
+    Grants,
+    /// The watch on sway's windows fell.
+    Sway,
+    /// Something changed in a served sandbox's socket folder: its socket gone, it seems, so it is served afresh.
+    Socket,
+}
+
+/// Docker's word on containers, the events a sandbox's screen socket follows: one line each, nothing of it read.
+const DOCKER_EVENTS: [&str; 15] = [
+    "events",
+    "--filter",
+    "type=container",
+    "--filter",
+    "event=create",
+    "--filter",
+    "event=start",
+    "--filter",
+    "event=die",
+    "--filter",
+    "event=destroy",
+    "--filter",
+    "event=rename",
+    "--format",
+    "{{.Action}}",
+];
 
 /// The session's runtime folder for the screen sockets. The directory, rather than its socket, is mounted into a
 /// sandbox: a listener replaced after a sway restart then reaches containers already running. Only security-context
@@ -272,18 +315,25 @@ type Served = Arc<Mutex<BTreeMap<String, (Sandbox, wayland::Listener)>>>;
 /// Subscribe to sway's window events and hold every new or changed sandbox window to its rules on a thread of its
 /// own, so a fullscreen request is taken back as sway reports it rather than at the next look. Returns once the
 /// subscription stands; `watching` goes false, and every socket closes, the moment it falls.
-fn watch(paths: &Paths, sway: &Path, served: &Served, watching: &Arc<AtomicBool>) -> Result<()> {
+fn watch(
+    paths: &Paths,
+    sway: &Path,
+    served: &Served,
+    watching: &Arc<AtomicBool>,
+    wake: &mpsc::Sender<Wake>,
+) -> Result<()> {
     let mut events = ipc::subscribe(sway, &["window"]).map_err(|err| {
         Fail(format!(
             "The screen service could not watch sway's windows: {err}."
         ))
     })?;
     watching.store(true, Ordering::SeqCst);
-    let (paths, sway, served, watching) = (
+    let (paths, sway, served, watching, wake) = (
         paths.clone(),
         sway.to_path_buf(),
         Arc::clone(served),
         Arc::clone(watching),
+        wake.clone(),
     );
     std::thread::spawn(move || {
         while let Ok((kind, event)) = ipc::read_frame(&mut events) {
@@ -291,9 +341,11 @@ fn watch(paths: &Paths, sway: &Path, served: &Served, watching: &Arc<AtomicBool>
                 enforce(&sway, &window_rules(&event["container"], &grants(&paths)));
             }
         }
-        // Closed before the flag drops, so no socket outlives the rules even for the main loop's next tick.
+        // Closed before the flag drops, so no socket outlives the rules even for a moment.
         served.lock().expect("served").clear();
         watching.store(false, Ordering::SeqCst);
+        // The main loop wakes to it: sway gone means the compositor is too, which its next roundtrip finds.
+        let _ = wake.send(Wake::Sway);
     });
     Ok(())
 }
@@ -588,79 +640,136 @@ fn serve_session(paths: &Paths) -> Result<()> {
     let mut compositor = wayland::Compositor::connect()?;
     let served: Served = Arc::default();
     let watching = Arc::new(AtomicBool::new(false));
+    let (wake, woken) = mpsc::channel();
+    follow_docker(wake.clone());
+    let grants_folder = grants_file(paths)
+        .parent()
+        .map(Path::to_path_buf)
+        .unwrap_or_default();
+    let folders = super::events::watch_dirs(vec![(grants_folder, Wake::Grants)], wake.clone());
+    if folders.is_none() {
+        crate::ui::warn("the owner's screen grants and sockets cannot be watched here, so a change shows with Docker's next event");
+    }
+    let mut retry = Duration::ZERO;
+    // allow(product-polling): each pass blocks on what can change what is served (Docker's container events, the
+    // grants file, a served socket's folder, sway's watch falling); the one timer is the retry after sway's subscription or Docker's listing
+    // failed, backing off from 1 s to a minute, since nothing announces that they answer again.
     loop {
-        // Roundtrips notice a dead compositor even on an otherwise idle machine. The wrapper starts us again with
-        // the next session; dropping each close endpoint stops sway accepting through that listener.
+        // The roundtrip finds a compositor gone (the wrapper starts us again with the next session); dropping each
+        // close endpoint stops sway accepting through that listener.
         compositor.sync()?;
-        if !watching.load(Ordering::SeqCst) {
-            served.lock().expect("served").clear();
-            if let Err(err) = watch(paths, &sway, &served, &watching) {
-                record(paths, &body(Some(&err.0), Vec::new()))?;
-                std::thread::sleep(POLL);
-                continue;
-            }
-        }
-        let grants = grants(paths);
-        // Every look also squares the windows already open with the rules: those from before a (re)subscription, and
-        // a sandbox's windows once its owner has stopped letting it draw, or stopped trusting it.
-        if let Ok(tree) = ipc::request(&sway, ipc::GET_TREE, "") {
-            enforce(&sway, &tree_rules(&tree, &grants));
-        }
-        let (seen, inspected) = match look() {
-            Ok(found) => found,
-            Err(err) => {
-                served.lock().expect("served").clear();
-                record(paths, &body(Some(&err.0), Vec::new()))?;
-                std::thread::sleep(POLL);
-                continue;
-            }
-        };
-        let wanted = wanted(&seen, &inspected, &grants);
-        {
-            let mut served = served.lock().expect("served");
-            let current: BTreeMap<String, Sandbox> = served
-                .iter()
-                .map(|(slug, (sandbox, _))| (slug.clone(), sandbox.clone()))
-                .collect();
-            let present = current
-                .keys()
-                .filter(|slug| directory(paths, slug).is_ok_and(|dir| socket_exists(&dir)))
-                .cloned()
-                .collect();
-            let (remove, start) = changes(&wanted, &current, &present);
-            for slug in remove {
-                served.remove(&slug);
-            }
-            // A watch that fell since the check above has cleared the map: open nothing until it stands again.
-            if watching.load(Ordering::SeqCst) {
-                for sandbox in start {
-                    let result = prepare_directory(paths, &sandbox.slug)
-                        .and_then(|dir| compositor.listen(&dir, &sandbox));
-                    match result {
-                        Ok(listener) => {
-                            served.insert(sandbox.slug.clone(), (sandbox, listener));
-                        }
-                        Err(err) => crate::ui::warn(&format!(
-                            "{} has no screen socket: {}",
-                            sandbox.slug, err.0
-                        )),
-                    }
+        let looked = look_once(paths, &sway, &served, &watching, &wake, &mut compositor);
+        // Each served socket's folder, so a socket removed is served afresh at once rather than at the next event.
+        if let Some(folders) = &folders {
+            for slug in served.lock().expect("served").keys() {
+                if let Ok(dir) = directory(paths, slug) {
+                    folders.add(dir, Wake::Socket);
                 }
             }
-            let live: BTreeSet<&String> = served.keys().collect();
-            record(
-                paths,
-                &body(
-                    None,
-                    rows(&seen, &grants, |sandbox| {
-                        live.contains(&sandbox.slug)
-                            && directory(paths, &sandbox.slug).is_ok_and(|dir| socket_exists(&dir))
-                    }),
-                ),
-            )?;
         }
-        std::thread::sleep(POLL);
+        match looked {
+            Ok(()) => retry = Duration::ZERO,
+            Err(err) => {
+                record(paths, &body(Some(&err.0), Vec::new()))?;
+                retry = (retry * 2).clamp(Duration::from_secs(1), LONGEST_RETRY);
+            }
+        }
+        let woke = if retry.is_zero() {
+            woken.recv().ok()
+        } else {
+            match woken.recv_timeout(retry) {
+                Ok(why) => Some(why),
+                Err(mpsc::RecvTimeoutError::Timeout) => Some(Wake::Docker),
+                Err(mpsc::RecvTimeoutError::Disconnected) => None,
+            }
+        };
+        // Never while this function holds `wake`; said rather than unwrapped.
+        if woke.is_none() {
+            return Ok(());
+        }
+        super::events::coalesce(&woken, QUIET, BURST_MOST, |_| {});
     }
+}
+
+/// Follow Docker's container events, each one a wake; Docker's restart ends the stream, and its start again is a wake.
+fn follow_docker(wake: mpsc::Sender<Wake>) {
+    super::events::follow_lines(
+        "docker events",
+        || crate::docker::command(&DOCKER_EVENTS),
+        move |said| match said {
+            super::events::Said::Started | super::events::Said::Line(_) => {
+                wake.send(Wake::Docker).is_ok()
+            }
+            super::events::Said::Missing => {
+                crate::ui::warn("docker is not here, so no sandbox is seen starting");
+                false
+            }
+        },
+    );
+}
+
+/// One look: the watch on sway's windows standing, the windows already open squared with the rules, and the sockets
+/// served squared with the sandboxes that run and may draw. Err when sway's watch or Docker's listing failed.
+fn look_once(
+    paths: &Paths,
+    sway: &Path,
+    served: &Served,
+    watching: &Arc<AtomicBool>,
+    wake: &mpsc::Sender<Wake>,
+    compositor: &mut wayland::Compositor,
+) -> Result<()> {
+    if !watching.load(Ordering::SeqCst) {
+        served.lock().expect("served").clear();
+        watch(paths, sway, served, watching, wake)?;
+    }
+    let grants = grants(paths);
+    // Every look also squares the windows already open with the rules: those from before a (re)subscription, and
+    // a sandbox's windows once its owner has stopped letting it draw, or stopped trusting it.
+    if let Ok(tree) = ipc::request(sway, ipc::GET_TREE, "") {
+        enforce(sway, &tree_rules(&tree, &grants));
+    }
+    let (seen, inspected) = look().inspect_err(|_| served.lock().expect("served").clear())?;
+    let wanted = wanted(&seen, &inspected, &grants);
+    let mut served = served.lock().expect("served");
+    let current: BTreeMap<String, Sandbox> = served
+        .iter()
+        .map(|(slug, (sandbox, _))| (slug.clone(), sandbox.clone()))
+        .collect();
+    let present = current
+        .keys()
+        .filter(|slug| directory(paths, slug).is_ok_and(|dir| socket_exists(&dir)))
+        .cloned()
+        .collect();
+    let (remove, start) = changes(&wanted, &current, &present);
+    for slug in remove {
+        served.remove(&slug);
+    }
+    // A watch that fell since the check above has cleared the map: open nothing until it stands again.
+    if watching.load(Ordering::SeqCst) {
+        for sandbox in start {
+            let result = prepare_directory(paths, &sandbox.slug)
+                .and_then(|dir| compositor.listen(&dir, &sandbox));
+            match result {
+                Ok(listener) => {
+                    served.insert(sandbox.slug.clone(), (sandbox, listener));
+                }
+                Err(err) => {
+                    crate::ui::warn(&format!("{} has no screen socket: {}", sandbox.slug, err.0))
+                }
+            }
+        }
+    }
+    let live: BTreeSet<&String> = served.keys().collect();
+    record(
+        paths,
+        &body(
+            None,
+            rows(&seen, &grants, |sandbox| {
+                live.contains(&sandbox.slug)
+                    && directory(paths, &sandbox.slug).is_ok_and(|dir| socket_exists(&dir))
+            }),
+        ),
+    )
 }
 
 #[cfg(test)]

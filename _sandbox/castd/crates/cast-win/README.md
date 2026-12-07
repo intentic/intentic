@@ -49,7 +49,8 @@ and its session is `screen-<id>`.
   the screen's status (`{via, blocked, reason, error, since}`, `via` one of `dxgi`, `helper`, `gdi`, `placeholder`) says
   it too, which remoted puts in `/info` and `/stats`. The thread keeps trying every 250 ms and is back by itself once the
   cause goes. A display that goes off while frames are flowing (duplication then delivers nothing, so the last picture
-  would read as live) is noticed after a second without frames, shown as off, and duplicated afresh when it is on.
+  would read as live) is noticed after a second without frames, shown as off, and duplicated afresh the moment the
+  notification says it is on.
 - **GDI** ([gdi.rs](src/gdi.rs)) where duplication is not offered (`DXGI_ERROR_UNSUPPORTED`: Remote Desktop, some VMs,
   four duplications already) or is refused with nothing Windows says explaining it: BitBlt at 30 fps at most, damage
   found by comparing 64x32 tiles. It checks every 5 s whether duplication works again and hands back to it, and reports
@@ -62,7 +63,8 @@ and its session is `screen-<id>`.
   down the pipe. remoted keeps everything else (the encoder, the viewers, the clipboard, the sound). Input goes the other
   way and is typed by the helper with SendInput wherever input goes (an elevated window included); a Delete pressed
   with Ctrl and Alt held becomes a secure attention sequence the service sends. While a monitor is duplicated and a
-  secure desktop takes input, the helper draws a notice strip on it ([helper/notice.rs](src/helper/notice.rs)). A screen
+  secure desktop takes input, the helper draws a notice strip on it ([helper/notice.rs](src/helper/notice.rs)); which
+  desktop takes input is asked every 500 ms while a monitor is duplicated, and not at all while none is. A screen
   on its own duplication that cannot see its desktop checks every 2 s whether a helper appeared and hands over. The
   service, its install and the pipe's access checks are remoted's ([src/service/](../../../../_devices/remoted/src/service/mod.rs)).
 - While a capture runs, its thread asks Windows to keep the display on (`ES_DISPLAY_REQUIRED`), as a screen someone is
@@ -109,8 +111,9 @@ H.264 High 4:4:4 is not used: browsers do not decode it, and paint-over sharpens
   high-resolution wheel, 120 units per 100 CSS px at the monitor's scale, fractions carried by cast-core's
   `ScrollAcc`. Each viewer's keys and buttons are its own and are let go when it leaves. `BlockInput` is never used.
 - **Clipboard** ([clipboard.rs](src/clipboard.rs)): text, `HTML Format` (its fragment) and an image (`PNG`, a DIB made
-  into one), both ways, polled every 250 ms by its sequence number; our own write and a viewer's content read back are
-  never sent out again.
+  into one), both ways; a copy made on the computer is heard as a clipboard format listener (`WM_CLIPBOARDUPDATE`),
+  with the sequence number read every 250 ms only where Windows refuses the listener; our own write and a viewer's
+  content read back are never sent out again.
 - **Sound** ([audio/](src/audio/mod.rs)): cast-core's `AudioSource`, each one WASAPI in shared mode with Windows
   converting to 48 kHz stereo 16-bit. These are the sources intentic-remoted offers a sandbox (`output`, `mic`,
   `output:<endpoint>`, `mic:<endpoint>`, `app:<pid>`):

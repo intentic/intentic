@@ -41,6 +41,8 @@ export const useFeed = (selection: MaybeRefOrGetter<FeedSelection>, filling: May
         // SAFETY: widens the literal `undefined` to the cursor type the next pages carry; the first page has none.
         initialPageParam: undefined as string | undefined,
         getNextPageParam: (last: FeedPage) => last.next ?? undefined,
+        // allow(product-polling): only while a read is in flight and less than a page shows, so the first open fills in as sources land;
+        // the backend has no push to its views.
         refetchInterval: (query) => (toValue(filling) && (query.state.data?.pages[0]?.items.length ?? 0) < PAGE ? FILLING_MS : false),
     });
     // Pages read at different moments can overlap (an item re-ranked between two reads): each envelope shows once.
@@ -58,6 +60,8 @@ export const useFeed = (selection: MaybeRefOrGetter<FeedSelection>, filling: May
     const head = useQuery({
         queryKey: computed(() => [...key.value, `head`] as const),
         queryFn: () => host().backend.json<FeedPage>(pathOf(toValue(selection))),
+        // allow(product-polling): counts what is new above the reader; new items arrive from reads, deliveries and the curator,
+        // none of which the backend can push to a view. Paused while hidden, stopped unmounted.
         refetchInterval: HEAD_MS,
         enabled: computed(() => items.value.length > 0),
     });

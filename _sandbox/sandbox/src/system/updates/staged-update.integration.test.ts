@@ -1,8 +1,8 @@
-import { mkdtemp, writeFile } from "node:fs/promises";
+import { mkdtemp, rename, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import type { UpdateOutcome } from "@intentic/sandbox-contract/schemas/updates";
-import { PREPARING_FRESH_MS, preparingUpdate, stagedUpdate, updateOutcome } from "./staged-update.js";
+import { PREPARING_FRESH_MS, preparingUpdate, stagedUpdate, updateOutcome, watchUpdateMarkers } from "./staged-update.js";
 
 // The staged-update marker: every failure to read it (missing, malformed, unversioned) falls back to "nothing is known
 // to be waiting".
@@ -93,4 +93,31 @@ test("no download marker, or one this build cannot read, is nothing downloading"
 test("a step a newer ic names is still a download in progress", async () => {
     const newer = { channel: "stable", startedAt: NOW - 1_000, at: NOW, phase: "verify" };
     expect(await preparingUpdate(await withPreparing(JSON.stringify(newer)), NOW)).toEqual(newer);
+});
+
+// ic writes the marker beside and renames it over (`cat > X.tmp && mv X.tmp X`), through docker exec: the rename is what
+// the watch hears, and another file on /history is not an update's news.
+test("a marker renamed into place is heard, and an unrelated file beside it is not", async () => {
+    const dir = await withMarker();
+    const heard = Promise.withResolvers<void>();
+    let calls = 0;
+    const stop = watchUpdateMarkers(dir, () => {
+        calls += 1;
+        heard.resolve();
+    });
+    try {
+        expect(stop).toEqual(expect.any(Function));
+        await writeFile(join(dir, "chore-clock.json"), "{}");
+        await writeFile(join(dir, "update-staged.json.tmp"), JSON.stringify({ channel: "stable", at: 1 }));
+        expect(calls).toBe(0);
+        await rename(join(dir, "update-staged.json.tmp"), join(dir, "update-staged.json"));
+        await heard.promise;
+        expect(calls).toBeGreaterThan(0);
+    } finally {
+        stop?.();
+    }
+});
+
+test("a directory that cannot be watched says so, and the caller keeps polling", () => {
+    expect(watchUpdateMarkers(join(tmpdir(), "no-such-history-root-for-watch"), () => undefined)).toBeUndefined();
 });

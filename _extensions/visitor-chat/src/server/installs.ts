@@ -6,7 +6,9 @@ import { jsonFile } from "./json-file.js";
 // Whether the widget is actually loading, per site, to tell a chat nobody pasted apart from one whose site is not on its
 // list. Kept where the daemon kept it until 2026-11-26 (`.intentic/records/webchat-installs.json`, its store/installs.ts),
 // in the same shape, so the record carries over: per chat, per origin, whether it was let in, when it last loaded and
-// roughly how often. Counts are flushed on a timer rather than per page load; a restart loses at most that many seconds.
+// roughly how often. A site seen for the first time, or let in or turned away where it was not before, is written at
+// once: the file's write is what tells an open install panel (the manifest's `contributes.files`). Counts are flushed on
+// a timer rather than per page load; a restart loses at most that many seconds.
 
 export const INSTALLS_FILE = `${STATE_GROUP_DIR.records}/webchat-installs.json`;
 
@@ -59,15 +61,19 @@ export const fileInstallsStore = (root: string, log: (message: string) => void):
         record: (chatId, origin, allowed, now) => {
             void serially((all) => {
                 const origins = all[chatId] ?? {};
+                const news = origins[origin]?.allowed !== allowed;
                 origins[origin] = { allowed, lastSeenAt: now, loads: (origins[origin]?.loads ?? 0) + 1 };
                 const entries = Object.entries(origins);
                 all[chatId] =
                     entries.length <= MAX_ORIGINS_PER_CHAT
                         ? origins
                         : Object.fromEntries(entries.toSorted(([, a], [, b]) => b.lastSeenAt - a.lastSeenAt).slice(0, MAX_ORIGINS_PER_CHAT));
-                timer ??= setTimeout(() => {
-                    flush().catch((error: Error) => log(`writing the widget's install probes failed: ${error.message}`));
-                }, FLUSH_MS);
+                const write = (): void => void flush().catch((error: Error) => log(`writing the widget's install probes failed: ${error.message}`));
+                if (news) {
+                    write();
+                    return;
+                }
+                timer ??= setTimeout(write, FLUSH_MS);
                 timer.unref();
             });
         },

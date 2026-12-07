@@ -2,14 +2,15 @@ import type { OpenCodeClient, OpenCodeEvent } from "@opencode/client";
 import { WORKSPACE_ROOT } from "@intentic/constants";
 import type { AgentEvent } from "@intentic/sandbox-contract/events/agent-events";
 import { unstubbed } from "@intentic/testing";
-import { realYield } from "@intentic/testing/bun";
-import { turnWatchdog } from "../decorators/turn-watchdog.js";
+import { advanceTimersByTimeAsync, realYield } from "@intentic/testing/bun";
+import { EXPIRED, turnWatchdog } from "../decorators/turn-watchdog.js";
 import { FORM_DISMISSED, FORM_UNRENDERABLE } from "./opencode-forms.js";
 import { type EventOf, type ToolEvent, toolCards } from "./opencode-frames.js";
 import {
     answerForm,
     BACKGROUND_WAIT_MS,
     backgroundWaitOver,
+    FOLLOW_UP_MS,
     FOREGROUND_SHELL_MAX_MS,
     HAND_BACK_MS,
     handover,
@@ -20,6 +21,7 @@ import {
     noteOutside,
     readBack,
     sendSteer,
+    SETTLED,
     settling,
     type TurnAsk,
     turnProgress,
@@ -74,6 +76,58 @@ const delivered = (inboxID: string): EventOf<"session.inbox.delivered"> => ({
     type: "session.inbox.delivered",
     durable: durable("s1", 5),
     data: { sessionID: "s1", inboxID },
+});
+
+// 2026-12-07: a read on a held clock looked again every minute while a card stayed open. It sets no timer now: a push,
+// the release, or the follow-up wait's own end is what wakes it.
+describe("the turn's queue on a clock held by a card", () => {
+    test("sets no timer, and expires a whole silence window after the answer", async () => {
+        jest.useFakeTimers();
+        const clock = turnWatchdog(TIMEOUTS);
+        const release = clock.hold();
+        const answers: unknown[] = [];
+        const read = turnQueue()
+            .next(clock, undefined)
+            .then((item) => answers.push(item));
+
+        await advanceTimersByTimeAsync(2 * 3_600_000);
+        expect(answers).toEqual([]);
+        expect(jest.getTimerCount()).toBe(0);
+
+        release();
+        await advanceTimersByTimeAsync(TIMEOUTS.inactivityMs - 1);
+        expect(answers).toEqual([]);
+        await advanceTimersByTimeAsync(1);
+        await read;
+        expect(answers).toEqual([EXPIRED]);
+    });
+
+    test("still ends a follow-up wait at its own end", async () => {
+        jest.useFakeTimers();
+        const clock = turnWatchdog(TIMEOUTS);
+        clock.hold();
+        const answers: unknown[] = [];
+        const read = turnQueue()
+            .next(clock, Date.now() + FOLLOW_UP_MS)
+            .then((item) => answers.push(item));
+
+        await advanceTimersByTimeAsync(FOLLOW_UP_MS - 1);
+        expect(answers).toEqual([]);
+        await advanceTimersByTimeAsync(1);
+        await read;
+        expect(answers).toEqual([SETTLED]);
+    });
+
+    test("is woken by a push at once", async () => {
+        jest.useFakeTimers();
+        const clock = turnWatchdog(TIMEOUTS);
+        clock.hold();
+        const queue = turnQueue();
+        const read = queue.next(clock, undefined);
+        queue.push({ type: "intentic.wake" });
+        expect(await read).toEqual({ type: "intentic.wake" });
+        expect(jest.getTimerCount()).toBe(0);
+    });
 });
 
 describe("a shell call", () => {

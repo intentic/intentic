@@ -43,6 +43,8 @@ bar {
 workspace "0:This computer"
 exec /usr/libexec/intentic-os/kiosk-app
 exec mako --config /usr/share/intentic-os/mako/mako.conf
+# The disk's recovery key over the top of the screen until the owner says it is written down (an encrypted install).
+exec /usr/libexec/intentic-os/recovery-notice
 
 bindsym --to-code Mod4+Tab workspace back_and_forth
 bindsym --to-code Mod4+d nop intentic-desktop

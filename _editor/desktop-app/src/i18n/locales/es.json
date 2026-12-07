@@ -432,6 +432,8 @@
             "unknown": "sin comprobar"
         },
         "failedChecks": "Estas comprobaciones fallaron al arrancar este ordenador:",
+        "updateFailed": "Una actualización no arrancó bien en este ordenador, así que volvió a la versión anterior. No se volverá a instalar; la siguiente versión sí.",
+        "updateFailedVersion": "La versión {version} no arrancó bien en este ordenador, así que volvió a la versión anterior. No se volverá a instalar; la siguiente versión sí.",
         "isolation": {
             "auto": "Los sandboxes que pueden usar Docker se ejecutan cada uno en su propia microVM, y el resto en un contenedor.",
             "vm": "Cada sandbox se ejecuta en su propia microVM.",

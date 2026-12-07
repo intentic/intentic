@@ -66,7 +66,9 @@ pretty-prints to stdout instead of writing `daemon.log`.
   which file and window it searched and how far back the file reaches.
 - Invariant violations and event-loop stalls (`system/resources/loop/loop-watchdog.ts`) are written to `daemon.log`. A
   stall line's `spans` names the perf spans that ran across the stall or ended inside it, longest first; one with
-  `running: false` ended inside the stall and is the likeliest culprit of an in-process one.
+  `running: false` ended inside the stall and is the likeliest culprit of an in-process one. The watchdog ticks every
+  500 ms while work runs or an editor is connected, and every 30 s otherwise, so on a daemon nobody is using a stall is
+  logged only where it spans one of those ticks (`bootstrap/activity/daemon-activity.ts`).
 - A loop that keeps failing the same way (the CI backfill and webhook reconcile, follow-origin's fetch, headroom's plan
   reads, the Claude model catalog, an invariant check that cannot run) writes its first failure and each new reason once
   per outage, then nothing until it works again, which is one line; meanwhile it backs off, and a refusal no retry can

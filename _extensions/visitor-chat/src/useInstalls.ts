@@ -5,10 +5,9 @@ import { z } from "zod";
 import { host } from "./host";
 
 // What the install panel reads: the chat's automation as the sandbox lists it, and which sites have loaded its widget
-// (this extension's backend, `installs/<id>`), polled while the panel is open, since a working widget nobody has used
-// and one never pasted both show nothing yet.
-
-const INSTALL_POLL_MS = 4_000;
+// (this extension's backend, `installs/<id>`). Not polled: a site's first load is written to the installs file at once,
+// and the manifest's `contributes.files` turns that write into a refresh of this read (until 2026-12-07, every 4 s
+// while the panel was open). A later load's count follows on the backend's next flush.
 
 const InstallsSchema = z.object({
     origins: z.array(z.object({ origin: z.string(), allowed: z.boolean(), lastSeenAt: z.number(), loads: z.number() })),
@@ -42,7 +41,6 @@ export function useInstalls(automationId: Ref<string>) {
         queryFn: async (): Promise<VisitorChatInstall[]> =>
             InstallsSchema.parse(await api.backend.json(`installs/${encodeURIComponent(automationId.value)}`)).origins,
         enabled: computed(() => automationId.value !== ``),
-        refetchInterval: INSTALL_POLL_MS,
     });
     return {
         installs: computed<VisitorChatInstall[]>(() => query.data.value ?? []),

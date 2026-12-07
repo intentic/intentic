@@ -289,6 +289,7 @@ export const followRun = async (
         const ended = await drain(frames, heard, applyFrame);
         return { ended, delivered: delivered !== before };
     };
+    // allow(product-polling): retry backoff: re-attaching a dropped turn stream on its ladder
     for (;;) {
         const outcome = await attachOnce(open, read, controller, renderer.watched);
         if (outcome.kind === `stopped`) {

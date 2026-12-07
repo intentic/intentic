@@ -3,6 +3,7 @@ import { capabilitiesOf, endpointProvider, loopsOf, pairHealthKey, TRIAL_ENDPOIN
 import { NATIVE_PROVIDERS } from "@intentic/sandbox-contract/models/provider-specs";
 import { mintsEndpointProvider } from "../../endpoints/local-model.js";
 import type { Services } from "../../composition.js";
+import { onRuntimeChange } from "../../seams/runtime-feed.js";
 import type { RuntimeDeps } from "../../runtimes/runtime-table.js";
 import type { AdapterHealth } from "./adapter.js";
 
@@ -66,13 +67,38 @@ const refreshRuntimeHealth = async (services: HealthDeps): Promise<void> => {
     cached = Object.fromEntries([...entries, ...pairs]) as RuntimeHealth;
 };
 
-// Boot-time sweep (bootstrap/boot-schedulers.ts): warms the cache immediately, then on an interval. Unref'd so it never holds the event loop
-// open; tests that build the app directly never call this. Returns the stop, for the daemon's shutdown.
+// Boot-time sweep (bootstrap/boot-schedulers.ts): warms the cache immediately, then on an interval, and at once when a
+// capability card or an engine moves (a sign-in, a card added, a CLI installed), which until 2026-12-07 waited out the
+// five minutes. Unref'd so it never holds the event loop open; tests that build the app directly never call this. Returns
+// the stop, for the daemon's shutdown.
 export const startRuntimeHealth = (services: HealthDeps): (() => void) => {
+    // One sweep at a time; a move heard during one sweeps once more after it.
+    let sweeping = false;
+    let again = false;
     const tick = (): void => {
-        void refreshRuntimeHealth(services);
+        if (sweeping) {
+            again = true;
+            return;
+        }
+        sweeping = true;
+        void refreshRuntimeHealth(services).finally(() => {
+            sweeping = false;
+            if (again) {
+                again = false;
+                tick();
+            }
+        });
     };
     tick();
+    // allow(product-polling): a sign-in a runtime's own store keeps (Pi's, a CLI's token lapsing) changes with no event the daemon hears; read from cache, swept every five minutes and at once on a card or engine move.
     const timer = setInterval(tick, REFRESH_MS).unref();
-    return () => clearInterval(timer);
+    const unhear = onRuntimeChange((domains) => {
+        if (domains.includes("capabilities") || domains.includes("engines")) {
+            tick();
+        }
+    });
+    return () => {
+        clearInterval(timer);
+        unhear();
+    };
 };

@@ -61,7 +61,10 @@ ssh_vm() { ssh -q -i id_ed25519 -p 12222 -o StrictHostKeyChecking=no -o UserKnow
 
 for _ in $(seq 1 120); do ssh_vm true 2>/dev/null && break; sleep 5; done
 # The checks are checks.sh's, shared with metal.sh's runs on a physical machine.
-/smoke/checks.sh --host 127.0.0.1 --port 12222 --key /smoke/id_ed25519 --pair-url http://127.0.0.1:18080/ --out /smoke
+idle=()
+[ -f /smoke/idle/exec-log.so ] && idle=(--idle /smoke/idle)
+/smoke/checks.sh --host 127.0.0.1 --port 12222 --key /smoke/id_ed25519 --pair-url http://127.0.0.1:18080/ --out /smoke \
+    "${idle[@]}"
 fail=$?
 
 if [ "${KEEP:-0}" = 1 ]; then
@@ -75,6 +78,15 @@ exit "$fail"
 EOF
 chmod 0755 "$OUT/inside.sh"
 install -m 0755 "$HERE/checks.sh" "$OUT/checks.sh"
+# The idle check's exec logger, built here: neither the runner container nor the machine has a C compiler. Without one
+# here the check is left out, and says nothing.
+rm -rf "$OUT/idle"
+if command -v cc >/dev/null 2>&1; then
+    mkdir -p "$OUT/idle"
+    install -m 0755 "$HERE/../ic/tests/idle/idle-spawn.sh" "$OUT/idle/idle-spawn.sh"
+    cc -shared -fPIC -O2 -o "$OUT/idle/exec-log.so" "$HERE/../ic/tests/idle/exec-log.c" -ldl ||
+        rm -rf "$OUT/idle"
+fi
 
 publish=()
 if [ "$KEEP" = 1 ]; then publish=(-p 127.0.0.1:18080:18080 -p 127.0.0.1:12222:12222); fi

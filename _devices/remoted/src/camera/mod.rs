@@ -214,6 +214,8 @@ pub struct Capture {
     /// From when (monotonic ns) frames count as settled: [`SETTLE`] past the first frame since the camera started.
     settled_from: AtomicU64,
     asks: Mutex<Vec<Ask>>,
+    /// Wakes the capture's thread out of the pause: a reader left, or something was asked of the device.
+    nudge: Notify,
 }
 
 impl Capture {
@@ -252,6 +254,7 @@ impl Capture {
 
     fn ask(&self, ask: Ask) {
         self.asks.lock().expect("capture poisoned").push(ask);
+        self.nudge.notify_one();
     }
 
     fn take_asks(&self) -> Vec<Ask> {
@@ -283,6 +286,7 @@ impl Drop for Seat {
             .expect("capture poisoned")
             .retain(|reader| reader.id != self.reader.id);
         self.seeing.publish(&self.capture);
+        self.capture.nudge.notify_one();
     }
 }
 
@@ -307,6 +311,27 @@ impl Seeing {
 
     fn paused(&self) -> bool {
         self.config.borrow().paused
+    }
+
+    /// Holds the capture's thread while the person's pause stands, until it lifts, the capture's last reader left, or
+    /// something is asked of the device (answered between waits).
+    fn wait_out_pause(&self, capture: &Capture) {
+        let mut config = self.config.clone();
+        let nudged = capture.nudge.notified();
+        if capture.readers.lock().expect("capture poisoned").is_empty()
+            || !capture.asks.lock().expect("capture poisoned").is_empty()
+        {
+            return;
+        }
+        crate::blocking::block_on(crate::blocking::either(
+            async move {
+                // The configuration gone means remoted is stopping: its readers leaving says the rest.
+                if config.wait_for(|config| !config.paused).await.is_err() {
+                    std::future::pending::<()>().await;
+                }
+            },
+            nudged,
+        ));
     }
 
     /// The capture of `camera` running now, if any.
@@ -353,6 +378,7 @@ impl Seeing {
                     newest: Mutex::new(None),
                     settled_from: AtomicU64::new(u64::MAX),
                     asks: Mutex::new(Vec::new()),
+                    nudge: Notify::new(),
                 });
                 captures.insert(camera.to_owned(), capture.clone());
                 capture::spawn(self.clone(), capture.clone(), opened);
@@ -396,10 +422,12 @@ impl Seeing {
 
     /// The capture as the status lists it, or gone from it once closed.
     fn publish(&self, capture: &Capture) {
+        // Under the readers' lock, which `retire` holds as it closes the capture: a capture closed meanwhile is never
+        // listed again after `retire` took it out of the status.
+        let readers = capture.readers.lock().expect("capture poisoned");
         if capture.closed.load(Ordering::SeqCst) {
             return self.status.watching(&capture.camera, None);
         }
-        let readers = capture.readers.lock().expect("capture poisoned");
         let watching = Watching {
             camera: capture.camera.clone(),
             label: capture.label.clone(),
@@ -412,8 +440,8 @@ impl Seeing {
                 })
                 .collect(),
         };
-        drop(readers);
         self.status.watching(&capture.camera, Some(watching));
+        drop(readers);
     }
 
     /// Streams and snapshots being read of each camera now, every uplink's.

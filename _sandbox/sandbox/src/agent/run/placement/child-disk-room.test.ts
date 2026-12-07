@@ -1,6 +1,7 @@
 import { createHoldingsIndex, type Share } from "../../../conversations/actor/conversation-holdings.js";
 import { ROSTER } from "../../../conversations/actor/subagent-roster.js";
 import { CheckoutSpaceRefused } from "../../../system/resources/storage/checkout-space.js";
+import { publishRuntimeChange } from "../../../seams/runtime-feed.js";
 import { composeWithChildDiskRoom, resetChildDiskRoomLineForTest, stopChildDiskRoomWait } from "./child-disk-room.js";
 
 const shares = new Map<string, Share>();
@@ -92,4 +93,30 @@ test("a cancelled child leaves the disk line without another checkout attempt", 
     await expect(result).rejects.toMatchObject({ name: "AbortError" });
     expect(attempts).toBe(1);
     expect(row.status).toBe("pending");
+});
+
+// The rest of the line waits for the line to move, and the first in line for room to free, not for a clock (2026-12-07).
+test("a child behind the first tries again the moment the one ahead leaves the line", async () => {
+    const ahead = servicesFor("sub-disk-ahead");
+    const behind = servicesFor("sub-disk-behind");
+    const refusingOnce = (): (() => Promise<string>) => {
+        let attempts = 0;
+        return async () => {
+            attempts += 1;
+            if (attempts === 1) {
+                throw refusal();
+            }
+            return "composed";
+        };
+    };
+    const first = composeWithChildDiskRoom(ahead.services, "sub-disk-ahead", undefined, refusingOnce(), { retryMs: 60_000 });
+    await ahead.updated;
+    // Behind it, on a clock far past the test's own: only the line moving can start it in time.
+    const second = composeWithChildDiskRoom(behind.services, "sub-disk-behind", undefined, refusingOnce(), { retryMs: 60_000 });
+    await behind.updated;
+    expect(behind.row.summary).toContain("second of 2");
+    // The disk watch reaping makes room: the first in line hears it and goes, and the one behind follows it at once.
+    publishRuntimeChange("disk");
+    await expect(first).resolves.toBe("composed");
+    await expect(second).resolves.toBe("composed");
 });

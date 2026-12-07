@@ -64,7 +64,6 @@ const NETWORK_STATUS_ARGS: [&str; 4] = ["os", "network", "status", "--json"];
 const WIFI_LIST_ARGS: [&str; 5] = ["os", "network", "wifi", "list", "--json"];
 const SOUND_STATUS_ARGS: [&str; 4] = ["os", "sound", "status", "--json"];
 const SOUND_OUTPUTS_ARGS: [&str; 4] = ["os", "sound", "outputs", "--json"];
-const POWER_STATUS_ARGS: [&str; 4] = ["os", "power", "status", "--json"];
 const DISPLAY_LIST_ARGS: [&str; 4] = ["os", "display", "list", "--json"];
 const KEYBOARD_STATUS_ARGS: [&str; 4] = ["os", "keyboard", "status", "--json"];
 const KEYBOARD_LAYOUTS_ARGS: [&str; 4] = ["os", "keyboard", "layouts", "--json"];
@@ -264,10 +263,18 @@ fn check_password(password: &str) -> Result<(), String> {
  * adds is dropped, as the contract's schemas drop it. */
 
 /// An answer of ic's, checked past what its type says: a percentage is at most 100, a mode has pixels.
-trait Answer: DeserializeOwned {
+pub(crate) trait Answer: DeserializeOwned {
     fn valid(&self) -> bool {
         true
     }
+}
+
+/// One part of a line of `ic os watch --json` (shell/status.rs), read as strictly as the verb's own answer: None for a
+/// part that is null or not what its type says. Pure.
+pub(crate) fn watched<T: Answer>(part: &serde_json::Value) -> Option<T> {
+    serde_json::from_value::<T>(part.clone())
+        .ok()
+        .filter(T::valid)
 }
 
 /// The answer in what ic printed: its one object, read and checked. Pure.
@@ -610,11 +617,6 @@ pub(crate) fn sound_status(image: &Image) -> Result<Option<SoundStatus>, String>
     read(image, &SOUND_STATUS_ARGS, READ_LIMIT, false)
 }
 
-/// `ic os power status --json`. BLOCKING. None where ic says this is not Intentic OS.
-pub(crate) fn power_status(image: &Image) -> Result<Option<PowerStatus>, String> {
-    read(image, &POWER_STATUS_ARGS, READ_LIMIT, false)
-}
-
 /* THE NETWORK. */
 
 /// `ic os network status --json`. Null on a computer that is not Intentic OS.
@@ -791,8 +793,21 @@ pub async fn os_keyboard_set(layout: String, variant: Option<String>) -> Result<
 /// What every window hears of the drives: the list whenever it changes ([`DrivesSeen`]).
 pub const DRIVES_EVENT: &str = "desktop://os-drives";
 
-/// How often the watcher asks ic which drives are in: a drive plugged in shows within a few seconds.
+/// How often the watcher asks ic which drives are in when the system cannot say it ([`follow_changes`]: no udevadm, no
+/// findmnt), and how soon it asks again after ic failed to answer.
 const WATCH_EVERY: Duration = Duration::from_secs(3);
+
+/// How long the watcher lets the system's word settle before asking ic: one plug says itself several times over (the
+/// disk, each partition, the mount that follows), and is asked about once.
+const SETTLE: Duration = Duration::from_millis(250);
+
+/// What the system says as the drives change, each line a nudge and nothing of it read: block devices coming, going or
+/// changing (udev, after its rules ran), and the kernel's mount table changing (findmnt follows it). (2026-12-07) Until
+/// then ic was asked every three seconds for as long as the app ran.
+const FOLLOWERS: [&[&str]; 2] = [
+    &["udevadm", "monitor", "--udev", "--subsystem-match=block"],
+    &["findmnt", "--poll", "--noheadings"],
+];
 
 /// The drives plugged in, and which of them arrived since the reader last looked at the Drives card: the card lights
 /// those up, and This device brings the card into view for them.
@@ -1064,12 +1079,98 @@ pub fn start(app: &AppHandle) {
         .name("os-drives".into())
         .spawn(move || {
             let mut failing = false;
+            if !round(&app, &mut failing) {
+                return;
+            }
+            if let Some(mut follow) = follow_changes() {
+                let watching = watch_nudged(&follow.nudges, failing, || {
+                    let going = round(&app, &mut failing);
+                    (going, failing)
+                });
+                for child in &mut follow.children {
+                    let _ = child.kill();
+                    let _ = child.wait();
+                }
+                if !watching {
+                    return;
+                }
+                eprintln!("intentic: the system stopped saying when drives change; they are asked about every few seconds");
+            }
+            // allow(product-polling): no udevadm or findmnt to follow on this system (or both ended), so ic is asked every few seconds as before
             while round(&app, &mut failing) {
                 std::thread::sleep(WATCH_EVERY);
             }
         });
     if let Err(error) = spawned {
         eprintln!("intentic: no thread to watch the drives: {error}");
+    }
+}
+
+/// The system's followers ([`FOLLOWERS`]) that started, and one nudge per line any of them writes.
+struct Followed {
+    nudges: std::sync::mpsc::Receiver<()>,
+    children: Vec<std::process::Child>,
+}
+
+/// Start following the drives' changes; `None` when no follower could be started.
+fn follow_changes() -> Option<Followed> {
+    use std::io::BufRead as _;
+    let (nudge, nudges) = std::sync::mpsc::channel::<()>();
+    let mut children = Vec::new();
+    for follower in FOLLOWERS {
+        let Some((program, args)) = follower.split_first() else {
+            continue;
+        };
+        let spawned = std::process::Command::new(program)
+            .args(args)
+            .stdin(std::process::Stdio::null())
+            .stdout(std::process::Stdio::piped())
+            .stderr(std::process::Stdio::null())
+            .spawn();
+        let Ok(mut child) = spawned else {
+            continue;
+        };
+        let Some(stdout) = child.stdout.take() else {
+            continue;
+        };
+        let nudge = nudge.clone();
+        std::thread::spawn(move || {
+            for line in std::io::BufReader::new(stdout).lines() {
+                if line.is_err() || nudge.send(()).is_err() {
+                    return;
+                }
+            }
+        });
+        children.push(child);
+    }
+    (!children.is_empty()).then_some(Followed { nudges, children })
+}
+
+/// The drives read again each time `nudges` says they may have changed, once a burst has settled ([`SETTLE`]), and again
+/// after [`WATCH_EVERY`] while the last read failed (`failed`, then what `round` answers beside whether to go on).
+/// Answers true when the nudges ended (every follower gone), false when `round` said to stop.
+fn watch_nudged(
+    nudges: &std::sync::mpsc::Receiver<()>,
+    mut failed: bool,
+    mut round: impl FnMut() -> (bool, bool),
+) -> bool {
+    use std::sync::mpsc::RecvTimeoutError;
+    loop {
+        let nudged = if failed {
+            // A retry after ic failed to answer, not a schedule: a nudge still reads at once.
+            nudges.recv_timeout(WATCH_EVERY)
+        } else {
+            nudges.recv().map_err(|_| RecvTimeoutError::Disconnected)
+        };
+        if nudged == Err(RecvTimeoutError::Disconnected) {
+            return true;
+        }
+        while nudges.recv_timeout(SETTLE).is_ok() {}
+        let (going, failing) = round();
+        if !going {
+            return false;
+        }
+        failed = failing;
     }
 }
 
@@ -1365,6 +1466,31 @@ pub async fn os_drive_import(
 mod tests {
     use super::*;
     use serde_json::{json, Value};
+
+    /// One plug says itself several times over: read once. The followers ending ends the watch, answered true so the
+    /// caller falls back to asking on the clock.
+    #[test]
+    fn a_burst_of_nudges_reads_the_drives_once_and_the_followers_ending_ends_the_watch() {
+        let (nudge, nudges) = std::sync::mpsc::channel();
+        for _ in 0..3 {
+            nudge.send(()).unwrap();
+        }
+        drop(nudge);
+        let mut rounds = 0;
+        assert!(watch_nudged(&nudges, false, || {
+            rounds += 1;
+            (true, false)
+        }));
+        assert_eq!(rounds, 1);
+    }
+
+    #[test]
+    fn a_round_that_says_stop_ends_the_watch() {
+        let (nudge, nudges) = std::sync::mpsc::channel();
+        nudge.send(()).unwrap();
+        drop(nudge);
+        assert!(!watch_nudged(&nudges, false, || (false, false)));
+    }
 
     fn strings(parts: &[&str]) -> Vec<String> {
         owned(parts)

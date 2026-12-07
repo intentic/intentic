@@ -17,7 +17,7 @@ import { appTargets, mergeTargets, portTargets, type PreviewTarget, portTargetId
 // and apps together; the outbox rides the file watcher's public push.
 export function usePreviewTargets(active: Ref<boolean>) {
     const queryClient = useQueryClient();
-    const { panels, loaded: panelsRead, start: startRepo, stop: stopRepo, invalidate: invalidatePanels } = usePanels();
+    const { panels, loaded: panelsRead, start: startRepo, stop: stopRepo } = usePanels();
     const { files: publicFiles, loaded: publicRead } = usePublicOutbox();
     // The ports the shell already reads for its exposure indicator (forwarded, and servers agents left for the person);
     // this adds no request.
@@ -85,12 +85,6 @@ export function usePreviewTargets(active: Ref<boolean>) {
         return previewUrl === undefined ? undefined : portTargetId(port);
     };
 
-    // Fallback for a panel waiting on a start when the daemon's push frame drops (e.g. across a reconnect). Invalidates
-    // rather than fetches, so it lands in the same shared query entries.
-    const refresh = async (): Promise<void> => {
-        await Promise.all([invalidatePanels(), queryClient.invalidateQueries({ queryKey: APPS.every })]);
-    };
-
     return {
         targets,
         // Where the two always-on reads stand, as one: only their answer can say an app is gone or that nothing runs;
@@ -102,6 +96,5 @@ export function usePreviewTargets(active: Ref<boolean>) {
         start,
         stop,
         forward,
-        refresh,
     };
 }

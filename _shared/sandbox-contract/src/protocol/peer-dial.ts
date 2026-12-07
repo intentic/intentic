@@ -149,6 +149,8 @@ const ladderWaits = (stopping: AbortSignal) => {
         wait: (delay: number, dial: () => Promise<void>): void => {
             const rest = new AbortController();
             resting = rest;
+            // allow(product-polling): redial backoff after a failed or dropped link; `retryNow` cuts it short on the event
+            // that makes the peer likely back.
             void sleep(delay, { signal: anySignal(stopping, rest.signal) }).then(() => (stopping.aborted ? undefined : dial()));
         },
         cut: (): void => resting?.abort(),

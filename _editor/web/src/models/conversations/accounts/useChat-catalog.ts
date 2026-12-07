@@ -6,6 +6,7 @@ import { sandboxScopeGuard, sandboxValue } from "@intentic/extension-api";
 import { watch } from "vue";
 import { z } from "zod";
 import { reloadOnHotUpdate } from "../../../app/hotReload";
+import { onScreen } from "../../../workbench/window/onScreen";
 import {
     acpProviders,
     endpointProviders,
@@ -183,15 +184,15 @@ export const pollWhileRunning = (load: () => Promise<void>, everyMs: number): ((
     let timer: ReturnType<typeof setInterval> | undefined;
     return (running) => {
         clearInterval(timer);
-        timer = running
-            ? setInterval(() => {
-                  void load();
-              }, everyMs)
-            : undefined;
+        timer = undefined;
+        if (running) {
+            // allow(product-polling): the trial allowance is the platform's count, which the daemon reads from it only when asked; only while a trial turn runs and a window shows it
+            timer = setInterval(() => void load(), everyMs);
+        }
     };
 };
 watch(
-    () => active.value.turn.streaming.value && isTrialProvider(active.value.selection.provider.value),
+    () => active.value.turn.streaming.value && isTrialProvider(active.value.selection.provider.value) && onScreen.value,
     pollWhileRunning(loadTrialStatus, TRIAL_TURN_POLL_MS),
 );
 

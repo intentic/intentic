@@ -129,6 +129,8 @@ async fn run(
     closed: watch::Receiver<Option<Close>>,
 ) {
     let mut pace = Pace::default();
+    // allow(product-polling): redial backoff after a failed or dropped uplink (standing::Pace); the parent cannot reach a
+    // runner it holds no socket to, and a new config aborts the task.
     loop {
         let started = Instant::now();
         let outcome = dial_once(&netd, &config, &tell, &standing, closed.clone()).await;

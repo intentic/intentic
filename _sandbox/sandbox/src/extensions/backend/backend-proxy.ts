@@ -1,9 +1,13 @@
+import type { ChildProcess } from "node:child_process";
+import { createInterface } from "node:readline";
+import { fetchJson } from "@intentic/base/fetch-json";
 import type { Context } from "hono";
+import type { Logger } from "pino";
 import type { AppEnv } from "../../app-env.js";
 import { CONNECT_TOKEN_HEADER, EXTENSION_TOKEN_HEADER } from "@intentic/sandbox-contract/protocol/headers";
 import { EXTENSION_CALLER_HEADER, PUBLIC_DOOR_HEADER } from "@intentic/sandbox-contract/extension-protocol";
 import { forwardHeaders, REQUEST_REFRAMED, RESPONSE_REFRAMED } from "../../http/forward-headers.js";
-import { BACKEND_CARD_HEADER, BACKEND_HOST_HEADER } from "./backend-host-config.js";
+import { BACKEND_CARD_HEADER, BACKEND_HOST_HEADER, BACKEND_LISTENING_LINE, type BackendHealth } from "./backend-host-config.js";
 
 // One request forwarded to the extension backend host: the /x/<id>/* route (backend-proxy.routes.ts) and the MCP door
 // (extension-mcp.ts) both go through it, so neither has to import the other's layer to reach a backend.
@@ -83,5 +87,73 @@ export const forwardToBackend = async (c: Context<AppEnv>, target: BackendTarget
     } finally {
         // Cleared on the way out either way: past headers the deadline would cut a legitimate stream mid-body.
         clearTimeout(deadline);
+    }
+};
+
+// WHEN A SPAWNED HOST IS UP, as its own output says, rather than asked on a timer: the host prints its listening line once
+// every activation returned and its server listens (backend-host-main.ts), and only then is /health asked, once, for what
+// each extension reported (backend-supervisor.ts).
+
+interface ListeningHost {
+    readonly child: ChildProcess;
+    readonly port: number;
+    readonly hostToken: string;
+    // Resolves on the host's listening line (forwardHostOutput).
+    readonly listening: Promise<void>;
+}
+
+/** Feeds both of the host's streams into the daemon log; resolves on its listening line. */
+export const forwardHostOutput = (child: ChildProcess, logger: Pick<Logger, "info">): Promise<void> => {
+    const said = Promise.withResolvers<void>();
+    // Extension lines carry their own [id] prefix already.
+    for (const stream of [child.stdout, child.stderr]) {
+        if (stream !== null) {
+            createInterface({ input: stream }).on("line", (line) => {
+                if (stream === child.stdout && line.startsWith(BACKEND_LISTENING_LINE)) {
+                    said.resolve();
+                }
+                logger.info(`extension-backend: ${line}`);
+            });
+        }
+    }
+    return said.promise;
+};
+
+// Whether the host said it listens before it exited, `timeoutMs` passed or `signal` was aborted.
+const untilListening = (host: ListeningHost, signal: AbortSignal, timeoutMs: number): Promise<boolean> =>
+    new Promise((resolve) => {
+        if (host.child.exitCode !== null || host.child.signalCode !== null || signal.aborted) {
+            resolve(false);
+            return;
+        }
+        const finish = (up: boolean): void => {
+            clearTimeout(deadline);
+            signal.removeEventListener("abort", missed);
+            host.child.off("exit", missed);
+            resolve(up);
+        };
+        const missed = (): void => finish(false);
+        const deadline = setTimeout(missed, timeoutMs);
+        signal.addEventListener("abort", missed, { once: true });
+        host.child.once("exit", missed);
+        void host.listening.then(() => finish(true));
+    });
+
+/**
+ * The host's /health answer once it said it listens, or undefined if it died first, never said so in time, could not
+ * answer, or `signal` (the converge waiting on it) was aborted; the caller treats every miss alike.
+ */
+export const healthOnceListening = async (host: ListeningHost, signal: AbortSignal, timeoutMs: number): Promise<BackendHealth | undefined> => {
+    if (!(await untilListening(host, signal, timeoutMs))) {
+        return undefined;
+    }
+    try {
+        // The converge's signal too, so a stop cuts the probe in flight instead of waiting it out.
+        const health = await fetchJson(`http://127.0.0.1:${host.port}/health`, { headers: { [BACKEND_HOST_HEADER]: host.hostToken }, signal, timeoutMs, label: "extension backend /health" });
+        // SAFETY: the host is this build's own child (backend-host.ts), which answers /health with its BackendHealth.
+        return health as BackendHealth | undefined;
+    } catch {
+        // allow(silent-catch): a host that listens and cannot answer /health is a miss like any other, which the caller reports.
+        return undefined;
     }
 };

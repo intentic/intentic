@@ -283,6 +283,7 @@ const attempt = async (signal: AbortSignal, run: AbortSignal): Promise<void> => 
 // An attempt and its backoff share one signal: a switch or a retarget ends both, so the next attempt starts at once,
 // and a stop ends the run wherever it is, the backoff included.
 const loop = async (run: AbortSignal): Promise<void> => {
+    // allow(product-polling): retry backoff: the reconnect ladder to the sandbox; a wake, a return or a network back starts it over at once
     while (!run.aborted) {
         const signal = attempts.next(run);
         // a reconnect loop is sequential by definition

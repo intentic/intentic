@@ -3,11 +3,15 @@
 # a test machine on the local network. One line per check (PASS, FAIL or SKIP); exits 1 when any failed.
 #
 #   checks.sh --host HOST [--port 22] --key FILE --pair-url URL [--out DIR] [--image REF] [--digest SHA] [--kata]
+#             [--idle DIR]
 #
 # --out keeps what the checks read: the system state, the pairing page, `ic os status`, a journal excerpt.
 # --image and --digest also check that the machine booted that image. --kata runs a container in a Kata microVM and
 # checks it got a kernel of its own; it needs /dev/kvm on the machine, so it is for bare metal, not a nested VM.
 # A machine that is paired already skips the pairing checks: its pairing unit stops for good once it has paired.
+# --idle DIR, holding exec-log.so (_hosts/ic/tests/idle/exec-log.c, built) and idle-spawn.sh, runs the machine's own
+# `ic os watch` as the intentic user with every exec it makes logged, and fails if it starts anything in 30 s of the
+# machine sitting idle (docs/architecture/os.md, "Nothing polls"): the real NetworkManager and gdbus, not fakes.
 # Needs ssh and curl here; jq runs on the machine.
 set -uo pipefail
 HOST=""
@@ -18,6 +22,7 @@ OUT=""
 IMAGE=""
 DIGEST=""
 KATA=0
+IDLE=""
 while [ $# -gt 0 ]; do
     case "$1" in
         --host) HOST="$2"; shift 2 ;;
@@ -28,7 +33,8 @@ while [ $# -gt 0 ]; do
         --image) IMAGE="$2"; shift 2 ;;
         --digest) DIGEST="$2"; shift 2 ;;
         --kata) KATA=1; shift ;;
-        -h | --help) sed -n '2,11p' "$0"; exit 0 ;;
+        --idle) IDLE="$2"; shift 2 ;;
+        -h | --help) sed -n '2,15p' "$0"; exit 0 ;;
         *) echo "checks.sh: unknown argument $1 (see --help)" >&2; exit 2 ;;
     esac
 done
@@ -68,6 +74,26 @@ else
     check "the pairing page is served on port 80" grep -qi "setup code" "$OUT/pair.html"
 fi
 check "ic os status answers as the intentic user" on_box 'su -s /bin/sh intentic -c "ic os status --json" | jq -e ".os == \"intentic-os\" and .booted != null" >/dev/null'
+check "ic os recovery answers as the intentic user" on_box 'su -s /bin/sh intentic -c "ic os recovery show --json" | jq -e "has(\"recoveryKeys\") and has(\"bootMenu\")" >/dev/null'
+check "the initramfs offers no root shell" on_box 'grep -qw rd.shell=0 /proc/cmdline && grep -qw rd.emergency=reboot /proc/cmdline'
+# An encrypted root the TPM unlocks (an install from the ISO): the key and the boot menu's password are this boot's.
+if on_box 'for d in $(blkid -t TYPE=crypto_LUKS -o device); do cryptsetup luksDump "$d" 2>/dev/null | grep -q systemd-tpm2 && exit 0; done; exit 1'; then
+    check "the boot menu wants a password to change an entry" on_box \
+        'grep -q "^GRUB2_PASSWORD=grub\.pbkdf2\.sha512\." /boot/grub2/user.cfg && [ "$(stat -c %a /boot/grub2/user.cfg)" = 600 ] &&
+         jq -e ".password | length > 0" /var/lib/intentic-os-recovery/boot-menu.json >/dev/null'
+    check "the disk's recovery key is kept until the owner has it" on_box \
+        'ic os recovery show --json | jq -e "(.recoveryKeys | length > 0) or .acknowledged" >/dev/null'
+else
+    skip "the boot menu wants a password to change an entry" "no TPM-bound encrypted disk"
+    skip "the disk's recovery key is kept until the owner has it" "no TPM-bound encrypted disk"
+fi
+if on_box 'test -e /usr/lib/intentic-os/signing/os.pub'; then
+    check "images of ghcr.io/intentic must carry Intentic's signature" on_box \
+        'jq -e ".transports.docker[\"ghcr.io/intentic\"][0] | .type == \"sigstoreSigned\" and .keyPath == \"/usr/lib/intentic-os/signing/os.pub\"" /etc/containers/policy.json >/dev/null &&
+         grep -q "use-sigstore-attachments: true" /etc/containers/registries.d/intentic-os.yaml'
+else
+    skip "images of ghcr.io/intentic must carry Intentic's signature" "this image carries no signing key"
+fi
 check "ic os health is green" on_box 'ic os health --wait 120'
 check "greenboot ran this boot's checks" on_box 'systemctl is-active --quiet greenboot-healthcheck.service || systemctl show -p Result greenboot-healthcheck.service | grep -q success'
 if [ -n "$IMAGE" ]; then
@@ -89,6 +115,20 @@ if [ "$KATA" = 1 ]; then
     else
         skip "a container runs in a Kata microVM" "no /dev/kvm on the machine: virtualization is off in its firmware"
     fi
+fi
+if [ -n "$IDLE" ]; then
+    idle_check() {
+        on_box 'rm -rf /tmp/intentic-idle && mkdir -m 0755 /tmp/intentic-idle' &&
+            on_box 'cat > /tmp/intentic-idle/exec-log.so' < "$IDLE/exec-log.so" &&
+            on_box 'cat > /tmp/intentic-idle/idle-spawn.sh' < "$IDLE/idle-spawn.sh" &&
+            on_box 'chmod 0755 /tmp/intentic-idle/* &&
+                su -s /bin/bash intentic -c "cd /tmp && bash /tmp/intentic-idle/idle-spawn.sh --shim /tmp/intentic-idle/exec-log.so --window 30 -- ic os watch --json"' \
+                > "$OUT/idle.txt" 2>&1
+        local ok=$?
+        sed 's/^/      /' "$OUT/idle.txt"
+        return "$ok"
+    }
+    check "ic os watch starts nothing while the machine is idle" idle_check
 fi
 on_box 'ic os status --json' > "$OUT/status.json" 2>&1 || true
 on_box 'journalctl -b --no-pager -u intentic-pair -u greenboot-healthcheck -u docker -u kata-osbuilder-generate | tail -n 80' \

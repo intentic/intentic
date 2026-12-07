@@ -435,6 +435,15 @@ pub struct Hub {
     pointer: Mutex<Option<((i32, i32), String)>>,
     /// Wakes the capture thread (acks, joins, keyframe requests).
     pub waker: crate::wake::Wake,
+    /// Rung whenever a viewer turns sound on or off or leaves, and when the pipeline stops: the audio thread waits on
+    /// it while nobody listens.
+    pub listeners: crate::wake::Bell,
+    /// Signalled once the pipeline is asked to stop ([`Hub::stop`]) and never drained: a thread that waits on
+    /// descriptors of its own (cast-x11's desktop thread) waits on this beside them.
+    pub stopping: crate::wake::Wake,
+    /// How many pictures the video thread has opened, counted once each is in place (its geometry stored, viewers sent
+    /// its hello): a control request waiting for a new size ([`Hub::settled_at`]) looks again at each.
+    rebuilds: tokio::sync::watch::Sender<u64>,
     /// Where viewers' input goes: the platform's input thread (input.rs), once it started.
     pub input: Mutex<Option<crate::input::Input>>,
     /// A screen size the driving viewer asked for, applied by the video thread: display pixels and the scale.
@@ -501,6 +510,9 @@ impl Hub {
             cursor: Mutex::new(None),
             pointer: Mutex::new(None),
             waker: crate::wake::Wake::new().expect("wake pipe"),
+            listeners: crate::wake::Bell::default(),
+            stopping: crate::wake::Wake::new().expect("wake pipe"),
+            rebuilds: tokio::sync::watch::Sender::new(0),
             input: Mutex::new(None),
             resize_req: Mutex::new(None),
             resize_limits: Mutex::new(None),
@@ -557,6 +569,19 @@ impl Hub {
         self.waker.signal();
     }
 
+    /// Asks the pipeline to stop: the capture, encode, audio and desktop threads each hear it at once and end.
+    pub fn stop(&self) {
+        self.stopped.store(true, Ordering::Relaxed);
+        self.stopping.signal();
+        self.wake();
+        self.listeners.ring();
+    }
+
+    /// The video thread opened a new picture, its geometry stored and its hello sent: wakes whoever waits for a size.
+    pub fn rebuilt(&self) {
+        self.rebuilds.send_modify(|n| *n = n.wrapping_add(1));
+    }
+
     /// The capture failed for good: the daemon's `on_fatal` hears why (and the pipeline stops), or, with none set,
     /// the process ends, as castd always has.
     pub fn fatal(&self, why: String) {
@@ -564,7 +589,7 @@ impl Hub {
         let hook = self.on_fatal.lock().take();
         match hook {
             Some(hook) => {
-                self.stopped.store(true, Ordering::Relaxed);
+                self.stop();
                 hook(why);
             }
             None => crate::exit(1),
@@ -637,6 +662,7 @@ impl Hub {
     pub fn remove_client(&self, id: u64) {
         self.clients.lock().retain(|c| c.id != id);
         self.wake();
+        self.listeners.ring();
     }
 
     pub fn video_clients(&self) -> Vec<Arc<Client>> {
@@ -732,22 +758,26 @@ impl Hub {
         Some((w, h))
     }
 
-    /// Waits until the picture is `size` (the video thread rebuilt at it), at most `within`; whether it is.
+    /// Waits until the picture is `size` (the video thread rebuilt at it), at most `within`; whether it is. Looks again
+    /// each time the video thread opens a picture ([`Hub::rebuilt`]), never on a timer.
     pub async fn settled_at(&self, size: (u32, u32), within: std::time::Duration) -> bool {
-        let end = Instant::now() + within;
-        loop {
+        // Subscribed before the first look: a rebuild between the look and the wait still wakes it.
+        let mut rebuilt = self.rebuilds.subscribe();
+        let settled = || {
             let now = (
                 self.width.load(Ordering::Relaxed),
                 self.height.load(Ordering::Relaxed),
             );
-            if now == size && self.resize_req.lock().is_none() && self.crop_req.lock().is_none() {
-                return true;
+            now == size && self.resize_req.lock().is_none() && self.crop_req.lock().is_none()
+        };
+        let waited = tokio::time::timeout(within, async {
+            while !settled() {
+                // The sender is the hub's own, alive as long as `self`.
+                let _ = rebuilt.changed().await;
             }
-            if Instant::now() >= end {
-                return false;
-            }
-            tokio::time::sleep(std::time::Duration::from_millis(5)).await;
-        }
+        })
+        .await;
+        waited.is_ok() || settled()
     }
 
     /// The `hello` for a viewer.

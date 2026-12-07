@@ -165,6 +165,8 @@ const pollDevice = async (
     const deadline = now() + device.expires_in * 1000;
     let interval = Math.max(1, device.interval ?? 5) * 1000;
     const form = { client_id: account.clientId, grant_type: "urn:ietf:params:oauth:grant-type:device_code", device_code: device.device_code };
+    // allow(product-polling): the OAuth device flow (RFC 8628) has no callback: the client asks at the
+    // interval Microsoft names, slows down when told, and stops at the code's expiry.
     while (now() < deadline) {
         await pause(interval);
         const answer = await formCall<TokenAnswer>(http, tokenUrl(account), form);

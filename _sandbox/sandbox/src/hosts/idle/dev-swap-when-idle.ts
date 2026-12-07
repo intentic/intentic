@@ -4,6 +4,7 @@ import type { EnvironmentDevSwapWait } from "@intentic/sandbox-contract/schemas/
 import { errorMessage } from "@intentic/base/errors";
 import type { RestartResume } from "../../system/restart-resume.js";
 import type { Services } from "../../composition.js";
+import { publishRuntimeChange } from "../../seams/runtime-feed.js";
 
 // "RESTART ONCE NOBODY IS MID-TURN", for a rebuild from the checkout. The build runs for minutes on the machine that
 // holds the checkout and ends by swapping this container onto what it built; asked to, it holds at its swap gate with
@@ -127,6 +128,8 @@ export const createDevSwapWhenIdle = (deps: DevSwapWhenIdleDeps): DevSwapWhenIdl
             return;
         }
         held = next;
+        // Each move of the wait is told to every page showing it (/environment), which used to ask every five seconds.
+        publishRuntimeChange("environment");
         if (next === undefined || next.phase === "failed") {
             stopPolling();
         }
@@ -156,8 +159,14 @@ export const createDevSwapWhenIdle = (deps: DevSwapWhenIdleDeps): DevSwapWhenIdl
         }
     };
 
+    // What the wait names (`waitingOn`) as this look last saw it: its moves are told to the page too, not only the wait's.
+    let named = "";
     const check = async (): Promise<void> => {
         const request = held;
+        if (request?.phase === "waiting" && deps.working().join("\n") !== named) {
+            named = deps.working().join("\n");
+            publishRuntimeChange("environment");
+        }
         // Holding costs nobody anything; the log is read only when letting it through would cut nobody.
         if (request === undefined || request.phase === "failed" || checking || (request.phase === "waiting" && !idle())) {
             return;
@@ -175,6 +184,7 @@ export const createDevSwapWhenIdle = (deps: DevSwapWhenIdleDeps): DevSwapWhenIdl
         ask: async ({ host }) => {
             const request: Held = { host, requestedAt: now(), phase: "waiting" };
             held = request;
+            publishRuntimeChange("environment");
             stopPolling();
             const failure = await placeHold(deps, host);
             if (failure !== undefined) {
@@ -182,6 +192,7 @@ export const createDevSwapWhenIdle = (deps: DevSwapWhenIdleDeps): DevSwapWhenIdl
                 return;
             }
             if (still(request)) {
+                // allow(product-polling): only while a rebuild is held at its gate: the build's log on its device pushes nothing, and the idle check is in memory.
                 timer = setInterval(() => void check(), deps.pollMs ?? POLL_MS);
                 timer.unref?.();
                 void check();
@@ -189,6 +200,7 @@ export const createDevSwapWhenIdle = (deps: DevSwapWhenIdleDeps): DevSwapWhenIdl
         },
         cancel: () => {
             held = undefined;
+            publishRuntimeChange("environment");
             stopPolling();
         },
         stop: stopPolling,

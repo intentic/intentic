@@ -1,4 +1,6 @@
 import { sandboxRef } from "@intentic/extension-api";
+import { watch } from "vue";
+import { onScreen } from "../../../workbench/window/onScreen";
 import { clockOffset } from "../../agent-status/sandboxClock";
 import { providerCapacities } from "../providerAccounts";
 
@@ -8,7 +10,12 @@ import { providerCapacities } from "../providerAccounts";
    and the capacity rail (which handed chatCapacity a bare `Date.now()`) went on drawing a reset pool as spent until some
    reading happened to move them (2026-11-19). Reading `verdictNow()` makes a computed depend on this clock, which ticks at
    the soonest instant a held capacity says the clock alone changes it (`validUntil`), and every minute where none is held
-   (a daemon from before capacity, whose next such instant this window does not work out). */
+   (a daemon from before capacity, whose next such instant this window does not work out, and a pace mark that moves with
+   the clock between judgements).
+
+   OUT OF SIGHT IT STANDS STILL (2026-12-07). Nobody reads a verdict in a window nobody sees, and the clock ticked its
+   minute through every hidden hour all the same. Hidden, its timer is cleared and none is armed; shown again, it ticks
+   once, so whatever reads it is judged at the instant the window came back to and arms the next tick from there. */
 
 // Against a daemon that sends no `validUntil`: often enough that a reset is drawn within the minute it happens.
 const UNJUDGED_TICK_MS = 60_000;
@@ -30,7 +37,30 @@ const nextChange = (now: number): number => {
     return Math.max(now, soonest) + GRACE_MS;
 };
 
+// Followed from the first timer, not as the module loads: no reader, no watch.
+let following = false;
+const followScreen = (): void => {
+    if (following) {
+        return;
+    }
+    following = true;
+    watch(
+        () => onScreen.value,
+        (shown) => {
+            clearTimeout(armed?.timer);
+            armed = undefined;
+            if (shown) {
+                ticks.value += 1;
+            }
+        },
+    );
+};
+
 const arm = (now: number): void => {
+    followScreen();
+    if (!onScreen.value) {
+        return;
+    }
     const at = nextChange(now);
     // A timer due at or before the next change still stands; one whose instant has passed without firing (a clock that
     // jumped, a frozen tab) is armed again.
@@ -40,6 +70,7 @@ const arm = (now: number): void => {
     clearTimeout(armed?.timer);
     armed = {
         at,
+        // allow(product-polling): a deadline at the next instant the clock alone moves a held verdict (a minute where the daemon names none); armed only while something reads it and the window is seen
         timer: setTimeout(() => {
             armed = undefined;
             ticks.value += 1;

@@ -7,10 +7,12 @@
 //! each showing is a thread of its own: it moves to the input desktop, draws, and ends (its window with it) when the
 //! notice should go or the desktop changes.
 
-use std::sync::Arc;
+use cast_core::wake::{Bell, Wake};
+use std::os::windows::io::AsRawHandle;
 use std::sync::atomic::{AtomicBool, AtomicUsize, Ordering};
+use std::sync::{Arc, LazyLock};
 use std::time::Duration;
-use windows::Win32::Foundation::{COLORREF, HWND, LPARAM, LRESULT, RECT, WPARAM};
+use windows::Win32::Foundation::{COLORREF, HANDLE, HWND, LPARAM, LRESULT, RECT, WPARAM};
 use windows::Win32::Graphics::Gdi::{
     BeginPaint, CreateSolidBrush, DT_CENTER, DT_SINGLELINE, DT_VCENTER, DeleteObject, DrawTextW,
     EndPaint, FillRect, PAINTSTRUCT, SetBkMode, SetTextColor, TRANSPARENT,
@@ -21,21 +23,46 @@ use windows::Win32::System::StationsAndDesktops::{
 };
 use windows::Win32::UI::WindowsAndMessaging::{
     CreateWindowExW, DefWindowProcW, DestroyWindow, DispatchMessageW, GetSystemMetrics, MSG,
-    PM_REMOVE, PeekMessageW, RegisterClassW, SM_CXSCREEN, SW_SHOWNOACTIVATE, ShowWindow,
-    TranslateMessage, WINDOW_EX_STYLE, WM_PAINT, WNDCLASSW, WS_EX_NOACTIVATE, WS_EX_TOOLWINDOW,
-    WS_EX_TOPMOST, WS_POPUP,
+    MWMO_INPUTAVAILABLE, MsgWaitForMultipleObjectsEx, PM_REMOVE, PeekMessageW, QS_ALLINPUT,
+    RegisterClassW, SM_CXSCREEN, SW_SHOWNOACTIVATE, ShowWindow, TranslateMessage, WINDOW_EX_STYLE,
+    WM_PAINT, WNDCLASSW, WS_EX_NOACTIVATE, WS_EX_TOOLWINDOW, WS_EX_TOPMOST, WS_POPUP,
 };
 use windows::core::w;
 
 const TEXT: &str = "Someone is connected to this computer through Intentic and can see this screen";
 
-/// Watches `watched` (how many monitors are duplicated) and the input desktop for the process's life, showing the
-/// notice on a secure desktop while it is above zero.
+/// Rung by [`changed`]: the count of duplicated monitors moved.
+static WATCHED: LazyLock<Bell> = LazyLock::new(Bell::default);
+
+/// The count `spawn` watches went up or down: its thread looks again at once.
+pub fn changed() {
+    WATCHED.ring();
+}
+
+/// A showing's end: the flag, and the event that wakes its window's thread from waiting on messages.
+struct Stop {
+    flag: AtomicBool,
+    wake: Wake,
+}
+
+impl Stop {
+    fn set(&self) {
+        self.flag.store(true, Ordering::SeqCst);
+        self.wake.signal();
+    }
+}
+
+/// Watches `watched` (how many monitors are duplicated, its changes said by [`changed`]) and the input desktop for the
+/// process's life, showing the notice on a secure desktop while it is above zero.
 pub fn spawn(watched: Arc<AtomicUsize>) {
     let started = std::thread::Builder::new()
         .name("notice".into())
         .spawn(move || {
-            let mut showing: Option<(String, Arc<AtomicBool>)> = None;
+            let mut showing: Option<(String, Arc<Stop>)> = None;
+            let count = || watched.load(Ordering::Relaxed);
+            // allow(product-polling): Windows tells this thread nothing when the input desktop switches (a sign-in
+            // screen, a UAC prompt), so it is asked every 500 ms, and only while a monitor is duplicated for a viewer;
+            // with none the thread sleeps until one is (`changed`).
             loop {
                 let desktop = crate::input_desktop_name();
                 let want = watched.load(Ordering::Relaxed) > 0
@@ -46,20 +73,35 @@ pub fn spawn(watched: Arc<AtomicUsize>) {
                 if (!want || !same)
                     && let Some((_, stop)) = showing.take()
                 {
-                    stop.store(true, Ordering::Relaxed);
+                    stop.set();
                 }
                 if want && showing.is_none() {
-                    let stop = Arc::new(AtomicBool::new(false));
-                    let flag = stop.clone();
-                    if std::thread::Builder::new()
-                        .name("notice-window".into())
-                        .spawn(move || show(&flag))
-                        .is_ok()
-                    {
-                        showing = Some((desktop.unwrap_or_default(), stop));
+                    match Wake::new() {
+                        Ok(wake) => {
+                            let stop = Arc::new(Stop {
+                                flag: AtomicBool::new(false),
+                                wake,
+                            });
+                            let flag = stop.clone();
+                            if std::thread::Builder::new()
+                                .name("notice-window".into())
+                                .spawn(move || show(&flag))
+                                .is_ok()
+                            {
+                                showing = Some((desktop.unwrap_or_default(), stop));
+                            }
+                        }
+                        Err(e) => log::warn!("no notice on the secure desktop now: {e}"),
                     }
                 }
-                std::thread::sleep(Duration::from_millis(500));
+                let now = count();
+                if now == 0 {
+                    // Nothing duplicated: nothing to show until a monitor is.
+                    WATCHED.wait_until(None, || count() > 0);
+                } else {
+                    // The input desktop again in half a second, or at once when the count moves.
+                    WATCHED.wait_until(Some(Duration::from_millis(500)), || count() != now);
+                }
             }
         });
     if let Err(e) = started {
@@ -68,7 +110,7 @@ pub fn spawn(watched: Arc<AtomicUsize>) {
 }
 
 /// Moves this thread to the input desktop and keeps the strip there until `stop`.
-fn show(stop: &AtomicBool) {
+fn show(stop: &Stop) {
     extern "system" fn proc(hwnd: HWND, msg: u32, wp: WPARAM, lp: LPARAM) -> LRESULT {
         if msg == WM_PAINT {
             let mut ps = PAINTSTRUCT::default();
@@ -146,12 +188,19 @@ fn show(stop: &AtomicBool) {
         };
         let _ = ShowWindow(hwnd, SW_SHOWNOACTIVATE);
         let mut msg = MSG::default();
-        while !stop.load(Ordering::Relaxed) {
+        let ended = [HANDLE(stop.wake.waitable().as_raw_handle())];
+        while !stop.flag.load(Ordering::SeqCst) {
             while PeekMessageW(&mut msg, None, 0, 0, PM_REMOVE).as_bool() {
                 let _ = TranslateMessage(&msg);
                 DispatchMessageW(&msg);
             }
-            std::thread::sleep(Duration::from_millis(100));
+            // Until a message (a repaint) comes or the notice should go.
+            let _ = MsgWaitForMultipleObjectsEx(
+                Some(&ended),
+                u32::MAX,
+                QS_ALLINPUT,
+                MWMO_INPUTAVAILABLE,
+            );
         }
         let _ = DestroyWindow(hwnd);
         let _ = CloseDesktop(desk);

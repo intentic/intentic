@@ -261,6 +261,7 @@ const httpTransport = (lang: string, events: SpeechLinkEvents, deps: SpeechLinkD
         }
         polling = true;
         try {
+            // allow(product-polling): the WAV transport hears no readiness, so the model's status is asked until it is loaded; ends with the press
             while (!signal.aborted && !ready) {
                 const status = await deps.raw(`GET /speech/status`, { query: { lang }, signal });
                 if (signal.aborted) {

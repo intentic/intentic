@@ -219,8 +219,10 @@ export const startVersionCheck = (): VersionCheck => {
     }
     checking = true;
     void refreshLatestVersion();
+    // allow(product-polling): GitHub pushes no release to a sandbox: an hourly wall-clock refresh, and a chase at once when a computer of the owner's runs newer.
     const timer = setInterval(() => void refreshLatestVersion(), REFRESH_MS);
     timer.unref();
+    // allow(product-polling): the registry's `:stable` tag pushes nothing; one HEAD, and GitHub asked only once it moved.
     const stableTimer = setInterval(() => void watchStableOnce(), STABLE_POLL_MS);
     stableTimer.unref();
     return {

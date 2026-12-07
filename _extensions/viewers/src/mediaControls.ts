@@ -54,6 +54,8 @@ export const renditionReady = async (
     signal: AbortSignal,
     { ask = (target, init) => fetch(target, init), pause = pauseFor }: RenditionAsk = {},
 ): Promise<boolean> => {
+    // allow(product-polling): each ask is held by the daemon for a bounded wait (no proxy holds one request for a
+    // re-encode's minutes), then asked again after its Retry-After; it ends when the player moves on.
     while (!signal.aborted) {
         let answer: Response;
         try {

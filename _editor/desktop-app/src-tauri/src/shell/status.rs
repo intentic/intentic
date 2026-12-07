@@ -1,15 +1,24 @@
 //! THE SYSTEM'S STATUS, FOR THE BAR THE PAGE DRAWS (2026-11-29). On Intentic OS's screen the editor page draws the system
 //! bar itself, and swaybar's text bar is only the fallback for when no page draws it (spaces.rs puts it away
-//! at a page's first hello, kiosk-app docks it again when the app exits). The page cannot run `ic`, so this thread reads for it what the text bar reads (`ic os bar`,
-//! _hosts/ic/src/os/bar.rs): the network, the sound and the battery every few seconds, and whether an OS update is staged
-//! every few minutes. It keeps the last reading and tells the pages each time it changes: the workspace face (remote
-//! content with no IPC), every local window and the bar's own panel (windows/os_panel.rs) alike, by a DOM event evaluated into the page ([`PAGE_EVENT`]). It tells them again whenever the frame shows a face, and when a page that has
-//! just started listening asks (`intentic://shell?status=hello`, setup_link.rs). Kiosk mode only (shell.rs).
+//! at a page's first hello, kiosk-app docks it again when the app exits). The page cannot run `ic`, so this thread follows
+//! for it what the text bar follows: the network, the sound, the battery and whether an OS update is staged, from one
+//! `ic os watch --json` (_hosts/ic/src/os/watch.rs) started once and kept for as long as the app runs. ic prints the whole
+//! state as it starts and a line each time it changes, reading each part again only on the system's own events, so an
+//! idle machine starts nothing for the bar and a change shows at once. One that ends is started again, at once after a
+//! long run and backing off while it keeps failing. _(2026-12-07) This thread ran `ic os network|sound|power status`
+//! every 5 s, each spawning nmcli or wpctl (about 120k processes a day on a machine nobody touched), and `ic os status`,
+//! which asks bootc through sudo, every 5 minutes; a change took up to 5 s to show._ It keeps the last reading and tells
+//! the pages each time it changes: the workspace face (remote content with no IPC), every local window and the bar's own
+//! panel (windows/os_panel.rs) alike, by a DOM event evaluated into the page ([`PAGE_EVENT`]). It tells them again
+//! whenever the frame shows a face, and when a page that has just started listening asks (`intentic://shell?status=hello`,
+//! setup_link.rs). Kiosk mode only (shell.rs).
 //!
 //! The pages that draw the bar also hear which of its panels is up ([`PANEL_EVENT`], 2026-12-06), so the bar lights that
 //! panel's sign, and which sandbox owns the window that has the keyboard ([`FOCUS_EVENT`], 2026-12-07, followed in
 //! spaces.rs), so the bar names it: a trusted sandbox's windows wear no title saying whose they are.
 
+use std::io::{BufRead as _, BufReader};
+use std::process::Stdio;
 use std::sync::{Mutex, PoisonError};
 use std::time::{Duration, Instant};
 
@@ -30,12 +39,16 @@ const PANEL_EVENT: &str = "intentic-os-panel";
 /// `{ sandbox: { slug, id, trusted } }` or `{ sandbox: null }`.
 const FOCUS_EVENT: &str = "intentic-os-focus";
 
-/// The network, the sound and the battery: what a person watches change.
-const READ_EVERY: Duration = Duration::from_secs(5);
-/// Whether an update is staged: `ic os status` asks bootc through sudo, seconds of work for news that comes once a day.
-const UPDATE_EVERY: Duration = Duration::from_secs(5 * 60);
+/// What `ic os watch` is started as.
+const WATCH_ARGS: [&str; 3] = ["os", "watch", "--json"];
+/// A watch that ran at least this long was a healthy one: when it ends, the next starts at once.
+const HEALTHY_RUN: Duration = Duration::from_secs(30);
+/// The longest a watch that keeps failing waits before it is started again.
+const LONGEST_RETRY: Duration = Duration::from_secs(60);
+/// ic's exit code off Intentic OS: nothing to follow, ever.
+const EXIT_NOT_OS: i32 = 3;
 
-/// One reading. A part whose read failed is null; `updateStaged` is what the last read of it that answered said.
+/// One reading. A part whose read failed is null.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize)]
 #[serde(rename_all = "camelCase")]
 pub struct OsStatus {
@@ -182,98 +195,101 @@ fn keep(app: &AppHandle, next: OsStatus) {
     }
 }
 
-/// A part of the reading: None when its read failed, said once when it starts failing rather than every few seconds.
-fn part<T>(what: &str, read: Result<Option<T>, String>, failing: &mut bool) -> Option<T> {
-    match read {
-        Ok(value) => {
-            *failing = false;
-            value
-        }
-        Err(error) => {
-            if !std::mem::replace(failing, true) {
-                eprintln!("intentic: the {what} could not be read for the system bar: {error}");
-            }
-            None
-        }
+/// One line of `ic os watch --json`, read as strictly as each verb's own answer: a part that is null, or not what its type
+/// says, is null here; a line that is not JSON at all is none. Pure.
+fn reading_of(line: &str) -> Option<OsStatus> {
+    let line: serde_json::Value = serde_json::from_str(line).ok()?;
+    line.is_object().then(|| OsStatus {
+        network: os_settings::watched(&line["network"]),
+        sound: os_settings::watched(&line["sound"]),
+        power: os_settings::watched(&line["power"]),
+        update_staged: line["updateStaged"] == true,
+    })
+}
+
+/// How long to wait before starting the watch again: none after a healthy run, else twice the last wait, from one second
+/// up to a minute. Pure.
+fn retry_after(last: Duration, ran: Duration) -> Duration {
+    if ran >= HEALTHY_RUN {
+        Duration::ZERO
+    } else {
+        (last * 2).clamp(Duration::from_secs(1), LONGEST_RETRY)
     }
 }
 
-/// Which reads are failing now, so each is said once.
-#[derive(Default)]
-struct Failing {
-    network: bool,
-    sound: bool,
-    power: bool,
-    update: bool,
+/// The watch dies with the app (on Linux; the shell runs nowhere else), so a restart of the app leaves none behind.
+fn dies_with_app(command: &mut std::process::Command) {
+    #[cfg(target_os = "linux")]
+    {
+        use std::os::unix::process::CommandExt as _;
+        // SAFETY: prctl is async-signal-safe and touches nothing of the parent's memory.
+        unsafe {
+            command.pre_exec(|| {
+                if libc::prctl(libc::PR_SET_PDEATHSIG, libc::SIGTERM) != 0 {
+                    return Err(std::io::Error::last_os_error());
+                }
+                Ok(())
+            });
+        }
+    }
+    #[cfg(not(target_os = "linux"))]
+    let _ = command;
 }
 
-/// A read on a thread of its own, as it came back.
-fn joined<T>(result: std::thread::Result<Result<Option<T>, String>>) -> Result<Option<T>, String> {
-    result.unwrap_or_else(|_| Err("the read stopped short".to_string()))
+/// Run one watch to its end, handing each reading to `heard`. Its exit code, or Err when it would not start.
+fn follow(
+    mut command: std::process::Command,
+    mut heard: impl FnMut(OsStatus),
+) -> Result<Option<i32>, String> {
+    command
+        .stdin(Stdio::null())
+        .stdout(Stdio::piped())
+        .stderr(Stdio::inherit());
+    dies_with_app(&mut command);
+    let mut child = command
+        .spawn()
+        .map_err(|error| format!("ic os watch would not start: {error}"))?;
+    if let Some(out) = child.stdout.take() {
+        for line in BufReader::new(out).lines() {
+            let Ok(line) = line else { break };
+            if let Some(reading) = reading_of(&line) {
+                heard(reading);
+            }
+        }
+    }
+    let _ = child.kill();
+    Ok(child.wait().ok().and_then(|status| status.code()))
 }
 
-/// The three quick reads, side by side: a sound server that hangs does not hold up the network's.
-fn read_now(
-    image: &Image,
-    failing: &mut Failing,
-) -> (
-    Option<NetworkStatus>,
-    Option<SoundStatus>,
-    Option<PowerStatus>,
-) {
-    let (network, sound, power) = std::thread::scope(|scope| {
-        let network = scope.spawn(|| os_settings::network_status(image));
-        let sound = scope.spawn(|| os_settings::sound_status(image));
-        let power = os_settings::power_status(image);
-        (joined(network.join()), joined(sound.join()), power)
-    });
-    (
-        part("network", network, &mut failing.network),
-        part("sound", sound, &mut failing.sound),
-        part("battery", power, &mut failing.power),
-    )
-}
-
-/// Whether an OS update waits for the next boot: `staged` is an object in `ic os status --json` when one does.
-fn update_staged(image: &Image) -> Result<bool, String> {
-    Ok(crate::os::read_status(image)?.is_some_and(|status| status["staged"].is_object()))
-}
-
-/// Start reading (shell.rs, in kiosk mode). A read that fails leaves its part null and the loop going.
+/// Start following (shell.rs, in kiosk mode): one watch, started again whenever it ends.
 pub fn start(app: &AppHandle) {
     let app = app.clone();
     let spawned = std::thread::Builder::new()
         .name("os-status".into())
         .spawn(move || {
             let image = Image::installed();
-            let mut failing = Failing::default();
-            let mut staged = false;
-            let mut staged_at: Option<Instant> = None;
+            let mut wait = Duration::ZERO;
+            // allow(product-polling): ic os watch reads on events and prints each change, so this thread only blocks on
+            // its output; the sleep is the backoff before starting one that ended again (none after a healthy run, 1 s
+            // doubling to a minute while it keeps failing). Nothing else would say ic can answer again.
             loop {
-                let (network, sound, power) = read_now(&image, &mut failing);
-                let mut reading = OsStatus {
-                    network,
-                    sound,
-                    power,
-                    update_staged: staged,
-                };
-                keep(&app, reading.clone());
-                // After the quick reads, so the first reading does not wait on bootc. One that fails keeps what the
-                // last one said: a staged update stays staged until the machine restarts.
-                if staged_at.is_none_or(|at| at.elapsed() >= UPDATE_EVERY) {
-                    staged_at = Some(Instant::now());
-                    let read = update_staged(&image).map(Some);
-                    if let Some(now) = part("update", read, &mut failing.update) {
-                        staged = now;
-                    }
-                    reading.update_staged = staged;
-                    keep(&app, reading);
+                let started = Instant::now();
+                let ended = crate::os::ic_os_command(&image, &WATCH_ARGS)
+                    .and_then(|command| follow(command, |reading| keep(&app, reading)));
+                match ended {
+                    Ok(Some(EXIT_NOT_OS)) => return,
+                    Ok(code) => eprintln!(
+                        "intentic: ic os watch ended ({}); the system bar keeps its last reading until it is back",
+                        code.map_or("killed".to_string(), |code| format!("exit {code}"))
+                    ),
+                    Err(error) => eprintln!("intentic: {error}"),
                 }
-                std::thread::sleep(READ_EVERY);
+                wait = retry_after(wait, started.elapsed());
+                std::thread::sleep(wait);
             }
         });
     if let Err(error) = spawned {
-        eprintln!("intentic: no thread to read the system's status: {error}");
+        eprintln!("intentic: no thread to follow the system's status: {error}");
     }
 }
 
@@ -419,13 +435,58 @@ mod tests {
         ));
     }
 
+    /// What `ic os watch --json` prints is read part by part, as strictly as each verb's answer; the lock beside the
+    /// bar's parts is none of the bar's.
     #[test]
-    fn a_failed_read_is_null_and_the_loop_goes_on() {
-        let mut failing = false;
-        assert_eq!(part::<u8>("sound", Err("no".into()), &mut failing), None);
-        assert!(failing);
-        assert_eq!(part("sound", Ok(Some(4u8)), &mut failing), Some(4));
-        assert!(!failing);
-        assert_eq!(part::<u8>("sound", Ok(None), &mut failing), None);
+    fn a_watch_line_is_read_part_by_part_and_a_bad_part_is_null() {
+        let line = r#"{"network":{"connected":true,"kind":"wifi","name":"Home Fiber","signal":72},"sound":{"volume":40,"muted":false,"output":null},"power":{"battery":true,"percent":80,"charging":false},"updateStaged":true,"lock":{"enabled":true,"idleMinutes":5}}"#;
+        assert_eq!(reading_of(line), Some(reading()));
+        let odd = r#"{"network":{"connected":true,"kind":"wifi","name":"x","signal":180},"sound":null,"power":{"battery":"yes"},"updateStaged":"true"}"#;
+        assert_eq!(
+            reading_of(odd),
+            Some(OsStatus {
+                network: None,
+                sound: None,
+                power: None,
+                update_staged: false,
+            })
+        );
+        assert_eq!(reading_of("ic: warning"), None);
+        assert_eq!(reading_of("[1]"), None);
+    }
+
+    #[test]
+    fn a_watch_that_ran_long_starts_again_at_once_and_one_that_keeps_failing_backs_off() {
+        assert_eq!(
+            retry_after(Duration::from_secs(8), Duration::from_secs(600)),
+            Duration::ZERO
+        );
+        let mut wait = Duration::ZERO;
+        let waits: Vec<u64> = (0..8)
+            .map(|_| {
+                wait = retry_after(wait, Duration::from_millis(30));
+                wait.as_secs()
+            })
+            .collect();
+        assert_eq!(waits, vec![1, 2, 4, 8, 16, 32, 60, 60]);
+    }
+
+    /// One watch is one child: each line it prints is a reading, and its end is its exit code.
+    #[cfg(unix)]
+    #[test]
+    fn a_watch_is_followed_line_by_line_to_its_end() {
+        let mut command = std::process::Command::new("sh");
+        command.args([
+            "-c",
+            r#"echo '{"network":null,"sound":{"volume":5,"muted":true,"output":"Speakers"},"power":null,"updateStaged":false}'; echo 'not json'; echo '{"network":null,"sound":null,"power":null,"updateStaged":true}'; exit 7"#,
+        ]);
+        let mut heard = Vec::new();
+        let code = follow(command, |reading| heard.push(reading)).expect("sh runs");
+        assert_eq!(code, Some(7));
+        assert_eq!(heard.len(), 2);
+        assert_eq!(heard[0].sound.as_ref().map(|sound| sound.volume), Some(5));
+        assert!(heard[1].update_staged);
+        let missing = std::process::Command::new("/nonexistent/ic");
+        assert!(follow(missing, |_| {}).is_err());
     }
 }

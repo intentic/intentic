@@ -42,6 +42,7 @@ const RETRY_MS = 5000;
 const quietly = (): void => void retry().catch(() => undefined);
 // One ask at a time: a slow platform answering late is not asked again on top of itself. Leaving the screen unmounts
 // it, which ends the wait.
+// allow(product-polling): retry while the platform is down (plus the browser's `online`); paused out of sight
 usePoll({ everyMs: RETRY_MS, immediate: false, visible: onScreen, check: retry }).start();
 globalThis.addEventListener(`online`, quietly);
 onUnmounted(() => {

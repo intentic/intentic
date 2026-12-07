@@ -3,7 +3,7 @@ import type { AgentReply } from "@intentic/sandbox-contract/schemas/providers/pl
 import { nightSavedWords } from "../../sessions/vocabulary/question-answers.js";
 import type { NightAnswers, NightCard } from "../../conversations/actor/parked-cards.js";
 import type { SandboxSettingsStore } from "../../settings/settings-store.js";
-import { peopleAtEditor } from "../../system/presence.js";
+import { peopleAtEditor, subscribePresence } from "../../system/presence.js";
 import { type NightClock, nightClock, type NightNow } from "./night-hours.js";
 
 /* WHAT A CARD GETS FROM NIGHT HOURS (night-hours.ts says when).
@@ -58,18 +58,27 @@ export const nightReply = (requestId: string, card: NightCard, night: NightNow):
     return { kind: "question", requestId, answers, night: { outcome: "picked", until } };
 };
 
-// A card still waiting is asked again once a minute: soon enough that a question raised in the last evening minutes is
-// answered as the night begins, rarely enough to cost nothing.
-const RECHECK_MS = 60_000;
-
-/** The card registry's night answers, read off the clock at each ask. */
+/** The card registry's night answers, read off the clock at each ask; a card still waiting is asked again on each change. */
 const nightAnswers = (clock: NightClock): NightAnswers => ({
     answer: (requestId, card) => {
         const night = clock.now();
         return night === undefined ? undefined : nightReply(requestId, card, night);
     },
-    recheckMs: RECHECK_MS,
+    onChange: clock.onChange,
 });
+
+// Every change in who is at the editor after the subscription, not the snapshot it opens with: that is the state the
+// card was just asked under.
+const presenceChanges = (listener: () => void): (() => void) => {
+    let opened = false;
+    const stop = subscribePresence(() => {
+        if (opened) {
+            listener();
+        }
+    });
+    opened = true;
+    return stop;
+};
 
 /** The sandbox's own: its settings' night hours, read as they are saved, and presence's people at the editor. */
 export const sandboxNightAnswers = (whole: () => { readonly sandboxSettings: Pick<SandboxSettingsStore, "get" | "onSet"> }): NightAnswers =>
@@ -78,5 +87,6 @@ export const sandboxNightAnswers = (whole: () => { readonly sandboxSettings: Pic
             read: () => whole().sandboxSettings.get(),
             onSet: (listener) => whole().sandboxSettings.onSet(listener),
             atEditor: peopleAtEditor,
+            onPresence: presenceChanges,
         }),
     );

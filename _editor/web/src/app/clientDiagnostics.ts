@@ -217,6 +217,8 @@ const flush = (): void => {
     // Room left for the line admitting a loss: one over the schema's cap and the daemon refuses the whole batch.
     const events = queue.splice(0, lost > 0 ? MAX_QUEUED - 1 : MAX_QUEUED);
     if (queue.length > 0) {
+        // allow(product-polling): drains a backlog one capped batch at a time (the daemon refuses a larger one); armed only
+        // while reports are queued, so an idle page has no timer.
         timer = setTimeout(flush, FLUSH_MS);
         unref(timer);
     }

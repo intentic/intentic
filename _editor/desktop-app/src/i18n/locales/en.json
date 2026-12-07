@@ -432,6 +432,8 @@
             "unknown": "not checked yet"
         },
         "failedChecks": "These checks failed when this computer started:",
+        "updateFailed": "An update didn't start properly on this computer, so it went back to the version before. It won't be installed again; the next version will be.",
+        "updateFailedVersion": "Version {version} didn't start properly on this computer, so it went back to the version before. It won't be installed again; the next version will be.",
         "isolation": {
             "auto": "Sandboxes that can use Docker each run in a microVM of their own, the rest in a container.",
             "vm": "Every sandbox runs in a microVM of its own.",

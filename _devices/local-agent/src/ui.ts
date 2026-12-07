@@ -308,6 +308,7 @@ export const createUi = (process: UiProcess, options: UiOptions = {}): Ui => {
         if (mode !== "rich" || ticker !== undefined) {
             return;
         }
+        // allow(product-polling): a spinner and elapsed time on an interactive terminal: a display of time passing, only while a step runs
         ticker = setInterval(() => {
             frame += 1;
             repaint();
@@ -316,10 +317,8 @@ export const createUi = (process: UiProcess, options: UiOptions = {}): Ui => {
     };
 
     const stopTicker = (): void => {
-        if (ticker !== undefined) {
-            clearInterval(ticker);
-            ticker = undefined;
-        }
+        clearInterval(ticker);
+        ticker = undefined;
     };
 
     /**

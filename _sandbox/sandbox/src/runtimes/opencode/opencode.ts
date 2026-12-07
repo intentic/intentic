@@ -11,7 +11,7 @@ import { type OpenCodeEvents, type OpenCodeListener, openEventStream } from "./o
 import type { OpenCodeMcpServer } from "./opencode-mcp.js";
 import { mcpHolds } from "./mcp/opencode-mcp-holds.js";
 import { permissionAnswers, permissionAskOf, type SessionJudge, type SessionJudges } from "./opencode-permissions.js";
-import { processAlive, type ServedProcess, type SpawnServer, spawnOpencodeServe, waitForExit } from "./opencode-serve.js";
+import { type IdleStop, idleStop, processAlive, type ServedProcess, type SpawnServer, spawnOpencodeServe, waitForExit } from "./opencode-serve.js";
 import { shellHost } from "./shell/opencode-shell.js";
 import { skillTracker } from "./skills/opencode-skills.js";
 import { type OpenCodeRouteEntry, ROUTE_ID_PREFIX, routeLabelOf, routeProviderConfig, routeSignature } from "./hosted/opencode-routes.js";
@@ -82,25 +82,8 @@ const XAI_UPSTREAM = "https://api.x.ai/v1";
 // it again in a second. Before this it ran from the first Grok or Gemini turn to the daemon's end.
 export const OPENCODE_IDLE_STOP_MS = 30 * 60_000;
 
-// The clock that looks for an idle server, a few times per idle span; unref'd, never what keeps the daemon up.
-const idleStopClock = (idleMs: number, look: () => void): NodeJS.Timeout => {
-    const clock = setInterval(look, Math.max(1_000, Math.min(idleMs / 6, 5 * 60_000)));
-    clock.unref();
-    return clock;
-};
-
 // A stop that could not finish is retried by the next acquisition (finishStopping), so nothing waits on this one.
 const ignored = (): void => undefined;
-
-/** Whether a booted server has been idle long enough to stop: nothing holds it and nothing used it for `idleMs`. */
-export const openCodeIdleStop = (state: {
-    readonly booted: boolean;
-    readonly activeTurns: number;
-    readonly judges: number;
-    readonly lastUsedAt: number;
-    readonly now: number;
-    readonly idleMs: number;
-}): boolean => state.booted && state.activeTurns === 0 && state.judges === 0 && state.now - state.lastUsedAt >= state.idleMs;
 
 type GeminiModels = Awaited<ReturnType<OpenCodeGeminiConfig["models"]>>;
 
@@ -158,14 +141,8 @@ const providersFor = async (input: {
     };
 };
 
-// How many turns hold the server, and when anything last used it: what the idle stop reads.
-interface ServerUse {
-    turns: number;
-    lastAt: number;
-}
-
-// A lease on a booted server, counted in `use` until the turn lets go; letting go twice counts once.
-const leaseOn = (booted: Booted, use: ServerUse): OpenCodeLease => {
+// A lease on a booted server, held in `idle` until the turn lets go; letting go twice counts once.
+const leaseOn = (booted: Booted, idle: IdleStop): OpenCodeLease => {
     let released = false;
     return {
         client: booted.client,
@@ -173,8 +150,7 @@ const leaseOn = (booted: Booted, use: ServerUse): OpenCodeLease => {
         release: () => {
             if (!released) {
                 released = true;
-                use.turns -= 1;
-                use.lastAt = Date.now();
+                idle.letGo();
             }
         },
     };
@@ -287,9 +263,12 @@ export const createOpenCodeService = (
     } = options;
     const skillRoots = options.skills ?? (options.workspaceRoot === undefined ? undefined : [loadedSkillsRoot(options.workspaceRoot), BUILTIN_SKILLS_ROOT]);
     const skills = skillTracker(skillRoots, options.skillSyncMs);
-    // When anything last used the server, and the clock that stops it once that is long enough ago.
-    const use: ServerUse = { turns: 0, lastAt: Date.now() };
-    let idleClock: NodeJS.Timeout | undefined;
+    // When anything last used the server, and the timer that stops it once that is long enough ago.
+    const idle = idleStop(
+        idleStopMs,
+        () => ({ booted: booting !== undefined, judges: sessionJudges.size }),
+        () => void closeServer().then(ignored, ignored),
+    );
     const opencodeDir = join(xdgDataHome, "opencode");
     const credentials = openCodeCredentials(opencodeDir);
     const xai = createXaiCatalog(opencodeDir, () => credentials.stored(OPENCODE_XAI_PROVIDER), fetchImpl);
@@ -367,7 +346,7 @@ export const createOpenCodeService = (
         } catch (error) {
             server.close();
             if (server.process !== undefined) {
-                await waitForExit(server.process, alive).catch(ignored);
+                await waitForExit(server.process).catch(ignored);
             }
             throw error;
         }
@@ -376,7 +355,7 @@ export const createOpenCodeService = (
             events.close();
             server.close();
             if (server.process !== undefined) {
-                await waitForExit(server.process, alive).catch(ignored);
+                await waitForExit(server.process).catch(ignored);
             }
             throw new Error("OpenCode was stopped while it was starting.");
         }
@@ -395,24 +374,8 @@ export const createOpenCodeService = (
         bootedGeminiModels = geminiModels;
         bootedRoutes = hosted;
         configured.providers = providers;
-        if (idleStopMs > 0) {
-            idleClock ??= idleStopClock(idleStopMs, stopIfIdle);
-        }
+        idle.rearm();
         return { client, events };
-    };
-
-    const stopIfIdle = (): void => {
-        const idle = openCodeIdleStop({
-            booted: booting !== undefined,
-            activeTurns: use.turns,
-            judges: sessionJudges.size,
-            lastUsedAt: use.lastAt,
-            now: Date.now(),
-            idleMs: idleStopMs,
-        });
-        if (idle) {
-            void closeServer().then(ignored, ignored);
-        }
     };
 
     let stoppingServer: ServedProcess | undefined;
@@ -423,7 +386,7 @@ export const createOpenCodeService = (
             return Promise.resolve();
         }
         const server = stoppingServer;
-        stopping ??= waitForExit(server, alive)
+        stopping ??= waitForExit(server)
             .then(() => {
                 stoppingServer = undefined;
             })
@@ -435,16 +398,15 @@ export const createOpenCodeService = (
     // Memoize the in-flight boot as well as the finished client. A failed boot stays retryable; a server that exited
     // or lost its stream has already been forgotten, so the next caller boots a fresh one.
     const ensure = async (known?: KnownCatalogs): Promise<Booted> => {
-        use.lastAt = Date.now();
+        idle.touch();
         await finishStopping();
         booting ??= retryableBoot(boot(known));
         return booting;
     };
-    const mounts = mcpHolds(async () => (await ensure()).client);
+    const mounts = mcpHolds(() => ensure());
     // Everything that belonged to the last server: its client, its stream and its mounted MCP clients.
     function forget(): void {
-        clearInterval(idleClock);
-        idleClock = undefined;
+        idle.cancel();
         booting = undefined;
         bootedShielded = undefined;
         bootedGeminiModels = [];
@@ -484,7 +446,7 @@ export const createOpenCodeService = (
         return booting;
     };
     // Nothing but this acquisition holds the server, so restarting it strands no turn.
-    const idleBut = (): boolean => use.turns === 1 && sessionJudges.size === 0;
+    const idleBut = (): boolean => idle.turns() === 1 && sessionJudges.size === 0;
     // The server a turn of this provider runs on. A hosted route's acquisition rereads the routes; Google's, Google's
     // catalog. A Grok turn waits on neither, and a newly listed model is registered by the next turn of its own provider
     // that finds the runtime idle.
@@ -511,13 +473,13 @@ export const createOpenCodeService = (
     };
     const take = async (model: Parameters<OpenCodeService["acquire"]>[0], directory: string | undefined): Promise<OpenCodeLease> => {
         // Include this acquisition's asynchronous setup in its lifetime, including privacy-shield checks racing it.
-        use.turns += 1;
+        idle.hold();
         try {
             const booted = await serverFor(model);
             // The turn's directory lists the skills on disk before its prompt goes out (skills/opencode-skills.ts).
-            return leaseOn(directory === undefined ? booted : await skills.sync(booted, directory, () => (idleBut() ? restart({}) : undefined)), use);
+            return leaseOn(directory === undefined ? booted : await skills.sync(booted, directory, () => (idleBut() ? restart({}) : undefined)), idle);
         } catch (error) {
-            use.turns -= 1;
+            idle.letGo();
             throw error;
         }
     };
@@ -542,9 +504,11 @@ export const createOpenCodeService = (
         judges: {
             register: (sessionId, judge) => {
                 sessionJudges.set(sessionId, judge);
+                idle.rearm();
             },
             release: (sessionId) => {
                 sessionJudges.delete(sessionId);
+                idle.rearm();
             },
         },
         connected: credentials.connected,
@@ -582,7 +546,7 @@ export const createOpenCodeService = (
                 return true;
             }
             // Idle: the next turn boots routed the way the shield now wants. Judges cover legacy callers too.
-            if (use.turns === 0 && sessionJudges.size === 0) {
+            if (idle.turns() === 0 && sessionJudges.size === 0) {
                 await closeServer();
                 return true;
             }

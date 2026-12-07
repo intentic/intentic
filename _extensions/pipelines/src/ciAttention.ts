@@ -33,7 +33,9 @@ const { state: feed, start: startCiAttention } = sandboxPoll<AttentionFeed>({
     everyMs: 60_000,
     initial: () => ({ ci: { repos: [], runs: [] }, agents: [] }),
     read: async (api, previous) => {
-        const ci = await api.sandbox.fetch(ciRunsQuery());
+        // Kept while the poll lives: unobserved, the entry was collected five minutes after the last read, which put a
+        // collection (and the persisted snapshot it moved) into every hidden tab's first quarter hour.
+        const ci = await api.sandbox.fetch({ ...ciRunsQuery(), gcTime: Number.POSITIVE_INFINITY });
         const failing = ci.runs.some((run) => run.status === `failed`) || (ci.failures?.length ?? 0) > 0;
         return { ci, agents: failing ? await agentsNow(api).catch(() => previous.agents) : [] };
     },

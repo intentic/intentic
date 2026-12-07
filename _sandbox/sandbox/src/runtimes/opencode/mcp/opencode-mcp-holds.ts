@@ -1,40 +1,79 @@
-import { pollFor, sleep } from "@intentic/base/async";
 import type { OpenCodeClient } from "@opencode/client";
+import { lookOnEvents, type OpenCodeEvents } from "../opencode-events.js";
 import type { McpRemoteConfig, OpenCodeMcpServer } from "../opencode-mcp.js";
 
-// How long a just-added server gets to connect; past it the turn goes without its tools rather than waiting longer.
+// How long a just-added server gets to connect; past it the turn goes without its tools rather than waiting longer. Its
+// status is asked once after the add, then again each time OpenCode says it changed (`mcp.status.changed`).
 const MCP_CONNECT_MS = 15_000;
-const MCP_POLL_MS = 25;
 // OpenCode rebuilds a directory's tool list 100ms after a server's tools change (2.0.26), and a session created before
-// that sees the old list. So a turn whose servers just changed waits this long past the connect before it prompts.
+// that sees the old list. So a turn whose servers just changed waits past the connect for that rebuild, which republishes
+// the directory's registries (`agent.updated` among them, ~180ms after the connect on 2.4.5), and at most this long.
 const MCP_SETTLE_MS = 300;
+
+// The server a mount talks to: its client, and its event stream, which says when a server's status or a directory's
+// tools changed.
+export interface McpServerHost {
+    readonly client: OpenCodeClient;
+    readonly events: Pick<OpenCodeEvents, "listen">;
+}
+
+// Resolves at the directory's next rebuild heard from now on, or once `ms` pass, or once the stream is gone.
+const rebuilt = (events: McpServerHost["events"], directory: string, ms: number): Promise<void> =>
+    new Promise((resolve) => {
+        let unlisten = (): void => {};
+        let done = false;
+        const end = (): void => {
+            done = true;
+            clearTimeout(timer);
+            unlisten();
+            resolve();
+        };
+        const timer = setTimeout(end, ms);
+        const listening = events.listen({
+            event: (event) => {
+                if (event.type === "agent.updated" && event.location?.directory === directory) {
+                    end();
+                }
+            },
+            lost: end,
+        });
+        // A stream already gone says so as it is listened to, before there is anything to stop listening to.
+        if (done) {
+            listening();
+        } else {
+            unlisten = listening;
+        }
+    });
 
 // The MCP servers turns hold in each directory. OpenCode keeps one client per server name there, and two turns of one
 // conversation can hold the same name at once, so each name's client carries its newest holder's config (that turn's
 // bearer) and is removed once the last holder lets go. Changes to one name run in order, so the client ends on the
 // newest holder whichever call lands first.
-export const mcpHolds = (client: () => Promise<OpenCodeClient>) => {
+export const mcpHolds = (host: () => Promise<McpServerHost>) => {
     const holders = new Map<string, { readonly id: symbol; readonly config: McpRemoteConfig }[]>();
     // Which holder each name's client was last set to; absent once removed.
     const applied = new Map<string, symbol>();
     const settling = new Map<string, Promise<boolean>>();
     const keyOf = (directory: string, name: string): string => `${directory}\u0000${name}`;
 
-    const connectedOrGone = async (opencode: OpenCodeClient, directory: string, name: string): Promise<void> => {
-        await pollFor(
+    const connectedOrGone = async ({ client: opencode, events }: McpServerHost, directory: string, name: string): Promise<void> => {
+        await lookOnEvents(
+            events,
+            (event) => event.type === "mcp.status.changed" && event.data.server === name,
             async () => {
                 const listed = await opencode.mcp.list({ location: { directory } });
                 const status = listed.data.find((server) => server.name === name)?.status.status;
                 // add() schedules reconciliation: the name can be absent before its pending entry appears.
                 return status === undefined || status === "pending" ? undefined : true;
             },
-            { intervalMs: MCP_POLL_MS, until: Date.now() + MCP_CONNECT_MS },
+            MCP_CONNECT_MS,
         );
     };
 
     // Brings one name's client in line with its newest holder, after whatever change to it is already under way.
     // Resolves to whether this call changed what the directory offers.
-    const settle = (opencode: OpenCodeClient, directory: string, name: string): Promise<boolean> => {
+    const settle = (server: McpServerHost, directory: string, name: string): Promise<boolean> => {
+        const opencode = server.client;
         const key = keyOf(directory, name);
         const next = (settling.get(key) ?? Promise.resolve(false))
             .then(async () => {
@@ -49,7 +88,7 @@ export const mcpHolds = (client: () => Promise<OpenCodeClient>) => {
                 }
                 applied.set(key, newest.id);
                 await opencode.mcp.add({ server: name, location: { directory }, config: newest.config });
-                await connectedOrGone(opencode, directory, name);
+                await connectedOrGone(server, directory, name);
                 return true;
             })
             // allow(silent-catch): a server OpenCode could not mount is a tool the turn goes without, not a failed turn
@@ -68,15 +107,15 @@ export const mcpHolds = (client: () => Promise<OpenCodeClient>) => {
             if (servers.length === 0) {
                 return async () => {};
             }
-            const opencode = await client();
+            const served = await host();
             const id = Symbol("mount");
             for (const server of servers) {
                 const key = keyOf(directory, server.name);
                 holders.set(key, [...(holders.get(key) ?? []), { id, config: server.config }]);
             }
-            const changed = await Promise.all(servers.map((server) => settle(opencode, directory, server.name)));
+            const changed = await Promise.all(servers.map((server) => settle(served, directory, server.name)));
             if (changed.some(Boolean)) {
-                await sleep(MCP_SETTLE_MS);
+                await rebuilt(served.events, directory, MCP_SETTLE_MS);
             }
             let released = false;
             return async () => {
@@ -93,7 +132,7 @@ export const mcpHolds = (client: () => Promise<OpenCodeClient>) => {
                         holders.set(key, left);
                     }
                 }
-                await Promise.all(servers.map((server) => settle(opencode, directory, server.name)));
+                await Promise.all(servers.map((server) => settle(served, directory, server.name)));
             };
         },
         // A stopped server took every client with it.

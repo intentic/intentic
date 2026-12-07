@@ -206,6 +206,7 @@ export const fetchEmailCode = async (mailbox: Mailbox, site: string, ask: CodeAs
     const deadline = now + ask.waitMs;
     // Read fresh each time: the turn can stop while a search or a sleep is under way.
     const stopped = (): boolean => ask.signal?.aborted === true;
+    // allow(product-polling): the mailbox is read over curl's IMAP, one command per call, which cannot hold IDLE open for the server's word; bounded by the call's waitMs and ended by its abort.
     while (Date.now() < deadline && !stopped()) {
         await sleep(Math.min(ask.pollMs ?? POLL_MS, deadline - Date.now()), { signal: ask.signal, unref: true });
         if (stopped()) {

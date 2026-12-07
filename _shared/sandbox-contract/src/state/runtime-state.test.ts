@@ -56,6 +56,16 @@ describe(`staleRuntimeQueryKeys`, () => {
         // and the tasks contacts handed over. `s2s-thread` is its own key, not a prefix of `s2s-threads`.
         expect(staleRuntimeQueryKeys([`messages`])).toEqual([[`s2s-threads`], [`s2s-thread`], [`s2s-outbox`], [`s2s-contacts`], [`s2s-tasks`]]);
     });
+
+    it(`re-reads what a page used to ask about on a timer while it waited, each on its own domain`, () => {
+        expect(staleRuntimeQueryKeys([`bundles`])).toEqual([[`bundle-exports`]]);
+        expect(staleRuntimeQueryKeys([`endpoints`])).toEqual([[`endpoint-tool-calls`]]);
+        expect(staleRuntimeQueryKeys([`local-models`])).toEqual([[`local-model-fit`]]);
+        expect(staleRuntimeQueryKeys([`keyring-needs`])).toEqual([[`secrets-wants`]]);
+        expect(staleRuntimeQueryKeys([`directory`])).toEqual([[`s2s-listing`]]);
+        expect(staleRuntimeQueryKeys([`sync`])).toEqual([[`sync-health`]]);
+        expect(staleRuntimeQueryKeys([`environment`])).toEqual([[`environment`]]);
+    });
 });
 
 describe(`RUNTIME_DOMAIN_BINDINGS`, () => {

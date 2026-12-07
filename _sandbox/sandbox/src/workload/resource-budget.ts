@@ -18,6 +18,7 @@ import {
     STALL_PERCENT,
     STALL_SUSTAINED_PERCENT,
 } from "@intentic/constants/memory-room";
+import { type Activity, activityCell, anyActive, whileActive } from "../seams/gates/activity.js";
 import { type AgentRoom, type Lease, type LeaseSource, agentRoomOf, leasedTurn, leaseFor, leaseWords, steadyHostOf } from "./leases/agent-leases.js";
 import { createHolds, holdFor, type Holds, type Taken } from "./room-wait-queue.js";
 import type { WorkloadClass } from "./workload-class.js";
@@ -34,6 +35,14 @@ import type { WorkloadClass } from "./workload-class.js";
 export const WORKLOAD_COST_BYTES: Readonly<Record<WorkloadClass, number>> = COST_BYTES;
 
 const SAMPLE_MS = 10_000;
+/* THE SAMPLER RUNS WHILE A RUN OF READINGS IS READ (2026-12-07). What reads the run rather than one reading taken on
+   demand: how long memory has stayed free before a conversation held for memory is let go (`roomSince`), whether memory
+   ran short in the minutes before a runtime died (`shortRecently`, a turn's), the host's last minute for an agent turn
+   nobody waits on (agent-leases.ts steadyHostOf, while turns run), and work held for room, which each reading looks for.
+   Every other reader (the turn door, the room socket, the editor's gauge, the minute series) takes a reading when it asks.
+   So once `follow` hands it an activity (bootstrap/activity/daemon-activity.ts: work running, an editor connected, or
+   a conversation held for memory), it samples only while that holds or work is held here, from a reading at once; the
+   minute series' own reading (resource-metrics.ts) keeps the last minute from ever being empty. */
 // Readings asked for closer together than this share one, so a burst of admissions costs one read.
 const REUSE_MS = 1_000;
 // How far back a death certificate may look for a short spell.
@@ -175,6 +184,8 @@ export interface ResourceBudget {
     // Something that held memory let it go (a turn settled, a job or child ended): held work looks again now rather than
     // at its next interval. Cheap when nothing is held.
     readonly changed: () => void;
+    // From now on the sampler runs only while `activity` holds or work is held for room; until then, always.
+    readonly follow: (activity: Activity) => void;
     // The agent turn admitted for this owner ended, or never began: what its admission still reserves is handed back at
     // once, and held work looks again. A turn refused or cancelled before its runtime ran never shows in a reading or a
     // lease, so its reservation held RESERVATION_MS of room nothing used (2026-12-01, ADEMark C1: four children refused
@@ -281,21 +292,64 @@ const processAlive = (pid: number): boolean => {
 };
 
 
-// The sampler: a reading every `sampleMs`, each also a look for held work so room it sees is taken at once.
-const startSampler = (sampleMs: number, reading: () => Promise<Taken>, holds: Pick<Holds, "look">): ReturnType<typeof setInterval> | undefined => {
+// One sample: a reading, which is also a look for held work so room it sees is taken at once.
+const sampleOnce = (reading: () => Promise<Taken>, holds: Pick<Holds, "look">): void =>
+    void reading()
+        .then(() => holds.look(false))
+        // allow(silent-catch): the files are read with their own failures absorbed; a sample that still fails takes the next
+        .catch(() => undefined);
+
+// The sampler: a sample every `sampleMs` until the answered stop.
+const startSampler = (sampleMs: number, sample: () => void): (() => void) => {
+    // allow(product-polling): memory and PSI readings have no push, and the room judges a run of readings (roomSince); only while work runs, an editor is connected, or work or a conversation waits for room.
+    const timer = setInterval(sample, sampleMs);
+    timer.unref();
+    return () => clearInterval(timer);
+};
+
+interface Sampling {
+    // Work is held for room here (room-wait-queue.ts onHeld), or no longer.
+    readonly held: (held: boolean) => void;
+    readonly follow: ResourceBudget["follow"];
+    readonly stop: () => void;
+}
+
+// What runs the sampler: always, until `follow` hands it an activity; then while that holds or work is held here, from a
+// sample at once. A `sampleMs` of 0 never samples on a timer.
+const samplingOf = (sampleMs: number, sample: () => void): Sampling => {
+    const queued = activityCell();
     if (sampleMs <= 0) {
+        return { held: queued.set, follow: () => undefined, stop: () => undefined };
+    }
+    let stop = startSampler(sampleMs, sample);
+    return {
+        held: queued.set,
+        follow: (activity) => {
+            stop();
+            stop = whileActive(anyActive(activity, queued), () => {
+                sample();
+                return startSampler(sampleMs, sample);
+            });
+        },
+        stop: () => stop(),
+    };
+};
+
+// Since when every reading had room by `hasRoom`, from `taken` back through `recent` until one had none; undefined while
+// `taken` itself has none.
+const roomRunSince = (taken: Taken, recent: readonly Taken[], hasRoom: (reading: Taken) => boolean): number | undefined => {
+    if (!hasRoom(taken)) {
         return undefined;
     }
-    const timer = setInterval(
-        () =>
-            void reading()
-                .then(() => holds.look(false))
-                // allow(silent-catch): the files are read with their own failures absorbed; a tick that still fails takes the next
-                .catch(() => undefined),
-        sampleMs,
-    );
-    timer.unref();
-    return timer;
+    let since = taken.at;
+    for (let index = recent.length - 1; index >= 0; index -= 1) {
+        const earlier = recent[index];
+        if (earlier === undefined || !hasRoom(earlier)) {
+            break;
+        }
+        since = Math.min(since, earlier.at);
+    }
+    return since;
 };
 
 
@@ -446,6 +500,7 @@ export const createResourceBudget = ({
         return judged;
     };
 
+    const sampling = samplingOf(sampleMs, () => sampleOnce(() => reading(), holds));
     const holds = createHolds({
         take: (fresh) => reading(fresh ? 0 : REUSE_MS),
         decide,
@@ -455,6 +510,7 @@ export const createResourceBudget = ({
             return reservations.size < before;
         },
         holderCheckMs,
+        onHeld: sampling.held,
     });
 
     const personHasRoom = (taken: { readonly at: number; readonly reading: MemoryReading }, reservedBytes = localHeld(taken)): boolean =>
@@ -499,8 +555,6 @@ export const createResourceBudget = ({
         return holdFor(holds, request, { judged, diagnosis }, { startedAt, now, deadlineMs: waitDeadlineMs, intervalMs: waitIntervalMs });
     };
 
-    const timer = startSampler(sampleMs, () => reading(), holds);
-
     return {
         snapshot: async (maxAgeMs) => snapshotOf(await reading(maxAgeMs)),
         admit,
@@ -510,27 +564,17 @@ export const createResourceBudget = ({
         roomSince: async () => {
             const taken = await reading();
             const reserved = localHeld(taken);
-            if (!personHasRoom(taken, reserved)) {
-                return undefined;
-            }
-            let since = taken.at;
-            for (let index = recent.length - 1; index >= 0; index -= 1) {
-                const earlier = recent[index];
-                if (earlier === undefined || !personHasRoom(earlier, reserved)) {
-                    break;
-                }
-                since = Math.min(since, earlier.at);
-            }
-            return since;
+            return roomRunSince(taken, recent, (earlier) => personHasRoom(earlier, reserved));
         },
         changed: () => holds.look(true),
+        follow: sampling.follow,
         release: (owner) => {
             if (dropTurnOf(reservations, owner)) {
                 holds.look(true);
             }
         },
         stop: () => {
-            clearInterval(timer);
+            sampling.stop();
             holds.stop();
         },
     };

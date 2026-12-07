@@ -53,3 +53,11 @@ test("a read that answers inside its budget says nothing", async () => {
     pass(STALLED_MS * 3);
     expect(reports).toHaveLength(0);
 });
+
+test("a window whose reads have all settled keeps no clock running", async () => {
+    const client = watched();
+    // Kept forever, so the cache's own collection timer is not counted with the watch's.
+    await client.fetchQuery({ queryKey: [`quick`], queryFn: () => Promise.resolve(1), gcTime: Number.POSITIVE_INFINITY });
+
+    expect(jest.getTimerCount()).toBe(0);
+});

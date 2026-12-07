@@ -24,7 +24,7 @@ import { opt } from "../../opt.js";
 import { defineDocument } from "../../store/evolution/documents.js";
 import { openDocument } from "../../store/open-document.js";
 import { worktreeOf } from "../registry/agents-store.js";
-import { watchArrivals } from "../delivery-arrivals.js";
+import { waitingLands } from "../delivery-arrivals.js";
 
 // LANDED WORK DELIVERED TO THE OWNER'S FOLDER. A project sandbox's folder on the owner's computer (system/project-dir.ts)
 // is copied one way into `/work/<name>`. When a conversation's work lands there, the same change goes to the machine
@@ -36,9 +36,6 @@ import { watchArrivals } from "../delivery-arrivals.js";
 // covered by one reaction, and a land into a parent's checkout, which announces nothing, is never delivered. The
 // computer may be asleep: then the land waits in /history/project-deliveries.json and goes when it next connects.
 
-// How often waiting lands are tried again whatever happened, and how often the connected machines are looked at for one
-// that just arrived (../delivery-arrivals.ts): a connection is the moment a waiting land can go, and the hub announces it.
-const RETRY_EVERY_MS = 5 * 60_000;
 
 // The machine writes under a restore point and may merge many files; this bounds only a socket gone quiet.
 const DELIVERY_TIMEOUT_MS = 120_000;
@@ -518,6 +515,15 @@ export const createProjectDelivery = (
     { now = Date.now, maxBytes = PROJECT_DELIVERY_MAX_BYTES }: { readonly now?: () => number; readonly maxBytes?: number } = {},
 ): ProjectDeliverer => {
     const book = deliveryBook(deps.historyRoot);
+    // Tried again on arrivals and on a retry backoff, armed only while lands wait (../delivery-arrivals.ts).
+    const lands = waitingLands({
+        ...opt("hostsChanged", deps.hostsChanged),
+        logger: deps.logger,
+        ready: () => deps.hostHub.connected().filter((host) => deliveringClient(deps, host) !== undefined),
+        waiting: book.waiting,
+        retry: async () => await retry(),
+        now,
+    });
 
     // One delivery per project folder at a time: two into the same folder would race the machine's restore point and
     // each other's merges.
@@ -656,6 +662,7 @@ export const createProjectDelivery = (
         // Waiting: said once, at the land, and not again on every try while the computer stays away.
         if (origin === "land") {
             await book.enqueue(owed);
+            lands.waitingAgain();
             await record(owed, { state: "waiting", ...opt("folder", where.folder), applied: 0, conflicts: [], reason: where.reason });
         }
     };
@@ -693,30 +700,15 @@ export const createProjectDelivery = (
         );
     };
 
-    // Waiting lands go when a machine that can take them connects, and every few minutes regardless (a machine that
-    // was connected all along may have just had the folder attached, or its agent updated).
-    let seen: ReadonlySet<string> = new Set();
-    let retriedAt = 0;
-    let checking = false;
-    const check = async (): Promise<void> => {
-        const ready = new Set(deps.hostHub.connected().filter((host) => deliveringClient(deps, host) !== undefined));
-        const arrived = [...ready].some((host) => !seen.has(host));
-        seen = ready;
-        if (checking || book.waiting() === 0 || (!arrived && now() - retriedAt < RETRY_EVERY_MS)) {
-            return;
-        }
-        checking = true;
-        retriedAt = now();
-        await retry().finally(() => {
-            checking = false;
-        });
-    };
-
     return {
         start: () => {
             const unsubscribe = deps.events.subscribe("workspace", landed);
-            void book.read().catch((cause: unknown) => deps.logger.warn({ err: cause }, "project delivery: the waiting lands could not be read"));
-            const unwatch = watchArrivals(deps, check);
+            const unwatch = lands.start();
+            // Lands the last run left waiting are tried at once, then on arrivals and the retry.
+            void book
+                .read()
+                .then(lands.waitingAgain)
+                .catch((cause: unknown) => deps.logger.warn({ err: cause }, "project delivery: the waiting lands could not be read"));
             return () => {
                 unsubscribe();
                 unwatch();

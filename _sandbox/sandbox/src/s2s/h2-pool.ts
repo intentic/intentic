@@ -180,6 +180,7 @@ const pinged = (session: ClientHttp2Session): Promise<void> =>
 // Pinged while kept, ended when a ping goes unanswered or fails, closed once unused past `idleMs`; `gone` hears it end.
 // A ping still waiting for its answer is never joined by another (startPeriodic skips the tick).
 const tend = (kept: Kept, timing: { readonly pingMs: number; readonly idleMs: number; readonly now: () => number }, gone: () => void): void => {
+    // allow(product-polling): an HTTP/2 PING keepalive, which is how a kept session to another sandbox learns its far end or a NAT dropped it; it ends with the session.
     const pings = startPeriodic({
         everyMs: timing.pingMs,
         run: async () => {

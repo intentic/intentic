@@ -147,7 +147,7 @@ async fn run(run_dir: PathBuf, program: OsString, args: Vec<OsString>) -> i32 {
 
     // Only the container's own: a test's or a developer's netd keeps no build on the history volume.
     let fallback = own
-        .then(|| fallback::Fallback::discover(&run_dir, &http, records.clone()))
+        .then(|| fallback::Fallback::discover(&run_dir, &http, link.state(), records.clone()))
         .flatten();
     let restarts = Arc::new(Restarts::default());
     let standing = Arc::new(Standing::default());

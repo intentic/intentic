@@ -67,6 +67,7 @@ export type HelloFields = {
     readonly projectDir: z.ZodOptional<z.ZodString>;
     readonly surface: z.ZodOptional<z.ZodEnum<{ sandbox: "sandbox"; folder: "folder" }>>;
     readonly recordsSwitches: z.ZodOptional<z.ZodBoolean>;
+    readonly pushes: OptionalStrings;
 };
 
 // The stream's first frame: `workspaceId` and `build` key the browser's persisted cache, so a wiped workspace or new
@@ -109,6 +110,10 @@ export const HelloSchema: z.ZodObject<HelloFields, z.core.$strip> = z.object({
     // another provider, account, loop or model than the turn before it, so the conversation's record says so for every
     // window. Absent is a daemon from before the field, whose editor must keep drawing the divider itself.
     recordsSwitches: z.boolean().optional(),
+    // Every runtime domain this daemon pushes on `runtimeChanged` (state/runtime-state.ts). A page reads a domain named
+    // here only on its push, where it used to ask again on a timer; one this daemon does not name (absent: a daemon from
+    // before the field) keeps the page's timer, since nothing else would ever tell it.
+    pushes: z.array(z.string()).optional(),
 });
 export type Hello = z.infer<typeof HelloSchema>;
 

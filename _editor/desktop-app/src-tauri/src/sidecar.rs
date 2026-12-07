@@ -456,10 +456,8 @@ pub fn shutdown(app: &AppHandle) {
     // as it always was, when no turn runs: nothing of a folder's files is kept in it.
     if crate::host_agents::running() > 0 {
         drop(stdin);
-        let deadline = std::time::Instant::now() + LAST_WORDS;
-        while std::time::Instant::now() < deadline && matches!(child.try_wait(), Ok(None)) {
-            std::thread::sleep(Duration::from_millis(20));
-        }
+        // Its exit waited on, killed at the limit (scripts.rs `wait_within`).
+        let _ = crate::scripts::wait_within(&mut child, LAST_WORDS, crate::scripts::kill_one);
     }
     let _ = child.kill();
 }

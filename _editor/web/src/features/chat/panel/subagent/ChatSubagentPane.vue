@@ -145,6 +145,7 @@ onSubagentActivity(
     () => void read(),
 );
 // Read again while it works, as a slow fallback. Out of sight the reads wait, and the window coming back reads at once.
+// allow(product-polling): the transcript is the provider's own file, which the `subagents` push (rate-limited) only approximates; a 15 s floor while it works, paused out of sight
 usePollWhile(live, { everyMs: POLL_MS, check: read, immediate: false, visible: onScreen });
 // Settling reads the last of it once.
 watch(live, (now, before) => {

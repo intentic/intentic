@@ -166,6 +166,8 @@ fn paired(shared: &Shared, page: bool) -> Result<()> {
 fn wait_for_docker() -> Result<()> {
     let deadline = Instant::now() + DOCKER_WAIT;
     let mut said = false;
+    // allow(product-polling): first boot only, with a deadline; the unit is ordered after docker.service, so this almost
+    // always answers at once, and a Docker still starting says nothing a waiter could hear but its answer.
     loop {
         if docker::engine(docker::ENGINE_PROBE).up() {
             return Ok(());
@@ -300,16 +302,13 @@ fn connect(code: &str, shared: &Shared) -> std::result::Result<(), String> {
         })
     })
     .collect();
-    let deadline = Instant::now() + CONNECT_LIMIT;
-    let status = loop {
-        match child.try_wait() {
-            Ok(Some(status)) => break Some(status),
-            Ok(None) if Instant::now() < deadline => std::thread::sleep(Duration::from_millis(250)),
-            _ => {
-                let _ = child.kill();
-                let _ = child.wait();
-                break None;
-            }
+    // The exit is heard the moment it happens; nothing wakes before it or the deadline.
+    let status = match intentic_bounded::wait_within(&mut child, CONNECT_LIMIT) {
+        Ok(Some(status)) => Some(status),
+        _ => {
+            let _ = child.kill();
+            let _ = child.wait();
+            None
         }
     };
     for pump in pumps {

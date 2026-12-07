@@ -1,5 +1,6 @@
 import type { ChildProcess } from "node:child_process";
 import { EventEmitter } from "node:events";
+import { PassThrough } from "node:stream";
 import { ExtensionManifestSchema } from "@intentic/extension-manifest";
 import { advanceTimersByTimeAsync, stubGlobal, unstubAllGlobals, waitFor } from "@intentic/testing/bun";
 import * as fsOriginal from "@intentic/base/fs";
@@ -9,6 +10,7 @@ import * as processGroupOriginal from "../../workload/process-group.js";
 import * as installedOriginal from "../../capabilities/extension-inventory/installed-extensions.js";
 import type { ExtensionHost, InstalledExtension } from "../../capabilities/extension-inventory/installed-extensions.js";
 import * as listenerOriginal from "../listener/listener-state.js";
+import { BACKEND_LISTENING_LINE } from "./backend-host-config.js";
 
 // The supervisor's converges racing each other and stop(), with the host, its port and its /health faked: which host
 // runs, and when a wait ends, is decided at the awaits between them, which a real spawn is too slow to hit on purpose.
@@ -22,10 +24,17 @@ const extension = {
 } as unknown as InstalledExtension;
 
 // A host process that runs until told it died: killGroup is faked too, so a kill alone ends nothing, as with a host
-// wedged in an extension's code for the length of the kill's grace.
-type FakeHost = ChildProcess & { exitCode: number | null };
-const fakeHost = (): FakeHost =>
-    Object.assign(new EventEmitter(), { exitCode: null, signalCode: null, stdout: null, stderr: null, pid: undefined }) as unknown as FakeHost;
+// wedged in an extension's code for the length of the kill's grace. It says it listens at once unless `silent`, as a host
+// whose activations all returned does (backend-host-main.ts); a silent one is hung in an activation.
+type FakeHost = ChildProcess & { exitCode: number | null; stdout: PassThrough };
+let silent = false;
+const fakeHost = (): FakeHost => {
+    const stdout = new PassThrough();
+    if (!silent) {
+        stdout.write(`${BACKEND_LISTENING_LINE} 41000\n`);
+    }
+    return Object.assign(new EventEmitter(), { exitCode: null, signalCode: null, stdout, stderr: null, pid: undefined }) as unknown as FakeHost;
+};
 const die = (host: FakeHost): void => {
     host.exitCode = 1;
     host.emit("exit", 1, null);
@@ -52,6 +61,8 @@ jest.mock("../listener/listener-state.js", () => ({
 
 // Loaded after the mocks: jest.mock binds at this point, and a static import would have already evaluated the graph.
 const { createExtensionBackend } = await import("./backend-supervisor.js");
+const { heldTarget } = await import("./extension-mcp.js");
+const { registerPresence } = await import("../../system/presence.js");
 
 const healthy = (): Promise<Response> => Promise.resolve(Response.json({ ok: true, extensions: [{ id: extension.id, state: "running" }] }));
 const refused = (): Promise<Response> => Promise.reject(new Error("connect ECONNREFUSED"));
@@ -66,6 +77,7 @@ const backendOf = (healthTimeoutMs = 60_000): ReturnType<typeof createExtensionB
 
 beforeEach(() => {
     hosts.length = 0;
+    silent = false;
     spawnAs.mockClear();
     freePort.mockReset();
     freePort.mockImplementation(async () => 41_000);
@@ -181,4 +193,80 @@ test("two retries scheduled before either fires leave one, and stop() leaves non
     // A converge starting reads the extensions first: the first retry, overwritten rather than cleared, used to fire
     // here, after stop(), and go on to spawn a host.
     expect(enabledExtensions).toHaveBeenCalledTimes(2);
+});
+
+test("a host that never says it listens is killed at the health deadline, never asked /health", async () => {
+    jest.useFakeTimers();
+    silent = true;
+    const probes = jest.fn(healthy);
+    stubGlobal("fetch", probes);
+    const backend = backendOf(1_000);
+    const starting = backend.start();
+    await waitFor(() => expect(hosts).toHaveLength(1));
+    expect(backend.status().state).toBe("starting");
+
+    await advanceTimersByTimeAsync(1_000);
+    await starting;
+    expect(backend.status()).toMatchObject({ state: "error", detail: expect.stringContaining("did not become healthy") });
+    // Nothing asked it on a timer while it was silent: the listening line is the only thing waited on.
+    expect(probes).not.toHaveBeenCalled();
+});
+
+test("the host's listening line is what ends the wait, and every state move is heard", async () => {
+    silent = true;
+    const probes = jest.fn(healthy);
+    stubGlobal("fetch", probes);
+    const backend = backendOf();
+    const moves: string[] = [];
+    const unsubscribe = backend.onStateChange(() => moves.push(backend.status().state));
+    const starting = backend.start();
+    await waitFor(() => expect(hosts).toHaveLength(1));
+    expect(probes).not.toHaveBeenCalled();
+
+    hosts[0]!.stdout.write(`${BACKEND_LISTENING_LINE} 41000\n`);
+    await starting;
+    expect(backend.status().state).toBe("running");
+    // One /health once it listens (the deep ask beside it is the sweep's first, which follows becoming healthy).
+    expect(probes.mock.calls.filter((call: unknown[]) => !String(call[0]).includes("deep=1"))).toHaveLength(1);
+    expect(moves.slice(0, 2)).toEqual(["starting", "running"]);
+    unsubscribe();
+});
+
+test("the health sweep runs only while an editor is connected, at once when one connects", async () => {
+    jest.useFakeTimers();
+    const probes = jest.fn(healthy);
+    stubGlobal("fetch", probes);
+    const backend = backendOf();
+    await backend.start();
+    const deep = (): number => probes.mock.calls.filter((call: unknown[]) => String(call[0]).includes("deep=1")).length;
+    // The first deep ask follows the host becoming healthy; nobody is connected, so no timer asks again.
+    const afterStart = deep();
+    await advanceTimersByTimeAsync(5 * 60_000);
+    expect(deep()).toBe(afterStart);
+
+    // SAFETY: presence reads only the caller's email, tier, name and picture; the rest of a Caller is no part of this test.
+    const leave = registerPresence("tab-1", { email: "owner@example.com", tier: "owner" } as Parameters<typeof registerPresence>[1]);
+    await waitFor(() => expect(deep()).toBe(afterStart + 1));
+    await advanceTimersByTimeAsync(30_000);
+    expect(deep()).toBe(afterStart + 2);
+
+    leave();
+    await advanceTimersByTimeAsync(5 * 60_000);
+    expect(deep()).toBe(afterStart + 2);
+});
+
+test("a request held across a restart is let go the moment the host serves, with no timer moving", async () => {
+    silent = true;
+    const backend = backendOf();
+    const starting = backend.start();
+    await waitFor(() => expect(hosts).toHaveLength(1));
+    let answered: unknown;
+    const held = heldTarget(backend, new AbortController().signal).then((target) => (answered = target));
+    await Promise.resolve();
+    expect(answered).toBeUndefined();
+
+    hosts[0]!.stdout.write(`${BACKEND_LISTENING_LINE} 41000\n`);
+    await starting;
+    await held;
+    expect(answered).toEqual({ port: 41_000, hostToken: expect.any(String) });
 });

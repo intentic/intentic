@@ -6,7 +6,7 @@ import { readRemotedConfig, readRemotedStatus, type RemotedStatus, remotedConfig
 
 /* `intentic-machine remote end` and `remote status` (2026-11-20): the way the person at this computer ends people's
    remote access from here, and sees who has it. remoted is the resident agent's child, so neither talks to it: `end`
-   rewrites its config (`notBefore`, which remoted re-reads within half a second, dropping everyone connected and every
+   rewrites its config (`notBefore`, which remoted re-reads the moment the file is replaced, dropping everyone connected and every
    way in handed out before it), and `status` reads the last status the agent kept beside that config. */
 
 const hostOf = (sandboxUrl: string): string => URL.parse(sandboxUrl)?.host ?? sandboxUrl;

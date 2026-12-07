@@ -40,6 +40,7 @@
             { "path": "*/messages", "methods": ["GET"], "automation": true, "origins": "listed", "rate": 60, "dailyMax": "none", "bodyMax": 0 }
         ],
         "sideViews": [{ "id": "install", "label": "Visitor chat embed code" }],
+        "files": [{ "path": ".intentic/records/webchat-installs.json", "invalidates": ["visitor-chat-installs"] }],
         "commands": [{ "command": "visitor-chat.install", "title": "Visitor chat: embed code", "icon": "globe" }],
         "automationTemplates": [
             {

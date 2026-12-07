@@ -86,6 +86,7 @@ export const createExtensionSleepDoors = (services: Services, ownCaller: OwnCall
             const tell = (frame: ExtensionSleepFrame): void => void ndjson.writeln(JSON.stringify(frame)).catch(() => undefined);
             const release = watchSleep(extension.id, tell);
             tell({ kind: "heartbeat" });
+            // allow(product-polling): a heartbeat on a held-open stream, so a proxy or the reader's own idle deadline never cuts a quiet one; it ends with the stream.
             const beating = setInterval(() => tell({ kind: "heartbeat" }), EXTENSION_EVENTS_HEARTBEAT_MS);
             try {
                 await new Promise<void>((resolve) => ndjson.onAbort(resolve));

@@ -74,6 +74,15 @@ export type IntenticOsHealth = z.infer<typeof IntenticOsHealthSchema>;
 export const IntenticOsIsolationSchema = z.enum(["auto", "vm", "container"]);
 export type IntenticOsIsolation = z.infer<typeof IntenticOsIsolationSchema>;
 
+// An OS image that failed its health checks on this machine, which greenboot then rolled back from: ic never stages or
+// offers that digest again, and the channel's next image is offered as usual. `at` (ms) is when the failure was seen.
+export const IntenticOsFailedUpdateSchema = z.object({
+    version: z.string().nullable(),
+    digest: z.string(),
+    at: z.number(),
+});
+export type IntenticOsFailedUpdate = z.infer<typeof IntenticOsFailedUpdateSchema>;
+
 // `ic os status --json`: one line. A key a newer ic adds is dropped, not refused.
 export const IntenticOsStatusSchema = z.object({
     os: z.literal(INTENTIC_OS_NAME),
@@ -92,15 +101,20 @@ export const IntenticOsStatusSchema = z.object({
     isolation: IntenticOsIsolationSchema,
     // Whether dockerd has the `kata` runtime.
     vmRuntime: z.boolean(),
+    // The last image that failed here, until a newer one boots green; null when none did. Absent from an ic before
+    // 2026-12-07, which kept no such record.
+    failedUpdate: IntenticOsFailedUpdateSchema.nullable().optional(),
 });
 export type IntenticOsStatus = z.infer<typeof IntenticOsStatusSchema>;
 
 // `ic os update --check --json`: whether the registry has a newer image, and which. `version` and `digest` are null
-// when there is none.
+// when there is none. When the newest image is one that failed on this machine before, nothing is available and
+// `failed` names it (absent from an ic before 2026-12-07).
 export const IntenticOsUpdateCheckSchema = z.object({
     available: z.boolean(),
     version: z.string().nullable(),
     digest: z.string().nullable(),
+    failed: z.object({ version: z.string().nullable(), digest: z.string() }).nullable().optional(),
 });
 export type IntenticOsUpdateCheck = z.infer<typeof IntenticOsUpdateCheckSchema>;
 
@@ -466,3 +480,29 @@ export const icOsDriveImportArgs = (device: string, sandbox: string, path?: stri
     "--json",
 ];
 export const icOsDriveEjectArgs = (device: string): string[] => ["os", "drives", "eject", IntenticOsBlockDeviceSchema.parse(device)];
+
+// THE DISK'S RECOVERY KEY (2026-12-07). An encrypted install keeps its recovery key, root's alone, until the owner says
+// it is written down, and keeps the boot menu's password for good (_hosts/README.md, "Recovery key"). `ic os recovery
+// show --json` reads both through the image's sudo rule; `acknowledge` deletes the key. `recoveryKeys` is empty once it
+// is acknowledged (`acknowledged: true`) and on a disk the TPM does not unlock, where `bootMenu` is null as well.
+export const IntenticOsRecoveryKeySchema = z.object({
+    volume: z.string().nullable(),
+    uuid: z.string().nullable(),
+    // systemd-cryptenroll's form: eight groups of eight modhex letters.
+    key: z.string().regex(/^[a-z]{8}(-[a-z]{8}){7}$/),
+});
+export const IntenticOsRecoverySchema = z.object({
+    recoveryKeys: z.array(IntenticOsRecoveryKeySchema),
+    createdAt: z.string().nullable(),
+    acknowledged: z.boolean(),
+    bootMenu: z.object({ user: z.string().min(1), password: z.string().min(1) }).nullable(),
+});
+export type IntenticOsRecovery = z.infer<typeof IntenticOsRecoverySchema>;
+
+// `show` reads and changes nothing; `acknowledge` makes the machine forget the key, so it comes only after the owner
+// says it is written down.
+export const IntenticOsRecoveryOpSchema = z.enum(["show", "acknowledge"]);
+export type IntenticOsRecoveryOp = z.infer<typeof IntenticOsRecoveryOpSchema>;
+
+export const icOsRecoveryArgs = (op: IntenticOsRecoveryOp): string[] =>
+    IntenticOsRecoveryOpSchema.parse(op) === "show" ? ["os", "recovery", "show", "--json"] : ["os", "recovery", "acknowledge"];

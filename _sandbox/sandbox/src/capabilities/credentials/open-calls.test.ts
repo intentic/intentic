@@ -1,3 +1,4 @@
+import { advanceTimersByTimeAsync } from "@intentic/testing/bun";
 import { CallCut, createOpenCalls, type OpenCall, type OpenCalls } from "./open-calls.js";
 
 // The bound on credentialed calls a door carries at once, and the cut of open ones whose card stopped being theirs.
@@ -85,4 +86,45 @@ test("a cut by match aborts every open call it picks, and the client hanging up 
     const next = calls.admit(call({ conversationId: "c9" }), hangUp.signal);
     hangUp.abort();
     expect(next?.signal.aborted).toBe(true);
+});
+
+test("a card or grant change sweeps at once, and the clock sweeps only while a call is open", async () => {
+    jest.useFakeTimers();
+    try {
+        const calls = createOpenCalls(limits);
+        let moved: (() => void) | undefined;
+        const asked: string[] = [];
+        const stop = calls.watch(
+            async (open) => {
+                asked.push(open.subject);
+                return undefined;
+            },
+            1_000,
+            (sweep) => {
+                moved = sweep;
+                return () => {
+                    moved = undefined;
+                };
+            },
+        );
+        moved?.();
+        await advanceTimersByTimeAsync(5_000);
+        // Nothing open: neither the change nor the clock asks anything.
+        expect(asked).toEqual([]);
+
+        const admitted = calls.admit(call(), new AbortController().signal);
+        moved?.();
+        await advanceTimersByTimeAsync(0);
+        expect(asked).toEqual(["tracker"]);
+        await advanceTimersByTimeAsync(1_000);
+        expect(asked).toEqual(["tracker", "tracker"]);
+
+        admitted?.release();
+        await advanceTimersByTimeAsync(5_000);
+        expect(asked).toHaveLength(2);
+        stop();
+        expect(moved).toBeUndefined();
+    } finally {
+        jest.useRealTimers();
+    }
 });

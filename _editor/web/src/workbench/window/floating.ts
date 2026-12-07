@@ -335,7 +335,6 @@ export const centred = (size: { width: number; height: number }): Frame => ({
 export const claimFloating = (panel: FloatingPanel, close: () => void): (() => void) => {
     const id = uuid();
     const since = Date.now();
-
     // Every window that hears `here` queues on the claim's lock at once, so `here` waits until the lock is held: said
     // sooner, it lets a listener's request reach the lock first, be granted it, and take this live claim for gone.
     let held = false;
@@ -354,6 +353,7 @@ export const claimFloating = (panel: FloatingPanel, close: () => void): (() => v
                 announce();
             },
             () => {
+                // allow(product-polling): heartbeat between windows, only where Web Locks cannot say a claim is alive: a crashed window says nothing, so its silence docks the panel back
                 timer ??= setInterval(announce, HEARTBEAT_MS);
                 announce();
             },

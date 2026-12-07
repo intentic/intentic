@@ -1,7 +1,8 @@
 import { createHash, randomBytes, randomUUID } from "node:crypto";
-import { mkdir, open, rm, stat } from "node:fs/promises";
-import { join } from "node:path";
-import { SingleFlight, sleep, startPeriodic } from "@intentic/base/async";
+import { watch } from "node:fs";
+import { access, mkdir, open, rm, stat } from "node:fs/promises";
+import { basename, dirname, join } from "node:path";
+import { SingleFlight } from "@intentic/base/async";
 import { FetchJsonError, fetchJson } from "@intentic/base/fetch-json";
 import type { OauthAccount } from "@intentic/sandbox-contract/schemas/providers/provider-oauth";
 import type { Logger } from "pino";
@@ -40,8 +41,13 @@ const OPPORTUNISTIC_AHEAD_MS = 4 * 60 * 60_000;
 // Count of turns holding each account's token; only whether rotating would break one matters, not which turns.
 const holders = new Map<string, number>();
 
-// Set by startClaudeRefresh; module-scoped since only the release closure, not each turn, learns of a gap.
+// Set by startClaudeRefresh (claude-refresh.ts, onQuietMoment); module-scoped since only the release closure, not each turn, learns of a gap.
 let releaseQuiet: ((id: string) => void) | undefined;
+
+/** What the last turn's release on an account calls, undefined to call nothing: the proactive refresh's quiet moment. */
+export const onQuietMoment = (heard: ((id: string) => void) | undefined): void => {
+    releaseQuiet = heard;
+};
 
 // Claims the account for a turn's lifetime; the release must run in that turn's finally. Called only for a turn on a
 // stored credential, the container-env fallback has no rotation to defer.
@@ -72,7 +78,37 @@ const deferrable = (account: StoredAccount, now: number): boolean =>
 const LOCK_STALE_MS = 30_000;
 // How long to wait for the lock before refreshing unlocked; skipping the refresh would fail the turn instead.
 const LOCK_WAIT_MS = 15_000;
-const LOCK_POLL_MS = 100;
+// How often a waiter tries the lock again where its directory cannot be watched for the holder letting go.
+const LOCK_RETRY_MS = 100;
+
+// Resolves once something moves the lock file at `path` (its holder takes it away, or a rival makes it), at once if it is
+// already gone, or at `until`. Woken by the store directory's watch since 2026-12-07; it tried again every 100 ms before,
+// and still does where the directory cannot be watched.
+const untilLockMoves = (path: string, until: number): Promise<void> =>
+    new Promise((resolve) => {
+        const name = basename(path);
+        let close = (): void => undefined;
+        let wait = Math.max(0, until - Date.now());
+        const moved = (): void => {
+            clearTimeout(timer);
+            close();
+            resolve();
+        };
+        try {
+            const watcher = watch(dirname(path), { persistent: false }, (_event, changed) => {
+                if (changed === name || changed === null) {
+                    moved();
+                }
+            });
+            watcher.on("error", moved);
+            close = () => watcher.close();
+        } catch {
+            wait = Math.min(wait, LOCK_RETRY_MS);
+        }
+        const timer = setTimeout(moved, wait);
+        // Asked once the watch is up, so a holder letting go between the refused take and the watch is not waited out.
+        void access(path).catch(moved);
+    });
 
 const base64url = (buffer: Buffer): string => buffer.toString("base64url");
 
@@ -318,7 +354,7 @@ export const renameAccount = (stored: StoredAccount, label: string): StoredAccou
 
 export type RefreshFn = (refreshToken: string) => Promise<TokenSet>;
 
-const refreshTokens: RefreshFn = (refreshToken) => requestTokens({ grant_type: "refresh_token", refresh_token: refreshToken, client_id: CLIENT_ID });
+export const refreshTokens: RefreshFn = (refreshToken) => requestTokens({ grant_type: "refresh_token", refresh_token: refreshToken, client_id: CLIENT_ID });
 
 // Credential store, injected so tests need no filesystem; keyed by account id. withRefreshLock lives here since only
 // the store knows which processes share its dir.
@@ -330,6 +366,9 @@ export interface ClaudeStore {
     // Runs act with no other holder, in this process or any other, touching that account's tokens.
     readonly withRefreshLock: <T>(id: string, act: () => Promise<T>) => Promise<T>;
     readonly logger: Logger;
+    // Hears each account this store writes or clears (a sign-in, a rotation, a removal); answers the stop. Absent on a
+    // store that announces nothing, whose refresh plans from its own looks alone.
+    readonly changed?: (heard: () => void) => () => void;
 }
 
 // A JSON file store: one <id>.json per account under <workspace>/.intentic/secrets/auth/claude/ (outside the three repos).
@@ -341,6 +380,7 @@ export const fileClaudeStore = (dir: string, logger: Logger): ClaudeStore => {
     // `wx` on one path, exactly one wins.
     const acquire = async (id: string): Promise<boolean> => {
         const deadline = Date.now() + LOCK_WAIT_MS;
+        // allow(product-polling): each pass waits on the lock directory's watch (untilLockMoves) up to the deadline or the lock's going stale; only a directory inotify refuses is tried again on a short clock.
         for (;;) {
             try {
                 const handle = await open(lockPath(id), "wx");
@@ -364,17 +404,32 @@ export const fileClaudeStore = (dir: string, logger: Logger): ClaudeStore => {
                     logger.error({ account: id }, "claude refresh lock not obtained within the wait, refreshing unlocked");
                     return false;
                 }
-                await sleep(LOCK_POLL_MS);
+                // Woken when the holder lets go, or when the lock would go stale, whichever comes first.
+                await untilLockMoves(lockPath(id), Math.min(deadline, Date.now() + LOCK_STALE_MS - age + 1));
             }
+        }
+    };
+    const listeners = new Set<() => void>();
+    const told = (): void => {
+        for (const heard of listeners) {
+            heard();
         }
     };
     return {
         logger,
         read: files.read,
-        write: files.write,
+        write: async (account) => {
+            await files.write(account);
+            told();
+        },
         clear: async (id) => {
             await files.remove(id);
             await rm(lockPath(id), { force: true });
+            told();
+        },
+        changed: (heard) => {
+            listeners.add(heard);
+            return () => void listeners.delete(heard);
         },
         list: async () => (await files.list()).map(toAccount),
         withRefreshLock: async (id, act) => {
@@ -474,7 +529,7 @@ export const replaceRejectedToken = (
 
 // Rotates when nobody holds the token and it is within OPPORTUNISTIC_AHEAD_MS of expiry. Failure is logged and left;
 // the token is still valid for hours, and the next gap tries again.
-const rotateWhileQuiet = async (store: ClaudeStore, id: string, refresh: RefreshFn): Promise<void> => {
+export const rotateWhileQuiet = async (store: ClaudeStore, id: string, refresh: RefreshFn): Promise<void> => {
     if ((holders.get(id) ?? 0) > 0) {
         return;
     }
@@ -490,37 +545,19 @@ const rotateWhileQuiet = async (store: ClaudeStore, id: string, refresh: Refresh
     );
 };
 
-// Refreshes every connected account before a turn needs it, via each turn's release (catches short gaps) plus a slow
-// timer backstop that also runs the lazy path for a token nearing REFRESH_AHEAD_MS.
-export const startClaudeRefresh = (store: ClaudeStore, intervalMs = 5 * 60_000, refresh: RefreshFn = refreshTokens): (() => void) => {
-    const quietly = (id: string): Promise<void> =>
-        rotateWhileQuiet(store, id, refresh).catch((error: unknown) =>
-            store.logger.warn({ err: error, account: id }, "claude quiet-moment refresh could not read the account, the next gap retries"),
-        );
-    const tick = async (): Promise<void> => {
-        let accounts: readonly OauthAccount[];
-        try {
-            accounts = await store.list();
-        } catch (error) {
-            store.logger.warn({ err: error }, "claude proactive refresh: the accounts could not be listed, the next tick retries");
-            return;
-        }
-        for (const account of accounts) {
-            if (account.needsReauth === true) {
-                continue;
-            }
-            await quietly(account.id);
-            await ensureFreshToken(store, account.id, refresh).catch((error: unknown) =>
-                store.logger.warn({ err: error, account: account.id }, "claude proactive refresh failed, the next turn retries"),
-            );
-        }
-    };
-    // Fire-and-forget: a turn's finally must not wait on an HTTPS round-trip for a result it wouldn't use.
-    releaseQuiet = (id) => void quietly(id);
-    // Unref'd by startPeriodic: a background refresh must never hold the process open.
-    const loop = startPeriodic({ warmupMs: 0, everyMs: intervalMs, run: tick });
-    return () => {
-        releaseQuiet = undefined;
-        loop.dispose();
-    };
+// When an account next wants a look, `now` being just after one: the start of the window its rotation hunts a quiet gap
+// in; inside the window, the lazy refresh's moment and then the moment rotation goes ahead past held turns, or `retryMs`
+// on where no turn holds it, since the look just made then rotated nothing (its refresh failed). A turn holding it
+// rotates it as the last one lets go (holdAccount). Undefined where nothing will need refreshing: no expiry, no refresh
+// token, revoked.
+export const refreshDueAt = (account: StoredAccount, now: number, retryMs: number): number | undefined => {
+    if (account.revokedAt !== undefined || account.refreshToken === undefined || account.expiresAt === undefined) {
+        return undefined;
+    }
+    const quietFrom = account.expiresAt - OPPORTUNISTIC_AHEAD_MS;
+    if (quietFrom > now) {
+        return quietFrom;
+    }
+    const next = [account.expiresAt - REFRESH_AHEAD_MS, account.expiresAt - ROTATE_REGARDLESS_MS].find((at) => at > now) ?? now + retryMs;
+    return (holders.get(account.id) ?? 0) > 0 ? next : Math.min(next, now + retryMs);
 };

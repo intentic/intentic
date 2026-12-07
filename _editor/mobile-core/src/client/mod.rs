@@ -77,6 +77,9 @@ pub(crate) struct Client {
     state: tokio::sync::Mutex<State>,
     /// The conversations the app has open, by agent id: read by the JNI row functions, so behind a plain lock.
     conversations: Mutex<HashMap<String, conversations::Open>>,
+    /// Rung when what [`Client::daemon`] answers may have changed: the link minted a session (link.rs), the sandboxes'
+    /// list (their addresses) changed. A conversation waiting for its daemon waits on it rather than looking every second.
+    daemon_known: tokio::sync::Notify,
 }
 
 impl Client {
@@ -88,6 +91,7 @@ impl Client {
             events,
             state: tokio::sync::Mutex::new(State::default()),
             conversations: Mutex::new(HashMap::new()),
+            daemon_known: tokio::sync::Notify::new(),
         }
     }
 
@@ -280,6 +284,7 @@ impl Client {
             self.say_session(&state);
             self.say_sandboxes(&state);
         }
+        self.daemon_known.notify_waiters();
         if let Some(open) = &open {
             let cards: Vec<AgentSummary> = self
                 .stored(|store| store.get_json(&board_key(open)))
@@ -506,6 +511,7 @@ impl Client {
         });
         state.sandboxes = kept.sandboxes;
         self.say_sandboxes(&state);
+        self.daemon_known.notify_waiters();
         Ok(())
     }
 

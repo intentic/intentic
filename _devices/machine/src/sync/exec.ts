@@ -51,9 +51,6 @@ export interface WatchedResult extends ExecResult {
     readonly ending: WatchedEnding;
 }
 
-// How often a watched command's silence is measured; a fraction of any allowance worth setting.
-const QUIET_CHECK_MS = 5_000;
-
 // A COMMAND THAT MAY TAKE AS LONG AS IT KEEPS MOVING (2026-10-18). A fixed deadline is wrong for the one long job here,
 // a git fetch of a repository's whole history: generous for a small repo, it cut off a big one at a home connection's
 // speed every time, and git leaves the pack it was receiving on the disk when it is killed. The fetch that never fit was
@@ -85,15 +82,20 @@ export const runWatched = async (command: string, args: readonly string[], optio
     let heard = Date.now();
     let allowance = options.quietMs;
     let stalled = false;
-    const quiet = setInterval(
-        () => {
-            if (Date.now() - heard >= allowance) {
-                stalled = true;
-                stop.abort();
-            }
-        },
-        Math.min(QUIET_CHECK_MS, options.quietMs),
-    );
+    // The silence deadline (2026-12-07; measured every 5 s before): due `allowance` after the last word, and looked at only
+    // when it falls due, when it is set again for what is left of it if something was said meanwhile.
+    let quiet: NodeJS.Timeout | undefined;
+    const silence = (): void => {
+        const left = heard + allowance - Date.now();
+        if (left <= 0) {
+            stalled = true;
+            stop.abort();
+            return;
+        }
+        // allow(product-polling): one deadline, set again only for the part of it output has pushed back; never more than once per allowance
+        quiet = setTimeout(silence, left);
+    };
+    quiet = setTimeout(silence, allowance);
     const later = options.quietAfter;
     let tail = "";
     const mark = (chunk: Buffer | string): void => {
@@ -102,6 +104,9 @@ export const runWatched = async (command: string, args: readonly string[], optio
             tail = `${tail}${chunk.toString()}`.slice(-SAID_TAIL_CHARS);
             if (later.said.test(tail)) {
                 allowance = later.quietMs;
+                // A shorter allowance than the one the deadline was set by is due sooner.
+                clearTimeout(quiet);
+                quiet = setTimeout(silence, allowance);
             }
         }
     };
@@ -120,7 +125,7 @@ export const runWatched = async (command: string, args: readonly string[], optio
         const ending: WatchedEnding = result.timedOut ? "ceiling" : stalled ? "stalled" : result.aborted ? "stopped" : "exited";
         return { status: result.exitCode, stdout: result.stdout.text, stderr: `${result.stderr.text}${failure}`, ending };
     } finally {
-        clearInterval(quiet);
+        clearTimeout(quiet);
         options.signal?.removeEventListener("abort", relay);
     }
 };

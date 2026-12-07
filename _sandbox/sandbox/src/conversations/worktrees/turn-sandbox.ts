@@ -447,6 +447,8 @@ export const ANCHOR_SCRIPT = [
     `held="$1"; sock="$2"`,
     `trap 'exit 0' TERM INT`,
     `echo ${READY}`,
+    // allow(product-polling): nothing tells a shell in the namespace that an orphan (reparented to bwrap's init, not to it)
+    // has exited, and procfs has no inotify; so the anchor looks every few seconds whether anything the turn left is alive.
     `while :; do`,
     `  sleep 3`,
     `  [ -e "$held" ] && continue`,

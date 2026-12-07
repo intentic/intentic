@@ -108,6 +108,17 @@ test("a branch created and then deleted is reported", async () => {
     expect(batches[0]).toEqual(["root"]);
 });
 
+// A remote moves no ref until something is fetched or pushed, and yet it decides whether the work here is backed up.
+test("a remote added is reported", async () => {
+    const root = await workspace();
+    const batches = watchRoot(root);
+    await attached(batches, probeBranch(root));
+
+    await git(root, ["remote", "add", "origin", "https://example.com/r.git"]);
+    await waitFor(() => batches.length > 0);
+    expect(batches[0]).toEqual(["root"]);
+});
+
 // A branch name may nest as deep as it likes: an agent's `agent/<name>` under a remote is four levels below refs/.
 test("a ref several slashes deep is reported", async () => {
     const root = await workspace();

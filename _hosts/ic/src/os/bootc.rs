@@ -1,5 +1,5 @@
 use std::process::{Command, Stdio};
-use std::time::{Duration, Instant};
+use std::time::Duration;
 
 use serde_json::Value;
 
@@ -63,15 +63,11 @@ pub fn stream(program: &str, args: &[&str], limit: Duration) -> Result<()> {
         .stdin(Stdio::null())
         .spawn()
         .map_err(|err| Fail(format!("could not run {}: {err}", spelled(program, args))))?;
-    let deadline = Instant::now() + limit;
-    loop {
-        if let Some(status) = child.try_wait()? {
-            if status.success() {
-                return Ok(());
-            }
-            bail!("{} failed ({status}).", spelled(program, args));
-        }
-        if Instant::now() >= deadline {
+    // The exit is heard the moment it happens; nothing wakes before it or the deadline.
+    match intentic_bounded::wait_within(&mut child, limit)? {
+        Some(status) if status.success() => Ok(()),
+        Some(status) => bail!("{} failed ({status}).", spelled(program, args)),
+        None => {
             let _ = child.kill();
             let _ = child.wait();
             bail!(
@@ -80,7 +76,6 @@ pub fn stream(program: &str, args: &[&str], limit: Duration) -> Result<()> {
                 limit.as_secs() / 60
             );
         }
-        std::thread::sleep(Duration::from_millis(250));
     }
 }
 

@@ -1,19 +1,18 @@
 import { OPENCODE_GEMINI_PROVIDER } from "@intentic/sandbox-contract/models/provider-specs";
 import { type ChildProcess, spawn as spawnChild } from "node:child_process";
-import { randomUUID } from "node:crypto";
 import { readFileSync } from "node:fs";
 import type { OpenCodeClient, OpenCodeEvent } from "@opencode/client";
 import { unstubbed } from "@intentic/testing";
+import { advanceTimersByTimeAsync } from "@intentic/testing/bun";
 import { requires } from "@intentic/testing/requires";
-import { SPAWN_STAMP_ENV } from "../../workload/workload-class.js";
 import { createOpenCodeService, type OpenCodeGeminiConfig, type OpenCodeService } from "./opencode.js";
 import type { OpenCodeConfig } from "./opencode-config.js";
 import { processAlive, type ServedServer, type ServeRequest } from "./opencode-serve.js";
 import { opt } from "../../opt.js";
 import { eventSubscription } from "./testing/opencode-events.testing.js";
 
-// The service's lifecycle against real processes: a child stands in for `opencode serve`, stamped as the real spawn
-// stamps it, so the service's exit wait, its grace kill and its exit listener all meet a real pid. The client is a fake
+// The service's lifecycle against real processes: a child stands in for `opencode serve`, handed back as the real spawn
+// hands back its own, so the service's exit wait, its grace kill and its exit listener all meet a real process. The client is a fake
 // whose one event stream connects at once and stays open; the fake-only lifecycle is opencode.test.ts.
 
 // The service's data root: never created, since the spawn is a fake and the catalog file boot looks for is absent.
@@ -22,9 +21,9 @@ const XDG = "/nonexistent/opencode-env/xdg";
 const linuxPid = requires(process.platform === "linux", "Linux /proc for the service-owned server PID");
 
 // Bun's spawn can return a moment before the child runs its program, while /proc still shows the environment and the
-// signal dispositions of the process it was forked from. Holding the stand-in's spawn until `sleep` runs means its
-// stamp is in its environ and a shell's `trap` is installed before the service can signal it; synchronously, since
-// nothing may run between the spawn and the hand-back.
+// signal dispositions of the process it was forked from. Holding the stand-in's spawn until `sleep` runs means a
+// shell's `trap` is installed before the service can signal it; synchronously, since nothing may run between the spawn
+// and the hand-back.
 const runningSleep = (pid: number): void => {
     const deadline = Date.now() + 5_000;
     const pause = new Int32Array(new SharedArrayBuffer(4));
@@ -76,18 +75,19 @@ interface StandIn {
     readonly config: OpenCodeConfig;
 }
 
-// What `opencode serve` would be for the service: a real child carrying a fresh spawn stamp, its pid and stamp handed
-// back as the served process, its exit reported to `onExit` listeners as the real spawn reports it. `close` is the
-// test's: what the server does on SIGTERM is what each scenario is about.
+// What `opencode serve` would be for the service: a real child handed back as the served process (its pid, its exit,
+// a kill through its handle), its exit reported to `onExit` listeners as the real spawn reports it. `close` and `kill`
+// are the test's: what the server does on SIGTERM, and on the grace kill, is what each scenario is about.
 const standInServer = (
     request: ServeRequest,
     script: readonly string[],
     close: (child: ChildProcess) => void,
+    kill: (child: ChildProcess, signal: NodeJS.Signals) => void = (child, signal) => void child.kill(signal),
 ) => {
-    const stamp = randomUUID();
     const [program = "sleep", ...args] = script;
-    const child = spawnChild(program, args, { stdio: "ignore", env: { ...process.env, [SPAWN_STAMP_ENV]: stamp } });
+    const child = spawnChild(program, args, { stdio: "ignore" });
     runningSleep(child.pid ?? 0);
+    const exited = new Promise<void>((resolve) => (ended(child) ? resolve() : child.once("exit", () => resolve())));
     const summary = (): string => `OpenCode's server exited (${child.signalCode ?? `code ${String(child.exitCode)}`}).`;
     // SAFETY: the service writes OPENCODE_CONFIG_CONTENT as the JSON of the OpenCodeConfig it built (serverConfig).
     const config = JSON.parse(request.env["OPENCODE_CONFIG_CONTENT"] ?? "") as OpenCodeConfig;
@@ -97,7 +97,7 @@ const standInServer = (
         served: {
             url: `http://127.0.0.1:${String(child.pid ?? 0)}`,
             headers: { authorization: "Basic stand-in" },
-            process: child.pid === undefined ? undefined : { pid: child.pid, stamp },
+            process: child.pid === undefined ? undefined : { pid: child.pid, exited, kill: (signal) => kill(child, signal) },
             close: () => close(child),
             onExit: (listener) => {
                 if (ended(child)) {
@@ -124,6 +124,7 @@ const standInRuntime = (
         readonly gemini?: OpenCodeGeminiConfig;
         readonly script?: readonly string[];
         readonly close?: (child: ChildProcess, index: number) => void;
+        readonly kill?: (child: ChildProcess, signal: NodeJS.Signals, index: number) => void;
         readonly beforeSpawn?: (index: number) => void;
     } = {},
 ) => {
@@ -133,8 +134,11 @@ const standInRuntime = (
         spawnServer: async (request) => {
             const index = standIns.length;
             options.beforeSpawn?.(index);
-            const { served, standIn } = standInServer(request, options.script ?? ["sleep", "60"], (child) =>
-                options.close === undefined ? child.kill("SIGTERM") : options.close(child, index),
+            const { served, standIn } = standInServer(
+                request,
+                options.script ?? ["sleep", "60"],
+                (child) => (options.close === undefined ? child.kill("SIGTERM") : options.close(child, index)),
+                options.kill === undefined ? undefined : (child, signal) => options.kill?.(child, signal, index),
             );
             standIns.push(standIn);
             children.push(standIn.child);
@@ -231,36 +235,50 @@ test.skipIf(!linuxPid.runs)(
 
 test.skipIf(!linuxPid.runs)(linuxPid.title("a timed-out shutdown stays retryable without spawning onto the still-running process"), async () => {
     const models = jest.fn<OpenCodeGeminiConfig["models"]>().mockResolvedValue([OLD_MODEL]);
-    // The first server ignores its close, as one stuck in its own shutdown would.
+    // The first server ignores its close and outlives its grace kill, as one stuck in its own shutdown would.
+    const closing = Promise.withResolvers<void>();
     const fake = standInRuntime({
         gemini: { baseUrl: "http://127.0.0.1:8789", token: "test", models },
         close: (child, index) => {
             if (index > 0) {
                 child.kill("SIGTERM");
+            } else {
+                closing.resolve();
+            }
+        },
+        kill: (child, signal, index) => {
+            if (index > 0) {
+                child.kill(signal);
             }
         },
     });
-    let restoreClock: (() => void) | undefined;
     try {
         await fake.service.client();
         models.mockResolvedValue([OLD_MODEL, NEW_MODEL]);
-        // Move the deadline clock, not the child or a timer: the stop's ten-second bound passes at its first look, before
-        // its grace kill, so the bound is tested without ten seconds of waiting.
-        let now = Date.now();
-        const clock = jest.spyOn(Date, "now").mockImplementation(() => {
-            now += 10_001;
-            return now;
-        });
-        restoreClock = () => clock.mockRestore();
-        const failure = new Error("OpenCode's previous runtime has not finished stopping. Retry once it exits.");
+        // The stop's ten-second bound passes on the fake clock; the stand-in itself runs on, as the real one would.
+        jest.useFakeTimers();
+        const failure = "OpenCode's previous runtime has not finished stopping. Retry once it exits.";
+        // Read as settled values: bun's `expect(...).rejects` runs the real event loop until the promise settles, which
+        // a fake clock nobody has moved yet never lets happen.
+        const outcome = (promise: Promise<unknown>): Promise<string> =>
+            promise.then(
+                () => "settled without failing",
+                (error: unknown) => (error instanceof Error ? error.message : String(error)),
+            );
 
-        await expect(fake.service.acquire(NEW_SELECTION)).rejects.toThrow(failure);
-        await expect(fake.service.client()).rejects.toThrow(failure);
+        const refreshed = outcome(fake.service.acquire(NEW_SELECTION));
+        // The close is where the stop's wait begins, and so where its clock starts.
+        await closing.promise;
+        await advanceTimersByTimeAsync(10_000);
+        expect(await refreshed).toBe(failure);
+        // The next call waits for the same process again, bounded the same way, rather than spawning beside it.
+        const called = outcome(fake.service.client());
+        await advanceTimersByTimeAsync(10_000);
+        expect(await called).toBe(failure);
         expect(processAlive(fake.child(0).pid ?? 0)).toBe(true);
         expect(fake.standIns).toHaveLength(1);
 
-        restoreClock();
-        restoreClock = undefined;
+        jest.useRealTimers();
         await killOwned(fake.child(0));
         const retry = await fake.service.acquire(NEW_SELECTION);
 
@@ -268,13 +286,13 @@ test.skipIf(!linuxPid.runs)(linuxPid.title("a timed-out shutdown stays retryable
         expect(Object.keys(fake.standIns[1]?.config.providers?.[OPENCODE_GEMINI_PROVIDER]?.models ?? {})).toEqual([OLD_MODEL.id, NEW_MODEL.id]);
         retry.release();
     } finally {
-        restoreClock?.();
+        jest.useRealTimers();
     }
 });
 
 // On CI the real server ran the signal handlers it had installed on SIGTERM and stayed up, so every stop timed out and
-// nothing could boot again. A stand-in that ignores SIGTERM outright is the same server to the service; it carries the
-// boot's stamp, which is what lets the grace kill reach it.
+// nothing could boot again. A stand-in that ignores SIGTERM outright is the same server to the service, and the grace
+// kill reaches it through the service's own handle on it.
 test.skipIf(!linuxPid.runs)(
     linuxPid.title("a server that outlives SIGTERM is killed after the grace, and the next call boots afresh"),
     async () => {

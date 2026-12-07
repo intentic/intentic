@@ -1,5 +1,4 @@
 import type { AgentSummary } from "@intentic/sandbox-contract/schemas/agents";
-import { isCiFixConversationId } from "@intentic/sandbox-contract/ids/conversation-ids";
 import { useQueryClient } from "@tanstack/vue-query";
 import { computed, type Ref } from "vue";
 import { host } from "../host";
@@ -10,18 +9,9 @@ import { host } from "../host";
 // the ids it owns (fixesByRun, mainFailuresOf). Queries only when there is a failed run or a failing main line to ask about.
 
 // The shell writes every roster frame from its event stream into this same `agents.list` entry (useAgents-registry.ts),
-// so a fix starting, moving or ending shows the moment the daemon says so. The polls are the fallback for a frame missed
-// across a reconnect (2026-10-20, the live pace was every 5 s as the only feed).
-// Poll pace while a fix is moving.
-const LIVE_POLL_MS = 15_000;
-// Matches the board's CI poll; a fix can start elsewhere (another tab, phone), so this must still catch up.
-const RESTING_POLL_MS = 30_000;
-
-const moving = (agent: AgentSummary): boolean =>
-    agent.status === `running` || agent.status === `resuming` || agent.status === `stopping` || agent.status === `dismissing`;
-
-// The conversations this board sends: the fleet's other work moving must not quicken the pace.
-const sentFromHere = (agent: AgentSummary): boolean => isCiFixConversationId(agent.id);
+// reconnect snapshot included, so a fix starting, moving or ending shows the moment the daemon says so, wherever it was
+// started. Nothing here polls (2026-12-07; until then 15 s while a fix moved and 30 s at rest, the fallback for a frame
+// missed across a reconnect, which the reconnect's own snapshot now covers).
 
 export function useCiFixes(enabled: Ref<boolean>) {
     const api = host();
@@ -34,9 +24,6 @@ export function useCiFixes(enabled: Ref<boolean>) {
         // The fleet's own entry, the shell's roster read included, so a fix started here shows on the board at once.
         queryFn: () => api.sandbox.rpc.agents.list(),
         select: (answer): AgentSummary[] => answer.agents,
-        // `awaiting` is not moving: a parked agent only changes when answered elsewhere, so the resting pace is enough.
-        refetchInterval: (state) =>
-            (state.state.data?.agents ?? []).some((agent) => sentFromHere(agent) && moving(agent)) ? LIVE_POLL_MS : RESTING_POLL_MS,
     });
 
     return {

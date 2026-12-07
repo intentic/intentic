@@ -45,6 +45,8 @@ const rollAndSay = async (path: string, log: Log, everyMs: number): Promise<void
 };
 
 export const startLogRoll = (path: string, log: Log, everyMs: number = LOG_ROLL_EVERY_MS): LogRoll => {
+    // allow(product-polling): the log is written by the supervisor's redirect, not by code that could count it, and a
+    // watch on it would wake on every line; a size look every ten minutes is the cheaper of the two
     const timer = setInterval(() => void rollAndSay(path, log, everyMs), everyMs);
     timer.unref();
     return { stop: () => clearInterval(timer) };

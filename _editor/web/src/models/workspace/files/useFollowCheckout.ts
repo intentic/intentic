@@ -36,6 +36,7 @@ export const useFollowCheckout = (paths: () => readonly string[], scope: () => V
             // allow(silent-catch): following is a nicety over the calls' own news; the next tick asks again
         }
         if (mine === generation) {
+            // allow(product-polling): a lease: the daemon's follow of these paths lapses unless renewed at half its life
             timer = setTimeout(() => void ask(agent, wanted, mine), next);
         }
     };

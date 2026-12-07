@@ -67,6 +67,20 @@ describe(`a warm wish`, () => {
         // Present but stale is NOT in hand: the click would pay the refetch, which is the cost this removes.
         expect<unknown>(queryClient.getQueryData(KEY)).toBe(`body`);
         expect(wish.have()).toBe(false);
+        expect(wish.cached?.()).toBe(true);
+    });
+
+    // So the loader can tell an entry let go of to save memory, which it leaves alone, from one gone stale.
+    it(`says when the cache has collected its entry, as against holding it stale`, async () => {
+        const wish = warmQuery(`w`, `rail`, { queryKey: KEY, queryFn: () => Promise.resolve(`body`) });
+        expect(wish.cached?.()).toBe(false);
+        await wish.read();
+        expect(wish.cached?.()).toBe(true);
+
+        queryClient.removeQueries({ queryKey: KEY });
+
+        expect(wish.have()).toBe(false);
+        expect(wish.cached?.()).toBe(false);
     });
 
     it(`asks once and gives up, rather than multiplying its own requests against a daemon having a moment`, async () => {

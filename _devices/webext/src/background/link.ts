@@ -2,13 +2,15 @@ import { createBackoff } from "@intentic/base/async";
 import { WEBEXT_HEARTBEAT_MS, webextConnectUrl } from "@intentic/sandbox-contract/webext";
 import { dialPeer, PEER_LINK_BACKOFF, peerLinkSilenceMs, type PeerLink } from "@intentic/sandbox-contract/peer-dial";
 import { RPCHandler } from "@orpc/server/websocket";
+import { tellPopup } from "./messages.js";
 import { createWebExtRouter } from "./router.js";
 import { type SandboxKey, sandboxKey, sandboxName, store } from "./store.js";
 
 // This browser's peer-dial sockets (sandbox-contract/peer-dial.ts), one per paired sandbox, shaped by the MV3 service
 // worker's lifetime (Chrome kills it after ~30s idle):
 // - WebSocket traffic + a 20s sandbox heartbeat keep an established link's worker alive.
-// - A dead worker takes the sockets with it; an alarm (main.ts) redials on a timer instead.
+// - A dead worker takes the sockets with it; an alarm (LINK_ALARM, while any sandbox is paired) redials on a timer instead.
+// - Each socket's state is told to an open popup as it changes (messages.ts tellPopup): it lives here, not in storage.
 // - No durable state lives here: tokens, scopes, pause switch are all in storage; each pairing is read fresh per attempt.
 // Each socket serves its own sandbox only: its router knows which sandbox it answers (router.ts), so a tool called over
 // it acts with that sandbox's switches and reports to that sandbox alone.
@@ -26,7 +28,15 @@ const dial = (key: SandboxKey): PeerLink => {
     const link: PeerLink = dialPeer<WebSocket>({
         open: async () => {
             const sandbox = await store.sandbox(key);
-            return sandbox === undefined ? undefined : { socket: new WebSocket(webextConnectUrl(sandbox.url)) };
+            if (sandbox === undefined) {
+                return undefined;
+            }
+            const socket = new WebSocket(webextConnectUrl(sandbox.url));
+            // Heard before the dialler's own listeners, so by the time the popup asks, the link reads as it now is.
+            socket.addEventListener("open", tellPopup);
+            socket.addEventListener("close", tellPopup);
+            tellPopup();
+            return { socket };
         },
         hello: async () => ({ type: "hello", token: (await store.sandbox(key))?.token ?? "", version: version() }),
         attach: (ws) => handler.upgrade(ws),
@@ -46,10 +56,25 @@ const dial = (key: SandboxKey): PeerLink => {
                 const who = sandbox === undefined ? "The sandbox" : sandboxName(sandbox);
                 await store.append({ at: Date.now(), tool: "connection", detail: `${who} disconnected this browser`, ok: false, sandbox: key });
                 await store.forgetSandbox(key);
+                await followLinkAlarm();
             })();
         },
     });
     return link;
+};
+
+// The keepalive: a safety net, not the mechanism. Chrome's 1-minute alarm floor is longer than the worker's idle
+// timeout, but an open socket's own heartbeat traffic keeps it alive; this re-dials after a gap (sleep, sandbox
+// restart, network change). Only while some sandbox is paired: with none there is nothing to re-dial, and an alarm then
+// only started a worker every minute to find that out.
+export const LINK_ALARM = "intentic-link";
+
+export const followLinkAlarm = async (): Promise<void> => {
+    if ((await store.sandboxes()).length > 0) {
+        chrome.alarms.create(LINK_ALARM, { periodInMinutes: 1 });
+    } else {
+        await chrome.alarms.clear(LINK_ALARM);
+    }
 };
 
 const reconcile = async (): Promise<void> => {
@@ -58,6 +83,7 @@ const reconcile = async (): Promise<void> => {
         if (!paired.has(key)) {
             link.stop("unpaired");
             links.delete(key);
+            tellPopup();
         }
     }
     for (const key of paired) {
@@ -84,4 +110,5 @@ export const ensureLinks = async (): Promise<void> => {
 export const closeLink = (key: SandboxKey): void => {
     links.get(sandboxKey(key))?.stop("unpaired");
     links.delete(sandboxKey(key));
+    tellPopup();
 };

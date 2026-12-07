@@ -357,6 +357,8 @@ const watch = async (host: ChatgptHost, page: number, url: string, plan: WatchPl
     // The page is looked at at least once, for as long as it takes to judge a still page done: a read with no wait
     // (chatgpt_read's default) answers with the page as it stands, not with "still working" unread.
     let looked = false;
+    // allow(product-polling): each round waits on the page's own MutationObserver (steps.ts); a host call
+    // is capped, so rounds repeat until the plan's cap, and the pause is only after a round the page did not answer.
     for (;;) {
         const round = nextRound(timing, plan.capMs - (Date.now() - startedAt), looked);
         if (round === undefined) {

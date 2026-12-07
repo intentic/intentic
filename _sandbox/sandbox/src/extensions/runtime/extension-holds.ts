@@ -15,12 +15,35 @@ export interface ExtensionHold {
 
 // allow(module-state): the holds of this daemon's open connections, which end with the process
 const holds = new Map<symbol, ExtensionHold>();
+// allow(module-state): who hears a hold taken or let go (the work signal's count), so nobody reads the holds on a timer
+const changeListeners = new Set<() => void>();
+
+const changed = (): void => {
+    for (const listener of changeListeners) {
+        try {
+            listener();
+        } catch {
+            // allow(silent-catch): a listener's own throw is its problem; the hold or release it heard stands.
+        }
+    }
+};
 
 /** Holds work for `extension`; answers the release, which is safe to call twice. */
 export const holdExtensionWork = (extension: string, label: string, now = Date.now()): (() => void) => {
     const key = Symbol(label);
     holds.set(key, { extension, label, since: now });
-    return () => void holds.delete(key);
+    changed();
+    return () => {
+        if (holds.delete(key)) {
+            changed();
+        }
+    };
+};
+
+/** Calls `listener` after every hold taken and every hold let go; answers the unsubscribe. */
+export const onExtensionHoldsChange = (listener: () => void): (() => void) => {
+    changeListeners.add(listener);
+    return () => void changeListeners.delete(listener);
 };
 
 /** Every hold standing now, oldest first. */

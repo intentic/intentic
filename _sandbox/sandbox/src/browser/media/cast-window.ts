@@ -1,20 +1,22 @@
-import { pollUntil } from "@intentic/base/async";
 import { BROWSER_MEDIA_PATH } from "@intentic/sandbox-contract/browser-wire";
 import type { Workload } from "../../workload/workload-class.js";
 import { releaseWindowSound, windowSoundOf } from "./cast-audio.js";
 import { type Castd, castdDir, type CastFraming, type CastGeometry, castdOf, ensureCastd, stopCastd } from "./castd.js";
 import { type Display, onDisplayRelease, WINDOW_HEIGHT, WINDOW_WIDTH } from "../cast/display.js";
 import type { Size } from "../cast/emulation.js";
+import { untilReady } from "../events/until-ready.js";
+import { watchXEvents } from "../events/x-events.js";
 import { fitWindows, type ScaleSetting, screenChanges, startScaleSetting } from "./screen-fit.js";
 
 /* A window's display as castd serves it, with what the daemon does around castd: its sound, and for a window that is
    its screen (a kiosk the daemon launched) the fit and the pixel ratio (screen-fit.ts). One per display key, made the
    first time a view of the window opens (live-view.ts), ended with the display. */
 
-// How often a watched screen's geometry is read for a change the daemon must answer (a viewer's resize or pixel ratio,
-// which castd hears on the media socket and the daemon does not): the window's fit and XSETTINGS lag a resize by at
-// most this. Read only while a view is open, so an unwatched window costs nothing.
-const FOLLOW_MS = 400;
+// A watched screen's geometry is read again for a change the daemon must answer (a viewer's resize or pixel ratio, which
+// castd hears on the media socket and the daemon does not): at once when the display's root window is resized (RandR,
+// heard through xev), and on this slow beat for a pixel ratio that changed with the screen's pixels unchanged, which
+// moves nothing on the display. Read only while a view is open, so an unwatched window costs nothing.
+const RATIO_BACKSTOP_MS = 2_000;
 
 export interface CastWindow {
     readonly castd: Castd;
@@ -45,7 +47,10 @@ const screenFor = (box: Size, scale: number): Size => ({
 
 // After castd starts: the screen held at `pinned` (a phone), else at the window's default box until a viewer asks for
 // its own, and the browser's windows fitted to it. castd's capture thread applies a size between frames, so the screen
-// is read until it has the box, and the windows fitted to the screen it really has.
+// is read until it has the box, again each time the display's root window is resized (RandR, heard through xev) rather
+// than on a clock, two seconds at most, and the windows fitted to the screen it really has.
+const SETTLE_MS = 2_000;
+
 const holdAndFit = async (display: Display, castd: Castd, pinned: Size | undefined): Promise<CastGeometry | undefined> => {
     const at = (await castd.control.geometry())?.scale ?? 1;
     const box = pinned ?? { width: WINDOW_WIDTH, height: WINDOW_HEIGHT };
@@ -55,23 +60,33 @@ const holdAndFit = async (display: Display, castd: Castd, pinned: Size | undefin
     }
     const asked = screenFor(box, at);
     let after: CastGeometry | undefined;
-    await pollUntil(
-        async () => {
+    await untilReady({
+        check: async () => {
             after = await castd.control.geometry();
             return after?.screen.width === asked.width && after.screen.height === asked.height;
         },
-        { intervalMs: 50, timeoutMs: 2_000 },
-    );
+        watch: (changed) => watchRoot(display, changed) ?? (() => undefined),
+        timeoutMs: SETTLE_MS,
+    });
     if (after !== undefined) {
         await fitWindows(display.name, after.screen);
     }
     return after;
 };
 
+// Calls `changed` each time the display's root window is resized (castd's RandR); undefined without xev.
+const watchRoot = (display: Display, changed: () => void): (() => void) | undefined =>
+    watchXEvents(display.name, "root", ["structure", "randr"], (event) => {
+        if (event.kind === "ConfigureNotify" || event.kind.startsWith("RR")) {
+            changed();
+        }
+    });
+
 const followScreen = (display: Display, castd: Castd): Pick<Entry, "watch" | "phone" | "stop" | "ready" | "fit"> => {
     let watchers = 0;
     let seen: CastGeometry | undefined;
     let timer: NodeJS.Timeout | undefined;
+    let unwatchRoot: (() => void) | undefined;
     let scale: ScaleSetting | undefined;
     let pinned: { readonly width: number; readonly height: number } | undefined;
 
@@ -126,7 +141,10 @@ const followScreen = (display: Display, castd: Castd): Pick<Entry, "watch" | "ph
         watch: () => {
             watchers += 1;
             if (timer === undefined) {
-                timer = setInterval(() => void look(), FOLLOW_MS);
+                // The root window resized: castd took a viewer's box (or ratio) onto the screen.
+                unwatchRoot = watchRoot(display, () => void look());
+                // allow(product-polling): castd tells only its viewer when a pixel ratio changed with the screen's pixels unchanged, which moves nothing on the display for xev to hear; read on a slow beat while a view is open, a resize answered at once above.
+                timer = setInterval(() => void look(), RATIO_BACKSTOP_MS);
                 timer.unref();
             }
             let released = false;
@@ -139,6 +157,8 @@ const followScreen = (display: Display, castd: Castd): Pick<Entry, "watch" | "ph
                 if (watchers === 0) {
                     clearInterval(timer);
                     timer = undefined;
+                    unwatchRoot?.();
+                    unwatchRoot = undefined;
                 }
             };
         },
@@ -151,6 +171,7 @@ const followScreen = (display: Display, castd: Castd): Pick<Entry, "watch" | "ph
         stop: () => {
             unlisten();
             clearInterval(timer);
+            unwatchRoot?.();
             scale?.stop();
         },
     };

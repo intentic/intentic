@@ -113,7 +113,9 @@ pub trait Capture: Send {
     /// The damage this capture keeps, which `pump` adds to.
     fn damage(&mut self) -> &mut Damage;
     /// What the capture thread waits on beside the hub's wake for the platform's news: an X connection's socket, a
-    /// DXGI thread's own wake. None to be woken by the hub alone (and by the timeouts the pipeline keeps).
+    /// DXGI thread's own wake. None to be woken by the hub alone (and by the deadlines the pipeline keeps): with nobody
+    /// watching, or a still screen, the pipeline then sleeps until the hub wakes it, so damage such a capture takes in
+    /// is seen only then.
     fn waitable(&self) -> Option<Waitable<'_>>;
     /// Takes what the platform reported since the last call, without blocking: damage, a change of size.
     fn pump(&mut self) -> Result<(), String>;

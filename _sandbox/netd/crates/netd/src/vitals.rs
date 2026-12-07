@@ -39,10 +39,6 @@ const STUCK_AFTER: Duration = Duration::from_secs(5 * 60);
 // Node hung at boot is still found within minutes rather than never.
 const HELLO_DEADLINE: Duration = Duration::from_secs(3 * 60);
 
-// How often the vitals file is written when nothing else changed it: the restart count is a window that empties as it
-// ages, and a reader holds whatever was written last.
-const REWRITE_EVERY: Duration = Duration::from_secs(60);
-
 // The container's own cgroup: its pressure covers everything in the box, the daemon and its workload alike.
 const CGROUP_ROOT: &str = "/sys/fs/cgroup";
 
@@ -50,6 +46,21 @@ const METHODS: &str = "GET, HEAD, OPTIONS";
 
 // Chrome's ceiling, as the daemon's own preflights answer.
 const PREFLIGHT_MAX_AGE: &str = "7200";
+
+// Returns at `at`, or never without one.
+async fn until(at: Option<Instant>) {
+    match at {
+        Some(at) => tokio::time::sleep_until(at.into()).await,
+        None => std::future::pending().await,
+    }
+}
+
+// The next change on `state`; never, once its sender is gone.
+async fn changed<T>(state: &mut watch::Receiver<T>) {
+    if state.changed().await.is_err() {
+        std::future::pending::<()>().await;
+    }
+}
 
 /// Whether netd answers this path itself. Asked only of the daemon's own host: a preview's app may serve the same
 /// path, and that is the app's.
@@ -142,6 +153,9 @@ impl Vitals {
     /// fails it. One unanswered for `STUCK_AFTER` tells `stuck`, and still waits for its connection to end.
     pub async fn keep_pinging(&self) {
         let mut state = self.link.state();
+        // allow(product-polling): the heartbeat on the control socket: a stuck event loop is the absence of an event, and
+        // the lag the vitals report is this ping's round trip. It waits for Node's hello, so nothing is sent while none
+        // holds the link, and each ping goes out only once the one before it was answered.
         let mut tick = tokio::time::interval(PING_EVERY);
         tick.set_missed_tick_behavior(MissedTickBehavior::Delay);
         loop {
@@ -193,16 +207,17 @@ impl Vitals {
         }
     }
 
-    /// Writes the vitals to `path` (browser-wire's `VITALS_FILE`) whenever they change, a restart or Node's link
-    /// coming up or going down, and once a minute besides. Whole and then renamed into place, so a reader never sees
-    /// half of one. For a host that reaches the container but not its address: a daemon that dies before it names
-    /// netd's ports leaves netd listening on nothing (2026-10-06). Never returns.
+    /// Writes the vitals to `path` (browser-wire's `VITALS_FILE`) whenever what a host reads off them changes: a
+    /// restart, Node's link coming up or going down, the tunnel's standing, and the restart count's window letting its
+    /// oldest restart go. Whole and then renamed into place, so a reader never sees half of one. For a host that reaches
+    /// the container but not its address: a daemon that dies before it names netd's ports leaves netd listening on
+    /// nothing (2026-10-06). The rest (uptime, lag, pressure) is as of the last write; the route answers them live.
+    /// Never returns.
     pub async fn keep_written(&self, path: &Path) {
         let mut link = self.link.state();
-        let mut tick = tokio::time::interval(REWRITE_EVERY);
-        tick.set_missed_tick_behavior(MissedTickBehavior::Delay);
-        tick.tick().await;
         let mut warned = false;
+        // allow(product-polling): not a poll: every wake is a change, and the one timer is the moment the oldest restart
+        // leaves the count's window, armed only while the window holds one.
         loop {
             if let Err(error) = self.write(path) {
                 // Once: a run directory that cannot be written stays so, and the route still answers.
@@ -211,11 +226,13 @@ impl Vitals {
                     warned = true;
                 }
             }
+            let ages = self.restarts.next_expiry(Instant::now());
             tokio::select! {
-                _ = tick.tick() => {}
+                () = until(ages) => {}
                 () = self.restarts.recorded() => {}
-                // The link is the process's own and never dropped, so an error here cannot happen; a tick still ends it.
-                _ = link.changed() => {}
+                () = self.tunnel.changed() => {}
+                // The link is the process's own and never dropped; were it, its changes would simply stop.
+                () = changed(&mut link) => {}
             }
         }
     }
@@ -607,6 +624,64 @@ mod tests {
         let looping = settled(3).await.expect("written again");
         assert_eq!((looping.node, looping.restarts), (NodeLink::Restarting, 3));
         assert!(!path.with_extension("json.partial").exists());
+        let _ = std::fs::remove_dir_all(&dir);
+    }
+
+    // The count is a window that empties as it ages: the file is written again the moment its oldest restart leaves,
+    // with no minute's tick to wait for, and on a change of the tunnel's standing.
+    #[tokio::test]
+    async fn the_vitals_file_is_written_again_when_a_restart_ages_out_and_when_the_tunnel_moves() {
+        let dir = std::env::temp_dir().join(format!("netd-vitals-aged-{}", std::process::id()));
+        std::fs::create_dir_all(&dir).unwrap();
+        let path = dir.join("vitals.json");
+        let (pushed, _received) = mpsc::unbounded_channel();
+        let link: &'static Link = Box::leak(Box::new(Link::new(pushed)));
+        let restarts = Arc::new(Restarts::default());
+        let tunnel = Arc::new(Standing::default());
+        // One restart that leaves the ten-minute window a moment from now.
+        let Some(at) = Instant::now()
+            .checked_sub(crate::supervise::RESTART_WINDOW - Duration::from_millis(200))
+        else {
+            return;
+        };
+        restarts.record(at);
+        let vitals = Arc::new(Vitals::new(link, restarts.clone(), tunnel.clone()));
+        let writing = vitals.clone();
+        let file = path.clone();
+        tokio::spawn(async move { writing.keep_written(&file).await });
+        let read = |path: &Path| -> Option<SandboxVitals> {
+            serde_json::from_str(&std::fs::read_to_string(path).ok()?).ok()
+        };
+        let settled = async |want: &dyn Fn(&SandboxVitals) -> bool| {
+            for _ in 0..100 {
+                if let Some(vitals) = read(&path).filter(|vitals| want(vitals)) {
+                    return Some(vitals);
+                }
+                tokio::time::sleep(Duration::from_millis(20)).await;
+            }
+            read(&path)
+        };
+        let first = settled(&|vitals| vitals.restarts == 1)
+            .await
+            .expect("written at once");
+        assert_eq!(first.restarts, 1);
+        let aged = settled(&|vitals| vitals.restarts == 0)
+            .await
+            .expect("written again");
+        assert_eq!(aged.restarts, 0);
+        tunnel.configure(true);
+        let dialling = settled(&|vitals| {
+            vitals
+                .tunnel
+                .as_ref()
+                .is_some_and(|tunnel| tunnel.state == browser_wire::TunnelState::Dialling)
+        })
+        .await
+        .expect("written on the tunnel's change");
+        assert_eq!(
+            dialling.tunnel.map(|tunnel| tunnel.state),
+            Some(browser_wire::TunnelState::Dialling)
+        );
         let _ = std::fs::remove_dir_all(&dir);
     }
 

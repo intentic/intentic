@@ -291,6 +291,8 @@ const startDetached = async (sv: Supervisor, path: string, control: RemotedContr
     const outcome: Outcome = {};
     void spawned.exited.then((exit) => (outcome.exit = exit));
     const deadline = seams.now() + ENDPOINT_WAIT_MS;
+    // allow(product-polling): a detached remoted announces nothing to this agent before its endpoint opens (a named
+    // pipe on Windows cannot be watched); bounded at ENDPOINT_WAIT_MS, once per start, and its exit ends it
     while (outcome.exit === undefined && seams.now() < deadline) {
         const found = await control.connect(control.endpoint);
         const adopted = found === undefined ? undefined : adopt(sv, found, spawned);

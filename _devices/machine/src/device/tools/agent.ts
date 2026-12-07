@@ -164,6 +164,9 @@ export const followLog = async ({ path, from, isAlive, onLine, timing = AGENT_LO
                     stop();
                 }
             };
+            // allow(product-polling): the agent being replaced is not this process's child, so its exit raises no event
+            // here; runs only for the length of one restart or upgrade a tool call asked for, the log itself is
+            // followed by a watch
             tick = setInterval(() => void look().catch(reject), timing.aliveCheckMs);
         });
     } finally {

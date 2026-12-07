@@ -1,4 +1,3 @@
-import { setTimeout as delay } from "node:timers/promises";
 import type { AgentEvent } from "@intentic/sandbox-contract/events/agent-events";
 import type { ModelPin } from "@intentic/sandbox-contract/schemas/agent";
 import type { LimitPolicy } from "@intentic/sandbox-contract/schemas/turn-break";
@@ -21,9 +20,28 @@ import type { TurnInput } from "../../seams/turn-starter.js";
 export const WAIT_FOR_RESEND_MS = 15 * 60_000;
 
 // How long a move waits for the refused turn's hold to be filed: the stream ends as the settle is sent, and the
-// conversation applies it a beat later.
-const HOLD_SETTLE_TRIES = 10;
-const HOLD_SETTLE_STEP_MS = 200;
+// conversation applies it a beat later, telling its observers the moment it does (it was looked for every 200 ms).
+const HOLD_SETTLE_MS = 2_000;
+
+/** True once the conversation holds its turn on a limit: at once if it already does, false after HOLD_SETTLE_MS. */
+const untilLimitHeld = async (conversations: Pick<Services["conversations"], "observe" | "state">, conversationId: string): Promise<boolean> => {
+    if (conversations.state(conversationId)?.resume.held?.reason === "limit") {
+        return true;
+    }
+    const { promise, resolve } = Promise.withResolvers<boolean>();
+    const unobserve = conversations.observe((id, _event, _before, after) => {
+        if (id === conversationId && after.resume.held?.reason === "limit") {
+            resolve(true);
+        }
+    });
+    const deadline = setTimeout(() => resolve(false), HOLD_SETTLE_MS);
+    try {
+        return await promise;
+    } finally {
+        clearTimeout(deadline);
+        unobserve();
+    }
+};
 
 /** What a wake's refusal frame said, as much of it as this needs. */
 export type WakeRefusal = Pick<Extract<AgentEvent, { kind: "error" }>, "code" | "autoResume" | "nextAt">;
@@ -95,21 +113,17 @@ export const moveWakeOnward = async (
     if (rung === undefined) {
         return undefined;
     }
-    for (let attempt = 0; attempt < HOLD_SETTLE_TRIES; attempt += 1) {
-        const held = services.conversations.state(wake.conversationId)?.resume.held;
-        if (held?.reason === "limit") {
-            const run = await services.turns.resume(wake.conversationId, {
-                agent: rung.provider,
-                harness: rung.harness ?? "native",
-                model: rung.model,
-                ...opt("effort", rung.effort),
-            });
-            return run === undefined ? undefined : { rung, run: run.id };
-        }
-        await delay(HOLD_SETTLE_STEP_MS);
+    if (!(await untilLimitHeld(services.conversations, wake.conversationId))) {
+        services.logger.warn({ conversationId: wake.conversationId }, "automation wake: refused, but no hold was filed to move onward");
+        return undefined;
     }
-    services.logger.warn({ conversationId: wake.conversationId }, "automation wake: refused, but no hold was filed to move onward");
-    return undefined;
+    const run = await services.turns.resume(wake.conversationId, {
+        agent: rung.provider,
+        harness: rung.harness ?? "native",
+        model: rung.model,
+        ...opt("effort", rung.effort),
+    });
+    return run === undefined ? undefined : { rung, run: run.id };
 };
 
 // When a booked resend goes, as the run's detail says it.

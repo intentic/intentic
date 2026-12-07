@@ -24,8 +24,12 @@ const started = (toolUseId: string, taskId: string): SubagentTaskMessage => ({
     subagent_type: "general-purpose",
 });
 
+// As the turn's pump does: the roster notes the start, and the frame it answers reaches the conversation's actor.
 const born = (conversationId: string, toolUseId: string, taskId: string): void => {
-    noteSubagentTask({ conversationId, conversations: actors, subagentsDir: dir }, started(toolUseId, taskId));
+    const frame = noteSubagentTask({ conversationId, conversations: actors, subagentsDir: dir }, started(toolUseId, taskId));
+    if (frame !== undefined) {
+        actors.send(conversationId, { kind: "frame", frame });
+    }
 };
 
 describe("a wait's target", () => {
@@ -46,6 +50,20 @@ describe("a wait's target", () => {
         const waited = waitTargetOf(actors, "conv-w", "task-late", undefined, 2_000);
         setTimeout(() => born("conv-w", "toolu_03", "task-late"), 300);
         expect(await waited).toBe("toolu_03");
+    });
+
+    it("finds a child whose meta file lands while it waits, off the write in its subagent folder", async () => {
+        born("conv-w", "toolu_04", "task-4");
+        const waited = waitTargetOf(actors, "conv-w", "b731a0e817fc9b35d", undefined, 2_000);
+        setTimeout(() => void writeFile(join(dir, "agent-b731a0e817fc9b35d.meta.json"), JSON.stringify({ toolUseId: "toolu_04" })), 50);
+        expect(await waited).toBe("toolu_04");
+    });
+
+    it("stops looking once the wait is aborted", async () => {
+        const abort = new AbortController();
+        const waited = waitTargetOf(actors, "conv-w", "task-never", abort.signal, 60_000);
+        setTimeout(() => abort.abort(), 20);
+        expect(await waited).toBe("task-never");
     });
 
     it("hands back a name that matches nothing as given, and leaves any, all and no name alone", async () => {

@@ -97,11 +97,10 @@ const recordPort = async (file: string, port: number, log: (line: string) => voi
     }
 };
 
-// How long the document server may sit unused before it is stopped, and how often that is asked. Generous next to the
-// browser reaper's ten minutes, because coming back costs an entrypoint restart rather than a page load; an editor
-// still open holds it whatever the clock says (the listener counts their sockets).
+// How long the document server may sit unused before it is stopped. Generous next to the browser reaper's ten minutes,
+// because coming back costs an entrypoint restart rather than a page load; an editor still open holds it whatever the
+// clock says (the listener counts their sockets).
 const IDLE_STOP_MS = 30 * 60_000;
-const IDLE_CHECK_MS = 5 * 60_000;
 
 // A workspace-relative path with nothing that escapes the workspace; undefined otherwise.
 export const workspacePath = (raw: unknown): string | undefined => {
@@ -361,11 +360,11 @@ export const activateServer = async (api: ExtensionServerApi): Promise<ServerAct
     }
     api.log(`listening on 0.0.0.0:${listenerPort}`);
 
-    // The idle stop. Unref'd so it never holds the sandbox open by itself, and deliberately not cancelled when
-    // auto-start is on: auto-start says the server should be there when a document is opened, which `ensureRunning`
-    // already guarantees, not that an unused container should hold its memory all day.
-    const idleTimer = setInterval(() => void docs.stopIfIdle(IDLE_STOP_MS, listener.editorsConnected()), IDLE_CHECK_MS);
-    idleTimer.unref();
+    // The idle stop, a deadline the document server arms while it runs. Unref'd so it never holds the sandbox open by
+    // itself, and deliberately not cancelled when auto-start is on: auto-start says the server should be there when a
+    // document is opened, which `ensureRunning` already guarantees, not that an unused container should hold its memory
+    // all day.
+    const stopIdle = docs.stopWhenIdle(IDLE_STOP_MS, () => listener.editorsConnected());
 
     const open = async (request: OpenRequest): Promise<Response> => {
         if (documentTypeOf(extensionOf(request.path)) === undefined) {
@@ -445,7 +444,7 @@ export const activateServer = async (api: ExtensionServerApi): Promise<ServerAct
     // reconnects to the same listener port, recorded above.
     return {
         deactivate: async () => {
-            clearInterval(idleTimer);
+            stopIdle();
             await listener.close();
         },
     };

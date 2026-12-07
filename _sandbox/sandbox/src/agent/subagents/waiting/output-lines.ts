@@ -224,7 +224,7 @@ export const outputPattern = (text: string): RegExp | { readonly error: string }
 };
 
 // How often a follow whose capture is still empty asks /proc whether the job's output went to a file instead.
-const REDIRECT_LOOK_MS = 5_000;
+export const REDIRECT_LOOK_MS = 5_000;
 
 export interface OutputFollow {
     // Reads on from the last look; the first line the pattern matches answers, with the lines around it. `final` reads the
@@ -232,6 +232,9 @@ export interface OutputFollow {
     readonly look: (final: boolean) => Promise<OutputMatch | undefined>;
     // Where the reading stands: just past the matched line once one matched.
     readonly mark: () => OutputMark;
+    // Whether the last look found the capture still empty and no file written instead: only /proc can say where such a
+    // job's output goes, since nothing is written that a watch would hear.
+    readonly seeking: () => boolean;
 }
 
 /**
@@ -244,6 +247,7 @@ export const followOutput = (dir: string, from: OutputMark | undefined, pattern:
     let matched: OutputMatch | undefined;
     // The last lines an earlier look read, which a match at the start of a later one is shown after.
     let seen: readonly OutputLine[] = [];
+    let empty = false;
     const capture = join(dir, OUTPUT_FILE);
     const look = async (final: boolean): Promise<OutputMatch | undefined> => {
         if (matched !== undefined) {
@@ -253,7 +257,8 @@ export const followOutput = (dir: string, from: OutputMark | undefined, pattern:
         mark = read.mark;
         matched = read.matched === undefined ? undefined : { ...read.matched, before: [...seen, ...read.matched.before].slice(-CONTEXT_LINES) };
         seen = [...seen, ...read.last].slice(-CONTEXT_LINES);
-        if (matched === undefined && mark.path === capture && read.size === 0 && Date.now() - askedAt >= REDIRECT_LOOK_MS) {
+        empty = matched === undefined && mark.path === capture && read.size === 0;
+        if (empty && Date.now() - askedAt >= REDIRECT_LOOK_MS) {
             askedAt = Date.now();
             const redirect = await redirectedOutput(dir, procRoot);
             if (redirect !== undefined) {
@@ -263,5 +268,5 @@ export const followOutput = (dir: string, from: OutputMark | undefined, pattern:
         }
         return matched;
     };
-    return { look, mark: () => mark };
+    return { look, mark: () => mark, seeking: () => empty && mark.path === capture };
 };

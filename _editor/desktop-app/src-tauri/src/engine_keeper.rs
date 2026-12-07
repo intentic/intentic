@@ -135,6 +135,7 @@ fn run(app: AppHandle) {
     }
     tell_background(&app);
     let mut last_tray = tray_reading();
+    // allow(product-polling): the watchdog for our WSL engine: a `wsl --shutdown` or a crash inside the distro sends nothing to this app, so its socket is looked at every 20 s (Windows only, and only while the engine is ours)
     loop {
         std::thread::sleep(EVERY);
         let ours = ours();

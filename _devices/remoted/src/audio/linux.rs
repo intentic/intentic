@@ -16,7 +16,7 @@ use std::collections::VecDeque;
 use std::io::Read;
 use std::process::{Child, Command, Stdio};
 use std::sync::atomic::{AtomicBool, Ordering};
-use std::sync::{Arc, mpsc};
+use std::sync::{Arc, Mutex, mpsc};
 use std::time::{Duration, Instant};
 
 use cast_core::audio::{AudioSource, CHANNELS, FRAME, RATE};
@@ -34,9 +34,6 @@ const PACTL_PATIENCE: Duration = Duration::from_secs(2);
 
 /// How long a program's stream may deliver nothing (paused, corked) before a read hands out silence.
 const QUIET_AFTER: Duration = Duration::from_millis(50);
-
-/// How often a held output or microphone is looked for.
-const HELD_LOOK_EVERY: Duration = Duration::from_secs(1);
 
 pub struct Linux;
 
@@ -90,16 +87,12 @@ fn run_bounded(command: &mut Command) -> Option<Vec<u8>> {
         let mut out = Vec::new();
         stdout.read_to_end(&mut out).map(|_| out).ok()
     });
-    let deadline = Instant::now() + PACTL_PATIENCE;
-    let status = loop {
-        match child.try_wait() {
-            Ok(Some(status)) => break Some(status),
-            Ok(None) if Instant::now() < deadline => std::thread::sleep(Duration::from_millis(10)),
-            _ => {
-                let _ = child.kill();
-                let _ = child.wait();
-                break None;
-            }
+    let status = match crate::child::wait_until(&mut child, Instant::now() + PACTL_PATIENCE) {
+        Ok(Some(status)) => Some(status),
+        _ => {
+            let _ = child.kill();
+            let _ = child.wait();
+            None
         }
     };
     let out = reading.join().ok().flatten();
@@ -396,7 +389,7 @@ fn pulse(source: &str) -> Result<Pulse, Refused> {
 }
 
 /// One output's monitor or one microphone, recorded by name while its device is there: opening fails once the device is
-/// gone, and a thread of its own looks every [`HELD_LOOK_EVERY`] whether it still is, so a read after it went fails
+/// gone, and a thread of its own follows the server's removals ([`Watch`]), so a read after it went fails
 /// instead of the server's moving the stream to the default.
 struct Held {
     pulse: Pulse,
@@ -438,47 +431,134 @@ impl AudioSource for Held {
     }
 }
 
-/// A held device looked for until dropped: `gone` set once the server stops listing it. A server that does not answer
-/// is not taken for the device gone.
+/// A held device followed until dropped: `gone` set once the server stops listing it. `pactl subscribe` tells each
+/// sink and source removed as it goes, and the device is looked for then (`pactl list short`); a server that does not
+/// answer is not taken for the device gone. A subscription that ends (the sound server restarting) is looked through
+/// once and taken up again.
 struct Watch {
-    stop: Arc<AtomicBool>,
     gone: Arc<AtomicBool>,
+    /// The `pactl subscribe` running now, ended with the watch so its thread's read ends.
+    subscribed: Arc<Mutex<Option<Child>>>,
+    /// Dropped first when the watch is: ends a pause between subscriptions at once, and tells a subscription being
+    /// made not to start.
+    stop: Option<mpsc::Sender<()>>,
 }
 
 impl Watch {
     fn start(list: &'static str, name: String) -> Watch {
-        let (stop, gone) = (
-            Arc::new(AtomicBool::new(false)),
-            Arc::new(AtomicBool::new(false)),
-        );
-        let (stopped, went, held) = (stop.clone(), gone.clone(), name.clone());
-        let looking = std::thread::Builder::new()
+        let gone = Arc::new(AtomicBool::new(false));
+        let subscribed: Arc<Mutex<Option<Child>>> = Arc::new(Mutex::new(None));
+        let (stop, stopped) = mpsc::channel::<()>();
+        let (went, slot, held) = (gone.clone(), subscribed.clone(), name.clone());
+        let following = std::thread::Builder::new()
             .name("hear-held".into())
-            .spawn(move || {
-                while !stopped.load(Ordering::Relaxed) {
-                    let next = Instant::now() + HELD_LOOK_EVERY;
-                    while Instant::now() < next {
-                        if stopped.load(Ordering::Relaxed) {
-                            return;
-                        }
-                        std::thread::sleep(Duration::from_millis(100));
-                    }
-                    if present(list, &held) == Some(false) {
-                        went.store(true, Ordering::Relaxed);
-                        return;
-                    }
-                }
-            });
-        if let Err(e) = looking {
+            .spawn(move || follow_held(list, &held, &went, &slot, &stopped));
+        if let Err(e) = following {
             log::warn!("hearing {name}: not watched for its removal ({e})");
         }
-        Watch { stop, gone }
+        Watch {
+            gone,
+            subscribed,
+            stop: Some(stop),
+        }
     }
 }
 
 impl Drop for Watch {
     fn drop(&mut self) {
-        self.stop.store(true, Ordering::Relaxed);
+        // Before the slot is looked at: a subscription stored after this sees it and ends itself.
+        drop(self.stop.take());
+        if let Some(mut child) = self.subscribed.lock().expect("watch poisoned").take() {
+            let _ = child.kill();
+            let _ = child.wait();
+        }
+    }
+}
+
+/// The lines of `pactl subscribe` that say a device of `list` (`sinks` or `sources`) went.
+fn removal_of(list: &str) -> String {
+    let kind = if list == "sinks" { "sink" } else { "source" };
+    format!("Event 'remove' on {kind} #")
+}
+
+/// The watch's thread: subscribes, looks for the device at each removal, and takes the subscription up again when it
+/// ends, until the device is gone or the watch dropped.
+fn follow_held(
+    list: &'static str,
+    name: &str,
+    gone: &AtomicBool,
+    slot: &Mutex<Option<Child>>,
+    stopped: &mpsc::Receiver<()>,
+) {
+    use std::io::BufRead;
+    let removal = removal_of(list);
+    let mut pause = Duration::from_secs(1);
+    // allow(product-polling): a subscription that ended is taken up again after a pause (1 s doubling to 30 s while it
+    // keeps ending at once); in between it blocks on the server's events, and the watch's drop ends either.
+    loop {
+        let spawned = Command::new("pactl")
+            .arg("subscribe")
+            .stdin(Stdio::null())
+            .stdout(Stdio::piped())
+            .stderr(Stdio::null())
+            .spawn();
+        let mut child = match spawned {
+            Ok(child) => child,
+            // No pactl: nothing to look with, as `present` would find.
+            Err(e) => {
+                log::debug!("hearing {name}: not watched for its removal (pactl subscribe: {e})");
+                return;
+            }
+        };
+        let Some(stdout) = child.stdout.take() else {
+            return;
+        };
+        let started = Instant::now();
+        {
+            let mut held = slot.lock().expect("watch poisoned");
+            if matches!(stopped.try_recv(), Err(mpsc::TryRecvError::Disconnected)) {
+                let _ = child.kill();
+                let _ = child.wait();
+                return;
+            }
+            *held = Some(child);
+        }
+        let end_subscription = || {
+            if let Some(mut child) = slot.lock().expect("watch poisoned").take() {
+                let _ = child.kill();
+                let _ = child.wait();
+            }
+        };
+        let went = || {
+            gone.store(true, Ordering::Relaxed);
+            end_subscription();
+        };
+        // Removed while the subscription was being made: not told, so looked for once now.
+        if present(list, name) == Some(false) {
+            return went();
+        }
+        for line in std::io::BufReader::new(stdout).lines() {
+            let Ok(line) = line else { break };
+            if line.starts_with(&removal) && present(list, name) == Some(false) {
+                return went();
+            }
+        }
+        // The subscription ended: the watch dropped (it ended it), or the server went.
+        end_subscription();
+        if matches!(stopped.try_recv(), Err(mpsc::TryRecvError::Disconnected)) {
+            return;
+        }
+        if present(list, name) == Some(false) {
+            return went();
+        }
+        if started.elapsed() > Duration::from_secs(30) {
+            pause = Duration::from_secs(1);
+        }
+        match stopped.recv_timeout(pause) {
+            Err(mpsc::RecvTimeoutError::Timeout) => {}
+            _ => return,
+        }
+        pause = (pause * 2).min(Duration::from_secs(30));
     }
 }
 

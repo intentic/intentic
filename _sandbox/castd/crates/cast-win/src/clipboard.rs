@@ -9,21 +9,25 @@ use cast_core::clipboard::{ClipContent, MAX_IMAGE};
 use cast_core::hub::Hub;
 use parking_lot::Mutex;
 use std::sync::Arc;
-use std::sync::atomic::{AtomicBool, AtomicU32, Ordering};
+use std::sync::atomic::{AtomicBool, AtomicIsize, AtomicU32, Ordering};
 use std::time::Duration;
-use windows::Win32::Foundation::{HANDLE, HGLOBAL, HWND};
+use windows::Win32::Foundation::{HANDLE, HGLOBAL, HWND, LPARAM, LRESULT, WPARAM};
 use windows::Win32::Graphics::Gdi::{BI_RGB, BITMAPINFOHEADER};
 use windows::Win32::System::DataExchange::{
-    CloseClipboard, EmptyClipboard, GetClipboardData, GetClipboardSequenceNumber,
-    IsClipboardFormatAvailable, OpenClipboard, RegisterClipboardFormatW, SetClipboardData,
+    AddClipboardFormatListener, CloseClipboard, EmptyClipboard, GetClipboardData,
+    GetClipboardSequenceNumber, IsClipboardFormatAvailable, OpenClipboard,
+    RegisterClipboardFormatW, RemoveClipboardFormatListener, SetClipboardData,
 };
+use windows::Win32::System::LibraryLoader::GetModuleHandleW;
 use windows::Win32::System::Memory::{
     GMEM_MOVEABLE, GlobalAlloc, GlobalLock, GlobalSize, GlobalUnlock,
 };
 use windows::Win32::UI::WindowsAndMessaging::{
-    CreateWindowExW, HWND_MESSAGE, WINDOW_EX_STYLE, WINDOW_STYLE,
+    CreateWindowExW, DefWindowProcW, DestroyWindow, DispatchMessageW, GetMessageW, HWND_MESSAGE,
+    MSG, PostMessageW, RegisterClassW, WINDOW_EX_STYLE, WINDOW_STYLE, WM_APP, WM_CLIPBOARDUPDATE,
+    WNDCLASSW,
 };
-use windows::core::PCWSTR;
+use windows::core::{PCWSTR, w};
 
 const CF_UNICODETEXT: u32 = 13;
 const CF_DIB: u32 = 8;
@@ -47,15 +51,25 @@ struct Shared {
     /// What a viewer set last: the same content read back is not sent out again.
     last_set: Mutex<Option<ClipContent>>,
     stop: AtomicBool,
+    /// The watcher's listening window while it waits on its messages (0: none yet, or none at all): `stop` posts
+    /// [`WM_STOP`] to it.
+    listener: AtomicIsize,
 }
 
+/// Posted to the listening window by its own procedure: the clipboard changed.
+const WM_CHANGED: u32 = WM_APP + 1;
+/// Posted to the listening window by [`Clipboard::stop`].
+const WM_STOP: u32 = WM_APP + 2;
+
 impl Clipboard {
-    /// Starts watching the clipboard for `hub`'s viewers (every 250 ms: the sequence number is one call).
+    /// Starts watching the clipboard for `hub`'s viewers: Windows tells a clipboard format listener of each change
+    /// (`WM_CLIPBOARDUPDATE`).
     pub fn spawn(hub: Arc<Hub>) -> Result<Clipboard, String> {
         let shared = Arc::new(Shared {
             own: AtomicU32::new(0),
             last_set: Mutex::new(None),
             stop: AtomicBool::new(false),
+            listener: AtomicIsize::new(0),
         });
         let watch = shared.clone();
         std::thread::Builder::new()
@@ -67,7 +81,14 @@ impl Clipboard {
 
     /// Stops the watcher (a screen's last viewer left).
     pub fn stop(&self) {
-        self.shared.stop.store(true, Ordering::Relaxed);
+        self.shared.stop.store(true, Ordering::SeqCst);
+        let window = self.shared.listener.load(Ordering::SeqCst);
+        if window != 0 {
+            // SAFETY: the watcher's window; a post to one already destroyed fails harmlessly.
+            let _ = unsafe {
+                PostMessageW(Some(HWND(window as *mut _)), WM_STOP, WPARAM(0), LPARAM(0))
+            };
+        }
     }
 
     /// Puts a viewer's content on the clipboard, returning once it is there.
@@ -135,6 +156,8 @@ struct Open;
 
 impl Open {
     fn new(owner: Option<HWND>) -> Option<Open> {
+        // allow(product-polling): bounded retry (20 tries, 5 ms apart) while another program holds the clipboard open;
+        // Windows says nothing when it closes it.
         for _ in 0..20 {
             // SAFETY: opens the clipboard for this thread, closed on drop.
             if unsafe { OpenClipboard(owner) }.is_ok() {
@@ -229,24 +252,105 @@ fn read() -> Option<ClipContent> {
 fn watch_loop(hub: &Hub, shared: &Shared) {
     // SAFETY: a plain query.
     let mut seen = unsafe { GetClipboardSequenceNumber() };
-    while !shared.stop.load(Ordering::Relaxed) {
-        std::thread::sleep(Duration::from_millis(250));
-        // SAFETY: a plain query.
-        let n = unsafe { GetClipboardSequenceNumber() };
-        if n == seen {
-            continue;
+    let Some(window) = listen() else {
+        log::warn!(
+            "the clipboard cannot be listened to; its sequence number is read every 250 ms instead"
+        );
+        // allow(product-polling): the fallback where Windows refuses a clipboard format listener (no window may be
+        // made); runs only while a viewer watches this screen.
+        while !shared.stop.load(Ordering::Relaxed) {
+            std::thread::sleep(Duration::from_millis(250));
+            changed(hub, shared, &mut seen);
         }
-        seen = n;
-        if shared.own.load(Ordering::Relaxed) == n {
-            continue;
+        return;
+    };
+    shared.listener.store(window.0 as isize, Ordering::SeqCst);
+    let mut msg = MSG::default();
+    // A stop that came before the window was known is seen here; one after posts WM_STOP.
+    while !shared.stop.load(Ordering::SeqCst) {
+        // SAFETY: this thread's own queue, into a MSG it owns.
+        if unsafe { GetMessageW(&mut msg, None, 0, 0) }.0 <= 0 {
+            break;
         }
-        let Some(content) = read() else {
-            continue;
+        if msg.message == WM_CHANGED {
+            changed(hub, shared, &mut seen);
+        } else {
+            // SAFETY: a message this thread's queue gave it (WM_CLIPBOARDUPDATE, if posted, reaches `listen`'s procedure).
+            unsafe { DispatchMessageW(&msg) };
+        }
+    }
+    shared.listener.store(0, Ordering::SeqCst);
+    // SAFETY: the window `listen` made on this thread.
+    unsafe {
+        let _ = RemoveClipboardFormatListener(window);
+        let _ = DestroyWindow(window);
+    }
+}
+
+/// A change of the clipboard's sequence number: sends what it holds now, unless the change was ours or brings back
+/// what a viewer set.
+fn changed(hub: &Hub, shared: &Shared, seen: &mut u32) {
+    // SAFETY: a plain query.
+    let n = unsafe { GetClipboardSequenceNumber() };
+    if n == *seen {
+        return;
+    }
+    *seen = n;
+    if shared.own.load(Ordering::Relaxed) == n {
+        return;
+    }
+    let Some(content) = read() else {
+        return;
+    };
+    if shared.last_set.lock().as_ref() == Some(&content) {
+        return;
+    }
+    hub.clipboard_changed(&content);
+}
+
+/// A message-only window of this thread, registered as a clipboard format listener: its procedure turns each
+/// `WM_CLIPBOARDUPDATE` into a posted [`WM_CHANGED`] the watcher's message loop reads. None where Windows refuses either.
+fn listen() -> Option<HWND> {
+    extern "system" fn proc(hwnd: HWND, msg: u32, wp: WPARAM, lp: LPARAM) -> LRESULT {
+        if msg == WM_CLIPBOARDUPDATE {
+            // SAFETY: a post to this window, on its own thread's queue.
+            let _ = unsafe { PostMessageW(Some(hwnd), WM_CHANGED, WPARAM(0), LPARAM(0)) };
+            return LRESULT(0);
+        }
+        // SAFETY: the default handling of a window this thread made.
+        unsafe { DefWindowProcW(hwnd, msg, wp, lp) }
+    }
+    // SAFETY: a window class (registered once per process; a second registration fails harmlessly and the first
+    // serves) and a message-only window of this thread, destroyed by the caller.
+    unsafe {
+        let inst = GetModuleHandleW(None).ok()?;
+        let class = WNDCLASSW {
+            lpfnWndProc: Some(proc),
+            hInstance: inst.into(),
+            lpszClassName: w!("cast-win clipboard listener"),
+            ..Default::default()
         };
-        if shared.last_set.lock().as_ref() == Some(&content) {
-            continue;
+        RegisterClassW(&class);
+        let window = CreateWindowExW(
+            WINDOW_EX_STYLE(0),
+            w!("cast-win clipboard listener"),
+            w!("cast-win clipboard listener"),
+            WINDOW_STYLE(0),
+            0,
+            0,
+            0,
+            0,
+            Some(HWND_MESSAGE),
+            None,
+            Some(inst.into()),
+            None,
+        )
+        .ok()?;
+        if AddClipboardFormatListener(window).is_err() {
+            let _ = DestroyWindow(window);
+            return None;
         }
-        hub.clipboard_changed(&content);
+        Some(window)
     }
 }
 

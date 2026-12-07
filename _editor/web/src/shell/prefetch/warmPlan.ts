@@ -15,6 +15,9 @@ export interface WarmTask {
     readonly band: WarmBand;
     // True when already in hand, answered from the cache alone; no network touched.
     readonly have: () => boolean;
+    // True while the cache holds an entry for it at all, fresh or invalidated; false once collected. Lets the loader
+    // leave alone a wish it filled whose entry the cache let go of to save memory. Left out, taken as always there.
+    readonly cached?: () => boolean;
     // Resolves once in hand, rejects if it could not be; nothing here retries.
     readonly read: () => Promise<unknown>;
 }

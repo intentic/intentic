@@ -1,24 +1,37 @@
-import { gapAfter, runBackgroundLoader, type LoaderBeat, type LoaderGates, type LoaderPace } from "./backgroundLoader";
+import { gapAfter, runBackgroundLoader, type LoaderBeat, type LoaderGates, type LoaderPace, type PaceChange } from "./backgroundLoader";
 import type { WarmBand, WarmTask } from "./warmPlan";
 
-// The loop is driven by hand: every idle callback and wait is released by the test, not slept through.
+// The loop is driven by hand: every idle callback, wait and change is released by the test, not slept through.
 // `now` is a counter the test advances, used only for durations.
 
 interface Harness {
     readonly pace: LoaderPace;
     // Release one idle callback and let every microtask it queues settle.
     readonly step: () => Promise<void>;
+    // End the loop's wait for a change: something moved, or the time it gave the wait ran out.
+    readonly settle: (how: PaceChange) => Promise<void>;
     // Every wait the loop has asked for, in order.
     readonly waits: number[];
+    // Every wait for a change the loop has asked for, by the time it gave it (undefined: none, a change or nothing).
+    readonly changes: (number | undefined)[];
+    // Whether the loop is waiting on an idle callback: it has a beat to take.
+    readonly beating: () => boolean;
     readonly advance: (ms: number) => void;
 }
 
+// A macrotask: lets every microtask a release queues finish before the following assertion.
+const drained = (): Promise<void> => new Promise((resolve) => setTimeout(resolve, 0));
+
 const harness = (): Harness => {
     let releaseIdle: (() => void) | undefined;
+    let releaseChange: ((how: PaceChange) => void) | undefined;
     const waits: number[] = [];
+    const changes: (number | undefined)[] = [];
     let clock = 0;
     return {
         waits,
+        changes,
+        beating: () => releaseIdle !== undefined,
         advance: (ms) => {
             clock += ms;
         },
@@ -33,12 +46,22 @@ const harness = (): Harness => {
                 return Promise.resolve();
             },
             now: () => clock,
+            change: (ms) => {
+                changes.push(ms);
+                return new Promise<PaceChange>((resolve) => {
+                    releaseChange = resolve;
+                });
+            },
         },
         step: async () => {
             releaseIdle?.();
             releaseIdle = undefined;
-            // A macrotask: lets every microtask the released step queues finish before the following assertion.
-            await new Promise((resolve) => setTimeout(resolve, 0));
+            await drained();
+        },
+        settle: async (how) => {
+            releaseChange?.(how);
+            releaseChange = undefined;
+            await drained();
         },
     };
 };
@@ -185,8 +208,9 @@ describe(`the background loader`, () => {
         stopped = true;
     });
 
-    it(`reads nothing at all while nobody is looking`, async () => {
+    it(`reads nothing at all while nobody is looking, and takes no beat until someone is`, async () => {
         const read: string[] = [];
+        const beats: LoaderBeat[] = [];
         let looking = false;
         const bench = harness();
         let stopped = false;
@@ -196,14 +220,137 @@ describe(`the background loader`, () => {
             { paused: () => !looking, busy: () => false },
             bench.pace,
             () => stopped,
+            (beat) => {
+                beats.push(beat);
+            },
+        );
+
+        await bench.step();
+        expect(bench.changes).toEqual([undefined]);
+        // A change that leaves the window hidden is answered without a beat.
+        await bench.settle(`changed`);
+        expect(bench.beating()).toBe(false);
+        expect(read).toEqual([]);
+        expect(beats.map((beat) => beat.outcome)).toEqual([`paused`]);
+
+        looking = true;
+        await bench.settle(`changed`);
+        await bench.step();
+        expect(read).toEqual([`a`]);
+        stopped = true;
+    });
+
+    it(`waits for a change instead of beating when every wish is in hand`, async () => {
+        const read: string[] = [];
+        const beats: LoaderBeat[] = [];
+        const plan = [task(read, `a`, `now`)];
+        const bench = harness();
+        let stopped = false;
+        void runBackgroundLoader(
+            () => plan,
+            OPEN,
+            bench.pace,
+            () => stopped,
+            (beat) => {
+                beats.push(beat);
+            },
         );
 
         await bench.step();
         await bench.step();
-        expect(read).toEqual([]);
-        looking = true;
+        expect(beats.map((beat) => beat.outcome)).toEqual([`read`, `idle`]);
+        // Nothing rests, so nothing is timed: only a change ends this wait.
+        expect(bench.changes).toEqual([undefined]);
+        expect(bench.beating()).toBe(false);
+
+        // A change that wants nothing new is answered without a beat.
+        await bench.settle(`changed`);
+        expect(bench.beating()).toBe(false);
+        expect(bench.changes).toEqual([undefined, undefined]);
+
+        plan.push(task(read, `b`, `now`));
+        await bench.settle(`changed`);
+        expect(bench.beating()).toBe(true);
         await bench.step();
-        expect(read).toEqual([`a`]);
+        expect(read).toEqual([`a`, `b`]);
+        stopped = true;
+    });
+
+    it(`does not wake when the window hides while it waits, nor until there is something to read once it is back`, async () => {
+        const read: string[] = [];
+        const beats: LoaderBeat[] = [];
+        const plan = [task(read, `a`, `now`)];
+        let looking = true;
+        const bench = harness();
+        let stopped = false;
+        void runBackgroundLoader(
+            () => plan,
+            { paused: () => !looking, busy: () => false },
+            bench.pace,
+            () => stopped,
+            (beat) => {
+                beats.push(beat);
+            },
+        );
+
+        await bench.step();
+        await bench.step();
+        looking = false;
+        await bench.settle(`changed`);
+        expect(bench.beating()).toBe(false);
+        looking = true;
+        await bench.settle(`changed`);
+        expect(bench.beating()).toBe(false);
+        expect(beats.map((beat) => beat.outcome)).toEqual([`read`, `idle`]);
+
+        plan.push(task(read, `b`, `now`));
+        await bench.settle(`changed`);
+        await bench.step();
+        expect(read).toEqual([`a`, `b`]);
+        stopped = true;
+    });
+
+    it(`leaves a wish it filled alone once the cache collects it, and reads it again once invalidated`, async () => {
+        const read: string[] = [];
+        let held = false;
+        let cached = false;
+        const modules: WarmTask = {
+            key: `modules`,
+            band: `rail`,
+            have: () => held,
+            cached: () => cached,
+            read: () => {
+                read.push(`modules`);
+                held = true;
+                cached = true;
+                return Promise.resolve();
+            },
+        };
+        const bench = harness();
+        let stopped = false;
+        void runBackgroundLoader(
+            () => [modules],
+            OPEN,
+            bench.pace,
+            () => stopped,
+        );
+
+        await bench.step();
+        await bench.step();
+        expect(read).toEqual([`modules`]);
+
+        // Collected to save memory: not a change in what it holds, so not a reason to read it again.
+        held = false;
+        cached = false;
+        await bench.settle(`changed`);
+        expect(bench.beating()).toBe(false);
+
+        // Fetched again by its screen, then invalidated: present and stale, which is a reason.
+        cached = true;
+        await bench.settle(`changed`);
+        expect(bench.beating()).toBe(true);
+        await bench.step();
+        expect(read).toEqual([`modules`, `modules`]);
         stopped = true;
     });
 
@@ -256,9 +403,12 @@ describe(`the background loader`, () => {
         await bench.step();
         expect(read).toEqual([`never-settles`, `settles`]);
         expect(beats.at(-1)?.outcome).toBe(`idle`);
+        // Waits for the moment it may be tried again, not a beat sooner.
+        expect(bench.changes).toEqual([60_000]);
 
         // Set aside, not abandoned: retried after a minute in case the stall clears.
         bench.advance(60_000);
+        await bench.settle(`elapsed`);
         await bench.step();
         expect(read).toEqual([`never-settles`, `settles`, `never-settles`]);
         stopped = true;

@@ -81,6 +81,8 @@ export interface SessionsSlice {
         // How far the running pass has got through the conversations, so a partial answer can say how partial;
         // undefined between passes and while it reads sessions.
         readonly coverage?: () => { readonly done: number; readonly of: number } | undefined;
+        // Hears an index write that failed beside its record (a turn's, a rewind's), which a backfill puts right.
+        readonly onBehind?: (listener: () => void) => () => void;
     };
     readonly purgeConversationState: NonNullable<AgentArchiveDeps["purgeConversationState"]>;
 }
@@ -137,6 +139,29 @@ const sweepIfRecorded = async (
     }
 };
 
+// Version an indexed conversation is pinned to: its record's byte size; undefined (no record) is a version too.
+const recordVersionOf = async (record: Pick<FileTranscriptRecord, "size">, id: string): Promise<string | undefined> => {
+    const size = await record.size(id);
+    return size === undefined ? undefined : String(size);
+};
+
+// The index, each write that fails told to `failed` as well as to its caller, which logs it and carries on.
+const noticingFailedWrites = (index: SearchIndex, failed: ReadonlySet<() => void>): SearchIndex => {
+    const noticed = async (write: Promise<void>): Promise<void> =>
+        write.catch((error: Error) => {
+            for (const listener of failed) {
+                listener();
+            }
+            throw error;
+        });
+    return { ...index, put: (...args) => noticed(index.put(...args)), extend: (...args) => noticed(index.extend(...args)) };
+};
+
+const listenTo = (listeners: Set<() => void>, listener: () => void): (() => void) => {
+    listeners.add(listener);
+    return () => listeners.delete(listener);
+};
+
 // Builds the sessions slice: the durable record, its blob sweeps, the phrase index and its backfill, and the purge.
 export const createSessionsSlice = (deps: SessionsDeps): { readonly slice: SessionsSlice; readonly saidIndexMetrics: () => unknown } => {
     const { historyRoot } = deps;
@@ -164,16 +189,14 @@ export const createSessionsSlice = (deps: SessionsDeps): { readonly slice: Sessi
         sweepAgain.unref();
         await sweepBlobsNow(gone);
     };
-    // Phrase index on the history volume, daemon-private; a pure cache, deleted and rebuilt on a schema bump.
-    const saidIndex = openSearchIndex(join(historyRoot, "said-index"));
+    // Phrase index on the history volume, daemon-private; a pure cache, deleted and rebuilt on a schema bump. Who hears one
+    // of its writes fail (beside a turn's record, a rewind's, a backfill's), so a backfill puts it right before the next boot.
+    const behind = new Set<() => void>();
+    const saidIndex = noticingFailedWrites(openSearchIndex(join(historyRoot, "said-index")), behind);
     const listing = sessionListing(deps);
     // One listing of the session window, shared by search and backfill, so a keystroke burst costs one stat pass.
     const recentSessions = listing.recent;
-    // Version an indexed conversation is pinned to: its record's byte size; undefined (no record) is a version too.
-    const recordVersion = async (id: string): Promise<string | undefined> => {
-        const size = await transcriptDeps.record.size(id);
-        return size === undefined ? undefined : String(size);
-    };
+    const recordVersion = (id: string): Promise<string | undefined> => recordVersionOf(transcriptDeps.record, id);
     // Brings the index level with both stores in one pass: the roster's own list, and the session list's window.
     let coverage: { done: number; of: number } | undefined;
     const runSaidBackfill = async (signal?: AbortSignal): Promise<void> => {
@@ -296,6 +319,7 @@ export const createSessionsSlice = (deps: SessionsDeps): { readonly slice: Sessi
                 backfill: backfillSaidIndex,
                 indexing: () => backfillingSaid,
                 coverage: () => coverage,
+                onBehind: (listener) => listenTo(behind, listener),
             },
             // The index goes with the state; a purged conversation's rows would otherwise still be findable by phrase.
             purgeConversationState: async (removed, retained) => {

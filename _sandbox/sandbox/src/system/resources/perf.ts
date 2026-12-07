@@ -212,8 +212,9 @@ export const createPerfTracker = (logger: Logger, slowLogger: Logger | undefined
     const since = new Date().toISOString();
     // Each op's count at the previous summary, so a row can say how much of its total is new since then.
     const countAtLastSummary = new Map<string, number>();
-    // Anything measured since the last summary; an idle daemon must not print a table of zeroes every minute.
-    let dirty = false;
+    // Armed by the first measurement since the last summary and fired SUMMARY_MS later: an idle daemon neither prints a
+    // table of zeroes nor wakes to find it has none to print.
+    let summaryTimer: ReturnType<typeof setTimeout> | undefined;
     const activity = createSpanActivity();
 
     const ranked = (): readonly PerfStat[] => rankedOf(stats);
@@ -230,7 +231,7 @@ export const createPerfTracker = (logger: Logger, slowLogger: Logger | undefined
             stat.slowest = fields;
         }
         stats.set(op, stat);
-        dirty = true;
+        summaryTimer ??= armSummary();
         activity.ended(op, ms, fields);
         rollups?.add(op, ms, fields, failed);
         if (slow) {
@@ -261,23 +262,23 @@ export const createPerfTracker = (logger: Logger, slowLogger: Logger | undefined
         }
     };
 
-    const timer = setInterval(() => {
-        if (!dirty) {
-            return;
-        }
-        dirty = false;
-        // Totals run from `since`, the daemon's start; the ten-minute windows are the rollups' (perf-rollup.ts).
-        slowSink.info(
-            { perfSummary: summaryOf(stats, countAtLastSummary), since, everyMs: SUMMARY_MS },
-            "perf summary: ranked by TOTAL time since the daemon started, which is what a bottleneck actually is",
-        );
-        for (const stat of stats.values()) {
-            countAtLastSummary.set(stat.op, stat.count);
-        }
-        // Counts are cumulative for the daemon's life; a rolling reset would hide an op that is only slow once an hour.
-    }, SUMMARY_MS);
-    // Measurement must never be what keeps the daemon alive.
-    timer.unref();
+    function armSummary(): ReturnType<typeof setTimeout> {
+        const timer = setTimeout(() => {
+            summaryTimer = undefined;
+            // Totals run from `since`, the daemon's start; the ten-minute windows are the rollups' (perf-rollup.ts).
+            slowSink.info(
+                { perfSummary: summaryOf(stats, countAtLastSummary), since, everyMs: SUMMARY_MS },
+                "perf summary: ranked by TOTAL time since the daemon started, which is what a bottleneck actually is",
+            );
+            for (const stat of stats.values()) {
+                countAtLastSummary.set(stat.op, stat.count);
+            }
+            // Counts are cumulative for the daemon's life; a rolling reset would hide an op that is only slow once an hour.
+        }, SUMMARY_MS);
+        // Measurement must never be what keeps the daemon alive.
+        timer.unref();
+        return timer;
+    }
 
     return {
         track,
@@ -285,7 +286,8 @@ export const createPerfTracker = (logger: Logger, slowLogger: Logger | undefined
         during: activity.during,
         ranked,
         stop: async () => {
-            clearInterval(timer);
+            clearTimeout(summaryTimer);
+            summaryTimer = undefined;
             await rollups?.stop();
         },
     };

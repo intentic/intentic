@@ -44,6 +44,29 @@ export const whenFileAppears = (path: string, onAppear: () => void): (() => void
 };
 
 /**
+ * Calls `onWrite` each time `path` is made, written or replaced, off its parent directory's watch (a rename over it, as
+ * a log rotation does, is heard as well as an append); returns the stop, or undefined when the directory cannot be
+ * watched and the caller's own clock is the only way to notice.
+ */
+export const whenFileWritten = (path: string, onWrite: () => void): (() => void) | undefined => {
+    const name = basename(path);
+    try {
+        const watcher = watch(dirname(path), { persistent: false }, (_event, changed) => {
+            // A platform that names no file says only that something in the directory moved; read on to see.
+            if (changed === name || changed === null) {
+                onWrite();
+            }
+        });
+        // The directory going away (the tmp sweep) ends the watch; what reads the file has its own ending.
+        watcher.on("error", () => watcher.close());
+        return () => watcher.close();
+    } catch {
+        // allow(silent-catch): a directory inotify refuses answers undefined, which tells the caller to keep its own clock.
+        return undefined;
+    }
+};
+
+/**
  * Resolves once `path` exists or `ms` pass, woken by the watch above rather than a poll (2026-10-20); the 50 ms poll is
  * left only for a directory that cannot be watched.
  */
@@ -51,6 +74,7 @@ export const untilFileAppears = async (path: string, ms: number): Promise<void> 
     const appeared = new AbortController();
     const unwatch = whenFileAppears(path, () => appeared.abort());
     if (unwatch === undefined) {
+        // allow(product-polling): inotify refused the directory (its watches spent, or a filesystem without them), so no event can say the file appeared; bounded by `ms`.
         await pollUntil(() => existsSync(path), { intervalMs: 50, timeoutMs: ms, wait: (wait) => sleep(wait, { unref: true }) });
         return;
     }

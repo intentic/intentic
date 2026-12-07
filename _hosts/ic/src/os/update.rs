@@ -3,7 +3,9 @@ use std::time::Duration;
 use serde_json::{json, Value};
 
 use super::policy::{self, Updates};
+use super::update_trial::{self, Trials};
 use super::{bootc, reboot, Paths};
+use crate::sandbox::now_ms;
 use crate::util::{bail, Result};
 
 /* MOVING THE MACHINE BETWEEN IMAGES. bootc keeps two deployments: the one booted and one more, staged for the next boot
@@ -11,7 +13,11 @@ or kept to go back to. `ic os update` downloads a newer image of the channel thi
 nothing restarts until a reboot, which `--apply` makes the orderly way (reboot.rs). `rollback` queues the other
 deployment, `channel` stages the same edition from another channel. A newer image is only ever applied by a reboot
 somebody asked for: the daily timer (`--scheduled`) stages, and the owner approves the reboot from the agent's card or
-the desktop app. */
+the desktop app.
+
+An image that failed here is never staged again (update_trial.rs): `ic os update` asks the registry first and stops
+before downloading when the channel's newest image is a digest whose boots greenboot went back from, and it records each
+digest it stages so the next boot can say whether it stuck. */
 
 /// How long asking the registry whether a newer image is out may take.
 const CHECK_LIMIT: Duration = Duration::from_secs(5 * 60);
@@ -39,6 +45,17 @@ pub fn run(args: Args) -> Result<()> {
         );
         return Ok(());
     }
+    let paths = Paths::here();
+    // What the boots since the last run say (a staged image that did not stick is failed from now on), and whether the
+    // channel's newest image is one of those: then nothing is downloaded, and the owner is not asked again.
+    bootc::capture("bootc", &["upgrade", "--check"], CHECK_LIMIT)?;
+    let before = bootc::status()?;
+    let trials = update_trial::settled(&paths, &before, None, now_ms());
+    let offered = check_value(&before, &trials);
+    if !offered["failed"].is_null() {
+        crate::ui::warn(&failed_sentence(&offered["failed"]));
+        return Ok(());
+    }
     crate::ui::note("downloading the newest OS image of this machine's channel and staging it for the next boot…");
     bootc::stream("bootc", &["upgrade"], STAGE_LIMIT)?;
     let staged = super::status::deployment(&bootc::status()?["status"]["staged"]);
@@ -47,6 +64,13 @@ pub fn run(args: Args) -> Result<()> {
         return Ok(());
     }
     let version = staged["version"].as_str().unwrap_or("the new image");
+    if !record_staged(&paths, &staged) {
+        // The channel's tag went back to a failed image between the check and the download.
+        bail!(
+            "bootc staged {version}, an image that already failed its health checks on this machine. Do not restart into it: \
+             the next ic os update stages the channel's next image."
+        );
+    }
     if !args.apply {
         crate::ui::done(&format!(
             "Staged {version}; it runs from the next boot (ic os reboot, or ic os update --apply)."
@@ -63,7 +87,10 @@ fn check(json: bool) -> Result<()> {
         crate::ui::send_human_to_stderr();
     }
     bootc::capture("bootc", &["upgrade", "--check"], CHECK_LIMIT)?;
-    let answer = check_value(&bootc::status()?);
+    let status = bootc::status()?;
+    let mut trials = update_trial::read(&Paths::here());
+    trials.settle(&status, None, now_ms());
+    let answer = check_value(&status, &trials);
     if json {
         super::emit_json(&answer);
     } else if answer["available"] == true {
@@ -72,27 +99,67 @@ fn check(json: bool) -> Result<()> {
             answer["version"].as_str().unwrap_or("unversioned"),
             answer["digest"].as_str().unwrap_or_default()
         ));
+    } else if !answer["failed"].is_null() {
+        crate::ui::warn(&failed_sentence(&answer["failed"]));
     } else {
         crate::ui::quiet("This machine runs the newest OS image of its channel.");
     }
     Ok(())
 }
 
-/// `{available, version, digest}`: a newer image is out when bootc cached one for the booted deployment whose digest is
-/// not the booted one's. Pure.
-pub fn check_value(bootc: &Value) -> Value {
+/// `{available, version, digest, failed}`: a newer image is out when bootc cached one for the booted deployment whose
+/// digest is not the booted one's, and is offered unless it failed on this machine before; then `failed` names it
+/// (`{version, digest}`) and nothing is available. Pure.
+pub fn check_value(bootc: &Value, trials: &Trials) -> Value {
     let booted = &bootc["status"]["booted"];
     let cached = &booted["cachedUpdate"];
     let digest = cached["imageDigest"].as_str();
-    let available = digest.is_some() && digest != booted["image"]["imageDigest"].as_str();
-    if !available {
-        return json!({ "available": false, "version": null, "digest": null });
+    let newer = digest.filter(|digest| Some(*digest) != booted["image"]["imageDigest"].as_str());
+    let Some(digest) = newer else {
+        return json!({ "available": false, "version": null, "digest": null, "failed": null });
+    };
+    if let Some(failed) = trials.failed(digest) {
+        let version = cached["version"].as_str().or(failed.version.as_deref());
+        return json!({
+            "available": false,
+            "version": null,
+            "digest": null,
+            "failed": { "version": version, "digest": digest },
+        });
     }
     json!({
         "available": true,
         "version": cached["version"].as_str(),
         "digest": digest,
+        "failed": null,
     })
+}
+
+/// What a person is told about the channel's newest image when it failed here. Pure.
+fn failed_sentence(failed: &Value) -> String {
+    format!(
+        "The newest OS image ({}) failed its health checks on this machine, which went back to the image before it. It is \
+         not staged again; the channel's next image is.",
+        failed["version"].as_str().unwrap_or("unversioned")
+    )
+}
+
+/// Keep the deployment just staged in the record, so the boot into it can say whether it stuck. False when it is an
+/// image that failed here before. A record that cannot be written is said: the stage stands, and only the memory of
+/// it is lost.
+fn record_staged(paths: &Paths, staged: &Value) -> bool {
+    let Some(digest) = staged["digest"].as_str() else {
+        return true;
+    };
+    let mut trials = update_trial::read(paths);
+    trials.staged(digest, staged["version"].as_str(), now_ms());
+    if let Err(err) = update_trial::write(paths, &trials) {
+        crate::ui::warn(&format!(
+            "the staged image was not recorded, so a failed boot of it will not be remembered: {}",
+            err.0
+        ));
+    }
+    trials.failed(digest).is_none()
 }
 
 /// `ic os rollback [--apply]`.
@@ -133,6 +200,21 @@ pub fn channel(name: &str) -> Result<()> {
         "switching to {target} and staging it for the next boot…"
     ));
     bootc::stream("bootc", &["switch", &target], STAGE_LIMIT)?;
+    match bootc::status() {
+        Ok(status) => {
+            let staged = super::status::deployment(&status["status"]["staged"]);
+            if !staged.is_null() && !record_staged(&Paths::here(), &staged) {
+                crate::ui::warn(&format!(
+                    "{target} points at {}, an image that already failed its health checks on this machine.",
+                    staged["version"].as_str().unwrap_or("an image")
+                ));
+            }
+        }
+        Err(err) => crate::ui::warn(&format!(
+            "the staged image was not recorded, so a failed boot of it will not be remembered: {}",
+            err.0
+        )),
+    }
     crate::ui::done(&format!(
         "This machine follows {target} now; it runs from the next boot (ic os reboot)."
     ));
@@ -155,14 +237,17 @@ mod tests {
     use super::*;
     use crate::os::status::fixture;
 
+    const NEWER: &str = "sha256:2222222222222222222222222222222222222222222222222222222222222222";
+
     #[test]
     fn an_update_is_out_when_bootc_cached_one_unlike_what_runs() {
         assert_eq!(
-            check_value(&fixture::bootc_status()),
+            check_value(&fixture::bootc_status(), &Trials::default()),
             json!({
                 "available": true,
                 "version": "2026.10.14.0",
-                "digest": "sha256:2222222222222222222222222222222222222222222222222222222222222222"
+                "digest": NEWER,
+                "failed": null
             })
         );
     }
@@ -170,13 +255,71 @@ mod tests {
     #[test]
     fn nothing_cached_or_the_same_digest_is_no_update() {
         let mut bootc = fixture::bootc_status();
-        let none = json!({ "available": false, "version": null, "digest": null });
+        let none = json!({ "available": false, "version": null, "digest": null, "failed": null });
+        let trials = Trials::default();
         bootc["status"]["booted"]["cachedUpdate"]["imageDigest"] =
             bootc["status"]["booted"]["image"]["imageDigest"].clone();
-        assert_eq!(check_value(&bootc), none);
+        assert_eq!(check_value(&bootc, &trials), none);
         bootc["status"]["booted"]["cachedUpdate"] = Value::Null;
-        assert_eq!(check_value(&bootc), none);
-        assert_eq!(check_value(&json!({})), none);
+        assert_eq!(check_value(&bootc, &trials), none);
+        assert_eq!(check_value(&json!({}), &trials), none);
+    }
+
+    /* THE BUG THIS GUARDS (2026-12-07): greenboot went back from a staged image after red boots, and the next daily run
+    staged the same digest again, so the owner was asked every day to restart into it. */
+    #[test]
+    fn an_image_that_failed_here_is_never_offered_again_and_a_newer_one_is() {
+        let mut trials = Trials::default();
+        trials.staged(NEWER, Some("2026.10.14.0"), 1);
+        // The machine went back: it runs the old image with the staged one as its rollback, and the registry still
+        // points the channel at it.
+        let mut bootc = fixture::bootc_status();
+        bootc["status"]["rollback"] = bootc["status"]["staged"].clone();
+        bootc["status"]["staged"] = Value::Null;
+        assert!(trials.settle(&bootc, None, 2));
+        let answer = check_value(&bootc, &trials);
+        assert_eq!(
+            answer,
+            json!({
+                "available": false,
+                "version": null,
+                "digest": null,
+                "failed": { "version": "2026.10.14.0", "digest": NEWER }
+            })
+        );
+        assert!(failed_sentence(&answer["failed"]).contains("2026.10.14.0"));
+        // The channel moves on: its next image is offered as any other.
+        let next = "sha256:3333333333333333333333333333333333333333333333333333333333333333";
+        bootc["status"]["booted"]["cachedUpdate"]["imageDigest"] = json!(next);
+        bootc["status"]["booted"]["cachedUpdate"]["version"] = json!("2026.10.20.0");
+        assert_eq!(
+            check_value(&bootc, &trials),
+            json!({ "available": true, "version": "2026.10.20.0", "digest": next, "failed": null })
+        );
+    }
+
+    #[test]
+    fn a_stage_is_recorded_and_one_that_failed_before_is_told_apart() {
+        let dir = tempfile::tempdir().unwrap();
+        let paths = Paths::under(dir.path());
+        let staged = json!({ "version": "2026.10.14.0", "digest": NEWER });
+        assert!(record_staged(&paths, &staged));
+        assert_eq!(
+            update_trial::read(&paths).digests[0].state,
+            update_trial::State::Staged
+        );
+        let mut trials = update_trial::read(&paths);
+        let mut bootc = fixture::bootc_status();
+        bootc["status"]["rollback"] = bootc["status"]["staged"].clone();
+        bootc["status"]["staged"] = Value::Null;
+        trials.settle(&bootc, None, 2);
+        update_trial::write(&paths, &trials).unwrap();
+        assert!(!record_staged(&paths, &staged));
+        // A deployment bootc names no digest for is nothing to remember.
+        assert!(record_staged(
+            &paths,
+            &json!({ "version": null, "digest": null })
+        ));
     }
 
     #[test]
@@ -211,14 +354,26 @@ mod tests {
             .expect("updateCheck examples")
         {
             let mut bootc = fixture::bootc_status();
+            let mut trials = Trials::default();
             if example["available"] == true {
                 bootc["status"]["booted"]["cachedUpdate"]["version"] = example["version"].clone();
                 bootc["status"]["booted"]["cachedUpdate"]["imageDigest"] =
                     example["digest"].clone();
+            } else if let Some(digest) = example["failed"]["digest"].as_str() {
+                bootc["status"]["booted"]["cachedUpdate"]["version"] =
+                    example["failed"]["version"].clone();
+                bootc["status"]["booted"]["cachedUpdate"]["imageDigest"] = json!(digest);
+                // The machine runs an older image than the one that failed.
+                bootc["status"]["booted"]["image"]["imageDigest"] =
+                    json!(format!("sha256:{}", "9".repeat(64)));
+                trials.staged(digest, None, 1);
+                bootc["status"]["rollback"]["image"]["imageDigest"] = json!(digest);
+                bootc["status"]["staged"] = Value::Null;
+                trials.settle(&bootc, None, 2);
             } else {
                 bootc["status"]["booted"]["cachedUpdate"] = Value::Null;
             }
-            assert_eq!(&check_value(&bootc), example);
+            assert_eq!(&check_value(&bootc, &trials), example);
         }
     }
 }

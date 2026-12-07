@@ -12,7 +12,7 @@ import {
     type LinkTaskStatus,
 } from "@intentic/sandbox-contract/schemas/links";
 import { legacyPathOf, page } from "@intentic/sandbox-contract/app-routes";
-import { LINK_CONVERSATION_PREFIX, newConversationId } from "@intentic/sandbox-contract/ids/conversation-ids";
+import { LINK_CONVERSATION_PREFIX, newConversationId, ROUTE_CONVERSATION_PREFIX } from "@intentic/sandbox-contract/ids/conversation-ids";
 import type { PushNotification } from "@intentic/sandbox-contract/schemas/push";
 import type { Logger } from "pino";
 import type { ConversationActors } from "../conversations/actor/conversation-actors.js";
@@ -41,10 +41,9 @@ export { LINK_CONVERSATION_PREFIX };
 const speakerToken = (link: TaskOrigin): string => (link.contact === undefined ? `${link.label} (linked sandbox)` : `${link.label} (contact)`);
 
 // How long a status read may be held waiting for the task to move. It is woken by what moves the task (link-task-status-
-// wait.ts); the look every few seconds is only the fallback for a move nothing nudges, an owner's card answered here
-// unparking the run (2026-10-20, was a look every second).
+// wait.ts), an owner's card answered here unparking the run included (noteLinkCardSettled); it no longer looks again on
+// a clock (2026-10-20 a look every five seconds, before that every second).
 export const STATUS_WAIT_MAX_S = 30;
-const STATUS_LOOK_MS = 5_000;
 
 export interface LinkTaskDeps {
     // Where the origin's tasks are filed: the links' own book, or the contacts' (links/contacts/contact-tasks-store.ts).
@@ -440,7 +439,7 @@ export const heldStatus = async (
         if (after === undefined || status.version !== after || nowOf(deps) >= deadline || signal.aborted) {
             return status;
         }
-        await waitForLinkTaskStatus(conversationId, mark, signal, Math.min(deadline, nowOf(deps) + STATUS_LOOK_MS));
+        await waitForLinkTaskStatus(conversationId, mark, signal, deadline);
     }
 };
 
@@ -466,6 +465,36 @@ export const noteLinkTurnAwaiting = ({ conversationId }: DomainEventMap["turn.aw
     if (conversationId.startsWith(LINK_CONVERSATION_PREFIX)) {
         wakeLinkTaskStatus(conversationId);
     }
+};
+
+/**
+ * A card on a linked or routed conversation settled, however (its owner's answer, a standing yes, an abort): the run unparks
+ * without a stored move. Its status reads the run's rows, which show the card settled once the run folds the card's
+ * `resolved` frame, a moment after this; held reads and pushed contacts are nudged then, and at once for a run gone.
+ */
+export const noteLinkCardSettled = (
+    conversations: Pick<ConversationActors, "holdings">,
+    { conversationId, requestId }: DomainEventMap["card.settled"],
+): void => {
+    // A link's or a contact's task, or one routed here as a person (person-tasks.ts): each read through heldStatus.
+    if (!conversationId.startsWith(LINK_CONVERSATION_PREFIX) && !conversationId.startsWith(ROUTE_CONVERSATION_PREFIX)) {
+        return;
+    }
+    const run = liveRunOf(conversations, conversationId);
+    if (run === undefined) {
+        wakeLinkTaskStatus(conversationId);
+        return;
+    }
+    void (async () => {
+        for await (const frame of run.frames()) {
+            if (frame.kind === "resolved" && frame.requestId === requestId) {
+                break;
+            }
+        }
+    })()
+        // allow(silent-catch): the frames end with the run either way, and the nudge below is what this was for.
+        .catch(() => undefined)
+        .finally(() => wakeLinkTaskStatus(conversationId));
 };
 
 /** A linked conversation's turn ended: its closing message becomes the report the asking sandbox reads. */

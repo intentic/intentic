@@ -24,13 +24,11 @@ const props = defineProps<{
     below?: boolean;
 }>();
 
-// The mark reads the shared clock itself, armed only while it has a stamp to age, and quantized to the 15s that
-// keeps a minute-granular age honest: a tick a second would redraw every unsent card for the same words.
-const AGE_STEP_MS = 15_000;
-const now = useNow(() => props.at !== undefined);
-const aged = computed(() => Math.floor(now.value / AGE_STEP_MS) * AGE_STEP_MS);
+// The mark reads the shared clock itself, armed only while it has a stamp to age, at the 15s that keeps a minute-granular
+// age honest: a tick a second would redraw every unsent card for the same words.
+const now = useNow(() => props.at !== undefined, 15_000);
 
-const age = computed(() => (props.at === undefined ? undefined : timeAgo(props.at, { now: aged.value, days: true })));
+const age = computed(() => (props.at === undefined ? undefined : timeAgo(props.at, { now: now.value, days: true })));
 const words = computed(() => (typeof props.preview === `function` ? props.preview() : props.preview));
 const spoken = computed(() => [t(`common.unsentMark.draft`), age.value, words.value].filter((part) => part !== undefined).join(`, `));
 </script>

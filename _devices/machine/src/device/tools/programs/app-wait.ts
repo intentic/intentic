@@ -91,6 +91,8 @@ export const waitForLogMatch = async ({ path, pattern, timeoutMs, read, ended }:
             await drain(reading, final);
         };
         const cap = setTimeout(() => finish("timeout"), timeoutMs);
+        // allow(product-polling): fs.watch is silent on network drives and some WSL mounts; this bounds a missed
+        // event's cost, only for the length of one wait a tool call asked for
         const fallback = setInterval(() => void check(), LOG_FALLBACK_MS);
         stops.push(() => clearTimeout(cap), () => clearInterval(fallback));
         const unwatch = onFileChange(path, () => void check());
@@ -135,6 +137,8 @@ export const waitForEnd = async ({ timeoutMs, exit, isEnded, fallbackMs = END_FA
         const cap = setTimeout(finish, timeoutMs);
         const look =
             exit === undefined
+                // allow(product-polling): a run this agent holds no handle for (an earlier agent's, or inside Windows
+                // Sandbox) raises no exit event here; only for the length of one wait a tool call asked for
                 ? setInterval(() => void isEnded().then((gone) => gone && finish(), () => undefined), fallbackMs)
                 : undefined;
         void exit?.then(finish, finish);

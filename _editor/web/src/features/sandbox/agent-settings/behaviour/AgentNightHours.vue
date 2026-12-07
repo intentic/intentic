@@ -27,7 +27,7 @@ const zone = computed(() => asZone(settings.value?.timezone) ?? UTC);
 
 // A night begun by hand (the Agents board's moon), in force whatever the switch says: said here as its own row, so the
 // switch above never reads as the whole story while one is running. Its times are instants, so on the reader's clock.
-const now = useNow(true, 60_000);
+const now = useNow(() => night.value.asleepSince !== undefined, 60_000);
 const byHandUntil = computed(() => nightByHandUntil(night.value, zone.value, now.value));
 const byHandLine = computed(() => (night.value.asleepSince === undefined ? `` : t(`sandbox.agentNightHours.byHandNote`, { since: formatClock(night.value.asleepSince) })));
 const endByHand = (): void => {

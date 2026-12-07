@@ -15,7 +15,7 @@ export type SettingChange = {
     to?: boolean | number;
 };
 
-// Whole settings, or the blocks of them a caller compares (the audit tick compares `audit` alone).
+// Whole settings, or the blocks of them a caller compares (the audit service compares `audit` alone as the settings change).
 export type SettingsPart = Readonly<Partial<SandboxSettings>>;
 
 const asObject = (value: SettingsPart): Readonly<Record<string, Json>> => z.record(z.string(), z.json()).parse(JSON.parse(JSON.stringify(value)));

@@ -16,7 +16,6 @@ import {
     type TerminalSession,
 } from "./terminalSession";
 import type { TerminalDoor } from "../../models/terminal/terminalDoor";
-import { usePoll } from "@intentic/ui/async";
 import { useTextSize } from "@intentic/ui/text-size";
 import { useTheme } from "@intentic/ui/theme";
 import { useSkin } from "../../skins/useSkin";
@@ -351,29 +350,8 @@ export const createTerminalTabs = (source: TerminalTabsSource, storageKey: strin
         return next;
     };
 
-    // Standing wait's own clock: while a name is awaited, relist every few seconds for a couple of minutes in case the
-    // daemon's push frame is missed, stopping once listed or torn down. Out of sight it waits, and the window coming
-    // back relists at once; the deadline runs either way.
-    const PENDING_RELIST_MS = 5_000;
-    const PENDING_RELIST_MAX_MS = 120_000;
-    const pendingRelist = usePoll({
-        everyMs: PENDING_RELIST_MS,
-        immediate: false,
-        visible: onScreen,
-        check: async () => {
-            if (container === undefined) {
-                return true;
-            }
-            await refresh().catch(() => undefined);
-            return false;
-        },
-    });
-    watch(pending, (name) => {
-        pendingRelist.stop();
-        if (name !== undefined) {
-            pendingRelist.start(PENDING_RELIST_MAX_MS);
-        }
-    });
+    // A standing wait keeps no clock: the name arrives on the daemon's `terminals` push, which relists through the panel's
+    // read (TerminalPanel.vue), and a frame missed while the stream was down is read again with its reconnect's hello.
 
     // Sandbox switch while mounted: sessions are already disposed with the scope; drop stale tab state and relist anew.
     watch(epoch, () => {

@@ -2,7 +2,7 @@ import type { ChildProcess } from "node:child_process";
 import { existsSync } from "node:fs";
 import { mkdir, readdir, readFile, rm, writeFile } from "node:fs/promises";
 import { dirname, join } from "node:path";
-import { pollFor, pollUntil } from "@intentic/base/async";
+import { pollUntil } from "@intentic/base/async";
 import { undefinedIfMissing } from "@intentic/base/errors";
 import type { Browser, BrowserContext } from "playwright";
 import { z } from "zod";
@@ -12,6 +12,7 @@ import { detachedStamp } from "../../seams/workload-stamp.js";
 import { softwareRenderingEnv } from "./rendering/software-rendering.js";
 import { type WindowGpu, windowGpu } from "./rendering/window-gpu.js";
 import { spawnAs } from "../../workload/workload-class.js";
+import { untilReady, watchEntry } from "../events/until-ready.js";
 import { ensureWindowSound } from "../media/cast-audio.js";
 import { castdAvailable, castdDir } from "../media/castd.js";
 import { parseJsonWith } from "@intentic/base/json";
@@ -198,28 +199,43 @@ const reapOrphans = async (userDataDir: string): Promise<void> => {
         }
     }
     // Chromium refuses a profile whose lock names a live pid; a killed one is cleared on the next start.
+    // allow(product-polling): these are no child of this daemon (a crashed daemon's windows), so no exit event reaches it, and Node has no pidfd; bounded by CLOSE_TIMEOUT_MS, and only once per window opened over a profile an orphan held.
     await pollUntil(() => !orphans.some((pid) => existsSync(`/proc/${String(pid)}`)), { intervalMs: 50, timeoutMs: CLOSE_TIMEOUT_MS });
 };
 
+const hasExited = (child: ChildProcess): boolean => child.exitCode !== null || child.signalCode !== null;
+
+// The port Chromium writes into its profile once it listens, read again each time that file is written (an inotify
+// watch of the profile's folder), never on a clock; the browser exiting first ends the wait at once.
 const waitForPort = async (child: ChildProcess, file: string): Promise<number> => {
-    const found = await pollFor(
-        async () => {
-            if (child.exitCode !== null || child.signalCode !== null) {
-                throw new Error(`the browser exited while starting (${child.exitCode ?? child.signalCode})`);
-            }
-            // No file yet is a browser still starting.
-            return parseActivePort((await readTextIfExists(file)) ?? "");
+    let port: number | undefined;
+    const exit = new Promise<void>((resolve) => {
+        if (hasExited(child)) {
+            resolve();
+        }
+        child.once("exit", () => resolve());
+    });
+    const up = await untilReady({
+        check: async () => {
+            // No file yet, or one half written, is a browser still starting.
+            port = parseActivePort((await readTextIfExists(file)) ?? "");
+            return port !== undefined;
         },
-        { intervalMs: 100, until: Date.now() + START_TIMEOUT_MS },
-    );
-    if (found.kind === "found") {
-        return found.value;
+        watch: (changed) => watchEntry(file, changed),
+        gone: exit,
+        timeoutMs: START_TIMEOUT_MS,
+    });
+    if (up && port !== undefined) {
+        return port;
+    }
+    if (hasExited(child)) {
+        throw new Error(`the browser exited while starting (${child.exitCode ?? child.signalCode})`);
     }
     throw new Error(`the browser did not open its debugging port within ${START_TIMEOUT_MS / 1000}s`);
 };
 
 const exited = (child: ChildProcess, ms: number): Promise<boolean> =>
-    child.exitCode !== null || child.signalCode !== null
+    hasExited(child)
         ? Promise.resolve(true)
         : new Promise((resolve) => {
               const timer = setTimeout(() => resolve(false), ms);

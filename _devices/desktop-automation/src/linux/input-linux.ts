@@ -161,6 +161,7 @@ const portalDrag = async (portal: RemoteDesktop, from: Point, to: Point): Promis
     await portalMove(portal, from);
     await portal.button("left", true);
     try {
+        // allow(product-polling): a drag's motion paced in steps so a toolkit sees motion with the button down; it waits for nothing
         for (let step = 1; step <= DRAG_STEPS; step++) {
             await sleep(15);
             await portalMove(portal, { x: from.x + ((to.x - from.x) * step) / DRAG_STEPS, y: from.y + ((to.y - from.y) * step) / DRAG_STEPS });

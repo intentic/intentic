@@ -1,9 +1,11 @@
 import { constants } from "node:fs";
-import { access } from "node:fs/promises";
+import { access, mkdir } from "node:fs/promises";
 import { connect } from "node:net";
-import { pollUntil, SingleFlight } from "@intentic/base/async";
+import { SingleFlight } from "@intentic/base/async";
 import { exec } from "@intentic/base/git";
 import type { Display } from "../browser/cast/display.js";
+import { untilReady, watchEntry } from "../browser/events/until-ready.js";
+import { watchXEvents } from "../browser/events/x-events.js";
 import { spawnAs } from "../workload/workload-class.js";
 
 /* THE DESKTOP'S BUSES (2026-11-30): a session D-Bus and the AT-SPI accessibility bus beside the sandbox desktop's
@@ -42,8 +44,9 @@ const installed = async (path: string): Promise<boolean> =>
     );
 
 /* The supervisor, one shell in a process group of its own as the display's other servers are, so it outlives a daemon
-   restart and is found again by its socket. It starts the session bus, then the accessibility bus's launcher on it
-   (its socket in the same folder, through XDG_RUNTIME_DIR, not the per-display path under ~/.cache that any other
+   restart and is found again by its socket. It starts the session bus, waits for it to say it listens (its address,
+   printed into a fifo once its socket is bound: no clock), then the accessibility bus's launcher on it (its socket in
+   the same folder, through XDG_RUNTIME_DIR, not the per-display path under ~/.cache that any other
    launcher would also take), then waits on the X server: `xprop -spy` returns only once the display is gone, and
    `kill 0` takes the whole group with it, launcher, accessibility bus and registry included, as it does when the shell
    itself is signalled (the trap, which a shell runs only between commands: hence `& wait`). Every one of them is
@@ -53,9 +56,9 @@ const SUPERVISOR = `umask 077
 trap 'trap - TERM; kill 0' HUP INT TERM
 export DISPLAY="$1"
 dir=$2
-mkdir -p "$dir" && rm -f "$dir/bus"
-${DBUS_DAEMON} --session --address="unix:path=$dir/bus" --nofork --nopidfile &
-i=0; while [ ! -S "$dir/bus" ] && [ "$i" -lt 50 ]; do sleep 0.1; i=$((i+1)); done
+mkdir -p "$dir" && rm -f "$dir/bus" "$dir/ready" && mkfifo "$dir/ready"
+${DBUS_DAEMON} --session --address="unix:path=$dir/bus" --nofork --nopidfile --print-address=3 3>"$dir/ready" &
+read -r _ < "$dir/ready"; rm -f "$dir/ready"
 if [ -n "$3" ] && [ -x "$3" ]; then DBUS_SESSION_BUS_ADDRESS="unix:path=$dir/bus" XDG_RUNTIME_DIR="$dir" "$3" --launch-immediately & fi
 if command -v xprop >/dev/null 2>&1; then xprop -root -spy _NET_SUPPORTED >/dev/null 2>&1 & wait $!; else wait; fi
 kill 0
@@ -100,17 +103,42 @@ const starting = new SingleFlight<string, boolean>();
 const busUp = new Set<string>();
 let imageDriver = false;
 
+// Up once asked again on what says so: the session bus's socket appearing in its folder, and the accessibility bus's
+// address landing on the root window (its PropertyNotify), each heard as it happens. A supervisor that exits has failed.
 const start = async (display: Display): Promise<boolean> => {
     const launcher = (await installed(AT_SPI_LAUNCHER)) ? AT_SPI_LAUNCHER : "";
+    const publishes = launcher !== "" && (await installed(XPROP));
+    // Made here first, so its socket's arrival can be watched from before the supervisor starts.
+    await mkdir(busDir(display), { recursive: true, mode: 0o700 });
     const child = spawnAs({ class: "service" }, "sh", ["-c", SUPERVISOR, "intentic-desktop-bus", display.name, busDir(display), launcher], {
         stdio: "ignore",
         detached: true,
     });
-    // A shell that cannot start leaves the socket unanswered, which the wait below reports.
-    child.on("error", () => undefined);
+    // A shell that cannot start, or a supervisor that gave up, leaves nothing to wait for.
+    const gone = new Promise<void>((resolve) => {
+        child.once("error", () => resolve());
+        child.once("exit", () => resolve());
+    });
     child.unref();
-    const publishes = launcher !== "" && (await installed(XPROP));
-    return await pollUntil(() => busesUp(display, publishes), { intervalMs: 50, timeoutMs: BUS_WAIT_MS });
+    return await untilReady({
+        check: () => busesUp(display, publishes),
+        watch: (changed) => {
+            const stopSocket = watchEntry(busSocket(display), changed);
+            const stopRoot = publishes
+                ? watchXEvents(display.name, "root", ["property"], (event) => {
+                      if (event.atom === "AT_SPI_BUS") {
+                          changed();
+                      }
+                  })
+                : undefined;
+            return () => {
+                stopSocket();
+                stopRoot?.();
+            };
+        },
+        gone,
+        timeoutMs: BUS_WAIT_MS,
+    });
 };
 
 // The display's buses, started where they are not up. False without dbus-daemon (a sandbox built before the browser

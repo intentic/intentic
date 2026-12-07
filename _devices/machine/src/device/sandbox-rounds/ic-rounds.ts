@@ -94,14 +94,25 @@ export interface Rounds {
     readonly running: () => boolean;
 }
 
+// A round the caller can bring forward: an event that makes the next round worth running now (a sandbox falling asleep,
+// for the wake round) runs it at once rather than at its pace.
+export interface NudgedRounds extends Rounds {
+    // A round now when none is under way; one right after it when one is.
+    readonly nudge: () => void;
+}
+
 // A round after `first` ms, then one after each `next()` ms, never two at once: the next is scheduled only once the
 // last has finished. A round that throws (docker missing or wedged, a config that does not read) costs that round
 // alone, said under `name`: this agent just needs to still be there when the machine is back.
-export const startRounds = (name: string, log: Log, first: number, next: () => number, round: () => Promise<void>): Rounds => {
+export const startRounds = (name: string, log: Log, first: number, next: () => number, round: () => Promise<void>): NudgedRounds => {
     let timer: NodeJS.Timeout | undefined;
     let stopped = false;
     let busy = false;
+    let nudged = false;
     const schedule = (delay: number): void => {
+        clearTimeout(timer);
+        // allow(product-polling): each round's own pace is its caller's (a daily backup, the engine disk's reading where
+        // the OS pushes no free-space change, the keeper's lease); this only spaces them, one after the other.
         timer = setTimeout(() => void tick(), delay);
     };
     const tick = async (): Promise<void> => {
@@ -114,7 +125,9 @@ export const startRounds = (name: string, log: Log, first: number, next: () => n
             busy = false;
         }
         if (!stopped) {
-            schedule(next());
+            const asked = nudged;
+            nudged = false;
+            schedule(asked ? 0 : next());
         }
     };
     schedule(first);
@@ -124,5 +137,15 @@ export const startRounds = (name: string, log: Log, first: number, next: () => n
             clearTimeout(timer);
         },
         running: () => busy,
+        nudge: (): void => {
+            if (stopped) {
+                return;
+            }
+            if (busy) {
+                nudged = true;
+                return;
+            }
+            schedule(0);
+        },
     };
 };

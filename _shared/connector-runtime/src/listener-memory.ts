@@ -91,6 +91,8 @@ export const typingHeartbeat = (timing: { readonly intervalMs: number; readonly 
             }
             send();
             const startedAt = Date.now();
+            // allow(product-polling): the provider's typing indicator lapses after a few seconds unless said again; capped at
+            // maxMs, and stopped the moment the room's turn ends.
             const timer = setInterval(() => {
                 if (Date.now() - startedAt > maxMs) {
                     stop(room);

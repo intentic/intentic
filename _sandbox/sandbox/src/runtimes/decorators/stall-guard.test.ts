@@ -67,6 +67,49 @@ test("a person's stop passes through as the loop says it, with no stall said", a
     expect(await turn).toEqual([{ kind: "error", message: "Claude Code process aborted by user" }, { kind: "done" }]);
 });
 
+// 2026-12-07: a held clock looked again every window for as long as the card stayed open. It sets no timer now, and the
+// answer is what starts the silence window again, in full.
+test("a card open for hours sets no timer, and silence after its answer is a stall a whole window later", async () => {
+    jest.useFakeTimers();
+    try {
+        const question: AgentEvent = { kind: "question", requestId: "q1", questions: [] };
+        const answered = Promise.withResolvers<void>();
+        const run = async function* (request: { readonly signal: AbortSignal }): AsyncGenerator<AgentEvent> {
+            yield question;
+            await answered.promise;
+            yield { kind: "resolved", requestId: "q1" };
+            await new Promise<void>((resolve) => {
+                request.signal.addEventListener("abort", () => resolve(), { once: true });
+            });
+            yield { kind: "error", message: "Claude Code process aborted by user" };
+            yield { kind: "done" };
+        };
+        let ended = false;
+        const events = collect(stallGuarded({ signal: new AbortController().signal }, run, { silenceMs: 60_000, said })).then((seen) => {
+            ended = true;
+            return seen;
+        });
+
+        await advanceTimersByTimeAsync(3 * 3_600_000);
+        expect(jest.getTimerCount()).toBe(0);
+
+        answered.resolve();
+        await advanceTimersByTimeAsync(59_999);
+        expect(ended).toBe(false);
+        await advanceTimersByTimeAsync(1);
+        expect(await events).toEqual([
+            question,
+            { kind: "resolved", requestId: "q1" },
+            { kind: "error", code: "provider-outage", message: expect.stringContaining("silence limit"), own: true },
+            { kind: "done" },
+        ]);
+        // A turn over leaves nothing set behind it.
+        expect(jest.getTimerCount()).toBe(0);
+    } finally {
+        jest.useRealTimers();
+    }
+});
+
 describe("a model server on the owner's own hardware", () => {
     afterEach(() => {
         jest.useRealTimers();

@@ -162,7 +162,9 @@ flowchart LR
 - The sandbox's proof of life is netd's too: `GET /system/vitals` on the daemon's host (`vitals.rs`) is answered
   before anything waits for Node, whether Node has not said hello yet, is up, or is being restarted, on whichever
   ports netd holds. netd also writes them to `/run/intentic/vitals.json` (browser-wire's `VITALS_FILE`) on every
-  restart, every change of Node's link and once a minute, for a host that reaches the container but not its address:
+  restart, every change of Node's link or of the tunnel's standing, and when the oldest restart leaves the count's
+  10-minute window (2026-12-07: no longer once a minute besides; uptime, lag and pressure there are as of the last
+  write), for a host that reaches the container but not its address:
   a fresh container whose daemon dies before naming netd's ports has no address to ask, and `ic`'s swap and probation
   and the hosted gate read the file there (2026-10-06). A netd from before the file is read off its log line instead,
   `the daemon crashed; restarting it`, as `dev-restart.sh` and `smoke-image.sh` do. It reports Node's
@@ -181,10 +183,11 @@ flowchart LR
   Only where the daemon runs compiled trees bind-mounted from a checkout (dev-mounts.mjs: `/opt/sandbox/dist` and each
   workspace package's `dist`, found in `/proc/self/mountinfo`), since only there does the build change without the
   container changing; a baked image's way back is `ic`'s probation or the platform's. A start whose `/health` says
-  `boot.ready` (asked on Node's socket every 5 s) and that is still running a minute later has its trees' JavaScript
-  copied to `/history/daemon-builds/last-good`, the one build kept, replacing the one before; a build is told by a
+  `boot.ready` and that is still running a minute later has its trees' JavaScript copied to `/history/daemon-builds/last-good`, the one build kept, replacing the one before; a build is told by a
   fingerprint of its files' paths, sizes and mtimes (a checkout build always says 0.0.0), and one that changed under
-  the running daemon is not kept. Three starts in a row that exit before ready, within 10 minutes, start the kept build
+  the running daemon is not kept. Ready is heard, not asked on a clock (2026-12-07): once Node says hello on the
+  control socket (it listens first), netd sends its socket a request no route serves, which the daemon's boot gate
+  (app.ts) holds until the boot converges, and asks `/health` once that is answered. Three starts in a row that exit before ready, within 10 minutes, start the kept build
   instead: the same command with `--import` of a loader netd writes from its own binary (`fallback-hook.mjs`), which
   reads each module's source from the kept copy while every URL, and so resolution and `node_modules`, stays the live
   one. netd writes `rolled-back` to `netd-kills.jsonl` with both builds and the error the failed boot left in
@@ -210,9 +213,13 @@ flowchart LR
   kept of the daemon first, `evidence`), and a restart after a crash or a kill waits while
   the sandbox stalls on memory (`full avg10` at or above 20%) until it is below 10%, read every 5 s for 10 minutes at
   most, and is written down as `restart-held`; a first start is never held. The memory guard (`memguard/`) runs on a
-  thread of its own, needing neither Node nor netd's async runtime, and reads nine cgroup files a second: the
-  container's `memory.pressure`, and the memory and swap, used and allowed, of the `workload` leaf and of the whole
-  container. When `full avg10` has held at or above 20% for 10 s while the pressure is the sandbox's own (memory and
+  thread of its own, needing neither Node nor netd's async runtime, and while memory is short reads nine cgroup files
+  a second: the container's `memory.pressure`, and the memory and swap, used and allowed, of the `workload` leaf and
+  of the whole container. While memory is calm it reads nothing (2026-12-07, `memguard/alarm.rs`): it sleeps until a
+  PSI trigger on one of the container's cgroups fires (100 ms of `some` stall in 2 s; the container's own file is the
+  cgroup namespace's root, which refuses triggers), the container's `memory.events` or `memory.swap.events` moves, or
+  a cgroup is made there (`/docker`, `sync`), which gets a trigger too. A kernel that arms no trigger leaves it reading
+  every second, as before. When `full avg10` has held at or above 20% for 10 s while the pressure is the sandbox's own (memory and
   swap together at or above 80% of a bounded `memory.max`, in the leaf or in the whole container, or neither bounded
   to measure against), or the leaf has held at or above 95% of both a bounded `memory.max` and a bounded, non-zero
   `swap.max` for 5 s, it SIGKILLs the one process whose kill frees the most outside the daemon's leaf (in

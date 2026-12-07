@@ -14,6 +14,7 @@ import {
 } from "@intentic/constants/memory-room";
 import type { Logger } from "pino";
 import type { PerfTracker } from "../system/resources/perf.js";
+import { LOCAL_SOCKET_SERVER } from "../http/local-socket-server.js";
 import type { Admission, BudgetSnapshot, ResourceBudget } from "./resource-budget.js";
 
 // The budget's verdict for the scripts that start heavy work outside a turn (bin/queue-run, through `memory-room`;
@@ -223,7 +224,7 @@ export interface RoomServices {
 // Each admission's wait goes to perf.jsonl as `room.admit` once it is slow: the gate held heavy commands 17 hours in one
 // week (2026-09-26..10-02) and nothing the daemon logged showed it.
 export const createRoomServer = (budget: ResourceBudget, services: RoomServices = {}): Server =>
-    createServer((request, response) => {
+    createServer(LOCAL_SOCKET_SERVER, (request, response) => {
         const url = new URL(request.url ?? "/", "http://room");
         const answer = (status: number, body: unknown): void => {
             response.writeHead(status, { "content-type": "application/json" });

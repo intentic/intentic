@@ -5,7 +5,7 @@
      phone frame are the toolbar's, steering this tab through what it exposes. -->
 <script setup lang="ts">
 import { Await, Button, EmptyState, Notice, type NoticeModel, probePreview, probePreviewOnce, type PreviewProbe, ui } from "@intentic/ui";
-import { useNow, usePoll } from "@intentic/ui/async";
+import { useNow } from "@intentic/ui/async";
 import type { Loaded } from "@intentic/extension-api";
 import { computed, onUnmounted, ref, watch } from "vue";
 import { RouterLink } from "vue-router";
@@ -21,7 +21,6 @@ import { usePreviewPass } from "./usePreviewPass";
 import { useEndpoint } from "../../client/endpoint/useEndpoint";
 import { useTerminalPanel } from "../../models/terminal/useTerminalPanel";
 import { useOperations } from "../../workbench/operations/operations";
-import { onScreen } from "../../workbench/window/onScreen";
 import { composeAgent } from "../../models/fleet/agentActions";
 import { devServerFix } from "../../models/runs/runFixes";
 import FixWithAgent from "../../parts/fleet/FixWithAgent.vue";
@@ -35,7 +34,6 @@ export interface PreviewActions {
     readonly stop: (target: PreviewTarget) => Promise<void>;
     // Forwards one server of a fanned-out repo; answers the target it becomes, if it got a public address.
     readonly forward: (port: number) => Promise<string | undefined>;
-    readonly refresh: () => Promise<void>;
 }
 
 const {
@@ -339,26 +337,13 @@ const restart = (): Promise<void> =>
         await start(entry);
     });
 
-/* THE WAIT'S OWN FALLBACK. */
-const STARTING_POLL_MS = 10_000;
-// Asks again for as long as the start is waited on; a refused read is "not yet", the next tick asks again.
-const startingPoll = usePoll({
-    everyMs: STARTING_POLL_MS,
-    visible: onScreen,
-    check: async () => {
-        await actions.refresh();
-    },
-    immediate: false,
-});
+/* THE WAIT KEEPS NO CLOCK OF ITS OWN: a server coming up moves its panel and its port, which the daemon pushes (`panels`,
+   `ports`) and the targets read again, and a frame missed while the stream was down is read with its reconnect's hello. */
 watch(
     // A window on the desktop is the run being up, not a preview still to wait for.
     () => target?.running === true && target.windows.length === 0 && previewSrc.value === undefined && reach.value?.outcome !== `unreachable`,
     (waiting) => {
-        startingPoll.stop();
         waitingSince.value = waiting ? Date.now() : undefined;
-        if (waiting) {
-            startingPoll.start();
-        }
     },
     { immediate: true },
 );

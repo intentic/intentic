@@ -6,6 +6,7 @@ import { pinDefault } from "../store/evolution/conversions.js";
 import { defineDocument } from "../store/evolution/documents.js";
 import { openDocument } from "../store/open-document.js";
 import { stateRelPath } from "../state-paths.js";
+import { subscribeWorkspaceChanges } from "../workspace/watch/workspace-watch.js";
 
 // The sandbox-owned agent-settings manifest (<workspace>/.intentic/config/settings.json). Mirrors the automations
 // store: a small JSON file the /settings routes edit and streamAgent reads. No secrets, so not on the denylist.
@@ -101,5 +102,25 @@ export const fileSandboxSettingsStore = (path: string, pin?: Pin<SandboxSettings
                 written.delete(listener);
             };
         },
+    };
+};
+
+/**
+ * Every save through the store and every edit of settings.json the workspace watcher sees (a hand edit, an agent's), for
+ * a reader that must notice a change however it came, at once rather than on a beat. Answers the unsubscribe.
+ */
+export const onSettingsFileChange = (store: Pick<SandboxSettingsStore, "onSet">, listener: () => void): (() => void) => {
+    const stops = [
+        store.onSet(listener),
+        subscribeWorkspaceChanges((paths) => {
+            if (paths.includes(settingsDocument.path)) {
+                listener();
+            }
+        }),
+    ];
+    return () => {
+        for (const stop of stops) {
+            stop();
+        }
     };
 };

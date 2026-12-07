@@ -15,18 +15,11 @@ import { unstubbed } from "@intentic/testing";
 import { advanceTimersByTimeAsync } from "@intentic/testing/bun";
 import type { CommandGuard } from "../../guard/command-guard.js";
 import { DAEMON_OWNER, WORKLOAD_ENV } from "../../seams/workload-stamp.js";
-import {
-    createOpenCodeService,
-    OPENCODE_IDLE_STOP_MS,
-    openCodeIdleStop,
-    type OpenCodeGeminiConfig,
-    type OpenCodeService,
-    type SessionJudge,
-} from "./opencode.js";
+import { createOpenCodeService, OPENCODE_IDLE_STOP_MS, type OpenCodeGeminiConfig, type OpenCodeService, type SessionJudge } from "./opencode.js";
 import { AGENT_CONFIG, type OpenCodeConfig, SERVER_PERMISSIONS } from "./opencode-config.js";
 import { BUILTIN_SKILLS_ROOT } from "../../store/loaded-skills.js";
 import type { McpRemoteConfig, OpenCodeMcpServer } from "./opencode-mcp.js";
-import type { ServeRequest, SpawnServer } from "./opencode-serve.js";
+import { openCodeIdleStop, type ServeRequest, type SpawnServer } from "./opencode-serve.js";
 import type { OpenCodeRouteEntry } from "./hosted/opencode-routes.js";
 import { SEED_XAI_MODELS } from "./xai-models.js";
 import { WORKSPACE_ROOT } from "@intentic/constants";
@@ -206,6 +199,12 @@ const runtime = (options: Omit<ServiceOptions, "spawnServer" | "makeClient" | "a
         const pid = FIRST_PID + index;
         const exitListeners: ((summary: string) => void)[] = [];
         let exited: string | undefined;
+        // A closed or killed stand-in is gone at once, so the service's exit wait never waits.
+        const gone = Promise.withResolvers<void>();
+        const end = (): void => {
+            live.delete(pid);
+            gone.resolve();
+        };
         const stream = fakeStream(settings.connects, () => openedAt(index).resolve());
         const server: FakeServer = {
             request,
@@ -214,7 +213,7 @@ const runtime = (options: Omit<ServiceOptions, "spawnServer" | "makeClient" | "a
             fake: fakeClient(stream),
             closes: 0,
             exit: (summary) => {
-                live.delete(pid);
+                end();
                 exited = summary;
                 for (const listener of exitListeners.splice(0)) {
                     listener(summary);
@@ -226,10 +225,10 @@ const runtime = (options: Omit<ServiceOptions, "spawnServer" | "makeClient" | "a
         return {
             url: server.url,
             headers: { authorization: `Basic server-${String(index)}` },
-            process: { pid, stamp: `stamp-${String(index)}` },
+            process: { pid, exited: gone.promise, kill: end },
             close: () => {
                 server.closes += 1;
-                live.delete(pid);
+                end();
             },
             onExit: (listener) => {
                 if (exited === undefined) {
@@ -1082,7 +1081,8 @@ describe("idle stop", () => {
         const fake = runtime({ idleStopMs: IDLE_MS });
         await fake.service.client();
 
-        // The clock looks every sixth of the span, so the look at the span's end is the first to find it idle long enough.
+        // One timer, armed by the call for the span's end: nothing runs before it.
+        expect(jest.getTimerCount()).toBe(1);
         await advanceTimersByTimeAsync(IDLE_MS - 1);
         expect(fake.closes()).toEqual([0]);
         await advanceTimersByTimeAsync(1);
@@ -1096,6 +1096,8 @@ describe("idle stop", () => {
         const fake = runtime({ idleStopMs: IDLE_MS });
         const lease = await fake.service.acquire(GROK);
 
+        // Held, nothing is armed to look.
+        expect(jest.getTimerCount()).toBe(0);
         await advanceTimersByTimeAsync(IDLE_MS * 2);
         expect(fake.closes()).toEqual([0]);
         lease.release();
@@ -1114,8 +1116,8 @@ describe("idle stop", () => {
         await advanceTimersByTimeAsync(IDLE_MS * 2);
         expect(fake.closes()).toEqual([0]);
         fake.service.judges.release("ses_1");
-        // Idle since its boot: the next look stops it.
-        await advanceTimersByTimeAsync(IDLE_MS / 6);
+        // Idle since its boot for longer than the span: the release arms a timer already due, which stops it.
+        await advanceTimersByTimeAsync(1);
         expect(fake.closes()).toEqual([1]);
     });
 
@@ -1363,24 +1365,44 @@ describe("MCP mounting", () => {
         await advanceTimersByTimeAsync(1);
         const release = await mounting;
 
-        // Polled every 25ms for the 15s window.
-        expect(opencode.mcp.list).toHaveBeenCalledTimes(600);
+        // Asked once after the add: OpenCode said nothing changed, so nothing was asked again.
+        expect(opencode.mcp.list).toHaveBeenCalledTimes(1);
         await release();
         expect(opencode.mcpCalls.map(({ call }) => call)).toEqual(["add", "remove"]);
     });
 
-    test("a just-added name absent until reconciliation is awaited through pending to connected", async () => {
+    test("a just-added name absent until reconciliation is asked about again on each status change, through pending to connected", async () => {
         const fake = await booted();
         const opencode = fake.at(0).fake;
         opencode.mcp.list
             .mockResolvedValueOnce({ location: { directory: DIRECTORY }, data: [] })
             .mockResolvedValueOnce({ location: { directory: DIRECTORY }, data: [{ name: NAME, status: { status: "pending" } }] });
+        const changed = (server: string): OpenCodeEvent => ({
+            id: `evt_mcp_${server}`,
+            created: 0,
+            type: "mcp.status.changed",
+            location: { directory: DIRECTORY },
+            data: { server },
+        });
 
         const mounting = fake.service.mount(DIRECTORY, [serverFor("turn-1")]);
         const settled = tracked(mounting);
-        await advanceTimersByTimeAsync(SETTLE_MS);
-        expect(settled()).toBe(false);
-        await advanceTimersByTimeAsync(50);
+        await advanceTimersByTimeAsync(5_000);
+        expect([settled(), opencode.mcp.list.mock.calls.length]).toEqual([false, 1]);
+        // Another server's change is not this one's.
+        fake.at(0).fake.stream.push(changed("someone_else"));
+        await advanceTimersByTimeAsync(0);
+        expect(opencode.mcp.list).toHaveBeenCalledTimes(1);
+        fake.at(0).fake.stream.push(changed(NAME));
+        await advanceTimersByTimeAsync(0);
+        expect([settled(), opencode.mcp.list.mock.calls.length]).toEqual([false, 2]);
+        fake.at(0).fake.stream.push(changed(NAME));
+        await advanceTimersByTimeAsync(0);
+        expect(opencode.mcp.list).toHaveBeenCalledTimes(3);
+        // Connected: the turn waits for the directory's rebuild, which OpenCode says by republishing its agents.
+        fake.at(0).fake.stream.push({ id: "evt_agents", created: 0, type: "agent.updated", location: { directory: DIRECTORY }, data: {} });
+        await advanceTimersByTimeAsync(0);
+        expect(settled()).toBe(true);
         const release = await mounting;
         expect(opencode.mcp.list).toHaveBeenCalledTimes(3);
         await release();

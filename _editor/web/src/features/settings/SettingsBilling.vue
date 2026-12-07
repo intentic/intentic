@@ -41,6 +41,7 @@ const { state: plan, loaded, refetch } = useHostedPlan();
 // instead of asking for a reload, and gives up after a bounded wait.
 const route = useRoute();
 const justJoined = computed(() => route.query[`plan`] === `welcome`);
+// allow(product-polling): Stripe's webhook reaches the platform, which pushes nothing to a page; bounded, and paused out of sight
 const { polling: waiting, start: waitForPlan } = usePoll({
     everyMs: POLL_EVERY_MS,
     visible: onScreen,

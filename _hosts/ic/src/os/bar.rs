@@ -1,5 +1,11 @@
 //! The desktop bar's i3bar stream. Reads fail closed to an absent block so an older `ic` is quiet.
 //!
+//! The network, the sound, the battery and a staged update come from the loop `ic os watch` runs (watch.rs), in this
+//! process, so a block changes the moment its source says so and an idle machine starts nothing for them. _(2026-12-07)
+//! Each was a spawned `ic os … status` on a clock (network and sound every 5 s, the battery every 30 s, `ic os status`
+//! and its sudo bootc every 3 minutes) and the clock a spawned `date` every 15 s._ swaybar stops the whole process group
+//! (SIGSTOP) while the bar is hidden, which it is whenever the app draws the bar, and starts it again when it shows.
+//!
 //! Its first block names the sandbox whose window has the keyboard, as sway attests it (security-context-v1): a trusted
 //! sandbox's windows wear no title, so the bar says whose they are. Nothing for the system's own windows.
 
@@ -23,7 +29,7 @@ struct Snapshot {
     network: Option<Value>,
     sound: Option<Value>,
     power: Option<Value>,
-    system: Option<Value>,
+    update_staged: bool,
     clock: String,
 }
 
@@ -114,11 +120,7 @@ fn blocks(snapshot: &Snapshot) -> Value {
             );
         }
     }
-    if snapshot
-        .system
-        .as_ref()
-        .is_some_and(|s| s.get("staged").is_some_and(Value::is_object))
-    {
+    if snapshot.update_staged {
         block("update", "Update ready".into(), "#b6a0ff");
     }
     block("clock", snapshot.clock.clone(), "#e6e6ef");
@@ -178,6 +180,8 @@ fn moves_focus(kind: u32, event: &Value) -> bool {
 /// Follow the keyboard: the owner of the focused window again at each sway event that can move it. Waits for a sway
 /// to watch, and starts again when the session does.
 fn watch_focus(tx: mpsc::Sender<Event>) {
+    // allow(product-polling): blocks on sway's events; the sleep is the retry after a subscription failed or the session
+    // went, until a sway answers again (nothing announces one).
     std::thread::spawn(move || loop {
         if let Some(sway) = super::sway::socket() {
             if let Ok(mut events) = ipc::subscribe(&sway, &["window", "workspace"]) {
@@ -207,11 +211,53 @@ fn watch_focus(tx: mpsc::Sender<Event>) {
 enum Event {
     Focus(Option<Focus>),
     Read(&'static str, Option<Value>),
+    /// A line of the watch: the network, the sound, the battery, a staged update.
+    Status(Value),
     Clock(String),
     Click(Value),
 }
 
+/// The clock's text, `Fri 12:34`, in the machine's own time zone, and how many seconds are left of this minute. Asked of
+/// libc, which reads the zone from /etc/localtime (tzset each time, so a zone changed by hand shows within the minute).
+fn clock_now() -> (String, u64) {
+    const DAYS: [&str; 7] = ["Sun", "Mon", "Tue", "Wed", "Thu", "Fri", "Sat"];
+    extern "C" {
+        // POSIX's, in every libc ic links; the libc crate does not bind it.
+        fn tzset();
+    }
+    // SAFETY: time, tzset and localtime_r write only into the struct handed them.
+    let tm = unsafe {
+        tzset();
+        let now = libc::time(std::ptr::null_mut());
+        let mut tm: libc::tm = std::mem::zeroed();
+        if libc::localtime_r(&now, &mut tm).is_null() {
+            return (String::new(), 60);
+        }
+        tm
+    };
+    clock_text(tm.tm_wday, tm.tm_hour, tm.tm_min, tm.tm_sec, &DAYS)
+}
+
+/// Pure: the text for a moment, and the seconds to the next minute.
+fn clock_text(
+    weekday: i32,
+    hour: i32,
+    minute: i32,
+    second: i32,
+    days: &[&str; 7],
+) -> (String, u64) {
+    let day = days
+        .get(weekday.clamp(0, 6) as usize)
+        .copied()
+        .unwrap_or_default();
+    let left = (60 - second.clamp(0, 59)) as u64;
+    (format!("{day} {hour:02}:{minute:02}"), left)
+}
+
 fn poll(tx: mpsc::Sender<Event>, name: &'static str, args: &'static [&'static str], seconds: u64) {
+    // allow(product-polling): the sandboxes' attention counts live in each sandbox's daemon, which pushes nothing to the
+    // host; this runs only while the text bar is on screen (swaybar stops the status command while it is hidden, which
+    // it is whenever the app draws the bar).
     std::thread::spawn(move || loop {
         let answer = std::env::current_exe().ok().and_then(|ic| {
             let mut command = Command::new(ic);
@@ -234,6 +280,8 @@ fn poll(tx: mpsc::Sender<Event>, name: &'static str, args: &'static [&'static st
 }
 
 pub fn run() -> Result<()> {
+    // stdout is swaybar's protocol: every human line (a source that cannot start) goes to stderr.
+    crate::ui::send_human_to_stderr();
     let (tx, rx) = mpsc::channel();
     watch_focus(tx.clone());
     poll(
@@ -242,37 +290,18 @@ pub fn run() -> Result<()> {
         &["sandbox", "attention", "--json"],
         10,
     );
-    poll(
-        tx.clone(),
-        "network",
-        &["os", "network", "status", "--json"],
-        5,
-    );
-    poll(tx.clone(), "sound", &["os", "sound", "status", "--json"], 5);
-    poll(
-        tx.clone(),
-        "power",
-        &["os", "power", "status", "--json"],
-        30,
-    );
-    poll(tx.clone(), "system", &["os", "status", "--json"], 180);
+    let status_tx = tx.clone();
+    std::thread::spawn(move || {
+        let _ = super::watch::follow(|state| status_tx.send(Event::Status(state.clone())).is_ok());
+    });
     let clock_tx = tx.clone();
+    // allow(product-polling): a clock on screen; it wakes once a minute, as the minute turns, and starts nothing.
     std::thread::spawn(move || loop {
-        let mut command = Command::new("date");
-        command.arg("+%a %H:%M");
-        let clock = intentic_bounded::capture(
-            command,
-            Duration::from_secs(2),
-            intentic_bounded::Reach::Child,
-        )
-        .ok()
-        .filter(|ran| ran.success())
-        .map(|ran| ran.stdout.trim().to_string())
-        .unwrap_or_default();
+        let (clock, left) = clock_now();
         if clock_tx.send(Event::Clock(clock)).is_err() {
             break;
         }
-        std::thread::sleep(Duration::from_secs(15));
+        std::thread::sleep(Duration::from_secs(left));
     });
     std::thread::spawn(move || {
         for line in std::io::stdin()
@@ -300,11 +329,14 @@ pub fn run() -> Result<()> {
                 snapshot.focus = focus;
             }
             Event::Read("attention", value) => snapshot.attention = value,
-            Event::Read("network", value) => snapshot.network = value,
-            Event::Read("sound", value) => snapshot.sound = value,
-            Event::Read("power", value) => snapshot.power = value,
-            Event::Read("system", value) => snapshot.system = value,
             Event::Read(_, _) => {}
+            Event::Status(state) => {
+                let part = |key: &str| Some(state[key].clone()).filter(|part| !part.is_null());
+                snapshot.network = part("network");
+                snapshot.sound = part("sound");
+                snapshot.power = part("power");
+                snapshot.update_staged = state["updateStaged"] == true;
+            }
             Event::Clock(value) => snapshot.clock = value,
             Event::Click(click) => {
                 if click["button"] == 1 {
@@ -345,7 +377,7 @@ mod tests {
             network: Some(json!({"connected":true,"kind":"wifi","name":"<Home>","signal":80})),
             sound: Some(json!({"volume":42,"muted":false,"output":null})),
             power: Some(json!({"battery":true,"percent":80,"charging":false})),
-            system: Some(json!({"staged":{"version":"next"}})),
+            update_staged: true,
             clock: "Fri 12:34".into(),
         };
         assert_eq!(
@@ -377,7 +409,7 @@ mod tests {
             network: Some(json!({"connected":false,"kind":"none","name":null})),
             sound: Some(json!({"volume":0,"muted":true})),
             power: Some(json!({"battery":false,"percent":null,"charging":null})),
-            system: Some(json!({"staged":null})),
+            update_staged: false,
             ..snapshot
         };
         let texts: Vec<_> = blocks(&snapshot)
@@ -396,7 +428,7 @@ mod tests {
     fn numeric_volume_is_rounded_and_malformed_answers_are_absent() {
         let snapshot = Snapshot {
             sound: Some(json!({"volume":41.6,"muted":false})),
-            system: Some(json!({"staged":false})),
+            update_staged: false,
             clock: "12:34".into(),
             ..Snapshot::default()
         };
@@ -413,7 +445,7 @@ mod tests {
             network: Some(json!({"connected":"yes"})),
             sound: Some(json!({"volume":null,"muted":true})),
             power: Some(json!({"battery":true,"percent":null,"charging":true})),
-            system: None,
+            update_staged: false,
             clock: "12:34".into(),
         };
         assert_eq!(
@@ -523,6 +555,18 @@ mod tests {
             ipc::EVENT_WORKSPACE,
             &json!({"change":"init"})
         ));
+    }
+
+    #[test]
+    fn the_clock_reads_like_date_and_wakes_as_the_minute_turns() {
+        let days = ["Sun", "Mon", "Tue", "Wed", "Thu", "Fri", "Sat"];
+        assert_eq!(clock_text(5, 9, 4, 0, &days), ("Fri 09:04".to_string(), 60));
+        assert_eq!(
+            clock_text(0, 23, 59, 59, &days),
+            ("Sun 23:59".to_string(), 1)
+        );
+        // A leap second (60) or a weekday out of range is held to the edge, never a panic or a zero wait.
+        assert_eq!(clock_text(9, 0, 0, 60, &days), ("Sat 00:00".to_string(), 1));
     }
 
     #[test]

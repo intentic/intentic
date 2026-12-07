@@ -223,6 +223,7 @@ elif grep -qw memory "$cgroup_root/cgroup.controllers" 2>/dev/null; then
     # Tried a few times: a process forked between the read and the write (sshd answering a local-sync connection as the
     # container starts) is left in the root, and the kernel refuses every controller with EBUSY while one remains. A
     # sandbox ran a day with its daemon's leaf at the defaults that way (2026-10-13), swapping the daemon's heap.
+    # allow(product-polling): three bounded retries against a process forked mid-move, once at container start.
     for attempt in 1 2 3; do
         while read -r pid; do
             cgroup_set "$cgroup_root/workload/cgroup.procs" "$pid"

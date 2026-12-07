@@ -1,7 +1,7 @@
 import type { ConversationEvent } from "../../../../conversations/actor/conversation-decide.js";
 import { memoryFleet } from "../../../../conversations/registry/agents-registry.testing.js";
 import type { HeldTurn } from "./held-turn.js";
-import { wakesResumePass } from "./resume-nudges.js";
+import { holdsAnything, wakesResumePass } from "./resume-nudges.js";
 
 // What wakes the pass is a hold it may now fire or a queue it may now let go, never its own acts on them. Read off real
 // actors through `observe`, as the daemon wires it.
@@ -52,5 +52,22 @@ describe("wakesResumePass", () => {
         conversations.send("c1", { kind: "land-leased" });
         conversations.send("c1", { kind: "land-released" });
         expect(woke).toEqual(["queue-scheduled", "land-released"]);
+    });
+});
+
+// The pass's backstop beats only while this answers true: a held turn or booked words are something it may have to
+// catch a later move of, and with each one gone there is nothing left for it.
+describe("holdsAnything", () => {
+    it("holds while a turn is held or words are booked, and nothing once both are gone", () => {
+        const { conversations } = memoryFleet();
+        const seen = [holdsAnything(conversations)];
+        conversations.send("c1", { kind: "turn-held", held: STOPPED });
+        seen.push(holdsAnything(conversations));
+        conversations.send("c1", { kind: "resume-dropped" });
+        conversations.send("c2", { kind: "queue-scheduled", item: { id: "m1", voice: "person", queuedAt: 1, turn: { ...turn, conversationId: "c2" } }, booking: { until: 10 } });
+        seen.push(holdsAnything(conversations));
+        conversations.send("c2", { kind: "queue-taken", ids: ["m1"] });
+        seen.push(holdsAnything(conversations));
+        expect(seen).toEqual([false, true, true, false]);
     });
 });

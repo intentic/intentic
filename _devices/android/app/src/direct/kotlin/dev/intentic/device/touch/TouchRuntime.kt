@@ -23,7 +23,13 @@ object TouchRuntime {
                 override fun dismiss(id: Int) = Graph.notifier.cancel(id)
             },
             paused = { Graph.settings.paused },
-        )
+        ).also { asking ->
+            Graph.settings.onPauseChanged { paused ->
+                if (paused) {
+                    asking.pauseAll()
+                }
+            }
+        }
     }
 
     private fun answer(context: Context, action: String, id: Int): Intent =

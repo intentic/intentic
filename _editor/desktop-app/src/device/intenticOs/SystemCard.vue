@@ -12,6 +12,7 @@ import {
     channelOf,
     checkSaidOf,
     endSaidOf,
+    failedUpdateOf,
     healthOf,
     isolationOf,
     nextChannelOf,
@@ -63,6 +64,9 @@ const isolation = computed(() => isolationOf(props.status));
 const waiting = computed(() => waitingOf(props.status));
 const restart = computed(() => restartOf(props.status));
 const checkSaid = computed(() => checkSaidOf(props.check, props.status));
+const failedUpdate = computed(() => failedUpdateOf(props.status));
+const failedSentence = (version: string | undefined): string =>
+    version === undefined ? t(`desktop.os.updateFailed`) : t(`desktop.os.updateFailedVersion`, { version });
 const endSaid = computed(() => endSaidOf(props.end));
 // In front of the reader: a restart waiting, a change under way or just ended, and a boot whose checks failed.
 const prominent = computed(
@@ -134,6 +138,13 @@ const pickChannel = (value: string): void => {
             </p>
         </div>
 
+        <!-- A version that failed those checks and was gone back from: ic never installs it again, and the next one comes as
+             usual. -->
+        <p v-if="failedUpdate" class="flex items-start gap-1.5 text-2xs text-warning">
+            <Icon name="exclamation-circle" class="shrink-0" />
+            <span>{{ failedSentence(failedUpdate.version) }}</span>
+        </p>
+
         <!-- How sandboxes are kept apart from this computer, and when the microVMs the policy asks for are missing. -->
         <p class="flex items-start gap-1.5 text-2xs text-subtle">
             <Icon name="shield" class="shrink-0" />
@@ -203,6 +214,10 @@ const pickChannel = (value: string): void => {
             <p v-else-if="checkSaid?.kind === `current`" class="flex items-start gap-1.5 text-2xs text-subtle">
                 <Icon name="check-circle" class="shrink-0" />
                 <span>{{ t(`desktop.os.upToDate`) }}</span>
+            </p>
+            <p v-else-if="checkSaid?.kind === `failed` && failedUpdate === undefined" class="flex items-start gap-1.5 text-2xs text-warning">
+                <Icon name="exclamation-circle" class="shrink-0" />
+                <span>{{ failedSentence(checkSaid.version) }}</span>
             </p>
             <Notice v-if="checkError" tone="warning" class="text-2xs">
                 <span class="block font-medium">{{ t(`desktop.os.checkFailed`) }}</span>

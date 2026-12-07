@@ -2,7 +2,14 @@ import { learnBurnRates } from "../agent/run/spend/burn-wiring.js";
 import { startRuntimeHealth } from "../agent/providers/adapter-health.js";
 import { onChildSettled,childTurnResult,isWorker,resultWords } from "../agent/subagents/child-records.js";
 import { onJobEnded } from "../agent/tools/jobs/job-ended.js";
-import { linkTaskDepsOf, noteLinkTurnAwaiting, noteLinkTurnSettled, noteLinkTurnStarted, startUnstartedTasks } from "../links/link-tasks.js";
+import {
+    linkTaskDepsOf,
+    noteLinkCardSettled,
+    noteLinkTurnAwaiting,
+    noteLinkTurnSettled,
+    noteLinkTurnStarted,
+    startUnstartedTasks,
+} from "../links/link-tasks.js";
 import {
     notePersonTurnAwaiting,
     notePersonTurnSettled,
@@ -45,7 +52,11 @@ import { startContactTasks } from "../links/contacts/contact-tasks.js";
 import { dispatchListenerMessage } from "../automations/listeners.js";
 import { startPoolSignalsFor } from "../agent/providers/accounts/pool-signals.js";
 import { createCiPoller } from "../ci/poller.js";
+import { onCiMappingChange } from "../ci/mapping-changes.js";
+import { oneMoreAfter } from "../seams/gates/while-holds.js";
 import { createOriginFollow, type OriginFollowDeps } from "../git/remote/follow-origin.js";
+import { onReposOrRemotesMoved } from "../git/remote/remote-moves.js";
+import { onSettingsFileChange } from "../settings/settings-store.js";
 import { autoKeepWarm, stopKeepWarm } from "../agent/run/turn/cache-keepwarm.js";
 import type { TurnProfile } from "@intentic/sandbox-contract/schemas/agent";
 import type { BootPhase } from "./boot-phase.js";
@@ -57,6 +68,7 @@ import { reportedPairings } from "../hosts/device-reports.js";
 import { liveTurnConversations } from "../conversations/actor/conversation-holdings.js";
 import { hostRoomSource } from "../hosts/host-memory.js";
 import { startHostReclaim } from "../hosts/reclaim/host-reclaim.js";
+import { whileHostsConnected } from "../hosts/connected/while-hosts.js";
 import { readCgroup } from "../system/resources/cgroup.js";
 import { startGpuWatch } from "../hosts/gpu/gpu-watch.js";
 import { subscribeRepoChanges } from "../workspace/watch/repo-watch.js";
@@ -115,6 +127,15 @@ const originFollowDeps = (services: BootPhase["services"], logger: BootPhase["lo
     history: services.history,
     logger,
     gitEnv: services.daemonGitEnv,
+    // What can change whether there is anything to follow: a repo or a remote, and the setting.
+    changes: (listener) => {
+        const stops = [onReposOrRemotesMoved(listener), onSettingsFileChange(services.sandboxSettings, listener)];
+        return () => {
+            for (const stop of stops) {
+                stop();
+            }
+        };
+    },
 });
 
 // What delivering landed work to the owner's folder reads off the daemon (land/project-delivery.ts): the machines and
@@ -195,6 +216,7 @@ const startLinks = ({ role, services, logger, shutdown }: Pick<BootPhase, "role"
     shutdown.push(services.events.subscribe("run.settled", (settled) => noteLinkTurnSettled(deps, settled)));
     shutdown.push(services.events.subscribe("run.started", (started) => noteLinkTurnStarted(deps, started)));
     shutdown.push(services.events.subscribe("turn.awaiting", noteLinkTurnAwaiting));
+    shutdown.push(services.events.subscribe("card.settled", (settled) => noteLinkCardSettled(services.conversations, settled)));
     // The tasks other sandboxes routed here as one of their people, moved by their turns the same way (person-tasks.ts).
     const routed = { tasks: services.personTasks };
     shutdown.push(services.events.subscribe("run.settled", (settled) => notePersonTurnSettled(routed, settled)));
@@ -257,9 +279,18 @@ const wireRoomWakes = (services: BootPhase["services"], logger: BootPhase["logge
     });
     // A person's "Free memory" (POST /system/memory/reclaim) presses the same reclaim, so the two never run at once.
     answerToReclaim(reclaim);
-    const reclaimTimer = setInterval(() => reclaim.tick(), 10_000);
-    reclaimTimer.unref();
-    shutdown.push(() => clearInterval(reclaimTimer));
+    // Only while a computer is connected: the host's memory is its heartbeats', and without one there is no host to be short.
+    shutdown.push(
+        whileHostsConnected(
+            () => services.hostHub.connected(),
+            () => {
+                // allow(product-polling): the host's memory arrives with each host heartbeat, and the peer hub offers no per-beat hook; a tick reads memory only unless the host is short, and only while a computer is connected.
+                const reclaimTimer = setInterval(() => reclaim.tick(), 10_000);
+                reclaimTimer.unref();
+                return () => clearInterval(reclaimTimer);
+            },
+        ),
+    );
 };
 
 // A spawned child's settled turn is its parent's news, delivered like a wake unless a parked `wait` took it; its parent
@@ -274,10 +305,15 @@ const wireChildReports = (services: BootPhase["services"], logger: BootPhase["lo
 
 // Main's CI: the hooks its runs report through, and the poller for repos whose CI hook could not be registered; its
 // first pass is a silent seed. (2026-11-26) Main's one fix agent is the pipelines extension's, which hears CI on its own
-// event stream and resumes itself when its backend starts.
+// event stream and resumes itself when its backend starts. The hooks are reconciled again when an account, the repo
+// set or a remote moves (ci/mapping-changes.ts), and the poller runs while a pass leaves a repo unwired.
 const startCi = ({ role, services, shutdown }: Pick<BootPhase, "role" | "services" | "shutdown">): void => {
     if (role.container) {
         inBackground("ci-hooks", () => services.ciHooks.start());
+        const notice = oneMoreAfter(() =>
+            services.ciHooks.noticeChange().catch((error: Error) => services.logger.warn({ err: error }, "ci: hook reconcile failed")),
+        );
+        shutdown.push(onCiMappingChange(() => void notice()));
     }
     const ciPoller = createCiPoller(services);
     shutdown.push(() => ciPoller.stop());

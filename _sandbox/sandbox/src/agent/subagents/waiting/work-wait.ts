@@ -3,7 +3,7 @@ import { DisposableStore } from "@intentic/base/lifecycle";
 import type { SubagentSession } from "@intentic/sandbox-contract/schemas/terminal";
 import type { PendingChildCard } from "../children.js";
 import type { ResultValue } from "../child-result.js";
-import { whenFileAppears } from "../../tools/file-appears.js";
+import { whenFileAppears, whenFileWritten } from "../../tools/file-appears.js";
 import {
     type BackgroundJob,
     backgroundJobOf,
@@ -16,7 +16,7 @@ import {
 } from "../../tools/jobs/background-jobs.js";
 import { type JobReport, jobReport } from "../../tools/jobs/job-report.js";
 import { followRun } from "../../tools/jobs/input-wait-follow.js";
-import { followOutput, matchShown, type OutputMatch } from "./output-lines.js";
+import { followOutput, matchShown, type OutputFollow, type OutputMatch, REDIRECT_LOOK_MS } from "./output-lines.js";
 import { type SubagentWaitOptions, type SubagentWaitUntil, listSubagentSessions, waitForSubagent } from "../subagents.js";
 import { anyWaitedOn, matchMarkOf, noteChildLook, noteMatchMark, progressOf, type WaitedOn } from "./wait-progress.js";
 import { type SubagentsWaitOptions, type SubagentsWaitOutcome, waitForSubagents } from "./subagent-waits.js";
@@ -133,6 +133,7 @@ const waitForJobs = (
                 return;
             }
             if (watch === undefined && poll === undefined) {
+                // allow(product-polling): inotify refused the job's directory, so its status file appearing cannot be heard; armed only then, for this wait alone.
                 poll = setInterval(look, JOB_POLL_MS);
                 poll.unref();
                 held.push(() => clearInterval(poll));
@@ -162,36 +163,80 @@ const patternReading = (actors: Actors, jobs: readonly BackgroundJob[], pattern:
     return { ended, scan };
 };
 
-// Reads a followed command's output on every `ms` until the pattern matches, then hands the match over once; answers
-// the stop.
-const scanOutput = (follow: ReturnType<typeof followOutput>, ms: number, matched: (match: OutputMatch) => void): (() => void) => {
+// Reads a followed command's output each time the file it reads from is written, until the pattern matches, then hands
+// the match over once; answers the stop. A clock reads again only where no write can be heard: a file whose directory
+// cannot be watched (every `ms`), or a capture still empty while only /proc can say where the output went instead
+// (followOutput's `seeking`, on its own cadence). Until 2026-12-07 every pattern wait read the file every half second.
+const scanOutput = (follow: OutputFollow, ms: number, matched: (match: OutputMatch) => void): (() => void) => {
     let busy = false;
+    let again = false;
     let stopped = false;
+    let watched: { readonly path: string; readonly stop: (() => void) | undefined } | undefined;
+    let later: ReturnType<typeof setTimeout> | undefined;
+    const stop = (): void => {
+        stopped = true;
+        watched?.stop?.();
+        clearTimeout(later);
+    };
+    // Watches the file the reading stands in, up before the look that reads it so no write falls between the two; answers
+    // whether it moved to another file (a redirect found), which the next look reads from the start.
+    const rewatch = (): boolean => {
+        const path = follow.mark().path;
+        if (watched?.path === path) {
+            return false;
+        }
+        watched?.stop?.();
+        watched = { path, stop: whenFileWritten(path, () => scan()) };
+        return true;
+    };
+    const unheard = (): void => {
+        clearTimeout(later);
+        later = undefined;
+        const wait = watched?.stop === undefined ? ms : follow.seeking() ? REDIRECT_LOOK_MS : undefined;
+        if (wait !== undefined) {
+            // allow(product-polling): nothing is written that a watch could hear (an unwatchable directory, or output going to a file only /proc names); armed only then, again after each look.
+            later = setTimeout(() => scan(), wait);
+            later.unref();
+        }
+    };
     const scan = (): void => {
-        if (busy || stopped) {
+        if (stopped) {
+            return;
+        }
+        if (busy) {
+            again = true;
             return;
         }
         busy = true;
         void follow.look(false).then(
             (match) => {
                 busy = false;
-                if (match !== undefined && !stopped) {
-                    stopped = true;
+                if (stopped) {
+                    return;
+                }
+                if (match !== undefined) {
+                    stop();
                     matched(match);
+                    return;
+                }
+                const moved = rewatch();
+                unheard();
+                if (again || moved) {
+                    again = false;
+                    scan();
                 }
             },
             () => {
                 busy = false;
+                if (!stopped) {
+                    unheard();
+                }
             },
         );
     };
-    const every = setInterval(scan, ms);
-    every.unref();
+    rewatch();
     scan();
-    return () => {
-        stopped = true;
-        clearInterval(every);
-    };
+    return stop;
 };
 
 // What a wait was parked on, for the progress its timeout says.

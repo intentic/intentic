@@ -266,6 +266,7 @@ const askOnce = async (asker: Asker, flow: Flow): Promise<DeviceSignInWait | und
 // Asks at the provider's own pace until it answers, the code lapses, or this wait has asked for long enough.
 const askFor = async (asker: Asker, flow: Flow): Promise<DeviceSignInWait> => {
     const until = asker.now() + asker.waitMs;
+    // allow(product-polling): the device code flow (RFC 8628) is polled at the provider's own interval; it offers no push
     for (;;) {
         const delay = Math.max(0, flow.nextAskAt - asker.now());
         if (asker.now() + delay >= flow.expiresAt) {
