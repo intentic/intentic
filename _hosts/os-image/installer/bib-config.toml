@@ -37,7 +37,11 @@ if [ -e /sys/class/tpm/tpm0 ]; then
     [ "${#key}" -eq 64 ] || { echo "Could not make a disk passphrase." >&2; exit 1; }
     umask 077
     printf '%s' "$key" > /tmp/intentic-luks-key
-    echo "part / --grow --fstype=xfs --ondisk=$disk --encrypted --luks-version=luks2 --passphrase=$key" >> /tmp/intentic-disk.ks
+    # PBKDF2 at cryptsetup's minimum, as systemd-cryptenroll gives the TPM's and the recovery key's slots: stretching
+    # makes a guessable passphrase costly to guess, and 256 random bits are not guessable. The default (argon2id,
+    # benchmarked) spent 18 of a 141-second install formatting the volume and two more on each unlock, here and on the
+    # first boot.
+    echo "part / --grow --fstype=xfs --ondisk=$disk --encrypted --luks-version=luks2 --pbkdf=pbkdf2 --pbkdf-iterations=1000 --passphrase=$key" >> /tmp/intentic-disk.ks
 else
     echo "part / --grow --fstype=xfs --ondisk=$disk" >> /tmp/intentic-disk.ks
 fi

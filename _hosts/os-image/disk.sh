@@ -8,7 +8,10 @@ HERE="$(cd "$(dirname "$0")" && pwd)"
 ENGINE="${OS_ENGINE:-$(command -v docker >/dev/null 2>&1 && echo docker || echo podman)}"
 # A command, not a name: CI runs "sudo podman", since bootc-image-builder needs a rootful podman.
 read -r -a ENGINE_CMD <<< "$ENGINE"
-BIB="${BIB_IMAGE:-quay.io/centos-bootc/bootc-image-builder:latest}"
+# Pinned: the `latest` pushed 2026-12-07 13:12 UTC (sha256:b928804c…) failed the installer build twice out of two at its
+# first Fedora 44 package ("error reading from file sha256:…" from rpm, in the build pipeline), where this one, `latest`
+# from 2026-11-24 to that morning, built the 1.443.0 ISO and builds it still. Move it on once a newer one builds the ISO.
+BIB="${BIB_IMAGE:-quay.io/centos-bootc/bootc-image-builder@sha256:a829b782ecee4764edcac472d5672a76f20002143618fcfbd17dc1cc7319e642}"
 # osbuild's build root: our image is built FROM scratch on a minimal rootfs without Python, which osbuild's runners are
 # written in ("bwrap: execvp /run/osbuild/runner/org.osbuild.linux: No such file or directory"), so bootc-image-builder
 # builds in the Fedora image our base is made with (the Containerfile's BUILDER) instead of in the image itself.
@@ -89,5 +92,15 @@ echo "disk.sh: building $TYPE from $IMAGE into $OUT"
     -v "$OUT:/output" \
     "$BIB" --type "$TYPE" --rootfs xfs --build-container "$BUILD_IMAGE" "${config_arg[@]}" "$IMAGE" &
 wait $!
+
+if [ "$TYPE" = anaconda-iso ]; then
+    # bootc-image-builder's boot menu waits 60 seconds and calls its entry "Install Fedora Linux 44": a few seconds
+    # and Intentic OS instead (installer/boot-menu.sh), in the Fedora image the build already holds. OS_ISO_MENU_WAIT
+    # sets the seconds.
+    "${ENGINE_CMD[@]}" run --rm "${named[@]}" --security-opt label=disable \
+        -v "$OUT/bootiso:/iso" -v "$HERE/installer/boot-menu.sh:/boot-menu.sh:ro" \
+        "$BUILD_IMAGE" bash /boot-menu.sh /iso/install.iso "${OS_ISO_MENU_WAIT:-5}" &
+    wait $!
+fi
 
 find "$OUT" -maxdepth 2 -type f \( -name '*.qcow2' -o -name '*.raw' -o -name '*.iso' \) -printf 'disk.sh: %p (%s bytes)\n'

@@ -737,7 +737,8 @@ flowchart LR
   before (2026-10-08). Where Docker's engine already answers (any OS), it pulls the image into Docker itself ahead of
   the first setup (`pull_ahead`), with the same readings counted off docker's layer lines against the registry's sizes,
   so the desktop app's first-launch download gets it there before anyone presses anything (2026-10-21: the median first
-  setup waited 96 s on that pull, 199 s at p90). Docker installed with its engine down still skips it. A cache is
+  setup waited 96 s on that pull, 199 s at p90). `ic os pair` starts it the same way on an Intentic OS machine's first boot, while
+  the owner is still getting a setup code. Docker installed with its engine down still skips it. A cache is
   dropped once Docker has the image by any route, and one untouched for two weeks is swept. Measured on a fresh
   Windows 11 VM at about 50 MB/s: the 1.8 GB finished before the restart; loading it took 237 s where a pull took 192 s,
   since `docker load` takes the archive in before it unpacks while a pull overlaps the two, so the prefetch pays off on

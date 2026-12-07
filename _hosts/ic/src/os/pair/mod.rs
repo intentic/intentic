@@ -19,7 +19,8 @@ use page::{Phase, State};
 
 /* FIRST BOOT: TURNING A MACHINE WITH NOTHING ON IT INTO A SANDBOX'S DEVICE. `intentic-pair.service` runs `ic os pair` as
 the `intentic` user while the machine has no sandbox, with the console (tty1) as its terminal on the server edition and
-`--no-console` on the desktop one, whose screen belongs to the app. It says where to get a setup code (app.intentic.dev,
+`--no-console` on the desktop one, whose screen belongs to the app. It starts the sandbox image's download at once
+(`pull_ahead`), so the gigabytes come in while the owner fetches a code. It says where to get a setup code (app.intentic.dev,
 New sandbox, On my own machine) and takes one from two places at once: a line typed on the console, and a small page
 on the local network (http.rs), unless the owner's policy says `pairOnLan: false`. Either may carry the whole setup
 command; the code is read out of it (code.rs). The first code to arrive is tried and the others wait: `ic sandbox
@@ -93,6 +94,7 @@ pub fn run(args: Args) -> Result<()> {
         ));
         return Ok(());
     }
+    pull_ahead();
     let lan = !args.no_lan && policy::current().pair_on_lan;
     let served = if lan { listen(args.port) } else { None };
     if served.is_none() && args.no_console {
@@ -160,6 +162,28 @@ fn paired(shared: &Shared, page: bool) -> Result<()> {
         std::thread::sleep(DONE_LINGER);
     }
     Ok(())
+}
+
+/// The sandbox image, pulled from now on: it is a first setup's longest wait (gigabytes), and the owner is only now off
+/// fetching a setup code. `ic image prefetch` pulls with Docker's own pull where the engine answers, as it does here, and
+/// the `ic sandbox connect` the code starts joins that pull rather than starting another, Docker sharing one pull between
+/// everyone asking. Its own process with no output, since on the server edition this one's output is the console a
+/// person reads, and best effort: if it fails, the connect pulls the image as it always did.
+fn pull_ahead() {
+    let Ok(exe) = std::env::current_exe() else {
+        return;
+    };
+    let Ok(mut child) = Command::new(exe)
+        .args(["image", "prefetch"])
+        .stdin(Stdio::null())
+        .stdout(Stdio::null())
+        .stderr(Stdio::null())
+        .spawn()
+    else {
+        return;
+    };
+    // Reaped when it ends; the pairing never waits on it.
+    std::thread::spawn(move || child.wait());
 }
 
 /// Docker at first boot may still be starting: wait for it, within a bound.

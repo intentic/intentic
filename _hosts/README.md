@@ -194,6 +194,11 @@ refuses a form posted from another site, so a page elsewhere cannot pair the box
 the same network who reaches it first still can, which is why the console is the place to pair a box on a shared
 network. When port 80 cannot be opened the page moves to 8080 and says so.
 
+The sandbox image (gigabytes) starts downloading as soon as Docker answers, before any code arrives: `ic os pair`
+starts `ic image prefetch` in the background, which pulls the image into Docker, and the connect that a code starts
+joins that pull instead of beginning its own. On a new machine the download overlaps the time the owner spends getting
+the code. If the early pull fails, the connect pulls the image as before.
+
 #### Disk encryption and recovery
 
 An install from the ISO on a machine with a TPM2 encrypts the root (LUKS2) and binds it to the TPM, so the machine
