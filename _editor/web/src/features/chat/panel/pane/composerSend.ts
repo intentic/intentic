@@ -4,10 +4,12 @@ import type { IconName, TooltipValue } from "@intentic/ui";
 import { useNow } from "@intentic/ui/async";
 import { formatClock, formatDayMonthTime, formatWeekdayTime } from "@intentic/ui/format";
 import { t as translate, useT } from "@intentic/ui/i18n";
-import { computed, nextTick, type Ref } from "vue";
+import { computed, type Ref } from "vue";
 import {
+    bookable,
     type ComposerSituation,
     type ComposerWords,
+    continueBookable,
     continueOffered,
     continueVisible,
     placeholderFor,
@@ -25,16 +27,17 @@ import {
     sendRefusalTitle,
     unconnectedHint,
     unconnectedPlaceholder,
+    waitsForReopen,
 } from "../../composer/composerIntent";
 import type { InputHistory } from "../../drafts/inputHistory";
 import { continueKeyHintOf } from "./continueKeyHint";
-import { bookingOf, laterLabel, reopenBooking, type SendLater, type TurnBooking } from "../../../../models/conversations/drafts/sendLater";
+import { laterLabel, reopenBooking, type SendLater } from "../../../../models/conversations/drafts/sendLater";
 import type { RunThrough } from "../../models/run-settings/useRunThrough";
 import type { ChatRouting } from "../../routing/chatRoute";
 import { type ContinueOptions, type PickUp, pickUpReady, pickUpShort, wakesHeldUntil } from "../../../../models/conversations/endings/pickUp";
 import { supportsRoute } from "../../../../client/sandbox/useDaemonRoutes";
 import { formatReset } from "../../../../models/providers/usageStatus";
-import { type SendBlock, sendBlockOf } from "../../../../models/providers/sendAvailability";
+import { sendBlockOf } from "../../../../models/providers/sendAvailability";
 import { type DegradedNote, degradedNote } from "../../../../models/providers/capacity/degradedNote";
 import { anyProviderReady } from "../../../../models/providers/access";
 import { providerWithheld } from "../../../../models/providers/aiReach";
@@ -43,8 +46,8 @@ import { invalidateAgentTranscript } from "../../../../models/conversations/tran
 import { type ChatAttachment, continuationFor } from "../../../../models/conversations/transcript/transcript";
 import type { ConversationView } from "../../../../models/conversations/panel/useChat-view";
 import { useFreshAgentSend } from "./freshAgentSend";
+import { useComposerSpend } from "./composerSpend";
 import { useContinueLater } from "./continueLater";
-import { planFeedback } from "../../../../models/conversations/session/cardReplies";
 import { planAnswers, pressable, useAskAnswer } from "./cardAnswers";
 import { spentUntilOf } from "../../../../models/conversations/accounts/runServing";
 import { pressGoes } from "../../../../models/conversations/endings/pressWay";
@@ -112,16 +115,6 @@ const anywayReadings = (
     };
 };
 
-// Sending past a blocked reading names the account, so the daemon tries it at once rather than holding the turn or moving
-// it elsewhere (offBlockedAccount); a pick already standing names it as it is.
-const nameBlockedAccount = (view: ConversationView, block: SendBlock | undefined): void => {
-    const { selection } = view.conversation.value;
-    const account = selection.servingAccount.value?.id;
-    if (block !== undefined && account !== undefined && !(selection.state.value.accountPicked && selection.account.value === account)) {
-        selection.apply({ kind: `selectAccount`, account });
-    }
-};
-
 // The turn as the composer treats it: live as the card says it too (ConversationView.turnLive), a run to stop or steer only
 // where one goes (never a resume, whose words wait behind it); one a person ended is over here from the press, so what is
 // typed next is the next turn's (TurnClient.say waits the unwind out), never words for it or an answer to its card.
@@ -148,14 +141,16 @@ const bookedClock = (at: number, now: number): string => {
 
 // The scheduled press as the row draws it: a time-labelled button for a spent account's reopen or a booked message.
 const scheduledPress = (press: {
-    readonly intent: Readonly<Ref<SendIntent>>;
-    readonly later: Readonly<Ref<SendLater | undefined>>;
+    // The time the reader picked, where this press books it (a send, or an armed edit).
+    readonly booked: Readonly<Ref<SendLater | undefined>>;
+    // Whether the press waits for the spent account's reopen (composerIntent.ts waitsForReopen).
+    readonly waits: Readonly<Ref<boolean>>;
     readonly spentUntil: Readonly<Ref<number | undefined>>;
     readonly now: Readonly<Ref<number>>;
     readonly words: Readonly<Ref<ComposerWords>>;
     readonly titleOf: (conversationId: string) => string | undefined;
 }) => {
-    const booked = computed(() => (press.intent.value === `later` ? press.later.value : undefined));
+    const { booked } = press;
     return {
         // The button's label: when it goes, in the few characters the send has, or the agent whose land it waits for.
         // A booked time reads as the clock it was picked as ("21:00", "Tue 09:00"), the hour the menu marks; a spent
@@ -169,7 +164,14 @@ const scheduledPress = (press: {
                     : (press.titleOf(picked.conversationId) ?? translate(`chat.sendLater.anotherAgent`));
             }
             const until = press.spentUntil.value;
-            return press.intent.value === `scheduled` && until !== undefined ? pickUpShort(until, press.now.value) : undefined;
+            return press.waits.value && until !== undefined ? pickUpShort(until, press.now.value) : undefined;
+        }),
+        // Which time the press names: one the reader picked, or the reopen nobody picked; undefined for a press that goes now.
+        scheduledKind: computed((): `picked` | `reopen` | undefined => {
+            if (booked.value !== undefined) {
+                return `picked`;
+            }
+            return press.waits.value && press.spentUntil.value !== undefined ? `reopen` : undefined;
         }),
         // What the press waits for, as its glyph: a clock for a time, a link for another agent's land.
         scheduledIcon: computed<IconName>(() => (booked.value?.kind === `after` ? `link` : `clock`)),
@@ -285,7 +287,7 @@ const stopPress = (host: Pick<SendHost, "mobile">, words: Readonly<Ref<ComposerW
 };
 
 export const useComposerSend = (host: SendHost) => {
-    const { view, voiceAgent, history, editorContext } = host;
+    const { view, voiceAgent, history } = host;
     const { draft, attachments, editing, awaitingDecision, pickUp, queued, connected, staged } = view;
     const { live, stoppable, parked, planMessage, askMessage } = composerTurn(view);
     const t = useT();
@@ -337,10 +339,14 @@ export const useComposerSend = (host: SendHost) => {
         queueScheduled: view.waiting.value.length === 0 && view.bookedGroups.value.length > 0,
         connected: connected.value,
         spentUntil: spentUntil.value,
-        accountBlock: sendBlockOf(view.servingState.value, paneNow.value, editing.value !== undefined),
+        accountBlock: sendBlockOf(view.servingState.value),
         later: later.value !== undefined,
     }));
     const intent = computed(() => sendIntentOf(situation.value));
+    // Whether the press books for the spent account's reopen rather than going now (a send, or an armed edit).
+    const waits = computed(() => waitsForReopen(situation.value, intent.value));
+    // The time the reader picked, where this press books it: a send (`later`) or an armed edit, which outranks it.
+    const booked = computed(() => (intent.value === `later` || intent.value === `edit` ? later.value : undefined));
     // Why Send is refusing, in the user's words; undefined when the press will land.
     const refusal = computed(() => sendRefusal(situation.value));
     const anyway = anywayReadings(situation, refusal, computed(() => degradedNote(view.conversation.value.selection.provider.value)));
@@ -363,15 +369,17 @@ export const useComposerSend = (host: SendHost) => {
     };
 
     const continueAtReopen = reopenContinuation(host, spentUntil, reopenPress);
-    const { continueLaterOffered, continueLater } = useContinueLater(host, pickUp, continueOffer, reopenPress);
+    const { continueLaterOffered, continueLater } = useContinueLater(
+        host,
+        pickUp,
+        computed(() => continueBookable(situation.value)),
+    );
     // The two things a bare press over a stopped turn does (barePressOf).
     const bareWays = { now: continueTurn, reopen: continueAtReopen };
 
-    // Snaps the box back to one line with the caret in it: what every path that spends the draft ends with.
-    const settleComposer = (): void => {
-        draft.value = ``;
-        void nextTick(host.refocus);
-    };
+    // How the words in the box are spent, and when (composerSpend.ts).
+    const spending = useComposerSpend(host, { planMessage, booked, waits, spentUntil, anyway: anyway.on });
+    const { settle: settleComposer, sendDraft, spend } = spending;
 
     // Awaited, unlike a send: a refused place has no queue to fall into, so the words stay in the box.
     const placeDraft = async (): Promise<void> => {
@@ -389,74 +397,28 @@ export const useComposerSend = (host: SendHost) => {
         settleComposer();
     };
 
-    // The send is the confirmation (TranscriptView.submitEdit): everything the edit destroys goes here, nowhere earlier.
-    const sendEdit = (): void => {
-        const replacement = draft.value.trim();
-        void view.submitEdit(replacement, host.staging.snapshot(), editorContext.forSend());
-        attachments.value = [];
-        editorContext.include.value = false;
-        history.value?.record(replacement);
-        host.pin();
-        settleComposer();
-    };
-
-    // One path whether or not a turn runs (TurnClient.enqueue); typed during a pending plan, the words reject it as
-    // revision feedback instead. The chips go with the message, which owns their thumbnails from here. A `booking` books
-    // the words for later instead (a scheduled send): they wait in the queue, and no turn opens.
-    const sendDraft = (booking?: TurnBooking): void => {
-        const text = draft.value.trim();
-        const plan = planMessage.value?.plan;
-        if (plan !== undefined) {
-            void view.conversation.value.requests.reply(plan.requestId, {
-                kind: `plan`,
-                approve: false,
-                feedback: planFeedback(text, host.staging.snapshot()),
-            });
-            attachments.value = [];
-        } else {
-            const snapshot = host.staging.snapshot();
-            const context = editorContext.forSend();
-            // A routed chat's opening message waits for its one reading, so the card and model are on for the turn that
-            // decides the tree; every other send goes now.
-            const readings = booking === undefined ? host.route.beforeSend(text, editorContext.include.value) : undefined;
-            if (booking !== undefined) {
-                // The funnel's milestone all the same: a booked message is a sent one, as the reader meant it.
-                track(`message_sent`, { agent: view.conversation.value.selection.provider.value, scheduled: true });
-                void view.conversation.value.turn.schedule(text, booking, snapshot, context);
-            } else if (readings === undefined) {
-                void view.send(text, snapshot, context);
-            } else {
-                void readings.then(() => view.send(text, snapshot, context));
-            }
-            attachments.value = [];
-            editorContext.include.value = false;
-        }
-        // A bare queue-flush press sent no words of its own, so it earns no recall slot.
-        if (text.length > 0) {
-            history.value?.record(text);
-        }
-        // Writing the newest thing says the bottom is where the reader wants to be.
-        host.pin();
-        settleComposer();
-    };
-
     const { approvePlan, keepPlanning } = planAnswers(host, planMessage, { settle: settleComposer, sendDraft });
 
-    // The presses that never reach the queue: words placed as the agent's, an armed edit spent, the card above answered.
-    const intercepts = { place: placeDraft, edit: sendEdit, answer: useAskAnswer(host, askMessage, settleComposer).answer };
+    // The presses that never reach the ordinary send: words placed as the agent's, the card above answered, and an armed
+    // edit, which goes as a message does, booked or now: only its rewind, which the press confirms, never waits.
+    const intercepts = {
+        place: placeDraft,
+        answer: useAskAnswer(host, askMessage, settleComposer).answer,
+        edit: (now: boolean): void => spend(now, true),
+    } satisfies Record<`place` | `answer` | `edit`, (now: boolean) => Promise<void> | void>;
 
     // Place, edit and answer intercept and always return, since falling through with an empty box would misfire as
     // Continue or an appended send; then the run-through badge, then `canSend` for what's left. `now` skips the
-    // scheduling, for a caller that just made room itself (a reset claimed, an account switched).
+    // scheduling: a caller that just made room itself (a reset claimed, an account switched), or the caret's Send now.
     const submit = (options: { readonly now?: boolean } = {}): void => {
         host.runThrough.clearFailures();
         if (!pressable(host)) {
             return;
         }
         const press = intent.value;
-        if (press === `place` || press === `edit` || press === `answer`) {
+        if (press === `place` || press === `answer` || press === `edit`) {
             if (readyToSend.value) {
-                void intercepts[press]();
+                void intercepts[press](options.now === true);
             }
             return;
         }
@@ -483,29 +445,15 @@ export const useComposerSend = (host: SendHost) => {
         if (!canSend.value) {
             return;
         }
-        nameBlockedAccount(view, anyway.block.value);
-        // A message booked for the moment the reader picked: the pick is spent by it, as a workflow badge is by its send.
-        const picked = intent.value === `later` ? later.value : undefined;
-        if (picked !== undefined) {
-            view.conversation.value.sendLater.value = undefined;
-            sendDraft(bookingOf(picked));
-            return;
-        }
-        // A scheduled send is booked, not tried: the words wait in the queue, drawn as scheduled, and the sandbox lets them
-        // go when the window reopens; nothing reaches the provider before, so there is no refusal to show. The limit answer
-        // is set to resend as well, for a reopen the provider named too early (that turn is refused, and goes again at the
-        // next one). A failed write leaves the card's own control saying `wait`.
-        const booking = intent.value === `scheduled` && options.now !== true ? spentUntil.value : undefined;
-        if (booking !== undefined) {
-            // allow(silent-catch): the write is optimistic and rolls back on failure, so the card's control saying `wait` is the report.
-            void host.armLimitResend().catch(() => undefined);
-        }
-        sendDraft(booking === undefined ? undefined : reopenBooking(booking));
+        spend(options.now === true);
     };
 
     return {
         intent,
-        ...scheduledPress({ intent, later, spentUntil, now: paneNow, words, titleOf: host.titleOf }),
+        waits,
+        // Whether a time the reader picks may book this press (the send's caret): any press that starts or joins a turn.
+        bookable: computed(() => bookable(intent.value)),
+        ...scheduledPress({ booked, waits, spentUntil, now: paneNow, words, titleOf: host.titleOf }),
         refusal,
         statusBlock: anyway.statusBlock,
         anyway: anyway.on,

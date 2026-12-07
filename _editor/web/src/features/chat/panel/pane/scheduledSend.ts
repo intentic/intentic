@@ -8,7 +8,6 @@ import type { Conversation } from "../../../../models/conversations/session/conv
 import { fallbackAccount, fallbackLabel } from "../../session/limitFallback";
 import { askLimitReset, claimAndPick, limitResetFor, limitResetNote } from "../../session/limitReset";
 import { usageStatusFor } from "../../../../models/providers/usageStatus";
-import type { SendIntent } from "../../composer/composerIntent";
 
 // The scheduled send's two halves outside the ladder: arming the conversation's limit answer, and the ways to skip the
 // wait altogether (another account with room, the provider's weekly reset of the five-hour window). The same readings
@@ -65,7 +64,8 @@ export const useLimitResend = (conversation: () => Conversation): LimitResend =>
 
 export interface ScheduledWaysHost {
     readonly conversation: () => Conversation;
-    readonly intent: ComputedRef<SendIntent>;
+    // Whether the press waits for the spent account's reopen (composerIntent.ts waitsForReopen): a send, or an armed edit.
+    readonly waits: ComputedRef<boolean>;
     readonly serving: ComputedRef<string | undefined>;
     readonly accounts: ComputedRef<readonly OauthAccount[]>;
     // The composer's press; `now` skips the scheduling, since each way here has just made room itself.
@@ -75,7 +75,7 @@ export interface ScheduledWaysHost {
 }
 
 export const useScheduledWays = (host: ScheduledWaysHost) => {
-    const scheduled = computed(() => host.intent.value === `scheduled`);
+    const scheduled = host.waits;
     const model = computed(() => {
         const id = host.conversation().selection.model.value;
         return id === `` ? undefined : { id };
@@ -106,7 +106,6 @@ export const useScheduledWays = (host: ScheduledWaysHost) => {
     const resetting = ref(false);
     // Why the last reset didn't open the window, until the reader tries something else.
     const note = ref<string>();
-    const ways = computed(() => fallback.value !== undefined || canReset.value);
     watch(scheduled, () => {
         note.value = undefined;
     });
@@ -145,7 +144,6 @@ export const useScheduledWays = (host: ScheduledWaysHost) => {
     };
 
     return {
-        ways,
         fallbackName: computed(() => (fallback.value === undefined ? undefined : fallbackLabel(fallback.value))),
         canReset,
         resetting,

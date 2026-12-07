@@ -312,14 +312,22 @@ describe(`a scheduled send`, () => {
         expect(send.continueStrip.value).toBe(false);
     });
 
-    it(`sends without arming anything when the caller has just made room itself`, () => {
+    // The caret's Send now anyway, and a caller that just made room: a reopen is the provider's estimate, so the words go
+    // now on request, the account named so the daemon tries it rather than holding the turn or moving it elsewhere.
+    it(`sends now on request, arming nothing and naming the spent account so the daemon tries it`, () => {
         const { chat, host, say, send } = composerOf(inHalfAnHour());
+        const moved = jest.spyOn(chat.turn, `moveAccount`).mockImplementation(() => undefined);
+        const schedule = jest.spyOn(chat.turn, `schedule`).mockResolvedValue(undefined);
         chat.draft.value = `ship it`;
+        expect(send.waits.value).toBe(true);
 
         send.submit({ now: true });
 
         expect(host.armLimitResend).not.toHaveBeenCalled();
-        expect(say).toHaveBeenCalledTimes(1);
+        expect(schedule).not.toHaveBeenCalled();
+        expect(say.mock.calls.map(([text]) => text)).toEqual([`ship it`]);
+        expect(chat.selection.state.value).toMatchObject({ account: `a1`, accountPicked: true });
+        expect(moved).toHaveBeenCalledWith(`a1`);
     });
 
     it(`is a plain send once the named reset has passed: the reading is stale, not the account`, () => {
@@ -548,7 +556,7 @@ describe(`what intercepts a press`, () => {
 
         send.submit();
 
-        expect(submitEdit.mock.calls).toEqual([[`first, better`, [], undefined]]);
+        expect(submitEdit.mock.calls).toEqual([[`first, better`, [], undefined, undefined]]);
         expect(say).not.toHaveBeenCalled();
     });
 
@@ -740,7 +748,7 @@ describe(`availability through the real selection`, () => {
 
     // The bare Enter keeps its stricter offer over the reading; the strip's own press goes, a quiet Try now past it
     // (pressWay.ts), as the words do: a reading lags the provider, and a refused try costs nothing.
-    it.each([`no-reset`, `reauth`, `admin`] as const)(`sends text anyway on %s, naming the account, refusing the bare continuation, queue and edit but not the strip's try`, async (kind) => {
+    it.each([`no-reset`, `reauth`, `admin`] as const)(`sends text and an edit anyway on %s, naming the account, refusing the bare continuation and queue but not the strip's try`, (kind) => {
         const { chat, send, say, view } = composerOf();
         const entry = { id: `a1`, label: `Claude`, connectedAt: 1 };
         providerAccounts.value = { ...providerAccounts.value, claude: [{ ...entry,
@@ -749,7 +757,6 @@ describe(`availability through the real selection`, () => {
             }),
         }] };
         const continued = jest.spyOn(chat.turn, `continueTurn`).mockResolvedValue(undefined);
-        const rewind = jest.spyOn(chat.transcript, `rewindTo`);
         expect(view.servingState.value?.kind).toBe(kind === `no-reset` ? `spent` : `blocked`);
         const moved = jest.spyOn(chat.turn, `moveAccount`).mockImplementation(() => undefined);
         chat.draft.value = `keep my words`;
@@ -778,37 +785,58 @@ describe(`availability through the real selection`, () => {
         chat.queue.value = { revision: 1, paused: `refused`, items: [{ id: `m1`, text: `held`, voice: `person`, queuedAt: 1, revision: 1 }] };
         expect(send.canSend.value).toBe(false);
         send.submit();
+        // An armed edit goes past the reading as the words do: it used to be refused outright, leaving a reader who knew
+        // better no way to send it (2026-12-07).
         chat.transcript.adopt([{ id: 1, role: `user`, text: `original`, rewindIndex: 0 }, { id: 2, role: `assistant`, text: `answer` }]);
         chat.transcript.beginEdit(chat.transcript.messages.value[0]!);
         chat.draft.value = `replacement`;
+        const submitEdit = jest.spyOn(chat.transcript, `submitEdit`).mockResolvedValue(true);
+        expect(send.intent.value).toBe(`edit`);
+        expect(send.refusal.value).toBeUndefined();
+        expect(send.anyway.value).toBe(true);
+        expect(send.canSend.value).toBe(true);
         send.submit();
-        expect(await chat.transcript.submitEdit(`replacement`)).toBe(false);
-        expect(chat.transcript.messages.value.map((row) => row.text)).toEqual([`original`, `answer`]);
-        expect(chat.draft.value).toBe(`replacement`);
-        expect(chat.transcript.editing.value?.id).toBe(1);
-        expect(rewind).not.toHaveBeenCalled();
+        expect(submitEdit.mock.calls).toEqual([[`replacement`, [], undefined, undefined]]);
         expect(say).toHaveBeenCalledTimes(1);
         expect(continued).toHaveBeenCalledTimes(1);
     });
 
-    it(`keeps the edit intact with a known reset, even under an explicit later booking`, async () => {
+    // A known reset makes an armed edit wait for it as a send does, rewinding at the press (the send is its confirmation)
+    // and booking the replacement; a time of the reader's own outranks the reset; Send now sends it now, naming the spent
+    // account. It used to be refused in all three, the draft stuck behind "Edit waits for allowance" (2026-12-07).
+    it(`books an armed edit for a known reset or a picked time, and sends it now on request`, () => {
         const at = Math.floor(Date.now() / 1000) + 3600;
-        const { chat, send, say } = composerOf(at);
+        const { chat, host, send, say } = composerOf(at);
+        jest.spyOn(chat.turn, `moveAccount`).mockImplementation(() => undefined);
         chat.transcript.adopt([{ id: 1, role: `user`, text: `original`, rewindIndex: 0 }, { id: 2, role: `assistant`, text: `answer` }]);
         chat.transcript.beginEdit(chat.transcript.messages.value[0]!);
+        const submitEdit = jest.spyOn(chat.transcript, `submitEdit`).mockResolvedValue(true);
         chat.draft.value = `replacement`;
-        chat.sendLater.value = { kind: `at`, at: at * 1000 };
-        const rewind = jest.spyOn(chat.transcript, `rewindTo`);
-        expect(send.canSend.value).toBe(false);
-        expect(send.refusal.value).toBe(`This edit must wait until the allowance returns, or use another account or model. Your draft and existing messages stay here.`);
-        send.submit();
-        expect(await chat.transcript.submitEdit(`replacement`)).toBe(false);
-        expect(chat.transcript.messages.value.map((row) => row.text)).toEqual([`original`, `answer`]);
-        expect(chat.draft.value).toBe(`replacement`);
-        expect(rewind).not.toHaveBeenCalled();
-        expect(say).not.toHaveBeenCalled();
-        providerAccounts.value = { ...providerAccounts.value, claude: [{ id: `fresh`, label: `Fresh`, connectedAt: 1 }] };
+        expect(send.intent.value).toBe(`edit`);
+        expect(send.refusal.value).toBeUndefined();
         expect(send.canSend.value).toBe(true);
+        expect(send.waits.value).toBe(true);
+        expect(send.scheduledKind.value).toBe(`reopen`);
+        expect(send.scheduledLabel.value).toEqual(expect.any(String));
+        expect(send.sendHint.value).toMatchObject({ title: `Replace now, send at reset` });
+        send.submit();
+        expect(host.armLimitResend).toHaveBeenCalledTimes(1);
+        expect(submitEdit.mock.calls.at(-1)).toEqual([`replacement`, [], undefined, { sendAt: at * 1000, sendAtReopen: true }]);
+
+        chat.draft.value = `replacement`;
+        chat.sendLater.value = { kind: `at`, at: at * 1000 + 60_000 };
+        expect(send.scheduledKind.value).toBe(`picked`);
+        expect(send.sendHint.value).toMatchObject({ title: `Replace now, send later` });
+        send.submit();
+        expect(submitEdit.mock.calls.at(-1)).toEqual([`replacement`, [], undefined, { sendAt: at * 1000 + 60_000 }]);
+        expect(chat.sendLater.value).toBeUndefined();
+
+        chat.draft.value = `replacement`;
+        send.submit({ now: true });
+        expect(submitEdit.mock.calls.at(-1)).toEqual([`replacement`, [], undefined, undefined]);
+        expect(chat.selection.state.value).toMatchObject({ account: `a1`, accountPicked: true });
+        expect(host.armLimitResend).toHaveBeenCalledTimes(1);
+        expect(say).not.toHaveBeenCalled();
     });
 
     it(`allows deliberate later bookings and live feedback while a fresh immediate turn is blocked`, () => {

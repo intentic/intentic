@@ -4481,8 +4481,6 @@
         "sendAvailability": {
             "spent": "Limit wyczerpany; czas odnowienia jest nieznany. Wybierz inne konto lub model albo poczekaj na odnowienie limitu.",
             "spentTitle": "Limit wyczerpany",
-            "editSpent": "Ta edycja musi poczekać na odnowienie limitu albo użyć innego konta lub modelu. Szkic i dotychczasowe wiadomości pozostaną tutaj.",
-            "editSpentTitle": "Edycja czeka na odnowienie limitu",
             "reconnect": "Połącz to konto ponownie lub wybierz inne konto albo model. Twoja wiadomość pozostanie tutaj.",
             "reconnectTitle": "Połącz konto ponownie",
             "admin": "Administrator organizacji musi przywrócić dostęp do tego konta. Aby kontynuować, wybierz inne konto lub model.",
@@ -4570,7 +4568,12 @@
             "otherModelNote": "Wybierz podłączony.",
             "notSharedHint": "Model nieudostępniony",
             "notSharedNote": "Wybierz jeden ze swoich.",
-            "askOwnerNote": "Poproś właściciela o dostęp."
+            "askOwnerNote": "Poproś właściciela o dostęp.",
+            "hintEditBooked": "Zastąp teraz, wyślij później",
+            "hintEditAtReopen": "Zastąp teraz, wyślij po resecie",
+            "hintEditBookedNote": "Zastępowane wiadomości znikają teraz; edytowana wiadomość czeka w tym czacie do tego czasu.",
+            "sendNowAnyway": "Wyślij teraz mimo to",
+            "sendNowAnywayNote": "Próbuje teraz na tym koncie; czas resetu to tylko szacunek"
         },
         "composerModelPill": {
             "fromNextMessage": "{model} odpowie od twojej następnej wiadomości. Ta odpowiedź nadal działa na {running}.",

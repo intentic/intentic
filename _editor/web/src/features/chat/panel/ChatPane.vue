@@ -79,6 +79,7 @@ import { useStartFrom } from "../composer/composerStartFrom";
 import ComposerModelPill from "../composer/ComposerModelPill.vue";
 import ComposerMoreMenu from "../composer/ComposerMoreMenu.vue";
 import ComposerSendLater from "../composer/later/ComposerSendLater.vue";
+import ComposerSendSooner from "../composer/later/ComposerSendSooner.vue";
 import { waitTargets } from "../composer/later/waitTargets";
 
 // One chat on screen: the transcript, its composer, and the pickers/banners for one conversation (ChatPanel owns
@@ -331,8 +332,10 @@ const composerSend = commands.intercept(useComposerSend({
     titleOf,
 }));
 const {
-    intent,
+    waits,
+    bookable,
     scheduledLabel,
+    scheduledKind,
     scheduledIcon,
     scheduledWhen,
     continueStrip,
@@ -360,7 +363,7 @@ const {
 // A spent account turns Send into a schedule; the caret beside it offers the ways that skip the wait.
 const scheduledWays = useScheduledWays({
     conversation: () => props.conversation,
-    intent,
+    waits,
     serving: paneView.servingAccount,
     accounts: paneView.accounts,
     submit,
@@ -386,11 +389,12 @@ const micShares = computed(() => !props.strip && !staged.value);
 // An empty box is as tall as its placeholder, and the placeholder changes under it (a plan waiting, a turn going live), so
 // it is measured again then: sized for the old one, a phone's two-line ask is cut off after its first line.
 watch(composerPlaceholder, () => grow(), { flush: `post` });
-const { ways, fallbackName, canReset, resetting, note: waysNote, sendOnFallback, resetAndSend } = scheduledWays;
+const { fallbackName, canReset, resetting, note: waysNote, sendOnFallback, resetAndSend } = scheduledWays;
 // The ways around a spent allowance each send what is in the box sooner, so they stand only while the box holds
 // something: on an empty box they were a greyed control beside a press they could not help, and a stopped turn's own
-// ways on are the strip's above.
-const hasWays = computed(() => ways.value && staged.value);
+// ways on are the strip's above. Send now anyway is always among them, so a press waiting for the reopen is never the
+// only way the words can go (composerIntent.ts: a reading never decides whether a press goes).
+const hasWays = computed(() => waits.value && staged.value);
 
 // THE SEND IS ONE SPLIT BUTTON. The press sends now, as Enter does; the caret beside it is when else: an hour, a day,
 // another agent's land (ComposerSendLater), and around a spent allowance the ways that make room now. A pick in that menu
@@ -400,8 +404,9 @@ const hasWays = computed(() => ways.value && staged.value);
 // ways do; on an empty box the press is the strip's (continue now, or at the reopen), and the caret then books that same
 // Continue for later instead (continueLater), so a paused chat can be picked up at a time of the reader's choosing.
 const sendCaret = ref<HTMLElement>();
-// A booking replaces only a send that opens or joins a turn: never words placed as the agent's, an edit, or plan notes.
-const laterShown = computed(() => laterOffered.value && intent.value !== `place` && intent.value !== `edit` && intent.value !== `plan`);
+// A booking replaces any press that opens or joins a turn, an armed edit included: never words placed as the agent's,
+// plan notes or a card's answer (composerIntent.ts bookable).
+const laterShown = computed(() => laterOffered.value && bookable.value);
 const caretShown = computed(() => connected.value && sendShown.value && (staged.value ? laterShown.value || hasWays.value : laterShown.value && continueLaterOffered.value));
 const { sendAt, sendNow } = useSendCaret({ conversation: () => props.conversation, open: laterOpen, shown: caretShown, staged, continueLaterOffered, continueLater, submit });
 const caretHint = computed((): TooltipValue => ({ title: t(`chat.sendLater.title`), note: t(`chat.sendLater.caretNote`) }));
@@ -917,7 +922,7 @@ const { onKeydown, onInput, composerHint } = useComposerKeys({
                                                 :aria-label="
                                                     !scheduledLabel
                                                         ? t(`ui.action.send`)
-                                                        : intent === `later`
+                                                        : scheduledKind === `picked`
                                                           ? t(`chat.sendLater.scheduleAria`, { when: scheduledWhen ?? scheduledLabel })
                                                           : t(`chat.composerIntent.scheduleAria`, { when: scheduledLabel })
                                                 "
@@ -1057,38 +1062,17 @@ const { onKeydown, onInput, composerHint } = useComposerKeys({
         <!-- The send's caret: when else it goes. Around a spent allowance, first the ways that make room and send at once; then
              an hour, a day or another agent's land, each of which sends it booked for then (ComposerSendLater). -->
         <ResponsiveOverlay v-model="laterOpen" :anchor="sendCaret" cross="end" :header="t(`chat.sendLater.title`)" panel-class="w-80 p-1">
-            <div v-if="hasWays" class="flex flex-col p-1">
-                <p class="px-2.5 pt-1.5 pb-1 text-2xs font-medium text-subtle">{{ t(`chat.composerIntent.otherWays`) }}</p>
-                <button
-                    v-if="fallbackName"
-                    type="button"
-                    class="ui-row-select flex items-start gap-2 rounded-lg px-2.5 py-1.5 text-left max-md:py-3 text-sm md:text-xs"
-                    :disabled="!canSend"
-                    @click="sendOnFallback()"
-                >
-                    <Icon name="user" class="shrink-0 text-xs text-subtle" />
-                    <span class="flex min-w-0 flex-col">
-                        <span class="truncate text-sm text-content md:text-xs">{{
-                            t(`chat.composerIntent.sendNowOn`, { account: fallbackName })
-                        }}</span>
-                        <span class="text-2xs text-subtle">{{ t(`chat.composerIntent.sendNowOnNote`) }}</span>
-                    </span>
-                </button>
-                <button
-                    v-if="canReset"
-                    type="button"
-                    class="ui-row-select flex items-start gap-2 rounded-lg px-2.5 py-1.5 text-left max-md:py-3 text-sm md:text-xs"
-                    :disabled="!canSend || resetting"
-                    @click="resetAndSend()"
-                >
-                    <Icon name="refresh" class="shrink-0 text-xs text-subtle" />
-                    <span class="flex min-w-0 flex-col">
-                        <span class="truncate text-sm text-content md:text-xs">{{ t(`chat.composerIntent.resetAndSend`) }}</span>
-                        <span class="text-2xs text-subtle">{{ t(`chat.composerIntent.resetAndSendNote`) }}</span>
-                    </span>
-                </button>
-                <p v-if="waysNote" class="px-2.5 py-1 text-2xs text-warning">{{ waysNote }}</p>
-            </div>
+            <ComposerSendSooner
+                v-if="hasWays"
+                :can-send="canSend"
+                :fallback-name="fallbackName"
+                :can-reset="canReset"
+                :resetting="resetting"
+                :note="waysNote"
+                @now="sendNow()"
+                @fallback="sendOnFallback()"
+                @reset="resetAndSend()"
+            />
             <ComposerSendLater
                 v-if="laterShown"
                 :conversation="conversation"

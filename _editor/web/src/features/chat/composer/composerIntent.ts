@@ -1,9 +1,9 @@
 // What the next Send press means: one decision made once, read by the placeholder, tooltip, refusal
 // line and submit() so they can't disagree. Pure and value-typed, no refs, no conversation, no
 // daemon, so precedence is testable without mounting a chat.
-import type { TooltipValue } from "@intentic/ui";
+import type { Tip, TooltipValue } from "@intentic/ui";
 import { t } from "@intentic/ui/i18n";
-import { type SendBlock, sendBlockLine, sendBlockTitle } from "../../../models/providers/sendAvailability";
+import { type SendBlock, sendBlockTitle } from "../../../models/providers/sendAvailability";
 
 // Press precedence: place (agent voice, no turn), edit (rewind), plan (revise), answer (a question or page card, in your
 // own words), later (explicit booking), scheduled (wait for allowance).
@@ -11,6 +11,13 @@ import { type SendBlock, sendBlockLine, sendBlockTitle } from "../../../models/p
 // before this window draws it.
 // Finally steer sends mid-turn input when supported, otherwise queue waits for the turn to end.
 // Explicit later bookings win even during a running turn; spent-account scheduled sends never contact the provider before reopening.
+//
+// AN ALLOWANCE READING NEVER DECIDES WHETHER A PRESS GOES, ONLY WHICH PRESS IS THE DEFAULT (2026-12-07). A reading is a
+// guess: resets come early, a meter rounds to 0 %, a refusal is read wrong. So a reopen known to be ahead makes the solid
+// press wait for it (`scheduled`, or an armed edit booked for then) with "Send now anyway" one press away on the caret, a
+// reading with no reopen makes the press "Send anyway", and a time of the reader's own can be picked for every press that
+// starts a turn (bookable). The same rule the strip's press follows (pressWay.ts) and the daemon keeps: a person's press
+// always goes (spent-door.ts).
 export type SendIntent = `place` | `edit` | `plan` | `answer` | `later` | `scheduled` | `idle` | `parked` | `steer` | `queue`;
 
 // A stopped turn's instants, already resolved to booleans by the pane (which owns the clock), since a
@@ -134,6 +141,21 @@ export const sendIntentOf = (situation: ComposerSituation): SendIntent => {
     return situation.steerable ? `steer` : `queue`;
 };
 
+/**
+ * Whether a time the reader picks (sendLater.ts) can book this press instead of sending it now: every press that starts
+ * or joins a turn, an armed edit included (it rewinds at the press and books its words). Never words placed as the
+ * agent's, which start no turn, nor notes on a pending plan or an answer to a card on screen, which settle a turn
+ * already live: a pick there was answered at once and left behind for the next message.
+ */
+export const bookable = (intent: SendIntent): boolean => intent !== `place` && intent !== `plan` && intent !== `answer`;
+
+/**
+ * Whether the press books for the spent account's reopen rather than going now: an ordinary send (`scheduled`), or an
+ * armed edit with no time of the reader's own picked. Its "now" is the caret's Send now anyway.
+ */
+export const waitsForReopen = (situation: ComposerSituation, intent: SendIntent): boolean =>
+    intent === `scheduled` || (intent === `edit` && situation.spentUntil !== undefined && situation.later !== true);
+
 // Plan and edit are separate entries: while a plan is pending, an armed edit still reads for what it is.
 // Every entry is a FUNCTION, never a string built at import: `t` reads the active language from a ref, so a table
 // evaluated once at module load would hold the words it was born with and never hear the language change.
@@ -163,11 +185,20 @@ const PLACEHOLDER: Record<SendIntent, (words: ComposerWords) => string> = {
 // The Send button's hover: a label, or a small card where the press has a fact or a consequence worth a glance.
 const SEND_HINT: Record<SendIntent, (words: ComposerWords) => TooltipValue> = {
     place: (words) => ({ title: t(`chat.composerIntent.hintPlace`, { provider: words.provider }), note: t(`chat.composerIntent.noReply`) }),
-    // Names the cost, a count only where more than the edited prompt itself goes.
-    edit: (words) =>
-        words.editDropped <= 1
-            ? t(`chat.composerIntent.hintEditOne`)
-            : { title: t(`chat.composerIntent.hintEditOne`), rows: [{ label: t(`chat.composerIntent.alsoReplaced`), value: words.editDropped - 1 }] },
+    // Names the cost, a count only where more than the edited prompt itself goes. A booked edit (a picked time, or a spent
+    // account's reopen ahead) says when its words go, and that the rewind does not wait for them.
+    edit: (words) => {
+        const replaced = words.editDropped <= 1 ? [] : [{ label: t(`chat.composerIntent.alsoReplaced`), value: words.editDropped - 1 }];
+        const when = words.later ?? words.reopens;
+        if (when !== undefined) {
+            return {
+                title: words.later === undefined ? t(`chat.composerIntent.hintEditAtReopen`) : t(`chat.composerIntent.hintEditBooked`),
+                rows: [{ label: t(`chat.composerIntent.sendsAt`), value: when }, ...replaced],
+                note: t(`chat.composerIntent.hintEditBookedNote`),
+            };
+        }
+        return replaced.length === 0 ? t(`chat.composerIntent.hintEditOne`) : { title: t(`chat.composerIntent.hintEditOne`), rows: replaced };
+    },
     plan: () => ({ title: t(`chat.composerIntent.hintPlan`), note: t(`chat.composerIntent.hintPlanNote`) }),
     // Says the words go now and settle the card, so nobody expects a pick above to still be taken after.
     answer: () => ({ title: t(`chat.composerIntent.hintAnswer`), note: t(`chat.composerIntent.hintAnswerNote`) }),
@@ -224,41 +255,27 @@ export const placeholderFor = (intent: SendIntent, words: ComposerWords): string
 export const sendHintFor = (intent: SendIntent, words: ComposerWords): TooltipValue => SEND_HINT[intent](words);
 
 // What stops Send, one name per rule; worded twice below, as the status line's sentence and the button's short label.
-type Refusal = SendBlock | `runningPlace` | `planPending` | `attachedVoice` | `runningEdit` | `uploading` | `uploadFailed`;
-
-// Only an edit or a fresh immediate turn needs the selected account to be available. Live feedback,
-// explicit bookings and words placed as the agent do not start a turn on it. An edit is refused outright: it rewinds
-// the transcript before the provider answers, so a refusal there would cost messages.
-const accountRefusalOf = (situation: ComposerSituation): SendBlock | undefined => {
-    if (situation.voiceAgent || !situation.editing) {
-        return undefined;
-    }
-    return situation.accountBlock ?? (situation.spentUntil === undefined ? undefined : `editSpent`);
-};
+// No account reading is among them: it changes which press is the default, never whether one goes (see the top).
+type Refusal = `runningPlace` | `planPending` | `attachedVoice` | `runningEdit` | `uploading` | `uploadFailed`;
 
 // A fresh turn on an account that READS blocked is a warning, not a refusal (2026-10-26): the reading lags the provider
 // (a seat taken away and given back, an allowance read wrong), and the provider has the last word. The press then sends
 // anyway, naming the account so the daemon tries it rather than holding or moving the turn; a refused try costs nothing,
-// the message stays in the transcript with the provider's own reason.
+// the message stays in the transcript with the provider's own reason. An armed edit alike (2026-12-07): it used to be
+// refused outright, since it rewinds before the provider answers, which left a reader who knew the allowance was back no
+// way to send it; the send is the confirmation of the rewind either way, and a refused edit stays as the new prompt.
 const accountCautionOf = (situation: ComposerSituation): SendBlock | undefined => {
-    if (
-        situation.voiceAgent ||
-        situation.editing ||
-        situation.streaming ||
-        situation.pendingPlan ||
-        situation.pendingAsk === true ||
-        situation.later === true
-    ) {
+    if (situation.voiceAgent || situation.streaming || situation.later === true) {
+        return undefined;
+    }
+    // A plan or a question on screen takes typed words as its answer, starting no turn; an armed edit outranks both.
+    if (!situation.editing && (situation.pendingPlan || situation.pendingAsk === true)) {
         return undefined;
     }
     return situation.accountBlock;
 };
 
 const refusalOf = (situation: ComposerSituation): Refusal | undefined => {
-    const account = accountRefusalOf(situation);
-    if (account !== undefined) {
-        return account;
-    }
     if (!situation.staged) {
         // Nothing staged is not a refusal, an empty composer explains itself.
         return undefined;
@@ -290,13 +307,6 @@ const refusalOf = (situation: ComposerSituation): Refusal | undefined => {
 };
 
 const REFUSAL_LINE = {
-    spent: () => sendBlockLine(`spent`),
-    editSpent: () => sendBlockLine(`editSpent`),
-    reconnect: () => sendBlockLine(`reconnect`),
-    admin: () => sendBlockLine(`admin`),
-    verify: () => sendBlockLine(`verify`),
-    wait: () => sendBlockLine(`wait`),
-    plan: () => sendBlockLine(`plan`),
     runningPlace: () => t(`chat.composerIntent.refusalRunningPlace`),
     planPending: () => t(`chat.composerIntent.refusalPlanPending`),
     attachedVoice: () => t(`chat.composerIntent.refusalAttachedVoice`),
@@ -306,13 +316,6 @@ const REFUSAL_LINE = {
 } satisfies Record<Refusal, () => string>;
 
 const REFUSAL_TITLE = {
-    spent: () => sendBlockTitle(`spent`),
-    editSpent: () => sendBlockTitle(`editSpent`),
-    reconnect: () => sendBlockTitle(`reconnect`),
-    admin: () => sendBlockTitle(`admin`),
-    verify: () => sendBlockTitle(`verify`),
-    wait: () => sendBlockTitle(`wait`),
-    plan: () => sendBlockTitle(`plan`),
     runningPlace: () => t(`chat.composerIntent.refusedRunning`),
     planPending: () => t(`chat.composerIntent.refusedPlan`),
     attachedVoice: () => t(`chat.composerIntent.refusedAttached`),
@@ -344,8 +347,8 @@ export const sendAnyway = (situation: ComposerSituation): SendBlock | undefined 
 // What the status line says while the press would send anyway: the reading, and that Send tries the account regardless.
 export const sendAnywayLine = (block: SendBlock): string => t(`chat.composerIntent.anywayLine`, { reading: sendBlockTitle(block) });
 
-// The Send button's hover in that state.
-export const sendAnywayHint = (block: SendBlock): TooltipValue => ({
+// The Send button's hover in that state, and every other press that goes past the same reading (heldPresses.ts).
+export const sendAnywayHint = (block: SendBlock): Tip => ({
     title: t(`chat.composerIntent.hintAnyway`),
     tone: `warning`,
     rows: [{ label: t(`chat.composerIntent.lastReading`), value: sendBlockTitle(block) }],
@@ -372,6 +375,14 @@ export const continueVisible = (situation: ComposerSituation): boolean =>
 // press for itself (composerSend.ts submit), so an "Enter to continue" taught under either was a key that did nothing.
 const bareFree = (situation: ComposerSituation): boolean =>
     continueVisible(situation) && situation.later !== true && !situation.streaming && !situation.waitingOnYou && !situation.editing && !situation.voiceAgent;
+
+/**
+ * Whether a stopped turn's Continue may be booked for a time the reader picks (the send's caret on an empty box): wherever
+ * the bare press is free of the box and the turn (bareFree), whatever the account reads, since a booked Continue reaches
+ * no provider before its time. It used to follow the bare press's own offer, so an account read as blocked, or a turn
+ * resting after a refusal, left no way to say "carry on at 9".
+ */
+export const continueBookable = (situation: ComposerSituation): boolean => bareFree(situation);
 
 export const continueOffered = (situation: ComposerSituation): boolean =>
     bareFree(situation) &&

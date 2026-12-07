@@ -27,6 +27,7 @@ import {
     sendIntentOf,
     sendRefusal,
     sendRefusalTitle,
+    waitsForReopen,
 } from "../composerIntent";
 
 const NOW = 1_800_000_000_000;
@@ -69,7 +70,7 @@ const PICK_UPS: readonly (PickUpSituation | undefined)[] = [
     undefined,
     ...[true, false].flatMap((ready) => ([undefined, `book`, `arm`, `armed`] as const).map((atReopen) => ({ ready, atReopen }))),
 ];
-const BLOCKS: readonly (SendBlock | undefined)[] = [undefined, `spent`, `editSpent`, `reconnect`, `admin`, `verify`, `wait`];
+const BLOCKS: readonly (SendBlock | undefined)[] = [undefined, `spent`, `reconnect`, `admin`, `verify`, `wait`];
 const INTENTS: readonly SendIntent[] = [`place`, `edit`, `plan`, `answer`, `later`, `scheduled`, `idle`, `parked`, `steer`, `queue`];
 // The card on screen waiting for an answer (axis 6): none, a plan, or a question or page. A turn parks on one at a time.
 const CARDS = 3;
@@ -175,11 +176,9 @@ const bareOf = (situation: ComposerSituation, refusal: string | undefined): `now
 const flushes = (situation: ComposerSituation): boolean => {
     const freshTurn =
         !situation.voiceAgent &&
-        !situation.editing &&
         !situation.streaming &&
-        !situation.pendingPlan &&
-        situation.pendingAsk !== true &&
-        situation.later !== true;
+        situation.later !== true &&
+        (situation.editing || (!situation.pendingPlan && situation.pendingAsk !== true));
     const cautioned = freshTurn && situation.accountBlock !== undefined;
     return situation.queued > 0 && !situation.streaming && !situation.pendingPlan && situation.queueScheduled !== true && !cautioned;
 };
@@ -233,8 +232,20 @@ const brokenRules = (situation: ComposerSituation): readonly string[] => {
         `Send anyway on a press that does not go`,
         anyway !== undefined && (!sends || !situation.staged || refusal !== undefined || anyway !== situation.accountBlock),
     );
-    // An edit rewinds before the provider answers: a spent or blocked account refuses it outright, never anyway.
-    rule(`an edit let through onto a wall`, situation.editing && !situation.voiceAgent && walled && refusal === undefined);
+    // A reading is a guess, so it never refuses a press (2026-12-07): every refusal stands without the account's reading.
+    rule(`an account reading refuses a press`, refusal !== undefined && sendRefusal({ ...situation, accountBlock: undefined, spentUntil: undefined }) === undefined);
+    // An armed edit's words go onto a wall as a fresh send's do: anyway past a reading, or booked for a known reopen.
+    rule(
+        `an armed edit onto a wall that neither goes anyway nor waits for the reopen`,
+        intent === `edit` &&
+            situation.staged &&
+            walled &&
+            refusal === undefined &&
+            situation.later !== true &&
+            (!sends || (anyway === undefined && !waitsForReopen(situation, intent))),
+    );
+    // A press waits only for a reopen that is ahead.
+    rule(`a press waiting for no reopen`, waitsForReopen(situation, intent) && situation.spentUntil === undefined);
     // Nothing to send with: no strip, and nothing an empty press could do.
     rule(`a press offered with no account to send with`, !situation.connected && (visible || offered || reopen !== undefined));
     // An empty press that goes does something: continue now, book, or send what waits.
@@ -371,7 +382,7 @@ const strandedWays = (pickUp: PickUp, state: AccountState | undefined, digits: r
         queued: 0,
         connected: true,
         spentUntil,
-        accountBlock: sendBlockOf(state, NOW, editing === true),
+        accountBlock: sendBlockOf(state),
     };
     if (!continueVisible(situation)) {
         return [`a strip hidden from an empty, connected box`];

@@ -73,7 +73,6 @@ const memoryLine = computed(() => {
                     size="small"
                     thumb
                     :tier="reopen.reopenAt.value === undefined ? `accent` : `quiet`"
-                    :disabled="reopen.blockedLine.value !== undefined"
                     v-tooltip.top="reopen.blockedHint.value ?? sendAnywayTip()"
                     @click="sendHeld()"
                     >{{ t(`chat.chatHeld.sendAnyway`) }}</Button

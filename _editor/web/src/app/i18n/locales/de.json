@@ -4481,8 +4481,6 @@
         "sendAvailability": {
             "spent": "Kontingent aufgebraucht; der Zeitpunkt der Zurücksetzung ist unbekannt. Wähle ein anderes Konto oder Modell oder warte, bis wieder Kontingent verfügbar ist.",
             "spentTitle": "Kontingent aufgebraucht",
-            "editSpent": "Diese Bearbeitung muss warten, bis wieder Kontingent verfügbar ist, oder ein anderes Konto oder Modell verwenden. Dein Entwurf und die bisherigen Nachrichten bleiben erhalten.",
-            "editSpentTitle": "Bearbeitung wartet auf Kontingent",
             "reconnect": "Verbinde dieses Konto erneut oder wähle ein anderes Konto oder Modell. Deine Nachricht bleibt hier.",
             "reconnectTitle": "Konto erneut verbinden",
             "admin": "Ein Organisationsadministrator muss den Zugriff dieses Kontos wiederherstellen. Wähle ein anderes Konto oder Modell, um fortzufahren.",
@@ -4570,7 +4568,12 @@
             "otherModelNote": "Wählen Sie ein verbundenes.",
             "notSharedHint": "Modell nicht geteilt",
             "notSharedNote": "Wähle eines von deinen.",
-            "askOwnerNote": "Bitte den Eigentümer um Zugriff."
+            "askOwnerNote": "Bitte den Eigentümer um Zugriff.",
+            "hintEditBooked": "Jetzt ersetzen, später senden",
+            "hintEditAtReopen": "Jetzt ersetzen, beim Zurücksetzen senden",
+            "hintEditBookedNote": "Die ersetzten Nachrichten fallen jetzt weg; die bearbeitete Nachricht wartet bis dahin in diesem Chat.",
+            "sendNowAnyway": "Trotzdem jetzt senden",
+            "sendNowAnywayNote": "Versucht es jetzt mit diesem Konto; die Zeit des Zurücksetzens ist nur geschätzt"
         },
         "composerModelPill": {
             "fromNextMessage": "{model} antwortet ab Ihrer nächsten Nachricht. Diese Antwort läuft weiter auf {running}.",

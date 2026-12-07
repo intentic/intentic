@@ -82,7 +82,7 @@ const counting = computed(
 const now = useNow(() => counting.value);
 
 const ending = computed(() => pickUp.value?.reason);
-const accountBlock = computed(() => sendBlockOf(servingState.value, now.value));
+const accountBlock = computed(() => sendBlockOf(servingState.value));
 
 // No account of this conversation's provider can serve it (accessWall.ts), whatever else ended the turn: the card then
 // stands for that, with or without a pick-up. Its fix is the one bright press (connect another account, or a model of

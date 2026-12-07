@@ -203,7 +203,7 @@ it(`sends the replacement through the edit path, not as a new message`, async ()
     composer().dispatchEvent(new KeyboardEvent(`keydown`, { key: `Enter`, bubbles: true }));
     await settle();
 
-    expect(submitEdit).toHaveBeenCalledWith(`fix the OTHER bug`, [], undefined);
+    expect(submitEdit).toHaveBeenCalledWith(`fix the OTHER bug`, [], undefined, undefined);
     expect(say).not.toHaveBeenCalled();
     expect(composer().value).toBe(``);
 });

@@ -2,8 +2,10 @@
 // ones under it (a plan pending while a turn streams while an edit is armed), and these tests pin the
 // order that resolves them.
 import {
+    bookable,
     type ComposerSituation,
     type ComposerWords,
+    continueBookable,
     continueOffered,
     continueVisible,
     placeholderFor,
@@ -16,6 +18,7 @@ import {
     sendIntentOf,
     sendRefusal,
     sendRefusalTitle,
+    waitsForReopen,
 } from "./composerIntent";
 
 // A settled chat with an account, an empty box and nothing armed: every test states the part it is about.
@@ -85,10 +88,44 @@ it(`answers a waiting question with the words in the box, never with an empty pr
     expect(sendAnyway(blocked)).toBeUndefined();
 });
 
-it(`explains why an edit cannot run on a model the account's plan excludes`, () => {
-    const editing = chat({ staged: true, editing: true, accountBlock: `plan` });
-    expect(sendRefusal(editing)).toBe(`This account's plan doesn't include this model. Choose another model or account. Your message stays here.`);
-    expect(sendRefusalTitle(editing)).toBe(`Model not on plan`);
+// A reading is a guess (resets come early, a meter rounds to 0 %), so it never refuses a press: an armed edit goes past a
+// blocked reading as a fresh send does, and on a spent account with a reopen ahead it waits for it, the caret's Send now
+// anyway one press away (2026-12-07: an edit there used to be refused outright, with no way to send it).
+it(`never refuses an edit over an account reading: it goes anyway, or waits for a known reopen`, () => {
+    const blocked = chat({ staged: true, editing: true, accountBlock: `plan` });
+    expect(sendRefusal(blocked)).toBeUndefined();
+    expect(sendRefusalTitle(blocked)).toBeUndefined();
+    expect(sendAnyway(blocked)).toBe(`plan`);
+    expect(sendable(blocked, `edit`, undefined)).toBe(true);
+    expect(waitsForReopen(blocked, `edit`)).toBe(false);
+
+    const spent = chat({ staged: true, editing: true, spentUntil: 5_000 });
+    expect(sendIntentOf(spent)).toBe(`edit`);
+    expect(sendRefusal(spent)).toBeUndefined();
+    expect(sendAnyway(spent)).toBeUndefined();
+    expect(waitsForReopen(spent, `edit`)).toBe(true);
+    // A time of the reader's own outranks the reopen.
+    expect(waitsForReopen({ ...spent, later: true }, `edit`)).toBe(false);
+    // An ordinary send waits exactly where the ladder says `scheduled`.
+    expect(waitsForReopen(chat({ staged: true, spentUntil: 5_000 }), `scheduled`)).toBe(true);
+    expect(waitsForReopen(chat({ staged: true }), `idle`)).toBe(false);
+});
+
+it(`lets a picked time book every press that starts or joins a turn, and none that settles one`, () => {
+    const intents: readonly SendIntent[] = [`place`, `edit`, `plan`, `answer`, `later`, `scheduled`, `idle`, `parked`, `steer`, `queue`];
+    expect(intents.filter((intent) => bookable(intent))).toEqual([`edit`, `later`, `scheduled`, `idle`, `parked`, `steer`, `queue`]);
+});
+
+// Booking a Continue reaches no provider before its time, so no account reading holds it back: only what keeps the bare
+// press itself off (words in the box, a turn live, an armed edit, the agent's voice).
+it(`books a stopped turn's Continue for a picked time whatever the account reads`, () => {
+    const stopped = { pickUp: { ready: true } };
+    expect(continueBookable(chat({ ...stopped, accountBlock: `spent` }))).toBe(true);
+    expect(continueBookable(chat({ ...stopped, spentUntil: 5_000 }))).toBe(true);
+    expect(continueBookable(chat({ pickUp: { ready: false } }))).toBe(true);
+    expect(continueBookable(chat({ ...stopped, staged: true }))).toBe(false);
+    expect(continueBookable(chat({ ...stopped, editing: true }))).toBe(false);
+    expect(continueBookable(chat({ ...stopped, streaming: true }))).toBe(false);
 });
 
 it(`schedules only a send that would start a turn on a spent account`, () => {
@@ -194,6 +231,24 @@ it(`gives every intent its own sentence in both slots`, () => {
 it(`counts what an edit costs, and says it in the singular where only one message goes`, () => {
     expect(sendHintFor(`edit`, WORDS)).toBe(`Replace message`);
     expect(sendHintFor(`edit`, { ...WORDS, editDropped: 4 })).toEqual({ title: `Replace message`, rows: [{ label: `Also replaced`, value: 3 }] });
+});
+
+it(`says when a booked edit's words go, and that the rewind does not wait for them`, () => {
+    const note = `The messages it replaces go now; the edited message waits in this chat until then.`;
+    expect(sendHintFor(`edit`, { ...WORDS, reopens: `Sun 08:20`, editDropped: 3 })).toEqual({
+        title: `Replace now, send at reset`,
+        rows: [
+            { label: `Sends`, value: `Sun 08:20` },
+            { label: `Also replaced`, value: 2 },
+        ],
+        note,
+    });
+    // A picked time names itself, ahead of any reopen.
+    expect(sendHintFor(`edit`, { ...WORDS, later: `Tomorrow 09:00`, reopens: `Sun 08:20` })).toEqual({
+        title: `Replace now, send later`,
+        rows: [{ label: `Sends`, value: `Tomorrow 09:00` }],
+        note,
+    });
 });
 
 it(`asks nobody by name on the trial: the product's own channel has no vendor`, () => {

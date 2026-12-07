@@ -168,7 +168,6 @@ const clientOf = (settings: TurnSettings = SETTINGS, selection: Partial<Composer
     const client = new TurnClient(host);
     clients.push(client);
     const transcript = new TranscriptView(() => undefined, {
-        selection: { servingState: computed(() => undefined) },
         conversationId: `c1`,
         box,
         draft,
@@ -887,6 +886,21 @@ describe(`saying something`, () => {
             paused: `scheduled`,
             until: at,
         });
+    });
+
+    // A fork's first message booked for later (a picked time, or a spent allowance's reopen) names the fork it opens, so
+    // the daemon copies the source's rows when it runs; without it the fork opened blank. The link stays pending, so a
+    // message sent now meanwhile still opens the fork (the daemon's copy happens once, whichever runs first).
+    it(`names a fork's origin on its booked first message, and keeps it for a send meanwhile`, async () => {
+        const { client, host } = clientOf();
+        const fork: ForkLink = { conversationId: `source`, keep: 4, files: `now` };
+        host.pendingForkOf.value = fork;
+        answers({ delivered: `queued` });
+
+        await client.schedule(`carry on from here`, { sendAt: Date.now() + 60_000 });
+
+        expect(run.mock.calls.map(([body]) => body.forkOf)).toEqual([fork]);
+        expect(host.pendingForkOf.value).toEqual(fork);
     });
 
     // A spent allowance's reopen is said as one, so the sandbox keeps the reason with the booking (`reopenOf`); a time the

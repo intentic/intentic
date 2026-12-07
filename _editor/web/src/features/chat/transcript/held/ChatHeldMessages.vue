@@ -1,7 +1,7 @@
 <script setup lang="ts">
-import { Button, Icon, type Tip } from "@intentic/ui";
+import { Button, Icon, ResponsiveOverlay, type Tip } from "@intentic/ui";
 import { useT } from "@intentic/ui/i18n";
-import { computed, watch } from "vue";
+import { computed, ref, watch } from "vue";
 import TurnBreakQuestion from "../../panel/TurnBreakQuestion.vue";
 import { usePaneView } from "../../../../models/conversations/panel/useChat-view";
 import MemoryRaise from "../notices/MemoryRaise.vue";
@@ -18,6 +18,9 @@ import { track } from "../../../../app/analytics";
 import { useAccessWall } from "../../../../models/conversations/endings/accessWall";
 import { RouterLink } from "vue-router";
 import { modelsHref } from "../../../../lib/routes/modelsPath";
+import { supportsRoute } from "../../../../client/sandbox/useDaemonRoutes";
+import { bookingOf, type SendLater } from "../../../../models/conversations/drafts/sendLater";
+import ComposerSendLater from "../../composer/later/ComposerSendLater.vue";
 
 /* What the conversation's queue holds, drawn where the reader looks for a message they just sent: at the foot of the transcript, as their own prompts. What a Stop or a refusal held is marked not sent, over the one line that says why and the one press that sends it; a low-memory hold also asks, on that same line, what happens next, as a spent allowance does. Each group of messages booked for later stands under its own line with the time it goes, its own Change and its own Send now (ChatHeldBooking). */
 
@@ -58,6 +61,16 @@ const spentHint = reopen.sendNowHint;
 const sendAtLabel = reopen.label;
 const sendAtHint = reopen.hint;
 const sendAtReopen = (): void => reopen.bookWords(heldIds.value);
+// Or at a time of the reader's own, or after another agent lands, whatever held them and whatever the account reads: the
+// same panel that books a message from the composer, booking these as they stand (TurnClient.reschedule). Before
+// 2026-12-07 a held message could only go now or at the reopen.
+const laterAnchor = ref<HTMLElement>();
+const laterOpen = ref(false);
+const retimable = computed(() => supportsRoute(`agent.queueSchedule`));
+const sendLater = (later: SendLater): void => {
+    laterOpen.value = false;
+    void conversation.value.turn.reschedule(bookingOf(later), heldIds.value);
+};
 // No account of the provider can serve these (accessWall.ts): sent again they are only re-tested and held once more, so
 // the press steps back to a quiet one and the card above the composer carries the fix (ChatContinueStrip). The same where
 // sending them again fails the same way (`wayOut`): the card over the composer lights the way out (ChatWayOutStrip).
@@ -118,11 +131,15 @@ const press = computed((): HeldPress => {
                     >{{
                     t(`chat.words.connectAModel`)
                 }}</Button>
+                <span v-if="retimable" ref="laterAnchor" class="inline-flex">
+                    <Button size="small" thumb tier="quiet" :aria-expanded="laterOpen" data-held-later @click="laterOpen = !laterOpen">{{
+                        t(`chat.sendLater.title`)
+                    }}</Button>
+                </span>
                 <Button
                     size="small"
                     thumb
                     :tier="reopenAt === undefined && accessWall === undefined && wayOut === undefined && !trialRefused ? `accent` : `quiet`"
-                    :disabled="reopen.blockedLine.value !== undefined"
                     v-tooltip.top="reopen.blockedHint.value ?? press.hint"
                     @click="resumeQueue(heldIds)"
                     >{{ press.label }}</Button
@@ -133,6 +150,9 @@ const press = computed((): HeldPress => {
             </ChatHeldStatus>
             <p v-if="reopen.blockedLine.value" class="text-2xs text-muted" role="status">{{ reopen.blockedLine.value }}</p>
             <ChatHeldRouting :messages="bubbles" :compact="compact" />
+            <ResponsiveOverlay v-model="laterOpen" :anchor="laterAnchor" cross="end" :header="t(`chat.sendLater.title`)" panel-class="w-80 p-1">
+                <ComposerSendLater :conversation="conversation" @pick="sendLater($event)" />
+            </ResponsiveOverlay>
         </div>
         <div v-for="group in bookedGroups" :key="group.ids.join(` `)" :class="column(compact)">
             <ChatHeldBooking :group="group" :compact="compact" />

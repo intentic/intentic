@@ -3,7 +3,7 @@ import { isAwaitingDecision, type TranscriptRow } from "@intentic/sandbox-contra
 import { useDevice } from "@intentic/ui";
 import { basename } from "@intentic/ui/path";
 import { t } from "@intentic/ui/i18n";
-import { computed, ref, type Ref } from "vue";
+import { computed, ref } from "vue";
 import { trackPerf } from "../../../app/perf/perf";
 import { uuid } from "../../../lib/uuid";
 import { whenIdle } from "../../../lib/whenIdle";
@@ -19,9 +19,8 @@ import { firstWhere, runningTotal } from "../transcript/transcriptScan";
 import type { PendingAttachment } from "../../../features/chat/drafts/useChatAttachments";
 import type { TurnFailures } from "../endings/turnFailures";
 import type { Conversation } from "./conversation";
-import { sendBlockLine, sendBlockOf } from "../../providers/sendAvailability";
-import type { AccountState } from "@intentic/sandbox-contract/schemas/providers/plan-limits";
 import type { TurnClient } from "./turnClient";
+import type { TurnBooking } from "../drafts/sendLater";
 
 // One conversation's transcript as a reader sees it: the rows and their clock (TranscriptClock), the pages above them,
 // the local mirror a reopened tab paints from, and the three ways back into it — fork, rewind, edit. What a turn's
@@ -43,8 +42,7 @@ export type TranscriptRefresh = { readonly kind: `reconnecting` } | { readonly k
 // What an edit and a rewind need from the conversation around the transcript. A redraw, a rewind and a placed answer each
 // take back the error line and a crashed turn's failure together: the turn that failed is no longer the last word.
 export type TranscriptHost = Pick<Conversation, "conversationId" | "box" | "draft" | "attachments" | "error" | "session"> & {
-    readonly turn: Pick<TurnClient, "streaming" | "liveRun" | "say">;
-    readonly selection: { readonly servingState: Readonly<Ref<AccountState | undefined>> };
+    readonly turn: Pick<TurnClient, "streaming" | "liveRun" | "say" | "schedule">;
     readonly failures: Pick<TurnFailures, "crashed">;
 };
 
@@ -341,15 +339,12 @@ export class TranscriptView extends TranscriptClock {
     }
 
     // Spend the edit: rewind first, send only if it landed, since sending against unrewound files hits the wrong files.
-    // The mode clears between the two, so the send appends to a transcript no longer drawing anything as doomed.
-    async submitEdit(text: string, attachments: readonly ChatAttachment[] = [], editorContext?: EditorContext): Promise<boolean> {
+    // The mode clears between the two, so the send appends to a transcript no longer drawing anything as doomed. No account
+    // reading refuses it: the send is the confirmation, and the provider has the last word (composerIntent.ts). A `booking`
+    // rewinds now all the same and books the replacement for then, where it waits as any scheduled send does.
+    async submitEdit(text: string, attachments: readonly ChatAttachment[] = [], editorContext?: EditorContext, booking?: TurnBooking): Promise<boolean> {
         const edit = this.editing.value;
         if (edit === undefined) {
-            return false;
-        }
-        const block = sendBlockOf(this.host.selection.servingState.value, Date.now(), true);
-        if (block !== undefined) {
-            this.host.error.value = sendBlockLine(block);
             return false;
         }
         const message = this.messages.value.find((candidate) => candidate.id === edit.id);
@@ -363,7 +358,7 @@ export class TranscriptView extends TranscriptClock {
             return false;
         }
         this.editing.value = undefined;
-        await this.host.turn.say(text, attachments, editorContext);
+        await (booking === undefined ? this.host.turn.say(text, attachments, editorContext) : this.host.turn.schedule(text, booking, attachments, editorContext));
         return true;
     }
 

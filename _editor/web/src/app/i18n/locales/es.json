@@ -4481,8 +4481,6 @@
         "sendAvailability": {
             "spent": "Cupo agotado; se desconoce cuándo se restablecerá. Elige otra cuenta o modelo, o espera a que vuelva a haber cupo.",
             "spentTitle": "Cupo agotado",
-            "editSpent": "Esta edición debe esperar a que vuelva a haber cupo, o usar otra cuenta o modelo. Tu borrador y los mensajes existentes se conservarán aquí.",
-            "editSpentTitle": "La edición espera a que haya cupo",
             "reconnect": "Vuelve a conectar esta cuenta o elige otra cuenta o modelo. Tu mensaje se conservará aquí.",
             "reconnectTitle": "Volver a conectar la cuenta",
             "admin": "Un administrador de la organización debe restablecer el acceso de esta cuenta. Elige otra cuenta o modelo para continuar.",
@@ -4570,7 +4568,12 @@
             "otherModelNote": "Elige uno conectado.",
             "notSharedHint": "Modelo no compartido",
             "notSharedNote": "Elige uno de los tuyos.",
-            "askOwnerNote": "Pide acceso al propietario."
+            "askOwnerNote": "Pide acceso al propietario.",
+            "hintEditBooked": "Reemplazar ahora, enviar más tarde",
+            "hintEditAtReopen": "Reemplazar ahora, enviar al restablecerse",
+            "hintEditBookedNote": "Los mensajes que reemplaza se van ahora; el mensaje editado espera en este chat hasta entonces.",
+            "sendNowAnyway": "Enviar ahora de todos modos",
+            "sendNowAnywayNote": "Lo prueba ahora en esta cuenta; la hora de restablecimiento es solo una estimación"
         },
         "composerModelPill": {
             "fromNextMessage": "{model} responde desde tu próximo mensaje. Esta respuesta sigue funcionando con {running}.",

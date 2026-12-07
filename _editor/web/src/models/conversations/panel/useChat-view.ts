@@ -24,6 +24,7 @@ import { accountsOf } from "../accounts/useChat-accounts";
 import { track } from "../../../app/analytics";
 import { waitKindOf } from "./pendingAsks";
 import { bookedGroups, holdOfQueue, unbookedOf, withoutMessage } from "../drafts/bookings";
+import type { TurnBooking } from "../drafts/sendLater";
 import { type PromptAuthor, severalPeopleIn } from "../transcript/promptAuthor";
 import { useAuth } from "../../../client/auth/useAuth";
 
@@ -333,9 +334,10 @@ export const conversationView = (conversation: ComputedRef<Conversation>, cardOf
         const edit = conversation.value.transcript.editing.value;
         return edit === undefined ? undefined : conversation.value.transcript.messages.value.find((message) => message.id === edit.id);
     }),
-    submitEdit: (text: string, staged?: readonly ChatAttachment[], editorContext?: EditorContext): Promise<boolean> => {
+    // A `booking` rewinds now and books the replacement for later (a picked time, a spent allowance's reopen).
+    submitEdit: (text: string, staged?: readonly ChatAttachment[], editorContext?: EditorContext, booking?: TurnBooking): Promise<boolean> => {
         track(`message_edited`, { agent: conversation.value.selection.provider.value });
-        return conversation.value.transcript.submitEdit(text, staged, editorContext);
+        return conversation.value.transcript.submitEdit(text, staged, editorContext, booking);
     },
     // The one send path regardless of state: an idle chat starts a turn, a running one takes the message mid-turn, and
     // otherwise the daemon queues it for the next.

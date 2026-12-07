@@ -5,7 +5,8 @@ import { computed } from "vue";
 import { supportsRoute } from "../../../../client/sandbox/useDaemonRoutes";
 import { atReopenPhrase, pickUpWhen } from "../../../../models/conversations/endings/pickUp";
 import { usePaneView } from "../../../../models/conversations/panel/useChat-view";
-import { sendBlockLine, sendBlockOf, sendBlockTitle } from "../../../../models/providers/sendAvailability";
+import { sendBlockLine, sendBlockOf } from "../../../../models/providers/sendAvailability";
+import { sendAnywayHint } from "../../composer/composerIntent";
 import { reopenBooking } from "../../../../models/conversations/drafts/sendLater";
 
 /* WHAT A MESSAGE THAT DID NOT GO OUT OFFERS, DECIDED ONCE. Every surface that draws one (the held line under its words,
@@ -26,9 +27,12 @@ export const useReopenPress = (active: () => boolean, arm?: () => Promise<void>)
     const { conversation, spentReopensAt, servingState } = usePaneView();
     const spentAt = computed(() => (spentReopensAt.value === undefined ? undefined : spentReopensAt.value * 1_000));
     const now = useNow(() => active() && spentAt.value !== undefined);
-    const block = computed(() => sendBlockOf(servingState.value, now.value));
+    const block = computed(() => sendBlockOf(servingState.value));
     const blockedLine = computed(() => block.value === undefined ? undefined : sendBlockLine(block.value));
-    const blockedHint = computed((): Tip | undefined => block.value === undefined ? undefined : ({ title: sendBlockTitle(block.value), note: blockedLine.value }));
+    // A reading in the way with no reopen to wait for never holds the press back: it goes, tried on the account, since the
+    // reading lags the provider, which has the last word. Its hover says so, naming the reading it goes past, as the
+    // composer's Send anyway does (composerIntent.ts accountCautionOf); before 2026-12-07 every surface here greyed it.
+    const blockedHint = computed((): Tip | undefined => (block.value === undefined ? undefined : sendAnywayHint(block.value)));
     // Only a sandbox that books can hold anything for the reopen.
     const reopenAt = computed(() => {
         const at = spentAt.value;

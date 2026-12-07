@@ -518,7 +518,9 @@ export class TurnClient {
         const messageId = this.messageIdFor(text);
         this.sending.named(sending, messageId);
         const sent: SentMessage = { text, attachments };
-        const body = messageRequestBody(this.host, { text, attachments, messageId, editorContext }, { booking });
+        // A booked fork names its origin, copied when it runs (turn-transcript.ts, once); kept, so a send meanwhile carries it.
+        const forkOf = booking === undefined ? undefined : host.pendingForkOf.value;
+        const body = messageRequestBody(this.host, { text, attachments, messageId, editorContext }, { booking, forkOf });
         try {
             const receipt = await this.post(body, new AbortController().signal);
             if (receipt instanceof SandboxHttpError) {

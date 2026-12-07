@@ -47,7 +47,12 @@ jest.mock("../../../../models/sandbox/devices/useSelfResources", () => ({
 const memoryOverride = ref<`wait` | `resend` | undefined>();
 const setBreakPolicy = jest.fn(async () => undefined);
 jest.mock("../../../../models/fleet/useAgents", () => ({
-    useAgents: () => ({ agentById: () => (memoryOverride.value === undefined ? undefined : { memoryPolicy: memoryOverride.value }), setBreakPolicy }),
+    useAgents: () => ({
+        agentById: () => (memoryOverride.value === undefined ? undefined : { memoryPolicy: memoryOverride.value }),
+        setBreakPolicy,
+        // No other agent to wait for: the send-later panel lists none.
+        fleet: computed(() => []),
+    }),
 }));
 jest.mock("../../../../models/sandbox/useSandboxSettings", () => ({ useSandboxSettings: () => ({ settings: computed(() => undefined) }) }));
 // Reachable, so the question can be answered: the state the press and the answer are both about.
@@ -751,7 +756,9 @@ describe(`held messages on subscription allowances`, () => {
         expect(resume).not.toHaveBeenCalled();
     });
 
-    it.each([`unknown-reset`, `verification`] as const)(`explains %s and disables a memory-held immediate send`, async (kind) => {
+    // A reading with no reopen is said, never obeyed: the press goes past it, as the composer's Send anyway does, since the
+    // reading lags the provider (2026-12-07: it was greyed, so a reader who knew better had no way to send).
+    it.each([`unknown-reset`, `verification`] as const)(`explains %s and still sends a memory-held message on the press`, async (kind) => {
         translatorAccounts.value = { ...translatorAccounts.value, gemini: [{ name: `google`, label: `Google`,
             ...(kind === `unknown-reset` ? { usage: { measuredAt: Date.now(), windows: [{ kind: `daily`, utilization: 100, gates: `all` as const }] } } : {
                 cooling: { verify: `https://example.com/verify`, reason: `Confirm your account` },
@@ -762,10 +769,26 @@ describe(`held messages on subscription allowances`, () => {
         const resume = jest.spyOn(chat.turn, `resume`).mockResolvedValue(undefined);
         const element = mount(chat);
         await nextTick();
-        expect(pressNamed(element, `Send anyway`)[0]!.disabled).toBe(true);
+        expect(pressNamed(element, `Send anyway`)[0]!.disabled).toBe(false);
         expect(element.textContent).toContain(kind === `unknown-reset` ? `reset time is unknown` : `Verify this account`);
         pressNamed(element, `Send anyway`)[0]!.click();
         await settled();
-        expect(resume).not.toHaveBeenCalled();
+        expect(resume.mock.calls).toEqual([[[held().id]]]);
+    });
+
+    // A held message can be booked for a time of the reader's own, whatever held it and whatever the account reads.
+    it(`books a held message for a picked time from its own line`, async () => {
+        const chat = chatHolding({ items: [held()], paused: `refused` });
+        const reschedule = jest.spyOn(chat.turn, `reschedule`).mockResolvedValue(true);
+        const element = mount(chat);
+        await nextTick();
+        const later = element.querySelector<HTMLButtonElement>(`[data-held-later]`);
+        expect(later?.textContent?.trim()).toBe(`Send later`);
+        later!.click();
+        await nextTick();
+        const hour = document.querySelector<HTMLButtonElement>(`[aria-pressed="false"]`);
+        hour!.click();
+        await settled();
+        expect(reschedule.mock.calls).toEqual([[{ sendAt: expect.any(Number) }, [held().id]]]);
     });
 });

@@ -4481,8 +4481,6 @@
         "sendAvailability": {
             "spent": "Allowance exhausted; the reset time is unknown. Choose another account or model, or wait for the allowance to return.",
             "spentTitle": "Allowance exhausted",
-            "editSpent": "This edit must wait until the allowance returns, or use another account or model. Your draft and existing messages stay here.",
-            "editSpentTitle": "Edit waits for allowance",
             "reconnect": "Reconnect this account or choose another account or model. Your message stays here.",
             "reconnectTitle": "Reconnect account",
             "admin": "An organisation admin must restore this account’s access. Choose another account or model to continue.",
@@ -4570,7 +4568,12 @@
             "otherModelNote": "Choose a connected one.",
             "notSharedHint": "Model not shared",
             "notSharedNote": "Choose one of yours.",
-            "askOwnerNote": "Ask the owner for access."
+            "askOwnerNote": "Ask the owner for access.",
+            "hintEditBooked": "Replace now, send later",
+            "hintEditAtReopen": "Replace now, send at reset",
+            "hintEditBookedNote": "The messages it replaces go now; the edited message waits in this chat until then.",
+            "sendNowAnyway": "Send now anyway",
+            "sendNowAnywayNote": "Tries this account now; the reset time is only an estimate"
         },
         "composerModelPill": {
             "fromNextMessage": "{model} answers from your next message. This reply keeps running on {running}.",

@@ -83,7 +83,7 @@ const weighedKind = (facts: PressFacts): Omit<PressWay, "enabled" | "rest"> => {
     if (facts.spentUntil !== undefined) {
         return { kind: `tryThenAt`, at: facts.spentUntil };
     }
-    const reading = sendBlockOf(facts.state, facts.now);
+    const reading = sendBlockOf(facts.state);
     if (reading !== undefined) {
         return { kind: `try`, reading };
     }

@@ -41,7 +41,7 @@ const atReopen = computed(() => reopen.bookContinue.value);
             <Button tier="accent" v-if="atReopen !== undefined" size="small" thumb v-tooltip.top="reopen.hint.value" @click="atReopen()">
                 <Icon name="clock" class="mr-1 text-2xs" />{{ reopen.label.value }}
             </Button>
-            <Button size="small" thumb :tier="atReopen === undefined ? `accent` : `quiet`" :disabled="reopen.blockedLine.value !== undefined" v-tooltip.top="reopen.blockedHint.value ?? sendAnywayTip()" @click="send">{{
+            <Button size="small" thumb :tier="atReopen === undefined ? `accent` : `quiet`" v-tooltip.top="reopen.blockedHint.value ?? sendAnywayTip()" @click="send">{{
                 t(`chat.chatHeld.sendAnyway`)
             }}</Button>
         </ChatHeldStatus>

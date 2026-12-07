@@ -133,7 +133,7 @@ const situationOf = (live: boolean, waitingOnYou: boolean, pickUp: PickUp | unde
         queued: 0,
         connected: true,
         spentUntil: spentUntilOf(account, NOW),
-        accountBlock: sendBlockOf(account, NOW),
+        accountBlock: sendBlockOf(account),
     };
 };
 

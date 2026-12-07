@@ -1,5 +1,4 @@
 import { STATE_DIR } from "@intentic/constants";
-import type { AccountState } from "@intentic/sandbox-contract/schemas/providers/plan-limits";
 import type { TranscriptRow } from "@intentic/sandbox-contract/events/transcript";
 import { computed, ref } from "vue";
 import { SandboxHttpError } from "../../../client/sandbox/sandboxHttpError";
@@ -48,10 +47,14 @@ const viewOf = (rows: readonly ChatMessage[] = ROWS) => {
         attachments: ref<PendingAttachment[]>([STAGED]),
         error: ref<string | null>(`an older failure`),
         session: ref<SessionRef | undefined>(SESSION),
-        turn: { streaming: computed(() => false), liveRun: computed((): string | undefined => undefined), say: jest.fn<Host["turn"]["say"]>(async () => undefined) },
+        turn: {
+            streaming: computed(() => false),
+            liveRun: computed((): string | undefined => undefined),
+            say: jest.fn<Host["turn"]["say"]>(async () => undefined),
+            schedule: jest.fn<Host["turn"]["schedule"]>(async () => undefined),
+        },
         // The last turn ended on a failure nothing brings back by itself: the tab reads as failed (TurnFailures.crashed).
         failures: { crashed: ref(true) },
-        selection: { servingState: ref<AccountState | undefined>() },
     };
     const view = new TranscriptView(() => undefined, host);
     view.adopt(rows);
@@ -183,6 +186,20 @@ describe(`an edit`, () => {
         expect(texts()).toEqual([`Edited: 5 later messages dropped, files restored.`]);
         expect(view.editing.value).toBeUndefined();
         expect(host.turn.say.mock.calls).toEqual([[`first, better`, [], undefined]]);
+    });
+
+    // A booked edit (a time the reader picked, or a spent allowance's reopen) rewinds at the press, the send being the
+    // confirmation, and books only the replacement: it waits in the queue as any scheduled send does (2026-12-07).
+    it(`rewinds at the press and books the replacement when the edit is booked`, async () => {
+        const { host, view, row, texts } = viewOf();
+        view.beginEdit(row(1));
+        const booking = { sendAt: 9_000 };
+
+        expect(await view.submitEdit(`first, later`, [], undefined, booking)).toBe(true);
+        expect(rewind).toHaveBeenCalledTimes(1);
+        expect(texts()).toEqual([`Edited: 5 later messages dropped, files restored.`]);
+        expect(host.turn.say).not.toHaveBeenCalled();
+        expect(host.turn.schedule.mock.calls).toEqual([[`first, later`, booking, [], undefined]]);
     });
 
     // A prompt every attempt at which was refused never ran a turn: its edit is the words changed in place, with no

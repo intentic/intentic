@@ -3,7 +3,9 @@ import type { SendLater } from "../../../../models/conversations/drafts/sendLate
 import type { Conversation } from "../../../../models/conversations/session/conversation";
 
 // The send's caret menu at work (ChatPane's split send): a pick in it is the send itself, booked for when it says, and its
-// Send now clears the booking and sends. On an empty box over a paused chat the pick books the Continue instead.
+// Send now clears the booking and sends now, whatever the account reads (the press named for now, composerSend's submit):
+// "Send now" that booked for a spent allowance's reopen did the opposite of its words. On an empty box over a paused chat
+// the pick books the Continue instead.
 
 export interface SendCaretHost {
     readonly conversation: () => Conversation;
@@ -13,7 +15,7 @@ export interface SendCaretHost {
     readonly staged: Readonly<Ref<boolean>>;
     readonly continueLaterOffered: Readonly<Ref<boolean>>;
     readonly continueLater: (later: SendLater) => void;
-    readonly submit: () => void;
+    readonly submit: (options?: { readonly now?: boolean }) => void;
 }
 
 export const useSendCaret = (host: SendCaretHost) => {
@@ -36,7 +38,7 @@ export const useSendCaret = (host: SendCaretHost) => {
         sendNow: (): void => {
             host.conversation().sendLater.value = undefined;
             host.open.value = false;
-            host.submit();
+            host.submit({ now: true });
         },
     };
 };

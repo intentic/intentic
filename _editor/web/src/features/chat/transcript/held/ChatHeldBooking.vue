@@ -119,10 +119,8 @@ const retime = (later: SendLater): void => {
     changing.value = false;
     void conversation.value.turn.reschedule(bookingOf(later), props.group.ids);
 };
+// Never held back by a reading in the way: the press goes past it, as its hover says (heldPresses.ts blockedHint).
 const sendNow = (): void => {
-    if (availability.blockedLine.value !== undefined) {
-        return;
-    }
     changing.value = false;
     void resumeQueue(props.group.ids);
 };
@@ -148,7 +146,7 @@ const takeBack = (): void => {
             }}</Button>
         </span>
         <Button v-if="group.continues" size="small" thumb tier="quiet" @click="takeBack()">{{ t(`chat.chatHeld.takeBack`) }}</Button>
-        <Button tier="accent" size="small" thumb :disabled="availability.blockedLine.value !== undefined" v-tooltip.top="hint" @click="sendNow()">{{ t(`chat.chatQueue.sendNow`) }}</Button>
+        <Button tier="accent" size="small" thumb v-tooltip.top="hint" @click="sendNow()">{{ t(`chat.chatQueue.sendNow`) }}</Button>
     </ChatHeldStatus>
     <p v-if="availability.blockedLine.value" class="text-2xs text-muted" role="status">{{ availability.blockedLine.value }}</p>
     <p v-if="outgrownWords" class="text-2xs text-subtle" :class="compact ? `` : `text-right`" role="note">{{ outgrownWords }}</p>
