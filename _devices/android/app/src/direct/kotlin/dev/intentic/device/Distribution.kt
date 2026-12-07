@@ -28,6 +28,11 @@ object Distribution {
     val features: List<String> = listOf("touch")
 
     fun start(app: Application) {
+        Graph.settings.onPauseChanged { paused ->
+            if (paused) {
+                TouchRuntime.confirmations.pauseAll()
+            }
+        }
         DirectUpdater.init(app)
         DirectUpdater.scheduleDaily()
         DirectUpdater.check()
