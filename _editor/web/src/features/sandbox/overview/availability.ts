@@ -55,7 +55,7 @@ export const sandboxAvailabilityVisual = (availability: SandboxAvailability): Sa
 // What a sandbox on its way up answers: silence, a clean close, the edge holding no tunnel yet, or nothing failed so far.
 // A refused sign-in is not a wake's to explain, whatever else is true.
 const WAKING_CAUSES = new Set<string>([`network`, `timeout`, `closed`, `detached`]);
-const stillWaking = (state: ConnectionState): boolean => state.failure === undefined || WAKING_CAUSES.has(state.failure.kind);
+export const stillWaking = (state: ConnectionState): boolean => state.failure === undefined || WAKING_CAUSES.has(state.failure.kind);
 
 // How long the current run of failures has lasted; 0 whenever nothing has failed.
 const outageMs = (state: ConnectionState, now: number): number => (state.unavailableSince === undefined ? 0 : now - state.unavailableSince);

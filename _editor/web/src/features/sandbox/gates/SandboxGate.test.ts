@@ -17,9 +17,10 @@ jest.mock(`./SandboxConnecting.vue`, () => stub(`connecting`));
 const connection = ref<{ failure?: { kind: string } }>({});
 const reachable = ref(true);
 const established = ref(true);
+const availability = ref(`live`);
 jest.mock(`../../../client/sandbox/useSandbox`, () => ({ useSandbox: () => ({ reachable, connection }) }));
 jest.mock(`./established`, () => ({ useSandboxEstablished: () => computed(() => established.value) }));
-jest.mock(`../overview/useSandboxAvailability`, () => ({ useSandboxAvailability: () => computed(() => `ready`) }));
+jest.mock(`../overview/useSandboxAvailability`, () => ({ useSandboxAvailability: () => computed(() => availability.value) }));
 
 const { setDaemonVersion } = await import("../../../client/sandbox/daemon/useDaemonVersion");
 const { default: SandboxGate } = await import("./SandboxGate.vue");
@@ -57,6 +58,7 @@ beforeEach(() => {
     connection.value = {};
     reachable.value = true;
     established.value = true;
+    availability.value = `live`;
     setDaemonVersion(undefined);
 });
 
@@ -125,4 +127,28 @@ it.each([
     connection.value = {};
     await nextTick();
     expect(shown(el)).toBe(`too-old`);
+});
+
+// A switch to a sandbox not opened yet in this page: its card waits on the bare canvas while the connect may still
+// answer in a moment (switching/gateHold.ts), and the page follows the moment it does, the card never having shown.
+it(`holds a first connect's card back, mounted but unseen, and shows the page when it answers`, async () => {
+    reachable.value = false;
+    established.value = false;
+    availability.value = `starting`;
+    const el = await mount();
+    expect(shown(el)).toBe(`connecting`);
+    expect(el.querySelector(`[data-gate-held]`)).not.toBeNull();
+    reachable.value = true;
+    await nextTick();
+    expect(shown(el)).toBe(`page`);
+});
+
+it(`says a refusal that gates a first connect at once`, async () => {
+    reachable.value = false;
+    established.value = false;
+    availability.value = `blocked`;
+    connection.value = { failure: { kind: `unaddressed` } };
+    const el = await mount();
+    expect(shown(el)).toBe(`connecting`);
+    expect(el.querySelector(`[data-gate-held]`)).toBeNull();
 });

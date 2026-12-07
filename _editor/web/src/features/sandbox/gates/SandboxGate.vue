@@ -3,9 +3,13 @@ import { FreshnessFrame } from "@intentic/ui";
 import { computed, onUnmounted, watch } from "vue";
 import { useRoute } from "vue-router";
 import { announceWorkspaceShown } from "../../../app/environments/desktopShown";
+import { activeSandboxId } from "../../../app/storage/activeSandbox";
 import { daemonTooOld } from "../../../client/sandbox/daemon/useDaemonVersion";
 import { useSandboxLiveness } from "../../../client/sandbox/freshness/queryFreshness";
+import { useSandbox } from "../../../client/sandbox/useSandbox";
 import { isAccountRoute } from "../../../lib/routes/home";
+import { stillWaking } from "../overview/availability";
+import { useGateHold } from "./switching/gateHold";
 import SandboxConnecting from "./SandboxConnecting.vue";
 import SandboxTooOld from "./SandboxTooOld.vue";
 import SandboxUnauthorized from "./SandboxUnauthorized.vue";
@@ -21,6 +25,15 @@ const { denied, gated, availability, shown: shownSandbox } = useSandboxGateState
 const route = useRoute();
 const accountPage = computed(() => isAccountRoute(route));
 const shownWorkspace = computed(() => accountPage.value ? undefined : shownSandbox.value);
+// A first connect's own wait (starting, warming, nothing refused) keeps its card back a moment (switching/gateHold.ts), so a
+// switch to a sandbox that answers within a second goes straight from one page to the other.
+const { connection } = useSandbox();
+const quietWait = computed(() => (availability.value === `starting` || availability.value === `warming`) && stillWaking(connection.value));
+const held = useGateHold(
+    // allow(sandbox-scope): the gate stands in front of the window's own sandbox, which a switch replaces
+    () => (gated.value && !accountPage.value ? (activeSandboxId.value ?? ``) : undefined),
+    () => quietWait.value,
+);
 // What stays mounted through a stall is the last answers it had: the frame says when they may be out of date.
 const { offline, lostAt } = useSandboxLiveness();
 
@@ -52,9 +65,18 @@ onUnmounted(() => clearTimeout(saying));
     <!-- A daemon older than the oldest this app supports: one page that says so and offers the update, rather than every
          page failing on its own. Before warming, since its hello already named the version; established or not. -->
     <SandboxTooOld v-else-if="daemonTooOld" />
-    <!-- A first connection with no workspace yet gates; an established one stays mounted with live actions disabled. -->
-    <SandboxWarming v-else-if="gated && availability === `warming`" />
-    <!-- A gate is for a workspace that never painted, or a cause waiting can't repair. -->
-    <SandboxConnecting v-else-if="gated" />
+    <!-- A first connection with no workspace yet gates; an established one stays mounted with live actions disabled. Held
+         invisible (still mounted, so its clocks run from the switch) while a quick connect may yet make it unnecessary. -->
+    <div
+        v-else-if="gated"
+        class="flex min-h-0 min-w-0 flex-1 flex-col"
+        :class="held ? `invisible` : `motion-safe:animate-[ui-fade-in_200ms_ease-out_both]`"
+        :aria-hidden="held ? true : undefined"
+        :data-gate-held="held ? `` : undefined"
+    >
+        <SandboxWarming v-if="availability === `warming`" />
+        <!-- A gate is for a workspace that never painted, or a cause waiting can't repair. -->
+        <SandboxConnecting v-else />
+    </div>
     <FreshnessFrame v-else :offline="offline" :lost-at="lostAt"><slot /></FreshnessFrame>
 </template>
