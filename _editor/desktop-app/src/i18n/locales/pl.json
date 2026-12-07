@@ -521,10 +521,12 @@
         },
         "windows": {
             "title": "Okna sandboxów",
-            "lead": "Pozwól sandboxowi otwierać własne okna na tym ekranie. Każde ma bursztynową ramkę z nazwą sandboxa i nigdy nie zakrywa całego ekranu. Każdy sandbox jest wyłączony, dopóki go nie włączysz.",
+            "lead": "Pozwól sandboxowi otwierać własne okna na tym ekranie, każde w bursztynowej ramce z nazwą sandboxa, która nigdy nie zakrywa całego ekranu. Sandbox, którego używasz sam, na przykład swoją codzienną przeglądarkę, może zamiast tego działać jak Twoje własne aplikacje: od razu gotowy do pisania, na pełnym ekranie, bez ramki. Ctrl+Alt+Delete zawsze przywraca pasek. Każdy sandbox jest wyłączony, dopóki go nie włączysz.",
             "paused": "Okna sandboxów są na chwilę wstrzymane i wrócą same.",
             "none": "Na tym komputerze nie ma jeszcze sandboxów.",
             "switch": "Pozwól {name} pokazywać okna na tym ekranie",
+            "ownApps": "Działa jak moje własne aplikacje",
+            "ownAppsSwitch": "Pozwól {name} działać jak Twoje własne aplikacje",
             "drawing": "Może teraz pokazywać okna",
             "allowed": "Dozwolone, pokazuje okna, gdy działa",
             "off": "Wyłączone",

@@ -13,7 +13,8 @@ import { statePath } from "../state-paths.js";
 // - corroboration: the live container actually has it (drift.ts), since the ledger's own parsing can lie.
 // - a mechanical template: only ecosystems whose Dockerfile step follows from the package name alone (apt, cargo,
 //   rustup, npm); everything else waits for a person.
-// Keep written drafts frozen so rejection cannot recreate them.
+// Keep written drafts frozen so rejection cannot recreate them. An install asked for by name (`explicitAt`, apps/apps.ts) is
+// never drafted here: its own step was proposed when it was asked for, and a second, frozen one would only shadow it.
 
 export const AUTO_MARKER = "# intentic:auto";
 
@@ -103,7 +104,7 @@ export const synthesizeAutoDrafts = async (deps: WorkspaceFiles, ledger: Runtime
     for (const entry of ledger.installs) {
         const file = draftFileName(entry.tool);
         const step = stepFor(entry);
-        if (file === undefined || step === undefined || entry.sessions.length < MIN_SESSIONS || entry.declinedAt !== undefined) {
+        if (file === undefined || step === undefined || entry.sessions.length < MIN_SESSIONS || entry.declinedAt !== undefined || entry.explicitAt !== undefined) {
             continue;
         }
         if (named(custom, entry.tool) || named(approved, entry.tool)) {

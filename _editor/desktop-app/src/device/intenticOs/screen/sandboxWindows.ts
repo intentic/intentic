@@ -4,10 +4,14 @@ import { osScreenAllow, osScreenStatus, type OsScreenStatus } from "../../../osS
 // SANDBOX WINDOWS, on This computer when it runs Intentic OS with a screen: which of this computer's sandboxes may open
 // windows of their own on it. Every one is off until the owner turns it on here; ic's screen service (`ic os screen`)
 // holds the rest (an amber frame and the sandbox's name on every such window, never fullscreen, closed when turned off).
+// (2026-12-07) A sandbox the owner uses themselves, their everyday browser, can work like their own apps instead: its
+// windows open ready to type into, may fill the screen and have no amber frame, and Ctrl+Alt+Delete always brings back
+// the bar. Only the owner turns that on, here or at the machine; no agent's tool can.
 
 export interface ScreenActions {
     readonly status: () => Promise<OsScreenStatus | null>;
-    readonly allow: (slug: string, allowed: boolean) => Promise<OsScreenStatus | null>;
+    /** `trusted` with `allowed` only: off, in the amber frame, or like the owner's own apps. */
+    readonly allow: (slug: string, allowed: boolean, trusted: boolean) => Promise<OsScreenStatus | null>;
 }
 
 /** The card's one seam: a preview or test supplies it without making a web page look like a Tauri window. */
@@ -19,6 +23,8 @@ export interface WindowRow {
     readonly slug: string;
     readonly name: string;
     readonly allowed: boolean;
+    /** Allowed, and its windows work like the owner's own apps. */
+    readonly trusted: boolean;
     /** Allowed, running, and the screen service has its socket open: it can draw now. */
     readonly drawing: boolean;
 }
@@ -30,6 +36,12 @@ export const windowRowsOf = (
 ): readonly WindowRow[] => {
     const names = new Map(sandboxes.map((sandbox) => [sandbox.slug, sandbox.name?.trim()]));
     return status.sandboxes
-        .map((row) => ({ slug: row.slug, name: names.get(row.slug) || row.slug, allowed: row.allowed, drawing: row.allowed && row.socket }))
+        .map((row) => ({
+            slug: row.slug,
+            name: names.get(row.slug) || row.slug,
+            allowed: row.allowed,
+            trusted: row.allowed && row.trusted === true,
+            drawing: row.allowed && row.socket,
+        }))
         .sort((one, other) => one.name.localeCompare(other.name));
 };

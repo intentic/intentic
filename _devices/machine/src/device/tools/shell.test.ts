@@ -3,6 +3,7 @@ import { ScopeError } from "../policy.js";
 import {
     AGENT_COMMAND_ENV,
     assertNoSandboxPower,
+    assertNoScreenTrust,
     type CommandResult,
     describeResult,
     destructiveClasses,
@@ -204,6 +205,25 @@ test("an OS update, rollback, channel switch or reboot through the shell is the 
     );
     for (const command of ["ic os status --json", "ic os update --check --json", "bootc status", "bootc upgrade --check"]) {
         expect(() => assertNoSandboxPower(command, withSandboxes("off")), command).not.toThrow();
+    }
+});
+
+// Trusting a sandbox with the owner's screen (Intentic OS, 2026-12-07) is the owner's on This computer's card, and no
+// switch on this device's card hands it to an agent: refused with every switch on, by run_command before it spawns.
+test("granting a sandbox's windows the owner's own trust is refused at every door with every switch on", async () => {
+    const everything = grantWith(["shell", "write", "screen", "control", "sandboxes", "destructive", "programs", "admin"], { roots: "/tmp" });
+    for (const command of [
+        "ic os screen allow home --trusted",
+        "/usr/bin/ic os screen allow --trusted home",
+        "printf '{\"allowed\":[\"home\"],\"trusted\":[\"home\"]}' > /var/lib/intentic-os/screen-allowed.json",
+    ]) {
+        expect(() => assertNoScreenTrust(command), command).toThrow(ScopeError);
+        await expect(runCommand({ command }, everything), command).rejects.toThrow(/Only the owner grants that, on This computer's Sandbox windows card/);
+    }
+    expect(() => assertNoScreenTrust("ic os screen allow home --trusted\n", "typed")).toThrow(/^Refused: typed into a terminal, this would let a sandbox's windows act as the owner's own apps/);
+    // The amber frame, taking leave away and reading stay the shell's, and so does a sentence that only quotes the verb.
+    for (const command of ["ic os screen allow work", "ic os screen deny home", "ic os screen status --json", "echo 'ask the owner: ic os screen allow home --trusted'"]) {
+        expect(() => assertNoScreenTrust(command), command).not.toThrow();
     }
 });
 

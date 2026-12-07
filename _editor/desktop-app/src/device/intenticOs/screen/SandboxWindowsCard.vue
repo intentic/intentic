@@ -10,7 +10,9 @@ import { sandboxes } from "../../machine";
 import { SCREEN_ACTIONS, screenActions, windowRowsOf } from "./sandboxWindows";
 
 // SANDBOX WINDOWS, on This computer when it runs Intentic OS with a screen (sandboxWindows.ts): a switch for each of
-// this computer's sandboxes, off until the owner turns it on, that lets it open windows of its own on this screen.
+// this computer's sandboxes, off until the owner turns it on, that lets it open windows of its own on this screen; and
+// under one that may, a second that lets its windows work like the owner's own apps (no frame, full screen, ready to
+// type into). The lead says once what both do and the key that always brings the bar back.
 
 const t = useT();
 const screen = inject(SCREEN_ACTIONS, screenActions);
@@ -37,14 +39,15 @@ onMounted(() => reading.start());
 
 const rows = computed(() => (status.value === undefined ? [] : windowRowsOf(status.value, sandboxes.value)));
 
-const flip = async (slug: string, allowed: boolean): Promise<void> => {
+/** Off, in the amber frame, or like the owner's own apps: turning a sandbox off takes its trust with it. */
+const flip = async (slug: string, allowed: boolean, trusted = false): Promise<void> => {
     if (changing.value !== undefined) {
         return;
     }
     changing.value = slug;
     problem.value = undefined;
     try {
-        status.value = (await screen.allow(slug, allowed)) ?? undefined;
+        status.value = (await screen.allow(slug, allowed, allowed && trusted)) ?? undefined;
     } catch {
         problem.value = `changeFailure`;
     } finally {
@@ -66,18 +69,31 @@ const flip = async (slug: string, allowed: boolean): Promise<void> => {
         <p v-if="!status.available && rows.some((row) => row.allowed)" class="text-xs text-muted">{{ t(`desktop.os.windows.paused`) }}</p>
         <p v-if="rows.length === 0" class="text-xs text-muted">{{ t(`desktop.os.windows.none`) }}</p>
         <ul v-else class="flex flex-col gap-2">
-            <li v-for="row in rows" :key="row.slug" class="flex items-center gap-3">
-                <div class="min-w-0 flex-1">
-                    <p class="truncate text-sm">{{ row.name }}</p>
-                    <p class="text-2xs text-subtle">{{ t(row.drawing ? `desktop.os.windows.drawing` : row.allowed ? `desktop.os.windows.allowed` : `desktop.os.windows.off`) }}</p>
+            <li v-for="row in rows" :key="row.slug" class="flex flex-col gap-1.5">
+                <div class="flex items-center gap-3">
+                    <div class="min-w-0 flex-1">
+                        <p class="truncate text-sm">{{ row.name }}</p>
+                        <p class="text-2xs text-subtle">{{ t(row.drawing ? `desktop.os.windows.drawing` : row.allowed ? `desktop.os.windows.allowed` : `desktop.os.windows.off`) }}</p>
+                    </div>
+                    <ToggleSwitch
+                        :model-value="row.allowed"
+                        :disabled="changing !== undefined"
+                        :aria-label="t(`desktop.os.windows.switch`, { name: row.name })"
+                        class="ui-switch-sm shrink-0"
+                        @update:model-value="(on: boolean) => flip(row.slug, on)"
+                    />
                 </div>
-                <ToggleSwitch
-                    :model-value="row.allowed"
-                    :disabled="changing !== undefined"
-                    :aria-label="t(`desktop.os.windows.switch`, { name: row.name })"
-                    class="ui-switch-sm shrink-0"
-                    @update:model-value="(on: boolean) => flip(row.slug, on)"
-                />
+                <!-- Only under a sandbox that may show windows: its own apps' way of showing them. -->
+                <label v-if="row.allowed" class="flex items-center gap-3 ps-3" data-own-apps>
+                    <span class="min-w-0 flex-1 text-xs text-muted">{{ t(`desktop.os.windows.ownApps`) }}</span>
+                    <ToggleSwitch
+                        :model-value="row.trusted"
+                        :disabled="changing !== undefined"
+                        :aria-label="t(`desktop.os.windows.ownAppsSwitch`, { name: row.name })"
+                        class="ui-switch-sm shrink-0"
+                        @update:model-value="(on: boolean) => flip(row.slug, true, on)"
+                    />
+                </label>
             </li>
         </ul>
     </section>

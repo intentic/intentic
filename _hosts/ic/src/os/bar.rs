@@ -1,16 +1,24 @@
 //! The desktop bar's i3bar stream. Reads fail closed to an absent block so an older `ic` is quiet.
+//!
+//! Its first block names the sandbox whose window has the keyboard, as sway attests it (security-context-v1): a trusted
+//! sandbox's windows wear no title, so the bar says whose they are. Nothing for the system's own windows.
 
 use std::io::{BufRead, Write};
 use std::process::Command;
 use std::sync::mpsc;
 use std::time::Duration;
 
+use intentic_sway_ipc as ipc;
 use serde_json::{json, Value};
 
 use crate::util::Result;
 
+/// The sandbox whose window has the keyboard, and how far its owner trusts it.
+type Focus = (String, ipc::Tier);
+
 #[derive(Default)]
 struct Snapshot {
+    focus: Option<Focus>,
     attention: Option<Value>,
     network: Option<Value>,
     sound: Option<Value>,
@@ -26,6 +34,18 @@ fn blocks(snapshot: &Snapshot) -> Value {
         blocks.push(json!({"name": name, "full_text": text, "color": color,
             "separator": false, "separator_block_width": 20}));
     };
+    if let Some((slug, tier)) = &snapshot.focus {
+        // An ordinary sandbox's in its frames' amber; a trusted one's plain, as its windows are.
+        block(
+            "focus",
+            format!("{slug}'s window"),
+            if *tier == ipc::Tier::Trusted {
+                "#e6e6ef"
+            } else {
+                "#ffca68"
+            },
+        );
+    }
     let count = |key| {
         snapshot
             .attention
@@ -131,7 +151,61 @@ fn click_link(snapshot: &Snapshot, name: &str) -> Option<String> {
     }
 }
 
+/// The sandbox that owns the focused window in a tree from `GET_TREE`, by the security context sway attests; None for
+/// the system's own windows, a window whose sandbox sway does not name, or a Space with no window. Pure.
+fn focus_of(tree: &Value) -> Option<Focus> {
+    let window = ipc::focused(tree)?;
+    let tier = ipc::sandbox_tier(window)?;
+    let slug = window["sandbox_app_id"]
+        .as_str()
+        .filter(|slug| crate::sandbox::is_slug(slug))?;
+    Some((slug.to_string(), tier))
+}
+
+/// Whether a sway event can move the keyboard to another window: focus itself, a window opening or closing (closing the
+/// focused one hands it on, or leaves a Space with none), a window moving away, a Space chosen. Pure.
+fn moves_focus(kind: u32, event: &Value) -> bool {
+    match kind {
+        ipc::EVENT_WINDOW => matches!(
+            event["change"].as_str(),
+            Some("focus" | "new" | "close" | "move")
+        ),
+        ipc::EVENT_WORKSPACE => event["change"] == "focus",
+        _ => false,
+    }
+}
+
+/// Follow the keyboard: the owner of the focused window again at each sway event that can move it. Waits for a sway
+/// to watch, and starts again when the session does.
+fn watch_focus(tx: mpsc::Sender<Event>) {
+    std::thread::spawn(move || loop {
+        if let Some(sway) = super::sway::socket() {
+            if let Ok(mut events) = ipc::subscribe(&sway, &["window", "workspace"]) {
+                let focus = || {
+                    ipc::request(&sway, ipc::GET_TREE, "")
+                        .ok()
+                        .and_then(|tree| focus_of(&tree))
+                };
+                if tx.send(Event::Focus(focus())).is_err() {
+                    return;
+                }
+                while let Ok((kind, event)) = ipc::read_frame(&mut events) {
+                    if moves_focus(kind, &event) && tx.send(Event::Focus(focus())).is_err() {
+                        return;
+                    }
+                }
+                // Lost with the session: say nothing of a window that may be gone.
+                if tx.send(Event::Focus(None)).is_err() {
+                    return;
+                }
+            }
+        }
+        std::thread::sleep(Duration::from_secs(5));
+    });
+}
+
 enum Event {
+    Focus(Option<Focus>),
     Read(&'static str, Option<Value>),
     Clock(String),
     Click(Value),
@@ -161,6 +235,7 @@ fn poll(tx: mpsc::Sender<Event>, name: &'static str, args: &'static [&'static st
 
 pub fn run() -> Result<()> {
     let (tx, rx) = mpsc::channel();
+    watch_focus(tx.clone());
     poll(
         tx.clone(),
         "attention",
@@ -218,6 +293,12 @@ pub fn run() -> Result<()> {
     let mut snapshot = Snapshot::default();
     for event in rx {
         match event {
+            Event::Focus(focus) => {
+                if snapshot.focus == focus {
+                    continue;
+                }
+                snapshot.focus = focus;
+            }
             Event::Read("attention", value) => snapshot.attention = value,
             Event::Read("network", value) => snapshot.network = value,
             Event::Read("sound", value) => snapshot.sound = value,
@@ -259,6 +340,7 @@ mod tests {
     #[test]
     fn json_answers_become_ordered_plain_blocks() {
         let snapshot = Snapshot {
+            focus: None,
             attention: Some(json!({"needsYou":2,"working":3})),
             network: Some(json!({"connected":true,"kind":"wifi","name":"<Home>","signal":80})),
             sound: Some(json!({"volume":42,"muted":false,"output":null})),
@@ -326,6 +408,7 @@ mod tests {
             ])
         );
         let malformed = Snapshot {
+            focus: None,
             attention: Some(json!({"needsYou":"2","working":-1})),
             network: Some(json!({"connected":"yes"})),
             sound: Some(json!({"volume":null,"muted":true})),
@@ -384,6 +467,62 @@ mod tests {
             texts(json!({"battery":true,"percent":"50","charging":false})),
             vec![]
         );
+    }
+
+    #[test]
+    fn the_first_block_names_the_sandbox_whose_window_has_the_keyboard() {
+        let first = |focus: Option<Focus>| {
+            let snapshot = Snapshot {
+                focus,
+                clock: "12:34".into(),
+                ..Snapshot::default()
+            };
+            blocks(&snapshot)[0].clone()
+        };
+        assert_eq!(
+            first(Some(("work".into(), ipc::Tier::Ordinary))),
+            json!({"name":"focus","full_text":"work's window","color":"#ffca68","separator":false,"separator_block_width":20})
+        );
+        assert_eq!(
+            first(Some(("home".into(), ipc::Tier::Trusted)))["color"],
+            "#e6e6ef"
+        );
+        assert_eq!(first(None)["name"], "clock");
+    }
+
+    #[test]
+    fn the_focused_windows_owner_is_what_sway_attests_and_the_systems_own_windows_have_none() {
+        let tree = |window: Value| json!({"type":"root","nodes":[{"type":"workspace","focused":false,"nodes":[window]}]});
+        assert_eq!(
+            focus_of(&tree(json!({"type":"con","pid":3,"focused":true,
+                "sandbox_engine":"dev.intentic.trusted-sandbox","sandbox_app_id":"home","app_id":"browser"}))),
+            Some(("home".into(), ipc::Tier::Trusted))
+        );
+        assert_eq!(
+            focus_of(&tree(json!({"type":"con","pid":3,"focused":true,
+                "sandbox_engine":"dev.intentic.sandbox","sandbox_app_id":"work"}))),
+            Some(("work".into(), ipc::Tier::Ordinary))
+        );
+        // The app's own window, one that only calls itself a sandbox, one whose sandbox is not named, and none focused.
+        for window in [
+            json!({"type":"con","pid":3,"focused":true,"app_id":"intentic"}),
+            json!({"type":"con","pid":3,"focused":true,"app_id":"dev.intentic.sandbox","title":"work"}),
+            json!({"type":"con","pid":3,"focused":true,"sandbox_engine":"dev.intentic.sandbox","sandbox_app_id":"../x"}),
+            json!({"type":"con","pid":3,"focused":false,"sandbox_engine":"dev.intentic.sandbox","sandbox_app_id":"work"}),
+        ] {
+            assert_eq!(focus_of(&tree(window.clone())), None, "{window}");
+        }
+        assert!(moves_focus(ipc::EVENT_WINDOW, &json!({"change":"focus"})));
+        assert!(moves_focus(ipc::EVENT_WINDOW, &json!({"change":"close"})));
+        assert!(!moves_focus(ipc::EVENT_WINDOW, &json!({"change":"title"})));
+        assert!(moves_focus(
+            ipc::EVENT_WORKSPACE,
+            &json!({"change":"focus"})
+        ));
+        assert!(!moves_focus(
+            ipc::EVENT_WORKSPACE,
+            &json!({"change":"init"})
+        ));
     }
 
     #[test]

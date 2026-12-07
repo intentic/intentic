@@ -555,6 +555,14 @@ flowchart LR
   sign's small panel under it (`intentic://shell?panel=sound&x=…&y=…&w=…`, `shell/os/osShell.ts` `openOsPanel`), which
   the app draws in a window of its own since this page can change no setting, and the sign is lit while the app says
   its panel is up (`intentic-os-panel`); an app that does not say `osPanels` gets This computer at the sign's card.
+  Before the signs, the apps mark opens the launcher (`shell/os/OsLauncher.vue`, `shell/os/osLauncher.ts`), which is
+  not in This computer's own window. It is one list of the apps every sandbox on this computer may show on its screen,
+  each with its sandbox's logo in its icon's corner. Each sandbox's daemon is asked for its apps every time the
+  launcher opens (`system.screenApps`). Only sandboxes the reader owns or maintains, and that this browser has reached on
+  their loopback port (`client/endpoint/onThisComputer.ts`), are asked. A press starts the app through its sandbox's
+  daemon (`system.launchScreenApp`) and moves the screen to that sandbox's Space, where its window opens. A start that
+  is refused keeps the panel open and says why. With no sandbox let draw, the panel offers This computer, whose Sandbox
+  windows card lets one.
   That screen has no browser, so Google's sign-in, which the app otherwise hands to one, cannot be finished there:
   every sign-in surface the app draws (the dialog, `/login`, an invite, the sandbox's sign-in wall) offers the
   emailed code alone, and says why Google is not there when the platform offers it (`client/auth/waysIn.ts`); the

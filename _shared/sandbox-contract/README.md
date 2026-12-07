@@ -130,11 +130,14 @@ flowchart LR
   `DeviceProgramTool` is the type the machine's `programTool` takes (a tool marked there with `tool({ program: true })`
   shows as `McpTool.carriesProgram`, never in `tools/list`), and
   `sandboxPowerCommands` in `src/policy/sandbox-power.ts` recognises a command that starts, stops or replaces a
-  sandbox, or (2026-10-13) changes what an Intentic OS machine boots (`ic os …`, `bootc`). The rules `ic`'s Rust must
+  sandbox, or (2026-10-13) changes what an Intentic OS machine boots (`ic os …`, `bootc`); `screenTrustCommands`
+  beside it (2026-12-07) one that would trust a sandbox with the owner's screen (`ic os screen allow … --trusted`, or
+  any program naming `screen-allowed.json`), which the machine agent refuses whatever its switches. The rules `ic`'s Rust must
   agree with are here too, each pinned to it by a golden file under `golden/`: the update probation policy
   (`src/state/update-probation.ts`), the one shape of `restart-intent.json` (`src/schemas/restart-intent.ts`), the
-  answer of `ic sandbox swaps --json` (`src/schemas/device-swaps.ts`), and what `ic os status --json` and
-  `ic os update --check --json` answer, with the argv of every `ic os` verb (`src/schemas/intentic-os.ts`).
+  answer of `ic sandbox swaps --json` (`src/schemas/device-swaps.ts`), and what `ic os status --json`,
+  `ic os update --check --json` and `ic os screen status --json` answer, with the argv of every `ic os` verb and the
+  bar's DOM events, the focused window's sandbox among them (`src/schemas/intentic-os.ts`).
 - What each capability kind is lives in one table, `CAPABILITY_KIND_TRAITS` in `src/policy/capabilities/capability-kinds.ts`
   (2026-11-23): its Map group, whether a reach can hold it back, whether it is a signed-in account, a sandbox browser
   profile, a mounted credential, a turn-start mount, a peer, a tunnel or a model provider, whether its id names an MCP

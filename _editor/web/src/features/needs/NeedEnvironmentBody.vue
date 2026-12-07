@@ -1,4 +1,5 @@
-<!-- An environment need's own answer: this one tool's steps, approved alone, then the rebuild that brings it. -->
+<!-- An environment need's own answer: this one tool's steps, approved alone, then the rebuild that brings it; or, for an
+     app installed by name and removed again (`environment remove`), the approved steps that come back out. -->
 <script setup lang="ts">
 import type { EnvironmentNeed, Need } from "@intentic/sandbox-contract/schemas/needs";
 import { Code, Notice } from "@intentic/ui";
@@ -25,7 +26,8 @@ const approve = async (): Promise<void> => {
     <div class="chat-card-body flex flex-col gap-2">
         <Code :code="subject.steps" lang="docker" :scroll-lines="12" />
         <template v-if="need.status === `open`">
-            <span class="text-2xs text-subtle">{{ t(`needs.environment.approveOne`, { tool: subject.tool }) }}</span>
+            <span v-if="subject.remove === true" class="text-2xs text-subtle">{{ t(`needs.environment.removeOne`, { tool: subject.tool }) }}</span>
+            <span v-else class="text-2xs text-subtle">{{ t(`needs.environment.approveOne`, { tool: subject.tool }) }}</span>
             <div class="flex flex-wrap items-center gap-2">
                 <ChatDecisionButton tone="primary" icon="check" :disabled="busy" @click="approve">{{ t(`needs.environment.approve`) }}</ChatDecisionButton>
                 <slot name="decline" />

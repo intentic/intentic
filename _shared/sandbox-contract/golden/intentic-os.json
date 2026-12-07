@@ -163,5 +163,23 @@
     { "drives": [] }
   ],
   "driveImportProgress": [{ "progress": { "bytes": 61728394, "total": 123456789 } }],
-  "driveImport": [{ "device": "/dev/sda1", "sandbox": "work", "path": "/work/Imports/KINGSTON-2026-10-16", "bytes": 123456789, "files": 42 }]
+  "driveImport": [{ "device": "/dev/sda1", "sandbox": "work", "path": "/work/Imports/KINGSTON-2026-10-16", "bytes": 123456789, "files": 42 }],
+  "screenStatus": [
+    {
+      "available": true,
+      "reason": null,
+      "sandboxes": [
+        { "slug": "work", "allowed": true, "trusted": true, "socket": true },
+        { "slug": "lab", "allowed": false, "trusted": false, "socket": false },
+        { "slug": "held", "allowed": true, "trusted": false, "socket": false }
+      ]
+    },
+    { "available": false, "reason": "The screen service is not running.", "sandboxes": [] },
+    { "available": true, "reason": null, "sandboxes": [{ "slug": "work", "allowed": true, "socket": true }] }
+  ],
+  "focus": [
+    { "sandbox": { "slug": "home", "id": "box-a", "trusted": true } },
+    { "sandbox": { "slug": "work", "id": null, "trusted": false } },
+    { "sandbox": null }
+  ]
 }

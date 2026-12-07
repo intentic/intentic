@@ -276,6 +276,45 @@ export const sandboxPowerCommands = (command: string): SandboxPowerCommand[] => 
     return found.toSorted((left, right) => left.span.start - right.span.start);
 };
 
+/* TRUST ON INTENTIC OS'S SCREEN IS THE OWNER'S ALONE (2026-12-07). `ic os screen allow <slug> --trusted` lets a sandbox's
+   windows act as the owner's own apps (the keyboard as they open, fullscreen, no amber frame), and the list it writes,
+   /var/lib/intentic-os/screen-allowed.json, says the same to the screen service. No switch on a device's card covers
+   either: the owner grants it on This computer's Sandbox windows card or at the machine, and the machine agent's doors
+   refuse a command that would (its tools/shell.ts `assertNoScreenTrust`), as ic refuses the verb from a command marked
+   as an agent's. A plain `allow` (the amber frame) and `deny` stay the shell's. Read like the rest of this file: by name,
+   over-including, so a mention of the list that only reads it is refused too (`ic os screen status` reads it). */
+
+/** One command that would trust a sandbox with the owner's screen: the verb, or the list it writes named by any program. */
+export interface ScreenTrustCommand {
+    readonly via: "ic" | "file";
+    /** The slugs `ic os screen allow` names, as written; none for the list. */
+    readonly targets: readonly string[];
+    readonly span: CommandSpan;
+    readonly live: boolean;
+}
+
+const IC_OS_SCREEN_ALLOW = /(?<![\w.$-])ic(?:\.exe)?["']?\s+os\s+screen\s+allow(?![\w-])/gi;
+const SCREEN_GRANTS_FILE = /screen-allowed\.json/gi;
+const NO_VALUE_FLAGS: ReadonlySet<string> = new Set();
+
+/** Every command in `command` that would trust a sandbox with the owner's screen, live or not, in the order written. */
+export const screenTrustCommands = (command: string): ScreenTrustCommand[] => {
+    const regions = inertRegions(command);
+    const found: ScreenTrustCommand[] = [];
+    for (const invocation of command.matchAll(IC_OS_SCREEN_ALLOW)) {
+        const span = { start: invocation.index, end: invocation.index + invocation[0].length };
+        const { positionals, flags } = operandsOf(wordsOf(command.slice(span.end)), NO_VALUE_FLAGS);
+        if (flags.has("--trusted")) {
+            found.push({ via: "ic", targets: positionals, span, live: isLive(span, regions) });
+        }
+    }
+    for (const mention of command.matchAll(SCREEN_GRANTS_FILE)) {
+        const span = { start: mention.index, end: mention.index + mention[0].length };
+        found.push({ via: "file", targets: [], span, live: isLive(span, regions) });
+    }
+    return found.toSorted((left, right) => left.span.start - right.span.start);
+};
+
 // A word whose value exists only when the shell runs it: `$(docker ps -q)`, `$NAME`, `*`, PowerShell's `(…)` and `%X%`.
 const isExpansion = (word: string): boolean => /[$`*?%]|^\(/.test(word);
 

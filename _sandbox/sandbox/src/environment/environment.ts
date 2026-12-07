@@ -143,7 +143,8 @@ const runtimeAttention = async (services: Services, baked: string): Promise<Pick
     const now = Date.now();
     const recurring: EnvironmentRecurring[] = [];
     for (const entry of ledger.installs) {
-        if (named(baked, entry.tool)) {
+        // An app installed by name is a draft or an approved block already, never a row asking whether to keep it.
+        if (named(baked, entry.tool) || entry.explicitAt !== undefined) {
             continue;
         }
         const live = drift !== undefined && (await installLive(entry, drift));

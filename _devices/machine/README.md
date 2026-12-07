@@ -303,7 +303,14 @@ flowchart LR
   reboot takes every sandbox here with it, so the descriptions say the caller's turn ends with the call. Anywhere else
   they are not registered, since `ic os` refuses there. The same switch covers `ic os …` and `bootc
   upgrade|switch|rollback` sent through `run_command` or another program door, and the facts carry `intenticOs`
-  (edition, version, channel) read off the same file.
+  (edition, version, channel) read off the same file. No tool reaches the screen's sandbox windows (`ic os screen`),
+  and one grant has no switch at all (2026-12-07): letting a sandbox's windows act as the owner's own apps (`ic os
+  screen allow <slug> --trusted`, or a program naming `screen-allowed.json`) is refused at every program door with
+  every switch on (`assertNoScreenTrust` in [`tools/shell.ts`](src/device/tools/shell.ts), recognised by the contract's
+  `screenTrustCommands`), pointing the agent at the owner's Sandbox windows card; ic refuses the same verb from a
+  command carrying the `INTENTIC_AGENT_COMMAND` mark. A hint for an agent that means well, not a boundary: "Run
+  commands" already reaches what the machine's user can. The input tools already refuse Ctrl+Alt+Delete, the screen's
+  attention key.
 - (2026-10-16) **Its settings**, on the same machines ([`tools/os/settings.ts`](src/device/tools/os/settings.ts)):
   every setting a person can change from This computer on the machine's own screen is a tool too, so the agent in the
   machine's own sandbox can join the guest Wi-Fi or copy a USB stick in. Each is one `ic os` verb, argv and JSON as
@@ -1615,7 +1622,8 @@ status` and `keyring start` raise a running helper the same way.
 - **Advertised** as the `keyring` feature only while the binary is in `bin/` and its pipe answers `state` within
   1.5 s, the answer kept for 30 s ([`keyring/feature.ts`](src/keyring/feature.ts)).
 - **Marked**: what `run_command` and `app_start` start carries `INTENTIC_AGENT_COMMAND=1`, for the keyring's record
-  and prompts. A hint, not a boundary: the agent's command can unset it.
+  and prompts, and for Intentic OS's `ic os screen allow --trusted`, which refuses a marked command. A hint, not a
+  boundary: the agent's command can unset it.
 - **Installed** is read from the marker `service install` writes for this user, which every user may read:
   `%ProgramData%\Intentic\Keyring\<SID>.hardened` on Windows (named from when the service was an optional "hardened
   mode"), `/var/lib/intentic-keyring/<uid>.installed` on Linux ([`keyring/service.ts`](src/keyring/service.ts)).

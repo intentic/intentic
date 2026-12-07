@@ -37,8 +37,17 @@ export const RuntimeInstallSchema = z.object({
     count: z.number(),
     // The owner rejected an auto-drafted step for this tool: never propose it again until this is cleared.
     declinedAt: z.number().optional(),
+    // Installed by name with `environment install`, which proposed its step at once: the auto-drafter neither drafts it
+    // a second time nor holds a frozen draft or a dismissal against it, and the card's runtime rows leave it out, since
+    // it is already a draft or an approved block there. Cleared by `environment remove`.
+    explicitAt: z.number().optional(),
 });
 export type RuntimeInstall = z.infer<typeof RuntimeInstallSchema>;
+// How an app installed by name (`environment install`) is installed, live and in its overlay step. Debian packages
+// only: Flathub apps install inside a sandbox container but cannot run there without `--privileged` (bubblewrap needs
+// a user namespace with pivot_root, a loopback address and a writable /proc/sys), so they are not offered.
+export const AppManagerSchema = z.enum(["apt"]);
+export type AppManager = z.infer<typeof AppManagerSchema>;
 // A draft the owner already answered (approved, removed or declined), by its tool and the hash of its steps: the same
 // file coming back with an agent's land, which still carries it on its branch, proposes nothing. An agent asking again
 // (`environment propose`) clears its tool's entries.

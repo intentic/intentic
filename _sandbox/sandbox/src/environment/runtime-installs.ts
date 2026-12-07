@@ -45,6 +45,11 @@ export interface RuntimeInstallsStore {
     readonly read: () => Promise<RuntimeInstallsFile>;
     // Merges one command's installs by (kind, tool); a missing `session` still records but can't add recurrence.
     readonly record: (installs: readonly ClassifiedInstall[], command: string, session: string | undefined, at: number) => Promise<void>;
+    // An install asked for by name (`environment install`, apps/apps.ts): merged as `record` merges, marked explicit, and any
+    // earlier dismissal cleared, since naming it is the answer that dismissal was waiting for.
+    readonly declare: (install: ClassifiedInstall, command: string, session: string | undefined, at: number) => Promise<void>;
+    // Drops the explicit mark (`environment remove`): the history stays and counts as plain runtime installs again.
+    readonly undeclare: (tool: string) => Promise<void>;
     readonly saveDrift: (drift: EnvironmentDrift) => Promise<void>;
     // Replaces the sweep's last look for workspace files that install ledger tools themselves (install-owners.ts).
     readonly saveOwners: (owners: InstallOwners) => Promise<void>;
@@ -92,6 +97,32 @@ const merged = (
     return { ...current, sessions, commands, lastAt: at, count: current.count + 1 };
 };
 
+// One command's installs merged into the ledger, newest first and capped. Asked for by name (`explicit`), each is
+// marked so and any dismissal of it cleared.
+const withInstalls = (
+    current: RuntimeInstallsFile,
+    installs: readonly ClassifiedInstall[],
+    command: string,
+    session: string | undefined,
+    at: number,
+    explicit = false,
+): RuntimeInstallsFile => {
+    const byKey = new Map(current.installs.map((entry) => [keyOf(entry), entry]));
+    for (const install of installs) {
+        const next = merged(byKey.get(keyOf(install)), install, command, session, at);
+        const { declinedAt: _cleared, ...undismissed } = next;
+        byKey.set(keyOf(install), explicit ? { ...undismissed, explicitAt: at } : next);
+    }
+    const entries = [...byKey.values()].toSorted((left, right) => right.lastAt - left.lastAt).slice(0, TOOLS_KEPT);
+    return { ...current, installs: entries };
+};
+
+// The ledger with every entry for one of `tools` rewritten by `change`, the rest as they were.
+const withTools = (current: RuntimeInstallsFile, tools: ReadonlySet<string>, change: (entry: RuntimeInstall) => RuntimeInstall): RuntimeInstallsFile => ({
+    ...current,
+    installs: current.installs.map((entry) => (tools.has(entry.tool) ? change(entry) : entry)),
+});
+
 export const fileRuntimeInstallsStore = (path: string): RuntimeInstallsStore => {
     const file = openDocument(runtimeInstallsDocument, path, { fallback: (): RuntimeInstallsFile => ({ installs: [] }) });
     return {
@@ -100,14 +131,18 @@ export const fileRuntimeInstallsStore = (path: string): RuntimeInstallsStore => 
             if (installs.length === 0) {
                 return;
             }
-            await file.update((current) => {
-                const byKey = new Map(current.installs.map((entry) => [keyOf(entry), entry]));
-                for (const install of installs) {
-                    byKey.set(keyOf(install), merged(byKey.get(keyOf(install)), install, command, session, at));
-                }
-                const entries = [...byKey.values()].toSorted((left, right) => right.lastAt - left.lastAt).slice(0, TOOLS_KEPT);
-                return { ...current, installs: entries };
-            });
+            await file.update((current) => withInstalls(current, installs, command, session, at));
+        },
+        declare: async (install, command, session, at) => {
+            await file.update((current) => withInstalls(current, [install], command, session, at, true));
+        },
+        undeclare: async (tool) => {
+            if (!(await file.read()).installs.some((entry) => entry.tool === tool && entry.explicitAt !== undefined)) {
+                return;
+            }
+            await file.update((current) =>
+                withTools(current, new Set([tool]), ({ explicitAt: _cleared, ...rest }) => rest),
+            );
         },
         saveDrift: async (drift) => {
             await file.update((current) => ({ ...current, drift }));
@@ -119,20 +154,9 @@ export const fileRuntimeInstallsStore = (path: string): RuntimeInstallsStore => 
             if (tools.length === 0) {
                 return;
             }
-            const names = new Set(tools);
-            await file.update((current) => ({
-                ...current,
-                installs: current.installs.map((entry) => {
-                    if (!names.has(entry.tool)) {
-                        return entry;
-                    }
-                    if (at === undefined) {
-                        const { declinedAt: _cleared, ...rest } = entry;
-                        return rest;
-                    }
-                    return { ...entry, declinedAt: at };
-                }),
-            }));
+            await file.update((current) =>
+                withTools(current, new Set(tools), ({ declinedAt: _cleared, ...rest }) => (at === undefined ? rest : { ...rest, declinedAt: at })),
+            );
         },
         settle: async (drafts, at) => {
             if (drafts.length === 0) {

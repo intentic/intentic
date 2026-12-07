@@ -9,9 +9,9 @@ describe(`the sandbox windows card`, () => {
                 available: true,
                 reason: null,
                 sandboxes: [
-                    { slug: `work`, allowed: true, socket: true },
-                    { slug: `lab`, allowed: false, socket: false },
-                    { slug: `held`, allowed: true, socket: false },
+                    { slug: `work`, allowed: true, trusted: true, socket: true },
+                    { slug: `lab`, allowed: false, trusted: false, socket: false },
+                    { slug: `held`, allowed: true, trusted: false, socket: false },
                 ],
             },
             [
@@ -21,14 +21,37 @@ describe(`the sandbox windows card`, () => {
             ],
         );
         expect(rows).toEqual([
-            { slug: `held`, name: `held`, allowed: true, drawing: false },
-            { slug: `lab`, name: `lab`, allowed: false, drawing: false },
-            { slug: `work`, name: `Website`, allowed: true, drawing: true },
+            { slug: `held`, name: `held`, allowed: true, trusted: false, drawing: false },
+            { slug: `lab`, name: `lab`, allowed: false, trusted: false, drawing: false },
+            { slug: `work`, name: `Website`, allowed: true, trusted: true, drawing: true },
         ]);
     });
 
     it(`never says a sandbox is drawing that may not, whatever the socket says`, () => {
         const [row] = windowRowsOf({ available: true, reason: null, sandboxes: [{ slug: `work`, allowed: false, socket: true }] }, []);
-        expect(row).toEqual({ slug: `work`, name: `work`, allowed: false, drawing: false });
+        expect(row).toEqual({ slug: `work`, name: `work`, allowed: false, trusted: false, drawing: false });
+    });
+
+    it(`shows a sandbox as working like the owner's own apps only while it may show windows at all`, () => {
+        const rows = windowRowsOf(
+            {
+                available: true,
+                reason: null,
+                sandboxes: [
+                    { slug: `browser`, allowed: true, trusted: true, socket: false },
+                    { slug: `gone`, allowed: false, trusted: true, socket: false },
+                ],
+            },
+            [],
+        );
+        expect(rows.map((row) => [row.slug, row.trusted])).toEqual([
+            [`browser`, true],
+            [`gone`, false],
+        ]);
+    });
+
+    it(`reads an ic from before the second switch as trusting nobody`, () => {
+        const [row] = windowRowsOf({ available: true, reason: null, sandboxes: [{ slug: `work`, allowed: true, socket: true }] }, []);
+        expect(row?.trusted).toBe(false);
     });
 });

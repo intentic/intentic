@@ -2,6 +2,7 @@ import { type AgentDomainPolicy, type SandboxSettings, SandboxSettingsSchema } f
 import type { AgentEvent } from "@intentic/sandbox-contract/events/agent-events";
 import type { TurnNote } from "@intentic/sandbox-contract/events/transcript";
 import { unstubbed } from "@intentic/testing";
+import { appStateSliceFake } from "../../app-state/app-state-slice.testing.js";
 import type { Services } from "../../composition.js";
 import * as turnEnvironment from "./harness/turn-env.js";
 import * as repoSync from "../../workspace/layout/sync-repos.js";
@@ -157,6 +158,7 @@ const fixture = (options: FixtureOptions = {}) => {
             },
         }),
         workspace: unstubbed<Services["workspace"]>("workspace", { root: ROOT }),
+        ...appStateSliceFake(),
         // The house rule unset and nothing private, as on every existing sandbox: no turn here is jailed (jail-placement.ts).
         sealHouse: unstubbed<Services["sealHouse"]>("sealHouse", { read: async () => ({ defaults: {} }) }),
         orgPolicy: unstubbed<Services["orgPolicy"]>("orgPolicy", { current: async () => undefined }),

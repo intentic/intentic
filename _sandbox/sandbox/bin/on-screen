@@ -3,9 +3,36 @@
 # sway's unrestricted socket when it is missing. A private runtime directory also works for non-root app processes.
 set -eu
 
+# The browser profiles of the sandbox, persisted with its workspace (browser/sessions/session-store.ts); a browser this
+# starts keeps its own there, under a name no account's profile takes (as the owner's own window's `_own`).
+profiles="${WORKSPACE_ROOT:-/work}/.intentic/local/browser"
+
 if [ "$#" -eq 0 ] || [ "$1" = "--help" ]; then
     echo "Usage: on-screen <command> [args...] — show an app on this computer's screen."
     echo "Check the app on your own desktop first: you cannot see or screenshot it on the owner's screen."
+    echo "A Chromium-family browser (on-screen chromium, google-chrome, brave, microsoft-edge) gets a profile of its own and a"
+    echo "DevTools port on this sandbox's loopback: on-screen --devtools prints it, and the web tools' browser_connect drives"
+    echo "that window, the one the owner sees. Nothing else on the owner's screen can be seen or driven."
+    exit 0
+fi
+# Each browser this started that is still running, as `<browser> 127.0.0.1:<port>`: Chromium writes the port it picked
+# into the profile's DevToolsActivePort, and holds the profile's SingletonLock (a link to <host>-<pid>) while it runs.
+if [ "$1" = "--devtools" ]; then
+    found=""
+    for profile in "$profiles"/_on-screen-*; do
+        [ -r "$profile/DevToolsActivePort" ] || continue
+        lock=$(readlink "$profile/SingletonLock" 2>/dev/null || true)
+        pid=${lock##*-}
+        port=$(head -n 1 "$profile/DevToolsActivePort")
+        case "$pid$port" in '' | *[!0-9]*) continue ;; esac
+        [ -n "$pid" ] && [ -n "$port" ] && [ -d "/proc/$pid" ] || continue
+        echo "${profile##*/_on-screen-} 127.0.0.1:$port"
+        found=1
+    done
+    if [ -z "$found" ]; then
+        echo "No browser this sandbox started on the owner's screen is running. Start one with on-screen chromium (or google-chrome, brave, microsoft-edge), or ask the owner to open it from the screen's launcher." >&2
+        exit 1
+    fi
     exit 0
 fi
 if [ ! -S /run/intentic/screen/wayland-0 ]; then
@@ -15,6 +42,107 @@ fi
 if [ "$1" = "--x11" ]; then
     echo "This sandbox can't show X11-only windows on this computer's screen: xwayland-satellite is not packaged for this image's Debian trixie base. Use a native Wayland app, or your sandbox's own desktop." >&2
     exit 1
+fi
+
+# THE GPU (2026-12-06). The host hands a sandbox that may draw its DRM render nodes (ic's os/policy.rs), and the sandbox
+# pins every process to rendering on the CPU by name (bin/gpu-run --software-env). An app on the owner's screen gets
+# those pins back off, each only while it still holds the sandbox's value, so it draws with Mesa on the real GPU: the
+# GPU, not the socket, is what native speed took (measured on z440, 2026-12-06). Not while GPU work is paused after a
+# GPU reset, and never with a browser flag that overrides the browser's GPU safety list, the same flags gpu-run
+# refuses: this is the GPU the owner's screen draws with.
+gpu=""
+for node in /dev/dri/renderD*; do
+    if [ -c "$node" ] && [ -r "$node" ] && [ -w "$node" ]; then
+        gpu="$node"
+        break
+    fi
+done
+gpu_state="${INTENTIC_GPU_STATE:-/run/intentic/gpu-state}"
+if [ -n "$gpu" ] && [ -r "$gpu_state" ]; then
+    paused=$(sed -n 's/^paused=//p' "$gpu_state" | head -n 1)
+    if [ -n "$paused" ]; then
+        echo "on-screen: GPU work is paused ($paused), so this app draws on the CPU. The owner resumes it in the sandbox's Overview (GPU)." >&2
+        gpu=""
+    fi
+fi
+if [ -n "$gpu" ]; then
+    for arg in "$@"; do
+        case "$arg" in
+            --ignore-gpu-blocklist | --ignore-gpu-blacklist | --enable-unsafe-webgpu | --disable-gpu-watchdog | --disable-gpu-sandbox)
+                echo "on-screen: refusing $arg: it overrides the browser's GPU safety list, and this is the GPU the owner's screen draws with, which a hang freezes." >&2
+                exit 64
+                ;;
+        esac
+    done
+    # Unsets $1 when the sandbox pinned it (INTENTIC_SOFTWARE_RENDERING names it) and it still matches the pattern $2.
+    release_pin() {
+        case " ${INTENTIC_SOFTWARE_RENDERING:-} " in *" $1 "*) ;; *) return 0 ;; esac
+        eval "pinned=\${$1:-}"
+        # shellcheck disable=SC2254 # $2 is a pattern
+        case "$pinned" in $2) unset "$1" ;; esac
+    }
+    release_pin LIBGL_ALWAYS_SOFTWARE 1
+    release_pin GALLIUM_DRIVER llvmpipe
+    release_pin VK_DRIVER_FILES '*/lvp_icd*'
+    release_pin VK_ICD_FILENAMES '*/lvp_icd*'
+    unset INTENTIC_SOFTWARE_RENDERING
+fi
+
+# THE AGENT DRIVES ITS OWN BROWSER ON THE OWNER'S SCREEN (2026-12-07). A Chromium-family browser gets a profile of its own
+# under the sandbox's browser profiles, so what the owner signs into there stays, and a DevTools port on the sandbox's
+# loopback that Chromium picks (port 0) and writes into that profile: `on-screen --devtools` reads it, and the `web`
+# tools' browser_connect attaches to it (browser/tools/apps/app-attach.ts). That reaches this browser's windows only,
+# inside this sandbox; the screen itself stays out of reach. A flag the caller passed for any of these is left as given.
+# `chromium` with none installed by that name is the sandbox's own, Playwright's build, which its agent browsers run.
+if [ "$1" = "chromium" ] && ! command -v chromium >/dev/null 2>&1; then
+    own=""
+    for candidate in "${PLAYWRIGHT_BROWSERS_PATH:-$HOME/.cache/ms-playwright}"/chromium-*/chrome-linux*/chrome; do
+        if [ -x "$candidate" ]; then
+            own=$candidate
+        fi
+    done
+    if [ -n "$own" ]; then
+        shift
+        set -- "$own" "$@"
+    fi
+fi
+# The same names as desktop/desktop-entries.ts `drivableBrowser`, by the command's file name; `chrome` is Playwright's.
+browser=""
+case "${1##*/}" in
+    chrome | chromium | chromium-browser) browser=chromium ;;
+    google-chrome | google-chrome-stable | google-chrome-beta | google-chrome-unstable) browser=google-chrome ;;
+    brave | brave-browser | brave-browser-stable | brave-browser-beta | brave-browser-nightly) browser=brave ;;
+    microsoft-edge | microsoft-edge-stable | microsoft-edge-beta | microsoft-edge-dev) browser=microsoft-edge ;;
+esac
+if [ -n "$browser" ]; then
+    port=1 profile=1 ozone=1 sandboxed=1
+    for arg in "$@"; do
+        case "$arg" in
+            --remote-debugging-port=* | --remote-debugging-pipe*) port="" ;;
+            --user-data-dir=*) profile="" ;;
+            --ozone-platform=* | --ozone-platform-hint=*) ozone="" ;;
+            --no-sandbox) sandboxed="" ;;
+        esac
+    done
+    command=$1
+    shift
+    # As root Chromium will not start with its own sandbox, and the container is the boundary, as for every browser the
+    # sandbox runs (browser/sessions/owner-browser.ts).
+    if [ -n "$sandboxed" ] && [ "$(id -u)" = 0 ]; then
+        set -- --no-sandbox "$@"
+    fi
+    # Chromium picks X11 unless told; there is no X on this screen.
+    if [ -n "$ozone" ]; then
+        set -- --ozone-platform=wayland "$@"
+    fi
+    if [ -n "$port" ]; then
+        set -- --remote-debugging-port=0 "$@"
+    fi
+    if [ -n "$profile" ]; then
+        mkdir -p "$profiles/_on-screen-$browser"
+        set -- "--user-data-dir=$profiles/_on-screen-$browser" "$@"
+    fi
+    set -- "$command" --no-first-run --no-default-browser-check "$@"
 fi
 
 # mktemp makes a directory owned by the caller, with mode 0700 as Wayland toolkits require. Reap it when the app exits.

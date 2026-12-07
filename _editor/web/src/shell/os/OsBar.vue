@@ -24,7 +24,12 @@
      not answer is drawn faded further and grey, as the phone's sandbox bar does (rail/phone/PhoneSandboxBar.vue). The
      rail draws no
      logo on this screen, so the bar keeps what the logo does besides drawing (switcherDuties.ts).
-     In the middle the day and the time. On the right, quiet, what this computer is doing (an update ready, the network,
+     In the middle the day and the time, and before them, while a sandbox's window has the keyboard, that sandbox's logo
+     and name, as the compositor attests it: a sandbox the owner trusts with their own apps draws windows with no frame
+     and no title, so the bar says whose window is being typed into (2026-12-07); an ordinary sandbox's in its frame's
+     amber. Ctrl+Alt+Delete brings this bar back over any window. On the right first the apps mark, which opens the
+     launcher under it: the apps every sandbox on this computer may show on its screen, each marked with its sandbox
+     (OsLauncher.vue, 2026-12-07). Then, quiet, what this computer is doing (an update ready, the network,
      the sound, the battery), each a press of its own, and nothing until the app has said any; then the account. A press
      opens that sign's small panel right under it, where what it says is changed (the networks to join, the volume and
      the speakers, the battery's level, the restart into the update), lit while it is up and put away by Escape, a press
@@ -53,6 +58,7 @@ import { onDesktop, useOsHome } from "../../features/home/osDesktop";
 import { ADD_SANDBOX_HOME_PATH, requestAddSandbox, useAddsOnHome, warmAddSandbox } from "../../models/sandbox/addSandbox";
 import ViewBadgeChip from "../../workbench/views/ViewBadgeChip.vue";
 import AccountPanel from "../AccountPanel.vue";
+import OsLauncher from "./OsLauncher.vue";
 import {
     OS_SIGN_CARD,
     openDesktopSpace,
@@ -63,7 +69,9 @@ import {
     openThisComputerSpace,
     type OsSign,
     type OsSignWords,
+    focusedOwnerOf,
     osSignsOf,
+    useFocusedSandbox,
     useMinuteClock,
     useOsStatus,
     useShownPanel,
@@ -167,6 +175,11 @@ const now = useMinuteClock();
 const day = computed(() => formatWeekdayDayMonth(now.value));
 const time = computed(() => formatClock(now.value));
 const dateTime = computed(() => new Date(now.value).toISOString());
+
+// The sandbox whose window has the keyboard (osShell.ts `useFocusedSandbox`), by the account's name for it.
+const focused = useFocusedSandbox();
+const owner = computed(() => focusedOwnerOf(focused.value, boxes.value));
+const ownerTip = computed<TooltipValue | undefined>(() => (owner.value === undefined ? undefined : { title: owner.value.name, note: t(`shell.os.hasKeyboard`) }));
 
 const status = useOsStatus();
 const words = computed<OsSignWords>(() => ({
@@ -274,12 +287,32 @@ const pressSign = (sign: OsSign, event: MouseEvent): void => {
                 <Icon name="plus" class="icon-rail-glyph" aria-hidden="true" />
             </button>
         </nav>
-        <!-- The day and the time, said, not pressed: nothing on this screen is a calendar. -->
-        <time class="flex items-baseline gap-2 justify-self-center whitespace-nowrap text-xs" :datetime="dateTime">
-            <span class="text-muted">{{ day }}</span>
-            <span class="font-medium tabular-nums">{{ time }}</span>
-        </time>
+        <div class="flex min-w-0 items-center gap-3 justify-self-center">
+            <!-- Whose window has the keyboard, said, not pressed. -->
+            <span
+                v-if="owner"
+                class="flex min-w-0 items-center gap-1.5 text-xs"
+                :class="owner.trusted ? `text-muted` : `text-warning`"
+                role="status"
+                :aria-label="t(`shell.os.windowOwner`, { name: owner.name })"
+                v-tooltip.bottom="ownerTip"
+                data-os-window-owner
+            >
+                <span class="icon-rail-picture flex shrink-0 items-center justify-center overflow-hidden rounded" aria-hidden="true">
+                    <SandboxLogo :image="owner.image" :name="owner.name" />
+                </span>
+                <span class="max-w-40 truncate" aria-hidden="true">{{ owner.name }}</span>
+            </span>
+            <!-- The day and the time, said, not pressed: nothing on this screen is a calendar. -->
+            <time class="flex items-baseline gap-2 whitespace-nowrap text-xs" :datetime="dateTime">
+                <span class="text-muted">{{ day }}</span>
+                <span class="font-medium tabular-nums">{{ time }}</span>
+            </time>
+        </div>
         <div class="flex items-center gap-1 justify-self-end">
+            <!-- The apps every sandbox on this computer may show on its screen, under one mark (OsLauncher.vue). Not in This
+                 computer's own window, which reaches no sandbox's daemon. -->
+            <OsLauncher v-if="!local" :current="current" />
             <!-- This computer's state, a press for each sign, which opens its small panel under it, where it is changed, and
                  is lit while that is up. Nothing until the app has said anything: This computer's own way is on the left. -->
             <div v-if="signs.length > 0" class="flex items-center" role="group" :aria-label="t(`sandbox.sandboxSwitcher.thisComputer`)">

@@ -267,7 +267,8 @@ pub fn with_kata(argv: &[String]) -> Vec<String> {
 }
 
 /// A sandbox's run line under the host's runtime and desktop policies. Off Intentic OS nothing changes. What runtime
-/// was decided is said once a run; the desktop socket is mounted only when it can cross the container boundary.
+/// was decided is said once a run; the desktop socket, and with it the GPU and a browser-sized /dev/shm, is given only
+/// where it can cross the container boundary.
 pub fn sandbox_run(argv: Vec<String>) -> Vec<String> {
     if !super::on_intentic_os() {
         return argv;
@@ -329,8 +330,143 @@ fn screen_volume(directory: &Path) -> [String; 2] {
     ]
 }
 
+/* (2026-12-06) WHAT A SANDBOX THAT MAY DRAW NEEDS TO DRAW AT NATIVE SPEED. Measured on z440 (Debian 13, Quadro P2000 on
+nouveau, headless sway 1.10, GLES2 renderer, 1920x1080@60), Chromium on Wayland animating 2,500 canvas particles: the
+Wayland round trip costs the same 13-15 µs in the compositor's own container and across the sandbox boundary, but a
+container wired as sandboxes were (no devices, Docker's 64 MB /dev/shm) drew p95/p99 frames of 19-21/22-23 ms against
+16.7/16.8 ms natively, with 16-25 frames over 20 ms in 8 s, handled a key 4.6 ms after it was sent (p95 16 ms) against
+0.6-1.5 ms, and had no WebGL at all ("Failed to find drm render node path"). With the render node and a 1 GiB /dev/shm
+it was native again: 16.4/16.8-17.5 ms, 0-2 frames over 20 ms, keys at 0.7 ms, WebGL on Mesa.
+
+So the line that carries the screen folder of a sandbox its owner lets draw also carries the machine's DRM render nodes (`/dev/dri/renderD*`, which
+draw and compute but cannot set display modes; the primary `card*` nodes can, and never go in), the group that owns
+them, and a /dev/shm sized from the sandbox's own memory cap. The node keeps the host's mode and group inside: Fedora's
+udev makes render nodes 0666 (systemd's group-render-mode), so any user opens them; `--group-add` covers a machine where
+they are 0660, for every process that keeps the container's groups. Container root opens them either way, and a
+whole-workspace jail's user is root outside its user namespace, so it opens them as their owner. Kata gets none of this,
+as it gets no socket. NVIDIA's proprietary driver has no Mesa render path and is not handled here. */
+
+/// Whether a `/dev/dri` entry is a render node (`renderD128`), never a primary node (`card0`). Pure.
+#[cfg(target_os = "linux")]
+fn is_render_node(name: &str) -> bool {
+    name.strip_prefix("renderD").is_some_and(|number| {
+        !number.is_empty() && number.bytes().all(|byte| byte.is_ascii_digit())
+    })
+}
+
+/// A render node of this machine: its name under `/dev/dri` and the group that owns it.
+#[cfg(target_os = "linux")]
+#[derive(Clone, Debug, PartialEq, Eq)]
+struct RenderNode {
+    name: String,
+    gid: u32,
+}
+
+/// The machine's render nodes, character devices only, in name order.
+#[cfg(target_os = "linux")]
+fn render_nodes(paths: &Paths) -> Vec<RenderNode> {
+    use std::os::unix::fs::{FileTypeExt, MetadataExt};
+    let directory = paths.at("/dev/dri");
+    let Ok(entries) = std::fs::read_dir(&directory) else {
+        return Vec::new();
+    };
+    let mut nodes: Vec<RenderNode> = entries
+        .filter_map(|entry| entry.ok()?.file_name().into_string().ok())
+        .filter(|name| is_render_node(name))
+        .filter_map(|name| {
+            let metadata = std::fs::metadata(directory.join(&name)).ok()?;
+            metadata.file_type().is_char_device().then(|| RenderNode {
+                gid: metadata.gid(),
+                name,
+            })
+        })
+        .collect();
+    nodes.sort_by(|a, b| a.name.cmp(&b.name));
+    nodes
+}
+
+/// Bytes in a memory size as `docker run` takes one (`12g`, `12288m`, `12GB`, plain bytes). Pure.
+#[cfg(target_os = "linux")]
+fn bytes_of(size: &str) -> Option<u64> {
+    let size = size.trim().to_ascii_lowercase();
+    let size = size.strip_suffix('b').unwrap_or(&size);
+    let split = size
+        .find(|letter: char| !letter.is_ascii_digit())
+        .unwrap_or(size.len());
+    let (digits, unit) = size.split_at(split);
+    let shift = match unit {
+        "" => 0,
+        "k" => 10,
+        "m" => 20,
+        "g" => 30,
+        "t" => 40,
+        _ => return None,
+    };
+    digits.parse::<u64>().ok()?.checked_mul(1 << shift)
+}
+
+#[cfg(target_os = "linux")]
+const GIB: u64 = 1 << 30;
+
+/// The /dev/shm a sandbox that may draw gets, in MiB: a quarter of its memory cap, 1 to 4 GiB, and 1 GiB (what the
+/// measurement ran with) when the line has no cap it can read. shm pages count toward the sandbox's cgroup, so the size
+/// is a ceiling inside the cap, never memory on top of it. None when the line already sizes /dev/shm itself. Pure.
+#[cfg(target_os = "linux")]
+fn shm_size(argv: &[String]) -> Option<String> {
+    let given = options(argv);
+    if given.iter().any(|(name, _)| name == "shm-size") {
+        return None;
+    }
+    let cap = given
+        .iter()
+        .rev()
+        .find(|(name, _)| name == "memory")
+        .and_then(|(_, value)| bytes_of(value.as_deref()?));
+    let size = cap.map_or(GIB, |cap| (cap / 4).clamp(GIB, 4 * GIB));
+    Some(format!("{}m", size >> 20))
+}
+
+/// The render nodes a sandbox's line gets: the machine's, only when its owner already lets it draw. The GPU is kernel
+/// driver surface a sandbox needs only to draw with, so one never let draw does not get it. Pure but for `nodes`.
+#[cfg(target_os = "linux")]
+fn gpu_for(
+    slug: &str,
+    allowed: &std::collections::BTreeSet<String>,
+    nodes: impl FnOnce() -> Vec<RenderNode>,
+) -> Vec<RenderNode> {
+    if allowed.contains(slug) {
+        nodes()
+    } else {
+        Vec::new()
+    }
+}
+
+/// Everything the screen folder brings to a runc line, put in right after `run`: the folder read-only, each render
+/// node, the groups that own them (root's needs no adding), and /dev/shm. Pure.
+#[cfg(target_os = "linux")]
+fn screen_line(argv: &[String], directory: &Path, nodes: &[RenderNode]) -> Vec<String> {
+    let mut flags: Vec<String> = screen_volume(directory).into();
+    for node in nodes {
+        flags.push(format!("--device=/dev/dri/{}", node.name));
+    }
+    let groups: std::collections::BTreeSet<u32> = nodes
+        .iter()
+        .map(|node| node.gid)
+        .filter(|gid| *gid != 0)
+        .collect();
+    for gid in groups {
+        flags.push(format!("--group-add={gid}"));
+    }
+    if let Some(size) = shm_size(argv) {
+        flags.push(format!("--shm-size={size}"));
+    }
+    crate::sandbox::labels::into_run(argv, &flags)
+}
+
 /// On the desktop edition every sandbox's run line carries its screen folder, empty until its owner lets it draw
-/// (screen.rs): a sandbox let draw later gets its socket within seconds, with no recreate.
+/// (screen.rs): a sandbox let draw later gets its socket within seconds, with no recreate. /dev/shm comes with the
+/// folder; the GPU only with the owner's leave to draw, read when the line is built, so a sandbox let draw after it was
+/// created (or created before either existed) gets them at its next recreate.
 #[cfg(target_os = "linux")]
 fn screen_mount(argv: Vec<String>, paths: &Paths) -> Vec<String> {
     if !super::has_screen(paths) {
@@ -351,7 +487,12 @@ fn screen_mount(argv: Vec<String>, paths: &Paths) -> Vec<String> {
         return argv;
     }
     match super::screen::prepare_directory(paths, &slug) {
-        Ok(directory) => crate::sandbox::labels::into_run(&argv, &screen_volume(&directory)),
+        Ok(directory) => {
+            let nodes = gpu_for(&slug, &super::screen::allowed(paths), || {
+                render_nodes(paths)
+            });
+            screen_line(&argv, &directory, &nodes)
+        }
         Err(err) => {
             crate::ui::warn(&format!(
                 "This sandbox cannot show windows on this computer's screen: {}",
@@ -629,6 +770,143 @@ mod tests {
     }
     fn argv(words: &str) -> Vec<String> {
         words.split_whitespace().map(str::to_string).collect()
+    }
+
+    #[cfg(target_os = "linux")]
+    #[test]
+    fn a_desktop_runc_line_gets_the_screen_folder_the_render_nodes_their_group_and_a_sized_shm() {
+        let nodes = [
+            RenderNode {
+                name: "renderD128".into(),
+                gid: 105,
+            },
+            RenderNode {
+                name: "renderD129".into(),
+                gid: 105,
+            },
+        ];
+        let line = screen_line(
+            &contract_line(""),
+            Path::new("/run/user/1990/intentic/screen/work"),
+            &nodes,
+        );
+        // Everything right after `run`, in one place; the image's own line follows untouched.
+        assert_eq!(
+            line[..7],
+            argv(
+                "run -v /run/user/1990/intentic/screen/work:/run/intentic/screen:ro \
+                 --device=/dev/dri/renderD128 --device=/dev/dri/renderD129 --group-add=105 --shm-size=3072m"
+            )[..]
+        );
+        assert_eq!(line[7..], contract_line("")[1..]);
+        // A node root owns needs no group; a machine with no GPU still gets the folder and /dev/shm.
+        let root_owned = [RenderNode {
+            name: "renderD128".into(),
+            gid: 0,
+        }];
+        let line = screen_line(&argv("run --memory 8g img"), Path::new("/s"), &root_owned);
+        assert_eq!(
+            line,
+            argv("run -v /s:/run/intentic/screen:ro --device=/dev/dri/renderD128 --shm-size=2048m --memory 8g img")
+        );
+        assert_eq!(
+            screen_line(&argv("run img"), Path::new("/s"), &[]),
+            argv("run -v /s:/run/intentic/screen:ro --shm-size=1024m img")
+        );
+    }
+
+    #[cfg(target_os = "linux")]
+    #[test]
+    fn only_a_sandbox_its_owner_lets_draw_gets_the_gpu() {
+        let node = || {
+            vec![RenderNode {
+                name: "renderD128".into(),
+                gid: 105,
+            }]
+        };
+        let allowed: std::collections::BTreeSet<String> = ["home".to_string()].into();
+        assert_eq!(gpu_for("home", &allowed, node), node());
+        assert_eq!(gpu_for("work", &allowed, node), Vec::new());
+        assert_eq!(gpu_for("home", &Default::default(), node), Vec::new());
+    }
+
+    #[cfg(target_os = "linux")]
+    #[test]
+    fn a_kata_line_and_a_server_edition_get_no_gpu_and_no_shm() {
+        let dir = tempfile::tempdir().unwrap();
+        let paths = Paths::under(dir.path());
+        std::fs::create_dir_all(paths.release().parent().unwrap()).unwrap();
+        // The machine has a render node, so withholding it is the policy's doing.
+        let dri = dir.path().join("dev/dri");
+        std::fs::create_dir_all(&dri).unwrap();
+        std::os::unix::fs::symlink("/dev/null", dri.join("renderD128")).unwrap();
+        assert_eq!(render_nodes(&paths).len(), 1);
+        std::fs::write(paths.release(), r#"{"edition":"desktop"}"#).unwrap();
+        let kata = with_kata(&contract_line(""));
+        assert_eq!(screen_mount(kata.clone(), &paths), kata);
+        std::fs::write(paths.release(), r#"{"edition":"server"}"#).unwrap();
+        let runc = contract_line("");
+        assert_eq!(screen_mount(runc.clone(), &paths), runc);
+    }
+
+    #[cfg(target_os = "linux")]
+    #[test]
+    fn only_render_nodes_that_are_character_devices_are_read() {
+        use std::os::unix::fs::MetadataExt;
+        let dir = tempfile::tempdir().unwrap();
+        let paths = Paths::under(dir.path());
+        assert!(render_nodes(&paths).is_empty());
+        let dri = dir.path().join("dev/dri");
+        std::fs::create_dir_all(dri.join("by-path")).unwrap();
+        for name in ["renderD128", "card0", "renderD"] {
+            std::os::unix::fs::symlink("/dev/null", dri.join(name)).unwrap();
+        }
+        std::fs::write(dri.join("renderD129"), "not a device").unwrap();
+        let gid = std::fs::metadata("/dev/null").unwrap().gid();
+        assert_eq!(
+            render_nodes(&paths),
+            vec![RenderNode {
+                name: "renderD128".into(),
+                gid
+            }]
+        );
+        for (name, render) in [
+            ("renderD128", true),
+            ("renderD7", true),
+            ("card0", false),
+            ("card1", false),
+            ("renderD", false),
+            ("renderD12x", false),
+            ("by-path", false),
+        ] {
+            assert_eq!(is_render_node(name), render, "{name}");
+        }
+    }
+
+    #[cfg(target_os = "linux")]
+    #[test]
+    fn shm_is_a_quarter_of_the_memory_cap_between_one_and_four_gib() {
+        for (line, size) in [
+            ("run --memory 12g img", Some("3072m")),
+            ("run --memory=12288m img", Some("3072m")),
+            ("run -m 6g img", Some("1536m")),
+            ("run --memory 12GB img", Some("3072m")),
+            ("run --memory 4g img", Some("1024m")),
+            ("run --memory 2g img", Some("1024m")),
+            ("run --memory 64g img", Some("4096m")),
+            ("run img", Some("1024m")),
+            ("run --memory lots img", Some("1024m")),
+            // The image's line sized it itself: left alone.
+            ("run --shm-size 2g --memory 12g img", None),
+            // A memory flag after the image is the container's own argument.
+            ("run img --memory 64g", Some("1024m")),
+        ] {
+            assert_eq!(shm_size(&argv(line)).as_deref(), size, "{line}");
+        }
+        assert_eq!(bytes_of("1024"), Some(1024));
+        assert_eq!(bytes_of("1k"), Some(1024));
+        assert_eq!(bytes_of("g"), None);
+        assert_eq!(bytes_of("1.5g"), None);
     }
 
     /// A run line in the shape the run contract prints (_shared/sandbox-run sandboxRunArgv), with `extra` among its

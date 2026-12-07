@@ -6775,6 +6775,7 @@
         },
         "environment": {
             "approveOne": "Die Genehmigung fügt nur diese Schritte für {tool} hinzu; alles andere wartet weiter auf seiner eigenen Karte.",
+            "removeOne": "Die Genehmigung nimmt diese Schritte für {tool} aus dem Sandbox-Image: Hier ist es schon deinstalliert, und der nächste Neubau lässt es weg.",
             "approve": "Genehmigen",
             "rebuildToFinish": "Genehmigt. {tool} kommt beim nächsten Neubau der Sandbox an.",
             "openRebuild": "Neu bauen"
@@ -14595,6 +14596,8 @@
             "shortcut": "Super+{number}",
             "desktop": "Schreibtisch",
             "desktopShortcut": "Super+D",
+            "hasKeyboard": "Hat die Tastatur",
+            "windowOwner": "Dieses Fenster gehört zu {name}",
             "update": "Ein Update ist bereit",
             "offline": "Offline",
             "wired": "Kabelnetzwerk",
@@ -14603,7 +14606,16 @@
             "muted": "Ton aus",
             "volume": "Ton {percent} %",
             "battery": "Akku {percent} %",
-            "charging": "Lädt, {percent} %"
+            "charging": "Lädt, {percent} %",
+            "apps": "Apps",
+            "appsSearch": "Apps suchen",
+            "appsAsking": "Deine Sandboxes werden nach ihren Apps gefragt…",
+            "appsNoneMayDraw": "Noch darf keine Sandbox auf diesem Computer Fenster auf seinem Bildschirm zeigen. Erlaube es einer unter Dieser Computer, Sandbox-Fenster.",
+            "appsLetDraw": "Dieser Computer öffnen",
+            "appsNone": "Die Sandboxes, die hier Fenster zeigen dürfen, haben keine Apps mit Fenster installiert.",
+            "appsNoMatch": "Keine App passt zu „{query}“.",
+            "appIn": "In {sandbox}",
+            "appDrivable": "ihr Agent kann diesen Browser bedienen"
         }
     },
     "terminal": {

@@ -38,7 +38,8 @@ const CONNECT_SCHEMA: McpToolSchema = {
     title: "Connect to an app",
     description:
         "Point this server's browser tools at a Chromium-based app running in this sandbox (an Electron app you build or " +
-        "run on the sandbox's desktop, or a Chromium you started) through its DevTools port, so browser_snapshot, " +
+        "run on the sandbox's desktop, a Chromium you started, or a browser this sandbox shows on the owner's own screen, " +
+        "whose port `on-screen --devtools` prints) through its DevTools port, so browser_snapshot, " +
         "browser_click and the rest act on the app's windows by ref instead of on desktop pixels. Start the app with " +
         "`--remote-debugging-port=<port>` first (an app already running must be quit and started again with it; as root " +
         "Electron also needs `--no-sandbox`), for example `DISPLAY=<the desktop's display> npx electron . " +

@@ -521,10 +521,12 @@
         },
         "windows": {
             "title": "Sandbox windows",
-            "lead": "Let a sandbox open its own windows on this screen. Each one has an amber frame with the sandbox's name and never covers the whole screen. Every sandbox is off until you turn it on.",
+            "lead": "Let a sandbox open its own windows on this screen, each in an amber frame with the sandbox's name that never covers the whole screen. One you use yourself, like your everyday browser, can work like your own apps instead: ready to type into, full screen, no frame. Ctrl+Alt+Delete always brings back the bar. Every sandbox is off until you turn it on.",
             "paused": "Sandbox windows are paused for a moment and come back on their own.",
             "none": "There are no sandboxes on this computer yet.",
             "switch": "Let {name} show windows on this screen",
+            "ownApps": "Works like my own apps",
+            "ownAppsSwitch": "Let {name} work like your own apps",
             "drawing": "Can show windows now",
             "allowed": "Allowed, shows windows while it runs",
             "off": "Off",

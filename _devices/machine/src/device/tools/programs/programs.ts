@@ -10,7 +10,7 @@ import type { Desktop, WindowInfo } from "@intentic/desktop-automation";
 import { commandLineOf } from "@intentic/sandbox-contract/policy/device-programs";
 import type { DeviceScopes } from "@intentic/sandbox-contract/schemas/capabilities";
 import { assertPath, assertScope, ScopeError } from "../../policy.js";
-import { assertNoSandboxPower, destructiveClasses, destructiveRefusal, markedAsAgentCommand } from "../shell.js";
+import { assertNoSandboxPower, assertNoScreenTrust, destructiveClasses, destructiveRefusal, markedAsAgentCommand } from "../shell.js";
 import { waitForEarlyExit, waitForEnd } from "./app-wait.js";
 import { inRuns, listArtifacts, sandboxRunsDir } from "./artifacts.js";
 import { askThenForce, descendantsOf, processRows, snapshotTree, type StopOutcome } from "./process-tree.js";
@@ -266,6 +266,7 @@ const assertAsCommand = (program: string, args: readonly string[], scopes: Devic
         throw new ScopeError(destructiveRefusal(destructive));
     }
     assertNoSandboxPower(commandLine, scopes);
+    assertNoScreenTrust(commandLine);
 };
 
 // The program as given resolved to a path where it is one, and the switch that covers starting it.

@@ -15,7 +15,7 @@ import { repoRoot } from "@intentic/constants/node";
 import type { Capability } from "@intentic/sandbox-contract/schemas/capabilities";
 import { DEFAULT_PRIVACY_SHIELD } from "@intentic/sandbox-contract/schemas/privacy";
 import type { EnvironmentDrift } from "@intentic/sandbox-contract/schemas/environment";
-import type { Need, NeedTold } from "@intentic/sandbox-contract/schemas/needs";
+import type { Need, NeedAsk, NeedTold } from "@intentic/sandbox-contract/schemas/needs";
 import { sha256Hex } from "@intentic/sandbox-contract/tunnel-ids";
 import { unstubbed } from "@intentic/testing";
 import type { Services } from "../composition.js";
@@ -26,6 +26,7 @@ import { createNeeds, type Needs } from "../needs/needs.js";
 import { PROVIDER_MODULES } from "../runtimes/runtime-table.js";
 import { memoryNeedsStore } from "../needs/needs-store.testing.js";
 import { readWorkspaceFile, removeWorkspacePath, writeWorkspaceFile } from "../workspace/files/workspace-files.js";
+import { APP_MARKER, appDeclaration, appSteps, declareApp, removeApp } from "./apps/apps.js";
 import { createDriftSweep } from "./drift-sweep.js";
 import { approveDraft, approveEnvironment, decideRuntimeInstall, draftsDir, proposalPath, proposeDraft, readEnvironment, rejectDraft, rejectEnvironment, removeFromEnvironment, toolStanding } from "./environment.js";
 import { approvedPath, composeEnvironment, customPath } from "./overlay.js";
@@ -106,6 +107,9 @@ const world = (): World => {
         reject: (tool) => rejectDraft(services, tool),
         standing: (subject) => toolStanding(services, subject),
         composedHash: async () => (await composeEnvironment(services))?.hash,
+        declareApp: (manager, name, conversationId) => declareApp(services, manager, name, conversationId),
+        appDeclaration: (name) => appDeclaration(services, name),
+        removeApp: (name) => removeApp(services, name),
     });
     const told: World["told"] = [];
     let next = 0;
@@ -459,5 +463,67 @@ describe("a draft the daemon wrote and the owner threw away stays thrown away", 
         await sweep(taken).refresh();
         expect(await readWorkspaceFile(join(taken.services.workspace.root, REVISION))).toBeUndefined();
         expect(await readWorkspaceFile(customPath(taken.services))).not.toContain("rm -rf /var/lib/apt/lists");
+    });
+});
+
+// `environment install gimp` once the CLI has installed it live: the daemon writes the steps, files them through the
+// same card, and the ledger marks it asked for by name, so the sweep's recurrence drafting leaves it alone. `environment
+// remove gimp` takes approved steps out on a card of its own, and withdraws a proposal nobody approved on the spot.
+describe("an app installed by name is declared like any tool, and comes back out the same way", () => {
+    const DRIFT: EnvironmentDrift = { bornAt: 0, at: 0, apt: ["gimp"], paths: [] };
+    const DRAFT = join(STATE_DIR, "config", "environment.d", "gimp.Dockerfile");
+    const app = async (w: World, remove = false): Promise<Awaited<ReturnType<Needs["ask"]>>> => {
+        const asked: NeedAsk = remove ? { kind: "environment", tool: "gimp", app: "apt", remove: true } : { kind: "environment", tool: "gimp", app: "apt" };
+        return w.needs.ask({ raise: { ask: asked, wait: 0 }, conversationId: "conv-1", signal: new AbortController().signal });
+    };
+    const sweep = (w: World) =>
+        createDriftSweep({
+            workspace: w.services.workspace,
+            runtimeInstalls: w.services.runtimeInstalls,
+            conversations: { liveSessionIds: () => [] },
+            // SAFETY: the sweep logs through info and warn alone, which these two stand in for.
+            logger: { info: () => undefined, warn: () => undefined } as never,
+            probe: async () => DRIFT,
+        });
+
+    test("installed, approved and rebuilt: met, with no second draft from the sweep; removed: out of the overlay", async () => {
+        const w = world();
+        const raised = await app(w);
+        const card = "need" in raised ? raised.need : undefined;
+        expect(card?.title).toBe("Add gimp to the sandbox image");
+        expect(await readWorkspaceFile(join(w.services.workspace.root, DRAFT))).toBe(appSteps("apt", "gimp"));
+        expect((await w.services.runtimeInstalls.read()).installs).toEqual([
+            expect.objectContaining({ tool: "gimp", kind: "apt", sessions: ["conv-1"], explicitAt: expect.any(Number) }),
+        ]);
+        // A second session installing it too would earn an auto-draft for any other tool; this one already has its own.
+        await w.services.runtimeInstalls.record([{ kind: "apt", tool: "gimp" }], "apt-get install -y gimp", "conv-2", 2_000);
+        await sweep(w).refresh();
+        expect(await readWorkspaceFile(join(w.services.workspace.root, DRAFT))).toBe(appSteps("apt", "gimp"));
+        expect((await readEnvironment(w.services)).recurring).toBeUndefined();
+
+        await approveCard(w, card!);
+        await rebuild(w);
+        expect(await statuses(w, [card!.id])).toEqual(["met"]);
+        expect(await readWorkspaceFile(customPath(w.services))).toContain(`${APP_MARKER} apt gimp`);
+
+        const removal = await app(w, true);
+        const removeCard = "need" in removal ? removal.need : undefined;
+        expect(removeCard?.title).toBe("Take gimp out of the sandbox image");
+        expect(removeCard?.subject).toMatchObject({ kind: "environment", tool: "gimp", app: "apt", remove: true });
+        expect((await approveCard(w, removeCard!)).status).toBe("met");
+        expect(await readWorkspaceFile(customPath(w.services))).not.toContain("gimp");
+        expect((await w.services.runtimeInstalls.read()).installs[0]?.explicitAt).toBeUndefined();
+        // Asked again, there is nothing left to take out.
+        expect(await app(w, true)).toMatchObject({ state: "met" });
+    });
+
+    test("a proposal nobody approved is withdrawn on the spot, and its copy coming back with a land asks nothing", async () => {
+        const w = world();
+        await app(w);
+        expect(await app(w, true)).toMatchObject({ state: "met", message: expect.stringContaining("proposal is withdrawn") });
+        expect(await readWorkspaceFile(join(w.services.workspace.root, DRAFT))).toBeUndefined();
+        expect((await readEnvironment(w.services)).proposal).toBeUndefined();
+        await writeWorkspaceFile(join(w.services.workspace.root, DRAFT), appSteps("apt", "gimp"));
+        expect((await readEnvironment(w.services)).proposal).toBeUndefined();
     });
 });

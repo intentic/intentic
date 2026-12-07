@@ -26,6 +26,7 @@ import {
     StorageReportSchema,
 } from "../schemas/metrics.js";
 import { OkSchema } from "../schemas/shared.js";
+import { ScreenAppIdParamSchema, ScreenAppsSchema } from "../schemas/screen-apps.js";
 import {
     DaemonSessionSchema,
     InfoSchema,
@@ -452,6 +453,30 @@ export const systemContract = {
                 "Whether the sandbox's desktop is up, which display it is, and which windows are open on it. The live picture of it, or of one window on it, comes over a separate socket; this says whether there is anything to see.",
         })
         .output(SystemDesktopSchema),
+    // THE OWNER'S SCREEN, NOT THE SANDBOX'S OWN DESKTOP (2026-12-07): on Intentic OS's desktop edition, the apps this sandbox
+    // can show there, which the OS shell's launcher lists from every sandbox, and the press that starts one. The owner's
+    // alone: what they start draws on the screen they sit at, so no control token reaches either.
+    screenApps: systemRoute
+        .route({
+            method: "GET",
+            path: "/system/screen/apps",
+            summary: "Apps this sandbox can show on your screen",
+            description:
+                "The graphical apps installed in this sandbox, from their desktop entries (the system's, the sandbox user's own, Flatpak's), each with its icon, and whether this sandbox may draw on the screen of the computer it runs on now. Entries that ask not to be shown, and terminal programs, are left out.",
+        })
+        .meta({ floor: "maintainer" })
+        .output(ScreenAppsSchema),
+    launchScreenApp: systemRoute
+        .route({
+            method: "POST",
+            path: "/system/screen/apps/{id}/launch",
+            summary: "Start an app on your screen",
+            description:
+                "Starts one of this sandbox's apps on the screen of the computer it runs on, in a window framed in amber with the sandbox's name. Refused, saying why, while the owner does not let this sandbox draw there. A Chromium-family browser gets a profile of its own and a DevTools port on the sandbox's loopback, so the sandbox's agent can drive that window.",
+        })
+        .meta({ floor: "maintainer" })
+        .input(ScreenAppIdParamSchema)
+        .output(OkSchema),
     // In-process and spawned alike: the board draws each under the card of the conversation that started it, and a chat
     // draws it on the card of the call that started it. Pushed through the `subagents` runtime domain, never polled. A
     // subagent's work is read where it lives: an in-process one's on its delegation's card in its parent's record, a

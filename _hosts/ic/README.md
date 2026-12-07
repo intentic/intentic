@@ -572,11 +572,28 @@ flowchart LR
   the slug as app id and the full container id as instance id, never an unrestricted Wayland socket. A held close
   endpoint revokes new connections when the container stops or the service dies. Missing sockets and replacement
   containers get fresh listeners. `ic os screen status --json` returns `{available, reason, sandboxes: [{slug,
-  allowed, socket}]}` and checks the service's live file lock, so stale files do not claim availability. On desktop
+  allowed, trusted, socket}]}` (the contract's `IntenticOsScreenStatusSchema`) and checks the service's live file
+  lock, so stale files do not claim availability. **Trusted sandboxes (2026-12-07):** `ic os screen allow <slug>
+  --trusted` adds the slug to `trusted` beside `allowed` in the same file (`Grants`; a file without `trusted` trusts
+  none, and `allowed()` still returns every slug that may draw, which is what the run policy's GPU follows). A trusted
+  sandbox's listener is registered under engine `dev.intentic.trusted-sandbox` (both engines live in sway-ipc, which
+  the desktop app shares); the service leaves its windows' fullscreen alone, closes the trusted engine's windows once
+  trust is withdrawn, and re-registers the socket when the tier changes. `allow` without `--trusted` puts a trusted
+  sandbox back in the frame. `--trusted` is refused when `INTENTIC_AGENT_COMMAND=1` (the machine agent's mark on
+  every command it starts): a hint for an agent that means well, not a boundary. When a sandbox that runs is let draw,
+  `ic` says its graphics card arrives with its next recreate (`ic sandbox update <slug>`). A test holds the image's sway
+  rules (`50-sandbox-windows.conf`) to the two engines and the attention key's flags. On desktop
   edition only, `os/policy.rs` creates `/run/user/1990/intentic/screen/<slug>` (0700, intentic) before Docker and
   mounts the directory read-only at `/run/intentic/screen` in connect, recreate and runner run lines, so allowing a
-  sandbox later needs no recreate. Kata skips it (with a warning when the owner allowed it) because a Unix socket
-  cannot cross the VM boundary; `screen::shares_sockets` is the one answer the policy and the service both use. Windows
+  sandbox later needs no recreate. The same lines get `--shm-size` of a quarter of the line's `--memory`, 1 to 4 GiB,
+  and, for a sandbox the owner already lets draw when the line is built, `--device` for each of the machine's render nodes
+  (`/dev/dri/renderD*`, never `card*`) and `--group-add` for the group owning them (`screen_line`), because the GPU and `/dev/shm`, not the socket, were what kept apps
+  there from native speed (measured on z440 on 2026-12-06, [_hosts/README.md](../README.md#sandbox-windows)); a
+  sandbox created earlier, or let draw after it was created, gets them at its next recreate. The GPU is kernel driver
+  surface a sandbox needs only to draw, so one never let draw does not get it. Kata skips all of it (with a warning when the owner allowed
+  it) because a Unix socket cannot cross the VM boundary; `screen::shares_sockets` is the one answer the policy and the
+  service both use. No sound socket is served: PipeWire 1.6 cannot make one playback-only against a hostile client
+  ([os.md](../../docs/architecture/os.md#not-done-yet)). Windows
   and macOS compile without the Linux-only Wayland dependencies. See the [OS image's protocol restrictions](../../_hosts/os-image/README.md#sandbox-window-boundary).
 - **Intentic OS (2026-10-13).** On a machine whose image carries `/usr/lib/intentic-os/release.json`
   ([_hosts/README.md](../../_hosts/README.md)), `ic os` is the one door through which the OS changes, and its callers read
@@ -598,7 +615,9 @@ flowchart LR
   the output on both, and leaves `/var/lib/intentic-os/paired` once that succeeds. `INTENTIC_OS_ROOT` puts every
   one of these paths under another folder, for tests.
   On the desktop edition, `ic os bar` streams i3bar JSON with optional attention, network, sound and update
-  readers; clicks only navigate through `intentic://shell`. `ic os lock status --json`, `set-pin`, `off` and
+  readers; clicks only navigate through `intentic://shell`. Its first block names the sandbox whose window has the
+  keyboard, read from sway's tree at each window or workspace event by the security context sway attests (amber for
+  an ordinary sandbox, plain for a trusted one), and is absent for the system's own windows. `ic os lock status --json`, `set-pin`, `off` and
   `idle <minutes>` control the optional screen lock. A PIN of 4–12 digits arrives on stdin and is kept as a salted
   PBKDF2 hash in `/var/lib/intentic-os/screen-lock/` (the `intentic` user's alone), never as an account password
   and never in the settings. `ic os lock check` is what the lock screen asks, through pam_exec in

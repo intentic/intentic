@@ -73,8 +73,8 @@ machine that is not Intentic OS (no `/usr/lib/intentic-os/release.json`).
 | `ic os health [--wait <s>]` | The boot's health verdict; exit 0 when healthy (greenboot calls it) | docker |
 | `ic os pair` | First boot: waits for a setup code on the console and on a LAN page, then `ic sandbox connect` | docker |
 | `ic os screen serve` | Desktop sway session: serves restricted, labelled Wayland sockets for the running sandboxes the owner allowed, and holds their windows to the rules | intentic + docker |
-| `ic os screen status --json` | `{"available":bool,"reason":string\|null,"sandboxes":[{"slug","allowed":bool,"socket":bool}]}`; exit 4 on the server edition | no |
-| `ic os screen allow <slug>` / `deny <slug>` | Let a sandbox show windows on the screen, or stop it (closing any it has open); none may until allowed | no |
+| `ic os screen status --json` | `{"available":bool,"reason":string\|null,"sandboxes":[{"slug","allowed":bool,"trusted":bool,"socket":bool}]}`; exit 4 on the server edition | no |
+| `ic os screen allow <slug> [--trusted]` / `deny <slug>` | Let a sandbox show windows on the screen, in the amber frame or (`--trusted`) as the owner's own apps, or stop it (closing any it has open); none may until allowed. `--trusted` is refused from a command an agent started | no |
 | `ic os network status --json` | How the machine is online: `{"connected", "kind": "wifi"\|"ethernet"\|"none", "name", "signal"}` | no |
 | `ic os network wifi list --json` | Scans, then the networks in reach: `{"adapter", "enabled", "networks": [{"ssid", "signal", "secured", "known", "active"}]}` | polkit rule |
 | `ic os network wifi connect [--password-stdin] -- <ssid>` | Joins a network; a password only on stdin. Exit 5 when it needs one, or refused the one given | polkit rule |
@@ -213,14 +213,63 @@ never write into the session's runtime folder. Server editions and other operati
 containers receive no mount (and a warning, if their owner allowed them): Unix sockets cannot cross their VM
 boundary; waypipe over vsock is future work.
 
+The same run line carries what an app on the screen needs to run at native speed (2026-12-06), for a sandbox the owner
+already lets draw when the line is built (one let draw later gets it at its next recreate): every DRM render node
+of the machine (`/dev/dri/renderD*`; never the `card*` nodes, which can set display modes), `--group-add` for the
+group that owns them, and a `/dev/shm` of a quarter of the sandbox's memory cap, 1 to 4 GiB, where Docker gives
+64 MB (shm pages count toward the cap either way). Measured on z440 on 2026-12-06 (Debian 13, Quadro P2000 on nouveau,
+headless sway 1.10, Chromium on Wayland animating 2,500 canvas particles): crossing the sandbox boundary costs nothing
+by itself (a Wayland round trip of 13–15 µs inside the compositor's container and out of it), but without the GPU and
+with 64 MB of `/dev/shm` the p95/p99 frame took 19–21/22–23 ms against 16.7/16.8 ms natively, a key reached the page
+4.6 ms after it was sent against 0.6–1.5 ms, and there was no WebGL; with both, 16.4/16.8–17.5 ms and 0.7 ms, WebGL
+on Mesa. Kata containers get none of it, as they get no socket, and server editions get none. A sandbox created
+before this gets it at its next recreate. NVIDIA's proprietary driver is out of scope: it has no Mesa render path.
+
+There is no sound for those apps yet. PipeWire 1.6's way to restrict a client, a pipewire-pulse address with
+`client.access = "restricted"`, cannot hold a hostile one, so no sound socket is served rather than an unrestricted
+one; [os.md](../docs/architecture/os.md#not-done-yet) has the exact reason.
+
 The service holds every sandbox window to its rules itself, rather than leaving them to the app on screen: it watches
 sway's window events and takes back fullscreen at once, closes the windows of a sandbox whose owner has stopped letting
 it draw, closes every socket while it cannot watch sway, and refuses to serve on a sway older than 1.11, which could not
 mark the windows.
 
+A sandbox the owner uses themselves, like the one with their everyday browser, can be **trusted** (2026-12-07): the
+card's second switch, or `ic os screen allow <slug> --trusted`, which adds it to `trusted` beside `allowed` in the same
+file (a file without `trusted`, as every older `ic` wrote it, trusts none, and an older `ic` reading the new file lets
+the same sandboxes draw, all framed). The service registers a trusted sandbox's listener under the security-context
+engine `dev.intentic.trusted-sandbox` instead of `dev.intentic.sandbox`; sway attests that engine on every window from
+the socket and no client can claim it, so the sway rules tell the tiers apart by it. A trusted sandbox's windows open
+with the keyboard, may go fullscreen (the service leaves it) and wear a 1-pixel frame with no title. Sway has one set of
+frame colours for every window, so that hairline is the same amber. Withdrawing trust closes the windows drawn through
+the trusted listener (a Wayland connection keeps its context for as long as it lives), and the app draws again framed
+once it reconnects. Trusting an already-allowed sandbox changes its socket at once, but windows it already shows keep
+the frame until the app showing them is started again.
+
+Since the frame no longer tells the system's windows from a trusted sandbox's, **Ctrl+Alt+Delete** is the attention
+key: a sway binding with `--inhibited` and `--locked`, so it works while any window holds the keyboard shortcuts (sway
+withholds that protocol from sandboxes in the first place) and on the lock screen. It takes every sandbox window out of fullscreen, and the desktop app brings its own window, which draws
+the bar and the shell, to the Space on screen and gives it the keyboard. On the lock screen it leaves the real one
+standing and takes a window pretending to be one out of fullscreen, so pressing it before typing the PIN is always safe.
+No sandbox can press it: none gets a virtual keyboard, and the machine agent's input tools refuse the chord. The bar
+names the sandbox whose window has the keyboard, by the same attested metadata: the app-drawn bar shows its logo and
+name before the clock, and `ic os bar` adds a block for it.
+
+Only the owner grants trust. The desktop app's local window runs the verb (the workspace's remote page has no way to
+it), `ic` refuses `--trusted` from a command marked `INTENTIC_AGENT_COMMAND=1`, no machine-agent tool sets it, and the
+machine agent's command doors (`run_command`, `app_start`, `open`, typed text) refuse a command that grants it or names
+`screen-allowed.json`, whatever the device's switches. That holds an agent that means well; an agent whose owner gave it
+"Run commands" already reaches what the `intentic` user can, Docker included, and could write the file by a route the
+scan cannot read. With "Use the mouse and keyboard" on, an agent can also press the card's switch on the screen.
+
 Inside the sandbox, `on-screen <command>` runs a native Wayland app on the owner's screen. Its amber titlebar names
 the sandbox using compositor-supplied metadata, and it starts tiled. The sandbox's desktop tools can still see only
-its own virtual desktop, so agents are told to check the app there first. Missing security-context-v1 support is an
+its own virtual desktop, so agents are told to check the app there first. The one exception is a Chromium-family
+browser it shows (2026-12-07): `on-screen` gives it a profile in the workspace and a DevTools port on the sandbox's
+loopback, so the sandbox's agent can drive that window with `browser_connect`. Nothing else on the screen is visible to
+it, and the port never reaches the compositor. The daemon's `system.screenApps` lists the sandbox's desktop entries for
+the screen's launcher, and `system.launchScreenApp` starts one through `on-screen`
+([sandbox README](../_sandbox/sandbox/README.md)). Missing security-context-v1 support is an
 error, never a reason to expose the unrestricted display. The [image README](os-image/README.md#sandbox-window-boundary)
 lists the protocols sway withholds and the remaining limits.
 

@@ -2,7 +2,8 @@
 // The in-sandbox environment command: put a tool the task needs into the sandbox image (docs/architecture/needs.md).
 // The steps are filed as a draft on the main tree at once, where the Environment card and a card in this chat both show
 // them, rather than waiting for this conversation's work to land; the owner approves that one tool, rebuilds, and the
-// conversation is continued once the running container has it.
+// conversation is continued once the running container has it. `install`, `remove` and `list` (environment-apps.mjs)
+// do the same for an app named by its Debian package, installing or removing it in this container first.
 //
 // In an isolated turn the draft this reads sits in the conversation's own checkout; once the daemon has filed it on the
 // main tree, the local copy is removed, or the land would carry the same file in a second time.
@@ -10,13 +11,15 @@
 import { createHash } from "node:crypto";
 import { existsSync, readdirSync, readFileSync, rmSync } from "node:fs";
 import { join } from "node:path";
+import { install, list, remove } from "./environment-apps.mjs";
 import { die, parseArgs, raise, WAIT_HELP } from "./needs-cli.mjs";
 
 const COMMAND = "environment";
 
 // Where the main tree is mounted in an isolated turn; its presence is what says this shell is in a worktree.
 const MAIN_TREE = "/mnt/intentic-main";
-const DRAFTS = join(".intentic", "config", "environment.d");
+const CONFIG = join(".intentic", "config");
+const DRAFTS = join(CONFIG, "environment.d");
 // The image's feature packs (image-packs/*.Dockerfile, shipped beside the daemon) and the content hash the base image
 // stamps for each one it bakes (src/image/packs.ts reads the same two). Overridable so a suite can point elsewhere.
 const PACKS = process.env.INTENTIC_PACKS_DIR ?? "/opt/sandbox/image-packs";
@@ -24,6 +27,18 @@ const PACK_STAMPS = process.env.INTENTIC_PACK_STAMPS_DIR ?? "/opt/packs";
 
 const USAGE = `environment — put a tool the task needs into the sandbox image
 
+  environment install <package> [--why "…"] [--wait <seconds>]
+                          an app by its Debian package name (\`apt-cache search <words>\` finds it): apt installs it
+                          into this container now, and the daemon files its step for the image at once, the same
+                          proposal \`propose\` makes, so a rebuild or recreate keeps it. Answers at once (exit 3
+                          while the owner has not approved it yet) unless --wait. Flathub apps are not offered:
+                          they cannot run inside a sandbox container without --privileged.
+  environment remove <package> [--why "…"] [--wait <seconds>]
+                          uninstalls an app \`install\` added, now, and takes its step back out: a proposal nobody
+                          approved is withdrawn on the spot; an approved one is taken out on a card (or by the
+                          owner's guardrails) like adding it was.
+  environment list        the apps \`install\` declared, approved or still proposed, and whether this container has
+                          each.
   environment propose <tool> [--file <path> | --file -] [--why "…"] [--wait <seconds>]
                           file the RUN/ENV steps for <tool> and ask the owner, on a card in this chat, to approve
                           them (under the owner's Comfort guardrails, \`guardrails\`, approved at once, without a
@@ -39,6 +54,11 @@ Approving and rebuilding are the owner's; the tool arrives when the container is
 continued then. Until then, say which parts wait on it rather than retrying.
 
 ${WAIT_HELP}`;
+
+// The main tree's config folder, where the daemon files drafts and keeps the approved section: what `list` and `remove`
+// read. Overridable so a suite can point at a workspace of its own.
+const mainConfig = () =>
+    join(process.env.INTENTIC_ENVIRONMENT_ROOT ?? (existsSync(MAIN_TREE) ? MAIN_TREE : (process.env.WORKSPACE_ROOT ?? process.cwd())), CONFIG);
 
 const draftPath = (tool) => join(process.cwd(), DRAFTS, `${tool.toLowerCase().replace(/[^a-z0-9._@+-]+/g, "-")}.Dockerfile`);
 
@@ -72,6 +92,13 @@ const stepsFrom = (tool, file) => {
 
 const main = async () => {
     const [command, ...args] = process.argv.slice(2);
+    if (command === "list") {
+        return list(mainConfig());
+    }
+    if (command === "install" || command === "remove") {
+        const { flags, rest } = parseArgs(COMMAND, args, { values: ["why", "wait"] });
+        return command === "install" ? install(rest[0], flags) : remove(rest[0], flags, mainConfig());
+    }
     if (command !== "propose") {
         process.stdout.write(`${USAGE}\n`);
         process.exit(command === undefined || command === "--help" || command === "-h" ? 0 : 2);

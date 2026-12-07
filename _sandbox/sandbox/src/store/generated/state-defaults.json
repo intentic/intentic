@@ -656,7 +656,7 @@
     "runnerReclaimHours": [
       {
         "value": 24,
-        "since": "unreleased"
+        "since": "v1.443.0"
       }
     ],
     "rustIncrementalOff": [

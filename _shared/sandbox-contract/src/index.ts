@@ -8,6 +8,7 @@ import { accountsContract } from "./contracts/accounts.contract.js";
 import { activityContract } from "./contracts/activity.contract.js";
 import { agentContract } from "./contracts/agent.contract.js";
 import { agentsContract } from "./contracts/agents.contract.js";
+import { appStateContract } from "./contracts/app-state.contract.js";
 import { approvalsContract } from "./contracts/approvals.contract.js";
 import { areasContract } from "./contracts/areas.contract.js";
 import { auditContract } from "./contracts/audit.contract.js";
@@ -72,6 +73,7 @@ export const sandboxContract: {
     activity: typeof activityContract;
     agent: typeof agentContract;
     agents: typeof agentsContract;
+    appState: typeof appStateContract;
     approvals: typeof approvalsContract;
     areas: typeof areasContract;
     audio: typeof audioContract;
@@ -130,6 +132,7 @@ export const sandboxContract: {
     activity: activityContract,
     agent: agentContract,
     agents: agentsContract,
+    appState: appStateContract,
     approvals: approvalsContract,
     areas: areasContract,
     audio: audioContract,

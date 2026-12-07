@@ -50,6 +50,7 @@ import { createBridgeHeads } from "./git/remote/bridge-heads.js";
 import { createPublicRoutes } from "./public/public.routes.js";
 import { createPagesRoutes } from "./agent/pages/pages.routes.js";
 import { createNetdiskRoutes } from "./netdisk/netdisk.routes.js";
+import { createAppStateRoutes } from "./app-state/app-state.routes.js";
 import { createPushRoutes } from "./push/push.routes.js";
 import { createSecretsRoutes } from "./secrets/secrets.routes.js";
 import { createStackGrantsRoutes } from "./secrets/stack-grants/stack-grants.routes.js";
@@ -157,8 +158,10 @@ const storageRoutes = (services: Services) => {
 };
 
 // What reaches into the owner's computers: a network disk through one (netdisk/), a person's remote screen and
-// terminals on one (hosts/remote/), and what this sandbox hears and sees of them (hosts/audio/, hosts/camera/).
+// terminals on one (hosts/remote/), and what this sandbox hears and sees of them (hosts/audio/, hosts/camera/). Beside
+// them, the snapshots of the owner's apps that run here, taken before agent turns, and their restore (app-state/).
 const computerRoutes = (services: Services) => ({
+    appState: createAppStateRoutes(services),
     netdisk: createNetdiskRoutes(services),
     remote: createRemoteRoutes(services),
     audio: createAudioRoutes(services),

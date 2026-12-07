@@ -352,6 +352,44 @@ export const IntenticOsImportPathSchema = z
     );
 export const IntenticOsScaleSchema = z.number().min(0.5).max(4);
 
+// THE SANDBOXES THAT MAY DRAW ON THIS SCREEN (desktop edition, ic's os/screen.rs). `ic os screen status --json`: whether
+// the screen service runs (`available`, and in words why not), and every sandbox on the machine: whether its owner lets
+// it draw (`allowed`), whether they trust it with their own apps (`trusted`, 2026-12-07: its windows open with the
+// keyboard, may go fullscreen and have no amber frame; never true without `allowed`; absent from an ic before the tier,
+// which trusts none), and whether it has a live socket to draw through now (`socket`). This computer's Sandbox windows
+// card reads exactly this (the desktop app's shell/screen.rs). Only the owner sets `trusted`: no agent's tool runs the
+// verb that does (policy/sandbox-power.ts `screenTrustCommands`).
+export const IntenticOsScreenSandboxSchema = z.object({
+    slug: IntenticOsSandboxSlugSchema,
+    allowed: z.boolean(),
+    trusted: z.boolean().optional(),
+    socket: z.boolean(),
+});
+export type IntenticOsScreenSandbox = z.infer<typeof IntenticOsScreenSandboxSchema>;
+export const IntenticOsScreenStatusSchema = z.object({
+    available: z.boolean(),
+    reason: z.string().nullable(),
+    sandboxes: z.array(IntenticOsScreenSandboxSchema),
+});
+export type IntenticOsScreenStatus = z.infer<typeof IntenticOsScreenStatusSchema>;
+
+// The sandbox whose window has the keyboard on Intentic OS's screen, as sway attests it from the window's security
+// context (never from what the window calls itself), which the desktop app hands the pages that draw the bar as the DOM
+// event `intentic-os-focus` (its shell/spaces.rs): its slug on this machine, its platform id where the app knows one
+// (null for a sandbox the account does not list), and whether its owner trusts it with their own apps. `sandbox` is null
+// while the system's own window, or none, has the keyboard. The bar names it (the web's shell/os/OsBar.vue), since a
+// trusted sandbox's windows wear no title saying whose they are.
+export const IntenticOsFocusSchema = z.object({
+    sandbox: z
+        .object({
+            slug: IntenticOsSandboxSlugSchema,
+            id: z.string().min(1).nullable(),
+            trusted: z.boolean(),
+        })
+        .nullable(),
+});
+export type IntenticOsFocus = z.infer<typeof IntenticOsFocusSchema>;
+
 /** A mode the way `ic os display set --mode` takes it: `1920x1080@60`, the rate to three decimals at most. */
 export const displayModeArg = (mode: IntenticOsDisplayMode): string => `${mode.width}x${mode.height}@${Number(mode.refresh.toFixed(3))}`;
 

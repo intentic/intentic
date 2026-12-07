@@ -2,6 +2,8 @@
 # fallback, which the app puts away once its page drawing the bar is up (`bar mode invisible`) and kiosk-app docks again
 # when the app exits.
 # Super+D shows the desktop, Super+1–9 opens the account's sandboxes, Super+0 this computer, Super+Space a new chat.
+# Ctrl+Alt+Delete, the attention key, takes every sandbox window out of fullscreen and brings back the bar, whatever holds
+# the keyboard (config.d/50-sandbox-windows.conf).
 # Nothing starts a terminal or a browser: the image has neither.
 
 output * bg #0b0b0f solid_color

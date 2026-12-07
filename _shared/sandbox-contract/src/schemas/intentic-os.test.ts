@@ -38,6 +38,8 @@ import {
     IntenticOsSoundOutputsSchema,
     IntenticOsSoundStatusSchema,
     IntenticOsWifiListSchema,
+    IntenticOsFocusSchema,
+    IntenticOsScreenStatusSchema,
     icOsRebootArgs,
     icOsRollbackArgs,
     icOsStatusArgs,
@@ -135,6 +137,8 @@ test("every settings answer in the golden reads back field for field", () => {
         drives: IntenticOsDrivesSchema,
         driveImportProgress: IntenticOsDriveImportProgressSchema,
         driveImport: IntenticOsDriveImportSchema,
+        screenStatus: IntenticOsScreenStatusSchema,
+        focus: IntenticOsFocusSchema,
     } as const;
     for (const [key, schema] of Object.entries(readers)) {
         const examples = GOLDEN[key];
@@ -155,6 +159,20 @@ test("the status bar's three shapes are exactly what it reads, and nothing loose
     expect(IntenticOsPowerStatusSchema.safeParse({ battery: true, percent: 101, charging: false }).success).toBe(false);
     expect(IntenticOsPowerStatusSchema.safeParse({ battery: true, percent: 80, charging: "yes" }).success).toBe(false);
     expect(IntenticOsPowerStatusSchema.safeParse({ battery: true, percent: 80 }).success).toBe(false);
+});
+
+test("a sandbox's screen row and the focused window's owner read only a real slug, and trust never without its shape", () => {
+    const row = { slug: "home", allowed: true, trusted: true, socket: true };
+    expect(IntenticOsScreenStatusSchema.parse({ available: true, reason: null, sandboxes: [row] }).sandboxes[0]?.trusted).toBe(true);
+    // An ic from before the tier says nothing of trust, and is read as trusting none.
+    expect(IntenticOsScreenStatusSchema.parse({ available: true, reason: null, sandboxes: [{ slug: "home", allowed: true, socket: false }] }).sandboxes[0]?.trusted).toBeUndefined();
+    for (const bad of [{ ...row, slug: "../home" }, { ...row, trusted: "yes" }, { ...row, allowed: undefined }]) {
+        expect(IntenticOsScreenStatusSchema.safeParse({ available: true, reason: null, sandboxes: [bad] }).success, JSON.stringify(bad)).toBe(false);
+    }
+    expect(IntenticOsFocusSchema.safeParse({ sandbox: { slug: "a..b", id: null, trusted: false } }).success).toBe(false);
+    expect(IntenticOsFocusSchema.safeParse({ sandbox: { slug: "home", id: "", trusted: false } }).success).toBe(false);
+    expect(IntenticOsFocusSchema.safeParse({ sandbox: { slug: "home", id: null } }).success).toBe(false);
+    expect(IntenticOsFocusSchema.safeParse({}).success).toBe(false);
 });
 
 test("the exit codes a caller tells apart are distinct", () => {

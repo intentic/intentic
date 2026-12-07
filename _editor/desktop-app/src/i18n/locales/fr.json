@@ -521,10 +521,12 @@
         },
         "windows": {
             "title": "Fenêtres des sandboxes",
-            "lead": "Autorisez une sandbox à ouvrir ses propres fenêtres sur cet écran. Chacune porte un cadre ambre avec le nom de la sandbox et ne couvre jamais tout l’écran. Chaque sandbox reste désactivée tant que vous ne l’activez pas.",
+            "lead": "Autorisez une sandbox à ouvrir ses propres fenêtres sur cet écran, chacune dans un cadre ambre portant le nom de la sandbox, qui ne couvre jamais tout l’écran. Une sandbox que vous utilisez vous-même, comme votre navigateur de tous les jours, peut à la place fonctionner comme vos propres applications : prête à la saisie, en plein écran, sans cadre. Ctrl+Alt+Suppr ramène toujours la barre. Chaque sandbox reste désactivée tant que vous ne l’activez pas.",
             "paused": "Les fenêtres des sandboxes sont suspendues un instant et reviennent d’elles-mêmes.",
             "none": "Il n’y a encore aucune sandbox sur cet ordinateur.",
             "switch": "Autoriser {name} à afficher des fenêtres sur cet écran",
+            "ownApps": "Fonctionne comme mes propres applications",
+            "ownAppsSwitch": "Laisser {name} fonctionner comme vos propres applications",
             "drawing": "Peut afficher des fenêtres maintenant",
             "allowed": "Autorisée, affiche des fenêtres quand elle tourne",
             "off": "Désactivée",

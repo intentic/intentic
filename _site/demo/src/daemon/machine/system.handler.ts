@@ -1,3 +1,5 @@
+import { refuse } from "@intentic/contract-serve";
+import type { ScreenApps } from "@intentic/sandbox-contract/schemas/screen-apps";
 import type { Info } from "@intentic/sandbox-contract/schemas/system";
 import { closeOwnBrowser, closeOwnTab, OWN_SESSION, openOwnBrowser, ownSession } from "../../browser";
 import { DESK_SANDBOX_NAME } from "../../fixture/desk";
@@ -27,6 +29,24 @@ const info: Info = {
     version: `demo`,
     latest: `demo`,
     updateAvailable: false,
+};
+
+// THE APPS THIS SANDBOX CAN SHOW ON ITS OWNER'S SCREEN, for Intentic OS's launcher (the editor's shell/os/OsLauncher.vue):
+// a browser its agent can drive, a few desktop apps with icons of their own, one with none, and one that ends as it starts
+// (an X11-only app finds no display there), so the launcher's refusal is seen too.
+const appIcon = (ground: string, glyph: string): string =>
+    `data:image/svg+xml,${encodeURIComponent(`<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 48 48"><rect x="4" y="4" width="40" height="40" rx="10" fill="${ground}"/>${glyph}</svg>`)}`;
+const screenApps: ScreenApps = {
+    drawing: true,
+    reason: null,
+    apps: [
+        { id: `_browser`, name: `Chromium`, note: `This sandbox's web browser`, drivable: true, icon: appIcon(`#1a73e8`, `<circle cx="24" cy="24" r="11" fill="none" stroke="#fff" stroke-width="4"/><circle cx="24" cy="24" r="4" fill="#fff"/>`) },
+        { id: `org.gimp.GIMP`, name: `GNU Image Manipulation Program`, note: `Image Editor`, drivable: false, icon: appIcon(`#5c5543`, `<path d="M14 32l10-16 10 16z" fill="#f5c211"/>`) },
+        { id: `org.gnome.Calculator`, name: `Calculator`, note: `Calculator`, drivable: false, icon: appIcon(`#3d3846`, `<path d="M16 18h16M16 24h16M16 30h10" stroke="#fff" stroke-width="3" stroke-linecap="round"/>`) },
+        { id: `libreoffice-writer`, name: `LibreOffice Writer`, note: `Word Processor`, drivable: false, icon: appIcon(`#2a7fd4`, `<path d="M15 15h18v18H15z" fill="#fff"/><path d="M18 20h12M18 24h12M18 28h8" stroke="#2a7fd4" stroke-width="2"/>`) },
+        { id: `org.inkscape.Inkscape`, name: `Inkscape`, note: `Vector Graphics Editor`, drivable: false, icon: null },
+        { id: `display-im7.q16`, name: `ImageMagick (color depth=q16)`, note: `Display and edit image files`, drivable: false, icon: null },
+    ],
 };
 
 export const systemDoors = {
@@ -112,6 +132,13 @@ export const systemDoors = {
     searchSuggestions: (input) => demoSearchSuggestions(input),
     // The sandbox's own desktop, drawn and streamed in the page (desktop.ts): up, with its windows.
     desktop: () => desktopState(),
+    screenApps: () => screenApps,
+    launchScreenApp: async ({ id }) => {
+        await new Promise((resolve) => setTimeout(resolve, 600));
+        return id === `display-im7.q16`
+            ? refuse(`ImageMagick (color depth=q16) ended as it started: display-im7.q16: unable to open X server \`' @ error/display.c/DisplayImageCommand/412.`, 502)
+            : { ok: true as const };
+    },
     subagents: () => ({ sessions: deskEdition || demoQuiet() ? [] : inProcessSubagents(STARTED_AT) }),
     // The owner's say over taking updates by itself, and a release not to offer again (daemon/updates.ts).
     autoUpdate: (input) => configureAutoUpdate(input),

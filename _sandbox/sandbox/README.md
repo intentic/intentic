@@ -32,6 +32,7 @@ word “agent” in the UI.
 | Know who else changes a file, or held work the main line moved under | [files-in-flight.ts](src/conversations/files-in-flight.ts) | [drift](src/conversations/overlap/branch-drift.ts), [who is told](src/conversations/overlap/branch-drift-news.ts), [the fleet's view](src/conversations/recall/fleet-overlap.ts) |
 | Carry a conversation on by itself: a loop's rounds, or a turn stopped on a large context | [loops/loop-runner.ts](src/loops/loop-runner.ts) | [context stops](src/loops/context-continue.ts), [`agents loop` and `agents continue`](src/loops/fleet-loop.routes.ts), [what a round is told](src/loops/loop-brief.ts) |
 | Schedule or fire an automation | [automations/scheduler.ts](src/automations/scheduler.ts) | [admission and concurrency](src/automations/fire/automation-fire.ts), [wake execution](src/automations/fire/run-fire.ts), [fire options](src/automations/fire/fire-options.ts) |
+| Snapshot or restore the apps' state (browser profiles, app settings) | [app-state/app-state.ts](src/app-state/app-state.ts) | [what is taken](src/app-state/app-state-roots.ts), [the store](src/app-state/snapshot-store.ts), [retention](src/app-state/retention.ts), [what a restore changes](src/app-state/restore-plan.ts), [App-state snapshots](#app-state-snapshots) below |
 
 From the repository root, locate source first and then read the tests beside the owning seam:
 
@@ -59,7 +60,7 @@ value import closing a cycle between two of them fails too (standing ones: `_too
 | Layer | Holds | Directories |
 | --- | --- | --- |
 | foundation | storage, ports and primitives every other layer stands on; they know no subsystem | `store/` `seams/` `http/` `offload/` `netd/` `fences/` `speech/` `areas/` `workload/` `safety/` `tunnel/` `image/` `retry/` |
-| host | what the box itself offers: identity, secrets, files, git, processes, engines, the OS and its network | `auth/` `access/` `roles/` `secrets/` `guard/` `guardrails/` `git/` `workspace/` `derived/` `hashline/` `engines/` `terminal/` `processes/` `privacy/` `environment/` `peers/` `push/` `ports/` `exit/` `vpn/` `netdisk/` `usage/` `logs/` `rules/` `endpoints/` `trial/` `system/` `activity/` `audit/` `org/` |
+| host | what the box itself offers: identity, secrets, files, git, processes, engines, the OS and its network | `auth/` `access/` `roles/` `secrets/` `guard/` `guardrails/` `git/` `workspace/` `derived/` `hashline/` `engines/` `terminal/` `processes/` `privacy/` `environment/` `peers/` `push/` `ports/` `exit/` `vpn/` `netdisk/` `app-state/` `usage/` `logs/` `rules/` `endpoints/` `trial/` `system/` `activity/` `audit/` `org/` |
 | connections | what the owner connected: capabilities, browsers, devices, extensions, channels and published files | `capabilities/` `forge/` `browser/` `desktop/` `webext/` `phones/` `hosts/` `wallet/` `sandboxes/` `runners/` `scaffold/` `extensions/` `panels/` `public/` `share/` `account-routing/` `s2s/` `definition/` |
 | agent | the turn engine, its runtimes, conversations, transcripts and the code a turn runs | `agent/` `runtimes/` `conversations/` `sessions/` `execution/` |
 | orchestration | what starts and steers turns on its own: automations, loops, workflows, CI ingestion, needs, settings, and what reconciles the connections hub | `automations/` `compliance/` `loops/` `workflows/` `ci/` `links/` `needs/` `approvals/` `settings/` `portability/` `migrations/` `history/` `retention/` `hub/` |
@@ -1072,6 +1073,49 @@ flowchart LR
   and tell the agent to check the app on its own desktop first: the tools cannot see or screenshot the owner's
   screen. Sway labels each window with the sandbox slug in an amber titlebar. Debian trixie does not package
   `xwayland-satellite`, so `--x11` explains the limit and X11-only apps stay on the sandbox's virtual desktop.
+  (2026-12-06) Such an app draws on the computer's GPU. The host passes a sandbox that may draw its render nodes
+  (`/dev/dri/renderD*`) and a `/dev/shm` sized from its memory cap, where Docker's default is 64 MB; measured on z440
+  on 2026-12-06, those two, not the socket, were what kept Chromium there from native frame times and key latency,
+  and without the node it had no WebGL (`_hosts/README.md`, Sandbox windows). So when a render node the caller can open
+  is there, `on-screen` takes off the software-rendering pins the entrypoint sets for every process (`gpu-run
+  --software-env`), each only while it still holds the sandbox's value, and the app gets Mesa from the browser pack (EGL,
+  GL, GBM and VA-API; Vulkan is left out at 81 MB). It keeps the pins while GPU work is paused after a GPU reset, and
+  refuses the browser flags `gpu-run` refuses, since this is the GPU the owner's screen draws with. Only container root
+  runs `on-screen` today (neither a whole-workspace jail nor an agent domain binds `/run/intentic/screen` into the
+  `/run` of its own), and root opens the node whatever its mode; the host's `--group-add` covers a process that drops
+  to another user but keeps its groups. A jail (bubblewrap's `--dev`) and an agent domain
+  (`workload/domain/agent-domain-view.ts`, a tmpfs mounted over `/dev/shm`) each have a `/dev/shm` of their own, with
+  the kernel's default size and charged to the same memory cgroup, so `--shm-size` sizes neither and neither had the
+  64 MB limit. No sound reaches the owner's speakers: PipeWire 1.6 cannot make a socket playback-only against a hostile
+  client (`docs/architecture/os.md`).
+  (2026-12-07) The owner starts these apps from their screen's launcher too. `system.screenApps`
+  (`GET /system/screen/apps`) lists the graphical apps installed in the sandbox from their freedesktop desktop entries
+  (`desktop/desktop-entries.ts`, `desktop/screen-apps.ts`): the user's own `~/.local/share/applications` first, then
+  Flatpak's exports, then `XDG_DATA_DIRS`, where the first file of an id decides it, so a user's copy with `Hidden=true`
+  takes the system's off. Entries with `NoDisplay`, `Hidden`, `Terminal`, `OnlyShowIn` or a `TryExec` that is not
+  installed are left out. Each carries its icon as a data: URL (hicolor at 128 px down to 32 px, scalable SVG, then
+  pixmaps; PNG and SVG only, 96 KB at most). The sandbox's own Chromium, which Playwright installs with no entry, is
+  offered as `_browser` unless an installed Chromium has an entry of its own. The answer also says whether the
+  sandbox may draw now (its socket is there). `system.launchScreenApp` (`POST /system/screen/apps/{id}/launch`) runs the
+  entry's Exec, with its file and URL field codes dropped, through `bin/on-screen` in a process group of its own, so the
+  app outlives a daemon restart. While the sandbox may not draw it refuses with a sentence (412). An app that ends within
+  1.2 s with an error, such as an X11-only app or a flag `on-screen` refuses, is reported with its last words (502).
+  Both routes are maintainer-floored and reach no control token. The app's output goes to
+  `$TMPDIR/intentic-screen-apps/<id>.log`.
+  (2026-12-07) **The agent can drive a browser it shows there.** `on-screen` starts a Chromium-family browser
+  (`chromium`, `google-chrome`, `brave`, `microsoft-edge` and their channels, matched on the command's file name;
+  `on-screen chromium` is Playwright's build when no `chromium` is installed) with a profile of its own at
+  `.intentic/local/browser/_on-screen-<browser>/`. That folder is persisted with the workspace beside `_own`, watched by
+  nothing, and covered by the app-state snapshots, and a running browser holds a snapshot restore until it is closed.
+  It also passes `--remote-debugging-port=0`, so Chromium picks a loopback port and writes it into the profile's
+  `DevToolsActivePort`. `on-screen --devtools` prints `<browser> 127.0.0.1:<port>` for each such browser still running
+  (Chromium holds the profile's `SingletonLock` while it runs), and the `web` tools' `browser_connect` attaches to that
+  port, so the agent reads and acts on the window the owner sees, by ref. The browser also gets Wayland
+  (`--ozone-platform=wayland`), `--no-sandbox` as root as every browser here does, and no first-run prompts. Any of
+  these flags the caller passes is left as given. Electron apps and Flatpak browsers get none of it. That is the one
+  thing on the owner's screen an agent can read or drive: the desktop tools' text says so only while the socket is
+  there (`desktop/on-screen.ts` `ON_SCREEN_BROWSER`), and the port reaches that browser's windows inside the sandbox,
+  never the compositor. What the owner signs into in that window, the agent can act as.
 - Every MCP server the daemon hosts for a turn (its browser routers, the machines and browsers it was granted, its
   extension cards' endpoints, the desktop) is a mount at one door, `ALL /mcp/<name>` (`agent/tools/turn-mounts.ts`). Each
   turn holds a bearer of its own, leased the names it mounted and forgotten when the turn ends, and the door refuses
@@ -1798,6 +1842,118 @@ flowchart LR
 
 More: [subsystems](docs/subsystems.md) (how the parts connect), [environment](docs/env-contract.md) (what the daemon
 reads at start), [debugging](docs/debugging.md) (logs, diagnostics, state on disk).
+
+## The sandbox's environment
+
+A sandbox runs the Intentic image plus an overlay the daemon composes (`src/environment/overlay.ts`): the pinned
+`FROM`, the fragments of the capabilities turned on, and the owner-approved custom section
+(`.intentic/config/environment.custom.Dockerfile`). Nothing writes that section but an approval. A tool reaches it as
+one draft in `.intentic/config/environment.d/`, approved on a card in the chat or on the Environment card (at once,
+without a card, under Comfort guardrails), and is in the container after the next rebuild. Two ways file a draft:
+
+- **Recurrence**, for an agent's experiments. The command gate records every image-scoped install in the
+  runtime-install ledger (`runtime-installs.ts`); the drift sweep checks the live container really has it (`drift.ts`),
+  and once a second session installed it, `auto-drafts.ts` writes the step where it follows from the package name
+  alone (apt, cargo, rustup, npm, Playwright). One session is read as an experiment and drafts nothing.
+- **By name**, for an app someone asked for: `environment install <package>` (`bin/environment-apps.mjs`) apt-installs
+  a Debian package into the running container at once, then asks with the app instead of steps. The daemon writes
+  the step (`apps/apps.ts`: the drafter's own apt step under a `# intentic:app apt <package>` line) and files it like
+  `environment propose`, and the ledger marks the install explicit (`explicitAt`), so the drafter never drafts it a
+  second time and the card's runtime rows leave it out. `environment remove` uninstalls it and takes the step back out:
+  a draft nobody approved is withdrawn on the spot, an approved one goes on a card of its own, since approved steps
+  are the owner's. A package the image came with is uninstalled only when `environment install` declared it.
+  `environment list` reads the marked blocks on the main tree.
+
+Flathub apps are not offered (tested 2026-12-07, with `org.gnome.Calculator` in throwaway runc containers of
+`ghcr.io/intentic/sandbox:stable`). Flatpak installs them under the sandbox's run flags (`SYS_ADMIN`, `SYS_PTRACE`,
+Docker's default seccomp profile: `@intentic/sandbox-run`), but bubblewrap cannot start them. Each relaxation only
+moved the failure:
+
+| Run flags | What `flatpak run` said |
+| --- | --- |
+| the sandbox's own | `bwrap: loopback: Failed RTM_NEWADDR: No child processes`, then `error: ldconfig failed, exit status 256` |
+| `+ --cap-add=NET_ADMIN` | `bwrap: pivot_root: Operation not permitted` (the seccomp profile) |
+| `+ --security-opt seccomp=unconfined` too | `bwrap: cannot open /proc/sys/user/max_user_namespaces: Read-only file system` |
+| `--privileged` | runs (`gnome-calculator 51.1`) |
+
+A sandbox is `--privileged` only when a capability needs it (Docker's), which is why Flatpak apps do run in such a
+sandbox. Making every sandbox privileged for apps was rejected. What could unblock it without that: `NET_ADMIN`, a
+seccomp profile that admits bubblewrap's `pivot_root`, and a writable `/proc/sys/user` (`systempaths=unconfined`,
+untested), each a weakening of its own; or running Flathub apps on the host, outside any sandbox container.
+
+## App-state snapshots
+
+The apps a person uses in the sandbox keep state that no image rebuild brings back: browser profiles with their
+logins, app settings and app data. The daemon snapshots it before every agent turn, so the owner can undo what a turn
+did to it (`app-state/`, 2026-12-07). The `app-state` command ([bin/app-state](bin/app-state)) and the editor call the
+same routes (`/app-state/list`, `/app-state/take`, `/app-state/restore`, in sandbox-contract's
+`contracts/app-state.contract.ts`).
+
+```sh
+app-state list                                   # the kept snapshots, newest first
+app-state take --note "before the import"        # one now, beside the automatic ones
+app-state restore <id> --only browser --dry-run  # what a restore would change, and what holds it up
+```
+
+- What is taken ([app-state-roots.ts](src/app-state/app-state-roots.ts)): `browser`, every folder under
+  `/work/.intentic/local/browser/` where Chromium wrote `Local State` (the accounts' profiles, `_own` and
+  `_on-screen-<browser>`), and `config`, `data` and `flatpak`, which are `~/.config`, `~/.local/share` and
+  `~/.var/app`. Left out at any depth: the folders an app rebuilds (Chromium's `Cache`, `Code Cache`, `GPUCache`,
+  `CacheStorage`, crash dumps, downloaded models) and Chromium's `Singleton*` locks. Left out at the top: the daemon's
+  own stores beside the profiles (`_history`, `_bookmarks`, passkeys, recordings) and the agent tools' folders in home.
+  On this sandbox the browser root held 2.0 GB in 54k files, and a snapshot takes 43 MB in 1.7k of them.
+- When: before every turn, started with its preflight and awaited at the preflight's end (`stream-agent.ts`
+  `preflight`, clock stage `app-state`) for at most 20 s (`TURN_WAIT_MS`), after which the turn starts anyway. Also
+  hourly, by the `app-state-snapshot` chore, and before every restore. Every turn is covered, not only those given
+  the browser or the desktop, since any shell can delete `~/.config`. Turns that start together share one capture. Below 1 GB free on the history volume
+  none is taken, and `app-state list` shows why as `lastFailure`. Only the daemon holding the container's claim
+  (`system/boot/container-owner.ts`) writes the store. A guest, or a daemon an agent started, lists it and refuses the
+  rest, so it does not clear the owner's capture in progress or prunes by a clock of its own.
+- How ([snapshot-store.ts](src/app-state/snapshot-store.ts)): each snapshot is a whole tree under
+  `/history/app-state/snapshots/<id>/tree/<root>/` with a manifest beside it, built in `incoming/` and moved into place
+  once finished. A file whose size, mtime, mode and owner match the previous snapshot's is a hard link to that
+  snapshot's copy (rsync's `--link-dest`), so a snapshot costs the files that changed plus a directory entry per file,
+  and a live state equal to the newest snapshot writes nothing. A changed file is copied, never linked to the live
+  file, since apps rewrite their databases in place. The copy asks for a reflink (`COPYFILE_FICLONE`) and falls back
+  to a plain copy, and a file that moved while it was copied is copied again.
+- Which stay ([retention.ts](src/app-state/retention.ts)): the 10 newest, the newest of each hour for a day and of
+  each day for a week, all under 2 GiB counted once per inode, the oldest going first past it. The newest always stays.
+- Restore ([restore-plan.ts](src/app-state/restore-plan.ts)): each chosen root is made entry for entry what the
+  snapshot holds, by the same rule that calls a file unchanged. What a snapshot leaves out a restore leaves alone, so
+  caches stay. It is refused while any process in the container holds a file, or its working directory, under a root it
+  would rewrite, read from `/proc` ([open-files.ts](src/app-state/open-files.ts)): close the browser or the app first.
+  `--dry-run` answers the changes and the holders. A restore first snapshots the state it replaces (trigger
+  `restore`), so restoring that one undoes it. Each file is copied beside its target and renamed over it, so an app
+  does not open half a file.
+- `app-state/` stays behind when an environment bundle moves the sandbox (`HISTORY_FILES_WITHOUT_DOCUMENT`), as the
+  browser profiles it copies do. The home roots live in the container's own layer and are gone after a recreate, but
+  their snapshots on `/history` are not, so a restore brings them back.
+
+Why file-level snapshots with hard links, measured on 2026-12-07 on this sandbox (WSL2, Docker volumes on ext4):
+`/proc/filesystems` lists ext2, ext3, ext4, xfs, vfat, squashfs, iso9660, udf and fuseblk, and no btrfs. `/work`,
+`/history` and `/var/lib/docker` are ext4 bind mounts of Docker volumes on one disk, and home is the container's
+overlay. `cp --reflink=always` fails with "Operation not supported" inside the workspace volume and from it to the
+history volume. A sandbox has no block device and no privilege for a filesystem or LVM snapshot, which leaves
+snapshots made of files. Hard links do not cross the two volumes either, so a snapshot links only to the snapshot
+before it, inside `/history`, and not to the live file. Intentic OS puts the same volumes on XFS, where the copy of a
+changed file can be a reflink ([os.md](../../docs/architecture/os.md#undoing-an-agents-changes-to-apps)), not measured
+yet.
+
+| Run (with the daemon's own code) | Files | Written | Time |
+| --- | --- | --- | --- |
+| Test profile, Chromium 1248 after 9 pages: first snapshot | 168 | 1.9 MB | 185 ms |
+| The same, nothing changed (what a turn costs) | 168 | 0 | 10 and 12 ms |
+| The same, after 3 more pages | n/a | 2.9 MB | 73 ms |
+| Restore after deleting `Default/` and overwriting `Local State` (211 entries put back, 4 unchanged) | n/a | n/a | 87 ms, dry run 6 ms |
+| This sandbox's browser root (9 profiles), first snapshot, page cache dropped | 1,689 | 43.2 MB | 854 ms |
+| The same, nothing changed | 1,689 | 0 | 37, 83 and 121 ms |
+| Open-file scan of `/proc` (114 processes, 1,153 paths) | n/a | n/a | 4 ms |
+
+After that restore the profile's `History` database passed `pragma integrity_check` with its 11 URLs, and Chromium
+opened the profile and loaded a page on it. A profile in use gains little from the links: after three page loads the
+snapshot wrote 2.9 MB, against 1.9 MB for the whole profile before them, because Chromium rewrites most of its
+databases each session. The links pay for the profiles nobody used since the last snapshot and for turns that change
+nothing.
 
 ## Tool output
 

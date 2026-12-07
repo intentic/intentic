@@ -78,6 +78,8 @@ test("the retention passes are periodic chores, scoped by role", () => {
         hourly("log-retention"),
         hourly("finished-terminal-sessions"),
         hourly("tmp-cargo-targets"),
+        // App-state snapshots (app-state/): only the daemon owning the container's home and the history store takes them.
+        hourly("app-state-snapshot"),
     ]);
     // A guest sharing the history root prunes nothing of the root's; the container's own /tmp is still its to tidy.
     expect(cadenceOf(phaseOf({ roots: false, container: true }))).toEqual([hourly("finished-terminal-sessions"), hourly("tmp-cargo-targets")]);

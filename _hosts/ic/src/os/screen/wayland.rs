@@ -89,7 +89,8 @@ impl Compositor {
         let context =
             self.manager
                 .create_listener(listener.as_fd(), close.as_fd(), &self.queue.handle(), ());
-        context.set_sandbox_engine(super::ENGINE.into());
+        // The tier rides on the engine, which sway attests on every window from this socket and its rules match.
+        context.set_sandbox_engine(super::engine_for(sandbox.trusted).into());
         context.set_app_id(sandbox.slug.clone());
         context.set_instance_id(sandbox.id.clone());
         context.commit();
@@ -123,6 +124,7 @@ mod tests {
         let sandbox = Sandbox {
             slug: "screen-test".into(),
             id: "container-id".into(),
+            trusted: false,
         };
         let listener = compositor.listen(dir.path(), &sandbox).unwrap();
         let path = dir.path().join("wayland-0");

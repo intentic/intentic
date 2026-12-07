@@ -412,7 +412,8 @@ const ENTRIES: readonly GuidanceEntry[] = [
             "When the task needs something this sandbox lacks, ask on a card instead of describing setup for the owner: " +
             '`capabilities request <entry> --why "…"` (a connection), `secrets ask NAME --why "…" --host <host>` (a ' +
             "secret, guarded to the hosts it goes to), `environment propose <tool>` (a tool), `grants request` (reach your " +
-            "role withholds). The answer continues this conversation by itself, so carry on with what does not need it and never poll.",
+            "role withholds). The answer continues this conversation by itself, so carry on with what does not need it and never poll. " +
+            "Asked to install an app, use `environment install <package>`: it works at once and stays across rebuilds.",
     },
     { id: "guardrails", when: ({ posture }) => posture !== undefined, text: postureText },
     // A rule the owner states (2026-11-19: one preference restated in six conversations) is no longer an entry: the note

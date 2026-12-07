@@ -195,6 +195,12 @@ export const retentionChores = (phase: BootPhase): Chore[] => {
                   { name: "tmp-cargo-targets", everyMs: HOUR_MS, run: async () => void (await reapTmpCargoTargets({ root: "/tmp", now: Date.now(), logger })) },
               ]
             : []),
+        // The apps' state between turns as well, so the owner's own changes get the hourly and daily points retention
+        // keeps, and a boot finds a snapshot for the first turn to link to. Only where this daemon owns both the
+        // container's home and the history store the snapshots go to (app-state/app-state.ts).
+        ...(role.roots && role.container
+            ? [{ name: "app-state-snapshot", everyMs: HOUR_MS, run: async () => void (await services.appState.take("schedule")) }]
+            : []),
     ];
 };
 

@@ -1,6 +1,6 @@
 ---
 name: environment
-description: Add system packages, toolchains or SDKs to this sandbox's image by proposing Dockerfile steps the owner approves. Use when a tool is missing and a runtime install would not survive.
+description: Install an app so it stays (`environment install`), or add packages, toolchains or SDKs to the image with steps the owner approves. Use when asked to install an app or a runtime install won't last.
 ---
 
 # Sandbox environment (overlay Dockerfile)
@@ -55,13 +55,38 @@ The final overlay (`.intentic/local/environment.approved.Dockerfile`) is COMPOSE
 the pinned `FROM`, the enabled capabilities' fragments (daemon-owned: never copy or touch these), and the
 owner-approved custom section. You propose ONLY custom-section content.
 
+## Install an app by name: `environment install`
+
+When the owner asks for an app or a system package by name ("install GIMP", "I want inkscape here"), or the task
+plainly needs one for good, do not `apt-get install` it and do not write a draft: run
+
+```sh
+environment install gimp --why "the owner edits screenshots here"
+environment list            # the apps declared this way: approved or still proposed, installed here or not
+environment remove gimp     # uninstall it now and take its step back out of the image
+```
+
+`install` puts the Debian package into this container at once, so it works right away, and the daemon files its
+step for the image straight after: the same draft and card `environment propose` makes, approved by the owner (or
+at once by Comfort guardrails) and built in by the next rebuild, so a rebuild or recreate brings it back. It
+answers without waiting for that card: exit 3, the usual answer, means installed and working now, with the step
+waiting for approval or a rebuild; exit 0 means nothing more to do (the image already has it); exit 2 means apt
+failed and nothing was declared (the apt lines are on stdout). The name is the Debian package's: `apt-get update &&
+apt-cache search <words>` finds it. `remove` withdraws a step nobody approved yet on the spot; approved steps come
+out on a card of their own (or by the guardrails), and it uninstalls nothing the image came with unless
+`environment install` put it there.
+
+Flathub apps (`org.gnome.…` refs) are not offered: Flatpak installs them in a sandbox container, but bubblewrap
+cannot start them there without `--privileged`. Install the Debian package of the same app instead, and if Debian
+has none, say so rather than reaching for Flatpak, a snap or an AppImage.
+
 ## How to propose
 
 A plain runtime install usually needs NO proposal from you: the daemon records image-scoped installs, watches
 what the live container has that the image did not put there, and drafts the overlay step itself once the same
-tool recurs across sessions. Draft manually when the need is known NOW (the owner asked, or waiting for
-recurrence would waste sessions), or when the step is more than a package name — build flags, an ENV, a
-download the daemon cannot infer.
+tool recurs across sessions. An app asked for by name is `environment install`'s (above). Draft manually when the
+need is known NOW (waiting for recurrence would waste sessions), or when the step is more than a package name —
+build flags, an ENV, a download the daemon cannot infer.
 
 1. Write your steps to `.intentic/config/environment.d/<tool>.Dockerfile`: one file per thing you need, named after
    it (`ffmpeg.Dockerfile`, `rust.Dockerfile`), then run `environment propose <tool> --why "…"` (below). Do NOT

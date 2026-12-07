@@ -74,6 +74,9 @@ const harness = async (guardrails: Partial<Guardrails>, tainted: boolean | "live
                 done.push(`rebuild ${hash}`);
                 return world.rebuild;
             },
+            declareApp: async () => undefined,
+            appDeclaration: async () => undefined,
+            removeApp: async () => undefined,
         }),
         automation: automationNeed({
             refuse: async () => undefined,

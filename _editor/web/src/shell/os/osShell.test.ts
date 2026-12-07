@@ -1,4 +1,15 @@
-import { OS_SIGN_CARD, osPanelLink, type OsSignWords, type OsStatus, osSignsOf, osStatusOf, panelShownOf, thisComputerLink } from "./osShell";
+import {
+    focusedOwnerOf,
+    focusOf,
+    OS_SIGN_CARD,
+    osPanelLink,
+    type OsSignWords,
+    type OsStatus,
+    osSignsOf,
+    osStatusOf,
+    panelShownOf,
+    thisComputerLink,
+} from "./osShell";
 
 const words: OsSignWords = {
     update: `Update ready`,
@@ -97,5 +108,24 @@ describe(`a press on a sign`, () => {
     it(`opens This computer bare for the battery, and for an app that refuses a card`, () => {
         expect(thisComputerLink(OS_SIGN_CARD.power, true)).toBe(`intentic://shell?open=device`);
         expect(thisComputerLink(OS_SIGN_CARD.sound, false)).toBe(`intentic://shell?open=device`);
+    });
+});
+
+describe(`whose window has the keyboard`, () => {
+    it(`reads the owner the app names, none when it names none, and nothing of any other shape`, () => {
+        const home = { slug: `home`, id: `box-a`, trusted: true };
+        expect(focusOf(new CustomEvent(`intentic-os-focus`, { detail: { sandbox: home } }))).toEqual(home);
+        expect(focusOf(new CustomEvent(`intentic-os-focus`, { detail: { sandbox: null } }))).toBeNull();
+        expect(focusOf(new CustomEvent(`intentic-os-focus`, { detail: { sandbox: { slug: `../x`, id: null, trusted: true } } }))).toBeUndefined();
+        expect(focusOf(new CustomEvent(`intentic-os-focus`, { detail: { sandbox: `home` } }))).toBeUndefined();
+        expect(focusOf(new Event(`intentic-os-focus`))).toBeUndefined();
+    });
+
+    it(`names it as the account does, else by its slug here, and draws nothing for the system's own window`, () => {
+        const boxes = [{ id: `box-a`, name: `Personal`, image: `logo.png` }];
+        expect(focusedOwnerOf({ slug: `home`, id: `box-a`, trusted: true }, boxes)).toEqual({ name: `Personal`, image: `logo.png`, trusted: true });
+        expect(focusedOwnerOf({ slug: `lab`, id: null, trusted: false }, boxes)).toEqual({ name: `lab`, image: null, trusted: false });
+        expect(focusedOwnerOf({ slug: `old`, id: `box-gone`, trusted: false }, boxes)).toEqual({ name: `old`, image: null, trusted: false });
+        expect(focusedOwnerOf(null, boxes)).toBeUndefined();
     });
 });

@@ -82,13 +82,15 @@ flowchart LR
   (`INTENTIC_KIOSK=1`, restarted if it exits); the app draws the system bar itself. Super+D shows the desktop (the bar over the wallpaper, in a Space of its
   own), Super+1–9 opens the account’s sandboxes in roster order, Super+0 opens This computer, Super+Tab goes back and forth, and
   Super+Space opens a new chat with its message box focused. Sandbox windows join their sandbox’s Space by the
-  compositor’s security context; fullscreen is undone so the system bar and Space label remain visible. The app
+  compositor’s security context; an ordinary sandbox's fullscreen is undone so the system bar and Space label remain
+  visible, while a sandbox the owner trusts may go fullscreen, and Ctrl+Alt+Delete always brings the bar back. The app
   follows binding and window events over sway IPC, without starting a process for each sandbox shortcut.
   Pairing happens in the app or on the LAN page, so the console drop-in is removed. There is no web browser and no
   Xwayland: a link out of the app opens in a window of the app's own, and signing in on this screen is by emailed
-  code, since Google refuses to sign in inside an embedded webview. Chromium was 440 MB of the 1.5 GB the desktop added.
-- **The app draws the bar; swaybar is its fallback.** The page draws the sandboxes, the day and this
-  computer's state (docs/architecture/os.md, "The screen"), and the app hides swaybar (`bar mode invisible`) once the page
+  code, since Google refuses to sign in inside an embedded webview. Chromium was 440 MB of the 1.5 GB the desktop added. A
+  sandbox may still show a browser of its own, from its own image.
+- **The app draws the bar; swaybar is its fallback.** The page draws the sandboxes, the day, a launcher for the apps
+  installed in the sandboxes that may draw, and this computer's state (docs/architecture/os.md, "The screen"), and the app hides swaybar (`bar mode invisible`) once the page
   drawing the bar says hello. `kiosk-app` runs `swaymsg bar mode dock` whenever the app exits, so a crashed app leaves swaybar on screen. swaybar
   reads `ic os bar`, an i3bar JSON stream: needs-you and working counts (hidden at zero), network, sound, battery, a
   staged update, and the clock. Missing or failing readers quietly lose their block. Clicks open This computer or the
@@ -117,7 +119,8 @@ display environment; `ic` also holds a file lock so duplicate starts cannot repl
 The service serves only the sandboxes the owner allowed (`/var/lib/intentic-os/screen-allowed.json`, empty on a new
 machine). It polls Docker every three seconds, identifies
 each running primary container by its full container id, and commits a security context with engine
-`dev.intentic.sandbox`, app id `<slug>` and instance id `<container id>`. Container replacement, disappearance of a
+`dev.intentic.sandbox` (`dev.intentic.trusted-sandbox` for a sandbox the owner trusts, `trusted` in the same file),
+app id `<slug>` and instance id `<container id>`. Container replacement, disappearance of a
 socket file, and a restarted compositor all create a new listener. Docker listing failures revoke listeners until
 Docker answers again. A close socketpair held by the service revokes **new connections** when dropped; Wayland's
 protocol deliberately leaves clients already connected alive. Stopping their container ends those clients.
@@ -125,9 +128,10 @@ The listener binds through a short `/proc/self/fd/<directory fd>` path so even t
 Linux's Unix socket address limit; the socket file still lives in the sandbox's own directory.
 
 Before it serves, the service subscribes to sway's window events (through `_hosts/ic/sway-ipc`, the IPC client the
-desktop app's shell shares). Every sandbox window that goes fullscreen is taken out of it at once, every window of a
-sandbox the owner has not allowed (or no longer allows) is closed, and each poll squares the whole tree with the same
-rules. If that subscription falls, every socket closes in the same moment and none opens until it stands again. The
+desktop app's shell shares). Every ordinary sandbox window that goes fullscreen is taken out of it at once, every
+window of a sandbox the owner has not allowed (or no longer allows) is closed, so is every window drawn through a
+trusted listener once its sandbox is trusted no longer, and each poll squares the whole tree with the same rules. A
+trusted sandbox's windows keep their fullscreen. If that subscription falls, every socket closes in the same moment and none opens until it stands again. The
 service also refuses to start on a sway older than 1.11, which cannot mark sandbox windows.
 
 As checked on 2026-10-16, [Fedora 44 ships sway 1.11-3.fc44](https://packages.fedoraproject.org/pkgs/sway/sway/fedora-44.html).
@@ -158,13 +162,39 @@ cannot supply that identity through their own app id or title. The palette appli
 and the kiosk config gives no other window one (`default_border none`, `default_floating_border none`), so amber is
 a sandbox's alone. `no_focus` keeps a new sandbox window from taking the keyboard from what someone is typing into.
 
+Those rules match `sandbox_engine="^dev\.intentic\.sandbox$"`. A trusted sandbox's windows match the other engine,
+`^dev\.intentic\.trusted-sandbox$`, and get `border pixel 1` and nothing else: no `no_focus`, no `floating disable`,
+no title, the native behaviour the owner's everyday browser needs. Sway 1.11 has one palette for every frame, so their
+hairline is the same amber; what names their sandbox is the bar, which reads the focused window's attested
+`sandbox_app_id` (the desktop app's shell and `ic os bar` alike). Because such a window may cover the screen without a
+title, the same include binds the attention key, `bindsym --to-code --inhibited --locked Ctrl+Mod1+Delete nop
+intentic-attention; [sandbox_engine="^dev\.intentic\.(sandbox|trusted-sandbox)$"] fullscreen disable`: compositor
+input, which no client hears before sway, which works while a client holds keyboard-shortcuts-inhibit (sway withholds
+that protocol from sandboxes anyway; `--inhibited` covers every other client) and on the lock screen. It takes every
+sandbox window out of fullscreen, and the app answers the nop by bringing its own window, the bar and the shell, to the
+Space on screen with the keyboard. Pressed on the lock screen it leaves swaylock standing, while a sandbox window
+dressed up as the lock screen falls out of fullscreen, so pressing it before typing the PIN is always safe. No sandbox
+gets a virtual keyboard to press it with (table above), and the machine agent's input tools refuse the chord.
+
 No extra desktop package is needed beyond sway 1.11 or later. The `ic` client uses Wayland's Rust backend, without a
 runtime dependency on libwayland. The sandbox image's Debian trixie repositories have
 [no xwayland-satellite package](https://packages.debian.org/search?keywords=xwayland-satellite&searchon=names&suite=trixie&section=all),
 so `on-screen --x11` reports that limit; X11-only apps use the sandbox's virtual desktop. Apps must supply their own
-native Wayland toolkit support. Screen sockets are offered only to runc containers whose owner allowed them. A full
-desktop image boot must still check physical GPU rendering, Fedora SELinux access to the bind-mounted socket, and
-the shell's workspace/fullscreen handling together.
+native Wayland toolkit support. Screen sockets are offered only to runc containers whose owner allowed them.
+
+A sandbox that may draw also gets the machine's render nodes (`/dev/dri/renderD*`, never the `card*` nodes that set
+display modes) and a `/dev/shm` sized from its memory cap, which `ic`'s run policy adds where it mounts the screen
+folder ([_hosts/README.md](../README.md#sandbox-windows) has the measurement behind it). Nothing in this image changes
+for that: Fedora's udev already makes render nodes `0666` in group `render`, and the node keeps that mode and group
+inside the container. The app's half is the sandbox image's: Mesa's EGL, GL and VA-API drivers in its browser pack, and
+`on-screen` taking off the software-rendering pins every other process in the sandbox keeps. Sound is not passed:
+`pipewire-pulse` cannot serve a socket a hostile client cannot widen
+([os.md](../../docs/architecture/os.md#not-done-yet)).
+
+A full desktop image boot must still check physical GPU rendering through the passed render node, Fedora SELinux access
+to the bind-mounted socket and to the render node from a container, and the shell's workspace/fullscreen handling
+together, the trusted tier's focus, fullscreen and hairline, and Ctrl+Alt+Delete under a fullscreen window, a shortcut
+inhibitor and the lock screen.
 
 ## Installing
 

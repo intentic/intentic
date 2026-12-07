@@ -1,7 +1,9 @@
 import {
     IntenticOsBarStatusSchema,
+    IntenticOsFocusSchema,
     IntenticOsPanelShownSchema,
     type IntenticOsBarStatus,
+    type IntenticOsFocus,
     type IntenticOsPanel,
 } from "@intentic/sandbox-contract/schemas/intentic-os";
 import type { IconName } from "@intentic/ui";
@@ -222,3 +224,52 @@ export const thisComputerLink = (card: OsCard | undefined, opensCards: boolean):
 
 /** This computer: its settings, its sandboxes, its drives; at the card for `card` (the sound sign's Sound) when given. */
 export const openThisComputerSpace = (card?: OsCard): void => openDesktopLink(thisComputerLink(card, desktopApp()?.osCards === true));
+
+/* WHOSE WINDOW HAS THE KEYBOARD (2026-12-07). A sandbox the owner trusts with their own apps (their everyday browser)
+   draws windows with no frame and no title saying whose they are, so the bar says it: the sandbox that owns the window
+   with the keyboard, as the compositor attests it (never what the window calls itself), which the app pushes as the DOM
+   event `intentic-os-focus` (its shell/spaces.rs). Nothing while the system's own window, or none, has it. */
+
+// The event the app evaluates into the page (its shell/status.rs `FOCUS_EVENT`).
+const OS_FOCUS_EVENT = `intentic-os-focus`;
+
+export type OsFocusedSandbox = NonNullable<IntenticOsFocus[`sandbox`]>;
+
+/** The owner an `intentic-os-focus` event names, null for none; undefined for an event of any other shape. Pure. */
+export const focusOf = (event: Event): OsFocusedSandbox | null | undefined => {
+    if (!(event instanceof CustomEvent)) {
+        return undefined;
+    }
+    const read = IntenticOsFocusSchema.safeParse(event.detail);
+    return read.success ? read.data.sandbox : undefined;
+};
+
+/** What the bar draws for the focused window's owner: the account's own name and logo for it where the account lists it,
+ *  else its slug on this machine, and whether it is one the owner trusts. Pure. */
+export const focusedOwnerOf = (
+    focus: OsFocusedSandbox | null,
+    boxes: readonly { readonly id: string; readonly name: string; readonly image: string | null }[],
+): { readonly name: string; readonly image: string | null; readonly trusted: boolean } | undefined => {
+    if (focus === null) {
+        return undefined;
+    }
+    const box = focus.id === null ? undefined : boxes.find((entry) => entry.id === focus.id);
+    return { name: box?.name.trim() || focus.slug, image: box?.image ?? null, trusted: focus.trusted };
+};
+
+/** The sandbox whose window has the keyboard, as the app last said, for as long as the calling scope lives. */
+export function useFocusedSandbox(): Readonly<ShallowRef<OsFocusedSandbox | null>> {
+    const focused = shallowRef<OsFocusedSandbox | null>(null);
+    if (!osShell()) {
+        return focused;
+    }
+    const heard = (event: Event): void => {
+        const next = focusOf(event);
+        if (next !== undefined) {
+            focused.value = next;
+        }
+    };
+    window.addEventListener(OS_FOCUS_EVENT, heard);
+    onScopeDispose(() => window.removeEventListener(OS_FOCUS_EVENT, heard));
+    return focused;
+}

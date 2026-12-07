@@ -6775,6 +6775,7 @@
         },
         "environment": {
             "approveOne": "Approving adds these steps for {tool} alone; anything else waiting stays for its own card.",
+            "removeOne": "Approving takes these steps for {tool} out of the sandbox image: it is already uninstalled here, and the next rebuild leaves it out.",
             "approve": "Approve",
             "rebuildToFinish": "Approved. {tool} arrives when the sandbox is rebuilt.",
             "openRebuild": "Rebuild"
@@ -14595,6 +14596,8 @@
             "shortcut": "Super+{number}",
             "desktop": "Desktop",
             "desktopShortcut": "Super+D",
+            "hasKeyboard": "Has the keyboard",
+            "windowOwner": "This window belongs to {name}",
             "update": "An update is ready",
             "offline": "Offline",
             "wired": "Wired network",
@@ -14603,7 +14606,16 @@
             "muted": "Sound off",
             "volume": "Sound {percent}%",
             "battery": "Battery {percent}%",
-            "charging": "Charging, {percent}%"
+            "charging": "Charging, {percent}%",
+            "apps": "Apps",
+            "appsSearch": "Search apps",
+            "appsAsking": "Asking your sandboxes for their apps…",
+            "appsNoneMayDraw": "No sandbox on this computer may show windows on its screen yet. Let one in This computer, under Sandbox windows.",
+            "appsLetDraw": "Open This computer",
+            "appsNone": "The sandboxes that may show windows here have no apps with a window installed.",
+            "appsNoMatch": "No app matches “{query}”.",
+            "appIn": "In {sandbox}",
+            "appDrivable": "its agent can use this browser"
         }
     },
     "terminal": {

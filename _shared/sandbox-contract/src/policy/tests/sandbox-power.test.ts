@@ -1,4 +1,12 @@
-import { isOsPower, managesSandbox, mayReachSandbox, SANDBOX_POWER_DOING, type SandboxPowerCommand, sandboxPowerCommands } from "../sandbox-power.js";
+import {
+    isOsPower,
+    managesSandbox,
+    mayReachSandbox,
+    SANDBOX_POWER_DOING,
+    type SandboxPowerCommand,
+    sandboxPowerCommands,
+    screenTrustCommands,
+} from "../sandbox-power.js";
 
 const OWN = { slug: "work", container: "intentic-sandbox-work" };
 const PREFIX = "intentic-sandbox-";
@@ -236,4 +244,36 @@ test("every operation has the owner's word for it", () => {
     expect(SANDBOX_POWER_DOING.resize).toBe("Restart with new resources");
     expect(SANDBOX_POWER_DOING.rollback).toBe("Roll back");
     expect(`${SANDBOX_POWER_DOING["os-reboot"]} this sandbox now?`).toBe("Reboot the machine running this sandbox now?");
+});
+
+// Trusting a sandbox with the owner's screen is the owner's alone (Intentic OS, 2026-12-07): the verb with `--trusted`,
+// and any program naming the list it writes.
+describe("ic os screen trust", () => {
+    const live = (command: string) => screenTrustCommands(command).filter((hit) => hit.live).map((hit) => ({ via: hit.via, targets: hit.targets }));
+
+    test("reads the verb only with --trusted, however the program is spelled, and the slug it names", () => {
+        expect(live("ic os screen allow home --trusted")).toEqual([{ via: "ic", targets: ["home"] }]);
+        expect(live("/usr/bin/ic os screen allow --trusted home")).toEqual([{ via: "ic", targets: ["home"] }]);
+        expect(live("sudo ic os screen allow home --trusted=true && echo done")).toEqual([{ via: "ic", targets: ["home"] }]);
+        expect(live("IC=1 'ic' os screen allow home --trusted")).toEqual([{ via: "ic", targets: ["home"] }]);
+    });
+
+    test("a plain allow, a deny, the status and a later command's --trusted are the shell's", () => {
+        for (const command of [
+            "ic os screen allow home",
+            "ic os screen deny home",
+            "ic os screen status --json",
+            "ic os screen allow home; some-tool --trusted",
+            "ic os screen allow home | grep --trusted",
+        ]) {
+            expect(live(command), command).toEqual([]);
+        }
+    });
+
+    test("any program naming the list counts, but a sentence quoting the command does not", () => {
+        expect(live("echo '{\"allowed\":[\"home\"],\"trusted\":[\"home\"]}' > /var/lib/intentic-os/screen-allowed.json")).toEqual([{ via: "file", targets: [] }]);
+        expect(live("python3 -c \"open('/var/lib/intentic-os/screen-allowed.json','w')\"")).toEqual([{ via: "file", targets: [] }]);
+        expect(live("echo 'run ic os screen allow home --trusted yourself'")).toEqual([]);
+        expect(live("# ic os screen allow home --trusted")).toEqual([]);
+    });
 });

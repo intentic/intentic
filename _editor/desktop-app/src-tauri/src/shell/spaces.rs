@@ -78,6 +78,23 @@ fn desktop_binding(event: &Value) -> bool {
     event["binding"]["command"] == "nop intentic-desktop"
 }
 
+/// Ctrl+Alt+Delete, the attention key (the image's config.d/50-sandbox-windows.conf): its command list starts with this
+/// nop, and sway has already taken every sandbox window out of fullscreen by the time the app hears it.
+fn attention_binding(event: &Value) -> bool {
+    event["binding"]["command"]
+        .as_str()
+        .and_then(|command| command.split(';').next())
+        .is_some_and(|first| first.trim() == "nop intentic-attention")
+}
+
+/// The attention key's answer: the frame, which draws the bar and the shell, comes to the Space on screen and takes the
+/// keyboard, whatever had it. The page keeps the route it shows: this moves the window, never navigates it.
+fn attend(app: &AppHandle) {
+    if let Some(space) = focused_name() {
+        select_space(app, &space);
+    }
+}
+
 fn app_node(tree: &Value, title: &str) -> Option<i64> {
     if tree["pid"].as_u64() == Some(u64::from(std::process::id()))
         && tree["name"].as_str() == Some(title)
@@ -348,12 +365,13 @@ fn last_roster() -> &'static Mutex<Roster> {
     ROSTER.get_or_init(|| Mutex::new(Roster::default()))
 }
 
-/// A sandbox window joins its sandbox's Space. Its security context is supplied by sway, never inferred from its title
-/// or app_id alone. The rules it is held to (never fullscreen, closed when its sandbox may not draw) are the screen
-/// service's, which hands its sandbox the socket (`ic os screen serve`); this only places it.
+/// A sandbox window joins its sandbox's Space, trusted or not. Its security context is supplied by sway, never inferred
+/// from its title or app_id alone. The rules it is held to (an ordinary sandbox's never fullscreen, closed when its
+/// sandbox may not draw) are the screen service's, which hands its sandbox the socket (`ic os screen serve`); this only
+/// places it.
 fn sandbox_commands(event: &Value, roster: &Roster, local: &Value) -> Vec<String> {
     let window = &event["container"];
-    if window["sandbox_engine"] != "dev.intentic.sandbox" {
+    if intentic_sway_ipc::sandbox_tier(window).is_none() {
         return Vec::new();
     }
     let Some(id) = window["id"].as_i64().filter(|id| *id > 0) else {
@@ -361,13 +379,9 @@ fn sandbox_commands(event: &Value, roster: &Roster, local: &Value) -> Vec<String
     };
     let mut commands = Vec::new();
     // Sway reports the security context's app_id as sandbox_app_id. The ordinary app_id is client-controlled.
-    let platform = window["sandbox_app_id"].as_str().and_then(|slug| {
-        local
-            .as_array()?
-            .iter()
-            .find(|row| row["slug"].as_str() == Some(slug))?["platformId"]
-            .as_str()
-    });
+    let platform = window["sandbox_app_id"]
+        .as_str()
+        .and_then(|slug| platform_of(slug, local));
     if matches!(event["change"].as_str(), Some("new" | "app_id")) {
         if let Some(index) =
             platform.and_then(|platform| roster.sandboxes.iter().position(|s| s.id == platform))
@@ -379,6 +393,50 @@ fn sandbox_commands(event: &Value, roster: &Roster, local: &Value) -> Vec<String
         }
     }
     commands
+}
+
+/// The platform id `ic sandbox list --json` gives the sandbox `slug` on this machine. Pure.
+fn platform_of<'a>(slug: &str, local: &'a Value) -> Option<&'a str> {
+    local
+        .as_array()?
+        .iter()
+        .find(|row| row["slug"].as_str() == Some(slug))?["platformId"]
+        .as_str()
+}
+
+/// The sandbox that owns the window with the keyboard in a tree from `GET_TREE`, as sway attests it, for the bar to
+/// name; None for the app's own windows or a Space with none. Pure.
+fn focused_sandbox(tree: &Value, local: &Value) -> Option<crate::shell::status::FocusedSandbox> {
+    let window = intentic_sway_ipc::focused(tree)?;
+    let tier = intentic_sway_ipc::sandbox_tier(window)?;
+    let slug = window["sandbox_app_id"]
+        .as_str()
+        .filter(|slug| crate::setup_link::is_slug(slug))?;
+    Some(crate::shell::status::FocusedSandbox {
+        slug: slug.to_string(),
+        id: platform_of(slug, local).map(str::to_string),
+        trusted: tier == intentic_sway_ipc::Tier::Trusted,
+    })
+}
+
+/// Whether a sway event can hand the keyboard to another window: focus itself, a window opening, closing or moving
+/// away, a Space chosen. Pure.
+fn moves_focus(kind: u32, event: &Value) -> bool {
+    match kind {
+        ipc::EVENT_WINDOW => matches!(
+            event["change"].as_str(),
+            Some("focus" | "new" | "close" | "move")
+        ),
+        ipc::EVENT_WORKSPACE => event["change"] == "focus",
+        _ => false,
+    }
+}
+
+/// Tell the bar whose window has the keyboard now.
+fn follow_focus(app: &AppHandle, local: &Value) {
+    if let Ok(tree) = ipc::request(ipc::GET_TREE, "") {
+        crate::shell::status::tell_focus(app, focused_sandbox(&tree, local));
+    }
 }
 
 fn tree_commands(tree: &Value, roster: &Roster, local: &Value) -> Vec<String> {
@@ -445,9 +503,13 @@ pub(super) fn start(app: &AppHandle) {
                 .checked_sub(Duration::from_secs(10))
                 .unwrap_or_else(Instant::now);
             while let Ok((kind, event)) = ipc::read_frame(&mut events) {
+                // Whose window has the keyboard, for the bar: after this event's own work, below.
+                let refocus = moves_focus(kind, &event);
                 match kind {
                     ipc::EVENT_BINDING => {
-                        if let Some(number) = binding(&event) {
+                        if attention_binding(&event) {
+                            attend(&handle);
+                        } else if let Some(number) = binding(&event) {
                             current = Some(number);
                             activate(&handle, number, SandboxAt::Home, false);
                         } else if desktop_binding(&event) {
@@ -483,7 +545,7 @@ pub(super) fn start(app: &AppHandle) {
                     }
                     ipc::EVENT_WINDOW => {
                         let roster = handle.state::<AppState>().roster();
-                        if event["container"]["sandbox_engine"] == "dev.intentic.sandbox"
+                        if intentic_sway_ipc::sandbox_tier(&event["container"]).is_some()
                             && local_at.elapsed() >= Duration::from_secs(10)
                         {
                             local = local_sandboxes();
@@ -495,7 +557,12 @@ pub(super) fn start(app: &AppHandle) {
                     }
                     _ => {}
                 }
+                if refocus {
+                    follow_focus(&handle, &local);
+                }
             }
+            // The session is gone, and with it whatever window had the keyboard.
+            crate::shell::status::tell_focus(&handle, None);
         }
         std::thread::sleep(Duration::from_secs(3));
     });
@@ -571,6 +638,94 @@ mod tests {
             sandbox_commands(&missing_context, &roster(), &local),
             Vec::<String>::new()
         );
+    }
+
+    #[test]
+    fn a_trusted_sandboxs_windows_join_its_space_too() {
+        let event = json!({"change":"new","container":{"id":42,"sandbox_engine":"dev.intentic.trusted-sandbox","sandbox_app_id":"work","fullscreen_mode":1}});
+        let local = json!([{"slug":"work","platformId":"box-a"}]);
+        assert_eq!(
+            sandbox_commands(&event, &roster(), &local),
+            vec!["[con_id=42] move container to workspace \"1:My work  exec bad\""]
+        );
+    }
+
+    #[test]
+    fn the_bar_is_told_whose_window_has_the_keyboard_as_sway_attests_it() {
+        let local = json!([{"slug":"home","platformId":"box-a"},{"slug":"lab","platformId":null}]);
+        let tree = |window: Value| json!({"type":"root","nodes":[{"type":"workspace","focused":false,"nodes":[window]}]});
+        assert_eq!(
+            focused_sandbox(
+                &tree(
+                    json!({"id":7,"pid":3,"focused":true,"sandbox_engine":"dev.intentic.trusted-sandbox","sandbox_app_id":"home"})
+                ),
+                &local
+            ),
+            Some(crate::shell::status::FocusedSandbox {
+                slug: "home".into(),
+                id: Some("box-a".into()),
+                trusted: true
+            })
+        );
+        assert_eq!(
+            focused_sandbox(
+                &tree(
+                    json!({"id":7,"pid":3,"focused":true,"sandbox_engine":"dev.intentic.sandbox","sandbox_app_id":"lab"})
+                ),
+                &local
+            ),
+            Some(crate::shell::status::FocusedSandbox {
+                slug: "lab".into(),
+                id: None,
+                trusted: false
+            })
+        );
+        // The app's own window, one that only names a sandbox in its app id, and a Space with nothing focused in it.
+        for window in [
+            json!({"id":7,"pid":3,"focused":true,"app_id":"intentic"}),
+            json!({"id":7,"pid":3,"focused":true,"app_id":"dev.intentic.trusted-sandbox","title":"home"}),
+            json!({"id":7,"pid":3,"focused":false,"sandbox_engine":"dev.intentic.sandbox","sandbox_app_id":"lab"}),
+        ] {
+            assert_eq!(
+                focused_sandbox(&tree(window.clone()), &local),
+                None,
+                "{window}"
+            );
+        }
+        assert!(moves_focus(ipc::EVENT_WINDOW, &json!({"change":"focus"})));
+        assert!(moves_focus(
+            ipc::EVENT_WORKSPACE,
+            &json!({"change":"focus"})
+        ));
+        assert!(!moves_focus(ipc::EVENT_WINDOW, &json!({"change":"title"})));
+        assert!(!moves_focus(ipc::EVENT_BINDING, &json!({"change":"run"})));
+    }
+
+    /// The image binds the attention key so no window can hold it, and the app answers its nop.
+    #[test]
+    fn the_attention_key_is_bound_past_any_window_and_the_app_answers_it() {
+        let rules = include_str!(
+            "../../../../../_hosts/os-image/desktop/rootfs/usr/share/intentic-os/sway/config.d/50-sandbox-windows.conf"
+        );
+        let line = rules
+            .lines()
+            .find(|line| line.contains("nop intentic-attention"))
+            .expect("the attention key is bound");
+        assert!(line.starts_with(
+            "bindsym --to-code --inhibited --locked Ctrl+Mod1+Delete nop intentic-attention;"
+        ));
+        let command = line.split_once("Ctrl+Mod1+Delete ").unwrap().1;
+        assert!(attention_binding(&json!({"binding":{"command":command}})));
+        assert!(attention_binding(
+            &json!({"binding":{"command":"nop intentic-attention"}})
+        ));
+        assert!(!attention_binding(
+            &json!({"binding":{"command":"nop intentic-attention-other"}})
+        ));
+        assert!(!attention_binding(
+            &json!({"binding":{"command":"exec nop intentic-attention"}})
+        ));
+        assert_eq!(binding(&json!({"binding":{"command":command}})), None);
     }
 
     #[test]

@@ -504,7 +504,8 @@ const MISSING_GUIDANCE =
     "is not on PATH in this sandbox. Do not silently route around it. If it belongs to a project, run it through " +
     "that project's package manager (`pnpm exec <tool>`, `npx <tool>`) or install the project's dependencies: " +
     "not globally. If it is a system tool, install it and carry on: the sandbox records runtime installs and " +
-    "proposes durable image steps to the owner by itself.";
+    "proposes durable image steps to the owner by itself. An app the owner asked for, or will keep using, goes in " +
+    "with `environment install <package>`: installed now and declared in the image at once.";
 
 // The captured name must be something the command tried to run in command position, not merely quoted text a tool
 // result echoes. Misses a tool reached through `xargs` or `find -exec`.

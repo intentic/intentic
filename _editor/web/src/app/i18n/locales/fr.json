@@ -6775,6 +6775,7 @@
         },
         "environment": {
             "approveOne": "Approuver ajoute ces étapes pour {tool} uniquement ; tout le reste en attente garde sa propre carte.",
+            "removeOne": "Approuver retire ces étapes pour {tool} de l'image du sandbox : il est déjà désinstallé ici, et la prochaine reconstruction le laisse de côté.",
             "approve": "Approuver",
             "rebuildToFinish": "Approuvé. {tool} arrive lors de la reconstruction du sandbox.",
             "openRebuild": "Reconstruire"
@@ -14595,6 +14596,8 @@
             "shortcut": "Super+{number}",
             "desktop": "Bureau",
             "desktopShortcut": "Super+D",
+            "hasKeyboard": "A le clavier",
+            "windowOwner": "Cette fenêtre appartient à {name}",
             "update": "Une mise à jour est prête",
             "offline": "Hors ligne",
             "wired": "Réseau filaire",
@@ -14603,7 +14606,16 @@
             "muted": "Son coupé",
             "volume": "Son {percent} %",
             "battery": "Batterie {percent} %",
-            "charging": "En charge, {percent} %"
+            "charging": "En charge, {percent} %",
+            "apps": "Apps",
+            "appsSearch": "Rechercher des apps",
+            "appsAsking": "Vos sandboxes sont interrogés sur leurs apps…",
+            "appsNoneMayDraw": "Aucun sandbox de cet ordinateur ne peut encore afficher de fenêtres sur son écran. Autorisez-en un dans Cet ordinateur, Fenêtres des sandboxes.",
+            "appsLetDraw": "Ouvrir Cet ordinateur",
+            "appsNone": "Les sandboxes autorisés à afficher des fenêtres ici n’ont aucune app avec une fenêtre installée.",
+            "appsNoMatch": "Aucune app ne correspond à « {query} ».",
+            "appIn": "Dans {sandbox}",
+            "appDrivable": "son agent peut utiliser ce navigateur"
         }
     },
     "terminal": {

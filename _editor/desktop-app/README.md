@@ -196,11 +196,18 @@ flowchart LR
   own, named `Desktop`, where the workspace face shows the editor's `/home?desktop=1`); the visible face moves into that
   Space. Going into This computer or a sandbox opens nothing in it yet: This computer's face is shown at `/desktop` (its
   rail over the wallpaper, `windows.rs` `THIS_COMPUTER_DESKTOP_ROUTE`), and a sandbox's `/?sandbox=<id>` lands, in the
-  editor, on its own rail over the wallpaper. Sandbox windows are matched only by sway’s `sandbox_engine=dev.intentic.sandbox` and the attested
+  editor, on its own rail over the wallpaper. Sandbox windows are matched only by sway’s `sandbox_engine` (`dev.intentic.sandbox`,
+  or `dev.intentic.trusted-sandbox` for a sandbox the owner trusts; both from the shared sway-ipc crate) and the attested
   `sandbox_app_id` (the security context’s app id), then the slug’s `ic sandbox list --json` platform id. Unknown ids stay where they opened. Holding those
-  windows to their rules (never fullscreen, closed once their sandbox may not draw) is `ic os screen serve`’s, which
+  windows to their rules (an ordinary sandbox's never fullscreen, closed once their sandbox may not draw) is `ic os screen serve`’s, which
   hands out the sockets; This computer’s Sandbox windows card (`device/intenticOs/screen/SandboxWindowsCard.vue`,
-  `shell/screen.rs`) is where the owner lets each sandbox draw, and every one is off until they do. Roster handovers also emit `desktop://roster` to the windows and rename occupied
+  `shell/screen.rs`) is where the owner lets each sandbox draw, and every one is off until they do. Under one that may,
+  a second switch (“Works like my own apps”, `ic os screen allow <slug> --trusted`) lets its windows open with the
+  keyboard, go fullscreen and drop the amber title; only a local window can call it. The shell follows which window has
+  the keyboard and tells the pages that draw the bar its sandbox (`intentic-os-focus`, the contract's
+  `IntenticOsFocusSchema`, from `shell/status.rs`), and answers Ctrl+Alt+Delete (`nop intentic-attention`, which sway
+  runs past any shortcut inhibitor and on the lock screen, after taking every sandbox window out of fullscreen) by
+  bringing the frame to the Space on screen with the keyboard, without moving its page. Roster handovers also emit `desktop://roster` to the windows and rename occupied
   Spaces. Super+Space uses `/chat?sandbox=<id>&shellChat=<nonce>` to reveal an empty draft and focus its message box;
   the query is consumed once and sends no message. External `intentic://shell?open=desktop`, `?open=device[&card=system|network|sound]` and
   `?open=sandbox&id=<id>[&at=agents | &app=<extension>[&view=<key>]]` links only navigate, and a sandbox must still

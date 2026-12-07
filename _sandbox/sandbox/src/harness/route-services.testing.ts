@@ -8,6 +8,7 @@ import { SandboxSettingsSchema } from "@intentic/sandbox-contract/schemas/settin
 import { portSlotsFromToken } from "@intentic/sandbox-contract/tunnel-ids";
 import { unstubbed } from "@intentic/testing";
 import { type ProvidersFakeOverrides, providersSliceFake } from "../agent/providers/providers-slice.testing.js";
+import { appStateSliceFake } from "../app-state/app-state-slice.testing.js";
 import { type AuthFakeOverrides, authSliceFake } from "../auth/auth-slice.testing.js";
 import { automationsSliceFake } from "../automations/automations-slice.testing.js";
 import { brokerSliceFake } from "../capabilities/broker/broker-slice.testing.js";
@@ -111,6 +112,8 @@ const inertOwnMembers = () =>
         runtimeInstalls: {
             read: async () => ({ installs: [] }),
             record: async () => {},
+            declare: async () => {},
+            undeclare: async () => {},
             saveDrift: async () => {},
             saveOwners: async () => {},
             decline: async () => {},
@@ -169,6 +172,7 @@ export const services = (overrides: ServiceOverrides = {}): Services => {
         // private conversations (conversations/seal/seal-jail.ts). First, so a slice fake or a suite naming its own wins.
         sealHouse: unstubbed("sealHouse", { read: async () => ({ defaults: {} }) }),
         ...authSliceFake({ auth }, rest.passkeys),
+        ...appStateSliceFake(),
         ...automationsSliceFake((conversationId) => conversationsFake.agents.entry(conversationId)?.archivedAt !== undefined),
         ...capabilitiesSliceFake(),
         ...brokerSliceFake(),

@@ -6,7 +6,7 @@ import { DEVICE_OWN_DEADLINES } from "@intentic/sandbox-contract/models/device-d
 import type { CommandClass } from "@intentic/sandbox-contract/schemas/command-admission";
 import type { DeviceScopes } from "@intentic/sandbox-contract/schemas/capabilities";
 import { hardRuleClasses } from "@intentic/sandbox-contract/policy/safety-policy";
-import { isOsPower, managesSandbox, type SandboxPowerCommand, sandboxPowerCommands } from "@intentic/sandbox-contract/policy/sandbox-power";
+import { isOsPower, managesSandbox, type SandboxPowerCommand, sandboxPowerCommands, screenTrustCommands } from "@intentic/sandbox-contract/policy/sandbox-power";
 import { SANDBOX_CONTAINER_PREFIX } from "@intentic/sandbox-run";
 import { type CollectedOutput, runBounded, stopProcessTree } from "@intentic/base/process";
 import { assertPath, assertScope, rootsOf, ScopeError } from "../policy.js";
@@ -55,8 +55,9 @@ export type { CollectedOutput };
 
 // Every process the agent starts here (run_command's command, app_start's program) carries INTENTIC_AGENT_COMMAND=1, so
 // the keyring can write in its record that an agent's command was the one asking (askpass, its pipe), and say so in the
-// prompt. A hint for that record and nothing more, never a boundary: the command can unset it, and a program the person
-// started can set it. What keeps the agent from a value is the keyring's own rules (a grant, a person's yes).
+// prompt; on Intentic OS, `ic os screen allow --trusted` refuses a marked command too. A hint and nothing more, never a
+// boundary: the command can unset it, and a program the person started can set it. What keeps the agent from a value is
+// the keyring's own rules (a grant, a person's yes).
 export const AGENT_COMMAND_ENV = "INTENTIC_AGENT_COMMAND";
 
 export const markedAsAgentCommand = (env: NodeJS.ProcessEnv): NodeJS.ProcessEnv => ({ ...env, [AGENT_COMMAND_ENV]: "1" });
@@ -177,6 +178,26 @@ export const assertNoSandboxPower = (commandLine: string, scopes: DeviceScopes, 
     );
 };
 
+// TRUST ON INTENTIC OS'S SCREEN IS THE OWNER'S, AND NO SWITCH HANDS IT TO AN AGENT (2026-12-07). A sandbox the owner trusts
+// draws windows that act as their own apps (the keyboard as they open, fullscreen, no amber frame): `ic os screen allow
+// <slug> --trusted`, or the list it writes. The owner says yes on This computer's Sandbox windows card or at the machine;
+// an agent with every switch on still cannot, by any door that carries a command (run_command, app_start, open, typed
+// text), and ic refuses the verb from a command marked as an agent's. Not a boundary against a command that hides what
+// it does (the shell switch reaches what this machine's user can, Docker included): the refusal an agent that means
+// well needs, saying where the owner does it.
+
+/** Throws the refusal for a command that would trust a sandbox with the owner's screen, whatever the switches. */
+export const assertNoScreenTrust = (commandLine: string, how: "command" | "typed" = "command"): void => {
+    if (!screenTrustCommands(commandLine).some((hit) => hit.live)) {
+        return;
+    }
+    throw new ScopeError(
+        `Refused: ${how === "typed" ? "typed into a terminal, this" : "this command"} would let a sandbox's windows act as the owner's own apps on this computer's screen (open ready to type into, fill the screen, no amber frame), or change the list that says which may. ` +
+            `Only the owner grants that, on This computer's Sandbox windows card on this machine's own screen, and no switch on this device's card lets an agent do it. ` +
+            `Ask the owner to turn it on there themselves. \`ic os screen status --json\` reads which sandboxes may show windows; \`ic os screen allow <slug>\` (in the amber frame) and \`deny\` stay yours to run.`,
+    );
+};
+
 // This environment's own interpreter. The working directory is inside the roots like any other path: a command is a
 // file operation with extra steps.
 const nativeInterpreter = async (script: string, cwd: string | undefined, scopes: DeviceScopes): Promise<Interpreter> => {
@@ -235,6 +256,7 @@ export const runCommand = async (
     }
     // `ic sandbox restart …` and `docker stop <a sandbox>` are the sandbox tools by another door, and answer to their switch.
     assertNoSandboxPower(input.command, scopes);
+    assertNoScreenTrust(input.command);
     const target = targetOf(input.in);
     if (input.admin === true) {
         if (admin.platform !== "win32") {

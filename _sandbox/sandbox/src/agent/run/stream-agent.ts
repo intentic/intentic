@@ -12,7 +12,6 @@ import type { PromptFingerprint } from "@intentic/sandbox-contract/schemas/keep-
 import type { SnapshotTurn } from "@intentic/sandbox-contract/schemas/history";
 import type { TranscriptRow, TurnNote } from "@intentic/sandbox-contract/events/transcript";
 import type { FreshStart, HandedOff, HandoffOffer } from "@intentic/sandbox-contract/schemas/providers/handoff";
-import type { Logger } from "pino";
 import { createOutboundSniffer, sniffedCommands } from "../../activity/outbound.js";
 import { turnCliEnv } from "./harness/turn-env.js";
 import type { Services } from "../../composition.js";
@@ -43,6 +42,7 @@ import type { TurnBriefing } from "../prompt/turn-briefing.js";
 import type { RoutedTurn, TurnInput } from "../../seams/turn-starter.js";
 import { type LiveRun, liveRunOf } from "../../conversations/actor/conversation-holdings.js";
 import { opt } from "../../opt.js";
+import { type PreflightClock, preflightClock } from "./turn/preflight-clock.js";
 import { type ActiveTurn, SteeringQueue } from "../checkpoints/agent-steering.js";
 import { takeCheckpointNote } from "../checkpoints/checkpoint-worktree.js";
 import { setupNotesOf } from "../../conversations/worktrees/lifecycle/checkout-hooks.js";
@@ -324,29 +324,6 @@ async function* runConversationTurn(
     }
 }
 
-// Preflight is a few hundred ms plus one throttled fetch; past this it's a defect, not ordinary load.
-const SLOW_PREFLIGHT_MS = 5_000;
-
-// Marks each preflight stage, so a slow start names its own culprit instead of hiding in an undated gap.
-const preflightClock = (): { readonly mark: (stage: string) => void; readonly report: (logger: Logger) => void } => {
-    const start = Date.now();
-    const stages: Record<string, number> = {};
-    return {
-        mark: (stage) => {
-            stages[stage] = Date.now() - start;
-        },
-        report: (logger) => {
-            const preflightMs = Date.now() - start;
-            if (preflightMs >= SLOW_PREFLIGHT_MS) {
-                logger.warn(
-                    { preflightMs, stages },
-                    "turn preflight slow: the stage marks say which step, and a stalled event loop inflates all of them at once",
-                );
-            }
-        },
-    };
-};
-
 const HANDOFF_STATUS = "handoff";
 
 // What a fresh session is told beside the transcript: the tree, the proof, the checklist, only for a turn seeded from the record.
@@ -542,12 +519,14 @@ const preflight = async (
     signal: AbortSignal | undefined,
     worktree: WorktreeRun | undefined,
     steering: SteeringQueue | undefined,
-    clock: ReturnType<typeof preflightClock>,
+    clock: PreflightClock,
     coldTrimBasis: ColdTrimBasis | undefined,
     replaced: Replaced,
     rollover: HomeContinuation | undefined,
 ): Promise<Preflight | { readonly refused: string } | SetupRefusal> => {
     const { held, way } = replaced;
+    // The apps' state as the turn found it, snapshotted while the rest of the setup runs (app-state/app-state.ts).
+    const appStateBefore = services.appState.beforeTurn(input.conversationId);
     // Shared with the boot-time condition-watch restore, so a drifted second copy can't quietly stop working.
     const cliEnv = await turnCliEnv(services, input.conversationId);
     clock.mark("env");
@@ -603,6 +582,8 @@ const preflight = async (
         ...opt("children", childrenOf(services, input, localCwd, settings.subagentDepth)),
         ...opt("workflows", workflowsOf(services, input, localCwd, settings.subagentDepth)),
     };
+    await appStateBefore;
+    clock.mark("app-state");
     return {
         context,
         isolation,

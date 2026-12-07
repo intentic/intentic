@@ -1,0 +1,141 @@
+#!/usr/bin/env node
+// The in-sandbox app-state command: list the snapshots of the apps' state taken before agent turns, take one, and put
+// one back. Every subcommand is one call to the daemon's /app-state routes, the same ones the editor calls, so there is
+// one implementation of what a snapshot and a restore are (_sandbox/sandbox/src/app-state/).
+//
+// Auth is the per-boot agent token from /run/intentic/agent.token, which the routes admit (`agent: true`).
+
+import { readFileSync } from "node:fs";
+
+const TOKEN_PATH = "/run/intentic/agent.token";
+const base = `http://127.0.0.1:${process.env.SANDBOX_PORT ?? "8787"}`;
+
+const USAGE = `app-state: snapshots of this sandbox's app state (browser profiles, app settings and data)
+
+  app-state list                         the kept snapshots, newest first, and what they take
+  app-state take [--note <text>]         snapshot now (one is taken before every agent turn anyway)
+  app-state restore <id> [--only <root>]... [--dry-run]
+                                         put the state back as <id> holds it; first snapshots the state it
+                                         replaces, so a restore can be undone the same way. Refused while an app
+                                         has the state open: close the browser or the app first.
+
+  --json                                 machine-readable output`;
+
+const die = (message) => {
+    process.stderr.write(`${message}\n`);
+    process.exit(1);
+};
+
+// Read lazily: `app-state --help` works in a shell where the daemon is not running.
+const token = () => {
+    try {
+        return readFileSync(TOKEN_PATH, "utf8").trim();
+    } catch {
+        return die(`app-state: no daemon token at ${TOKEN_PATH}. Is the intentic daemon running in this container?`);
+    }
+};
+
+const call = async (path, body) => {
+    const response = await fetch(`${base}${path}`, {
+        method: body === undefined ? "GET" : "POST",
+        headers: { "x-intentic-agent": token(), ...(body === undefined ? {} : { "content-type": "application/json" }) },
+        ...(body === undefined ? {} : { body: JSON.stringify(body) }),
+    }).catch((error) => die(`app-state: cannot reach the daemon at ${base} (${error.message})`));
+    const answer = await response.json().catch(() => null);
+    if (!response.ok) {
+        die(`app-state: ${answer?.message ?? answer?.error ?? `request failed (${response.status})`}`);
+    }
+    return answer;
+};
+
+const size = (bytes) =>
+    bytes >= 1024 ** 3 ? `${(bytes / 1024 ** 3).toFixed(1)} GB` : bytes >= 1024 ** 2 ? `${(bytes / 1024 ** 2).toFixed(1)} MB` : `${Math.ceil(bytes / 1024)} KB`;
+
+const when = (at) => new Date(at).toLocaleString("en-GB", { dateStyle: "short", timeStyle: "medium" });
+
+const renderSnapshot = (snapshot) => {
+    const why = snapshot.trigger === "turn" ? `before a turn${snapshot.conversationId ? ` of ${snapshot.conversationId}` : ""}` : snapshot.trigger;
+    const files = snapshot.roots.reduce((total, root) => total + root.files, 0);
+    const bytes = snapshot.roots.reduce((total, root) => total + root.bytes, 0);
+    const lines = [`${snapshot.id}  ${when(snapshot.takenAt)}  ${why}`, `    ${files} files, ${size(bytes)}; copied ${size(snapshot.wrote)}, the rest shared`];
+    if (snapshot.note) {
+        lines.push(`    ${snapshot.note}`);
+    }
+    if (snapshot.unsettled.length > 0) {
+        lines.push(`    changing while copied: ${snapshot.unsettled.slice(0, 5).join(", ")}${snapshot.unsettled.length > 5 ? ", …" : ""}`);
+    }
+    return lines.join("\n");
+};
+
+const renderChanges = (changes) =>
+    changes
+        .map((change) =>
+            [
+                `${change.root}: ${change.write} put back, ${change.remove} removed, ${change.unchanged} unchanged`,
+                ...change.sample.map((line) => `    ${line}`),
+            ].join("\n"),
+        )
+        .join("\n");
+
+const renderHolders = (holders) => holders.map((holder) => `    ${holder.command} (pid ${holder.pid}) has ${holder.path} open`).join("\n");
+
+// Every value of a repeated `--flag value`.
+const valuesOf = (argv, flag) => argv.flatMap((arg, index) => (arg === flag && argv[index + 1] !== undefined ? [argv[index + 1]] : []));
+
+const main = async () => {
+    const argv = process.argv.slice(2);
+    const json = argv.includes("--json");
+    const [command, id] = argv.filter((arg, index) => !arg.startsWith("--") && !["--note", "--only"].includes(argv[index - 1]));
+    if (command === undefined || command === "help" || argv.includes("--help") || argv.includes("-h")) {
+        process.stdout.write(`${USAGE}\n`);
+        return;
+    }
+    if (command === "list") {
+        const list = await call("/app-state/snapshots");
+        if (json) {
+            process.stdout.write(`${JSON.stringify(list, null, 2)}\n`);
+            return;
+        }
+        const head = `Takes ${list.roots.map((root) => `${root.id} (${root.path})`).join(", ")}. ${list.snapshots.length} kept, ${size(list.storeBytes)} of ${size(list.maxBytes)}.`;
+        const failure = list.lastFailure ? `\nThe last snapshot failed at ${when(list.lastFailure.at)}: ${list.lastFailure.message}` : "";
+        const body = list.snapshots.length === 0 ? "No snapshots yet: the next agent turn takes one." : list.snapshots.map(renderSnapshot).join("\n");
+        process.stdout.write(`${head}${failure}\n\n${body}\n`);
+        return;
+    }
+    if (command === "take") {
+        const [note] = valuesOf(argv, "--note");
+        const taken = await call("/app-state/snapshots", note === undefined ? {} : { note });
+        process.stdout.write(
+            json
+                ? `${JSON.stringify(taken, null, 2)}\n`
+                : `${taken.fresh ? "Took" : "Nothing changed since"} ${taken.snapshot.id}.\n${renderSnapshot(taken.snapshot)}\n`,
+        );
+        return;
+    }
+    if (command !== "restore") {
+        die(`app-state: unknown command "${command}"\n\n${USAGE}`);
+    }
+    if (id === undefined) {
+        die("app-state: restore needs a snapshot id; `app-state list` names them.");
+    }
+    const only = valuesOf(argv, "--only");
+    const result = await call(`/app-state/snapshots/${encodeURIComponent(id)}/restore`, {
+        ...(only.length > 0 ? { roots: only } : {}),
+        ...(argv.includes("--dry-run") ? { dryRun: true } : {}),
+    });
+    if (json) {
+        process.stdout.write(`${JSON.stringify(result, null, 2)}\n`);
+    } else if (result.outcome === "blocked") {
+        die(`app-state: not restored, these still have the state open; close them and run it again:\n${renderHolders(result.holders)}`);
+    } else if (result.outcome === "planned") {
+        const blocked = result.holders.length > 0 ? `\nIt would be refused now, these have the state open:\n${renderHolders(result.holders)}` : "";
+        process.stdout.write(`A restore of ${id} would change:\n${renderChanges(result.changes)}${blocked}\n`);
+    } else {
+        process.stdout.write(`Restored ${id}.\n${renderChanges(result.changes)}\nThe state it replaced is ${result.safety}: \`app-state restore ${result.safety}\` undoes this.\n`);
+    }
+    if (result.outcome === "blocked") {
+        process.exit(1);
+    }
+};
+
+await main();

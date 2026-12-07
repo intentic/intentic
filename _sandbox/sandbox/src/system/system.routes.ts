@@ -18,6 +18,7 @@ import type { Caller } from "../auth/auth.js";
 import type { Principal } from "../auth/principal.js";
 import { listSubagentSessions, pairLiveSubagents } from "../agent/subagents/subagents.js";
 import { createBrowserTabRoutes } from "../browser/tabs/browser-tabs.routes.js";
+import { createScreenAppsRoutes } from "../desktop/screen-apps.routes.js";
 import { DOCKER_PANEL_KEY, LOCAL_MODEL_PREFIX } from "../ports/panel-keys.js";
 import type { Services } from "../composition.js";
 import type { OrpcContext } from "../app-env.js";
@@ -516,6 +517,8 @@ export const createSystemRoutes = (services: Services) => {
         ...createBrowserWindowRoutes(services),
         // A tab's own menu and the strip's drag, beside the tabs they act on.
         ...createBrowserTabRoutes(services),
+        // The apps this sandbox can show on its owner's screen, for Intentic OS's launcher (desktop/screen-apps.routes.ts).
+        ...createScreenAppsRoutes(),
         // Subagents this sandbox's conversations started, from the roster, each caller told only of the ones started by
         // conversations it may see. Paired against meta files first: the only model source for a child the daemon never
         // watched spawn.

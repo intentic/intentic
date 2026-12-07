@@ -419,10 +419,14 @@ enum ScreenCommand {
         #[arg(long)]
         json: bool,
     },
-    /// Let a sandbox show windows on this computer's screen (none may until allowed)
+    /// Let a sandbox show windows on this computer's screen (none may until allowed), each in an amber frame
     Allow {
         /// The sandbox, by its slug
         slug: String,
+        /// Its windows act as your own apps: they open focused, may go fullscreen and have no amber frame. Only the
+        /// owner grants this; a command an agent started is refused. Without it, a trusted sandbox goes back to the frame
+        #[arg(long)]
+        trusted: bool,
     },
     /// Stop a sandbox showing windows here; any it has open are closed
     Deny {
@@ -1867,7 +1871,7 @@ fn named_sandboxes(command: &mut Command) -> Vec<&mut String> {
         },
         Command::Os(OsCommand::Drives(OsDrivesCommand::Import { to, .. })) => vec![to],
         Command::Os(OsCommand::Screen(
-            ScreenCommand::Allow { slug } | ScreenCommand::Deny { slug },
+            ScreenCommand::Allow { slug, .. } | ScreenCommand::Deny { slug },
         )) => {
             vec![slug]
         }
@@ -1954,9 +1958,18 @@ fn run_os(command: OsCommand) -> util::Result<()> {
         #[cfg(target_os = "linux")]
         OsCommand::Screen(ScreenCommand::Status { json }) => os::screen::status(json),
         #[cfg(target_os = "linux")]
-        OsCommand::Screen(ScreenCommand::Allow { slug }) => os::screen::set_allowed(&slug, true),
+        OsCommand::Screen(ScreenCommand::Allow { slug, trusted }) => os::screen::set_allowed(
+            &slug,
+            if trusted {
+                os::screen::Leave::Trusted
+            } else {
+                os::screen::Leave::Ordinary
+            },
+        ),
         #[cfg(target_os = "linux")]
-        OsCommand::Screen(ScreenCommand::Deny { slug }) => os::screen::set_allowed(&slug, false),
+        OsCommand::Screen(ScreenCommand::Deny { slug }) => {
+            os::screen::set_allowed(&slug, os::screen::Leave::None)
+        }
         #[cfg(not(target_os = "linux"))]
         OsCommand::Screen(_) => Err(util::Fail(
             "Screen sharing requires Intentic OS on Linux.".to_string(),
@@ -2118,10 +2131,18 @@ mod tests {
         assert!(matches!(
             parse(&["os", "screen", "allow", "work"]),
             Ok(Cli {
-                command: Command::Os(OsCommand::Screen(ScreenCommand::Allow { slug })),
+                command: Command::Os(OsCommand::Screen(ScreenCommand::Allow { slug, trusted: false })),
                 ..
             }) if slug == "work"
         ));
+        assert!(matches!(
+            parse(&["os", "screen", "allow", "home", "--trusted"]),
+            Ok(Cli {
+                command: Command::Os(OsCommand::Screen(ScreenCommand::Allow { slug, trusted: true })),
+                ..
+            }) if slug == "home"
+        ));
+        assert!(parse(&["os", "screen", "deny", "home", "--trusted"]).is_err());
         assert!(matches!(
             parse(&["os", "screen", "deny", "work"]),
             Ok(Cli {

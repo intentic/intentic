@@ -17,10 +17,31 @@ mod wayland;
 
 /* ic os screen serve grants per-sandbox security-context-v1 Wayland sockets only after owner opt-in in screen-allowed.json.
  * Read-only socket-folder mounts let allow/deny take effect without recreate; contexts block protocols for reading/driving other windows.
- * Reject fullscreen to preserve the amber sandbox frame/name. If the sway watch fails, close sockets and no-longer-allowed windows. */
+ * Reject fullscreen to preserve the amber sandbox frame/name. If the sway watch fails, close sockets and no-longer-allowed windows.
+ *
+ * THE OWNER'S OWN APPS (2026-12-07). The owner's everyday browser lives in a sandbox too, and the rules above made it a
+ * stranger on its own screen: no keyboard as it opens, never fullscreen, an amber title over every window. A sandbox the
+ * owner trusts (`trusted` in screen-allowed.json, `ic os screen allow <slug> --trusted`, the card's second switch) gets
+ * its listener registered under an engine of its own, which sway attests on every window drawn through it and which no
+ * client can claim: the sway rules match that engine for a focused window with a hairline frame, and this service leaves
+ * its fullscreen alone. Withdrawn, the trusted engine's windows are closed like those of a sandbox no longer allowed:
+ * a connection made through the trusted listener keeps its context for as long as it lives. Since the frame no longer
+ * tells the system's windows from a sandbox's, Ctrl+Alt+Delete (config.d/50-sandbox-windows.conf) is the key no client
+ * can hold or draw: it takes every sandbox window out of fullscreen and brings back the system's bar. Only the owner
+ * grants trust: no device tool asks for it, and a command marked as an agent's is refused here ([`set_allowed`]). */
 
-/// The security context's engine: what sway tags every window from a sandbox's socket with (`sandbox_engine`).
-pub const ENGINE: &str = "dev.intentic.sandbox";
+/// The security contexts' engines, what sway tags every window from a sandbox's socket with (`sandbox_engine`): an
+/// ordinary sandbox's, and a trusted one's. Defined once for ic and the desktop app (the sway-ipc crate).
+pub use ipc::{SANDBOX_ENGINE as ENGINE, TRUSTED_SANDBOX_ENGINE as TRUSTED_ENGINE};
+
+/// The engine a sandbox's listener is registered under, by whether its owner trusts it. Pure.
+pub fn engine_for(trusted: bool) -> &'static str {
+    if trusted {
+        TRUSTED_ENGINE
+    } else {
+        ENGINE
+    }
+}
 
 const POLL: Duration = Duration::from_secs(3);
 const DOCKER_LIMIT: Duration = Duration::from_secs(20);
@@ -54,20 +75,52 @@ pub fn shares_sockets(runtime: &str) -> bool {
     !runtime.starts_with("kata")
 }
 
-/// The sandboxes the owner lets draw here: none until they say so. A list that cannot be read lets none draw. Pure.
-fn allowed_in(text: Option<Value>) -> BTreeSet<String> {
-    text.as_ref()
-        .and_then(|grants| grants["allowed"].as_array())
-        .into_iter()
-        .flatten()
-        .filter_map(Value::as_str)
-        .filter(|slug| crate::sandbox::is_slug(slug))
-        .map(str::to_string)
-        .collect()
+/// The owner's word on this screen, as screen-allowed.json keeps it: `{"allowed": [slug…], "trusted": [slug…]}`.
+#[derive(Clone, Debug, Default, PartialEq, Eq)]
+pub struct Grants {
+    /// Every sandbox that may draw, trusted or not.
+    pub allowed: BTreeSet<String>,
+    /// Those whose windows act as the owner's own apps: always a part of `allowed`.
+    pub trusted: BTreeSet<String>,
 }
 
+/// The sandboxes the owner lets draw here, and those they trust: none until they say so. A list that cannot be read lets
+/// none draw; a file from before the tier (no `trusted`) trusts none; a slug trusted but not allowed may not draw. Pure.
+fn grants_in(text: Option<Value>) -> Grants {
+    let slugs = |key: &str| -> BTreeSet<String> {
+        text.as_ref()
+            .and_then(|grants| grants[key].as_array())
+            .into_iter()
+            .flatten()
+            .filter_map(Value::as_str)
+            .filter(|slug| crate::sandbox::is_slug(slug))
+            .map(str::to_string)
+            .collect()
+    };
+    let allowed = slugs("allowed");
+    let trusted = slugs("trusted")
+        .into_iter()
+        .filter(|slug| allowed.contains(slug))
+        .collect();
+    Grants { allowed, trusted }
+}
+
+/// What screen-allowed.json holds for `grants`. Both lists, `allowed` whole: an ic from before the tier reads the file
+/// and lets the same sandboxes draw, every one as an ordinary sandbox. Pure.
+fn grants_text(grants: &Grants) -> String {
+    format!(
+        "{}\n",
+        json!({ "allowed": grants.allowed, "trusted": grants.trusted })
+    )
+}
+
+pub fn grants(paths: &Paths) -> Grants {
+    grants_in(super::read_json(&grants_file(paths)))
+}
+
+/// Every sandbox that may draw, trusted or not: what the run policy gives the GPU to (policy.rs `gpu_for`).
 pub fn allowed(paths: &Paths) -> BTreeSet<String> {
-    allowed_in(super::read_json(&grants_file(paths)))
+    grants(paths).allowed
 }
 
 fn private_directory(path: &Path) -> Result<()> {
@@ -105,16 +158,18 @@ pub fn prepare_directory(paths: &Paths, slug: &str) -> Result<PathBuf> {
     Ok(directory)
 }
 
+/// One socket to serve. A change of tier is a different socket: the listener's engine is fixed when sway registers it.
 #[derive(Clone, Debug, PartialEq, Eq)]
 struct Sandbox {
     slug: String,
     id: String,
+    trusted: bool,
 }
 
 /// The running primary containers whose sockets can cross the container boundary and whose owner lets them draw.
 /// Docker's runtime is inspected rather than guessed from today's policy: containers started under yesterday's policy
 /// may still run. Pure.
-fn wanted(seen: &[Seen], inspected: &str, allowed: &BTreeSet<String>) -> BTreeMap<String, Sandbox> {
+fn wanted(seen: &[Seen], inspected: &str, grants: &Grants) -> BTreeMap<String, Sandbox> {
     let containers: BTreeMap<&str, (&str, &str)> = inspected
         .lines()
         .filter_map(|line| {
@@ -127,7 +182,7 @@ fn wanted(seen: &[Seen], inspected: &str, allowed: &BTreeSet<String>) -> BTreeMa
         .collect();
     seen.iter()
         .filter(|sandbox| sandbox.running && crate::sandbox::is_slug(&sandbox.slug))
-        .filter(|sandbox| allowed.contains(&sandbox.slug))
+        .filter(|sandbox| grants.allowed.contains(&sandbox.slug))
         .filter_map(|sandbox| {
             let (id, runtime) = containers.get(sandbox.container.as_str())?;
             (!id.is_empty() && shares_sockets(runtime)).then(|| {
@@ -136,6 +191,7 @@ fn wanted(seen: &[Seen], inspected: &str, allowed: &BTreeSet<String>) -> BTreeMa
                     Sandbox {
                         slug: sandbox.slug.clone(),
                         id: (*id).to_string(),
+                        trusted: grants.trusted.contains(&sandbox.slug),
                     },
                 )
             })
@@ -164,31 +220,41 @@ fn changes(
 }
 
 /// What sway is told about one window: nothing for a window that is not a sandbox's; a sandbox window whose owner has
-/// not let it draw (never, or not any more) is closed; any other is taken out of fullscreen, where it would hide the
-/// bar and its own frame and pass for the system. The sandbox is the one sway attests, never the window's own app id.
-/// Pure.
-fn window_rules(window: &Value, allowed: &BTreeSet<String>) -> Vec<String> {
-    if window["sandbox_engine"] != ENGINE {
+/// not let it draw (never, or not any more) is closed, and so is one drawn through a trusted listener once its sandbox
+/// is trusted no longer; an ordinary sandbox's window is taken out of fullscreen, where it would hide the bar and its
+/// own frame and pass for the system; a trusted one's is left as it is. The sandbox and its tier are the ones sway
+/// attests, never the window's own app id. A window of a sandbox trusted since it connected keeps the ordinary rules:
+/// its connection was made through the ordinary listener. Pure.
+fn window_rules(window: &Value, grants: &Grants) -> Vec<String> {
+    let Some(tier) = ipc::sandbox_tier(window) else {
         return Vec::new();
-    }
+    };
     let Some(id) = window["id"].as_i64().filter(|id| *id > 0) else {
         return Vec::new();
     };
-    let slug = window["sandbox_app_id"].as_str();
-    if slug.is_none_or(|slug| !allowed.contains(slug)) {
+    let Some(slug) = window["sandbox_app_id"]
+        .as_str()
+        .filter(|slug| grants.allowed.contains(*slug))
+    else {
         return vec![format!("[con_id={id}] kill")];
+    };
+    match tier {
+        ipc::Tier::Trusted if !grants.trusted.contains(slug) => {
+            vec![format!("[con_id={id}] kill")]
+        }
+        ipc::Tier::Trusted => Vec::new(),
+        ipc::Tier::Ordinary if window["fullscreen_mode"].as_u64().unwrap_or(0) > 0 => {
+            vec![format!("[con_id={id}] fullscreen disable")]
+        }
+        ipc::Tier::Ordinary => Vec::new(),
     }
-    if window["fullscreen_mode"].as_u64().unwrap_or(0) > 0 {
-        return vec![format!("[con_id={id}] fullscreen disable")];
-    }
-    Vec::new()
 }
 
 /// The rules for every window on screen. Pure.
-fn tree_rules(tree: &Value, allowed: &BTreeSet<String>) -> Vec<String> {
+fn tree_rules(tree: &Value, grants: &Grants) -> Vec<String> {
     ipc::windows(tree)
         .into_iter()
-        .flat_map(|window| window_rules(window, allowed))
+        .flat_map(|window| window_rules(window, grants))
         .collect()
 }
 
@@ -222,7 +288,7 @@ fn watch(paths: &Paths, sway: &Path, served: &Served, watching: &Arc<AtomicBool>
     std::thread::spawn(move || {
         while let Ok((kind, event)) = ipc::read_frame(&mut events) {
             if kind == ipc::EVENT_WINDOW {
-                enforce(&sway, &window_rules(&event["container"], &allowed(&paths)));
+                enforce(&sway, &window_rules(&event["container"], &grants(&paths)));
             }
         }
         // Closed before the flag drops, so no socket outlives the rules even for the main loop's next tick.
@@ -263,15 +329,17 @@ fn socket_exists(directory: &Path) -> bool {
         .is_ok_and(|metadata| metadata.file_type().is_socket())
 }
 
-/// One row per sandbox on the machine: whether its owner lets it draw, and whether it has a live socket now. Pure but
-/// for the socket's file, which `socket` answers.
-fn rows(seen: &[Seen], allowed: &BTreeSet<String>, socket: impl Fn(&Seen) -> bool) -> Vec<Value> {
+/// One row per sandbox on the machine: whether its owner lets it draw, whether they trust it with their own apps, and
+/// whether it has a live socket now. Pure but for the socket's file, which `socket` answers.
+fn rows(seen: &[Seen], grants: &Grants, socket: impl Fn(&Seen) -> bool) -> Vec<Value> {
     seen.iter()
         .map(|sandbox| {
+            let allowed = grants.allowed.contains(&sandbox.slug);
             json!({
                 "slug": sandbox.slug,
-                "allowed": allowed.contains(&sandbox.slug),
-                "socket": sandbox.running && allowed.contains(&sandbox.slug) && socket(sandbox),
+                "allowed": allowed,
+                "trusted": grants.trusted.contains(&sandbox.slug),
+                "socket": sandbox.running && allowed && socket(sandbox),
             })
         })
         .collect()
@@ -297,8 +365,9 @@ fn serving(paths: &Paths) -> bool {
 
 const NOT_RUNNING: &str = "The screen service is not running.";
 
-/// `ic os screen status [--json]`: `{"available", "reason", "sandboxes": [{"slug", "allowed", "socket"}]}`, every
-/// sandbox on this machine whether it may draw or not, so This computer can offer the switch for each.
+/// `ic os screen status [--json]`: `{"available", "reason", "sandboxes": [{"slug", "allowed", "trusted", "socket"}]}`
+/// (the contract's IntenticOsScreenStatusSchema), every sandbox on this machine whether it may draw or not, so This
+/// computer can offer the switches for each.
 pub fn status(json: bool) -> Result<()> {
     if json {
         crate::ui::send_human_to_stderr();
@@ -333,10 +402,10 @@ pub fn status(json: bool) -> Result<()> {
         .filter_map(|sandbox| sandbox["slug"].as_str().map(str::to_string))
         .collect();
     let seen = seen.unwrap_or_default();
-    let allowed = allowed(&paths);
+    let grants = grants(&paths);
     let value = body(
         reason.as_deref(),
-        rows(&seen, &allowed, |sandbox| {
+        rows(&seen, &grants, |sandbox| {
             reason.is_none()
                 && registered.contains(&sandbox.slug)
                 && directory(&paths, &sandbox.slug).is_ok_and(|dir| socket_exists(&dir))
@@ -348,44 +417,127 @@ pub fn status(json: bool) -> Result<()> {
         if let Some(reason) = value["reason"].as_str() {
             crate::ui::note(reason);
         }
-        let allowed: Vec<&str> = allowed.iter().map(String::as_str).collect();
-        crate::ui::note(&if allowed.is_empty() {
+        let list = |slugs: &BTreeSet<String>| {
+            slugs
+                .iter()
+                .map(String::as_str)
+                .collect::<Vec<_>>()
+                .join(", ")
+        };
+        crate::ui::note(&if grants.allowed.is_empty() {
             "No sandbox may show windows on this screen.".to_string()
         } else {
-            format!("Sandboxes that may show windows: {}.", allowed.join(", "))
+            format!(
+                "Sandboxes that may show windows: {}.",
+                list(&grants.allowed)
+            )
         });
+        if !grants.trusted.is_empty() {
+            crate::ui::note(&format!(
+                "Their windows act as your own apps: {}.",
+                list(&grants.trusted)
+            ));
+        }
     }
     Ok(())
 }
 
-/// `ic os screen allow|deny <slug>`: the owner's word on whether a sandbox may draw. Taken up by the running service
-/// within a few seconds: a socket opens, or closes along with every window the sandbox has open.
-pub fn set_allowed(slug: &str, allow: bool) -> Result<()> {
+/// What the owner says of one sandbox on this screen.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum Leave {
+    /// It may not draw (`deny`).
+    None,
+    /// It may draw, as an ordinary sandbox: amber frame, no keyboard as it opens, never fullscreen (`allow`).
+    Ordinary,
+    /// It may draw, as the owner's own apps (`allow --trusted`).
+    Trusted,
+}
+
+/// The grants after `leave` for `slug`. Pure.
+fn granted(mut grants: Grants, slug: &str, leave: Leave) -> Grants {
+    if leave == Leave::None {
+        grants.allowed.remove(slug);
+    } else {
+        grants.allowed.insert(slug.to_string());
+    }
+    if leave == Leave::Trusted {
+        grants.trusted.insert(slug.to_string());
+    } else {
+        grants.trusted.remove(slug);
+    }
+    grants
+}
+
+/// What the machine agent marks every command it starts with (the machine's tools/shell.ts `AGENT_COMMAND_ENV`).
+const AGENT_COMMAND: &str = "INTENTIC_AGENT_COMMAND";
+
+/// Whether this run was started by an agent's command, by the mark the machine agent puts on each. A hint rather than a
+/// boundary (a command can unset it), which keeps an agent that means well from granting trust the owner never gave:
+/// the agent's own tools hold no screen verb, and its shell refuses this one before it runs. Pure.
+fn agent_asked(mark: Option<&std::ffi::OsStr>) -> bool {
+    mark.is_some_and(|mark| mark == "1")
+}
+
+const OWNER_ONLY: &str = "Only the owner can let a sandbox's windows act as their own apps: on This computer's Sandbox windows card, or with this command typed at the machine. This command came from an agent, so nothing was changed; ask the owner to turn it on themselves.";
+
+/// What the owner is told after `leave`, given what held before and whether the sandbox runs now. Pure.
+fn told(slug: &str, before: &Grants, leave: Leave, running: bool) -> Vec<String> {
+    let was_allowed = before.allowed.contains(slug);
+    let was_trusted = before.trusted.contains(slug);
+    let mut said = vec![match leave {
+        Leave::None => format!("{slug} may no longer show windows on this computer's screen; any it has open are closed."),
+        Leave::Ordinary => format!("{slug} may show windows on this computer's screen, each in an amber frame with its name."),
+        Leave::Trusted => format!("{slug}'s windows act as your own apps on this computer's screen: they open ready to type into, may fill the screen, and have no amber frame. Ctrl+Alt+Delete always brings back the bar and takes any window out of full screen."),
+    }];
+    if leave == Leave::Ordinary && was_trusted {
+        said.push("The windows it has open now close; opened again, they wear the frame.".into());
+    }
+    if leave == Leave::Trusted && was_allowed && !was_trusted && running {
+        said.push(
+            "Windows it already shows keep the frame until the app showing them is started again."
+                .into(),
+        );
+    }
+    if leave != Leave::None && !was_allowed && running {
+        // policy.rs `gpu_for`: the render nodes go on the run line, read when it is built.
+        said.push(format!("{slug} is running: it gets this computer's graphics card once a recreate gives it one (ic sandbox update {slug})."));
+    }
+    said
+}
+
+/// `ic os screen allow [--trusted]|deny <slug>`: the owner's word on whether a sandbox may draw, and whether its windows
+/// act as their own apps. Taken up by the running service within a few seconds: a socket opens, is registered again
+/// under the other tier, or closes along with every window the sandbox has open.
+pub fn set_allowed(slug: &str, leave: Leave) -> Result<()> {
     super::sway::require_screen()?;
     if !crate::sandbox::is_slug(slug) {
         bail!("{slug:?} is not a sandbox slug.");
     }
+    if leave == Leave::Trusted && agent_asked(std::env::var_os(AGENT_COMMAND).as_deref()) {
+        bail!("{OWNER_ONLY}");
+    }
     let paths = Paths::here();
-    if allow && !listing::seen()?.iter().any(|sandbox| sandbox.slug == slug) {
-        bail!("There is no sandbox called {slug} on this computer.");
-    }
-    let mut slugs = allowed(&paths);
-    let changed = if allow {
-        slugs.insert(slug.to_string())
+    // Denying needs no sandbox there: one removed since it was allowed still leaves its grant behind.
+    let running = if leave == Leave::None {
+        false
     } else {
-        slugs.remove(slug)
+        match listing::seen()?.iter().find(|sandbox| sandbox.slug == slug) {
+            Some(sandbox) => sandbox.running,
+            None => bail!("There is no sandbox called {slug} on this computer."),
+        }
     };
-    if changed {
-        super::write_atomic(
-            &grants_file(&paths),
-            format!("{}\n", json!({ "allowed": slugs })).as_bytes(),
-        )?;
+    let before = grants(&paths);
+    let after = granted(before.clone(), slug, leave);
+    if after != before {
+        super::write_atomic(&grants_file(&paths), grants_text(&after).as_bytes())?;
     }
-    crate::ui::done(&if allow {
-        format!("{slug} may show windows on this computer's screen.")
-    } else {
-        format!("{slug} may no longer show windows on this computer's screen; any it has open are closed.")
-    });
+    let mut said = told(slug, &before, leave, running).into_iter();
+    if let Some(verdict) = said.next() {
+        crate::ui::done(&verdict);
+    }
+    for more in said {
+        crate::ui::note(&more);
+    }
     Ok(())
 }
 
@@ -448,11 +600,11 @@ fn serve_session(paths: &Paths) -> Result<()> {
                 continue;
             }
         }
-        let allowed = allowed(paths);
+        let grants = grants(paths);
         // Every look also squares the windows already open with the rules: those from before a (re)subscription, and
-        // a sandbox's windows once its owner has stopped letting it draw.
+        // a sandbox's windows once its owner has stopped letting it draw, or stopped trusting it.
         if let Ok(tree) = ipc::request(&sway, ipc::GET_TREE, "") {
-            enforce(&sway, &tree_rules(&tree, &allowed));
+            enforce(&sway, &tree_rules(&tree, &grants));
         }
         let (seen, inspected) = match look() {
             Ok(found) => found,
@@ -463,7 +615,7 @@ fn serve_session(paths: &Paths) -> Result<()> {
                 continue;
             }
         };
-        let wanted = wanted(&seen, &inspected, &allowed);
+        let wanted = wanted(&seen, &inspected, &grants);
         {
             let mut served = served.lock().expect("served");
             let current: BTreeMap<String, Sandbox> = served
@@ -500,7 +652,7 @@ fn serve_session(paths: &Paths) -> Result<()> {
                 paths,
                 &body(
                     None,
-                    rows(&seen, &allowed, |sandbox| {
+                    rows(&seen, &grants, |sandbox| {
                         live.contains(&sandbox.slug)
                             && directory(paths, &sandbox.slug).is_ok_and(|dir| socket_exists(&dir))
                     }),
@@ -527,11 +679,27 @@ mod tests {
         Sandbox {
             slug: slug.into(),
             id: id.into(),
+            trusted: false,
         }
     }
 
     fn slugs(names: &[&str]) -> BTreeSet<String> {
         names.iter().map(|name| name.to_string()).collect()
+    }
+
+    /// Grants that let `allowed` draw, `trusted` among them as the owner's own apps.
+    fn let_draw(allowed: &[&str], trusted: &[&str]) -> Grants {
+        Grants {
+            allowed: slugs(allowed),
+            trusted: slugs(trusted),
+        }
+    }
+
+    fn golden() -> Value {
+        serde_json::from_str(include_str!(
+            "../../../../_shared/sandbox-contract/golden/intentic-os.json"
+        ))
+        .expect("the golden file is JSON")
     }
 
     #[test]
@@ -564,12 +732,114 @@ mod tests {
 
     #[test]
     fn no_sandbox_may_draw_until_the_owner_says_and_a_list_that_cannot_be_read_allows_none() {
-        assert!(allowed_in(None).is_empty());
-        assert!(allowed_in(Some(json!("broken"))).is_empty());
-        assert!(allowed_in(Some(json!({"allowed": "work"}))).is_empty());
+        assert_eq!(grants_in(None), Grants::default());
+        assert_eq!(grants_in(Some(json!("broken"))), Grants::default());
         assert_eq!(
-            allowed_in(Some(json!({"allowed": ["work", "../escape", 7, "lab"]}))),
-            slugs(&["lab", "work"])
+            grants_in(Some(json!({"allowed": "work"}))),
+            Grants::default()
+        );
+        // The file as every ic before the tier wrote it: read unchanged, and nobody trusted.
+        assert_eq!(
+            grants_in(Some(json!({"allowed": ["work", "../escape", 7, "lab"]}))),
+            let_draw(&["lab", "work"], &[])
+        );
+    }
+
+    #[test]
+    fn a_trusted_sandbox_is_one_that_may_draw_and_nothing_else_is_trusted() {
+        assert_eq!(
+            grants_in(Some(
+                json!({"allowed": ["work", "home"], "trusted": ["home"]})
+            )),
+            let_draw(&["home", "work"], &["home"])
+        );
+        // Trusted but not allowed may not draw at all; a slug that is not one, or a list that is not one, trusts nobody.
+        assert_eq!(
+            grants_in(Some(
+                json!({"allowed": ["work"], "trusted": ["home", "../work", 3]})
+            )),
+            let_draw(&["work"], &[])
+        );
+        assert_eq!(
+            grants_in(Some(json!({"allowed": ["work"], "trusted": "work"}))),
+            let_draw(&["work"], &[])
+        );
+        assert_eq!(
+            grants_in(Some(json!({"trusted": ["work"]}))),
+            Grants::default()
+        );
+    }
+
+    #[test]
+    fn the_file_written_reads_back_and_an_older_ic_still_lets_the_same_sandboxes_draw() {
+        let grants = let_draw(&["home", "work"], &["home"]);
+        let text = grants_text(&grants);
+        assert_eq!(
+            text,
+            "{\"allowed\":[\"home\",\"work\"],\"trusted\":[\"home\"]}\n"
+        );
+        let value: Value = serde_json::from_str(&text).unwrap();
+        assert_eq!(grants_in(Some(value.clone())), grants);
+        // What an ic from before the tier read: `allowed` alone, the trusted sandbox among them as an ordinary one.
+        let older: BTreeSet<String> = value["allowed"]
+            .as_array()
+            .unwrap()
+            .iter()
+            .filter_map(|slug| slug.as_str().map(str::to_string))
+            .collect();
+        assert_eq!(older, grants.allowed);
+    }
+
+    #[test]
+    fn allow_deny_and_trust_change_only_their_own_sandbox() {
+        let start = let_draw(&["home", "work"], &["home"]);
+        assert_eq!(
+            granted(start.clone(), "lab", Leave::Trusted),
+            let_draw(&["home", "lab", "work"], &["home", "lab"])
+        );
+        assert_eq!(
+            granted(start.clone(), "home", Leave::Ordinary),
+            let_draw(&["home", "work"], &[])
+        );
+        assert_eq!(
+            granted(start.clone(), "home", Leave::None),
+            let_draw(&["work"], &[])
+        );
+        assert_eq!(granted(start.clone(), "work", Leave::Ordinary), start);
+    }
+
+    #[test]
+    fn only_a_command_marked_as_an_agents_is_refused_trust() {
+        assert!(agent_asked(Some(std::ffi::OsStr::new("1"))));
+        assert!(!agent_asked(None));
+        assert!(!agent_asked(Some(std::ffi::OsStr::new("0"))));
+        assert!(!agent_asked(Some(std::ffi::OsStr::new(""))));
+        assert!(OWNER_ONLY.contains("Sandbox windows card"));
+    }
+
+    #[test]
+    fn the_owner_is_told_what_changes_and_when_a_running_sandbox_gets_its_graphics_card() {
+        let none = Grants::default();
+        let said = told("work", &none, Leave::Ordinary, true);
+        assert_eq!(said.len(), 2);
+        assert!(said[0].starts_with("work may show windows"));
+        assert!(
+            said[1].contains("graphics card once a recreate gives it one (ic sandbox update work)")
+        );
+        // Stopped, it gets the card when it next starts: its run line is built then.
+        assert_eq!(told("work", &none, Leave::Ordinary, false).len(), 1);
+        // Already allowed, the card was the run line's business before: not said again.
+        let ordinary = let_draw(&["work"], &[]);
+        let said = told("work", &ordinary, Leave::Trusted, true);
+        assert!(said[0].contains("act as your own apps") && said[0].contains("Ctrl+Alt+Delete"));
+        assert!(said[1].contains("keep the frame until the app showing them is started again"));
+        assert_eq!(said.len(), 2);
+        let trusted = let_draw(&["work"], &["work"]);
+        let said = told("work", &trusted, Leave::Ordinary, true);
+        assert!(said[1].contains("close; opened again, they wear the frame"));
+        assert_eq!(
+            told("work", &trusted, Leave::None, false),
+            vec!["work may no longer show windows on this computer's screen; any it has open are closed."]
         );
     }
 
@@ -584,13 +854,103 @@ mod tests {
             seen("unasked", true),
         ];
         let inspected = "/intentic-sandbox-work\tid1\trunc\n/intentic-sandbox-held\tid2\trunc\n/intentic-sandbox-vm\tid3\tkata\n/intentic-sandbox-unasked\tid4\trunc\n";
-        let everyone = slugs(&["work", "held", "vm", "missing", "../escape", "unasked"]);
+        let everyone = let_draw(
+            &["work", "held", "vm", "missing", "../escape", "unasked"],
+            &[],
+        );
         assert_eq!(
-            wanted(&seen, inspected, &slugs(&["work", "held", "vm", "missing"])),
+            wanted(
+                &seen,
+                inspected,
+                &let_draw(&["work", "held", "vm", "missing"], &[])
+            ),
             BTreeMap::from([("work".into(), sandbox("work", "id1"))])
         );
         assert_eq!(wanted(&seen, inspected, &everyone).len(), 2);
-        assert!(wanted(&seen, inspected, &BTreeSet::new()).is_empty());
+        assert!(wanted(&seen, inspected, &Grants::default()).is_empty());
+        // A trusted sandbox's socket carries its tier; trust alone, without leave to draw, opens none.
+        assert_eq!(
+            wanted(
+                &seen,
+                inspected,
+                &let_draw(&["work", "unasked"], &["unasked"])
+            ),
+            BTreeMap::from([
+                ("work".into(), sandbox("work", "id1")),
+                (
+                    "unasked".into(),
+                    Sandbox {
+                        trusted: true,
+                        ..sandbox("unasked", "id4")
+                    }
+                ),
+            ])
+        );
+        assert!(wanted(
+            &seen,
+            inspected,
+            &grants_in(Some(json!({"trusted": ["work"]})))
+        )
+        .is_empty());
+    }
+
+    #[test]
+    fn a_change_of_tier_registers_the_socket_again() {
+        let ordinary = BTreeMap::from([("work".into(), sandbox("work", "id"))]);
+        let trusted = BTreeMap::from([(
+            "work".into(),
+            Sandbox {
+                trusted: true,
+                ..sandbox("work", "id")
+            },
+        )]);
+        let present = BTreeSet::from(["work".to_string()]);
+        assert_eq!(
+            changes(&trusted, &ordinary, &present),
+            (vec!["work".into()], vec![trusted["work"].clone()])
+        );
+        assert_eq!(
+            changes(&ordinary, &trusted, &present),
+            (vec!["work".into()], vec![ordinary["work"].clone()])
+        );
+    }
+
+    #[test]
+    fn a_trusted_listener_is_registered_under_its_own_engine() {
+        assert_eq!(engine_for(false), "dev.intentic.sandbox");
+        assert_eq!(engine_for(true), "dev.intentic.trusted-sandbox");
+    }
+
+    /// The service's engines and sway's rules are one decision in two files: the rules must match exactly these.
+    #[test]
+    fn the_sway_rules_match_each_engine_and_the_attention_key_cannot_be_held() {
+        let rules = include_str!(
+            "../../../os-image/desktop/rootfs/usr/share/intentic-os/sway/config.d/50-sandbox-windows.conf"
+        );
+        let pattern =
+            |engine: &str| format!("[sandbox_engine=\"^{}$\"]", engine.replace('.', "\\."));
+        let ordinary = pattern(ENGINE);
+        let trusted = pattern(TRUSTED_ENGINE);
+        // Today's rules for an ordinary sandbox, unchanged: amber title, tiled, no keyboard as it opens.
+        assert!(rules.contains(&format!(
+            "for_window {ordinary} title_format \"<b>%sandbox_app_id</b> · %title\", border normal 3, floating disable\n"
+        )));
+        assert!(rules.contains(&format!("no_focus {ordinary}\n")));
+        // A trusted one: a hairline, and the keyboard as it opens (no no_focus).
+        assert!(rules.contains(&format!("for_window {trusted} border pixel 1\n")));
+        assert!(!rules.contains(&format!("no_focus {trusted}")));
+        // Ctrl+Alt+Delete works while a window holds the keyboard shortcuts and on the lock screen, and leaves fullscreen
+        // for both tiers.
+        let key = rules
+            .lines()
+            .find(|line| line.starts_with("bindsym") && line.contains("Ctrl+Mod1+Delete"))
+            .expect("the attention key is bound");
+        assert!(
+            key.contains("--inhibited") && key.contains("--locked"),
+            "{key}"
+        );
+        assert!(key.contains("nop intentic-attention"), "{key}");
+        assert!(key.contains("[sandbox_engine=\"^dev\\.intentic\\.(sandbox|trusted-sandbox)$\"] fullscreen disable"), "{key}");
     }
 
     #[test]
@@ -638,7 +998,7 @@ mod tests {
 
     #[test]
     fn sandbox_windows_never_stay_fullscreen_and_close_once_their_sandbox_may_not_draw() {
-        let allowed = slugs(&["work"]);
+        let allowed = let_draw(&["work"], &[]);
         let window = |extra: Value| {
             let mut window = json!({"id": 42, "sandbox_engine": ENGINE, "sandbox_app_id": "work", "fullscreen_mode": 0, "app_id": "anything"});
             for (key, value) in extra.as_object().unwrap() {
@@ -694,30 +1054,73 @@ mod tests {
     }
 
     #[test]
+    fn a_trusted_sandboxs_windows_may_stay_fullscreen_until_its_trust_is_withdrawn() {
+        let window = |engine: &str, slug: &str, fullscreen: u64| json!({"id": 42, "sandbox_engine": engine, "sandbox_app_id": slug, "fullscreen_mode": fullscreen, "app_id": "browser"});
+        let trusted = let_draw(&["home", "work"], &["home"]);
+        for fullscreen in [0, 1, 2] {
+            assert_eq!(
+                window_rules(&window(TRUSTED_ENGINE, "home", fullscreen), &trusted),
+                Vec::<String>::new()
+            );
+        }
+        // Trust withdrawn, still allowed: its trusted connection's windows close; it draws again through the ordinary one.
+        let ordinary = let_draw(&["home", "work"], &[]);
+        assert_eq!(
+            window_rules(&window(TRUSTED_ENGINE, "home", 0), &ordinary),
+            vec!["[con_id=42] kill"]
+        );
+        assert_eq!(
+            window_rules(&window(TRUSTED_ENGINE, "home", 1), &Grants::default()),
+            vec!["[con_id=42] kill"]
+        );
+        // The trusted engine never covers another sandbox: work is allowed but not trusted.
+        assert_eq!(
+            window_rules(&window(TRUSTED_ENGINE, "work", 1), &trusted),
+            vec!["[con_id=42] kill"]
+        );
+        // A window from before the trust, on the ordinary engine, keeps the ordinary rules.
+        assert_eq!(
+            window_rules(&window(ENGINE, "home", 1), &trusted),
+            vec!["[con_id=42] fullscreen disable"]
+        );
+        // A trusted sandbox's tier is what sway attests, never what its window calls itself.
+        let mut claims = window(ENGINE, "work", 1);
+        claims["app_id"] = json!(TRUSTED_ENGINE);
+        claims["title"] = json!("home");
+        assert_eq!(
+            window_rules(&claims, &trusted),
+            vec!["[con_id=42] fullscreen disable"]
+        );
+    }
+
+    #[test]
     fn the_whole_tree_is_squared_with_the_rules_tiled_and_floating() {
         let tree = json!({"type":"root","nodes":[{"type":"workspace",
             "nodes":[{"type":"con","id":2,"pid":1,"sandbox_engine":ENGINE,"sandbox_app_id":"work","fullscreen_mode":1},
                      {"type":"con","id":3,"pid":1,"app_id":"intentic","fullscreen_mode":0}],
             "floating_nodes":[{"type":"floating_con","id":4,"pid":2,"sandbox_engine":ENGINE,"sandbox_app_id":"gone","fullscreen_mode":0}]}]});
         assert_eq!(
-            tree_rules(&tree, &slugs(&["work"])),
+            tree_rules(&tree, &let_draw(&["work"], &[])),
             vec!["[con_id=2] fullscreen disable", "[con_id=4] kill"]
         );
     }
 
     #[test]
-    fn every_sandbox_is_listed_with_whether_it_may_draw_and_has_a_socket() {
+    fn every_sandbox_is_listed_with_whether_it_may_draw_is_trusted_and_has_a_socket() {
         let seen = [seen("work", true), seen("lab", true), seen("held", false)];
-        let allowed = slugs(&["work", "held"]);
-        let value = body(None, rows(&seen, &allowed, |_| true));
+        let grants = let_draw(&["work", "held"], &["work"]);
+        let value = body(None, rows(&seen, &grants, |_| true));
         assert_eq!(
             value,
             json!({"available": true, "reason": null, "sandboxes": [
-                {"slug": "work", "allowed": true, "socket": true},
-                {"slug": "lab", "allowed": false, "socket": false},
-                {"slug": "held", "allowed": true, "socket": false},
+                {"slug": "work", "allowed": true, "trusted": true, "socket": true},
+                {"slug": "lab", "allowed": false, "trusted": false, "socket": false},
+                {"slug": "held", "allowed": true, "trusted": false, "socket": false},
             ]})
         );
+        // The contract's examples are exactly what this prints (the TypeScript callers parse the same file).
+        let examples = golden()["screenStatus"].as_array().unwrap().clone();
+        assert!(examples.contains(&value));
         assert_eq!(
             body(Some(NOT_RUNNING), Vec::new()),
             json!({"available": false, "reason": NOT_RUNNING, "sandboxes": []})

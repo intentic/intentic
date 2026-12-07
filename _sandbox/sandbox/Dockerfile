@@ -424,12 +424,14 @@ COPY --chmod=755 \
     _sandbox/sandbox/bin/vpn \
     _sandbox/sandbox/bin/geo \
     _sandbox/sandbox/bin/netdisk \
+    _sandbox/sandbox/bin/app-state \
     _sandbox/sandbox/bin/extension \
     _sandbox/sandbox/bin/otp \
     _sandbox/sandbox/bin/capabilities \
     _sandbox/sandbox/bin/grants \
     _sandbox/sandbox/bin/guardrails \
     _sandbox/sandbox/bin/environment \
+    _sandbox/sandbox/bin/environment-apps.mjs \
     _sandbox/sandbox/bin/needs \
     _sandbox/sandbox/bin/projects \
     _sandbox/sandbox/bin/inbox \

@@ -1,6 +1,8 @@
+import type { AppManager } from "@intentic/sandbox-contract/schemas/environment";
 import type { EnvironmentNeed, Need, NeedAsk, NeedSubject } from "@intentic/sandbox-contract/schemas/needs";
 import type { Answered, AskContext, Gone, Met, NeedKindHandler, Resolved } from "../need-kinds.js";
 import { opt } from "../../opt.js";
+import { type AppDeclaration, appProblem, appSteps } from "../../environment/apps/apps.js";
 import type { ToolStanding } from "../../environment/environment.js";
 
 // A tool the agent needs in the sandbox image (docs/architecture/needs.md): its steps filed as a draft on the main tree
@@ -20,6 +22,11 @@ export interface EnvironmentNeedDeps {
     // running container the way their `sandbox.restart` answer says, and answers what the agent is told happens next.
     // Absent: the rebuild waits for a person, as after a person's Approve.
     readonly rebuildUnasked?: (hash: string | undefined) => Promise<string | undefined>;
+    // Apps installed by name (environment/apps/apps.ts): recorded in the runtime-install ledger as asked for by this
+    // conversation, where their steps stand, and taking them back out.
+    readonly declareApp: (manager: AppManager, name: string, conversationId: string) => Promise<void>;
+    readonly appDeclaration: (name: string) => Promise<AppDeclaration | undefined>;
+    readonly removeApp: (name: string) => Promise<void>;
 }
 
 // What the agent is told after the guardrails' yes when nothing here rebuilds by itself.
@@ -34,14 +41,67 @@ const metFor = (tool: string): Met => ({
 const goneFor = (tool: string): string =>
     `${tool} was turned down or taken out on the Environment card, so it will not be added; ask again with \`environment propose\` if it is still needed.`;
 
+const removedFor = (tool: string): Met => ({
+    result: `${tool} is out of the sandbox image's steps: the next rebuild leaves it out.`,
+    use: [`Install ${tool} again with \`environment install ${tool}\` if it is needed after all.`],
+});
+
+const refused = (code: string, message: string): Resolved => ({ kind: "refused", code, message });
+
+// An app installed by name: the daemon writes its steps, files them like any proposal, and marks the ledger.
+const resolveApp = async (deps: EnvironmentNeedDeps, manager: AppManager, tool: string, context: AskContext): Promise<Resolved> => {
+    const problem = appProblem(manager, tool);
+    if (problem !== undefined) {
+        return refused("invalid", `Nothing was proposed: ${problem}.`);
+    }
+    const steps = appSteps(manager, tool);
+    const filed = await deps.propose(tool, steps);
+    if ("problem" in filed) {
+        return refused("invalid_steps", `Nothing was proposed: ${filed.problem}.`);
+    }
+    await deps.declareApp(manager, tool, context.conversationId);
+    const subject: EnvironmentNeed = { kind: "environment", tool, steps: steps.trim(), app: manager };
+    return { kind: "raise", subject, title: `Add ${tool} to the sandbox image` };
+};
+
+// Taking an app back out: a draft nobody approved yet is simply withdrawn; approved steps are the owner's, so
+// taking them out is a card like adding them was (or the guardrails' yes).
+const resolveRemoval = async (deps: EnvironmentNeedDeps, manager: AppManager, tool: string): Promise<Resolved> => {
+    const declared = await deps.appDeclaration(tool);
+    if (declared === undefined) {
+        return { kind: "met", message: `${tool} is not among the sandbox image's steps, so no rebuild brings it back.` };
+    }
+    if (!declared.app) {
+        return refused(
+            "not_an_app",
+            `${tool}'s steps in the image were not written by \`environment install\`, so they are not taken out this way: the owner removes them on the Environment card (Remove from environment).`,
+        );
+    }
+    if (declared.standing === "proposed") {
+        await deps.removeApp(tool);
+        return { kind: "met", message: `${tool}'s proposal is withdrawn: nobody had approved it, so the image never had it.` };
+    }
+    const subject: EnvironmentNeed = { kind: "environment", tool, steps: declared.steps.trim(), app: manager, remove: true };
+    return { kind: "raise", subject, title: `Take ${tool} out of the sandbox image` };
+};
+
 export const environmentNeed = (deps: EnvironmentNeedDeps): NeedKindHandler => {
-    const resolve = async (ask: NeedAsk, _context: AskContext): Promise<Resolved> => {
+    const resolve = async (ask: NeedAsk, context: AskContext): Promise<Resolved> => {
         if (ask.kind !== "environment") {
-            return { kind: "refused", code: "invalid", message: "Not an environment ask." };
+            return refused("invalid", "Not an environment ask.");
+        }
+        if (ask.app !== undefined) {
+            if (ask.steps !== undefined) {
+                return refused("invalid", "An app's steps are the daemon's to write: send `app` or `steps`, not both.");
+            }
+            return ask.remove === true ? resolveRemoval(deps, ask.app, ask.tool) : resolveApp(deps, ask.app, ask.tool, context);
+        }
+        if (ask.remove === true || ask.steps === undefined) {
+            return refused("invalid", "Send the steps to propose, or `app` for an app installed by name.");
         }
         const filed = await deps.propose(ask.tool, ask.steps);
         if ("problem" in filed) {
-            return { kind: "refused", code: "invalid_steps", message: `Nothing was proposed: ${filed.problem}.` };
+            return refused("invalid_steps", `Nothing was proposed: ${filed.problem}.`);
         }
         const subject: EnvironmentNeed = { kind: "environment", tool: ask.tool, steps: ask.steps.trim() };
         return { kind: "raise", subject, title: `Add ${ask.tool} to the sandbox image` };
@@ -59,6 +119,9 @@ export const environmentNeed = (deps: EnvironmentNeedDeps): NeedKindHandler => {
             if (subject === undefined) {
                 return undefined;
             }
+            if (subject.remove === true) {
+                return (await deps.appDeclaration(subject.tool)) === undefined ? removedFor(subject.tool) : undefined;
+            }
             const standing = await deps.standing(subject);
             if (standing === "built") {
                 return metFor(subject.tool);
@@ -69,6 +132,12 @@ export const environmentNeed = (deps: EnvironmentNeedDeps): NeedKindHandler => {
             const subject = subjectOf(need);
             if (subject === undefined || answer.kind !== "approve") {
                 return { refused: "An environment proposal is answered by approving it, or declined." };
+            }
+            // Out of the overlay at once; the container already lost it when the app was removed, so nothing waits on a
+            // rebuild, which only stops bringing it back.
+            if (subject.remove === true) {
+                await deps.removeApp(subject.tool);
+                return { status: "met", ...removedFor(subject.tool) };
             }
             // Approved into the overlay; met once a rebuild puts it on the running container. A person's yes leaves the
             // rebuild to the card's Rebuild; the guardrails' starts it as their `sandbox.restart` answer says.
@@ -97,11 +166,13 @@ export const environmentNeed = (deps: EnvironmentNeedDeps): NeedKindHandler => {
         },
         declined: async (need) => {
             const subject = subjectOf(need);
-            if (subject !== undefined) {
+            // A removal turned down leaves the app's approved steps where they are.
+            if (subject !== undefined && subject.remove !== true) {
                 await deps.reject(subject.tool);
             }
         },
         nextTurn: () => false,
-        key: (subject: NeedSubject) => (subject.kind === "environment" ? subject.tool.toLowerCase() : ""),
+        // A removal is its own question: it must not be read as the same ask as the install it undoes.
+        key: (subject: NeedSubject) => (subject.kind !== "environment" ? "" : `${subject.remove === true ? "remove:" : ""}${subject.tool.toLowerCase()}`),
     };
 };

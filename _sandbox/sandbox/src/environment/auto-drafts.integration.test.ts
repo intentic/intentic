@@ -51,6 +51,8 @@ test.each<[string, RuntimeInstall, EnvironmentDrift]>([
     ["one session is an experiment, not a habit", entry({ sessions: ["s1"] }), DRIFT],
     ["no corroboration: the ledger says installed, the container disagrees", entry(), { ...DRIFT, apt: [] }],
     ["declined by the owner: never proposed again", entry({ declinedAt: 1 }), DRIFT],
+    // `environment install` proposed its own step when it was asked for: a second, frozen one would shadow it.
+    ["asked for by name, its step already proposed", entry({ explicitAt: 1 }), DRIFT],
     ["no mechanical template for its kind", entry({ kind: "pip", tool: "pillow" }), { ...DRIFT, paths: ["/usr/local/lib/python3/pillow"] }],
 ])("no draft when %s", async (_reason, install, drift) => {
     const deps = workspace();

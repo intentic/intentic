@@ -41,3 +41,13 @@ RUN --mount=type=cache,target=/var/cache/apt,sharing=locked \
     tar -xzf /tmp/cua-driver.tar.gz -C /opt/cua-driver cua-driver; \
     rm /tmp/cua-driver.tar.gz; \
     /opt/cua-driver/cua-driver --version
+# Mesa for apps on the owner's own screen (bin/on-screen; 2026-12-06): on Intentic OS desktop edition the host hands a
+# sandbox that may draw its GPU's render nodes, and an app there draws with these instead of on the CPU. Chromium's
+# dependencies above already bring EGL, GL and GBM with Mesa's Gallium drivers (named here so a change upstream cannot
+# take them away); mesa-va-drivers adds Mesa's VA-API video decode for AMD and nouveau (47 kB on top of libgallium),
+# libva-wayland2 lets a Wayland app use it. Vulkan (mesa-vulkan-drivers, 81 MB) is left out: Chromium draws through GL,
+# and the drivers would also bring lavapipe, which bin/gpu-run then pins every Vulkan app to.
+RUN --mount=type=cache,target=/var/cache/apt,sharing=locked \
+    --mount=type=cache,target=/var/lib/apt/lists,sharing=locked \
+    apt-get update && apt-get install -y --no-install-recommends libegl1 libegl-mesa0 libgl1-mesa-dri libgbm1 \
+        mesa-va-drivers libva2 libva-drm2 libva-wayland2

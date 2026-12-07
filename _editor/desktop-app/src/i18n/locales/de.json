@@ -521,10 +521,12 @@
         },
         "windows": {
             "title": "Sandbox-Fenster",
-            "lead": "Erlaube einer Sandbox, eigene Fenster auf diesem Bildschirm zu öffnen. Jedes hat einen bernsteinfarbenen Rahmen mit dem Namen der Sandbox und bedeckt nie den ganzen Bildschirm. Jede Sandbox ist aus, bis du sie einschaltest.",
+            "lead": "Erlaube einer Sandbox, eigene Fenster auf diesem Bildschirm zu öffnen, jedes in einem bernsteinfarbenen Rahmen mit dem Namen der Sandbox, der nie den ganzen Bildschirm bedeckt. Eine, die du selbst nutzt, etwa deinen Alltagsbrowser, kann stattdessen wie deine eigenen Apps funktionieren: sofort bereit zum Tippen, im Vollbild, ohne Rahmen. Strg+Alt+Entf holt die Leiste immer zurück. Jede Sandbox ist aus, bis du sie einschaltest.",
             "paused": "Sandbox-Fenster sind kurz pausiert und kommen von selbst wieder.",
             "none": "Auf diesem Computer gibt es noch keine Sandboxen.",
             "switch": "{name} Fenster auf diesem Bildschirm zeigen lassen",
+            "ownApps": "Funktioniert wie meine eigenen Apps",
+            "ownAppsSwitch": "{name} wie deine eigenen Apps funktionieren lassen",
             "drawing": "Kann jetzt Fenster zeigen",
             "allowed": "Erlaubt, zeigt Fenster, solange sie läuft",
             "off": "Aus",

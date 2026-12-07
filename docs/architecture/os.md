@@ -73,6 +73,21 @@ tried on (a nested VM under WSL2) its guest dies at boot (`kvm run failed Bad ad
 would trade a known risk for an unverified one. Flipping the shipped default to `auto` waits for a sandbox seen running
 under Kata on bare metal.
 
+## Undoing an agent's changes to apps
+
+Each sandbox snapshots its apps' state (browser profiles, `~/.config`, `~/.local/share`, `~/.var/app`) before every
+agent turn, and the owner can restore any kept snapshot ([sandbox README](../../_sandbox/sandbox/README.md#app-state-snapshots)).
+The snapshots are files on the history volume, linked to the snapshot before them where nothing changed, so they need
+nothing from the filesystem underneath. What the filesystem changes is the cost of a changed file's copy.
+
+On Intentic OS that filesystem is XFS. `bootc install` lays the root down as XFS
+([`50-intentic.toml`](../../_hosts/os-image/rootfs/usr/lib/bootc/install/50-intentic.toml)), the installer's kickstart
+makes one XFS root partition with no separate `/var` and no LVM ([`bib-config.toml`](../../_hosts/os-image/installer/bib-config.toml)),
+and nothing in the image sets Docker's `data-root`. So `/var/lib/docker`, every sandbox's volumes and the snapshots in
+them share one XFS, which `mkfs.xfs` formats with reflinks on by default (xfsprogs 5.1 and later). A changed file's
+copy then shares blocks with the live file until either side writes, where the ext4 under WSL copies every byte. XFS
+has no snapshots of its own and the disk has no LVM, so snapshots made of files are what this OS has as well.
+
 ## The screen
 
 The desktop edition's shell is the existing desktop app, not a layer inside a sandbox or a browser on the OS: boot,
@@ -86,6 +101,25 @@ A sandbox draws windows on the physical screen only once the owner lets it, and 
 that would let it read or drive anything else. Its windows wear an amber frame and its name and may not go fullscreen,
 since that would hide both and let it imitate the system; the service that hands out the sockets serves none while it
 cannot enforce that.
+
+The owner's own browser and apps live in a sandbox too, and those rules made them strangers on their own screen. A
+sandbox the owner trusts (2026-12-07; This computer's Sandbox windows card, or `ic os screen allow <slug> --trusted` at
+the machine) draws windows that behave as native ones: they open with the keyboard, may go fullscreen and wear a
+hairline instead of the amber title. The compositor tells the two apart by the security context the service registers
+each sandbox's socket under, which no window can choose. Since the frame no longer proves which windows are the
+system's, Ctrl+Alt+Delete is the attention key: the compositor's, heard before any window, on the lock screen as well,
+it takes every sandbox window out of fullscreen and brings back the bar and the shell, and the bar names the sandbox
+whose window has the keyboard. Only the owner grants trust: no agent's tool does, and the machine agent refuses a
+command that would.
+
+An app a sandbox shows there runs at native speed (2026-12-06): a sandbox its owner lets draw gets the machine's GPU
+render nodes when its container is created (one let draw later, at its next recreate), which draw but cannot set display
+modes, and a `/dev/shm` sized from its memory cap. Measured on z440 on 2026-12-06, the socket boundary cost nothing (a
+Wayland round trip of 13–15 µs inside the compositor's container and out of it); without the GPU and with Docker's 64 MB
+`/dev/shm`, Chromium's p95 frame took 19–21 ms against 16.7 ms natively, a key reached the page in 4.6 ms against
+0.6–1.5 ms, and there was no WebGL. With both it matched native ([host
+interface](../../_hosts/README.md#sandbox-windows) has the full figures). Its sound does not reach the speakers yet
+(below).
 
 The desktop is a Space of its own (Super+D, or a press in the screen's top-left corner, `features/home/osDesktop.ts`):
 the wallpaper alone under the bar, with no rail, no page and no chat, since the rail belongs only to a place gone into
@@ -108,12 +142,37 @@ whether it charges, and the restart into the waiting update with what it does to
 anywhere else, or the same sign again put it away, and the sign is lit while its panel is up. A system dialog would take
 the focus and put the panel away, so nothing in one asks through a dialog: the restart's press is the yes.
 
+The apps that live in sandboxes open from one launcher (2026-12-07). The bar's apps mark, first on its right side,
+opens a panel that lists the graphical apps of every sandbox on this computer that may draw (`shell/os/OsLauncher.vue`).
+Each app shows its icon with its sandbox's logo in the corner, and its sandbox's name under it when the apps come from
+more than one sandbox: the same app in two sandboxes is two programs, with two homes and two agents. Each daemon lists
+what is installed in it from its freedesktop desktop entries and starts an app through `on-screen`
+(`system.screenApps`, `system.launchScreenApp`; the [sandbox README](../../_sandbox/sandbox/README.md)), so an app
+installed a minute ago is there the next time the launcher opens. The launcher is the page's own panel, not one the app
+draws, since starting an app changes no setting. Only the sandboxes this browser has reached on their loopback port are
+asked: a sandbox on another Intentic OS machine may be let draw on that machine's screen, and its app would open there.
+A sandbox never gone into on this screen is missing from the launcher until it is. After a start the screen moves to
+the app's sandbox's Space (2026-12-07). The screen service puts a sandbox's window in its sandbox's Space
+([spaces.rs](../../_editor/desktop-app/src-tauri/src/shell/spaces.rs)), so staying where the press was would show
+nothing while the window opened out of sight. A start from that Space stays there. A start the sandbox refuses keeps
+the panel open and says why: the owner has not let it draw, or the app ended as it started, in its own last words.
+The launcher replaces the favourite apps set aside on 2026-11-29 (below): those were the editor's extension views, and
+these are the sandbox's own programs.
+
 There is no web browser on the screen (2026-12-05). Chromium was the desktop edition's largest package (440 MB of the
 1.5 GB the edition added to the server image), there for the owner's own browsing and for what the app hands a browser.
 A link out of the app now opens on the app's own link card, a small window over the app with the page's title and
 address, Back and Close ([link_card.rs](../../_editor/desktop-app/src-tauri/src/windows/link_card.rs)); it downloads
 nothing and opens a popup in its own place. Signing in on this screen is by emailed code (or a passkey): Google refuses
 to sign in inside an embedded webview, and there is no browser to hand that sign-in to.
+
+A sandbox's own browser is another matter (2026-12-07). A Chromium-family browser that a sandbox shows on the screen
+(its own Chromium is on the launcher) keeps a profile in the sandbox's workspace and opens a DevTools port on the
+sandbox's loopback. So the sandbox's agent can drive the very window the owner sees, by ref, with the `web` tools'
+`browser_connect`, while the owner uses it too: the agent can open a page there, fill a form, or finish what the owner
+started. Nothing else on the screen can be read or driven from a sandbox. The port reaches that browser inside the
+sandbox, never the compositor, and its window wears the amber frame like any other. What the owner signs into there,
+the agent can act as, which is why it is a sandbox's browser and not the system's.
 
 With no internet the app shows its own copy of the editor and reaches each sandbox on its loopback port with a session
 the machine mints through `docker exec`. The daemon accepts that because whoever holds the machine is root over the
@@ -128,6 +187,9 @@ a Chromium kiosk later means a loopback service in front of those verbs, not a r
 ## Not done yet
 
 - Kata on bare metal: the shipped isolation default moves to `auto` once a privileged sandbox has run under it.
+- App-state snapshots on an Intentic OS machine. That the XFS there has reflinks on, and that a clone succeeds between
+  two Docker volumes bind-mounted into one container, is argued from the image, not measured. If the clone is refused,
+  the copy falls back to a plain one, so only the cost is in question.
 - A device-code pairing (the box shows a short code, the owner types it in the editor) would replace the setup code;
   it needs a platform route and an editor page.
 - Machine owner keys for out-of-tree kernel modules (NVIDIA), so GPU boxes keep Secure Boot.
@@ -136,10 +198,28 @@ a Chromium kiosk later means a loopback service in front of those verbs, not a r
   piece by piece (a headless sway 1.10 for security contexts, recorded tool output for the settings parsers), never
   together on a screen, and never on sway 1.11, which first matches windows by their security context. The app-drawn
   bar was looked at in the demo editor only, with the machine's state pushed by hand.
-- The owner's favourite apps on every sandbox's screen, from a sandbox of their own: set aside on 2026-11-29. The app
-  still takes the links they used (`intentic://shell?open=sandbox&id=…&app=…[&view=…]`; setup_link.rs).
-  The editor runs extensions for the open sandbox only, so such an app opens in its own sandbox's Space; drawing it over
-  another needs the extension host to run a view for a sandbox other than the open one.
+- The trusted tier (2026-12-07) is held by unit tests only: the allowed list, the rules by tier, the sway rules matched
+  against the service's engines, the bar's reading of the focused window. Unchecked on sway 1.11: that a trusted
+  window opens focused, keeps its fullscreen and wears the hairline; that Ctrl+Alt+Delete fires under a fullscreen
+  window, a client holding keyboard-shortcuts-inhibit and swaylock, and that its criteria command runs after the nop;
+  that the app's frame then comes forward with the keyboard; that the bar's name follows focus as fast as a person
+  moves it; and that withdrawing trust closes the trusted connection's windows as they reopen.
+- The owner's favourite extension views on every sandbox's screen stay set aside (2026-11-29). The launcher starts a
+  sandbox's own programs instead. The app still takes the links those views used
+  (`intentic://shell?open=sandbox&id=…&app=…[&view=…]`; setup_link.rs). The editor runs extensions for the open sandbox
+  only, so such a view opens in its own sandbox's Space. Drawing it over another needs the extension host to run a view
+  for a sandbox other than the open one.
+- The launcher and a sandbox's own browser were checked with fixture desktop entries, a headless Chromium and the demo
+  editor, never on a screen. Unchecked there:
+  - Chromium on the sandbox's security-context socket with `--ozone-platform=wayland`.
+  - Its window joining its Space while the shell moves there.
+  - Real apps' icons and Flatpak exports.
+  - An X11-only app ending soon enough to be reported.
+  - SELinux's view of a profile under the workspace.
+  - `browser_connect` driving the owner's window end to end.
+
+  The launcher also has no key of its own (one needs the sway config and the app's bindings), is not in This
+  computer's own window, and shows apps' names untranslated (`Name[pl]=` and the like are read past).
 - A sign-in the app starts by itself on this screen (a folder's setup, a repair, an `intentic://` link asking for one)
   opens the platform's `/desktop-auth` page on the link card, which cannot tell it is there and still offers Google,
   whose sign-in refuses the card; its emailed-code link is the way through, untried on a real screen.
@@ -148,6 +228,25 @@ a Chromium kiosk later means a loopback service in front of those verbs, not a r
   its sign is unverified on a screen: sway showing it from its scratchpad and moving it in one command, a floating
   window keeping its top-left as the page resizes it, and the focus loss that puts it away.
 - A microVM sandbox's windows: waypipe over vsock would carry its Wayland socket across the VM boundary.
+- The GPU for sandbox windows on Intentic OS itself. The measurement ran on z440 with containers wired by hand on Debian
+  and nouveau; the run line `ic` builds is held by unit tests, the browser pack's new Mesa layer was not built, and
+  rendering, VA-API decode and SELinux's view of a passed render node are unchecked on a real desktop boot. Vulkan is
+  not in the sandbox image (Mesa's drivers are 81 MB and Chromium draws through GL). NVIDIA's proprietary driver has
+  no Mesa render path and is not handled.
+- Sound from sandbox windows. PipeWire 1.6 (1.6.9, Fedora 44's) restricts a client only by labels the client can
+  rewrite. pipewire-pulse marks the clients of an address with `client.access = "restricted"` by putting
+  `pipewire.client.access=restricted` in each client's properties, then merges the client's own property list over
+  them before connecting it to PipeWire (`do_set_client_name`, `module-protocol-pulse/pulse-server.c`). A client that
+  sends `pipewire.client.access=unrestricted` is given every permission by `module-access` (in its legacy mode, the
+  default), and one that sends `remote.name` picks the PipeWire socket it is connected to, the manager socket included.
+  Even a client that stays restricted gets read and execute on every object from WirePlumber 0.5.18
+  (`find-default-access.lua`), which lets it see every app's stream and destroy any of them (a registry destroy asks
+  only for those two, `impl-core.c`). pipewire-pulse's `block-record-stream` quirk and `pulse.allow-module-loading =
+  false` would keep it from recording, but nothing there keeps it from killing, moving or muting the owner's own
+  sound. So no socket is served, rather than one that only looks restricted. What would hold: a PipeWire graph of the
+  sandbox's own (its own daemon and pipewire-pulse, module loading off, `PIPEWIRE_REMOTE` pinned so a client cannot
+  choose another socket), bridged into the owner's graph as one playback stream by a host process; or a pipewire-pulse
+  that stops a client overwriting the properties it was given.
 - Agent-built sites in the offline face: netd already routes preview hosts on the loopback port, but the editor builds
   preview addresses from the public zone.
 - X11-only programs on the physical screen: `on-screen --x11` needs `xwayland-satellite`, which the sandbox image's

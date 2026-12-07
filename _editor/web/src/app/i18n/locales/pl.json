@@ -13887,6 +13887,8 @@
             "shortcut": "Super+{number}",
             "desktop": "Pulpit",
             "desktopShortcut": "Super+D",
+            "hasKeyboard": "Ma klawiaturę",
+            "windowOwner": "To okno należy do {name}",
             "update": "Aktualizacja jest gotowa",
             "offline": "Offline",
             "wired": "Sieć przewodowa",
@@ -13895,7 +13897,16 @@
             "muted": "Dźwięk wyłączony",
             "volume": "Dźwięk {percent}%",
             "battery": "Bateria {percent}%",
-            "charging": "Ładowanie, {percent}%"
+            "charging": "Ładowanie, {percent}%",
+            "apps": "Aplikacje",
+            "appsSearch": "Szukaj aplikacji",
+            "appsAsking": "Pytam twoje sandboxy o ich aplikacje…",
+            "appsNoneMayDraw": "Żaden sandbox na tym komputerze nie może jeszcze pokazywać okien na jego ekranie. Pozwól któremuś w Ten komputer, Okna sandboxów.",
+            "appsLetDraw": "Otwórz Ten komputer",
+            "appsNone": "Sandboxy, które mogą tu pokazywać okna, nie mają zainstalowanych aplikacji z oknem.",
+            "appsNoMatch": "Żadna aplikacja nie pasuje do „{query}”.",
+            "appIn": "W {sandbox}",
+            "appDrivable": "jego agent może używać tej przeglądarki"
         }
     },
     "terminal": {
@@ -15335,6 +15346,7 @@
         },
         "environment": {
             "approveOne": "Zatwierdzenie dodaje te kroki tylko dla {tool}; wszystko inne, co czeka, zostaje na swojej karcie.",
+            "removeOne": "Zatwierdzenie usuwa te kroki dla {tool} z obrazu sandboxa: tutaj jest już odinstalowane, a następna przebudowa go pominie.",
             "approve": "Zatwierdź",
             "rebuildToFinish": "Zatwierdzone. {tool} pojawi się po przebudowie sandboxa.",
             "openRebuild": "Przebuduj"

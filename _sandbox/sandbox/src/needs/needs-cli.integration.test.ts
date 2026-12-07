@@ -1,11 +1,11 @@
 import { spawn } from "node:child_process";
 import { createHash } from "node:crypto";
-import { mkdtempSync, readdirSync, readFileSync, rmSync, writeFileSync } from "node:fs";
+import { mkdirSync, mkdtempSync, readdirSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { createServer, type IncomingMessage, type Server } from "node:http";
 import type { AddressInfo } from "node:net";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
-import { HISTORY_ROOT, WORKSPACE_ROOT } from "@intentic/constants";
+import { HISTORY_ROOT, STATE_DIR, WORKSPACE_ROOT } from "@intentic/constants";
 import { packageRoot } from "@intentic/constants/node";
 import { BUILT_IN_WATCH_KINDS } from "@intentic/sandbox-contract/schemas/automations";
 import { CapabilityConnectableSchema, type NeedRaised, NeedRaiseSchema, NeedsListSchema, NeedSchema } from "@intentic/sandbox-contract/schemas/needs";
@@ -326,6 +326,99 @@ describe("the asking commands speak the needs contract", () => {
             delete process.env["INTENTIC_PACKS_DIR"];
             delete process.env["INTENTIC_PACK_STAMPS_DIR"];
         }
+    });
+
+    // An app by name: apt runs in the shell's own container first (stubbed here, recording what it was asked), then one
+    // ask whose steps the daemon writes, answered at once rather than held, since the app already works.
+    describe("environment install, remove and list", () => {
+        const bin = mkdtempSync(join(tmpdir(), "needs-cli-apt-"));
+        const aptLog = join(bin, "apt.log");
+        // Each stub a file of its own: an override written under the default's name would be overwritten by it.
+        let stubs = 0;
+        const stub = (name: string, script: string): string => {
+            stubs += 1;
+            const path = join(bin, `${name}-${stubs}`);
+            writeFileSync(path, `#!/bin/sh\n${script}\n`, { mode: 0o755 });
+            return path;
+        };
+        const two = (value: number): string => String(value).padStart(2, "0");
+        // dpkg's own log line, stamped in local time as dpkg writes it.
+        const dpkgLine = (action: string, name: string, at = new Date()): string =>
+            `${at.getFullYear()}-${two(at.getMonth() + 1)}-${two(at.getDate())} ${two(at.getHours())}:${two(at.getMinutes())}:${two(at.getSeconds())} ${action} ${name}:amd64 <none> 1.0\n`;
+        const aptCalls = (): string[] => (readdirSync(bin).includes("apt.log") ? readFileSync(aptLog, "utf8").trim().split("\n") : []);
+        const env = (over: Record<string, string>): void => {
+            Object.assign(process.env, {
+                INTENTIC_APT_GET: stub("apt-get", `echo "$*" >> ${aptLog}`),
+                INTENTIC_DPKG_QUERY: stub("dpkg-query", "exit 1"),
+                INTENTIC_DPKG_LOG: join(bin, "no-dpkg.log"),
+                INTENTIC_ENVIRONMENT_ROOT: mkdtempSync(join(tmpdir(), "needs-cli-root-")),
+                ...over,
+            });
+        };
+        beforeEach(() => {
+            rmSync(aptLog, { force: true });
+        });
+        afterAll(() => {
+            for (const name of ["INTENTIC_APT_GET", "INTENTIC_DPKG_QUERY", "INTENTIC_DPKG_LOG", "INTENTIC_ENVIRONMENT_ROOT"]) {
+                delete process.env[name];
+            }
+        });
+
+        it("install puts the package in the container, then asks for the app with no wait, and says it works now", async () => {
+            env({});
+            server.answer = raised({ state: "open", message: "Asked.", need: OPEN_NEED });
+            const result = await run(server.port, "environment", ["install", "gimp", "--why", "the owner edits screenshots"]);
+            expect(aptCalls()).toEqual(["-q update", "-q install -y --no-install-recommends gimp"]);
+            expect(NeedRaiseSchema.parse(server.seen[0]?.body)).toEqual({ ask: { kind: "environment", tool: "gimp", app: "apt" }, why: "the owner edits screenshots", wait: 0 });
+            expect(result.code).toBe(3);
+            expect(result.stdout).toBe("Asked.\ngimp is installed and works in this container now; the steps above are what bring it back after a rebuild.\n");
+        });
+
+        it("install declares nothing when apt fails, nothing for a Flathub ref, and nothing for what the image already has", async () => {
+            env({ INTENTIC_APT_GET: stub("apt-get", 'echo "E: Unable to locate package nosuch" >&2; exit 100') });
+            const failed = await run(server.port, "environment", ["install", "nosuch"]);
+            expect(failed.code).toBe(2);
+            expect(failed.stdout).toContain("environment: apt-get update failed (exit 100); nothing was installed or declared:\nE: Unable to locate package nosuch");
+            const flathub = await run(server.port, "environment", ["install", "org.gnome.Calculator"]);
+            expect(flathub).toMatchObject({ code: 2, stdout: expect.stringContaining("is not a Debian package name") });
+            env({ INTENTIC_DPKG_QUERY: stub("dpkg-query", "printf installed") });
+            const baked = await run(server.port, "environment", ["install", "git"]);
+            expect(baked).toMatchObject({ code: 0, stdout: "git is already in this sandbox's image: nothing to install, and nothing to declare.\n" });
+            expect(server.seen).toEqual([]);
+            expect(aptCalls()).toEqual([]);
+        });
+
+        it("remove uninstalls what was installed since the container started and asks for its steps out; never what the image is", async () => {
+            writeFileSync(join(bin, "dpkg.log"), dpkgLine("install", "gimp"));
+            env({ INTENTIC_DPKG_QUERY: stub("dpkg-query", "printf installed"), INTENTIC_DPKG_LOG: join(bin, "dpkg.log") });
+            server.answer = raised({ state: "met", message: "gimp's proposal is withdrawn." });
+            const removed = await run(server.port, "environment", ["remove", "gimp"]);
+            expect(aptCalls()).toEqual(["-q remove -y gimp"]);
+            expect(NeedRaiseSchema.parse(server.seen[0]?.body)).toEqual({ ask: { kind: "environment", tool: "gimp", app: "apt", remove: true }, wait: 0 });
+            expect(removed).toMatchObject({ code: 0, stdout: "gimp's proposal is withdrawn.\ngimp is uninstalled from this container now.\n" });
+            server.seen.length = 0;
+            rmSync(aptLog, { force: true });
+            const image = await run(server.port, "environment", ["remove", "git"]);
+            expect(image).toMatchObject({ code: 1, stdout: "git came with this sandbox's image, not with `environment install`: nothing was removed.\n" });
+            expect(aptCalls()).toEqual([]);
+            expect(server.seen).toEqual([]);
+        });
+
+        it("list reads the apps declared on the main tree, approved before proposed, and nothing else", async () => {
+            const root = mkdtempSync(join(tmpdir(), "needs-cli-root-"));
+            const config = join(root, STATE_DIR, "config");
+            mkdirSync(join(config, "environment.d"), { recursive: true });
+            writeFileSync(join(config, "environment.custom.Dockerfile"), "# ---- ffmpeg ----\n# by hand\nRUN true\n\n# ---- gimp ----\n# intentic:app apt gimp\nRUN true\n");
+            writeFileSync(join(config, "environment.d", "inkscape.Dockerfile"), "# intentic:app apt inkscape\nRUN true\n");
+            env({ INTENTIC_ENVIRONMENT_ROOT: root, INTENTIC_DPKG_QUERY: stub("dpkg-query", '[ "$3" = gimp ] && printf installed') });
+            expect(await run(server.port, "environment", ["list"])).toEqual({
+                code: 0,
+                stdout: "gimp      apt  approved · installed here\ninkscape  apt  proposed, waiting for approval · not installed in this container\n",
+                stderr: "",
+            });
+            env({});
+            expect((await run(server.port, "environment", ["list"])).stdout).toBe("No app is declared with `environment install` in this sandbox's image.\n");
+        });
     });
 
     // A project claim is the owner's to make, so the command only raises the card; the daemon normalises the project.

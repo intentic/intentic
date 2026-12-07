@@ -7,7 +7,8 @@
 //! just started listening asks (`intentic://shell?status=hello`, setup_link.rs). Kiosk mode only (shell.rs).
 //!
 //! The pages that draw the bar also hear which of its panels is up ([`PANEL_EVENT`], 2026-12-06), so the bar lights that
-//! panel's sign.
+//! panel's sign, and which sandbox owns the window that has the keyboard ([`FOCUS_EVENT`], 2026-12-07, followed in
+//! spaces.rs), so the bar names it: a trusted sandbox's windows wear no title saying whose they are.
 
 use std::sync::{Mutex, PoisonError};
 use std::time::{Duration, Instant};
@@ -24,6 +25,10 @@ const PAGE_EVENT: &str = "intentic-os-status";
 
 /// The DOM event a page that draws the bar hears which panel is up as, `{ panel: "sound" }` or `{ panel: null }`.
 const PANEL_EVENT: &str = "intentic-os-panel";
+
+/// The DOM event a page that draws the bar hears the focused window's owner as: the contract's IntenticOsFocusSchema,
+/// `{ sandbox: { slug, id, trusted } }` or `{ sandbox: null }`.
+const FOCUS_EVENT: &str = "intentic-os-focus";
 
 /// The network, the sound and the battery: what a person watches change.
 const READ_EVERY: Duration = Duration::from_secs(5);
@@ -42,6 +47,18 @@ pub struct OsStatus {
 
 /// The last reading, once there is one.
 static LAST: Mutex<Option<OsStatus>> = Mutex::new(None);
+
+/// The sandbox that owns the window with the keyboard, as sway attests it: its slug here, its platform id where the app
+/// knows one, and whether its owner trusts it with their own apps.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize)]
+pub(crate) struct FocusedSandbox {
+    pub slug: String,
+    pub id: Option<String>,
+    pub trusted: bool,
+}
+
+/// The last owner told, None while the system's own window or none has the keyboard.
+static FOCUS: Mutex<Option<FocusedSandbox>> = Mutex::new(None);
 
 /// The last reading, for the bar's panel to open on (windows/os_panel.rs).
 pub(crate) fn last() -> Option<OsStatus> {
@@ -82,6 +99,16 @@ fn panel_script(panel: Option<OsPanel>) -> String {
     event_script(PANEL_EVENT, &Up { panel })
 }
 
+/// What a page is told of the focused window's owner. Pure.
+fn focus_detail(focus: Option<&FocusedSandbox>) -> serde_json::Value {
+    serde_json::json!({ "sandbox": focus })
+}
+
+/// The script that tells a page which sandbox owns the focused window. Pure.
+fn focus_script(focus: Option<&FocusedSandbox>) -> String {
+    event_script(FOCUS_EVENT, &focus_detail(focus))
+}
+
 /// Whether the page labelled `label` draws the system bar: the workspace face and every local window, never a floating
 /// panel (the workspace's page again, which draws no system bar). Pure.
 fn draws_bar(label: &str) -> bool {
@@ -103,6 +130,25 @@ pub(crate) fn tell_panel(app: &AppHandle, panel: Option<OsPanel>) {
     }
 }
 
+fn tell_focus_now(app: &AppHandle, focus: Option<&FocusedSandbox>) {
+    let script = focus_script(focus);
+    for page in app.webviews().into_values() {
+        if draws_bar(page.label()) {
+            let _ = page.eval(&script);
+        }
+    }
+}
+
+/// The focused window's owner, told to the pages that draw the bar when it changed (spaces.rs follows sway's events).
+pub(crate) fn tell_focus(app: &AppHandle, focus: Option<FocusedSandbox>) {
+    let mut last = FOCUS.lock().unwrap_or_else(PoisonError::into_inner);
+    if *last == focus {
+        return;
+    }
+    *last = focus;
+    tell_focus_now(app, last.as_ref());
+}
+
 fn tell(app: &AppHandle, status: &OsStatus) {
     let script = page_script(status);
     for page in app.webviews().into_values() {
@@ -113,10 +159,15 @@ fn tell(app: &AppHandle, status: &OsStatus) {
 }
 
 /// Tell every page the last reading again: the frame has shown a face, or a page asked. Nothing before the first reading
-/// (and so nothing outside kiosk mode, where nothing reads).
+/// (and so nothing outside kiosk mode, where nothing reads). The focused window's owner too, once a sandbox's window has
+/// had the keyboard: a page loaded since would otherwise name nobody until the keyboard moves.
 pub fn push(app: &AppHandle) {
     if let Some(status) = last() {
         tell(app, &status);
+    }
+    let focus = FOCUS.lock().unwrap_or_else(PoisonError::into_inner).clone();
+    if focus.is_some() {
+        tell_focus_now(app, focus.as_ref());
     }
 }
 
@@ -340,6 +391,32 @@ mod tests {
             panel_script(None),
             "window.dispatchEvent(new CustomEvent('intentic-os-panel', { detail: {\"panel\":null} }));"
         );
+    }
+
+    /// The bar reads the contract's IntenticOsFocusSchema: each of its golden examples is what this app sends.
+    #[test]
+    fn the_bar_hears_whose_window_has_the_keyboard_in_the_contracts_shape() {
+        let golden: serde_json::Value = serde_json::from_str(include_str!(
+            "../../../../../_shared/sandbox-contract/golden/intentic-os.json"
+        ))
+        .unwrap();
+        let examples = golden["focus"].as_array().unwrap();
+        let home = FocusedSandbox {
+            slug: "home".into(),
+            id: Some("box-a".into()),
+            trusted: true,
+        };
+        let work = FocusedSandbox {
+            slug: "work".into(),
+            id: None,
+            trusted: false,
+        };
+        for (focus, example) in [Some(&home), Some(&work), None].into_iter().zip(examples) {
+            assert_eq!(&focus_detail(focus), example);
+        }
+        assert!(focus_script(None).starts_with(
+            "window.dispatchEvent(new CustomEvent('intentic-os-focus', { detail: {\"sandbox\":null}"
+        ));
     }
 
     #[test]

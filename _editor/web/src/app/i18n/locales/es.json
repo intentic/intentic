@@ -6775,6 +6775,7 @@
         },
         "environment": {
             "approveOne": "Aprobar añade estos pasos solo para {tool}; lo demás que esté esperando sigue en su propia tarjeta.",
+            "removeOne": "Aprobar quita estos pasos de {tool} de la imagen del sandbox: aquí ya está desinstalado, y la próxima reconstrucción lo deja fuera.",
             "approve": "Aprobar",
             "rebuildToFinish": "Aprobado. {tool} llega cuando se reconstruya el sandbox.",
             "openRebuild": "Reconstruir"
@@ -14595,6 +14596,8 @@
             "shortcut": "Super+{number}",
             "desktop": "Escritorio",
             "desktopShortcut": "Super+D",
+            "hasKeyboard": "Tiene el teclado",
+            "windowOwner": "Esta ventana es de {name}",
             "update": "Hay una actualización lista",
             "offline": "Sin conexión",
             "wired": "Red por cable",
@@ -14603,7 +14606,16 @@
             "muted": "Sonido apagado",
             "volume": "Sonido {percent} %",
             "battery": "Batería {percent} %",
-            "charging": "Cargando, {percent} %"
+            "charging": "Cargando, {percent} %",
+            "apps": "Apps",
+            "appsSearch": "Buscar apps",
+            "appsAsking": "Preguntando a tus sandboxes por sus apps…",
+            "appsNoneMayDraw": "Ningún sandbox de este ordenador puede mostrar ventanas en su pantalla todavía. Permíteselo a uno en Este ordenador, Ventanas de sandbox.",
+            "appsLetDraw": "Abrir Este ordenador",
+            "appsNone": "Los sandboxes que pueden mostrar ventanas aquí no tienen instalada ninguna app con ventana.",
+            "appsNoMatch": "Ninguna app coincide con «{query}».",
+            "appIn": "En {sandbox}",
+            "appDrivable": "su agente puede usar este navegador"
         }
     },
     "terminal": {

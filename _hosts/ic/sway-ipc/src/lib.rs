@@ -136,6 +136,44 @@ pub fn windows(tree: &Value) -> Vec<&Value> {
     found
 }
 
+/// The security-context engine `ic os screen serve` registers an ordinary sandbox's listener with, which sway attests on
+/// every window drawn through it (`sandbox_engine`): amber frame and title, no keyboard as it opens, never fullscreen.
+pub const SANDBOX_ENGINE: &str = "dev.intentic.sandbox";
+/// The engine for a sandbox the owner trusts with their own apps (`trusted` in screen-allowed.json): its windows open
+/// focused, may go fullscreen and wear a hairline frame. A name of its own rather than a suffix of [`SANDBOX_ENGINE`], so
+/// a pattern for the ordinary engine that forgets its `$` can never cover a trusted window, nor the other way round.
+pub const TRUSTED_SANDBOX_ENGINE: &str = "dev.intentic.trusted-sandbox";
+
+/// How far the owner trusts the sandbox that drew a window.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum Tier {
+    Ordinary,
+    Trusted,
+}
+
+/// The tier sway attests a window was drawn under, from the security context its client connected through; None for a
+/// window that is not a sandbox's (the system's own), whatever its title or app id claim. Its sandbox is
+/// `sandbox_app_id`, set by the same context. Pure.
+pub fn sandbox_tier(window: &Value) -> Option<Tier> {
+    match window["sandbox_engine"].as_str()? {
+        SANDBOX_ENGINE => Some(Tier::Ordinary),
+        TRUSTED_SANDBOX_ENGINE => Some(Tier::Trusted),
+        _ => None,
+    }
+}
+
+/// The node in a tree from `GET_TREE` that has the keyboard (`focused`): a window, or a workspace with none. Pure.
+pub fn focused(tree: &Value) -> Option<&Value> {
+    if tree["focused"] == true {
+        return Some(tree);
+    }
+    ["nodes", "floating_nodes"]
+        .iter()
+        .filter_map(|key| tree[*key].as_array())
+        .flatten()
+        .find_map(focused)
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -186,6 +224,35 @@ mod tests {
             .map(|w| w["id"].as_i64().unwrap())
             .collect();
         assert_eq!(ids, vec![2, 4, 5]);
+    }
+
+    #[test]
+    fn a_windows_tier_is_the_engine_sway_attests_and_never_its_own_names() {
+        assert_eq!(
+            sandbox_tier(&json!({"sandbox_engine":"dev.intentic.sandbox","app_id":"x"})),
+            Some(Tier::Ordinary)
+        );
+        assert_eq!(
+            sandbox_tier(&json!({"sandbox_engine":"dev.intentic.trusted-sandbox"})),
+            Some(Tier::Trusted)
+        );
+        for other in [
+            json!({"app_id":"dev.intentic.trusted-sandbox"}),
+            json!({"sandbox_engine":null,"title":"dev.intentic.sandbox"}),
+            json!({"sandbox_engine":"org.flatpak"}),
+            json!({"sandbox_engine":"dev.intentic.sandbox.trusted"}),
+        ] {
+            assert_eq!(sandbox_tier(&other), None, "{other}");
+        }
+    }
+
+    #[test]
+    fn the_focused_node_is_found_tiled_or_floating_at_any_depth() {
+        let tree = json!({"type":"root","nodes":[{"type":"workspace","focused":false,
+            "nodes":[{"type":"con","id":2,"pid":10,"focused":false}],
+            "floating_nodes":[{"type":"floating_con","id":5,"pid":12,"focused":true}]}]});
+        assert_eq!(focused(&tree).unwrap()["id"], 5);
+        assert!(focused(&json!({"type":"root","nodes":[]})).is_none());
     }
 
     #[test]

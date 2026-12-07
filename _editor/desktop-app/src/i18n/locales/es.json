@@ -521,10 +521,12 @@
         },
         "windows": {
             "title": "Ventanas de sandboxes",
-            "lead": "Permite que un sandbox abra sus propias ventanas en esta pantalla. Cada una lleva un marco ámbar con el nombre del sandbox y nunca ocupa toda la pantalla. Todos los sandboxes están desactivados hasta que tú los actives.",
+            "lead": "Permite que un sandbox abra sus propias ventanas en esta pantalla, cada una en un marco ámbar con el nombre del sandbox que nunca ocupa toda la pantalla. Uno que usas tú, como tu navegador de siempre, puede funcionar como tus propias apps: listo para escribir, a pantalla completa y sin marco. Ctrl+Alt+Supr siempre trae de vuelta la barra. Todos los sandboxes están desactivados hasta que tú los actives.",
             "paused": "Las ventanas de sandboxes están en pausa un momento y vuelven solas.",
             "none": "Todavía no hay sandboxes en este ordenador.",
             "switch": "Permitir que {name} muestre ventanas en esta pantalla",
+            "ownApps": "Funciona como mis propias apps",
+            "ownAppsSwitch": "Permitir que {name} funcione como tus propias apps",
             "drawing": "Puede mostrar ventanas ahora",
             "allowed": "Permitido, muestra ventanas mientras se ejecuta",
             "off": "Desactivado",
