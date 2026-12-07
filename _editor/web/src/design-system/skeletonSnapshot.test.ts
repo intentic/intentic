@@ -292,6 +292,24 @@ describe(`<SkeletonSnapshot>`, () => {
         expect(ghost?.getAttribute(`aria-label`)).toBe(`Reading the list`);
         expect(ghost?.hasAttribute(`aria-hidden`)).toBe(false);
     });
+
+    it(`lets a saved wide control shrink even if its live layout kept it rigid`, () => {
+        rememberImprint(`default`, `controls`, {
+            ...imprintOfList(),
+            t: [`shrink-0`],
+            root: {
+                e: `div`,
+                k: [{ b: [20, 20], n: 1 }, { b: [280, 24], c: 0 }],
+            },
+        });
+        const host = mount(() => h(SkeletonSnapshot, { of: `controls` }));
+        const [icon, control] = host.querySelectorAll<HTMLElement>(`.skeleton`);
+
+        expect(icon?.style.minInlineSize).toBe(`min(20px, 100%)`);
+        expect(icon?.style.flexShrink).toBe(`0`);
+        expect(control?.style.width).toBe(`280px`);
+        expect(control?.style.flexShrink).toBe(`1`);
+    });
 });
 
 describe(`v-skeleton-source`, () => {

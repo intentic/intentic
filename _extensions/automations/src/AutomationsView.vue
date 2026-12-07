@@ -344,7 +344,7 @@ const toggleDetail = (id: string): void => {
                         <div class="flex flex-col gap-6" role="status" aria-busy="true">
                             <span class="sr-only">{{ t(`automationsView.readingAutomations`) }}</span>
                             <div v-if="lens === `list`" class="flex flex-wrap items-center gap-x-3 gap-y-2" aria-hidden="true">
-                                <span class="skeleton block h-8 min-w-56 max-w-sm flex-1 rounded-md" />
+                                <span class="skeleton block h-8 w-56 min-w-0 max-w-sm grow rounded-md" />
                                 <span class="skeleton ml-auto block h-7 w-60 rounded-md" />
                             </div>
                             <RowGroup v-for="rows in [3, 2]" :key="rows">
@@ -390,7 +390,7 @@ const toggleDetail = (id: string): void => {
                                 clearable
                                 :aria-label="t(`automationsView.filterAutomations`)"
                                 :placeholder="t(`automationsView.filterByNamePrompt`)"
-                                class="min-w-56 max-w-sm flex-1"
+                                class="w-56 min-w-0 max-w-sm grow"
                             />
                             <SegmentedControl v-model="view" :options="viewOptions" class="ml-auto" />
                         </div>

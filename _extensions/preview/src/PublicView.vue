@@ -74,16 +74,18 @@ const size = (bytes: number): string => {
                     <!-- The status is the card itself; the spoken line is out of flow, so the dividers still fall between the rows. -->
                     <div class="flex flex-col divide-y divide-line-subtle rounded-lg bg-card shadow-sm" role="status" aria-busy="true">
                         <span class="sr-only">{{ t(`publicView.readingPublishedFiles`) }}</span>
-                        <div v-for="row in 3" :key="row" class="flex items-center gap-3 px-4 py-2" aria-hidden="true">
+                        <div v-for="row in 3" :key="row" class="flex flex-wrap items-center gap-3 px-4 py-2" aria-hidden="true">
                             <span class="skeleton block h-3.5 w-3.5 shrink-0" />
-                            <div class="flex min-w-0 flex-1 flex-col gap-1">
+                            <div class="flex w-24 min-w-0 grow flex-col gap-1">
                                 <span class="skeleton block h-2.5" :class="[`w-48`, `w-64`, `w-40`][row % 3]" />
                                 <span class="skeleton block h-2 w-12" />
                             </div>
                             <!-- Open, Share, Unpublish: what every served file's row ends with. -->
-                            <span class="skeleton mx-1.5 block h-5 w-5 shrink-0" />
-                            <span class="skeleton block h-7 w-16 shrink-0 rounded-md" />
-                            <span class="skeleton mx-2 block h-3.5 w-16 shrink-0" />
+                            <div class="ml-auto flex max-w-full flex-wrap items-center gap-3">
+                                <span class="skeleton mx-1.5 block h-5 w-5 shrink-0" />
+                                <span class="skeleton block h-7 w-16 shrink-0 rounded-md" />
+                                <span class="skeleton mx-2 block h-3.5 w-16 shrink-0" />
+                            </div>
                         </div>
                     </div>
                 </template>

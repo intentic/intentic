@@ -176,6 +176,7 @@
    placeholder beside a slow request reads as a broken one. */
 @layer components {
     .skeleton {
+        max-inline-size: 100%;
         border-radius: 0.3125rem;
         background-color: var(--ui-skeleton-ink, color-mix(in oklab, var(--color-content) 11%, transparent));
         mask-image: var(--ui-skeleton-sheen);
@@ -208,6 +209,25 @@
     .skeleton-snapshot {
         pointer-events: none;
         user-select: none;
+    }
+    /* A saved line is one bar, so it has a larger min-content width than live text that can wrap.
+       Let flex and grid items shrink while keeping the view's explicit minimum sizes. */
+    :where(.skeleton-snapshot, .skeleton-snapshot *) {
+        min-inline-size: 0;
+    }
+    :where(.skeleton-snapshot) :where(button, .inline-flex, .shrink-0) {
+        max-inline-size: 100%;
+    }
+    /* A saved layout can still carry fixed gaps and offsets. Keep its paint inside its surface. */
+    :where(.skeleton-snapshot, .skeleton-snapshot .ui-card, .skeleton-snapshot .ui-page) {
+        overflow-x: clip;
+    }
+}
+
+@layer utilities {
+    /* A saved search field can carry a minimum set in a wider pane. Let the field fit its current row. */
+    .skeleton-snapshot .ui-search {
+        min-inline-size: 0;
     }
 }
 

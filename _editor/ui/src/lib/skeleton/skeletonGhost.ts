@@ -34,7 +34,7 @@ const textOf = (node: ImprintText): VNode =>
         null,
         node.w.flatMap((width, index) => [
             ...(index === 0 ? [] : [h(`br`)]),
-            h(`span`, { class: `skeleton inline-block align-middle`, style: { width: px(width), maxWidth: `100%`, height: px(node.h) } }),
+            h(`span`, { class: `skeleton inline-block align-middle`, style: { width: px(width), height: px(node.h) } }),
         ]),
     );
 
@@ -45,7 +45,9 @@ const blockOf = (node: ImprintBlock, table: Table): VNode => {
         verticalAlign: node.i === 1 ? `middle` : undefined,
         width: px(width),
         height: px(height),
-        ...(node.n === 1 ? { minWidth: px(width), flexShrink: 0 } : { maxWidth: `100%` }),
+        maxInlineSize: `100%`,
+        minInlineSize: node.n === 1 ? `min(${px(width)}, 100%)` : undefined,
+        flexShrink: node.n === 1 ? 0 : 1,
         borderRadius: node.r === undefined ? undefined : table[node.r],
     };
     return h(`span`, { class: [node.g === 1 ? undefined : `skeleton`, node.c === undefined ? undefined : table[node.c]], style });

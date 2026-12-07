@@ -40,6 +40,18 @@
 
 /* Extensions are not scanned; their allowed classes come from extension-surface.css. */
 
+/* The live sandbox nameplate measures when to fold the image chip or stack the facts.
+   Its saved layout can draw before that view loads, so let both rows wrap here. */
+.skeleton-snapshot .sandbox-nameplate > .flex,
+.skeleton-snapshot .sandbox-nameplate > .flex > .flex {
+    flex-wrap: wrap;
+}
+
+.skeleton-snapshot .sandbox-nameplate > .flex > .flex > * {
+    max-inline-size: 100%;
+    overflow: clip;
+}
+
 /* Mobile base disables tap flash, pull-to-refresh, and scroll chaining. */
 @layer base {
     * {
