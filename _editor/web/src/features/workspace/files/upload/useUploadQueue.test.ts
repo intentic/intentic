@@ -96,7 +96,7 @@ describe(`a drop`, () => {
         queue.setInstallAfterUpload(false);
         const many = Array.from({ length: 70_000 }, (_, index) => ({ path: `marketing/${index % 50}/clip-${index}.mp4`, file: new File([`x`], `clip-${index}.mp4`) }));
         await queue.enqueue(``, many);
-        await waitFor(() => expect(queue.finished.value).toBe(true), { timeout: 20_000 });
+        await waitFor(() => expect(queue.finished.value).toBe(true), { timeout: 60_000 });
         expect([queue.fileCount.value, queue.doneCount.value, queue.failedCount.value, queue.bytesDone.value, queue.groups.value]).toEqual([
             70_000,
             70_000,
@@ -106,7 +106,7 @@ describe(`a drop`, () => {
         ]);
         // Archives of at most 200 files each.
         expect(writes()).toEqual(Array.from({ length: 350 }, () => `/workspace/upload-archive`));
-    });
+    }, 120_000); // allow(timing-hazards): This drop took over 30 seconds on the shared CI runner.
 
     it(`whose archive fails sends that chunk file by file, and the card ends with every file landed once`, async () => {
         setDaemonRoutes(undefined);

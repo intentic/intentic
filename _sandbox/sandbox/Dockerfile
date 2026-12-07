@@ -386,10 +386,8 @@ COPY _sandbox/sandbox/seed-skills /root/.claude/skills
 # (util-linux) and, for the ceiling that takes a slot back from a command that hangs, `timeout` (coreutils) are its
 # dependencies; both are already in the base, and a missing one degrades to running the command plainly — unqueued,
 # or unbounded. Not on PATH ⇒ nothing queues, and heavy programs are still ranked (terminal-run.ts queueRunEnabled).
-# Both runners above in one COPY: each instruction is a layer, and Docker refuses an image deeper than 125 (see the
-# command block below). `quiet`, the queue's lane for timing-sensitive work, rides the same layer: it is queue-run with
-# --exclusive in front of heavy-launch.cjs.
-COPY --chmod=755 _sandbox/sandbox/bin/tmux-run _sandbox/sandbox/bin/queue-run _sandbox/sandbox/bin/quiet /usr/local/bin/
+# Both runners ride with the commands below. `quiet`, the queue's lane for timing-sensitive work, is queue-run with
+# --exclusive in front of heavy-launch.cjs and rides with them.
 # The thin wrappers for heavy programs that are not node scripts (pnpm's own binary, bun, cargo), first on an agent
 # command's PATH (src/workload/heavy-commands.ts heavyEnvPrefix) and a login shell's (the profile line above); node
 # programs are judged by the hook node loads for them instead. Each name is a link to the one wrapper. The `git` guard
@@ -421,6 +419,9 @@ COPY --chmod=644 _sandbox/sandbox/bin/needs-cli.mjs /usr/local/bin/needs-cli.mjs
 # modules ride beside it because it imports them relatively.
 # Add commands to this single COPY: separate layers exhausted Docker's 125-depth limit and leave no room for environment overlays.
 COPY --chmod=755 \
+    _sandbox/sandbox/bin/tmux-run \
+    _sandbox/sandbox/bin/queue-run \
+    _sandbox/sandbox/bin/quiet \
     _sandbox/sandbox/bin/vpn \
     _sandbox/sandbox/bin/geo \
     _sandbox/sandbox/bin/netdisk \

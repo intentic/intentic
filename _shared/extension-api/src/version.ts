@@ -218,4 +218,6 @@
 // The keyring and sandbox use this shared limit to expire unanswered requests after 24 hours.
 // 2.63.0 (2026-12-06) adds optional `harnessProfile` to `RoleSchema` in `@intentic/sandbox-contract/schemas/roles`.
 // Extensions can read the harness profile a role sets for its conversations.
-export const extensionApiVersion = "2.63.0";
+// 2.64.0 (2026-12-07) records the updated `undelivered` description in `@intentic/sandbox-contract/schemas/s2s`.
+// The count covers failed sends until a later message gets through or the contact is heard from again.
+export const extensionApiVersion = "2.64.0";
