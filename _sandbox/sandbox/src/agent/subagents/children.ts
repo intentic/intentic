@@ -52,6 +52,7 @@ import type { DomainEventMap } from "../../seams/domain-events.js";
 import { opt } from "../../opt.js";
 import { dispatchOf, placementOf } from "../../runners/child-placement.js";
 import { RUNNER_PREP_FAILED } from "../../runners/runner-dispatch.js";
+import { replyOnRunner } from "../../runners/runner-requests.js";
 import { childPlacementRefusal, placeStartingChild } from "./child-placement-live.js";
 import type { DelegateAsk } from "../../links/linked-children.js";
 import type { LinkListing } from "../../links/link-listing.js";
@@ -1401,6 +1402,12 @@ const moveAndFollow = async (
 
 // A message the gate let through: steered into the child's live turn, else a follow-up turn of its own, on `target` where
 // the parent moved it. Either way it carries what the parent's turn had taken in as it sent it (`outside`).
+// The steer's note for a child parked on a card: the words wait behind it, and what moves it is the answer, not the send.
+const steeredWhileParkedNote = (kind: PendingChildCard["kind"]): string =>
+    kind === "question"
+        ? "Queued, not read yet: it is parked on its question, and the message lands only once that is answered. Answer the question with the answer tool to move it."
+        : `Queued, not read yet: it is parked on a ${kind} card only the owner can answer, and the message lands once they do.`;
+
 const deliverToChild = async (
     services: Services,
     parent: ChildParent,
@@ -1431,8 +1438,11 @@ const deliverToChild = async (
     if (kid.running) {
         // Mid-turn, the only door is the runtime's own steering seam; a runtime without one cannot take words yet. Through
         // the port, so a child placed on a runner takes them there (agent/run/turn/runner-steer.ts).
+        // A child parked on a card is inside that tool call: no "between tool calls" comes until the card settles, so a
+        // parent told only "steered" waits on a child that cannot read it (island-eheb, 2026-12-07).
+        const parkedOn = kid.pending?.kind;
         return (await services.turns.steer(childId, { text: message, voice: "agent", ...opt("outside", outside) })) === true
-            ? { ok: true, note: "Steered: the message lands between its tool calls." }
+            ? { ok: true, note: parkedOn === undefined ? "Steered: the message lands between its tool calls." : steeredWhileParkedNote(parkedOn) }
             : { ok: false, message: "It is mid-turn on a runtime that takes no mid-turn input: wait for it to finish, then send again." };
     }
     return followUp(services, parent, kid, childId, message, outside);
@@ -1500,8 +1510,14 @@ export const sendToChild = async (
 };
 
 // The parent's picks onto the child's question, asked again: it may have settled while the owner was being asked. They
-// are the parent's words in the child's turn, so what the parent's turn had taken in (`outside`) taints it first.
-const settleAnswer = (services: Services, kid: ChildRecord, answered: { readonly childId: string; readonly answers: Record<string, string[]>; readonly outside: string | undefined }): ChildActionResult => {
+// are the parent's words in the child's turn, so what the parent's turn had taken in (`outside`) taints it first. A child
+// placed on a runner parked on a card minted THERE, which this sandbox's registry never held, so it is forwarded as a
+// person's reply is (runner-requests.ts); before that, every such answer read "already settled" and the child stayed parked.
+const settleAnswer = async (
+    services: Services,
+    kid: ChildRecord,
+    answered: { readonly childId: string; readonly answers: Record<string, string[]>; readonly outside: string | undefined },
+): Promise<ChildActionResult> => {
     const { childId, answers, outside } = answered;
     const pending = kid.pending;
     const unanswerable = unanswerableWhy(pending);
@@ -1512,7 +1528,8 @@ const settleAnswer = (services: Services, kid: ChildRecord, answered: { readonly
         markConversationTaint(childId, outside);
     }
     // Any answer the parent gives is valid; only whether the question still existed comes back.
-    if (services.cards.resolve({ kind: "question", requestId: pending.requestId, answers }) !== "settled") {
+    const reply = { kind: "question", requestId: pending.requestId, answers } as const;
+    if (services.cards.resolve(reply) !== "settled" && !(await replyOnRunner(services, reply))) {
         return { ok: false, message: "That question already settled." };
     }
     return { ok: true, note: "Answered: the child carries on with your picks." };
@@ -1545,8 +1562,8 @@ export const answerChild = async (
     const picks = Object.entries(answers)
         .map(([question, chosen]) => `${question} → ${chosen.join(", ")}`)
         .join("\n");
-    void askOwner(services, parent.conversationId, run, askAbout(kid, "answer", childId, picks), verdict.reason).then((admission) => {
-        const answered = admission.ok ? settleAnswer(services, kid, { childId, answers, outside }) : admission;
+    void askOwner(services, parent.conversationId, run, askAbout(kid, "answer", childId, picks), verdict.reason).then(async (admission) => {
+        const answered = admission.ok ? await settleAnswer(services, kid, { childId, answers, outside }) : admission;
         if (!answered.ok) {
             void sayToParent(services, parent.conversationId, answerLostWords(childId, answered.message));
         }

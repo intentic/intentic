@@ -58,6 +58,7 @@ import { parkedCards } from "../../../conversations/actor/parked-cards.js";
 import type { Fleet } from "../../../conversations/registry/agents-registry.js";
 import { conversationProfile, type Postures, worktreeOf } from "../../../conversations/registry/agents-store.js";
 import { RUNNER_PREP_FAILED } from "../../../runners/runner-dispatch.js";
+import { noteRemoteRequest } from "../../../runners/runner-requests.js";
 import { createDomainEvents, type DomainEventMap } from "../../../seams/domain-events.js";
 import type { RoutedTurn, TurnInput, TurnStarter } from "../../../seams/turn-starter.js";
 import { beginTurn } from "../../../conversations/actor/conversation-actors.testing.js";
@@ -619,6 +620,50 @@ describe("the escalation ladder", () => {
         gate.resolve();
         await settled(result.id);
         expect(listSubagentSessions(actors)[0]).toMatchObject({ status: "completed", summary: "Bound to 8080." });
+    });
+
+    // A child placed on a runner parks on a card minted in THE RUNNER's registry: the parent's answer goes there, as a
+    // person's reply does. Before, it read "That question already settled." and the child stayed parked for good
+    // (island-eheb's sub-map-y4yh on omen, 2026-12-07).
+    it("forwards its answer to the runner that minted a placed child's question", async () => {
+        const requestId = "minted-on-omen";
+        const forwarded: unknown[] = [];
+        const gate = Promise.withResolvers<void>();
+        const askThenFinish = async function* (input: AgentTurn): AsyncGenerator<AgentEvent> {
+            void input;
+            yield questionFrame(requestId);
+            await gate.promise;
+            yield { kind: "resolved", requestId };
+            yield { kind: "done" };
+        };
+        const base = drivenBy(spawnServices({}, [], actors), askThenFinish);
+        const services = unstubbed<Services>("services", {
+            ...base,
+            runnerHub: unstubbed<Services["runnerHub"]>("runnerHub", {
+                ...base.runnerHub,
+                client: (id: string) =>
+                    id === "omen"
+                        ? unstubbed<NonNullable<ReturnType<Services["runnerHub"]["client"]>>>("runner client", {
+                              reply: async (reply: unknown) => {
+                                  forwarded.push(reply);
+                                  return { applied: true };
+                              },
+                          })
+                        : undefined,
+            }),
+        });
+        const result = await spawnChild(services, parent, { prompt: "go", provider: "claude", model: "claude-sonnet-4-6" });
+        if (!result.ok) {
+            throw new Error(result.message);
+        }
+        // What runner dispatch notes as the frame relays through (runner-dispatch.ts noteCards).
+        noteRemoteRequest(requestId, { runnerId: "omen", conversationId: result.id });
+        await waitForSubagent(actors, parent.conversationId, { target: result.id, until: ["blocked"], timeoutMs: 5_000 });
+        const answered = await answerChild(services, parent, result.id, { "Which port should the server bind?": ["8080"] });
+        expect(answered).toEqual({ ok: true, note: "Answered: the child carries on with your picks." });
+        expect(forwarded).toEqual([{ kind: "question", requestId, answers: { "Which port should the server bind?": ["8080"] } }]);
+        gate.resolve();
+        await settled(result.id);
     });
 
     // A parent with no live turn and no wait parked hears of its child's question only by being woken: otherwise the
