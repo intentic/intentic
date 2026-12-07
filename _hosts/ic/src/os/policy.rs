@@ -301,6 +301,8 @@ pub fn sandbox_run(argv: Vec<String>) -> Vec<String> {
     };
     #[cfg(target_os = "linux")]
     let argv = screen_mount(argv, &Paths::here());
+    #[cfg(target_os = "linux")]
+    let argv = device_mount(argv, &Paths::here());
     argv
 }
 
@@ -501,6 +503,139 @@ fn screen_mount(argv: Vec<String>, paths: &Paths) -> Vec<String> {
             argv
         }
     }
+}
+
+/* (2026-12-07) THE DEVICES THE OWNER HANDS A SANDBOX (devices.rs says why each flag): game controllers, as the
+controllers' cgroup rule, no CAP_MKNOD and the folder the controller service fills mounted at /dev/input read-only; and
+hardware virtualization, as /dev/kvm with the group that owns it. Read when the line is built, so a grant reaches a
+sandbox at its next recreate, as the render nodes do. A privileged line already has every device and a Kata line can
+reach none, so neither gets anything; a line that adds CAP_MKNOD back, or turns off SELinux's labels for its container,
+could make or open a keyboard's file itself, so it gets no controllers. */
+
+/// What the owner grants the sandbox a run line is for.
+#[cfg(target_os = "linux")]
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+struct DeviceWants {
+    controllers: bool,
+    kvm: bool,
+}
+
+/// What this machine offers for them: whether controllers may be handed out here (the reason they may not), and
+/// /dev/kvm's group when there is one.
+#[cfg(target_os = "linux")]
+#[derive(Clone, Debug, PartialEq, Eq)]
+struct DeviceMachine {
+    controllers: std::result::Result<(), String>,
+    kvm: Option<u32>,
+}
+
+/// Whether a capability as `--cap-add` names it is CAP_MKNOD (`MKNOD`, `cap_mknod`). Pure.
+#[cfg(target_os = "linux")]
+fn is_mknod(capability: &str) -> bool {
+    let capability = capability.trim().to_ascii_uppercase();
+    capability.strip_prefix("CAP_").unwrap_or(&capability) == "MKNOD"
+}
+
+/// The run line with the devices the owner grants, put in right after `run`, and a sentence for each grant it could not
+/// carry. Pure.
+#[cfg(target_os = "linux")]
+fn device_line(
+    argv: &[String],
+    wants: DeviceWants,
+    input: &Path,
+    machine: &DeviceMachine,
+) -> (Vec<String>, Vec<String>) {
+    let mut said = Vec::new();
+    if !wants.controllers && !wants.kvm {
+        return (argv.to_vec(), said);
+    }
+    let given = options(argv);
+    let runtime = given
+        .iter()
+        .find(|(name, _)| name == "runtime")
+        .and_then(|(_, value)| value.as_deref());
+    if runtime.is_some_and(|runtime| !super::screen::shares_sockets(runtime)) {
+        said.push("This sandbox runs in a microVM, which reaches neither this computer's game controllers nor its hardware virtualization.".to_string());
+        return (argv.to_vec(), said);
+    }
+    if read_line(argv).privileged {
+        said.push("This sandbox runs privileged (its own Docker), so it already reaches every device on this computer; its game controller and virtual machine grants add nothing.".to_string());
+        return (argv.to_vec(), said);
+    }
+    let mut flags = Vec::new();
+    if wants.controllers {
+        let adds_mknod = given
+            .iter()
+            .any(|(name, value)| name == "cap-add" && value.as_deref().is_some_and(is_mknod));
+        let unlabelled = given.iter().any(|(name, value)| {
+            name == "security-opt"
+                && value
+                    .as_deref()
+                    .is_some_and(|value| matches!(value, "label=disable" | "label:disable"))
+        });
+        let refusal = match &machine.controllers {
+            Err(why) => Some(why.clone()),
+            Ok(()) if adds_mknod => Some("its run line adds the MKNOD capability back, with which it could make a keyboard's device file itself".to_string()),
+            Ok(()) if unlabelled => Some("its run line turns off SELinux's labels for its container (label=disable), the guard that keeps it from the keyboard's device file".to_string()),
+            Ok(()) => None,
+        };
+        match refusal {
+            Some(why) => said.push(format!("This sandbox gets no game controllers: {why}.")),
+            None => flags.extend([
+                format!("--device-cgroup-rule={}", super::devices::CGROUP_RULE),
+                "--cap-drop=MKNOD".to_string(),
+                "-v".to_string(),
+                format!("{}:/dev/input:ro", input.display()),
+            ]),
+        }
+    }
+    if wants.kvm {
+        match machine.kvm {
+            Some(gid) => {
+                flags.push("--device=/dev/kvm".to_string());
+                if gid != 0 {
+                    flags.push(format!("--group-add={gid}"));
+                }
+            }
+            None => said.push(format!(
+                "This sandbox gets no hardware virtualization: {}",
+                super::devices::NO_KVM
+            )),
+        }
+    }
+    (crate::sandbox::labels::into_run(argv, &flags), said)
+}
+
+/// A sandbox's run line with the devices its owner grants it (devices.rs), read when the line is built. Either edition.
+#[cfg(target_os = "linux")]
+fn device_mount(argv: Vec<String>, paths: &Paths) -> Vec<String> {
+    let Some(slug) = screen_slug(&argv) else {
+        return argv;
+    };
+    let grants = super::devices::grants(paths);
+    let wants = DeviceWants {
+        controllers: grants.controllers.contains(&slug),
+        kvm: grants.kvm.contains(&slug),
+    };
+    if !wants.controllers && !wants.kvm {
+        return argv;
+    }
+    let Ok(input) = super::devices::input_directory(paths, &slug) else {
+        return argv;
+    };
+    let machine = DeviceMachine {
+        controllers: if wants.controllers {
+            super::devices::controllers_ready(paths)
+        } else {
+            Ok(())
+        },
+        kvm: super::devices::kvm_group(paths),
+    };
+    let (argv, said) = device_line(&argv, wants, &input, &machine);
+    for sentence in said {
+        crate::ui::warn(&sentence);
+    }
+    argv
 }
 
 /// What a run line says that the decision turns on.
@@ -907,6 +1042,222 @@ mod tests {
         assert_eq!(bytes_of("1k"), Some(1024));
         assert_eq!(bytes_of("g"), None);
         assert_eq!(bytes_of("1.5g"), None);
+    }
+
+    #[cfg(target_os = "linux")]
+    fn ready(kvm: Option<u32>) -> DeviceMachine {
+        DeviceMachine {
+            controllers: Ok(()),
+            kvm,
+        }
+    }
+
+    #[cfg(target_os = "linux")]
+    const BOTH: DeviceWants = DeviceWants {
+        controllers: true,
+        kvm: true,
+    };
+
+    #[cfg(target_os = "linux")]
+    #[test]
+    fn controllers_bring_the_input_rule_no_mknod_and_the_folder_read_only_and_kvm_its_device_and_group(
+    ) {
+        let input = Path::new("/run/intentic/input/games");
+        let (line, said) = device_line(&contract_line(""), BOTH, input, &ready(Some(36)));
+        assert!(said.is_empty(), "{said:?}");
+        assert_eq!(
+            line[..7],
+            [
+                "run",
+                "--device-cgroup-rule=c 13:* rw",
+                "--cap-drop=MKNOD",
+                "-v",
+                "/run/intentic/input/games:/dev/input:ro",
+                "--device=/dev/kvm",
+                "--group-add=36",
+            ]
+        );
+        assert_eq!(line[7..], contract_line("")[1..]);
+        // Each alone; a /dev/kvm root owns needs no group.
+        let only = |controllers, kvm| DeviceWants { controllers, kvm };
+        assert_eq!(
+            device_line(&argv("run img"), only(false, true), input, &ready(Some(0))).0,
+            argv("run --device=/dev/kvm img")
+        );
+        assert_eq!(
+            device_line(&argv("run img"), only(true, false), input, &ready(None)).0,
+            [
+                "run",
+                "--device-cgroup-rule=c 13:* rw",
+                "--cap-drop=MKNOD",
+                "-v",
+                "/run/intentic/input/games:/dev/input:ro",
+                "img"
+            ]
+        );
+        // Nothing granted: the line as it was.
+        assert_eq!(
+            device_line(
+                &argv("run img"),
+                DeviceWants::default(),
+                input,
+                &ready(Some(36))
+            ),
+            (argv("run img"), vec![])
+        );
+    }
+
+    #[cfg(target_os = "linux")]
+    #[test]
+    fn never_uinput_never_another_device_and_never_a_mknod_capability_with_controllers() {
+        let (line, _) = device_line(
+            &argv("run img"),
+            BOTH,
+            Path::new("/run/intentic/input/games"),
+            &ready(Some(36)),
+        );
+        let joined = line.join(" ");
+        assert!(!joined.contains("uinput"), "{joined}");
+        assert!(!joined.contains("--cap-add"), "{joined}");
+        assert!(!joined.contains("--privileged"), "{joined}");
+        assert_eq!(
+            line.iter()
+                .filter(|word| word.starts_with("--device="))
+                .count(),
+            1
+        );
+        assert_eq!(
+            line.iter()
+                .filter(|word| word.starts_with("--device-cgroup-rule="))
+                .count(),
+            1
+        );
+    }
+
+    #[cfg(target_os = "linux")]
+    #[test]
+    fn a_privileged_or_microvm_line_gets_no_devices_and_says_why() {
+        let input = Path::new("/i");
+        for (line, says) in [
+            ("run --privileged img", "already reaches every device"),
+            ("run --privileged=true img", "already reaches every device"),
+            ("run --runtime=kata img", "microVM"),
+            ("run --runtime kata-qemu img", "microVM"),
+        ] {
+            let (out, said) = device_line(&argv(line), BOTH, input, &ready(Some(36)));
+            assert_eq!(out, argv(line), "{line}");
+            assert_eq!(said.len(), 1, "{line}");
+            assert!(said[0].contains(says), "{line}: {said:?}");
+        }
+    }
+
+    #[cfg(target_os = "linux")]
+    #[test]
+    fn controllers_are_withheld_where_a_keyboard_could_be_reached_and_kvm_where_there_is_none() {
+        let input = Path::new("/i");
+        // The machine cannot keep a keyboard out: no controllers, KVM unaffected.
+        let unconfined = DeviceMachine {
+            controllers: Err("SELinux is not enforcing on this computer".into()),
+            kvm: Some(36),
+        };
+        let (line, said) = device_line(&argv("run img"), BOTH, input, &unconfined);
+        assert_eq!(line, argv("run --device=/dev/kvm --group-add=36 img"));
+        assert_eq!(
+            said,
+            vec![
+                "This sandbox gets no game controllers: SELinux is not enforcing on this computer."
+            ]
+        );
+        // The image's own line adds CAP_MKNOD back, however spelled, or turns off SELinux's labels.
+        for own in [
+            "--cap-add=MKNOD",
+            "--cap-add mknod",
+            "--cap-add=CAP_MKNOD",
+            "--security-opt label=disable",
+            "--security-opt=label:disable",
+        ] {
+            let line = argv(&format!("run {own} img"));
+            let (out, said) = device_line(
+                &line,
+                DeviceWants {
+                    controllers: true,
+                    kvm: false,
+                },
+                input,
+                &ready(None),
+            );
+            assert_eq!(out, line, "{own}");
+            assert!(
+                said[0].starts_with("This sandbox gets no game controllers: its run line"),
+                "{own}: {said:?}"
+            );
+        }
+        // Every capability added (as the run contract never does) still loses MKNOD to the drop: Docker drops what
+        // --cap-drop names from ALL.
+        let (out, said) = device_line(
+            &argv("run --cap-add=ALL img"),
+            DeviceWants {
+                controllers: true,
+                kvm: false,
+            },
+            input,
+            &ready(None),
+        );
+        assert!(said.is_empty());
+        assert!(out.contains(&"--cap-drop=MKNOD".to_string()));
+        // No /dev/kvm on this machine.
+        let (out, said) = device_line(
+            &argv("run img"),
+            DeviceWants {
+                controllers: false,
+                kvm: true,
+            },
+            input,
+            &ready(None),
+        );
+        assert_eq!(out, argv("run img"));
+        assert!(said[0].contains("no /dev/kvm"), "{said:?}");
+    }
+
+    #[cfg(target_os = "linux")]
+    #[test]
+    fn devices_follow_the_grants_file_for_the_lines_own_sandbox_only() {
+        let dir = tempfile::tempdir().unwrap();
+        let paths = Paths::under(dir.path());
+        let line = argv("run --label dev.intentic.sandbox=games img");
+        // Nothing granted: untouched, and the machine is not even asked.
+        assert_eq!(device_mount(line.clone(), &paths), line);
+        let grants = dir.path().join("var/lib/intentic-os");
+        std::fs::create_dir_all(&grants).unwrap();
+        std::fs::write(
+            grants.join("devices-allowed.json"),
+            r#"{"controllers":[],"kvm":["games"]}"#,
+        )
+        .unwrap();
+        std::fs::create_dir_all(dir.path().join("dev")).unwrap();
+        std::os::unix::fs::symlink("/dev/null", dir.path().join("dev/kvm")).unwrap();
+        let out = device_mount(line.clone(), &paths);
+        assert_eq!(out[1], "--device=/dev/kvm");
+        // Another sandbox's line, and a line with no sandbox label, get nothing.
+        let other = argv("run --label dev.intentic.sandbox=work img");
+        assert_eq!(device_mount(other.clone(), &paths), other);
+        assert_eq!(device_mount(argv("run img"), &paths), argv("run img"));
+    }
+
+    #[cfg(target_os = "linux")]
+    #[test]
+    fn mknod_is_read_however_a_capability_is_spelled() {
+        for (capability, mknod) in [
+            ("MKNOD", true),
+            ("mknod", true),
+            ("CAP_MKNOD", true),
+            (" cap_mknod ", true),
+            ("ALL", false),
+            ("SYS_ADMIN", false),
+            ("MKNODX", false),
+        ] {
+            assert_eq!(is_mknod(capability), mknod, "{capability}");
+        }
     }
 
     /// A run line in the shape the run contract prints (_shared/sandbox-run sandboxRunArgv), with `extra` among its

@@ -9,7 +9,10 @@ profiles="${WORKSPACE_ROOT:-/work}/.intentic/local/browser"
 
 if [ "$#" -eq 0 ] || [ "$1" = "--help" ]; then
     echo "Usage: on-screen <command> [args...] — show an app on this computer's screen."
+    echo "       on-screen --x11 <command> [args...] — the same for an app that speaks only X11 (the xwayland image"
+    echo "       pack): it gets an X display of its own, which ends with the command, so run the app in the foreground."
     echo "Check the app on your own desktop first: you cannot see or screenshot it on the owner's screen."
+    echo "It draws on this computer's GPU when the sandbox has the render node; Vulkan needs the vulkan image pack."
     echo "A Chromium-family browser (on-screen chromium, google-chrome, brave, microsoft-edge) gets a profile of its own and a"
     echo "DevTools port on this sandbox's loopback: on-screen --devtools prints it, and the web tools' browser_connect drives"
     echo "that window, the one the owner sees. Nothing else on the owner's screen can be seen or driven."
@@ -35,12 +38,21 @@ if [ "$1" = "--devtools" ]; then
     fi
     exit 0
 fi
+x11=""
+if [ "$1" = "--x11" ]; then
+    shift
+    if [ "$#" -eq 0 ]; then
+        echo "Usage: on-screen --x11 <command> [args...]" >&2
+        exit 2
+    fi
+    x11=1
+fi
 if [ ! -S /run/intentic/screen/wayland-0 ]; then
     echo "This sandbox can't show windows on this computer's screen: its screen socket is unavailable. This needs Intentic OS desktop edition with its screen session running, and the owner letting this sandbox show windows (This computer, Sandbox windows); Kata VMs cannot use it." >&2
     exit 1
 fi
-if [ "$1" = "--x11" ]; then
-    echo "This sandbox can't show X11-only windows on this computer's screen: xwayland-satellite is not packaged for this image's Debian trixie base. Use a native Wayland app, or your sandbox's own desktop." >&2
+if [ -n "$x11" ] && { ! command -v xwayland-satellite >/dev/null 2>&1 || ! command -v Xwayland >/dev/null 2>&1; }; then
+    echo "This sandbox can't show X11-only windows on this computer's screen yet: that needs xwayland-satellite and Xwayland, which come with the xwayland image pack. Ask the owner for it with \`environment propose xwayland --pack --why \"to show <app> on your screen\"\`; it arrives with the next rebuild. Until then use a native Wayland app (on-screen without --x11), or your sandbox's own desktop." >&2
     exit 1
 fi
 
@@ -50,6 +62,9 @@ fi
 # GPU, not the socket, is what native speed took (measured on z440, 2026-12-06). Not while GPU work is paused after a
 # GPU reset, and never with a browser flag that overrides the browser's GPU safety list, the same flags gpu-run
 # refuses: this is the GPU the owner's screen draws with.
+# Vulkan the same way (2026-12-07): with the vulkan image pack the sandbox pins Vulkan's loader to lavapipe, and with
+# that pin off the loader finds every driver in the image, so the app (and an app's Vulkan translation layers) picks
+# the real GPU's RADV, ANV or NVK over the CPU. Without the pack there is no Vulkan driver and nothing to release.
 gpu=""
 for node in /dev/dri/renderD*; do
     if [ -c "$node" ] && [ -r "$node" ] && [ -w "$node" ]; then
@@ -86,6 +101,13 @@ if [ -n "$gpu" ]; then
     release_pin VK_DRIVER_FILES '*/lvp_icd*'
     release_pin VK_ICD_FILENAMES '*/lvp_icd*'
     unset INTENTIC_SOFTWARE_RENDERING
+fi
+
+# SOUND (2026-12-07). While the owner's screen plays this sandbox's sound, the host makes a FIFO in the screen folder
+# (ic's os/screen/sound.rs) and the sandbox's own PulseAudio writes its screen sink into it (src/hosts/audio/
+# pulse/audio-pulse.ts). Apps shown here play to that sink; the rest of the sandbox keeps the server's discarding default.
+if [ -p /run/intentic/screen/sound ] && [ -S /run/intentic/audio/pulse.sock ]; then
+    export PULSE_SERVER=unix:/run/intentic/audio/pulse.sock PULSE_SINK=intentic_screen
 fi
 
 # THE AGENT DRIVES ITS OWN BROWSER ON THE OWNER'S SCREEN (2026-12-07). A Chromium-family browser gets a profile of its own
@@ -131,8 +153,10 @@ if [ -n "$browser" ]; then
     if [ -n "$sandboxed" ] && [ "$(id -u)" = 0 ]; then
         set -- --no-sandbox "$@"
     fi
-    # Chromium picks X11 unless told; there is no X on this screen.
-    if [ -n "$ozone" ]; then
+    # Chromium picks X11 unless told; there is no X on this screen unless --x11 asked for one.
+    if [ -n "$ozone" ] && [ -n "$x11" ]; then
+        set -- --ozone-platform=x11 "$@"
+    elif [ -n "$ozone" ]; then
         set -- --ozone-platform=wayland "$@"
     fi
     if [ -n "$port" ]; then
@@ -150,6 +174,83 @@ XDG_RUNTIME_DIR=$(mktemp -d /tmp/intentic-on-screen.XXXXXX)
 export XDG_RUNTIME_DIR
 trap 'rmdir "$XDG_RUNTIME_DIR" 2>/dev/null || true' EXIT
 unset DISPLAY WAYLAND_SOCKET
+
+# X11-ONLY APPS (2026-12-07). xwayland-satellite (the xwayland image pack) runs Xwayland rootless, and is itself an
+# ordinary Wayland client of this sandbox's screen socket and of nothing else: its WAYLAND_DISPLAY is that absolute
+# path, with no DISPLAY or WAYLAND_SOCKET inherited, and Xwayland reaches only satellite's own socket, in a private
+# runtime directory. So every X window of the app reaches sway through that one client, which carries the sandbox's
+# security context: amber frame, the sandbox's Space, and only the protocols sway allows a sandbox. Nothing here
+# touches sway's unrestricted socket or its own Xwayland. The app gets the display and no Wayland socket, with the GPU
+# released as above, which Xwayland's glamor draws on too.
+# ONE DISPLAY PER APP, ending with it. A display shared by the sandbox's apps would belong to whichever app started it,
+# and be reclaimed with that app's process group (or the turn that ran it), taking every other app's windows with it.
+# The cost: a launcher that returns at once takes its windows with it, so the app runs in the foreground.
+# Numbers start at :200, above the sandbox's own displays (:99 to :160, src/browser/cast/display.ts). One whose socket
+# or lock file is there is skipped; Xwayland itself writes no lock file. One taken in between makes Xwayland refuse
+# it ("server already running") and leave the other server alone (both checked against a headless sway, 2026-12-07),
+# and the next number is tried.
+if [ -n "$x11" ]; then
+    x11_dir=$(mktemp -d /tmp/intentic-on-screen-x11.XXXXXX)
+    satellite=""
+    stop_satellite() {
+        if [ -n "$satellite" ]; then
+            kill "$satellite" 2>/dev/null || true
+            wait "$satellite" 2>/dev/null || true
+        fi
+        rm -rf "$x11_dir"
+        rmdir "$XDG_RUNTIME_DIR" 2>/dev/null || true
+    }
+    trap stop_satellite EXIT
+    trap 'exit 129' HUP
+    trap 'exit 130' INT
+    trap 'exit 143' TERM
+    log="$x11_dir/satellite.log"
+    display=""
+    number=200
+    while [ -z "$display" ] && [ "$number" -lt 264 ]; do
+        if [ -e "/tmp/.X11-unix/X$number" ] || [ -e "/tmp/.X$number-lock" ]; then
+            number=$((number + 1))
+            continue
+        fi
+        WAYLAND_DISPLAY=/run/intentic/screen/wayland-0 XDG_RUNTIME_DIR="$x11_dir" RUST_LOG=info RUST_LOG_STYLE=never \
+            xwayland-satellite ":$number" </dev/null >"$log" 2>&1 &
+        satellite=$!
+        # Said once Xwayland is up and satellite is its window manager, so a window the app maps is shown. It took 0.2 s
+        # on a headless sway; ten seconds before giving up.
+        ticks=0
+        # allow(product-polling): satellite says it is ready only in its log; one start per app, bounded at ten seconds.
+        while [ "$ticks" -lt 100 ]; do
+            if grep -q "Connected to Xwayland on :$number" "$log"; then
+                display=":$number"
+                break
+            fi
+            kill -0 "$satellite" 2>/dev/null || break
+            sleep 0.1
+            ticks=$((ticks + 1))
+        done
+        [ -z "$display" ] || break
+        if ! kill -0 "$satellite" 2>/dev/null && grep -q "server already running" "$log"; then
+            wait "$satellite" 2>/dev/null || true
+            satellite=""
+            number=$((number + 1))
+            continue
+        fi
+        echo "on-screen: this app's X display did not come up on this computer's screen. Satellite's last words:" >&2
+        tail -n 5 "$log" >&2
+        exit 1
+    done
+    if [ -z "$display" ]; then
+        echo "on-screen: no X display from :200 to :263 is free for this app." >&2
+        exit 1
+    fi
+    export DISPLAY="$display"
+    unset WAYLAND_DISPLAY MOZ_ENABLE_WAYLAND
+    export GDK_BACKEND=x11 QT_QPA_PLATFORM=xcb SDL_VIDEODRIVER=x11 ELECTRON_OZONE_PLATFORM_HINT=x11
+    status=0
+    "$@" || status=$?
+    exit "$status"
+fi
+
 export WAYLAND_DISPLAY=/run/intentic/screen/wayland-0
 export GDK_BACKEND=wayland QT_QPA_PLATFORM=wayland SDL_VIDEODRIVER=wayland MOZ_ENABLE_WAYLAND=1
 export ELECTRON_OZONE_PLATFORM_HINT=wayland

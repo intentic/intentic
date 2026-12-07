@@ -13,6 +13,7 @@ use super::Paths;
 use crate::sandbox::listing::{self, Seen};
 use crate::util::{bail, Fail, Result};
 
+mod sound;
 mod wayland;
 
 /* ic os screen serve grants per-sandbox security-context-v1 Wayland sockets only after owner opt-in in screen-allowed.json.
@@ -34,7 +35,11 @@ mod wayland;
  * a connection made through the trusted listener keeps its context for as long as it lives. Since the frame no longer
  * tells the system's windows from a sandbox's, Ctrl+Alt+Delete (config.d/50-sandbox-windows.conf) is the key no client
  * can hold or draw: it takes every sandbox window out of fullscreen and brings back the system's bar. Only the owner
- * grants trust: no device tool asks for it, and a command marked as an agent's is refused here ([`set_allowed`]). */
+ * grants trust: no device tool asks for it, and a command marked as an agent's is refused here ([`set_allowed`]).
+ *
+ * SOUND (2026-12-07). Each sandbox with a live socket also gets a FIFO beside it, `sound`, whose raw PCM one `pw-cat`
+ * plays into the owner's graph as one stream named after the sandbox; it comes and goes with the socket (screen/sound.rs).
+ * No sound socket of the owner's is ever served. */
 
 /// The security contexts' engines, what sway tags every window from a sandbox's socket with (`sandbox_engine`): an
 /// ordinary sandbox's, and a trusted one's. Defined once for ic and the desktop app (the sway-ipc crate).
@@ -381,9 +386,15 @@ fn socket_exists(directory: &Path) -> bool {
         .is_ok_and(|metadata| metadata.file_type().is_socket())
 }
 
-/// One row per sandbox on the machine: whether its owner lets it draw, whether they trust it with their own apps, and
-/// whether it has a live socket now. Pure but for the socket's file, which `socket` answers.
-fn rows(seen: &[Seen], grants: &Grants, socket: impl Fn(&Seen) -> bool) -> Vec<Value> {
+/// One row per sandbox on the machine: whether its owner lets it draw, whether they trust it with their own apps, the
+/// devices they hand it (devices.rs, so the Sandbox windows card's one read shows those switches too), and whether it
+/// has a live socket now. Pure but for the socket's file, which `socket` answers.
+fn rows(
+    seen: &[Seen],
+    grants: &Grants,
+    devices: &super::devices::Grants,
+    socket: impl Fn(&Seen) -> bool,
+) -> Vec<Value> {
     seen.iter()
         .map(|sandbox| {
             let allowed = grants.allowed.contains(&sandbox.slug);
@@ -391,6 +402,8 @@ fn rows(seen: &[Seen], grants: &Grants, socket: impl Fn(&Seen) -> bool) -> Vec<V
                 "slug": sandbox.slug,
                 "allowed": allowed,
                 "trusted": grants.trusted.contains(&sandbox.slug),
+                "controllers": devices.controllers.contains(&sandbox.slug),
+                "kvm": devices.kvm.contains(&sandbox.slug),
                 "socket": sandbox.running && allowed && socket(sandbox),
             })
         })
@@ -417,7 +430,8 @@ fn serving(paths: &Paths) -> bool {
 
 const NOT_RUNNING: &str = "The screen service is not running.";
 
-/// `ic os screen status [--json]`: `{"available", "reason", "sandboxes": [{"slug", "allowed", "trusted", "socket"}]}`
+/// `ic os screen status [--json]`: `{"available", "reason", "sandboxes": [{"slug", "allowed", "trusted", "controllers",
+/// "kvm", "socket"}]}`
 /// (the contract's IntenticOsScreenStatusSchema), every sandbox on this machine whether it may draw or not, so This
 /// computer can offer the switches for each.
 pub fn status(json: bool) -> Result<()> {
@@ -457,7 +471,7 @@ pub fn status(json: bool) -> Result<()> {
     let grants = grants(&paths);
     let value = body(
         reason.as_deref(),
-        rows(&seen, &grants, |sandbox| {
+        rows(&seen, &grants, &super::devices::grants(&paths), |sandbox| {
             reason.is_none()
                 && registered.contains(&sandbox.slug)
                 && directory(&paths, &sandbox.slug).is_ok_and(|dir| socket_exists(&dir))
@@ -530,6 +544,11 @@ fn agent_asked(mark: Option<&std::ffi::OsStr>) -> bool {
     mark.is_some_and(|mark| mark == "1")
 }
 
+/// Whether this run came from an agent's command: what refuses every grant only the owner gives (here, and devices.rs).
+pub(super) fn from_an_agent() -> bool {
+    agent_asked(std::env::var_os(AGENT_COMMAND).as_deref())
+}
+
 const OWNER_ONLY: &str = "Only the owner can let a sandbox's windows act as their own apps: on This computer's Sandbox windows card, or with this command typed at the machine. This command came from an agent, so nothing was changed; ask the owner to turn it on themselves.";
 
 /// What the owner is told after `leave`, given what held before and whether the sandbox runs now. Pure.
@@ -565,7 +584,7 @@ pub fn set_allowed(slug: &str, leave: Leave) -> Result<()> {
     if !crate::sandbox::is_slug(slug) {
         bail!("{slug:?} is not a sandbox slug.");
     }
-    if leave == Leave::Trusted && agent_asked(std::env::var_os(AGENT_COMMAND).as_deref()) {
+    if leave == Leave::Trusted && from_an_agent() {
         bail!("{OWNER_ONLY}");
     }
     let paths = Paths::here();
@@ -654,6 +673,9 @@ fn serve_session(paths: &Paths) -> Result<()> {
     // allow(product-polling): each pass blocks on what can change what is served (Docker's container events, the
     // grants file, a served socket's folder, sway's watch falling); the one timer is the retry after sway's subscription or Docker's listing
     // failed, backing off from 1 s to a minute, since nothing announces that they answer again.
+    // Each sandbox's sound lives exactly as long as its socket (sound.rs); dropped with this function, it all stops.
+    // Its FIFO sits in the socket's folder, which the loop watches, so a FIFO removed is made again at once.
+    let mut sound = sound::Bridges::new(paths, sound::How::live());
     loop {
         // The roundtrip finds a compositor gone (the wrapper starts us again with the next session); dropping each
         // close endpoint stops sway accepting through that listener.
@@ -668,8 +690,15 @@ fn serve_session(paths: &Paths) -> Result<()> {
             }
         }
         match looked {
-            Ok(()) => retry = Duration::ZERO,
+            Ok(()) => {
+                retry = Duration::ZERO;
+                sound.keep(
+                    paths,
+                    &served.lock().expect("served").keys().cloned().collect(),
+                );
+            }
             Err(err) => {
+                sound.keep(paths, &BTreeSet::new());
                 record(paths, &body(Some(&err.0), Vec::new()))?;
                 retry = (retry * 2).clamp(Duration::from_secs(1), LONGEST_RETRY);
             }
@@ -764,7 +793,7 @@ fn look_once(
         paths,
         &body(
             None,
-            rows(&seen, &grants, |sandbox| {
+            rows(&seen, &grants, &super::devices::grants(paths), |sandbox| {
                 live.contains(&sandbox.slug)
                     && directory(paths, &sandbox.slug).is_ok_and(|dir| socket_exists(&dir))
             }),
@@ -1215,16 +1244,20 @@ mod tests {
     }
 
     #[test]
-    fn every_sandbox_is_listed_with_whether_it_may_draw_is_trusted_and_has_a_socket() {
+    fn every_sandbox_is_listed_with_whether_it_may_draw_is_trusted_its_devices_and_a_socket() {
         let seen = [seen("work", true), seen("lab", true), seen("held", false)];
         let grants = let_draw(&["work", "held"], &["work"]);
-        let value = body(None, rows(&seen, &grants, |_| true));
+        let devices = super::super::devices::Grants {
+            controllers: slugs(&["work"]),
+            kvm: slugs(&["lab"]),
+        };
+        let value = body(None, rows(&seen, &grants, &devices, |_| true));
         assert_eq!(
             value,
             json!({"available": true, "reason": null, "sandboxes": [
-                {"slug": "work", "allowed": true, "trusted": true, "socket": true},
-                {"slug": "lab", "allowed": false, "trusted": false, "socket": false},
-                {"slug": "held", "allowed": true, "trusted": false, "socket": false},
+                {"slug": "work", "allowed": true, "trusted": true, "controllers": true, "kvm": false, "socket": true},
+                {"slug": "lab", "allowed": false, "trusted": false, "controllers": false, "kvm": true, "socket": false},
+                {"slug": "held", "allowed": true, "trusted": false, "controllers": false, "kvm": false, "socket": false},
             ]})
         );
         // The contract's examples are exactly what this prints (the TypeScript callers parse the same file).

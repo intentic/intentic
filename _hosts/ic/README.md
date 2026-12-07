@@ -610,6 +610,20 @@ flowchart LR
   service both use. No sound socket is served: PipeWire 1.6 cannot make one playback-only against a hostile client
   ([os.md](../../docs/architecture/os.md#not-done-yet)). Windows
   and macOS compile without the Linux-only Wayland dependencies. See the [OS image's protocol restrictions](../../_hosts/os-image/README.md#sandbox-window-boundary).
+- **Device grants on Intentic OS (2026-12-07).** `ic os devices allow|deny <slug> [--controllers] [--kvm]` keeps the
+  owner's word in `/var/lib/intentic-os/devices-allowed.json` (`os/devices.rs`, `Grants`), refused from a command marked
+  `INTENTIC_AGENT_COMMAND=1` like `--trusted`; `ic os devices status --json` is the contract's
+  `IntenticOsDevicesStatusSchema`, and `ic os screen status --json` rows carry both grants for the Sandbox windows card.
+  `os/policy.rs` `device_line` puts them on connect, recreate and runner run lines on either edition: game controllers
+  as `--device-cgroup-rule=c 13:* rw`, `--cap-drop=MKNOD` and `/run/intentic/input/<slug>` read-only at `/dev/input`,
+  only while SELinux enforces, Docker labels its containers, `container_use_devices` is off and that folder is the
+  tmpfs `run-intentic-input.mount` puts there (`controllers_ready`), and never on a line adding CAP_MKNOD back or setting
+  `label=disable`; `/dev/kvm` with its group. A privileged or Kata line gets neither, with a warning. `ic os devices
+  serve` (root, `intentic-input.service`; `os/devices/mirror.rs`) fills each granted folder with mknod copies of the
+  controllers plugged in, classed by udev's record of the input device (`+input:inputN`) rather than the reusable
+  minor, woken by inotify on `/dev/input`, udev's records and the grants, and revokes (`pidfd_getfd` + `EVIOCREVOKE`)
+  any input file a container given the cgroup rule holds on a device that is not a controller it is granted now.
+  [_hosts/README.md](../README.md#device-grants) has why each flag is there.
 - **Intentic OS (2026-10-13).** On a machine whose image carries `/usr/lib/intentic-os/release.json`
   ([_hosts/README.md](../../_hosts/README.md)), `ic os` is the one door through which the OS changes, and its callers read
   its JSON rather than bootc's. Anywhere else every verb stops with exit 3 and one sentence. `status --json` maps

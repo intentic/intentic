@@ -20,7 +20,8 @@ FROM ${BASE}
 #   PipeWire with WirePlumber (`ic os sound`), its PulseAudio and GStreamer halves and GStreamer's good plugins, which
 #     WebKitGTK plays and records through (the app's own rpm recommends the last two); pulseaudio-utils for `pactl
 #     subscribe`, the one sound-server event stream `ic os watch` follows the volume, mute and speaker by (wpctl has
-#     none), on libpulse the GStreamer plugin already brings
+#     none), on libpulse the GStreamer plugin already brings; and pipewire-utils' pw-cat, which plays the sound of a
+#     sandbox's windows as one stream named after it (ic's os/screen/sound.rs)
 #   firmware for the screen and the speakers: AMD's and Intel's GPUs, Intel's audio DSP (the server edition carries
 #     the network's); not NVIDIA's 100 MB of GSP firmware, as this image has no NVIDIA driver to speak of
 #   an English spelling dictionary for WebKitGTK's spellcheck in the app's text fields
@@ -36,6 +37,7 @@ RUN --mount=type=bind,source=desktop/rpm,target=/tmp/intentic-rpm \
         google-noto-sans-vf-fonts google-noto-emoji-fonts \
         mesa-dri-drivers \
         pipewire wireplumber pipewire-pulseaudio pipewire-gstreamer gstreamer1-plugins-good pulseaudio-utils \
+        pipewire-utils \
         amd-gpu-firmware intel-gpu-firmware intel-audio-firmware \
         hunspell-en-US \
         /tmp/intentic-rpm/*.rpm \

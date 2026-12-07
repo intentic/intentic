@@ -383,13 +383,22 @@ flowchart LR
   never sound). Each reader has its own bounded queue that drops its oldest sound, and its own Opus decoder
   (`audio-reader.ts`), with silence the computer did not send filled in real time unless it asks to skip it.
   `bin/host-audio` (`sources`, `record`, `status`; routes in `audio.routes.ts`) records WAV, raw PCM or Ogg Opus that
-  re-muxes the computer's own packets (`audio-formats.ts`). While a source is granted, `audio-pulse.ts` runs a PulseAudio
-  server of its own on `/run/intentic/audio/pulse.sock`, offering each source as a pipe source (`rog.output`,
+  re-muxes the computer's own packets (`audio-formats.ts`). While a source is granted, `pulse/audio-pulse.ts` runs a
+  PulseAudio server of its own on `/run/intentic/audio/pulse.sock`, offering each source as a pipe source (`rog.output`,
   `rog.mic.<endpoint>`, `rog.app-4120`). Agent commands get `PULSE_SERVER` only while that server runs (`agent-terminals.ts`). A pipe source
   nobody writes gives a recorder nothing, so a broker reader is taken only while `pactl list short source-outputs`
   shows a recorder, and let go about a second after the last one leaves. The default source is a null source, so a
   program that records "the microphone" never reaches a computer. A whole-workspace jail does not see the audio
   socket (`turn-sandbox.ts` binds a fixed list of `/run/intentic` paths).
+  (2026-12-07) The same server runs while the owner's Intentic OS screen plays this sandbox's sound, granted source or
+  not: the host makes a FIFO at `/run/intentic/screen/sound` (ic's `os/screen/sound.rs`), and `pulse/audio-pulse.ts`
+  loads a `module-pipe-sink` on it, `intentic_screen`, raw s16le 48 kHz stereo on the system clock, so it drops what
+  the FIFO cannot take rather than wait for the host. `module-suspend-on-idle` (1 s) comes with it, so an idle sink
+  writes nothing and the host's stream ends. The folder is watched, with no timer, and a FIFO made anew gets the
+  sink again; the FIFO gone takes the sink away, and the server too once no source is granted. `on-screen` sets
+  `PULSE_SERVER` and `PULSE_SINK=intentic_screen` for the app it starts while the FIFO and the server are there; the
+  default sink stays the discarding one, so other commands stay silent. `/audio/status` names the sink as
+  `pulse.screenSink`. `audio-pulse.integration.test.ts` checks the sink on a real PulseAudio.
   Listening sessions (`listening.ts`, `Services.listening`) transcribe a source for agents and the editor. A session
   takes a broker reader at 16 kHz mono that skips silence, feeds `@intentic/speech/listen` its sound and a tick as
   time passes (so a phrase closes when the sound stops), and appends final segments, gaps (reconnect, pause, overrun)
@@ -1071,23 +1080,34 @@ flowchart LR
   Electron, and gives the app a private writable `XDG_RUNTIME_DIR`. Missing sockets produce a plain explanation;
   it never falls back to another display. Desktop tool descriptions and responses offer this command only while a socket exists,
   and tell the agent to check the app on its own desktop first: the tools cannot see or screenshot the owner's
-  screen. Sway labels each window with the sandbox slug in an amber titlebar. Debian trixie does not package
-  `xwayland-satellite`, so `--x11` explains the limit and X11-only apps stay on the sandbox's virtual desktop.
+  screen. Sway labels each window with the sandbox slug in an amber titlebar.
+  (2026-12-07) `on-screen --x11 <command>` shows an app that speaks only X11. It starts xwayland-satellite (the
+  `xwayland` image pack, built there from a pinned upstream release since Debian trixie does not package it) on an X
+  display of the app's own, from `:200` up, above the sandbox's own displays. Satellite's only Wayland socket is
+  `/run/intentic/screen/wayland-0`, and Xwayland reaches only satellite's, so every X window arrives at sway as one
+  client under the sandbox's security context. The app gets `DISPLAY` and no Wayland socket, with the same GPU release
+  as a native app. Satellite stops when the command ends, which takes the display with it, so the app runs in the
+  foreground. Rejected: one display per sandbox, which would belong to whichever app started it and be reclaimed with
+  that app's process group or turn, taking other apps' windows with it. Without the pack `--x11` names the command
+  that asks the owner for it (`environment propose xwayland --pack`).
   (2026-12-06) Such an app draws on the computer's GPU. The host passes a sandbox that may draw its render nodes
   (`/dev/dri/renderD*`) and a `/dev/shm` sized from its memory cap, where Docker's default is 64 MB; measured on z440
   on 2026-12-06, those two, not the socket, were what kept Chromium there from native frame times and key latency,
   and without the node it had no WebGL (`_hosts/README.md`, Sandbox windows). So when a render node the caller can open
   is there, `on-screen` takes off the software-rendering pins the entrypoint sets for every process (`gpu-run
   --software-env`), each only while it still holds the sandbox's value, and the app gets Mesa from the browser pack (EGL,
-  GL, GBM and VA-API; Vulkan is left out at 81 MB). It keeps the pins while GPU work is paused after a GPU reset, and
+  GL, GBM and VA-API). Vulkan is the `vulkan` pack's (`image-packs/vulkan.Dockerfile`, 81 MB, so in no published
+  profile): with its lavapipe in the image every process's Vulkan is pinned there, and `on-screen` takes that pin off
+  the same way (2026-12-07). It keeps the pins while GPU work is paused after a GPU reset, and
   refuses the browser flags `gpu-run` refuses, since this is the GPU the owner's screen draws with. Only container root
   runs `on-screen` today (neither a whole-workspace jail nor an agent domain binds `/run/intentic/screen` into the
   `/run` of its own), and root opens the node whatever its mode; the host's `--group-add` covers a process that drops
   to another user but keeps its groups. A jail (bubblewrap's `--dev`) and an agent domain
   (`workload/domain/agent-domain-view.ts`, a tmpfs mounted over `/dev/shm`) each have a `/dev/shm` of their own, with
   the kernel's default size and charged to the same memory cgroup, so `--shm-size` sizes neither and neither had the
-  64 MB limit. No sound reaches the owner's speakers: PipeWire 1.6 cannot make a socket playback-only against a hostile
-  client (`docs/architecture/os.md`).
+  64 MB limit. The app's sound reaches the owner's speakers through the sandbox's own PulseAudio and a FIFO the host
+  plays as one stream (the audio-pulse entry above), never through a socket of the owner's sound server, which PipeWire
+  1.6 cannot make safe against a hostile client (`docs/architecture/os.md`).
   (2026-12-07) The owner starts these apps from their screen's launcher too. `system.screenApps`
   (`GET /system/screen/apps`) lists the graphical apps installed in the sandbox from their freedesktop desktop entries
   (`desktop/desktop-entries.ts`, `desktop/screen-apps.ts`): the user's own `~/.local/share/applications` first, then

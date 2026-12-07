@@ -15,6 +15,8 @@ pub mod policy;
 #[cfg(target_os = "linux")]
 pub mod bar;
 #[cfg(target_os = "linux")]
+pub mod devices;
+#[cfg(target_os = "linux")]
 pub mod screen;
 
 #[cfg(unix)]

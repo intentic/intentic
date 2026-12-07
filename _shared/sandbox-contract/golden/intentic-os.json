@@ -173,13 +173,40 @@
       "available": true,
       "reason": null,
       "sandboxes": [
-        { "slug": "work", "allowed": true, "trusted": true, "socket": true },
-        { "slug": "lab", "allowed": false, "trusted": false, "socket": false },
-        { "slug": "held", "allowed": true, "trusted": false, "socket": false }
+        { "slug": "work", "allowed": true, "trusted": true, "controllers": true, "kvm": false, "socket": true },
+        { "slug": "lab", "allowed": false, "trusted": false, "controllers": false, "kvm": true, "socket": false },
+        { "slug": "held", "allowed": true, "trusted": false, "controllers": false, "kvm": false, "socket": false }
       ]
     },
     { "available": false, "reason": "The screen service is not running.", "sandboxes": [] },
+    {
+      "available": true,
+      "reason": null,
+      "sandboxes": [
+        { "slug": "work", "allowed": true, "trusted": true, "socket": true },
+        { "slug": "lab", "allowed": false, "trusted": false, "socket": false }
+      ]
+    },
     { "available": true, "reason": null, "sandboxes": [{ "slug": "work", "allowed": true, "socket": true }] }
+  ],
+  "devicesStatus": [
+    {
+      "controllers": { "available": true, "reason": null },
+      "kvm": { "available": true, "reason": null },
+      "sandboxes": [
+        { "slug": "games", "controllers": true, "kvm": false },
+        { "slug": "lab", "controllers": false, "kvm": false },
+        { "slug": "winvm", "controllers": false, "kvm": true }
+      ]
+    },
+    {
+      "controllers": { "available": false, "reason": "The game controller service is not running." },
+      "kvm": {
+        "available": false,
+        "reason": "This computer offers no hardware virtualization (there is no /dev/kvm): it is switched off in the firmware settings, or the processor has none."
+      },
+      "sandboxes": []
+    }
   ],
   "focus": [
     { "sandbox": { "slug": "home", "id": "box-a", "trusted": true } },

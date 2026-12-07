@@ -11,7 +11,7 @@ export const ON_SCREEN_BROWSER =
 export const onScreenGuidance = (socket: string = SCREEN_SOCKET): string => {
     try {
         return statSync(socket).isSocket()
-            ? ` To show an app on the owner's own screen run \`on-screen <command>\`; you cannot see or screenshot it there, so check it on your own desktop first. ${ON_SCREEN_BROWSER}`
+            ? ` To show an app on the owner's own screen run \`on-screen <command>\` (\`on-screen --x11 <command>\` for one that speaks only X11); you cannot see or screenshot it there, so check it on your own desktop first. ${ON_SCREEN_BROWSER}`
             : "";
     // allow(silent-catch): a missing or inaccessible host screen is not offered to the agent
     } catch {

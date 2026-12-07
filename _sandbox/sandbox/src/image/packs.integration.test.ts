@@ -18,7 +18,8 @@ test("profiles name real packs, and placement/overlayability inference matches e
     for (const name of profiles["standard"] ?? []) {
         expect(byName.has(name), `standard profile names unknown pack "${name}"`).toBe(true);
     }
-    for (const name of ["docker", "browser", "codex", "cursor", "devin", "grok-build", "kimi", "opencode", "pi", "translator"]) {
+    // vulkan and xwayland too: `environment propose <pack> --pack` is how an image gets them (bin/on-screen names them).
+    for (const name of ["docker", "browser", "codex", "cursor", "devin", "grok-build", "kimi", "opencode", "pi", "translator", "vulkan", "xwayland"]) {
         expect(byName.get(name)?.overlayable, `${name} must be overlay-installable`).toBe(true);
         expect(byName.get(name)?.postTrees, `${name} must splice above the tree COPYs`).toBe(false);
     }

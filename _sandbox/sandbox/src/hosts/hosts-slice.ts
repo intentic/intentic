@@ -23,7 +23,7 @@ import { fileRemoteKeys, uplinkIdOf } from "./remote/remote-keys.js";
 import { remotedControl, socketOf } from "./remote/remoted-control.js";
 import { type AudioBroker, createAudioBroker } from "./audio/audio-broker.js";
 import { remotedAudio } from "./audio/remoted-audio.js";
-import { AUDIO_DIR, type AudioPulse, createAudioPulse, pulseSeams } from "./audio/audio-pulse.js";
+import { AUDIO_DIR, type AudioPulse, createAudioPulse, pulseSeams } from "./audio/pulse/audio-pulse.js";
 import { createListeningSessions, type ListeningSessions } from "./audio/listening.js";
 import { listeningFiles } from "./audio/listening-store.js";
 import { createListener } from "@intentic/speech/listen";
@@ -58,7 +58,7 @@ export interface HostsSlice extends CameraParts {
     // The sandbox hearing these computers' sound, served by the same remoted (audio/audio-broker.ts): `sources()`,
     // `open()`, `subscribe()`, for host-audio, the PulseAudio sources and the listening sessions.
     readonly audio: AudioBroker;
-    // Those sources as PulseAudio sources any program here records from, while one is granted (audio/audio-pulse.ts);
+    // Those sources as PulseAudio sources any program here records from, while one is granted (audio/pulse/audio-pulse.ts);
     // started at boot.
     readonly audioPulse: AudioPulse;
     // Those sources transcribed for agents and the editor (audio/listening.ts): start, stop, read, and the boot's

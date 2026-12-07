@@ -1,8 +1,18 @@
 import { advanceTimersByTimeAsync } from "@intentic/testing/bun";
-import { opt } from "../../opt.js";
-import { brokerHarness, helloOf, packetAt } from "./audio-broker.testing.js";
-import { pulseSourceName } from "./audio-listing.js";
-import { type AudioPulse, audioShellPrefix, createAudioPulse, LINGER_MS, type PulseSeams, REOPEN_AFTER_MS } from "./audio-pulse.js";
+import { opt } from "../../../opt.js";
+import { brokerHarness, helloOf, packetAt } from "../audio-broker.testing.js";
+import { pulseSourceName } from "../audio-listing.js";
+import {
+    type AudioPulse,
+    audioShellPrefix,
+    createAudioPulse,
+    LINGER_MS,
+    type PulseSeams,
+    REOPEN_AFTER_MS,
+    SCREEN_PIPE,
+    SCREEN_SINK,
+    type ScreenPipe,
+} from "./audio-pulse.js";
 
 // The Pulse sources' lifetime over a fake pactl and the real broker: the server only while a source is granted, a
 // broker reader only while something records, let go LINGER_MS after the last recorder leaves.
@@ -13,6 +23,7 @@ const DIR = "/run/intentic/audio";
 // A module as the fake loads it: what it is, and the source or sink it made.
 interface FakeModule {
     name: string;
+    args: readonly string[];
     source?: string;
     sink?: string;
 }
@@ -29,6 +40,8 @@ const fakePulse = () => {
     // What `pactl subscribe` is saying to, while something follows the server.
     let subscriber: ((line: string) => void) | undefined;
     let subscriptions = 0;
+    let screenPipe: ScreenPipe | undefined;
+    let screenChanged: (() => void) | undefined;
     const sourceNames = (): string[] => [...modules.values()].flatMap((module) => (module.source === undefined ? [] : [module.source]));
     const indexOf = (name: string): string => String(sourceNames().indexOf(name));
     const arg = (args: readonly string[], key: string): string | undefined => args.find((one) => one.startsWith(`${key}=`))?.slice(key.length + 1);
@@ -38,7 +51,9 @@ const fakePulse = () => {
             return [...modules].map(([index, module]) => `${index}\t${module.name}\t`).join("\n");
         }
         if (said === "list short sources") {
-            return sourceNames().map((name, index) => `${index}\t${name}\tmodule\ts16le 2ch 48000Hz\tIDLE`).join("\n");
+            return sourceNames()
+                .map((name, index) => `${index}\t${name}\tmodule\ts16le 2ch 48000Hz\tIDLE`)
+                .join("\n");
         }
         if (said === "list short sinks") {
             return [...modules.values()].flatMap((module, index) => (module.sink === undefined ? [] : [`${index}\t${module.sink}`])).join("\n");
@@ -48,7 +63,7 @@ const fakePulse = () => {
         }
         if (args[0] === "load-module") {
             next += 1;
-            const module: FakeModule = { name: args[1] ?? "" };
+            const module: FakeModule = { name: args[1] ?? "", args: args.slice(2) };
             const source = arg(args, "source_name");
             const sink = arg(args, "sink_name");
             if (source !== undefined) {
@@ -72,6 +87,13 @@ const fakePulse = () => {
     };
     const seams: PulseSeams = {
         available: async () => true,
+        screenPipe: async () => screenPipe,
+        watchScreen: (changed) => {
+            screenChanged = changed;
+            return () => {
+                screenChanged = undefined;
+            };
+        },
         start: async () => {
             up = true;
             return true;
@@ -109,6 +131,13 @@ const fakePulse = () => {
         stops: () => stops,
         subscriptions: () => subscriptions,
         followed: () => subscriber !== undefined,
+        // The host making (with a new identity each time) or removing the screen's FIFO.
+        setScreenPipe: (id: string | undefined) => {
+            screenPipe = id === undefined ? undefined : { path: SCREEN_PIPE, id };
+        },
+        watching: () => screenChanged !== undefined,
+        moduleNames: () => [...modules.values()].map((module) => module.name),
+        screenSink: () => [...modules.values()].find((module) => module.sink === SCREEN_SINK),
     };
 };
 
@@ -151,6 +180,7 @@ afterEach(async () => {
     for (const keeper of keepers.splice(0)) {
         keeper.off();
         await keeper.audio.sourcesPass();
+        await keeper.audio.screenPass();
     }
 });
 
@@ -172,7 +202,11 @@ test("a granted source is offered as a pipe source named for it, with a silent d
     expect((await harness.broker.sources()).find((source) => source.ref === "rog:output")?.pulseSource).toBe("rog.output");
     await audio.recordersPass();
     expect(harness.remoted.opened).toEqual([]);
-    expect(audio.status()).toEqual({ running: true, server: `unix:${DIR}/pulse.sock`, sources: [{ ref: "rog:output", name: "rog.output", recording: false }] });
+    expect(audio.status()).toEqual({
+        running: true,
+        server: `unix:${DIR}/pulse.sock`,
+        sources: [{ ref: "rog:output", name: "rog.output", recording: false }],
+    });
 });
 
 test("each source's Pulse name is the ref's device and source, one endpoint after a dot and a program after a dash", () => {
@@ -187,7 +221,16 @@ test("an endpoint remoted lists is offered as a Pulse source of its own, and rec
     const { harness, pulse, audio } = setup({ hearOutput: false, hearMic: true });
     harness.remoted.list([
         { id: "mic", kind: "mic", label: "Microphone", available: true, granted: true, listeners: 0 },
-        { id: "mic:microphone-array-3f2a1c", kind: "mic", label: "Microphone Array", endpoint: "microphone-array-3f2a1c", isDefault: false, available: true, granted: true, listeners: 0 },
+        {
+            id: "mic:microphone-array-3f2a1c",
+            kind: "mic",
+            label: "Microphone Array",
+            endpoint: "microphone-array-3f2a1c",
+            isDefault: false,
+            available: true,
+            granted: true,
+            listeners: 0,
+        },
     ]);
     await audio.sourcesPass();
     expect(pulse.sourceNames()).toEqual(["intentic_silence", "rog.mic", "rog.mic.microphone-array-3f2a1c"]);
@@ -312,4 +355,68 @@ test("started with no computer connected, the sources are read once and nothing 
         stop();
         jest.useRealTimers();
     }
+});
+
+test("the screen's pipe brings the server up with a sink on it that keeps its own clock, while the default sink still discards", async () => {
+    const { pulse, audio } = setup(NOTHING);
+    pulse.setScreenPipe("8:1");
+    await audio.screenPass();
+    expect(pulse.isUp()).toBe(true);
+    expect(pulse.screenSink()?.args).toEqual([
+        `sink_name=${SCREEN_SINK}`,
+        `file=${SCREEN_PIPE}`,
+        "format=s16le",
+        "rate=48000",
+        "channels=2",
+        "use_system_clock_for_timing=yes",
+        `sink_properties="device.description=Speakers module-suspend-on-idle.timeout=1"`,
+    ]);
+    expect(pulse.moduleNames()).toContain("module-suspend-on-idle");
+    // Nothing records from the owner: the default source is still the silent one, and agent commands still discard.
+    expect(pulse.defaults).toEqual(["set-default-source intentic_silence", "set-default-sink intentic_discard"]);
+    expect(audioShellPrefix()).toBe(`env PULSE_SERVER=unix:${DIR}/pulse.sock `);
+    expect(audio.status()).toEqual({ running: true, server: `unix:${DIR}/pulse.sock`, sources: [], screenSink: SCREEN_SINK });
+    // Looked at again with nothing changed, nothing is loaded twice.
+    await audio.screenPass();
+    expect(pulse.moduleNames().filter((name) => name === "module-pipe-sink")).toHaveLength(1);
+});
+
+test("the pipe gone takes the sink away, and the server with it once no source is granted either", async () => {
+    const { harness, pulse, audio } = setup();
+    pulse.setScreenPipe("8:1");
+    await audio.sourcesPass();
+    await audio.screenPass();
+    expect(pulse.screenSink()).toMatchObject({ name: "module-pipe-sink" });
+    pulse.setScreenPipe(undefined);
+    await audio.screenPass();
+    expect(pulse.screenSink()).toBeUndefined();
+    expect(pulse.moduleNames()).not.toContain("module-suspend-on-idle");
+    expect([pulse.isUp(), pulse.sourceNames()]).toEqual([true, ["intentic_silence", "rog.output"]]);
+    expect(audio.status().screenSink).toBeUndefined();
+    pulse.setScreenPipe("8:2");
+    await audio.screenPass();
+    harness.setHears(NOTHING);
+    await audio.sourcesPass();
+    // The last source withdrawn, the screen alone keeps the server up; its pipe gone, the server goes.
+    expect([pulse.isUp(), pulse.sourceNames(), pulse.screenSink()?.args[1]]).toEqual([true, ["intentic_silence"], `file=${SCREEN_PIPE}`]);
+    pulse.setScreenPipe(undefined);
+    await audio.screenPass();
+    expect([pulse.isUp(), pulse.stops(), audioShellPrefix()]).toEqual([false, 1, ""]);
+});
+
+test("a pipe the host made anew gets the sink again, and the folder changing is what looks", async () => {
+    const { pulse, audio } = setup(NOTHING);
+    pulse.setScreenPipe("8:1");
+    await audio.screenPass();
+    const first = [...pulse.modules].find(([, module]) => module.sink === SCREEN_SINK)?.[0];
+    pulse.setScreenPipe("8:2");
+    await audio.screenPass();
+    const second = [...pulse.modules].find(([, module]) => module.sink === SCREEN_SINK)?.[0];
+    expect([first, second]).toEqual([expect.any(String), expect.any(String)]);
+    expect(second).not.toBe(first);
+    expect(pulse.moduleNames().filter((name) => name === "module-pipe-sink")).toHaveLength(1);
+    const stop = audio.start();
+    expect(pulse.watching()).toBe(true);
+    stop();
+    expect(pulse.watching()).toBe(false);
 });

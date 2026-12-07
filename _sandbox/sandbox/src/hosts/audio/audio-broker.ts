@@ -14,7 +14,7 @@ import type { RemotedAudio } from "./remoted-audio.js";
    device's sources, granted or not (audio-listing.ts); `open(ref, format)` hands back a reader of one, sharing the one
    device stream per source among every reader (audio-stream.ts), each reader with its own bounded queue and decoder
    (audio-reader.ts); `subscribe` hears streams open, change and close. What reads it: `host-audio` and the PulseAudio
-   sources (audio.routes.ts, audio-pulse.ts), and the listening sessions (listening.ts) the `audio` tools start.
+   sources (audio.routes.ts, pulse/audio-pulse.ts), and the listening sessions (listening.ts) the `audio` tools start.
 
    The switches are the computer's to enforce (remoted refuses a stream whose switch is off, and ends one whose switch
    goes off); the broker checks the card first only to say so at once, in the owner's words, without starting anything. */
@@ -72,7 +72,7 @@ export interface AudioBroker {
     readonly open: (ref: string, options?: AudioOpenOptions) => Promise<AudioReader>;
     readonly subscribe: (listener: (change: AudioChange) => void) => () => void;
     readonly streams: () => AudioStreamStatus[];
-    // The Pulse source a granted ref is offered as (audio-pulse.ts), for the listing; undefined while there is none.
+    // The Pulse source a granted ref is offered as (pulse/audio-pulse.ts), for the listing; undefined while there is none.
     readonly usePulse: (sourceOf: ((ref: string) => string | undefined) | undefined) => void;
 }
 

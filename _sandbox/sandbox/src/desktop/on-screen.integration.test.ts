@@ -1,4 +1,4 @@
-import { chmodSync, existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, symlinkSync, writeFileSync } from "node:fs";
+import { chmodSync, existsSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, rmSync, symlinkSync, writeFileSync } from "node:fs";
 import { createServer, type Server } from "node:net";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
@@ -22,8 +22,12 @@ const noDri = join(dir, "no-dri");
 mkdirSync(noDri);
 writeFileSync(join(noDri, "renderD128"), "a regular file is no GPU");
 const noGpuScript = join(dir, "on-screen-no-gpu");
-// Exercise the installed script with a real socket in a private fixture; never borrow a live host's screen or GPU.
-const installed = readFileSync(SCRIPT, "utf8").replaceAll("/run/intentic/screen/wayland-0", socket);
+// X servers' sockets and lock files (/tmp/.X11-unix/X<n>, /tmp/.X<n>-lock), in the fixture too.
+const xFiles = join(dir, "x");
+const x11Sockets = join(xFiles, ".X11-unix");
+mkdirSync(x11Sockets, { recursive: true });
+// Exercise the installed script with a real socket in a private fixture; never borrow a live host's screen, GPU or X.
+const installed = readFileSync(SCRIPT, "utf8").replaceAll("/run/intentic/screen/wayland-0", socket).replaceAll("/tmp/.X", `${xFiles}/.X`);
 writeFileSync(script, installed.replaceAll("/dev/dri/", `${dri}/`));
 writeFileSync(noGpuScript, installed.replaceAll("/dev/dri/", `${noDri}/`));
 const gpuState = join(dir, "gpu-state");
@@ -51,7 +55,7 @@ test("the owner's screen guidance is offered only for a socket, and notices when
     server = createServer();
     await new Promise<void>((resolve) => server?.listen(socket, resolve));
     expect(onScreenGuidance(socket)).toBe(
-        ` To show an app on the owner's own screen run \`on-screen <command>\`; you cannot see or screenshot it there, so check it on your own desktop first. ${ON_SCREEN_BROWSER}`,
+        ` To show an app on the owner's own screen run \`on-screen <command>\` (\`on-screen --x11 <command>\` for one that speaks only X11); you cannot see or screenshot it there, so check it on your own desktop first. ${ON_SCREEN_BROWSER}`,
     );
     expect(ON_SCREEN_BROWSER).toContain("`on-screen --devtools` prints its DevTools port");
     expect(await screenshotGuidance()).toContain(onScreenGuidance(socket));
@@ -96,15 +100,19 @@ test("native apps get only Wayland, a private writable runtime, literal argument
         runtime: expect.stringMatching(/^\/tmp\/intentic-on-screen\./), mode: 0o700, args: ["argument with spaces", "literal$(command)"],
     });
     expect(existsSync(output.runtime)).toBe(false);
-    const x11 = spawnSync("sh", [script, "--x11", "xterm"], { encoding: "utf8" });
+    // Without the xwayland pack (no xwayland-satellite on the path), --x11 names the pack to ask for.
+    const x11 = spawnSync("sh", [script, "--x11", "xterm"], { env: { ...process.env, PATH: "/usr/bin:/bin" }, encoding: "utf8" });
     expect(x11.status).toBe(1);
-    expect(x11.stderr).toContain("xwayland-satellite is not packaged for this image's Debian trixie base");
+    expect(x11.stderr).toContain("that needs xwayland-satellite and Xwayland, which come with the xwayland image pack");
+    expect(x11.stderr).toContain("environment propose xwayland --pack");
+    expect(spawnSync("sh", [script, "--x11"], { encoding: "utf8" }).status).toBe(2);
     await new Promise<void>((resolve) => server?.close(() => resolve()));
     server = undefined;
 });
 
-// The sandbox's software pins, as the entrypoint exports them (bin/gpu-run --software-env) on an image with lavapipe.
-const LAVAPIPE = "/usr/share/vulkan/icd.d/lvp_icd.x86_64.json";
+// The sandbox's software pins, as the entrypoint exports them (bin/gpu-run --software-env) on an image with lavapipe
+// (the vulkan pack: trixie's Mesa names its manifest lvp_icd.json).
+const LAVAPIPE = "/usr/share/vulkan/icd.d/lvp_icd.json";
 const PINS = {
     LIBGL_ALWAYS_SOFTWARE: "1", GALLIUM_DRIVER: "llvmpipe", VK_DRIVER_FILES: LAVAPIPE, VK_ICD_FILENAMES: LAVAPIPE,
     INTENTIC_SOFTWARE_RENDERING: "LIBGL_ALWAYS_SOFTWARE GALLIUM_DRIVER VK_DRIVER_FILES VK_ICD_FILENAMES",
@@ -127,6 +135,9 @@ test("an app on the owner's screen draws on the GPU: the sandbox's software pins
     expect(rendering(script, { GALLIUM_DRIVER: "zink" }).pins).toEqual({ ...NONE, GALLIUM_DRIVER: "zink" });
     expect(rendering(script, { INTENTIC_SOFTWARE_RENDERING: "GALLIUM_DRIVER" }).pins)
         .toEqual({ ...NONE, LIBGL_ALWAYS_SOFTWARE: "1", VK_DRIVER_FILES: LAVAPIPE, VK_ICD_FILENAMES: LAVAPIPE });
+    // Vulkan pointed at one driver by the project stays pointed there; only the sandbox's lavapipe comes off.
+    const radv = "/usr/share/vulkan/icd.d/radeon_icd.json";
+    expect(rendering(script, { VK_DRIVER_FILES: radv }).pins).toEqual({ ...NONE, VK_DRIVER_FILES: radv });
     await new Promise<void>((resolve) => server?.close(() => resolve()));
     server = undefined;
 });
@@ -256,5 +267,141 @@ describe("a Chromium-family browser on the owner's screen", () => {
         expect(spawnSync("sh", [noScreen, "--devtools"], { env: { ...process.env, WORKSPACE_ROOT: workspace }, encoding: "utf8" }).stdout).toBe(
             "chromium 127.0.0.1:41234\n",
         );
+    });
+});
+
+// An X11-only app on the owner's screen (2026-12-07): an X display of its own, served by xwayland-satellite on the
+// sandbox's screen socket and nothing else, stopped when the app ends. The satellite here says what it was started with
+// and keeps its display's socket while it runs, as the real one does (checked against a headless sway, 2026-12-07).
+describe("an X11-only app on the owner's screen", () => {
+    const bin = join(dir, "x11-bin");
+    mkdirSync(bin, { recursive: true });
+    const records = join(dir, "satellite");
+    mkdirSync(records, { recursive: true });
+    const write = (name: string, body: string): void => {
+        writeFileSync(join(bin, name), body);
+        chmodSync(join(bin, name), 0o755);
+    };
+    // FAKE_SATELLITE=taken refuses the display FAKE_TAKEN as Xwayland does when another server holds it; =broken dies as
+    // satellite does when it reaches no compositor.
+    write(
+        "xwayland-satellite",
+        `#!/bin/sh
+n=\${1#:}
+printf '%s\\n' "args=$*" "wayland=\${WAYLAND_DISPLAY-}" "display=\${DISPLAY-unset}" "socket=\${WAYLAND_SOCKET-unset}" \\
+    "runtime=$XDG_RUNTIME_DIR" "vulkan=\${VK_DRIVER_FILES-unset}" "log=\${RUST_LOG-}" > "${records}/$n"
+case "\${FAKE_SATELLITE:-ready}:$1" in
+    taken:"\${FAKE_TAKEN:-}")
+        echo " 2026-12-07T18:27:04.873Z INFO  xwayland_process   > _XSERVTransMakeAllCOTSServerListeners: server already running" >&2
+        exit 1 ;;
+    broken:*)
+        echo "thread 'main' panicked at src/server/mod.rs:505:42:" >&2
+        echo "called \\\`Result::unwrap()\\\` on an \\\`Err\\\` value: NoCompositor" >&2
+        exit 101 ;;
+esac
+: > "${x11Sockets}/X$n"
+trap 'rm -f "${x11Sockets}/X$n"; exit 0' TERM
+echo " 2026-12-07T18:26:35.031Z INFO  xwayland_satellite         > Connected to Xwayland on :$n" >&2
+while :; do sleep 1 & wait $!; done
+`,
+    );
+    write("Xwayland", "#!/bin/sh\nexit 0\n");
+    write("chromium", `#!/bin/sh\nprintf '%s\\n' "$@"\n`);
+    const PATH = `${bin}:${process.env["PATH"] ?? ""}`;
+    const app = [process.execPath, "-e", `
+        const fs = require("node:fs");
+        console.log(JSON.stringify({
+            display: process.env.DISPLAY ?? null, wayland: process.env.WAYLAND_DISPLAY ?? null,
+            inheritedFd: process.env.WAYLAND_SOCKET ?? null, gtk: process.env.GDK_BACKEND, qt: process.env.QT_QPA_PLATFORM,
+            sdl: process.env.SDL_VIDEODRIVER, electron: process.env.ELECTRON_OZONE_PLATFORM_HINT,
+            mozilla: process.env.MOZ_ENABLE_WAYLAND ?? null, runtime: process.env.XDG_RUNTIME_DIR,
+            vulkan: process.env.VK_DRIVER_FILES ?? null,
+            served: fs.existsSync(${JSON.stringify(x11Sockets)} + "/X" + process.env.DISPLAY.slice(1)),
+        }));
+        process.exit(17);
+    `];
+    const run = (env: Record<string, string> = {}, args: string[] = app) => {
+        const result = spawnSync("sh", [script, "--x11", ...args], {
+            env: {
+                ...process.env, ...PINS, PATH, INTENTIC_GPU_STATE: join(dir, "no-gpu-state"), DISPLAY: ":88",
+                WAYLAND_DISPLAY: "unrestricted", WAYLAND_SOCKET: "99", MOZ_ENABLE_WAYLAND: "1", ...env,
+            },
+            encoding: "utf8",
+            timeout: 30_000,
+        });
+        return { status: result.status, stderr: result.stderr, stdout: result.stdout };
+    };
+    const started = (display: number): Record<string, string> =>
+        Object.fromEntries(
+            readFileSync(join(records, String(display)), "utf8").trim().split("\n").map((line) => [line.slice(0, line.indexOf("=")), line.slice(line.indexOf("=") + 1)]),
+        );
+    const leftovers = (): string[] => [...readdirSync(x11Sockets), ...readdirSync(xFiles).filter((name) => name.endsWith("-lock"))];
+
+    beforeAll(async () => {
+        server = createServer();
+        await new Promise<void>((resolve) => server?.listen(socket, resolve));
+    });
+    afterEach(() => {
+        rmSync(records, { recursive: true, force: true });
+        mkdirSync(records);
+        for (const name of leftovers()) {
+            rmSync(join(name.endsWith("-lock") ? xFiles : x11Sockets, name));
+        }
+    });
+    afterAll(async () => {
+        await new Promise<void>((resolve) => server?.close(() => resolve()));
+        server = undefined;
+    });
+
+    test("gets a display of its own and no Wayland socket, with the GPU released, until it ends", () => {
+        const result = run();
+        expect(result.stderr).toBe("");
+        expect(result.status).toBe(17);
+        const output = JSON.parse(result.stdout);
+        expect(output).toEqual({
+            display: ":200", wayland: null, inheritedFd: null, gtk: "x11", qt: "xcb", sdl: "x11", electron: "x11", mozilla: null,
+            runtime: expect.stringMatching(/^\/tmp\/intentic-on-screen\./), vulkan: null, served: true,
+        });
+        // Satellite reaches the sandbox's screen socket and nothing else, from a runtime directory of its own.
+        const satellite = started(200);
+        expect(satellite).toEqual({
+            args: ":200", wayland: socket, display: "unset", socket: "unset", runtime: expect.stringMatching(/^\/tmp\/intentic-on-screen-x11\./),
+            vulkan: "unset", log: "info",
+        });
+        // Stopped with the app: its display's socket is gone, and both runtime directories with it.
+        expect(leftovers()).toEqual([]);
+        expect(existsSync(satellite["runtime"] ?? "")).toBe(false);
+        expect(existsSync(output.runtime)).toBe(false);
+    });
+
+    test("skips a display another X server holds, and one taken between the look and the start", () => {
+        writeFileSync(join(x11Sockets, "X200"), "");
+        writeFileSync(join(xFiles, ".X201-lock"), "      4242\n");
+        expect(JSON.parse(run().stdout).display).toBe(":202");
+        rmSync(join(x11Sockets, "X200"));
+        rmSync(join(xFiles, ".X201-lock"));
+        const raced = run({ FAKE_SATELLITE: "taken", FAKE_TAKEN: ":200" });
+        expect(raced.status).toBe(17);
+        expect(JSON.parse(raced.stdout).display).toBe(":201");
+        expect(leftovers()).toEqual([]);
+    });
+
+    test("a satellite that cannot reach the screen is reported in its own words, and the app never starts", () => {
+        const result = run({ FAKE_SATELLITE: "broken" });
+        expect(result.status).toBe(1);
+        expect(result.stdout).toBe("");
+        expect(result.stderr).toContain("this app's X display did not come up on this computer's screen");
+        expect(result.stderr).toContain("NoCompositor");
+        expect(leftovers()).toEqual([]);
+    });
+
+    test("keeps the GPU's refusals, and a browser is told to draw through X", () => {
+        const refused = run({}, [join(bin, "chromium"), "--disable-gpu-sandbox"]);
+        expect(refused.status).toBe(64);
+        expect(refused.stderr).toContain("refusing --disable-gpu-sandbox");
+        const browser = run({ WORKSPACE_ROOT: join(dir, "x11-workspace") }, [join(bin, "chromium")]);
+        expect(browser.status).toBe(0);
+        expect(browser.stdout.split("\n")).toContain("--ozone-platform=x11");
+        expect(browser.stdout.split("\n")).not.toContain("--ozone-platform=wayland");
     });
 });

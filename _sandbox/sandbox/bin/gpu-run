@@ -30,10 +30,11 @@
 # the GPU only because its d3d12 driver failed to load: the shinobi-society project still wrapped 316 commands in its own
 # soft.sh (LD_LIBRARY_PATH unset, Vulkan pointed at lavapipe, OpenGL at llvmpipe) and agents typed
 # `env -u LD_LIBRARY_PATH` by hand. The entrypoint now exports the same choice for the whole container
-# (`gpu-run --software-env`): OpenGL on llvmpipe, and Vulkan on lavapipe where the image has it. A value the image or
-# the project already set is left alone, and a command run through here gets back whatever the sandbox set, so this is
-# still the one way onto the GPU, but for an app on the owner's own screen on Intentic OS, which bin/on-screen hands the
-# host's render node the same way. CUDA is untouched: on WSL it needs the libraries, which only this hands out.
+# (`gpu-run --software-env`): OpenGL on llvmpipe, and Vulkan on lavapipe where the image has it (the vulkan image
+# pack, 2026-12-07; without it there is no Vulkan driver to pin). A value the image or the project already set is left
+# alone, and a command run through here gets back whatever the sandbox set, so this is still the one way onto the GPU,
+# but for an app on the owner's own screen on Intentic OS, which bin/on-screen hands the host's render node the same
+# way, Vulkan included. CUDA is untouched: on WSL it needs the libraries, which only this hands out.
 set -u
 
 STATE_FILE="${INTENTIC_GPU_STATE:-/run/intentic/gpu-state}"
@@ -169,7 +170,7 @@ rendering() {
     if [ -n "$icd" ]; then
         vulkan="Vulkan on lavapipe ($icd)"
     else
-        vulkan="Vulkan unpinned, since the image has no lavapipe (Debian's mesa-vulkan-drivers) to pin it to"
+        vulkan="Vulkan unpinned, since the image has no lavapipe (Debian's mesa-vulkan-drivers) to pin it to: no Vulkan driver at all until the owner adds the vulkan image pack (environment propose vulkan --pack)"
     fi
     echo "${1:+outside gpu-run, }rendering is on the CPU: OpenGL on llvmpipe, $vulkan. The sandbox sets this for every process (LIBGL_ALWAYS_SOFTWARE, VK_DRIVER_FILES): no wrapper script, nothing to unset."
     [ -n "${1:-}" ] || return 0

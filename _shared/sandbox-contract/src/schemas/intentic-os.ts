@@ -372,11 +372,15 @@ export const IntenticOsScaleSchema = z.number().min(0.5).max(4);
 // keyboard, may go fullscreen and have no amber frame; never true without `allowed`; absent from an ic before the tier,
 // which trusts none), and whether it has a live socket to draw through now (`socket`). This computer's Sandbox windows
 // card reads exactly this (the desktop app's shell/screen.rs). Only the owner sets `trusted`: no agent's tool runs the
-// verb that does (policy/sandbox-power.ts `screenTrustCommands`).
+// verb that does (policy/sandbox-power.ts `screenTrustCommands`). Each row also carries the sandbox's device grants
+// (2026-12-07, `controllers` and `kvm`, as IntenticOsDevicesSandboxSchema below says them), so the card's one read
+// shows its switches too; absent from an ic before them, which grants neither.
 export const IntenticOsScreenSandboxSchema = z.object({
     slug: IntenticOsSandboxSlugSchema,
     allowed: z.boolean(),
     trusted: z.boolean().optional(),
+    controllers: z.boolean().optional(),
+    kvm: z.boolean().optional(),
     socket: z.boolean(),
 });
 export type IntenticOsScreenSandbox = z.infer<typeof IntenticOsScreenSandboxSchema>;
@@ -386,6 +390,29 @@ export const IntenticOsScreenStatusSchema = z.object({
     sandboxes: z.array(IntenticOsScreenSandboxSchema),
 });
 export type IntenticOsScreenStatus = z.infer<typeof IntenticOsScreenStatusSchema>;
+
+// THE DEVICES THE OWNER HANDS A SANDBOX (2026-12-07, ic's os/devices.rs; either edition). `ic os devices status --json`:
+// for each power, whether this machine can give it now (`available`, and in words why not), and every sandbox on the
+// machine with whether its owner grants it game controllers (`controllers`: the gamepads and joysticks plugged in, never
+// a keyboard or mouse) and hardware virtualization (`kvm`: /dev/kvm, whole virtual machines at full speed). Either
+// reaches a sandbox's container when it is next created. Only the owner grants them: no agent's tool runs the verb
+// that does (policy/sandbox-power.ts `deviceGrantCommands`).
+export const IntenticOsDevicesSandboxSchema = z.object({
+    slug: IntenticOsSandboxSlugSchema,
+    controllers: z.boolean(),
+    kvm: z.boolean(),
+});
+export type IntenticOsDevicesSandbox = z.infer<typeof IntenticOsDevicesSandboxSchema>;
+export const IntenticOsDevicePowerSchema = z.object({
+    available: z.boolean(),
+    reason: z.string().nullable(),
+});
+export const IntenticOsDevicesStatusSchema = z.object({
+    controllers: IntenticOsDevicePowerSchema,
+    kvm: IntenticOsDevicePowerSchema,
+    sandboxes: z.array(IntenticOsDevicesSandboxSchema),
+});
+export type IntenticOsDevicesStatus = z.infer<typeof IntenticOsDevicesStatusSchema>;
 
 // The sandbox whose window has the keyboard on Intentic OS's screen, as sway attests it from the window's security
 // context (never from what the window calls itself), which the desktop app hands the pages that draw the bar as the DOM

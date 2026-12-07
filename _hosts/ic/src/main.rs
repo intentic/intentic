@@ -155,6 +155,9 @@ enum OsCommand {
     /// Let sandboxes show labelled windows on the owner's screen (desktop edition, Linux only)
     #[command(subcommand)]
     Screen(ScreenCommand),
+    /// Hand a sandbox this computer's game controllers or its hardware virtualization (Linux only; either edition)
+    #[command(subcommand)]
+    Devices(DevicesCommand),
     /// The desktop system bar (i3bar JSON stream with click events)
     Bar,
     /// Follow the network, the sound, the battery, a staged update and the screen lock: the whole state as one line, then
@@ -455,6 +458,39 @@ enum ScreenCommand {
     Deny {
         /// The sandbox, by its slug
         slug: String,
+    },
+}
+
+#[derive(Subcommand)]
+enum DevicesCommand {
+    /// Keep every sandbox granted game controllers supplied with the ones plugged in; root, run by intentic-input.service
+    Serve,
+    /// Whether this computer can give each device now, and for every sandbox which it is granted
+    Status {
+        #[arg(long)]
+        json: bool,
+    },
+    /// Grant a sandbox a device, from its next recreate on. Only the owner grants these; a command an agent started is
+    /// refused
+    #[command(group(clap::ArgGroup::new("power").required(true).multiple(true).args(["controllers", "kvm"])))]
+    Allow {
+        /// The sandbox, by its slug
+        slug: String,
+        /// The gamepads and joysticks plugged in, never a keyboard or mouse
+        #[arg(long)]
+        controllers: bool,
+        /// The processor's hardware virtualization (/dev/kvm), for virtual machines at full speed
+        #[arg(long)]
+        kvm: bool,
+    },
+    /// Take a device grant away (both without a flag): controllers at once, virtualization at the next recreate
+    Deny {
+        /// The sandbox, by its slug
+        slug: String,
+        #[arg(long)]
+        controllers: bool,
+        #[arg(long)]
+        kvm: bool,
     },
 }
 
@@ -1898,6 +1934,9 @@ fn named_sandboxes(command: &mut Command) -> Vec<&mut String> {
         )) => {
             vec![slug]
         }
+        Command::Os(OsCommand::Devices(
+            DevicesCommand::Allow { slug, .. } | DevicesCommand::Deny { slug, .. },
+        )) => vec![slug],
         _ => Vec::new(),
     }
 }
@@ -1972,6 +2011,37 @@ fn resumed(no_resume: bool, verb: impl FnOnce() -> util::Result<()>) -> util::Re
     verb()
 }
 
+/// `ic os devices`: the powers a flag names, both for a `deny` that names none (os/devices.rs).
+#[cfg(target_os = "linux")]
+fn run_os_devices(command: DevicesCommand) -> util::Result<()> {
+    use os::devices::Power;
+    let powers = |controllers: bool, kvm: bool| -> Vec<Power> {
+        let named: Vec<Power> = [(controllers, Power::Controllers), (kvm, Power::Kvm)]
+            .into_iter()
+            .filter_map(|(on, power)| on.then_some(power))
+            .collect();
+        if named.is_empty() {
+            vec![Power::Controllers, Power::Kvm]
+        } else {
+            named
+        }
+    };
+    match command {
+        DevicesCommand::Serve => os::devices::serve(),
+        DevicesCommand::Status { json } => os::devices::status(json),
+        DevicesCommand::Allow {
+            slug,
+            controllers,
+            kvm,
+        } => os::devices::set(&slug, &powers(controllers, kvm), true),
+        DevicesCommand::Deny {
+            slug,
+            controllers,
+            kvm,
+        } => os::devices::set(&slug, &powers(controllers, kvm), false),
+    }
+}
+
 /// `ic os`: refused with exit 3 off Intentic OS, before anything else (os/mod.rs).
 #[cfg(unix)]
 fn run_os(command: OsCommand) -> util::Result<()> {
@@ -1997,6 +2067,12 @@ fn run_os(command: OsCommand) -> util::Result<()> {
         #[cfg(not(target_os = "linux"))]
         OsCommand::Screen(_) => Err(util::Fail(
             "Screen sharing requires Intentic OS on Linux.".to_string(),
+        )),
+        #[cfg(target_os = "linux")]
+        OsCommand::Devices(command) => run_os_devices(command),
+        #[cfg(not(target_os = "linux"))]
+        OsCommand::Devices(_) => Err(util::Fail(
+            "Device grants require Intentic OS on Linux.".to_string(),
         )),
         #[cfg(target_os = "linux")]
         OsCommand::Bar => os::bar::run(),
@@ -2183,6 +2259,66 @@ mod tests {
             }) if slug == "work"
         ));
         assert!(parse(&["os", "screen", "allow"]).is_err());
+    }
+
+    #[test]
+    fn device_commands_parse_and_allow_names_at_least_one_device() {
+        assert!(matches!(
+            parse(&["os", "devices", "serve"]),
+            Ok(Cli {
+                command: Command::Os(OsCommand::Devices(DevicesCommand::Serve)),
+                ..
+            })
+        ));
+        assert!(matches!(
+            parse(&["os", "devices", "status", "--json"]),
+            Ok(Cli {
+                command: Command::Os(OsCommand::Devices(DevicesCommand::Status { json: true })),
+                ..
+            })
+        ));
+        assert!(matches!(
+            parse(&["os", "devices", "allow", "games", "--controllers"]),
+            Ok(Cli {
+                command: Command::Os(OsCommand::Devices(DevicesCommand::Allow { slug, controllers: true, kvm: false })),
+                ..
+            }) if slug == "games"
+        ));
+        assert!(matches!(
+            parse(&["os", "devices", "allow", "winvm", "--kvm", "--controllers"]),
+            Ok(Cli {
+                command: Command::Os(OsCommand::Devices(DevicesCommand::Allow {
+                    controllers: true,
+                    kvm: true,
+                    ..
+                })),
+                ..
+            })
+        ));
+        assert!(parse(&["os", "devices", "allow", "games"]).is_err());
+        assert!(parse(&["os", "devices", "allow", "--kvm"]).is_err());
+        assert!(matches!(
+            parse(&["os", "devices", "deny", "games"]),
+            Ok(Cli {
+                command: Command::Os(OsCommand::Devices(DevicesCommand::Deny {
+                    controllers: false,
+                    kvm: false,
+                    ..
+                })),
+                ..
+            })
+        ));
+        assert!(matches!(
+            parse(&["os", "devices", "deny", "games", "--kvm"]),
+            Ok(Cli {
+                command: Command::Os(OsCommand::Devices(DevicesCommand::Deny {
+                    controllers: false,
+                    kvm: true,
+                    ..
+                })),
+                ..
+            })
+        ));
     }
 
     fn parse(args: &[&str]) -> Result<Cli, clap::Error> {

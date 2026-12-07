@@ -49,6 +49,10 @@ wayland-client = "0.31"
 wayland-protocols = { version = "0.32", features = ["client", "staging"] }
 # sway's IPC, shared with the desktop app's shell: the screen service holds sandbox windows to their rules (os/screen.rs).
 intentic-sway-ipc = { path = "sway-ipc" }
+# mknod, inotify, pidfd_getfd and evdev's revoke for the game controller service (os/devices/mirror.rs), and mkfifo,
+# poll, FIONREAD and F_SETPIPE_SZ for a sandbox's sound pipe (os/screen/sound.rs). getrandom, tempfile and rustix already
+# build this crate on Linux, so naming it adds no crate.
+libc = "0.2"
 
 # The bootstrap shims download this binary on EVERY run, so size is user-visible; thin LTO + strip for the
 # same build-time/size trade the desktop crate settled on (its Cargo.toml carries the measurements).

@@ -17,7 +17,7 @@ import type { AuditEvent } from "@intentic/sandbox-contract/schemas/audit";
 import type { AppEnv } from "../../app-env.js";
 import { serveRawRoutes } from "../../http/raw-route-server.js";
 import { createAudioBroker } from "./audio-broker.js";
-import type { AudioPulse } from "./audio-pulse.js";
+import type { AudioPulse } from "./pulse/audio-pulse.js";
 import { audioRawRoutes } from "./audio.routes.js";
 import type { DeviceAudioFrame } from "./device-audio-frames.js";
 import { audioFrame, helloFrame, monoAt, testVectorBytes, tickFrame } from "./device-audio-frames.testing.js";

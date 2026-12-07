@@ -140,7 +140,7 @@ flowchart LR
   agree with are here too, each pinned to it by a golden file under `golden/`: the update probation policy
   (`src/state/update-probation.ts`), the one shape of `restart-intent.json` (`src/schemas/restart-intent.ts`), the
   answer of `ic sandbox swaps --json` (`src/schemas/device-swaps.ts`), and what `ic os status --json`,
-  `ic os update --check --json` and `ic os screen status --json` answer, with the argv of every `ic os` verb and the
+  `ic os update --check --json`, `ic os screen status --json` and (2026-12-07) `ic os devices status --json` answer, with the argv of every `ic os` verb and the
   bar's DOM events, the focused window's sandbox among them (`src/schemas/intentic-os.ts`).
 - What each capability kind is lives in one table, `CAPABILITY_KIND_TRAITS` in `src/policy/capabilities/capability-kinds.ts`
   (2026-11-23): its Map group, whether a reach can hold it back, whether it is a signed-in account, a sandbox browser

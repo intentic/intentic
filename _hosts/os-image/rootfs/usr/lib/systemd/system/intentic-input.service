@@ -1,0 +1,21 @@
+# GAME CONTROLLERS FOR SANDBOXES (`ic os devices serve`, _hosts/ic/src/os/devices/mirror.rs): keeps the folder of every
+# sandbox the owner grants game controllers holding a device file for each gamepad and joystick plugged in, and nothing
+# else, and takes back what a sandbox holds open once it may not keep it. Root, since making a device file takes
+# CAP_MKNOD and taking one back takes reading other processes' descriptors.
+[Unit]
+Description=Intentic OS game controllers for sandboxes
+Documentation=https://github.com/intentic/intentic/tree/main/_hosts
+Requires=run-intentic-input.mount
+Wants=docker.service
+After=run-intentic-input.mount docker.service systemd-udevd.service
+
+[Service]
+Type=simple
+ExecStart=/usr/bin/ic os devices serve
+StandardOutput=journal
+StandardError=journal
+Restart=always
+RestartSec=2
+
+[Install]
+WantedBy=multi-user.target

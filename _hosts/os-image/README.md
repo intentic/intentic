@@ -192,19 +192,23 @@ dressed up as the lock screen falls out of fullscreen, so pressing it before typ
 gets a virtual keyboard to press it with (table above), and the machine agent's input tools refuse the chord.
 
 No extra desktop package is needed beyond sway 1.11 or later. The `ic` client uses Wayland's Rust backend, without a
-runtime dependency on libwayland. The sandbox image's Debian trixie repositories have
-[no xwayland-satellite package](https://packages.debian.org/search?keywords=xwayland-satellite&searchon=names&suite=trixie&section=all),
-so `on-screen --x11` reports that limit; X11-only apps use the sandbox's virtual desktop. Apps must supply their own
-native Wayland toolkit support. Screen sockets are offered only to runc containers whose owner allowed them.
+runtime dependency on libwayland. An X11-only app brings its own Xwayland: `on-screen --x11` starts xwayland-satellite
+in the sandbox, built into the sandbox image's `xwayland` pack because Debian trixie has
+[no package of it](https://packages.debian.org/search?keywords=xwayland-satellite&searchon=names&suite=trixie&section=all).
+Satellite is one more Wayland client of the sandbox's socket, so the host needs no Xwayland for it and sway's own stays
+out of reach. Other apps need native Wayland toolkit support. Screen sockets are offered only to runc containers whose
+owner allowed them.
 
 A sandbox that may draw also gets the machine's render nodes (`/dev/dri/renderD*`, never the `card*` nodes that set
 display modes) and a `/dev/shm` sized from its memory cap, which `ic`'s run policy adds where it mounts the screen
 folder ([_hosts/README.md](../README.md#sandbox-windows) has the measurement behind it). Nothing in this image changes
 for that: Fedora's udev already makes render nodes `0666` in group `render`, and the node keeps that mode and group
 inside the container. The app's half is the sandbox image's: Mesa's EGL, GL and VA-API drivers in its browser pack, and
-`on-screen` taking off the software-rendering pins every other process in the sandbox keeps. Sound is not passed:
-`pipewire-pulse` cannot serve a socket a hostile client cannot widen
-([os.md](../../docs/architecture/os.md#not-done-yet)).
+`on-screen` taking off the software-rendering pins every other process in the sandbox keeps. No sound socket is
+passed, since `pipewire-pulse` cannot serve one a hostile client cannot widen
+([os.md](../../docs/architecture/os.md#not-done-yet)): the screen service plays each sandbox's sound from a FIFO in
+its screen folder with `pw-cat`, which is why this image carries `pipewire-utils`
+([_hosts/README.md](../README.md#sandbox-windows)).
 
 A full desktop image boot must still check physical GPU rendering through the passed render node, Fedora SELinux access
 to the bind-mounted socket and to the render node from a container, and the shell's workspace/fullscreen handling
@@ -428,6 +432,8 @@ console.
 - [rootfs/usr/libexec/intentic-os/boot-password](rootfs/usr/libexec/intentic-os/boot-password) — the boot menu's password on an encrypted machine.
 - [desktop/rootfs/usr/libexec/intentic-os/recovery-notice](desktop/rootfs/usr/libexec/intentic-os/recovery-notice) — the recovery key over the desktop until the owner has it.
 - [signing/](signing) — the containers policy and registry config that make machines check update signatures, once `os.pub` is there.
+- [intentic-input.service](rootfs/usr/lib/systemd/system/intentic-input.service), [run-intentic-input.mount](rootfs/usr/lib/systemd/system/run-intentic-input.mount) — the game controllers the owner hands a sandbox (`ic os devices serve`), on a tmpfs of their own that Docker waits for ([docker.service.d/50-intentic-input.conf](rootfs/usr/lib/systemd/system/docker.service.d/50-intentic-input.conf)).
+- [rootfs/usr/lib/modprobe.d/50-intentic-kvm.conf](rootfs/usr/lib/modprobe.d/50-intentic-kvm.conf) — KVM's VMware backdoor, for a sandbox's VM with accelerated 3D, and what it costs every VM on the machine.
 - [rootfs/usr/share/polkit-1/rules.d/50-intentic.rules](rootfs/usr/share/polkit-1/rules.d/50-intentic.rules) — what the `intentic` user may change without an administrator: Wi-Fi, removable drives.
 - [build.sh](build.sh), [disk.sh](disk.sh), [smoke.sh](smoke.sh) — build an image, make a disk or installer, boot and check it.
 - [view.sh](view.sh), [view-qmp.py](view-qmp.py) — an edition in a VM whose screen is the computer's screen in the editor, with screenshots, typing and clicks from a shell.

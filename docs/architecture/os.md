@@ -159,8 +159,17 @@ modes, and a `/dev/shm` sized from its memory cap. Measured on z440 on 2026-12-0
 Wayland round trip of 13–15 µs inside the compositor's container and out of it); without the GPU and with Docker's 64 MB
 `/dev/shm`, Chromium's p95 frame took 19–21 ms against 16.7 ms natively, a key reached the page in 4.6 ms against
 0.6–1.5 ms, and there was no WebGL. With both it matched native ([host
-interface](../../_hosts/README.md#sandbox-windows) has the full figures). Its sound does not reach the speakers yet
-(below).
+interface](../../_hosts/README.md#sandbox-windows) has the full figures). Its sound plays on the speakers as one stream
+named after the sandbox (2026-12-07), which reaches the owner's sound server through a FIFO and a player of the host's,
+never a socket a sandbox could reach it by (below).
+
+Two kinds of app need more than the socket and the render node (2026-12-07). One that draws through Vulkan, as games do,
+finds Mesa's Vulkan drivers in the sandbox image's `vulkan` pack. Every other process in the sandbox keeps Vulkan on the
+CPU, and `on-screen` takes that pin off as it does OpenGL's. An app that speaks only X11 runs with `on-screen --x11`,
+which starts xwayland-satellite (the `xwayland` pack) on an X display of the app's own. Satellite is one Wayland client
+of the sandbox's socket, so every X window reaches the compositor under the sandbox's security context, framed and
+limited like its native ones, and the display ends with the app. Neither pack is in a published image: the drivers
+alone are 81 MB. An agent asks the owner for one as for any other pack (`environment propose vulkan --pack`).
 
 The desktop is a Space of its own (Super+D, or a press in the screen's top-left corner, `features/home/osDesktop.ts`):
 the wallpaper alone under the bar, with no rail, no page and no chat, since the rail belongs only to a place gone into
@@ -264,6 +273,33 @@ nmcli, gdbus, wpctl and pactl and fails if it starts any process once its startu
 (smoke.sh's VM and metal.sh's machine pass it) does the same against the real NetworkManager for 30 s. A change that
 makes either fail waits on an event instead.
 
+## Devices the owner hands a sandbox
+
+Games and virtual machines need two powers beyond drawing (2026-12-07), and each is the owner's own switch on This
+computer's Sandbox windows card ("Game controllers", "Run virtual machines"), or `ic os devices allow <slug>
+--controllers|--kvm` at the machine. No agent's tool grants either, and the machine agent refuses a command that would.
+Both reach a sandbox when its container is next created, as the GPU does, and both work on either edition. Neither is
+about Windows: an emulator wants a gamepad, an Android emulator wants KVM, and the Windows apps extension is one user of
+both.
+
+Game controllers are the gamepads and joysticks plugged in, and nothing else on the input bus: a keyboard read from a
+sandbox is a keylogger on the owner's session, and a virtual keyboard (`/dev/uinput`) made in one could type into it,
+so neither is ever given. The sandbox may open input devices but cannot make a device file, and its `/dev/input` is a
+folder a root service keeps holding a file for each controller and nothing else. The service tells controllers from
+keyboards by udev's record of each plugged-in device, never by its number, since the kernel hands a freed number to the
+next device, and it revokes an input file a sandbox still holds once it may not keep it. Every sandbox can mount
+filesystems for its own work, and without SELinux it could mount the kernel's device filesystem and open the keyboard
+there. So controllers are handed out only while SELinux enforces and Docker labels its containers: SELinux keeps a
+container from that mount and from any host device file.
+
+Hardware virtualization is `/dev/kvm`, so a sandbox runs whole virtual machines at full speed without the Docker
+capability, at the cost of the kernel's KVM code being in its reach. The image turns on KVM's VMware backdoor, which a
+guest's accelerated 3D through QEMU's patched VMware display needs. That holds for every VM on the machine, Kata's
+microVMs included; what it costs them is in the [modprobe file](../../_hosts/os-image/rootfs/usr/lib/modprobe.d/50-intentic-kvm.conf).
+A privileged sandbox already sees every host device, so neither switch adds anything there, and a microVM reaches
+neither; the card and `ic` both say so. [The host interface](../../_hosts/README.md#device-grants) has the run line's
+flags and the service.
+
 ## Not done yet
 
 - Kata on bare metal: the shipped isolation default moves to `auto` once a privileged sandbox has run under it.
@@ -324,24 +360,54 @@ makes either fail waits on an event instead.
 - A microVM sandbox's windows: waypipe over vsock would carry its Wayland socket across the VM boundary.
 - The GPU for sandbox windows on Intentic OS itself. The measurement ran on z440 with containers wired by hand on Debian
   and nouveau; the run line `ic` builds is held by unit tests, the browser pack's new Mesa layer was not built, and
-  rendering, VA-API decode and SELinux's view of a passed render node are unchecked on a real desktop boot. Vulkan is
-  not in the sandbox image (Mesa's drivers are 81 MB and Chromium draws through GL). NVIDIA's proprietary driver has
-  no Mesa render path and is not handled.
-- Sound from sandbox windows. PipeWire 1.6 (1.6.9, Fedora 44's) restricts a client only by labels the client can
-  rewrite. pipewire-pulse marks the clients of an address with `client.access = "restricted"` by putting
-  `pipewire.client.access=restricted` in each client's properties, then merges the client's own property list over
-  them before connecting it to PipeWire (`do_set_client_name`, `module-protocol-pulse/pulse-server.c`). A client that
-  sends `pipewire.client.access=unrestricted` is given every permission by `module-access` (in its legacy mode, the
-  default), and one that sends `remote.name` picks the PipeWire socket it is connected to, the manager socket included.
-  Even a client that stays restricted gets read and execute on every object from WirePlumber 0.5.18
-  (`find-default-access.lua`), which lets it see every app's stream and destroy any of them (a registry destroy asks
-  only for those two, `impl-core.c`). pipewire-pulse's `block-record-stream` quirk and `pulse.allow-module-loading =
-  false` would keep it from recording, but nothing there keeps it from killing, moving or muting the owner's own
-  sound. So no socket is served, rather than one that only looks restricted. What would hold: a PipeWire graph of the
-  sandbox's own (its own daemon and pipewire-pulse, module loading off, `PIPEWIRE_REMOTE` pinned so a client cannot
-  choose another socket), bridged into the owner's graph as one playback stream by a host process; or a pipewire-pulse
-  that stops a client overwriting the properties it was given.
+  rendering, VA-API decode and SELinux's view of a passed render node are unchecked on a real desktop boot. Vulkan (the
+  `vulkan` pack) was built as an image layer but has not run on a real GPU: that an app reaches RADV, ANV or NVK and
+  not lavapipe is unchecked. NVIDIA's proprietary driver has no Mesa render path and is not handled.
+- Sound from sandbox windows (2026-12-07) is held by tests, not yet heard on a real screen. No socket into the owner's
+  sound server is served, since PipeWire 1.6 (1.6.9, Fedora 44's) cannot restrict a hostile client: pipewire-pulse
+  merges a client's own properties over the `pipewire.client.access=restricted` it was given (`do_set_client_name`,
+  `module-protocol-pulse/pulse-server.c`), so a client that sends `unrestricted` gets every permission and one that
+  sends `remote.name` picks the manager socket, and even a client that stays restricted gets read and execute on every
+  object from WirePlumber 0.5.18 (`find-default-access.lua`), enough to destroy any app's stream (`impl-core.c`).
+  Instead the sandbox mixes its sound in a server of its own, the PulseAudio its daemon already runs for the owner's
+  sources, into a sink that writes raw 48 kHz 16-bit stereo into a FIFO `ic os screen serve` makes beside each live
+  screen socket. For each one the service reads only bytes from that FIFO and hands whole frames to one `pw-cat`,
+  which plays them into the owner's graph as one stream named after the sandbox; the host never speaks a sound
+  protocol to the sandbox, and garbage plays as noise on that stream at most. `on-screen` points the apps it starts at
+  that sink, while the sandbox's default sink keeps discarding, so an agent's command does not reach the speakers by
+  accident (the sink is not a boundary: whatever may draw on the screen may also sound on it). The player holds at
+  most 50 ms and what more comes is dropped, and the sandbox's sink drops rather than waits, so the bridge adds about
+  0.1 s by arithmetic. The stream exists only while sound plays, the owner's volume, mute and output govern it like any
+  other, and withdrawing the screen kills it at once. The sound panel and `ic os sound` have no volume per app, so
+  there is none per sandbox. ic's unit tests hold the FIFO per sandbox folder, which sandboxes get one, the player's
+  argv and its 50 ms bound, and a withdrawn sandbox's player killed; the sandbox's tests run the real PulseAudio (a
+  stream played into the sink comes out of the FIFO as its own samples, an idle sink stops writing within a second).
+  Unchecked on Intentic OS: the desktop image built with `pipewire-utils` (pw-cat), WirePlumber linking the stream to
+  the default output under the sandbox's name, the latency heard, SELinux letting a container open the FIFO in its
+  bind-mounted folder, and real apps (Chromium, SDL, Wine) playing through `PULSE_SINK`. A sandbox without the
+  browser pack has no PulseAudio and stays silent.
 - Agent-built sites in the offline face: netd already routes preview hosts on the loopback port, but the editor builds
   preview addresses from the public zone.
-- X11-only programs on the physical screen: `on-screen --x11` needs `xwayland-satellite`, which the sandbox image's
-  distribution does not package yet.
+- X11-only programs on the physical screen (`on-screen --x11`, the `xwayland` pack) were checked against a headless
+  sway 1.10 on its plain socket: the display came up in 0.2 s, an X window arrived as one `xdg_shell` toplevel, a
+  display another server held was skipped, and stopping satellite took Xwayland and its clients with it. Unchecked:
+  satellite through a security-context socket on sway 1.11, Xwayland's glamor and DRI3 on the passed render node (the
+  headless sway drew on the CPU). The `xwayland` and `vulkan` packs were built as image layers on a plain trixie base
+  on z440 (2026-12-07): satellite 0.8.3 compiled and its compilers were purged, and `vulkaninfo` found lavapipe. The
+  launcher starts every app without `--x11`, so an X11-only one still ends at once and is reported.
+- Device grants (2026-12-07) are held by unit tests only: the grants file, the run line's flags, the controller filter,
+  the folder plan, the sweep's choices and the refusals. Unchecked on Fedora and real hardware:
+  - That container-selinux keeps container_t from mounting devtmpfs and from opening `event_device_t`, which the
+    controllers' safety rests on (argued from its policy, never tried). That container_t opens the service's files on a
+    tmpfs mounted with `context=container_file_t:s0`, and that systemd passes that option through as written.
+  - That Fedora's moby-engine runs with `--selinux-enabled`; if it does not, `ic` hands out no controllers and says why.
+  - udev keeping a record for each input device under `+input:inputN`, which the service reads.
+  - inotify on devtmpfs firing before the kernel frees a device's minor, and `pidfd_getfd` plus `EVIOCREVOKE` under
+    SELinux.
+  - A game finding the controllers through SDL or Wine with no udev in the sandbox: SDL may need
+    `SDL_JOYSTICK_DISABLE_UDEV=1` to watch `/dev/input` itself. Controllers on `hidraw` (Steam Input's DualSense
+    features) and motion sensors are not handed.
+  - QEMU with `/dev/kvm` in a sandbox, the VMware backdoor reaching a guest's display driver, and whether the QEMU Kata
+    runs here gives its microVMs a VMware port.
+  - The card does not say when this computer cannot give a power (no `/dev/kvm`, SELinux off); `ic os devices status`
+    does.

@@ -1,0 +1,18 @@
+# THE GAME CONTROLLERS' FOLDER (`ic os devices`, _hosts/ic/src/os/devices.rs): one folder per sandbox the owner grants
+# game controllers, which that sandbox's container has as its /dev/input, filled by intentic-input.service. A tmpfs of
+# its own because /run is mounted nodev, where a device file opens nothing; `context=` labels every file in it
+# container_file_t:s0, the type a container may open, including those made after a container started. Only root may
+# look in (mode 0700): a container sees its own folder alone, through its bind mount. Docker waits for it
+# (docker.service.d/50-intentic-input.conf), since a container restarted at boot with its folder missing would get one
+# Docker made on /run instead. Without SELinux the `context=` option would fail the mount, and ic hands no controllers
+# out anyway (devices.rs `controllers_ready`), so it is skipped there.
+[Unit]
+Description=Game controller files for sandboxes
+Documentation=https://github.com/intentic/intentic/tree/main/_hosts
+ConditionSecurity=selinux
+
+[Mount]
+What=intentic-input
+Where=/run/intentic/input
+Type=tmpfs
+Options=mode=0700,nosuid,noexec,size=1M,nr_inodes=4096,context="system_u:object_r:container_file_t:s0"

@@ -49,6 +49,7 @@ import {
     type IntenticOsChannel,
     intenticOsFactsFrom,
     IntenticOsReleaseSchema,
+    IntenticOsDevicesStatusSchema,
     IntenticOsStatusSchema,
     IntenticOsUpdateCheckSchema,
     isIntenticOs,
@@ -140,6 +141,7 @@ test("every settings answer in the golden reads back field for field", () => {
         driveImportProgress: IntenticOsDriveImportProgressSchema,
         driveImport: IntenticOsDriveImportSchema,
         screenStatus: IntenticOsScreenStatusSchema,
+        devicesStatus: IntenticOsDevicesStatusSchema,
         focus: IntenticOsFocusSchema,
         recovery: IntenticOsRecoverySchema,
     } as const;

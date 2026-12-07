@@ -76,8 +76,11 @@ machine that is not Intentic OS (no `/usr/lib/intentic-os/release.json`).
 | `ic os health [--wait <s>]` | The boot's health verdict; exit 0 when healthy (greenboot calls it) | docker |
 | `ic os pair` | First boot: waits for a setup code on the console and on a LAN page, then `ic sandbox connect` | docker |
 | `ic os screen serve` | Desktop sway session: serves restricted, labelled Wayland sockets for the running sandboxes the owner allowed, and holds their windows to the rules | intentic + docker |
-| `ic os screen status --json` | `{"available":bool,"reason":string\|null,"sandboxes":[{"slug","allowed":bool,"trusted":bool,"socket":bool}]}`; exit 4 on the server edition | no |
+| `ic os screen status --json` | `{"available":bool,"reason":string\|null,"sandboxes":[{"slug","allowed":bool,"trusted":bool,"controllers":bool,"kvm":bool,"socket":bool}]}`; exit 4 on the server edition | no |
 | `ic os screen allow <slug> [--trusted]` / `deny <slug>` | Let a sandbox show windows on the screen, in the amber frame or (`--trusted`) as the owner's own apps, or stop it (closing any it has open); none may until allowed. `--trusted` is refused from a command an agent started | no |
+| `ic os devices status [--json]` | `{"controllers":{"available","reason"},"kvm":{"available","reason"},"sandboxes":[{"slug","controllers":bool,"kvm":bool}]}`; either edition | docker |
+| `ic os devices allow <slug> [--controllers] [--kvm]` / `deny <slug> [--controllers] [--kvm]` | Grant a sandbox the game controllers plugged in or the processor's hardware virtualization, from its next recreate on, or take it away (both, without a flag). `allow` is refused from a command an agent started | no |
+| `ic os devices serve` | Keeps the folder of every sandbox granted controllers holding a device file for each gamepad and joystick plugged in, and takes back what it may no longer hold (intentic-input.service) | root |
 | `ic os network status --json` | How the machine is online: `{"connected", "kind": "wifi"\|"ethernet"\|"none", "name", "signal"}` | no |
 | `ic os network wifi list --json` | Scans, then the networks in reach: `{"adapter", "enabled", "networks": [{"ssid", "signal", "secured", "known", "active"}]}` | polkit rule |
 | `ic os network wifi connect [--password-stdin] -- <ssid>` | Joins a network; a password only on stdin. Exit 5 when it needs one, or refused the one given | polkit rule |
@@ -264,9 +267,18 @@ with 64 MB of `/dev/shm` the p95/p99 frame took 19–21/22–23 ms against 16.7/
 on Mesa. Kata containers get none of it, as they get no socket, and server editions get none. A sandbox created
 before this gets it at its next recreate. NVIDIA's proprietary driver is out of scope: it has no Mesa render path.
 
-There is no sound for those apps yet. PipeWire 1.6's way to restrict a client, a pipewire-pulse address with
-`client.access = "restricted"`, cannot hold a hostile one, so no sound socket is served rather than an unrestricted
-one; [os.md](../docs/architecture/os.md#not-done-yet) has the exact reason.
+Those apps' sound reaches the speakers without any socket into the owner's sound server (2026-12-07): PipeWire 1.6
+cannot restrict a hostile client ([os.md](../docs/architecture/os.md#not-done-yet) has the exact reason). Beside each
+live listener the service makes a FIFO, `/run/user/1990/intentic/screen/<slug>/sound` (`/run/intentic/screen/sound`
+inside, read-only like the folder, which a FIFO still opens for writing on). The sandbox's own PulseAudio writes raw
+s16le 48 kHz stereo into it from a sink that keeps its own clock, and `on-screen` points the apps it starts at that
+sink. The service reads only bytes from the FIFO and hands whole frames to one `pw-cat --playback --raw` run as
+`intentic`, a stream named after the sandbox (`node.name` `intentic-sandbox-<slug>`) that follows the default output.
+It starts on the first sound that is not silence and ends after 5 s of silence, so the sound panel's volume, mute and
+output govern it like any other stream while it plays (there is no volume per app). It holds at most 50 ms unplayed
+and drops what more comes, reads a flooding sandbox at most about twice as fast as sound plays, and never blocks on
+the sandbox or the player. When the socket goes, the player is killed and the FIFO removed, and a service starting
+again sweeps any FIFO left behind (`os/screen/sound.rs`).
 
 The service holds every sandbox window to its rules itself, rather than leaving them to the app on screen: it watches
 sway's window events and takes back fullscreen at once, closes the windows of a sandbox whose owner has stopped letting
@@ -312,6 +324,59 @@ the screen's launcher, and `system.launchScreenApp` starts one through `on-scree
 error, never a reason to expose the unrestricted display. The [image README](os-image/README.md#sandbox-window-boundary)
 lists the protocols sway withholds and the remaining limits.
 
+#### Device grants
+
+Two more of the owner's switches per sandbox (2026-12-07), on This computer's Sandbox windows card under each sandbox
+or with `ic os devices allow <slug> --controllers|--kvm` at the machine, kept in
+`/var/lib/intentic-os/devices-allowed.json` (`{"controllers": [slug…], "kvm": [slug…]}`) beside `screen-allowed.json`
+rather than in it: neither needs leave to draw (a sandbox on the server edition runs virtual machines with no screen),
+and `ic os screen allow|deny`, which an agent may run, rewrite that file whole. Both are read when a sandbox's run line
+is built, so a grant reaches a running sandbox at its next recreate, as the render nodes do, and both apply on either
+edition. Only the owner grants them, by the same doors as trust: `ic` refuses `allow` from a command marked
+`INTENTIC_AGENT_COMMAND=1`, and the machine agent's command doors refuse `ic os devices allow` and any program naming
+`devices-allowed.json`. `deny` stays an agent's to run.
+
+- **Game controllers** (`--controllers`): the gamepads and joysticks plugged in, and nothing else on the input bus. A
+  sandbox reading a keyboard is a keylogger on the owner's session, and one that can create a virtual keyboard
+  (`/dev/uinput`) can type into it, so neither is ever given. The run line gets `--device-cgroup-rule=c 13:* rw` (every
+  input device may be opened), `--cap-drop=MKNOD` (the container can make no device file itself) and
+  `-v /run/intentic/input/<slug>:/dev/input:ro`. `ic os devices serve` (root, `intentic-input.service`) fills that
+  folder with a device file per controller made by mknod under the kernel's own name and number, and nothing else. A
+  controller is a device udev marks `ID_INPUT_JOYSTICK=1` and not keyboard, mouse, touchpad, touchscreen, tablet,
+  pointing stick or trackball, read from udev's record of the input device itself (`/run/udev/data/+input:inputN`),
+  never by the minor: the kernel numbers each plugged-in device once but hands a freed minor to the next device, so a
+  gamepad's minor can be a keyboard's a moment later. The service watches `/dev/input` (the kernel removes a device's
+  file there before freeing its minor), udev's records and the grants with inotify, and takes a file away the moment
+  its device goes or its grant is withdrawn. Every 10 seconds, and right after anything was taken away, it revokes
+  (evdev's `EVIOCREVOKE`, on a copy taken with `pidfd_getfd`) every input file a process in a container given that
+  cgroup rule holds open on a device that is not a controller of a sandbox granted them now; a `js*` file cannot be
+  revoked, and its minors only ever belong to joysticks. The folder is a tmpfs of its own (`run-intentic-input.mount`,
+  mode 0700, `context=system_u:object_r:container_file_t:s0`), since `/run` is mounted `nodev`; Docker waits for it, so
+  a container restarted at boot binds its folder there rather than one Docker made on `/run`. Each folder is only ever
+  emptied, never removed, because a container keeps the one it was created with.
+
+  The cgroup rule opens every input device, so what keeps a keyboard out is that no file for one reaches the sandbox.
+  Every sandbox holds CAP_SYS_ADMIN for its own mounts, which Docker's seccomp lets it use: without SELinux it could
+  mount the kernel's devtmpfs and open a keyboard's file there. SELinux keeps container_t from that mount and from
+  opening a host device file (`event_device_t`), so `ic` puts the controllers on a run line only while SELinux
+  enforces, `docker info` reports `name=selinux`, container-selinux's `container_use_devices` boolean is off and the
+  tmpfs is mounted without `nodev`, and never on a line that adds CAP_MKNOD back or sets `label=disable`. A sandbox
+  granted controllers can no longer make device files, which nothing in its own work needs.
+- **Hardware virtualization** (`--kvm`): `--device=/dev/kvm`, with `--group-add` for its group where that is not root,
+  so a sandbox runs whole virtual machines (QEMU/KVM) at full speed without the Docker capability. It hands the
+  sandbox's programs the kernel's KVM code directly, which is the cost. Not `/dev/net/tun`: QEMU's user-mode network
+  (slirp, passt) gives a guest the sandbox's own network without it, and a tap device would also need CAP_NET_ADMIN,
+  which an image asks for with its own `# intentic:runtime` directive. The image ships `options kvm
+  enable_vmware_backdoor=1` ([`50-intentic-kvm.conf`](os-image/rootfs/usr/lib/modprobe.d/50-intentic-kvm.conf)), which
+  QEMU's patched VMware SVGA device needs for a guest's accelerated 3D; the file says what it costs every VM on the
+  machine, Kata's microVMs included. Withdrawn, a sandbox keeps `/dev/kvm` until its next recreate: the container keeps
+  its device node and the cgroup's leave to open it until then.
+
+A privileged sandbox (the Docker capability) already sees every host device under runc, so neither grant adds anything
+there, and a Kata microVM reaches neither; the run line says so in a warning rather than pretending. `ic os devices
+status` says per power whether this machine can give it now: no `/dev/kvm` (virtualization off in the firmware, or none
+in the processor), or which of the controllers' conditions fails, or that the controller service is not running.
+
 #### Files
 
 | Path | What |
@@ -323,6 +388,9 @@ lists the protocols sway withholds and the remaining limits.
 | `/var/lib/intentic-os/update-trials.json` | `{ "digests": [{ "digest", "version", "state": "staged"\|"trial"\|"promoted"\|"trial-failed", "at" }] }`: each image ic staged and whether it stuck |
 | `/run/intentic-os/health.json` | `{ "verdict": "green"\|"red", "failed": [...], "at": <ms> }` |
 | `/run/user/1990/intentic/screen/<slug>/wayland-0` | The sandbox's security-context Wayland listener; its directory is bind-mounted |
+| `/var/lib/intentic-os/devices-allowed.json` | `{ "controllers": [slug…], "kvm": [slug…] }`: the device grants |
+| `/run/intentic/input/<slug>/` | A sandbox's `/dev/input`: the controller device files `ic os devices serve` makes, on the tmpfs `run-intentic-input.mount` mounts |
+| `/usr/lib/modprobe.d/50-intentic-kvm.conf` | `options kvm enable_vmware_backdoor=1`, and what it costs |
 | `/etc/sudoers.d/intentic-os` | The `intentic` user may run `bootc`, `systemctl reboot` and the two `ic os recovery` command lines without a password |
 | `/usr/share/intentic-os/sway/config.d/60-lock.conf` | Desktop only: the session's lock lines (restart the idle lock, lock at login), which do nothing while no PIN is stored. Until 2026-12-07 ic wrote them to `/etc/intentic/sway.d/60-lock.conf`, which a rollback took back |
 | `/var/lib/intentic-os-recovery/` | Root's alone (0700): `disk-recovery-key.json` (`{ "createdAt", "keys": [{ "volume", "uuid", "key" }] }`, 0600) until acknowledged, then `acknowledged`; `boot-menu.json` (`{ "user", "password", "setAt" }`, 0600) |

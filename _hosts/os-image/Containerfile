@@ -99,6 +99,7 @@ RUN systemctl mask bootc-fetch-apply-updates.timer \
         intentic-pair.service intentic-os-record.service intentic-os-update.timer intentic-tpm-enroll.service \
         intentic-nm-profiles.service \
         intentic-boot-password.service \
+        intentic-input.service \
         greenboot-healthcheck.service greenboot-set-rollback-trigger.service
 
 # containers.bootc and ostree.bootable mark a bootable image for bootc and bootc-image-builder; Fedora's image carried

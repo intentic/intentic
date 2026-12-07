@@ -18,7 +18,7 @@ import { type HeavyCommands, heavyEnvPrefix, QUEUE_RUN_BIN, queueRunEnabled } fr
 import { type LearnedPeaks, learnedQueuePrefix, learnedSignatureOf, SIGNATURE_FILE } from "../../system/resources/queue/learned-lines.js";
 import { shellPrefix } from "../../workload/workload-class.js";
 import { gpuShellPrefix } from "../../hosts/gpu/gpu-state.js";
-import { audioShellPrefix } from "../../hosts/audio/audio-pulse.js";
+import { audioShellPrefix } from "../../hosts/audio/pulse/audio-pulse.js";
 import { shellQuote } from "@intentic/sandbox-run/quote";
 import {
     type BackgroundJob,
