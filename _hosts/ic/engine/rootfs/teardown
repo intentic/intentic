@@ -6,7 +6,14 @@
 # only when docker0 is ours, since a person's own dockerd in another distro would be using the same ones.
 set +e
 pkill dockerd 2>/dev/null
-sleep 2
+# The keeper holds its lock (fd 9 on keeper.lock) until dockerd has ended and it has stopped its helpers: waiting for the
+# lock is waiting for exactly that, where a fixed two seconds was a guess. Bounded, and a rootfs without flock waits
+# the old two seconds.
+if command -v flock >/dev/null 2>&1; then
+  timeout 30 flock /run/intentic-engine/keeper.lock true 2>/dev/null
+else
+  sleep 2
+fi
 ours_bridge() {
   ip addr show dev "$1" 2>/dev/null | grep -qE 'inet 192\.168\.(239\.1|24[0-9]\.|25[0-5]\.)'
 }

@@ -77,6 +77,7 @@ pub(crate) fn retrying(
     wait: &mut dyn FnMut(u64),
 ) -> Result<Streamed> {
     let mut attempt = 0;
+    // allow(product-polling): retry backoff after a build the network broke, BUILD_ATTEMPTS at most.
     loop {
         attempt += 1;
         let built = once()?;

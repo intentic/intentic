@@ -37,14 +37,18 @@ pub struct CacheLock {
     _file: File,
 }
 
-pub fn try_lock(dir: &Path) -> Result<Option<CacheLock>, String> {
+fn lock_file(dir: &Path) -> Result<File, String> {
     paths::ensure_dir(dir)?;
-    let file = std::fs::OpenOptions::new()
+    std::fs::OpenOptions::new()
         .create(true)
         .truncate(false)
         .write(true)
         .open(lock_path(dir))
-        .map_err(|error| format!("could not open the engine cache's lock: {error}"))?;
+        .map_err(|error| format!("could not open the engine cache's lock: {error}"))
+}
+
+pub fn try_lock(dir: &Path) -> Result<Option<CacheLock>, String> {
+    let file = lock_file(dir)?;
     match file.try_lock() {
         Ok(()) => Ok(Some(CacheLock { _file: file })),
         Err(std::fs::TryLockError::WouldBlock) => Ok(None),
@@ -57,27 +61,42 @@ pub fn try_lock(dir: &Path) -> Result<Option<CacheLock>, String> {
 /// How long a fetch waits on another one before giving up: the engine is 95 MB.
 const WAIT_FOR_OTHER: std::time::Duration = std::time::Duration::from_secs(30 * 60);
 
-/// Another process is fetching into the cache: wait for it to finish (its lock is released), reporting the bytes on
-/// disk, then fetch whatever it left missing.
+/// How often a wait on another fetch draws the bytes it has on disk.
+const OTHER_PROGRESS_EVERY: std::time::Duration = std::time::Duration::from_secs(2);
+
+/// Another process is fetching into the cache: wait for it to finish (its lock is released, which wakes this wait at
+/// once), reporting the bytes on disk as it goes, then fetch whatever it left missing.
 pub fn wait_for_other(progress: &mut dyn FnMut(u64, u64)) -> Result<(), String> {
     let dir = paths::cache_dir().ok_or("could not find this account's home folder.")?;
     let deadline = std::time::Instant::now() + WAIT_FOR_OTHER;
     let total = pins::prefetch_total_bytes();
-    while std::time::Instant::now() < deadline {
-        match fetch_all(progress)? {
-            FetchOutcome::Complete => return Ok(()),
-            FetchOutcome::HeldByAnother => {
-                let done = http_fetch::on_disk(&dir.join(pins::TARBALL_NAME))
-                    + http_fetch::on_disk(&dir.join(pins::cli_zip_name()))
-                    + http_fetch::on_disk(
-                        &dir.join(pins::cached_name(pins::DOCKER_BUILDX_WINDOWS_URL)),
-                    );
-                progress(done.min(total), total);
-                std::thread::sleep(std::time::Duration::from_secs(2));
-            }
+    let gave_up = || {
+        "another ic has been downloading the engine for half an hour; try again later.".to_string()
+    };
+    loop {
+        if fetch_all(progress)? == FetchOutcome::Complete {
+            return Ok(());
+        }
+        let file = lock_file(&dir)?;
+        let mut look = || {
+            let done = http_fetch::on_disk(&dir.join(pins::TARBALL_NAME))
+                + http_fetch::on_disk(&dir.join(pins::cli_zip_name()))
+                + http_fetch::on_disk(
+                    &dir.join(pins::cached_name(pins::DOCKER_BUILDX_WINDOWS_URL)),
+                );
+            progress(done.min(total), total);
+            std::time::Instant::now() < deadline
+        };
+        if !look() {
+            return Err(gave_up());
+        }
+        // Let go again at once: fetch_all takes the lock itself, and finds whatever the other one left missing.
+        match crate::util::lock_waiting(&file, OTHER_PROGRESS_EVERY, &mut look) {
+            Ok(Some(_released)) => {}
+            Ok(None) => return Err(gave_up()),
+            Err(error) => return Err(format!("could not lock the engine cache: {error}")),
         }
     }
-    Err("another ic has been downloading the engine for half an hour; try again later.".to_string())
 }
 
 fn verify_sha256(path: &Path, want: &str) -> Result<(), String> {

@@ -133,6 +133,7 @@ fn retire_sidecar(slug: &str) {
 fn wait_answering(slug: &str) {
     let container = crate::sandbox::container_of(slug);
     let started = Instant::now();
+    // allow(product-polling): the daemon's /health inside the container answers nobody but an asker; asked every three seconds until it does or the container stops, bounded by HEALTH_WAIT.
     while started.elapsed() < HEALTH_WAIT {
         if docker::ask(
             &[

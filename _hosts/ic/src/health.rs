@@ -201,6 +201,7 @@ pub fn first_answer(container: &str) -> std::result::Result<String, Silent> {
     let started = crate::sandbox::now_ms();
     let clock = Instant::now();
     let mut failed_reads = 0;
+    // allow(product-polling): the daemon's /health inside the container answers nobody but an asker; asked every two seconds, with its crash loop and boot failure read each round, bounded by ANSWER_BUDGET.
     while failed_reads < ANSWER_READS && clock.elapsed() < ANSWER_BUDGET {
         let node = vitals(container);
         let looping = match &node {
@@ -269,6 +270,7 @@ pub fn wait_ready(container: &str, answered: &str) -> Result<()> {
     let started = Instant::now();
     let mut last_step = String::new();
     let mut crashing = None;
+    // allow(product-polling): the daemon's boot steps are read off /health inside the container, which pushes nothing; once a second while a person watches the wait, bounded by READY_BUDGET/JOURNAL_BUDGET.
     loop {
         // A daemon that answered once and then fell over is not one that is ready: while netd says Node is down, the
         // wait holds (silence would read as an old daemon that reports nothing), and a crash loop ends it.

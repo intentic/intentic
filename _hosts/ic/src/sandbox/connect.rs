@@ -1271,6 +1271,7 @@ fn run_host_agent(container: &str, public_url: &str, pair_token: &str) -> bool {
 /// PUBLIC url and retry transient tunnel errors themselves, so this local gate only has to know that the daemon
 /// is up at all.
 fn wait_local_health(container: &str) -> bool {
+    // allow(product-polling): the daemon's /health inside the container answers nobody but an asker; asked every three seconds, sixty times at most.
     for _ in 0..60 {
         if docker::exec_ok(
             container,

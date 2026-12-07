@@ -8,7 +8,9 @@ use serde_json::{json, Value};
 use super::out::accept_within;
 use super::stream::Incoming;
 use super::wire::{self, Keys, Kind, MoveKey, Session};
-use super::{here_target, peer_path, same_sandbox, say, update, Manifest, Plan, VERSION};
+use super::{
+    here_target, peer_path, peer_wake_path, same_sandbox, say, update, Manifest, Plan, VERSION,
+};
 use crate::docker::{self, Target};
 use crate::engine::moves;
 use crate::logfile::{intentic_home, Log};
@@ -397,22 +399,34 @@ fn admit(listener: &TcpListener, keys: Keys, move_id: &str) -> Result<(TcpStream
     }
 }
 
-/// The source's key, once the daemon has handed it over (`move-in --peer`).
+/// The source's key, once the daemon has handed it over (`move-in --peer`). That run writes the key's file, then dials
+/// the loopback port this one names in the wake file, so the key is read the moment it lands. The wake file is written
+/// before the key's file is first read, and the key's before the wake file is: one of the two runs sees the other.
 fn wait_peer(move_id: &str) -> Result<MoveKey> {
     let path = peer_path(move_id);
-    let started = Instant::now();
-    loop {
-        if let Some(key) = std::fs::read_to_string(&path)
+    let read = || {
+        std::fs::read_to_string(&path)
             .ok()
             .and_then(|text| wire::decode_key(&text))
-        {
-            return Ok(key);
-        }
-        if started.elapsed() > PEER_WAIT {
-            bail!("the source's key never reached this computer.");
-        }
-        std::thread::sleep(Duration::from_millis(300));
+    };
+    let wake = TcpListener::bind("127.0.0.1:0")?;
+    let wake_file = peer_wake_path(move_id);
+    if let Some(dir) = wake_file.parent() {
+        std::fs::create_dir_all(dir)?;
     }
+    std::fs::write(&wake_file, wake.local_addr()?.port().to_string())?;
+    let started = Instant::now();
+    let key = loop {
+        if let Some(key) = read() {
+            break Some(key);
+        }
+        let left = PEER_WAIT.saturating_sub(started.elapsed());
+        if left.is_zero() || accept_within(&wake, left)?.is_none() {
+            break read();
+        }
+    };
+    let _ = std::fs::remove_file(&wake_file);
+    key.ok_or_else(|| Fail("the source's key never reached this computer.".to_string()))
 }
 
 /* ——— The stream. ——— */
@@ -852,6 +866,7 @@ fn compose_up(dir: &PathBuf, log: &Log) -> Result<()> {
 fn wait_tunnel(slug: &str, container: &str) -> Result<()> {
     say(slug, "waiting-tunnel", json!({}));
     let started = Instant::now();
+    // allow(product-polling): the sandbox's reach probe writes its state inside the container and tells nobody; read every few seconds until it says reachable, bounded by TUNNEL_WAIT.
     loop {
         if crate::health::reach_state(container).as_deref() == Some("reachable") {
             return Ok(());

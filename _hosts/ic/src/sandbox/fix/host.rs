@@ -160,6 +160,7 @@ fn watch_engine(patience: Duration) -> Engine {
         patience.as_secs()
     ));
     let deadline = Instant::now() + patience;
+    // allow(product-polling): Docker Desktop's engine coming up says so to nobody; asked every five seconds, bounded by `patience`.
     loop {
         std::thread::sleep(Duration::from_secs(5));
         let engine = docker::engine(ENGINE_ASK);

@@ -276,31 +276,18 @@ pub fn finish(move_id: &str) {
 }
 
 /// Beat this move's heartbeat every half minute until the returned guard is dropped.
-pub struct Beating(std::sync::Arc<std::sync::atomic::AtomicBool>);
-
-impl Drop for Beating {
-    fn drop(&mut self) {
-        self.0.store(true, std::sync::atomic::Ordering::SeqCst);
-    }
+pub struct Beating {
+    _pulse: crate::util::Pulse,
 }
 
 pub fn beat(move_id: &str) -> Beating {
-    let stop = std::sync::Arc::new(std::sync::atomic::AtomicBool::new(false));
-    let seen = std::sync::Arc::clone(&stop);
     let id = move_id.to_string();
-    std::thread::spawn(move || {
-        let step = Duration::from_millis(500);
-        let mut waited = Duration::ZERO;
-        while !seen.load(std::sync::atomic::Ordering::SeqCst) {
-            std::thread::sleep(step);
-            waited += step;
-            if waited >= BEAT {
-                waited = Duration::ZERO;
-                let _ = update(&id, |attempt| attempt.heartbeat = now_ms());
-            }
-        }
-    });
-    Beating(stop)
+    Beating {
+        _pulse: crate::util::Pulse::start(BEAT, move || {
+            let _ = update(&id, |attempt| attempt.heartbeat = now_ms());
+            true
+        }),
+    }
 }
 
 /// What to do about an attempt whose run is gone. Pure.
@@ -395,6 +382,13 @@ pub fn peer_path(move_id: &str) -> PathBuf {
         .join(format!("{move_id}.peer"))
 }
 
+/// The loopback port the waiting run listens on for word that the key's file is there (into.rs `wait_peer`).
+pub fn peer_wake_path(move_id: &str) -> PathBuf {
+    intentic_home()
+        .join("moves")
+        .join(format!("{move_id}.peer-wake"))
+}
+
 /// `ic sandbox move-in <slug> --move <id> --peer <key>`: hand the waiting run the source's key.
 pub fn hand_peer(slug: &str, move_id: &str, peer: &str) -> Result<()> {
     check_move_id(move_id)?;
@@ -425,6 +419,17 @@ pub fn hand_peer(slug: &str, move_id: &str, peer: &str) -> Result<()> {
     std::io::Write::write_all(&mut file, peer.trim().as_bytes())?;
     file.persist(&path)
         .map_err(|err| Fail(format!("could not write {}: {}", path.display(), err.error)))?;
+    // Wake the waiting run, which reads the file the moment this connection reaches it. Best effort: it reads the file
+    // anyway once it is waiting, whatever happens here.
+    if let Some(port) = std::fs::read_to_string(peer_wake_path(move_id))
+        .ok()
+        .and_then(|text| text.trim().parse::<u16>().ok())
+    {
+        let _ = std::net::TcpStream::connect_timeout(
+            &std::net::SocketAddr::from(([127, 0, 0, 1], port)),
+            Duration::from_secs(2),
+        );
+    }
     say(slug, "peer", json!({}));
     Ok(())
 }

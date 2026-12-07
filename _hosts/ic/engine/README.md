@@ -206,7 +206,9 @@ serves the engine on `\\.\pipe\<distro>.<user>` and carries each connection to t
 client certificate. The pipe lets in only this account and SYSTEM and refuses remote clients; it is message mode, as
 Docker's own pipes are, so a client's end of stdin reaches the engine. The relay runs from a copy of ic named by its hash
 (`~/.intentic/engine/relay/`), so the ic the machine agent updates is never locked, and a newer ic's start hands the
-pipe over to its own copy. `engine.json` names the pipe (`pipe`); ic, the desktop app and the machine agent use it while
+pipe over to its own copy. An idle relay wakes for nothing: it waits on its next client and on a change notification for
+that folder, and `relay/current` is replaced by a rename, so a newer start or a stop reaches it at once (before
+2026-12-07 it read the file every five seconds). `engine.json` names the pipe (`pipe`); ic, the desktop app and the machine agent use it while
 it is there and the TLS endpoint otherwise (`intentic_docker_host::engine_pipe`), so a relay that is not running costs
 speed, not commands. `ic engine stop`, `hold` and `remove` end it; `ic engine status` shows it (`pipe`).
 

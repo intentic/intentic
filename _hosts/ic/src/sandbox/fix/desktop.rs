@@ -352,6 +352,7 @@ pub fn wait_engine(limit: Duration) -> Done {
     let started = Instant::now();
     let mut said = Instant::now();
     let mut hinted = false;
+    // allow(product-polling): Docker Desktop's engine coming up says so to nobody; asked every three seconds, bounded by `limit`.
     loop {
         match docker::engine(super::host::ENGINE_ASK) {
             Engine::Up(_) | Engine::Denied(_) => return Ok(Applied::Now),

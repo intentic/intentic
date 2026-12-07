@@ -146,6 +146,7 @@ keep_disk() {
   # A loop that must outlast every command in it that fails: not one of them ends it.
   set +e
   refused=""
+  # allow(product-polling): free disk space has no event to wait on (no inotify for a filesystem's free blocks), and a disk filling must give its ballast back within seconds; one df every ten seconds for as long as dockerd runs.
   while :; do
     reading="$(df -Pk "$DATA_ROOT" 2>/dev/null | awk 'NR == 2 { print $2, $4 }')"
     total="${reading% *}"
@@ -427,6 +428,7 @@ keep_forwards() {
   rm -f "$FORWARDS"/*
   IPV6_LOOPBACK=""
   grep -q '^00000000000000000000000000000001 ' /proc/net/if_inet6 2>/dev/null && IPV6_LOOPBACK=1
+  # allow(product-polling): KEPT FOR NOW, NOT RIGHT: a rescan every second for as long as dockerd runs. Ports published through docker could follow dockerd's /events (socat on its socket), but a host-network container's listener, pasta ending (it daemonizes, so this shell cannot wait on it) and a newly integrated distro's /home have no event this shell can wait on; replacing it needs a run on a real WSL engine first.
   while :; do
     ports="$(listening_ports || true)"
     for port in $ports; do
@@ -484,6 +486,7 @@ stop_leftovers() {
     say "stopping the dockerd an earlier keeper left running"
     kill "$(cat /var/run/docker.pid)" 2>/dev/null || true
     waited=0
+    # allow(product-polling): the leftover dockerd is no child of this shell, so its exit cannot be waited on; looked at once a second, thirty seconds at most, before it is killed outright.
     while pid_alive /var/run/docker.pid dockerd && [ "$waited" -lt 30 ]; do
       sleep 1
       waited=$((waited + 1))

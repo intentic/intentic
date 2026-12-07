@@ -42,6 +42,7 @@ pub fn verify_chain(slug: &str, public_url: Option<&str>, patience: Duration) ->
         None => Vec::new(),
     };
 
+    // allow(product-polling): the chain's links (the daemon's /health inside the container, the platform's registration, public DNS, the public URL) settle with no signal ic can wait on; probed every five seconds until each settles, bounded by `patience`.
     loop {
         let last_round = Instant::now() >= deadline;
 

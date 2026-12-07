@@ -85,6 +85,7 @@ fn hold_at_swap_gate(
     };
     if exists(gate) {
         say(SWAP_GATE_WAITING);
+        // allow(product-polling): dev-only (a checkout rebuild the Sandbox page started); the gate is a file the daemon removes, and ic has no file watch of its own, so it is looked at every SWAP_GATE_POLL.
         while exists(gate) {
             pause();
         }
@@ -1219,6 +1220,7 @@ fn recreate(
     /* THE PORT THIS CUTOVER JUST FREED IS NOT FREE YET, and that is a race rather than a refusal. */
     crate::engine::host_disk::refresh_hints();
     let mut launched = docker::run_argv(&argv, &log);
+    // allow(product-polling): retry after docker refused the port the stopped container held; dockerd frees it on its own time and says so to nobody. PORT_RELEASE_TRIES at most.
     for _ in 0..PORT_RELEASE_TRIES {
         // The last attempt's refusal alone, so a conflict on an earlier attempt cannot keep this true once a later
         // one has failed for some other reason.

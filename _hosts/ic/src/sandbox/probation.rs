@@ -69,37 +69,24 @@ pub fn cutover_in_progress(swap: &Swap, now: u64) -> bool {
 /// cutover, it stamps `swap_alive` and copies the record to the sandbox's volume. Stopped (joined) before the flow
 /// writes the record that settles the swap, so a late beat can never write a finished swap back as in flight.
 pub struct Heartbeat {
-    stop: std::sync::Arc<std::sync::atomic::AtomicBool>,
-    handle: Option<std::thread::JoinHandle<()>>,
+    pulse: crate::util::Pulse,
 }
 
 impl Heartbeat {
     pub fn start(slug: &str, at: u64) -> Heartbeat {
-        let stop = std::sync::Arc::new(std::sync::atomic::AtomicBool::new(false));
-        let flag = stop.clone();
         let slug = slug.to_string();
-        let handle = std::thread::spawn(move || {
-            let stopped = || flag.load(std::sync::atomic::Ordering::SeqCst);
-            loop {
-                for _ in 0..HEARTBEAT_SECS {
-                    if stopped() {
-                        return;
-                    }
-                    std::thread::sleep(std::time::Duration::from_secs(1));
-                }
+        let pulse =
+            crate::util::Pulse::start(std::time::Duration::from_secs(HEARTBEAT_SECS), move || {
                 let Ok(record) = record::read(&slug) else {
-                    continue;
+                    return true;
                 };
                 let Some(swap) = record
                     .swap
                     .clone()
                     .filter(|swap| swap.phase == Phase::Cutover && swap.at == at)
                 else {
-                    return;
+                    return false;
                 };
-                if stopped() {
-                    return;
-                }
                 let beat = ChannelRecord {
                     swap: Some(Swap {
                         alive: Some(now_ms()),
@@ -110,26 +97,15 @@ impl Heartbeat {
                 if record::write(&slug, &beat).is_ok() {
                     mirror::push(&slug);
                 }
-            }
-        });
-        Heartbeat {
-            stop,
-            handle: Some(handle),
-        }
+                true
+            });
+        Heartbeat { pulse }
     }
 
-    /// Idempotent: the flow stops it on whichever path it leaves the cutover by.
+    /// Idempotent: the flow stops it on whichever path it leaves the cutover by. Returns once a beat under way is
+    /// written, so none lands after.
     pub fn stop(&mut self) {
-        self.stop.store(true, std::sync::atomic::Ordering::SeqCst);
-        if let Some(handle) = self.handle.take() {
-            let _ = handle.join();
-        }
-    }
-}
-
-impl Drop for Heartbeat {
-    fn drop(&mut self) {
-        self.stop();
+        self.pulse.stop();
     }
 }
 

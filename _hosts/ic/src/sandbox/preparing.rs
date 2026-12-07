@@ -1,6 +1,6 @@
 use std::collections::BTreeMap;
 use std::sync::atomic::{AtomicBool, Ordering};
-use std::sync::{Arc, Mutex};
+use std::sync::{Arc, Condvar, Mutex};
 use std::thread::JoinHandle;
 use std::time::{Duration, Instant, SystemTime, UNIX_EPOCH};
 
@@ -19,8 +19,6 @@ pub const MARKER: &str = "/history/update-preparing.json";
 const HEARTBEAT: Duration = Duration::from_secs(4);
 /// The soonest a moved percent is written after the last write, so a pull's burst of layer lines is one exec, not forty.
 const SOONEST: Duration = Duration::from_millis(900);
-/// How often the writer wakes to look: short, so the end of a prepare never waits a whole heartbeat to be heard.
-const TICK: Duration = Duration::from_millis(200);
 
 /// The step a prepare is on, in the words the contract's `phase` carries.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -53,6 +51,8 @@ struct Progress {
     percent: u32,
     /// Something moved since the last write.
     moved: bool,
+    /// The prepare is over: the writer ends.
+    stopped: bool,
 }
 
 impl Progress {
@@ -79,23 +79,40 @@ impl Progress {
     }
 }
 
+/// What the writer draws from, and how it hears that something changed: every move and the end notify `changed`, so the
+/// writer sleeps until there is something to write (or its heartbeat is due) rather than waking to look.
+#[derive(Default)]
+struct Watched {
+    progress: Mutex<Progress>,
+    changed: Condvar,
+}
+
+impl Watched {
+    fn update(&self, change: impl FnOnce(&mut Progress)) {
+        if let Ok(mut progress) = self.progress.lock() {
+            change(&mut progress);
+            if progress.moved || progress.stopped {
+                self.changed.notify_all();
+            }
+        }
+    }
+}
+
 /// The prepare this process is announcing, for the output pumps to feed. One at a time, as one ic runs one prepare.
-static WATCHED: Mutex<Option<Arc<Mutex<Progress>>>> = Mutex::new(None);
+static WATCHED: Mutex<Option<Arc<Watched>>> = Mutex::new(None);
 
 /// Feed one line of a docker command's output to the prepare being announced, if there is one. Called from every
 /// pull's output pump, on a terminal or not: the machine agent's background prepare has no terminal, and that is the
 /// download a card most needs to see.
 pub fn observe(line: &str) {
-    let Some(progress) = WATCHED
+    let Some(watched) = WATCHED
         .lock()
         .ok()
         .and_then(|watched| watched.as_ref().map(Arc::clone))
     else {
         return;
     };
-    if let Ok(mut progress) = progress.lock() {
-        progress.observe(line);
-    };
+    watched.update(|progress| progress.observe(line));
 }
 
 /// A prepare being announced. Dropping it ends the announcement: the writer stops, and the marker, if one was ever
@@ -103,8 +120,7 @@ pub fn observe(line: &str) {
 /// included.
 pub struct Announcing {
     container: String,
-    progress: Arc<Mutex<Progress>>,
-    stop: Arc<AtomicBool>,
+    watched: Arc<Watched>,
     wrote: Arc<AtomicBool>,
     writer: Option<JoinHandle<()>>,
 }
@@ -112,24 +128,19 @@ pub struct Announcing {
 /// Start announcing a prepare of `container`'s next update from `channel`. Writes nothing until the prepare does
 /// something worth drawing (a layer, a build, a check).
 pub fn start(container: &str, channel: &str, log: &Log) -> Announcing {
-    let progress = Arc::new(Mutex::new(Progress::default()));
-    if let Ok(mut watched) = WATCHED.lock() {
-        *watched = Some(Arc::clone(&progress));
+    let watched = Arc::new(Watched::default());
+    if let Ok(mut slot) = WATCHED.lock() {
+        *slot = Some(Arc::clone(&watched));
     }
-    let stop = Arc::new(AtomicBool::new(false));
     let wrote = Arc::new(AtomicBool::new(false));
     let writer = {
         let (container, channel, log) = (container.to_string(), channel.to_string(), log.clone());
-        let (progress, stop, wrote) =
-            (Arc::clone(&progress), Arc::clone(&stop), Arc::clone(&wrote));
-        std::thread::spawn(move || {
-            write_while(&container, &channel, &progress, &stop, &wrote, &log)
-        })
+        let (watched, wrote) = (Arc::clone(&watched), Arc::clone(&wrote));
+        std::thread::spawn(move || write_while(&container, &channel, &watched, &wrote, &log))
     };
     Announcing {
         container: container.to_string(),
-        progress,
-        stop,
+        watched,
         wrote,
         writer: Some(writer),
     }
@@ -138,9 +149,7 @@ pub fn start(container: &str, channel: &str, log: &Log) -> Announcing {
 impl Announcing {
     /// The prepare moved on to `phase`; the next write says so.
     pub fn enter(&self, phase: Phase) {
-        if let Ok(mut progress) = self.progress.lock() {
-            progress.enter(phase);
-        }
+        self.watched.update(|progress| progress.enter(phase));
     }
 }
 
@@ -149,7 +158,7 @@ impl Drop for Announcing {
         if let Ok(mut watched) = WATCHED.lock() {
             *watched = None;
         }
-        self.stop.store(true, Ordering::SeqCst);
+        self.watched.update(|progress| progress.stopped = true);
         if let Some(writer) = self.writer.take() {
             let _ = writer.join();
         }
@@ -161,48 +170,76 @@ impl Drop for Announcing {
     }
 }
 
-/// The writer: every tick, writes when something moved and the last write is far enough back, or when the heartbeat
-/// is due. Nothing at all until the prepare has a phase.
-fn write_while(
-    container: &str,
-    channel: &str,
-    progress: &Mutex<Progress>,
-    stop: &AtomicBool,
-    wrote: &AtomicBool,
-    log: &Log,
-) {
+/// How long the writer sleeps before its next write, `since_last` after the last one (None before the first): None while
+/// there is nothing to draw (no phase yet), so it sleeps until something moves; zero when a write is due. A move is
+/// written no sooner than SOONEST after the last write; with nothing moving, the heartbeat is the next write. Pure.
+fn next_write(phase: Option<Phase>, moved: bool, since_last: Option<Duration>) -> Option<Duration> {
+    phase?;
+    let Some(since) = since_last else {
+        return Some(Duration::ZERO);
+    };
+    let heartbeat = HEARTBEAT.saturating_sub(since);
+    Some(if moved {
+        SOONEST.saturating_sub(since).min(heartbeat)
+    } else {
+        heartbeat
+    })
+}
+
+/// The writer: sleeps until a move, the heartbeat or the end wakes it, and writes when [`next_write`] says one is due.
+/// Nothing at all until the prepare has a phase.
+fn write_while(container: &str, channel: &str, watched: &Watched, wrote: &AtomicBool, log: &Log) {
     let started_at = now_ms();
     let mut last: Option<Instant> = None;
-    while !stop.load(Ordering::SeqCst) {
-        std::thread::sleep(TICK);
-        let due = last.map_or(Duration::MAX, |at| at.elapsed());
-        let json = {
-            let Ok(mut progress) = progress.lock() else {
-                return;
-            };
-            let Some(phase) = progress.phase else {
-                continue;
-            };
-            if !(progress.moved && due >= SOONEST) && due < HEARTBEAT {
+    let Ok(mut progress) = watched.progress.lock() else {
+        return;
+    };
+    // allow(product-polling): the marker's heartbeat: the daemon passes it on only while it is fresh (PREPARING_FRESH_MS); a move or the end wakes the writer at once.
+    loop {
+        if progress.stopped {
+            return;
+        }
+        let wait = match next_write(progress.phase, progress.moved, last.map(|at| at.elapsed())) {
+            None => None,
+            Some(left) if left.is_zero() => {
+                let Some(phase) = progress.phase else {
+                    continue;
+                };
+                progress.moved = false;
+                let percent = (phase == Phase::Download).then_some(progress.percent);
+                let json = marker(channel, started_at, now_ms(), phase, percent);
+                drop(progress);
+                // A container too old to hold the file, or stopped under us, just means nothing is drawn; the prepare
+                // itself is what matters and carries on.
+                let script = format!("cat > {MARKER}.tmp && mv {MARKER}.tmp {MARKER}");
+                if docker::capture_with_stdin(
+                    &["exec", "-i", container, "sh", "-c", &script],
+                    json.as_bytes(),
+                    log,
+                )
+                .is_ok()
+                {
+                    wrote.store(true, Ordering::SeqCst);
+                }
+                last = Some(Instant::now());
+                progress = match watched.progress.lock() {
+                    Ok(progress) => progress,
+                    Err(_) => return,
+                };
                 continue;
             }
-            progress.moved = false;
-            let percent = (phase == Phase::Download).then_some(progress.percent);
-            marker(channel, started_at, now_ms(), phase, percent)
+            Some(left) => Some(left),
         };
-        // A container too old to hold the file, or stopped under us, just means nothing is drawn; the prepare itself
-        // is what matters and carries on.
-        let script = format!("cat > {MARKER}.tmp && mv {MARKER}.tmp {MARKER}");
-        if docker::capture_with_stdin(
-            &["exec", "-i", container, "sh", "-c", &script],
-            json.as_bytes(),
-            log,
-        )
-        .is_ok()
-        {
-            wrote.store(true, Ordering::SeqCst);
-        }
-        last = Some(Instant::now());
+        progress = match wait {
+            None => match watched.changed.wait(progress) {
+                Ok(progress) => progress,
+                Err(_) => return,
+            },
+            Some(left) => match watched.changed.wait_timeout(progress, left) {
+                Ok((progress, _)) => progress,
+                Err(_) => return,
+            },
+        };
     }
 }
 
@@ -283,6 +320,68 @@ mod tests {
         assert_eq!(progress.phase, Some(Phase::Download));
         assert_eq!(progress.percent, 50);
         assert!(progress.moved);
+    }
+
+    #[test]
+    fn the_writer_sleeps_until_a_phase_then_writes_moves_no_sooner_than_soonest_and_beats_otherwise(
+    ) {
+        // Nothing to draw: no timer at all, only a move wakes it.
+        assert_eq!(next_write(None, true, None), None);
+        assert_eq!(next_write(None, false, Some(HEARTBEAT * 3)), None);
+        // The first write goes as soon as there is a phase.
+        assert_eq!(
+            next_write(Some(Phase::Download), true, None),
+            Some(Duration::ZERO)
+        );
+        // A move right after a write waits out SOONEST; one long after is due at once.
+        let soon = Duration::from_millis(100);
+        assert_eq!(
+            next_write(Some(Phase::Download), true, Some(soon)),
+            Some(SOONEST - soon)
+        );
+        assert_eq!(
+            next_write(Some(Phase::Download), true, Some(SOONEST)),
+            Some(Duration::ZERO)
+        );
+        // With nothing moving, the heartbeat is the next write.
+        assert_eq!(
+            next_write(Some(Phase::Build), false, Some(soon)),
+            Some(HEARTBEAT - soon)
+        );
+        assert_eq!(
+            next_write(Some(Phase::Build), false, Some(HEARTBEAT * 2)),
+            Some(Duration::ZERO)
+        );
+    }
+
+    #[test]
+    fn a_move_and_the_end_wake_the_writer_and_nothing_else_does() {
+        let watched = Watched::default();
+        let progress = watched.progress.lock().unwrap();
+        let waited = watched
+            .changed
+            .wait_timeout(progress, Duration::from_millis(20))
+            .unwrap();
+        assert!(waited.1.timed_out(), "nothing moved, nothing woke it");
+        drop(waited);
+        let watched = Arc::new(watched);
+        let feeding = {
+            let watched = Arc::clone(&watched);
+            std::thread::spawn(move || {
+                watched.update(|progress| progress.observe("6e3729cf69e0: Pulling fs layer"))
+            })
+        };
+        let mut progress = watched.progress.lock().unwrap();
+        while !progress.moved {
+            progress = watched
+                .changed
+                .wait_timeout(progress, Duration::from_secs(10))
+                .unwrap()
+                .0;
+        }
+        assert_eq!(progress.phase, Some(Phase::Download));
+        drop(progress);
+        feeding.join().unwrap();
     }
 
     #[test]

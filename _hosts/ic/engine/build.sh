@@ -78,6 +78,7 @@ run_chroot() {
 # (rootfs/intentic-engine). A distro imported from 1.0.0 fetches them on its first start of a newer keeper.
 # The Alpine CDN answers "temporary error" now and then, and apk does not retry an index fetch, so retry here.
 apk_attempt=1
+# allow(product-polling): retry backoff after the Alpine CDN refused an index fetch, five attempts at most (a build step, not the product).
 until run_chroot /sbin/apk add --no-cache iptables ip6tables openssl ca-certificates passt socat; do
   if [ "$apk_attempt" -ge 5 ]; then
     echo "error: apk add failed after $apk_attempt attempts" >&2

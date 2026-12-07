@@ -1802,9 +1802,9 @@ fn repaint(state: &mut State) {
     state.live = true;
 }
 
-/// Repaint on a timer so a wait is never mistaken for a hang. Every wait in this binary blocks in a sleep
-/// loop or inside a subprocess, so the tick cannot come from the flow itself; the thread is a daemon and
-/// dies with the process.
+/// Repaint on a timer so a wait is never mistaken for a hang. Every wait in this binary blocks (on a
+/// subprocess, a lock, a channel or a deadline), so the tick cannot come from the flow itself; the thread is a
+/// daemon and dies with the process.
 fn start_spinner() {
     {
         let mut state = ui();
@@ -1813,6 +1813,7 @@ fn start_spinner() {
         }
         state.spinning = true;
     }
+    // allow(product-polling): the spinner's frames, a display that moves so a wait is never mistaken for a hang; only on a terminal, and only while a step is live.
     std::thread::spawn(|| loop {
         std::thread::sleep(Duration::from_millis(110));
         let mut state = ui();

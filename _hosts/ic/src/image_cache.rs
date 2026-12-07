@@ -383,6 +383,7 @@ impl Registry {
         }
         let url = self.url("blobs", &blob.digest);
         let mut attempt = 0;
+        // allow(product-polling): retry backoff after a layer download that broke, three tries.
         loop {
             attempt += 1;
             let result = fetch::resumable(
@@ -463,15 +464,19 @@ pub fn read_state(dir: &Path) -> Option<State> {
 }
 
 /// The lock a fetching process holds. Released when the file is dropped, by the OS itself if the process dies.
-fn try_lock(dir: &Path) -> Result<Option<File>, String> {
+fn lock_file(dir: &Path) -> Result<File, String> {
     std::fs::create_dir_all(dir)
         .map_err(|error| format!("could not create {}: {error}", dir.display()))?;
-    let file = std::fs::OpenOptions::new()
+    std::fs::OpenOptions::new()
         .create(true)
         .truncate(false)
         .write(true)
         .open(dir.join("lock"))
-        .map_err(|error| format!("could not open the cache's lock: {error}"))?;
+        .map_err(|error| format!("could not open the cache's lock: {error}"))
+}
+
+fn try_lock(dir: &Path) -> Result<Option<File>, String> {
+    let file = lock_file(dir)?;
     match file.try_lock() {
         Ok(()) => Ok(Some(file)),
         Err(std::fs::TryLockError::WouldBlock) => Ok(None),
@@ -510,46 +515,53 @@ fn fetch_all(
     let blobs = Arc::new(blobs);
     let total = plan.total();
     let mut workers = Vec::new();
+    // Each worker holds a clone until it ends, so the last one's end is the channel's disconnection.
+    let (alive, all_ended) = std::sync::mpsc::channel::<()>();
     for _ in 0..PARALLEL {
-        let (registry, queue, failure, blobs, counters, dir) = (
+        let (registry, queue, failure, blobs, counters, dir, alive) = (
             registry.clone(),
             queue.clone(),
             failure.clone(),
             blobs.clone(),
             counters.clone(),
             dir.to_path_buf(),
+            alive.clone(),
         );
-        workers.push(std::thread::spawn(move || loop {
-            if failure.lock().unwrap_or_else(|p| p.into_inner()).is_some() {
-                return;
-            }
-            let next = {
-                let mut queue = queue.lock().unwrap_or_else(|p| p.into_inner());
-                if queue.is_empty() {
+        workers.push(std::thread::spawn(move || {
+            let _alive = alive;
+            loop {
+                if failure.lock().unwrap_or_else(|p| p.into_inner()).is_some() {
                     return;
                 }
-                queue.remove(0)
-            };
-            if let Err(error) = registry.blob(&dir, &blobs[next], &counters[next]) {
-                *failure.lock().unwrap_or_else(|p| p.into_inner()) = Some(error);
-                return;
+                let next = {
+                    let mut queue = queue.lock().unwrap_or_else(|p| p.into_inner());
+                    if queue.is_empty() {
+                        return;
+                    }
+                    queue.remove(0)
+                };
+                if let Err(error) = registry.blob(&dir, &blobs[next], &counters[next]) {
+                    *failure.lock().unwrap_or_else(|p| p.into_inner()) = Some(error);
+                    return;
+                }
             }
         }));
     }
+    drop(alive);
     let done = || {
         counters
             .iter()
             .map(|counter| counter.load(Ordering::Relaxed))
             .sum::<u64>()
     };
-    while workers.iter().any(|worker| !worker.is_finished()) {
+    // allow(product-polling): the download's progress, drawn once a second while layers arrive; the last worker's end wakes it at once.
+    loop {
         progress(done().min(total), total);
-        std::thread::sleep(Duration::from_millis(500));
-        let started = Instant::now();
-        while started.elapsed() < Duration::from_millis(500)
-            && workers.iter().any(|w| !w.is_finished())
-        {
-            std::thread::sleep(Duration::from_millis(100));
+        if !matches!(
+            all_ended.recv_timeout(Duration::from_secs(1)),
+            Err(std::sync::mpsc::RecvTimeoutError::Timeout)
+        ) {
+            break;
         }
     }
     for worker in workers {
@@ -723,6 +735,7 @@ pub fn prefetch(image: &str) -> crate::util::Result<()> {
     let started = Instant::now();
     let mut told = Instant::now() - Duration::from_secs(10);
     let mut attempt = 0;
+    // allow(product-polling): retry backoff after a prefetch that stopped on the network, four tries.
     loop {
         attempt += 1;
         let result = fetch_locked(&reference, &dir, &mut |done, total| {
@@ -965,28 +978,45 @@ fn finish_and_load(
     image: &str,
     log: &crate::logfile::Log,
 ) -> Result<(), String> {
-    // A prefetch still running holds the lock: watch it rather than race it, and stop trusting it if it stalls.
-    let mut watched = (0u64, Instant::now());
-    let lock = loop {
-        if let Some(lock) = try_lock(dir)? {
-            break lock;
+    // A prefetch still running holds the lock: watch it rather than race it, and stop trusting it if it stalls. Its end
+    // (the lock let go) lets this one through at once; the look every two seconds draws its progress and judges a stall.
+    let file = lock_file(dir)?;
+    let lock = match file.try_lock() {
+        Ok(()) => file,
+        Err(std::fs::TryLockError::Error(error)) => {
+            return Err(format!("could not lock the cache: {error}"))
         }
-        let state = read_state(dir).unwrap_or_default();
-        if state.done > watched.0 {
-            watched = (state.done, Instant::now());
-        } else if watched.1.elapsed() > STALL {
-            return Err(
-                "the image download running in the background stopped making progress".to_string(),
-            );
+        Err(std::fs::TryLockError::WouldBlock) => {
+            let mut watched = (0u64, Instant::now());
+            let mut look = || {
+                let state = read_state(dir).unwrap_or_default();
+                if state.done > watched.0 {
+                    watched = (state.done, Instant::now());
+                } else if watched.1.elapsed() > STALL {
+                    return false;
+                }
+                if state.total > 0 {
+                    crate::ui::progress(&format!(
+                        "downloading the sandbox image: {} of {} MB",
+                        mb(state.done),
+                        mb(state.total)
+                    ));
+                }
+                true
+            };
+            look();
+            match crate::util::lock_waiting(&file, Duration::from_secs(2), &mut look)
+                .map_err(|error| format!("could not lock the cache: {error}"))?
+            {
+                Some(held) => held,
+                None => {
+                    return Err(
+                        "the image download running in the background stopped making progress"
+                            .to_string(),
+                    )
+                }
+            }
         }
-        if state.total > 0 {
-            crate::ui::progress(&format!(
-                "downloading the sandbox image: {} of {} MB",
-                mb(state.done),
-                mb(state.total)
-            ));
-        }
-        std::thread::sleep(Duration::from_secs(2));
     };
     let started = Instant::now();
     let mut told = Instant::now() - Duration::from_secs(10);

@@ -2,7 +2,7 @@ use std::collections::HashSet;
 use std::fs::{File, OpenOptions, TryLockError};
 use std::path::PathBuf;
 use std::sync::Mutex;
-use std::time::{Duration, Instant};
+use std::time::Duration;
 
 use crate::logfile::intentic_home;
 use crate::util::{bail, Fail, Result};
@@ -14,7 +14,6 @@ delete each other's parked container or write each other's record over. */
 /// How long a person's command waits for another ic run on the same sandbox. A swap that builds an environment overlay
 /// can take many minutes; past this, something is stuck rather than slow.
 const WAIT_LIMIT: Duration = Duration::from_secs(60 * 60);
-const WAIT_STEP: Duration = Duration::from_secs(2);
 
 /// Slugs this process already holds. The lock is advisory and per open file, so a flow that calls another flow on the
 /// same sandbox (a start that applies a saved shape through a reshape, a watch that rolls back) would otherwise wait
@@ -93,44 +92,40 @@ pub fn hold(slug: &str, wait: Wait) -> Result<Option<Held>> {
         .write(true)
         .open(&path)
         .map_err(|err| Fail(format!("could not open {}: {err}", path.display())))?;
-    let started = Instant::now();
-    let mut told = false;
-    loop {
-        match file.try_lock() {
-            Ok(()) => break,
-            Err(TryLockError::WouldBlock) => {
-                if wait == Wait::Skip {
-                    return Ok(None);
-                }
-                if !told {
-                    crate::ui::note(&format!(
-                        "Another ic run is working on {slug}. Waiting for it to finish…"
-                    ));
-                    told = true;
-                }
-                if started.elapsed() >= WAIT_LIMIT {
-                    bail!(
-                        "{}",
-                        crate::ui::explain(
-                            "Nothing changed.",
-                            Some(&format!(
-                                "another ic run has held {slug} for over {} minutes.",
-                                WAIT_LIMIT.as_secs() / 60
-                            )),
-                            Some(&format!(
-                                "if nothing is running, delete {} and run the same command again.",
-                                path.display()
-                            )),
-                        )
-                    );
-                }
-                std::thread::sleep(WAIT_STEP);
+    let file = match file.try_lock() {
+        Ok(()) => file,
+        // A filesystem that cannot lock at all (some network mounts) must not stop every flow: run unordered, as
+        // every ic before the lock did.
+        Err(TryLockError::Error(_)) => file,
+        Err(TryLockError::WouldBlock) => {
+            if wait == Wait::Skip {
+                return Ok(None);
             }
-            // A filesystem that cannot lock at all (some network mounts) must not stop every flow: run unordered, as
-            // every ic before the lock did.
-            Err(TryLockError::Error(_)) => break,
+            crate::ui::note(&format!(
+                "Another ic run is working on {slug}. Waiting for it to finish…"
+            ));
+            // Blocked in the lock itself, so the other run's end lets this one through at once; WAIT_LIMIT is the one
+            // timer, the point past which something is stuck rather than slow.
+            match crate::util::lock_waiting(&file, WAIT_LIMIT, &mut || false) {
+                Ok(Some(held)) => held,
+                Ok(None) => bail!(
+                    "{}",
+                    crate::ui::explain(
+                        "Nothing changed.",
+                        Some(&format!(
+                            "another ic run has held {slug} for over {} minutes.",
+                            WAIT_LIMIT.as_secs() / 60
+                        )),
+                        Some(&format!(
+                            "if nothing is running, delete {} and run the same command again.",
+                            path.display()
+                        )),
+                    )
+                ),
+                Err(_) => file,
+            }
         }
-    }
+    };
     remember(slug);
     Ok(Some(Held {
         slug: slug.to_string(),

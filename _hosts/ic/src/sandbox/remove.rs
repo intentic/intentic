@@ -389,6 +389,7 @@ fn announce_removal(slug: &str) {
     };
     let machine = crate::sandbox::connect::machine_label();
     let started = std::time::Instant::now();
+    // allow(product-polling): retry backoff after a removal notice the platform did not answer, bounded by FAREWELL_TRIES and FAREWELL_BUDGET.
     for attempt in 1..=FAREWELL_TRIES {
         match crate::platform::farewell(&platform, &token, &machine) {
             Ok(()) => return,

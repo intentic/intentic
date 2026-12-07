@@ -193,10 +193,9 @@ fn run_elevated_once(script: &str, tick: &mut dyn FnMut(Elevation)) -> Output {
          }} catch {{\n  exit {CANCELLED}\n}}\n",
         encoded = encoded(&child)
     );
-    let worker = std::thread::spawn(move || run(&outer));
     let asked = Instant::now();
     let mut running_since: Option<Instant> = None;
-    while !worker.is_finished() {
+    let mut output = watched(move || run(&outer), &mut || {
         if running_since.is_none() && granted.exists() {
             running_since = Some(Instant::now());
         }
@@ -204,13 +203,8 @@ fn run_elevated_once(script: &str, tick: &mut dyn FnMut(Elevation)) -> Output {
             None => Elevation::Asking(asked.elapsed()),
             Some(since) => Elevation::Running(since.elapsed()),
         });
-        // In slices, so a run that ends is noticed at once rather than up to a second later.
-        let next = Instant::now() + WATCH_EVERY;
-        while Instant::now() < next && !worker.is_finished() {
-            std::thread::sleep(std::time::Duration::from_millis(100));
-        }
-    }
-    let mut output = worker.join().unwrap_or_else(|_| Output {
+    })
+    .unwrap_or_else(|| Output {
         ok: false,
         code: -1,
         stdout: String::new(),
@@ -234,21 +228,37 @@ fn run_elevated_once(script: &str, tick: &mut dyn FnMut(Elevation)) -> Output {
 pub fn run_watched(script: &str, tick: &mut dyn FnMut(std::time::Duration)) -> Output {
     use std::time::Instant;
     let script = script.to_string();
-    let worker = std::thread::spawn(move || run(&script));
     let started = Instant::now();
-    while !worker.is_finished() {
-        tick(started.elapsed());
-        let next = Instant::now() + WATCH_EVERY;
-        while Instant::now() < next && !worker.is_finished() {
-            std::thread::sleep(std::time::Duration::from_millis(100));
-        }
-    }
-    worker.join().unwrap_or_else(|_| Output {
+    watched(move || run(&script), &mut || tick(started.elapsed())).unwrap_or_else(|| Output {
         ok: false,
         code: -1,
         stdout: String::new(),
         stderr: "the run stopped unexpectedly".to_string(),
     })
+}
+
+/// `work` on a thread of its own, with `tick` called now and then every WATCH_EVERY until it ends: the row's clock. The
+/// end is heard the moment it comes (the thread's answer on a channel), not at the next tick. None when the work
+/// panicked.
+#[cfg(windows)]
+fn watched(
+    work: impl FnOnce() -> Output + Send + 'static,
+    tick: &mut dyn FnMut(),
+) -> Option<Output> {
+    use std::sync::mpsc::RecvTimeoutError;
+    let (done, finished) = std::sync::mpsc::channel();
+    std::thread::spawn(move || {
+        let _ = done.send(work());
+    });
+    // allow(product-polling): the row's clock, which ticks once a second so a long wait never reads as a hang; it ends the moment the work does.
+    loop {
+        tick();
+        match finished.recv_timeout(WATCH_EVERY) {
+            Ok(output) => return Some(output),
+            Err(RecvTimeoutError::Timeout) => {}
+            Err(RecvTimeoutError::Disconnected) => return None,
+        }
+    }
 }
 
 /// The PowerShell variable an elevated script appends its output to — `wsl.exe --install *>> $Log`. Named

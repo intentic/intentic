@@ -1,6 +1,6 @@
 use std::collections::BTreeMap;
 use std::net::{SocketAddr, TcpListener, TcpStream, ToSocketAddrs};
-use std::time::{Duration, Instant};
+use std::time::Duration;
 
 use serde_json::{json, Value};
 
@@ -246,25 +246,47 @@ fn dial(slug: &str, connect: &[String], listen: bool) -> Result<TcpStream> {
     bail!("the other computer could not be reached, directly or through the relay. {slug} was not touched.");
 }
 
-/// The next connection within `limit`, or None.
+/// The next connection within `limit`, or None. A thread of its own blocks in `accept`, so a connection is taken the
+/// moment it arrives; at the limit, a connection this side makes to the listener wakes that accept and is dropped, which
+/// leaves the listener free for the next call.
 pub fn accept_within(listener: &TcpListener, limit: Duration) -> Result<Option<TcpStream>> {
-    listener.set_nonblocking(true)?;
-    let started = Instant::now();
-    loop {
-        match listener.accept() {
-            Ok((stream, _)) => {
-                stream.set_nonblocking(false)?;
-                return Ok(Some(stream));
-            }
-            Err(error) if error.kind() == std::io::ErrorKind::WouldBlock => {
-                if started.elapsed() > limit {
-                    return Ok(None);
+    listener.set_nonblocking(false)?;
+    let waiter = listener.try_clone()?;
+    let (took, take) = std::sync::mpsc::channel();
+    std::thread::spawn(move || {
+        let _ = took.send(waiter.accept());
+    });
+    let accepted = match take.recv_timeout(limit) {
+        Ok(accepted) => accepted,
+        Err(_) => {
+            let wake = TcpStream::connect_timeout(&wake_address(listener.local_addr()?), DIAL);
+            let Ok(accepted) = take.recv_timeout(DIAL) else {
+                return Ok(None);
+            };
+            match (&accepted, &wake) {
+                (Ok((_, peer)), Ok(wake)) if wake.local_addr().ok() == Some(*peer) => {
+                    return Ok(None)
                 }
-                std::thread::sleep(Duration::from_millis(200));
+                // A connection beat the wake to the accept: it is the one asked for.
+                _ => accepted,
             }
-            Err(error) => return Err(Fail(format!("could not take the connection: {error}"))),
         }
-    }
+    };
+    let (stream, _) =
+        accepted.map_err(|error| Fail(format!("could not take the connection: {error}")))?;
+    stream.set_nonblocking(false)?;
+    Ok(Some(stream))
+}
+
+/// Where this side reaches its own listener: its address, or the loopback of its family when it listens on all of them.
+fn wake_address(local: SocketAddr) -> SocketAddr {
+    use std::net::{IpAddr, Ipv4Addr, Ipv6Addr};
+    let ip = match local.ip() {
+        IpAddr::V4(ip) if ip.is_unspecified() => IpAddr::V4(Ipv4Addr::LOCALHOST),
+        IpAddr::V6(ip) if ip.is_unspecified() => IpAddr::V6(Ipv6Addr::LOCALHOST),
+        ip => ip,
+    };
+    SocketAddr::new(ip, local.port())
 }
 
 /// The target's verdict on what it received.
@@ -618,6 +640,25 @@ mod tests {
         assert!(!plain.contains(&"--privileged".to_string()));
         assert!(plain.contains(&"vol:/from:ro".to_string()));
         assert!(tar_out_args("h", "vol", true, "img").contains(&"--privileged".to_string()));
+    }
+
+    #[test]
+    fn a_listener_that_timed_out_takes_the_next_connection_rather_than_its_own_wake() {
+        let listener = TcpListener::bind("127.0.0.1:0").unwrap();
+        for _ in 0..3 {
+            assert!(accept_within(&listener, Duration::from_millis(20))
+                .unwrap()
+                .is_none());
+        }
+        let port = listener.local_addr().unwrap().port();
+        let dialled = std::thread::spawn(move || {
+            let stream = TcpStream::connect(("127.0.0.1", port)).unwrap();
+            stream.local_addr().unwrap()
+        });
+        let taken = accept_within(&listener, Duration::from_secs(10))
+            .unwrap()
+            .expect("the dialler's connection");
+        assert_eq!(taken.peer_addr().unwrap(), dialled.join().unwrap());
     }
 
     #[test]

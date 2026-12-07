@@ -760,6 +760,7 @@ pub fn wait_for_daemon() -> Fixed {
     // timeout is telling somebody what to do after they have given up.
     const HINT_AFTER: Duration = Duration::from_secs(75);
     let mut hinted = false;
+    // allow(product-polling): Docker Desktop's engine coming up says so to nobody; asked every three seconds, bounded by DAEMON_TIMEOUT.
     while Instant::now() < deadline {
         match crate::docker::daemon_refusal() {
             None => return Ok(Done::Now),

@@ -1328,6 +1328,7 @@ impl Follower {
     fn restart(&mut self) -> bool {
         let args = kept_args(&self.name, &self.image, &side::here().wire());
         let refs: Vec<&str> = args.iter().map(String::as_str).collect();
+        // allow(product-polling): retry while docker finishes removing the old helper of that name, HELPER_RESTART_TRIES at most.
         for _ in 0..HELPER_RESTART_TRIES {
             docker::quiet(&["rm", "-f", &self.name]);
             match docker::capture(&refs) {

@@ -4,12 +4,11 @@
 //! Stop/hold/remove clear that file. Clients use engine.json's pipe when present and fall back to TLS otherwise.
 
 use std::ffi::c_void;
-use std::io::{self, Read, Write};
+use std::io::{self, BufRead, Read, Write};
 use std::net::{IpAddr, Ipv4Addr, Shutdown, TcpStream};
 use std::path::{Path, PathBuf};
 use std::process::{Command, Stdio};
-use std::sync::atomic::{AtomicUsize, Ordering};
-use std::sync::{Arc, Mutex};
+use std::sync::{Arc, Condvar, Mutex};
 use std::time::{Duration, Instant};
 
 use intentic_docker_host::engine_pipe;
@@ -20,8 +19,11 @@ use rustls::{ClientConfig, ClientConnection, RootCertStore};
 use super::paths;
 use super::record::EngineRecord;
 
-/// How often a relay looks whether it is still the one named in `relay/current`.
+/// How often a relay looks whether it is still the one named in `relay/current`, where its folder cannot be watched for
+/// the change (see [`Watch`]); a watched folder wakes it the moment the file changes, and nothing else does.
 const LOOK_EVERY_MS: u32 = 5_000;
+/// How long `ic engine start` waits for a relay it started to say it holds the pipe.
+const READY_WAIT: Duration = Duration::from_secs(10);
 /// How long a newer relay waits for an older one to let go of the pipe.
 const HANDOVER: Duration = Duration::from_secs(20);
 /// How long a relay that has been replaced waits for its own connections before it ends anyway.
@@ -54,7 +56,19 @@ fn set_current(name: &str) -> Result<(), String> {
     if let Some(dir) = path.parent() {
         paths::ensure_dir(dir)?;
     }
-    std::fs::write(&path, name).map_err(|error| format!("{}: {error}", path.display()))
+    write_current(&path, name).map_err(|error| format!("{}: {error}", path.display()))
+}
+
+/// `relay/current` replaced by a rename rather than written in place: a rename is a change of name in the folder, which
+/// a relay's watch hears at once, where Windows may hold back a write-time change until its cache is flushed. A rename
+/// Windows refuses falls back to the write in place, which the watch hears too, if later.
+fn write_current(path: &Path, name: &str) -> io::Result<()> {
+    let staged = path.with_extension("new");
+    std::fs::write(&staged, name)?;
+    std::fs::rename(&staged, path).or_else(|_| {
+        let _ = std::fs::remove_file(&staged);
+        std::fs::write(path, name)
+    })
 }
 
 /// The pipe's last path segment for this account's engine.
@@ -92,10 +106,9 @@ pub fn ensure(record: &mut EngineRecord) -> Result<(), String> {
     let serving = current();
     set_current(&name)?;
     if serving.as_deref() != Some(name.as_str()) || !engine_pipe::present(&path) {
-        spawn(&copy)?;
-        let deadline = Instant::now() + Duration::from_secs(10);
-        while !engine_pipe::present(&path) && Instant::now() < deadline {
-            std::thread::sleep(Duration::from_millis(100));
+        let said = spawn(&copy)?;
+        if !engine_pipe::present(&path) {
+            wait_ready(said, READY_WAIT);
         }
         if !engine_pipe::present(&path) {
             return Err(format!(
@@ -124,7 +137,9 @@ pub fn ensure(record: &mut EngineRecord) -> Result<(), String> {
 /// Every relay of this account stops taking connections, and ends once its own are done.
 pub fn stop() {
     if let Some(path) = current_path() {
-        let _ = std::fs::write(path, "");
+        if path.exists() {
+            let _ = write_current(&path, "");
+        }
     }
 }
 
@@ -133,6 +148,7 @@ pub fn remove_files() {
     stop();
     if let Some(dir) = relay_dir() {
         let deadline = Instant::now() + Duration::from_secs(8);
+        // allow(product-polling): Windows keeps a running relay's copy of ic from being deleted, and nothing here holds a handle on that process to wait for; tried again for a few seconds while the stopped relays end.
         while std::fs::remove_dir_all(&dir).is_err() && Instant::now() < deadline {
             std::thread::sleep(Duration::from_millis(500));
         }
@@ -161,7 +177,20 @@ fn private_copy(dir: &Path) -> Result<PathBuf, String> {
     Ok(copy)
 }
 
-fn spawn(copy: &Path) -> Result<(), String> {
+/// Wait, at most `limit`, for the relay just started to say `serving` (it holds the pipe) or to end without it (it could
+/// not): its stdout is a pipe to this run, so either is heard as it happens.
+fn wait_ready(said: std::process::ChildStdout, limit: Duration) {
+    let (heard, hear) = std::sync::mpsc::channel::<()>();
+    std::thread::spawn(move || {
+        let mut line = String::new();
+        let _ = io::BufReader::new(said).read_line(&mut line);
+        let _ = heard.send(());
+    });
+    let _ = hear.recv_timeout(limit);
+}
+
+/// The relay started from `copy`, detached; its stdout comes back to this run, which reads its `serving` line.
+fn spawn(copy: &Path) -> Result<std::process::ChildStdout, String> {
     use std::os::windows::process::CommandExt;
     const CREATE_NO_WINDOW: u32 = 0x0800_0000;
     const DETACHED_PROCESS: u32 = 0x0000_0008;
@@ -170,12 +199,14 @@ fn spawn(copy: &Path) -> Result<(), String> {
     Command::new(copy)
         .args(["engine", "relay"])
         .stdin(Stdio::null())
-        .stdout(Stdio::null())
+        .stdout(Stdio::piped())
         .stderr(Stdio::null())
         .creation_flags(CREATE_NO_WINDOW | DETACHED_PROCESS | CREATE_NEW_PROCESS_GROUP)
         .spawn()
-        .map(|_| ())
-        .map_err(|error| format!("could not start the relay: {error}"))
+        .map_err(|error| format!("could not start the relay: {error}"))?
+        .stdout
+        .take()
+        .ok_or_else(|| "could not start the relay: no pipe to hear it on".to_string())
 }
 
 /* ------------------------------------------------------------------------------------------------------------------ */
@@ -198,9 +229,12 @@ pub fn run() -> Result<(), String> {
     let path = format!(r"\\.\pipe\{}", leaf(&record.distro));
     let wide: Vec<u16> = path.encode_utf16().chain(std::iter::once(0)).collect();
     let security = Security::this_account().map_err(|error| format!("pipe security: {error}"))?;
+    // Made before anything reads `relay/current`, so no change after that read goes unheard.
+    let watch = relay_dir().and_then(|dir| Watch::on(&dir));
 
     // The first instance claims the name, which an older relay may hold for a few seconds more.
     let deadline = Instant::now() + HANDOVER;
+    // allow(product-polling): the older relay lets go of the name once its connections are done, and Windows offers no wait on a pipe name coming free; bounded by HANDOVER.
     let mut listening = loop {
         match create_instance(&wide, true, &security) {
             Ok(pipe) => break pipe,
@@ -215,10 +249,12 @@ pub fn run() -> Result<(), String> {
         }
     };
     log(&format!("{me}: serving {path} for 127.0.0.1:{port}"));
-    let active = Arc::new(AtomicUsize::new(0));
+    // What `ic engine start` waits for (wait_ready): the pipe is ours. Nobody may be reading any more.
+    let _ = writeln!(io::stdout(), "serving").and_then(|()| io::stdout().flush());
+    let active = Arc::new(Active::default());
     let event = Event::new().map_err(|error| error.to_string())?;
     loop {
-        match listening.accept(&event, &|| !still_mine()) {
+        match listening.accept(&event, watch.as_ref(), &|| !still_mine()) {
             Ok(true) => {
                 let next = create_instance(&wide, false, &security);
                 let connected = std::mem::replace(
@@ -233,10 +269,10 @@ pub fn run() -> Result<(), String> {
                 );
                 let config = config.clone();
                 let active = active.clone();
-                active.fetch_add(1, Ordering::SeqCst);
+                active.change(1);
                 std::thread::spawn(move || {
                     serve(connected, &config, port);
-                    active.fetch_sub(1, Ordering::SeqCst);
+                    active.change(-1);
                 });
             }
             Ok(false) => break,
@@ -250,11 +286,39 @@ pub fn run() -> Result<(), String> {
     log(&format!(
         "{me}: no longer the relay; ending once its connections are done"
     ));
-    let deadline = Instant::now() + DRAIN;
-    while active.load(Ordering::SeqCst) > 0 && Instant::now() < deadline {
-        std::thread::sleep(Duration::from_millis(500));
-    }
+    active.until_none(DRAIN);
     Ok(())
+}
+
+/// How many clients this relay is serving, and a wake for the moment the last one is done.
+#[derive(Default)]
+struct Active {
+    count: Mutex<usize>,
+    none: Condvar,
+}
+
+impl Active {
+    fn change(&self, by: isize) {
+        let mut count = self
+            .count
+            .lock()
+            .unwrap_or_else(std::sync::PoisonError::into_inner);
+        *count = count.saturating_add_signed(by);
+        if *count == 0 {
+            self.none.notify_all();
+        }
+    }
+
+    /// Until no client is left, or `limit` has passed.
+    fn until_none(&self, limit: Duration) {
+        let count = self
+            .count
+            .lock()
+            .unwrap_or_else(std::sync::PoisonError::into_inner);
+        let _ = self
+            .none
+            .wait_timeout_while(count, limit, |count| *count > 0);
+    }
 }
 
 fn tls_config(certs: &Path) -> Result<Arc<ClientConfig>, String> {
@@ -318,25 +382,30 @@ fn serve(pipe: Pipe, config: &Arc<ClientConfig>, port: u16) {
         return;
     }
     let pipe = Arc::new(pipe);
+    // Dropped by the client's thread as it ends, which is how the end of the connection below hears it.
+    let (up_alive, up_ended) = std::sync::mpsc::channel::<()>();
     let up = {
         let pipe = pipe.clone();
         let tls = tls.clone();
-        std::thread::spawn(move || loop {
-            match pipe.read(&up_event, &mut buffer) {
-                Ok(Got::Bytes(read)) => {
-                    if tls.send(&buffer[..read]).is_err() {
+        std::thread::spawn(move || {
+            let _alive = up_alive;
+            loop {
+                match pipe.read(&up_event, &mut buffer) {
+                    Ok(Got::Bytes(read)) => {
+                        if tls.send(&buffer[..read]).is_err() {
+                            tls.shutdown();
+                            break;
+                        }
+                    }
+                    // The client is done sending (stdin's end in `docker run -i`): the engine hears the same.
+                    Ok(Got::EndOfMessages) => {
+                        let _ = tls.close_write();
+                        break;
+                    }
+                    Ok(Got::Closed) | Err(_) => {
                         tls.shutdown();
                         break;
                     }
-                }
-                // The client is done sending (stdin's end in `docker run -i`): the engine hears the same.
-                Ok(Got::EndOfMessages) => {
-                    let _ = tls.close_write();
-                    break;
-                }
-                Ok(Got::Closed) | Err(_) => {
-                    tls.shutdown();
-                    break;
                 }
             }
         })
@@ -379,9 +448,13 @@ fn serve(pipe: Pipe, config: &Arc<ClientConfig>, port: u16) {
     let _ = pipe.write_all(&down_event, &[]);
     pipe.finish();
     tls.shutdown();
-    while !up.is_finished() {
+    // allow(product-polling): CancelIoEx ends only a read already pending; one the client's thread posts just after it is ended by the next cancel. The thread's end wakes this at once.
+    loop {
         pipe.cancel();
-        std::thread::sleep(Duration::from_millis(20));
+        match up_ended.recv_timeout(Duration::from_millis(20)) {
+            Err(std::sync::mpsc::RecvTimeoutError::Timeout) => continue,
+            _ => break,
+        }
     }
     let _ = up.join();
     let _ = down.join();
@@ -396,8 +469,56 @@ const QUEUE_LIMIT: usize = 8 << 20;
 struct Tls {
     connection: Mutex<ClientConnection>,
     to_socket: Mutex<std::sync::mpsc::Sender<Vec<u8>>>,
-    queued: Arc<AtomicUsize>,
+    queued: Arc<Queued>,
     control: TcpStream,
+}
+
+/// The encrypted bytes waiting for the engine's socket, and a wake for the client's direction when they fall back under
+/// QUEUE_LIMIT, or the socket's writer ends and they never will.
+#[derive(Default)]
+struct Queued {
+    state: Mutex<(usize, bool)>,
+    room: Condvar,
+}
+
+impl Queued {
+    fn lock(&self) -> std::sync::MutexGuard<'_, (usize, bool)> {
+        self.state
+            .lock()
+            .unwrap_or_else(std::sync::PoisonError::into_inner)
+    }
+
+    fn add(&self, bytes: usize) {
+        self.lock().0 += bytes;
+    }
+
+    fn sent(&self, bytes: usize) {
+        let mut state = self.lock();
+        state.0 = state.0.saturating_sub(bytes);
+        if state.0 <= QUEUE_LIMIT {
+            self.room.notify_all();
+        }
+    }
+
+    /// The socket's writer has ended: nothing waits for room again.
+    fn close(&self) {
+        self.lock().1 = true;
+        self.room.notify_all();
+    }
+
+    /// Until the queue is under QUEUE_LIMIT; Err once the socket's writer has ended.
+    fn wait_for_room(&self) -> io::Result<()> {
+        let state = self
+            .room
+            .wait_while(self.lock(), |(bytes, closed)| {
+                *bytes > QUEUE_LIMIT && !*closed
+            })
+            .unwrap_or_else(std::sync::PoisonError::into_inner);
+        if state.1 {
+            return Err(io::Error::from(io::ErrorKind::BrokenPipe));
+        }
+        Ok(())
+    }
 }
 
 impl Tls {
@@ -412,19 +533,20 @@ impl Tls {
         }
         let reader = socket.try_clone()?;
         let control = socket.try_clone()?;
-        let queued = Arc::new(AtomicUsize::new(0));
+        let queued = Arc::new(Queued::default());
         let (to_socket, from_tls) = std::sync::mpsc::channel::<Vec<u8>>();
         {
             let queued = queued.clone();
             let mut socket = socket;
             std::thread::spawn(move || {
                 for wire in from_tls.iter() {
-                    queued.fetch_sub(wire.len(), Ordering::SeqCst);
+                    queued.sent(wire.len());
                     if socket.write_all(&wire).is_err() {
                         let _ = socket.shutdown(Shutdown::Both);
                         break;
                     }
                 }
+                queued.close();
             });
         }
         Ok((
@@ -453,7 +575,7 @@ impl Tls {
         while connection.wants_write() {
             connection.write_tls(&mut wire)?;
         }
-        self.queued.fetch_add(wire.len(), Ordering::SeqCst);
+        self.queued.add(wire.len());
         self.to_socket
             .lock()
             .unwrap_or_else(std::sync::PoisonError::into_inner)
@@ -461,11 +583,10 @@ impl Tls {
             .map_err(|_| io::Error::from(io::ErrorKind::BrokenPipe))
     }
 
-    /// Plaintext out. Waits, without the lock, while the socket is far behind, so a slow engine slows the client.
+    /// Plaintext out. Waits, without the lock, while the socket is far behind, so a slow engine slows the client: woken
+    /// by the socket's writer as the queue drains.
     fn send(&self, plain: &[u8]) -> io::Result<()> {
-        while self.queued.load(Ordering::SeqCst) > QUEUE_LIMIT {
-            std::thread::sleep(Duration::from_millis(1));
-        }
+        self.queued.wait_for_room()?;
         let mut connection = self.lock();
         connection.writer().write_all(plain)?;
         self.flush_locked(&mut connection)
@@ -557,7 +678,6 @@ extern "system" {
         initial: i32,
         name: *const u16,
     ) -> Handle;
-    fn WaitForSingleObject(handle: Handle, milliseconds: u32) -> u32;
     fn GetOverlappedResult(
         file: Handle,
         overlapped: *mut Overlapped,
@@ -580,6 +700,15 @@ extern "system" {
         overlapped: *mut Overlapped,
     ) -> i32;
     fn CloseHandle(handle: Handle) -> i32;
+    fn WaitForMultipleObjects(
+        count: u32,
+        handles: *const Handle,
+        wait_all: i32,
+        milliseconds: u32,
+    ) -> u32;
+    fn FindFirstChangeNotificationW(path: *const u16, watch_subtree: i32, filter: u32) -> Handle;
+    fn FindNextChangeNotification(handle: Handle) -> i32;
+    fn FindCloseChangeNotification(handle: Handle) -> i32;
     fn GetCurrentProcess() -> Handle;
     fn LocalFree(memory: *mut c_void) -> *mut c_void;
 }
@@ -618,7 +747,12 @@ const ERROR_PIPE_CONNECTED: i32 = 535;
 const ERROR_OPERATION_ABORTED: i32 = 995;
 const ERROR_IO_PENDING: i32 = 997;
 const WAIT_OBJECT_0: u32 = 0;
+const WAIT_OBJECT_1: u32 = 1;
 const WAIT_TIMEOUT: u32 = 258;
+const INFINITE: u32 = 0xFFFF_FFFF;
+const FILE_NOTIFY_CHANGE_FILE_NAME: u32 = 0x0000_0001;
+const FILE_NOTIFY_CHANGE_SIZE: u32 = 0x0000_0008;
+const FILE_NOTIFY_CHANGE_LAST_WRITE: u32 = 0x0000_0010;
 
 fn last_error() -> i32 {
     io::Error::last_os_error().raw_os_error().unwrap_or(0)
@@ -652,6 +786,48 @@ impl Drop for Event {
     fn drop(&mut self) {
         // SAFETY: the handle came from CreateEventW and is closed once.
         unsafe { CloseHandle(self.0) };
+    }
+}
+
+/// A change notification on the relay folder, signalled when a file in it is made, renamed, removed or written: how
+/// `relay/current` changing (a newer relay's start, a stop) reaches a relay waiting for its next client.
+struct Watch(Handle);
+
+impl Watch {
+    fn on(dir: &Path) -> Option<Watch> {
+        use std::os::windows::ffi::OsStrExt;
+        let wide: Vec<u16> = dir
+            .as_os_str()
+            .encode_wide()
+            .chain(std::iter::once(0))
+            .collect();
+        // SAFETY: `wide` is NUL-terminated; the handle is owned by the returned value and closed once.
+        let handle = unsafe {
+            FindFirstChangeNotificationW(
+                wide.as_ptr(),
+                0,
+                FILE_NOTIFY_CHANGE_FILE_NAME
+                    | FILE_NOTIFY_CHANGE_SIZE
+                    | FILE_NOTIFY_CHANGE_LAST_WRITE,
+            )
+        };
+        (!handle.is_null() && handle as isize != -1).then_some(Watch(handle))
+    }
+
+    /// Armed again for the next change, which signals it even if it happens before the next wait.
+    fn rearm(&self) -> bool {
+        // SAFETY: a handle from FindFirstChangeNotificationW, alive while `self` is.
+        unsafe { FindNextChangeNotification(self.0) != 0 }
+    }
+}
+
+// SAFETY: a change-notification handle is a kernel object usable from any thread; one thread waits on it here.
+unsafe impl Send for Watch {}
+
+impl Drop for Watch {
+    fn drop(&mut self) {
+        // SAFETY: the handle came from FindFirstChangeNotificationW and is closed once.
+        unsafe { FindCloseChangeNotification(self.0) };
     }
 }
 
@@ -789,8 +965,14 @@ unsafe impl Send for Pipe {}
 unsafe impl Sync for Pipe {}
 
 impl Pipe {
-    /// Wait for a client, looking every few seconds whether to give up (`stop`): true once one has connected.
-    fn accept(&self, event: &Event, stop: &dyn Fn() -> bool) -> io::Result<bool> {
+    /// Wait for a client, or for `stop` to say give up: true once one has connected. `stop` is asked once now and again
+    /// each time `watch` (the relay folder) changes; without a watch, every LOOK_EVERY_MS.
+    fn accept(
+        &self,
+        event: &Event,
+        watch: Option<&Watch>,
+        stop: &dyn Fn() -> bool,
+    ) -> io::Result<bool> {
         let mut overlapped = Overlapped::on(event);
         // SAFETY: `overlapped` and its event stay alive until the operation is complete or cancelled below.
         if unsafe { ConnectNamedPipe(self.0, &mut overlapped) } == 0 {
@@ -800,9 +982,28 @@ impl Pipe {
                 error => return Err(io::Error::from_raw_os_error(error)),
             }
         }
+        let give_up = |overlapped: &mut Overlapped| {
+            let mut transferred = 0u32;
+            // SAFETY: cancel the pending connect, then wait for it to end before `overlapped` goes away.
+            unsafe {
+                CancelIoEx(self.0, overlapped);
+                GetOverlappedResult(self.0, overlapped, &mut transferred, 1);
+            }
+        };
+        // A change before the watch was made is not signalled on it: the file is read once before waiting.
+        if stop() {
+            give_up(&mut overlapped);
+            return Ok(false);
+        }
+        let handles = [event.0, watch.map_or(std::ptr::null_mut(), |watch| watch.0)];
+        let (mut count, mut wait) = match watch {
+            Some(_) => (2, INFINITE),
+            None => (1, LOOK_EVERY_MS),
+        };
+        // allow(product-polling): only where the relay folder cannot be watched: `relay/current` is then read every LOOK_EVERY_MS; a watched folder makes this an INFINITE wait on the client and the folder's change.
         loop {
-            // SAFETY: the event belongs to `overlapped`'s pending operation.
-            match unsafe { WaitForSingleObject(event.0, LOOK_EVERY_MS) } {
+            // SAFETY: both handles belong to live objects (the connect's event, the folder's watch) for the call.
+            match unsafe { WaitForMultipleObjects(count, handles.as_ptr(), 0, wait) } {
                 WAIT_OBJECT_0 => {
                     let mut transferred = 0u32;
                     // SAFETY: the operation has completed; this reads its status.
@@ -813,16 +1014,17 @@ impl Pipe {
                     }
                     return Ok(true);
                 }
-                WAIT_TIMEOUT if stop() => {
-                    let mut transferred = 0u32;
-                    // SAFETY: cancel the pending connect, then wait for it to end before `overlapped` goes away.
-                    unsafe {
-                        CancelIoEx(self.0, &mut overlapped);
-                        GetOverlappedResult(self.0, &mut overlapped, &mut transferred, 1);
+                WAIT_OBJECT_1 | WAIT_TIMEOUT => {
+                    // Armed again before the file is read, so a change after the read signals the next wait. A watch
+                    // that cannot be armed again leaves the look on its timer.
+                    if count == 2 && !watch.is_some_and(Watch::rearm) {
+                        (count, wait) = (1, LOOK_EVERY_MS);
                     }
-                    return Ok(false);
+                    if stop() {
+                        give_up(&mut overlapped);
+                        return Ok(false);
+                    }
                 }
-                WAIT_TIMEOUT => {}
                 _ => return Err(io::Error::last_os_error()),
             }
         }

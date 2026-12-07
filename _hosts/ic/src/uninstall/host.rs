@@ -299,6 +299,7 @@ pub fn remove_app_files() -> Vec<String> {
 /// Remove a file or a folder, trying again a few times: a WebView's helper processes outlive the app by a moment and
 /// hold its files until they exit. True when it is gone.
 pub fn remove_path(path: &Path, tries: u32) -> bool {
+    // allow(product-polling): retry after a removal a WebView helper's open handle refused; `tries` at most.
     for attempt in 0..tries.max(1) {
         let gone = if path.is_dir() {
             std::fs::remove_dir_all(path)
@@ -449,6 +450,7 @@ fn run_windows_uninstaller(uninstall_string: &str) -> AppRemoval {
         }
     }
     let deadline = std::time::Instant::now() + Duration::from_secs(240);
+    // allow(product-polling): the app's NSIS uninstaller hands its work to a copy of itself and exits, so there is no process to wait on; its registry entry going is read once a second, four minutes at most.
     while std::time::Instant::now() < deadline {
         if uninstall_entry("UninstallString").is_none() {
             return AppRemoval::Done;

@@ -171,6 +171,91 @@ pub fn kv_lines(text: &str) -> impl Fn(&str) -> Option<String> + '_ {
     }
 }
 
+/* WAITING ON THE EVENT RATHER THAN LOOKING ON A TIMER. Two shapes recur across the flows: waiting for another process to
+let go of a file lock, and beating a heartbeat on a thread of its own while the work it vouches for runs. Both used to
+wake on a timer to look (a `try_lock` every two seconds, a stop flag every second or less); these sleep in a blocking
+call until the event itself, or the caller's own deadline, wakes them. */
+
+/// `file`'s exclusive lock, waited for on a thread of its own that blocks in `lock()`: the holder's release wakes it,
+/// where a `try_lock` loop heard it only at its next look. `look` runs every `every` while the wait lasts (progress to
+/// draw, a stall or a deadline to judge) and answers false to give up. Ok(Some) holds the lock: a handle onto the same
+/// open file (`try_clone`), which is what took it, so dropping or unlocking it lets the lock go. Ok(None) once `look`
+/// gave up: the thread left behind lets the lock go the moment it gets it. Err when the filesystem cannot lock at all.
+pub fn lock_waiting(
+    file: &std::fs::File,
+    every: std::time::Duration,
+    look: &mut dyn FnMut() -> bool,
+) -> std::io::Result<Option<std::fs::File>> {
+    use std::sync::mpsc::RecvTimeoutError;
+    let waiter = file.try_clone()?;
+    let (taken, take) = std::sync::mpsc::channel::<std::io::Result<std::fs::File>>();
+    std::thread::spawn(move || {
+        let got = waiter.lock().map(|()| waiter);
+        // Nobody waits any more: the lock it just took goes again rather than with the process.
+        if let Err(std::sync::mpsc::SendError(Ok(file))) = taken.send(got) {
+            let _ = file.unlock();
+        }
+    });
+    // allow(product-polling): the caller's own clock while it waits (a progress line, a stall, its deadline); the release itself wakes the wait.
+    loop {
+        match take.recv_timeout(every) {
+            Ok(got) => return got.map(Some),
+            Err(RecvTimeoutError::Timeout) => {
+                if !look() {
+                    return Ok(None);
+                }
+            }
+            Err(RecvTimeoutError::Disconnected) => {
+                return Err(std::io::Error::other("the lock's waiter ended"))
+            }
+        }
+    }
+}
+
+/// `beat` every `every`, on a thread of its own, until the pulse is stopped (or dropped) or `beat` answers false. The
+/// thread sleeps in a channel receive whose timeout is the beat, so a stop is heard at once and nothing wakes between
+/// beats.
+pub struct Pulse {
+    stop: Option<std::sync::mpsc::Sender<()>>,
+    handle: Option<std::thread::JoinHandle<()>>,
+}
+
+impl Pulse {
+    pub fn start(
+        every: std::time::Duration,
+        mut beat: impl FnMut() -> bool + Send + 'static,
+    ) -> Pulse {
+        let (stop, stopped) = std::sync::mpsc::channel::<()>();
+        let handle = std::thread::spawn(move || {
+            // allow(product-polling): a heartbeat, the lease other processes read as this run still being alive; it ends the moment its run stops it.
+            while let Err(std::sync::mpsc::RecvTimeoutError::Timeout) = stopped.recv_timeout(every)
+            {
+                if !beat() {
+                    return;
+                }
+            }
+        });
+        Pulse {
+            stop: Some(stop),
+            handle: Some(handle),
+        }
+    }
+
+    /// Idempotent. Returns once the thread has ended, so no beat lands after it: a beat under way finishes first.
+    pub fn stop(&mut self) {
+        drop(self.stop.take());
+        if let Some(handle) = self.handle.take() {
+            let _ = handle.join();
+        }
+    }
+}
+
+impl Drop for Pulse {
+    fn drop(&mut self) {
+        self.stop();
+    }
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -272,6 +357,125 @@ mod tests {
         assert_eq!(base64(b"foo"), "Zm9v");
         assert_eq!(base64(b"foobar"), "Zm9vYmFy");
         assert_eq!(base64(b"schemaVersion = 1\n"), "c2NoZW1hVmVyc2lvbiA9IDEK");
+    }
+
+    #[test]
+    fn a_lock_wait_is_woken_by_the_release_itself_not_by_a_look() {
+        let dir = tempfile::tempdir().expect("tempdir");
+        let path = dir.path().join("x.lock");
+        let open = || {
+            std::fs::OpenOptions::new()
+                .create(true)
+                .truncate(false)
+                .write(true)
+                .open(&path)
+                .expect("open")
+        };
+        let holder = open();
+        holder.lock().expect("the first handle takes it");
+        let waiting = open();
+        let (sent, got) = std::sync::mpsc::channel();
+        let wait = std::thread::spawn(move || {
+            let mut looks = 0;
+            // A look an hour away: only the release can end this wait in time.
+            let held = lock_waiting(&waiting, std::time::Duration::from_secs(3600), &mut || {
+                looks += 1;
+                true
+            });
+            let _ = sent.send(());
+            (held.expect("lockable"), looks)
+        });
+        assert!(
+            got.recv_timeout(std::time::Duration::from_millis(200))
+                .is_err(),
+            "it waits while the lock is held"
+        );
+        holder.unlock().expect("unlock");
+        let (held, looks) = wait.join().expect("the wait ends");
+        assert!(held.is_some());
+        assert_eq!(looks, 0);
+        // The handle it answered holds the lock: another open is refused until it goes.
+        assert!(matches!(
+            open().try_lock(),
+            Err(std::fs::TryLockError::WouldBlock)
+        ));
+    }
+
+    #[test]
+    fn a_lock_wait_given_up_by_its_look_answers_none_and_never_keeps_the_lock() {
+        let dir = tempfile::tempdir().expect("tempdir");
+        let path = dir.path().join("x.lock");
+        let open = || {
+            std::fs::OpenOptions::new()
+                .create(true)
+                .truncate(false)
+                .write(true)
+                .open(&path)
+                .expect("open")
+        };
+        let holder = open();
+        holder.lock().expect("the first handle takes it");
+        let waiting = open();
+        let gave_up = lock_waiting(&waiting, std::time::Duration::from_millis(10), &mut || {
+            false
+        })
+        .expect("lockable");
+        assert!(gave_up.is_none());
+        drop(waiting);
+        holder.unlock().expect("unlock");
+        // The waiter left behind takes the lock as it comes free and lets it go at once.
+        let (taken, take) = std::sync::mpsc::channel();
+        let again = open();
+        std::thread::spawn(move || {
+            let _ = taken.send(again.lock().is_ok());
+        });
+        assert_eq!(
+            take.recv_timeout(std::time::Duration::from_secs(10)),
+            Ok(true)
+        );
+    }
+
+    #[test]
+    fn a_pulse_beats_until_stopped_and_never_after() {
+        let beats = std::sync::Arc::new(std::sync::atomic::AtomicUsize::new(0));
+        let counted = std::sync::Arc::clone(&beats);
+        let (beat, heard) = std::sync::mpsc::channel();
+        let mut pulse = Pulse::start(std::time::Duration::from_millis(5), move || {
+            counted.fetch_add(1, std::sync::atomic::Ordering::SeqCst);
+            let _ = beat.send(());
+            true
+        });
+        for _ in 0..3 {
+            heard
+                .recv_timeout(std::time::Duration::from_secs(10))
+                .expect("a beat");
+        }
+        pulse.stop();
+        let stopped_at = beats.load(std::sync::atomic::Ordering::SeqCst);
+        assert!(stopped_at >= 3);
+        // The thread has ended: its sender is gone, so nothing more can arrive.
+        while heard.try_recv().is_ok() {}
+        assert!(matches!(
+            heard.recv_timeout(std::time::Duration::from_millis(50)),
+            Err(std::sync::mpsc::RecvTimeoutError::Disconnected)
+        ));
+        assert_eq!(beats.load(std::sync::atomic::Ordering::SeqCst), stopped_at);
+    }
+
+    #[test]
+    fn a_pulse_whose_beat_says_stop_ends_by_itself() {
+        let (beat, heard) = std::sync::mpsc::channel();
+        let _pulse = Pulse::start(std::time::Duration::from_millis(1), move || {
+            let _ = beat.send(());
+            false
+        });
+        heard
+            .recv_timeout(std::time::Duration::from_secs(10))
+            .expect("one beat");
+        assert!(matches!(
+            heard.recv_timeout(std::time::Duration::from_secs(10)),
+            Err(std::sync::mpsc::RecvTimeoutError::Disconnected)
+        ));
     }
 
     /// The same rule as `plural` in @intentic/base/format: one tool's count must not read differently from

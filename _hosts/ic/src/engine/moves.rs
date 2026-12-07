@@ -1435,6 +1435,7 @@ fn answers(target: &Target) -> bool {
 
 fn wait_answering(target: &Target, limit: Duration) -> bool {
     let deadline = Instant::now() + limit;
+    // allow(product-polling): Docker Desktop's engine coming up says so to nobody: asked every few seconds until it answers, bounded by `limit`.
     while Instant::now() < deadline {
         if answers(target) {
             return true;
@@ -2464,27 +2465,33 @@ pub(crate) fn pipe(
     let from_err = tail_of(reader.stderr.take());
     let to_err = tail_of(writer.stderr.take());
     let moved = Arc::new(AtomicU64::new(0));
-    let finished = Arc::new(AtomicBool::new(false));
+    // When bytes last moved, in milliseconds since `began`: what the stall watch measures quiet from.
+    let began = Instant::now();
+    let moved_at = Arc::new(AtomicU64::new(0));
     let stalled = Arc::new(AtomicBool::new(false));
+    // Dropped once both sides have ended, which is how the watch below hears the copy is over.
+    let (finish, finished) = std::sync::mpsc::channel::<()>();
     let watch = {
-        let moved = Arc::clone(&moved);
-        let finished = Arc::clone(&finished);
+        let moved_at = Arc::clone(&moved_at);
         let stalled = Arc::clone(&stalled);
         let reader_id = reader.id();
         let writer_id = writer.id();
         std::thread::spawn(move || {
-            let mut last = 0u64;
-            let mut since = Instant::now();
-            while !finished.load(Ordering::SeqCst) {
-                std::thread::sleep(Duration::from_secs(2));
-                let now = moved.load(Ordering::SeqCst);
-                if now != last {
-                    last = now;
-                    since = Instant::now();
-                } else if since.elapsed() > STALL {
+            // allow(product-polling): the stall watchdog: it wakes when STALL would be up since bytes last moved (once per STALL while they flow), and the copy's end ends it at once.
+            loop {
+                let quiet = began
+                    .elapsed()
+                    .saturating_sub(Duration::from_millis(moved_at.load(Ordering::SeqCst)));
+                if quiet >= STALL {
                     stalled.store(true, Ordering::SeqCst);
                     kill_pid(reader_id);
                     kill_pid(writer_id);
+                    return;
+                }
+                if !matches!(
+                    finished.recv_timeout(STALL - quiet),
+                    Err(std::sync::mpsc::RecvTimeoutError::Timeout)
+                ) {
                     return;
                 }
             }
@@ -2511,6 +2518,7 @@ pub(crate) fn pipe(
                 break;
             }
             let done = moved.fetch_add(read as u64, Ordering::SeqCst) + read as u64;
+            moved_at.store(began.elapsed().as_millis() as u64, Ordering::SeqCst);
             if last_said.elapsed() > Duration::from_secs(2) {
                 last_said = Instant::now();
                 say(slug, step, json!({ "done": done, "total": total }));
@@ -2530,7 +2538,7 @@ pub(crate) fn pipe(
     }
     let from_status = reader.wait();
     let to_status = writer.wait();
-    finished.store(true, Ordering::SeqCst);
+    drop(finish);
     let _ = watch.join();
     let done = moved.load(Ordering::SeqCst);
     say(
@@ -2592,6 +2600,8 @@ const COPY_ATTEMPTS: u32 = 3;
 
 /// How long one image's pull onto the other engine may take: a sandbox image is gigabytes on a home connection.
 const PULL_LIMIT: Duration = Duration::from_secs(90 * 60);
+/// How often a pull says the move is alive while it downloads.
+const PULL_BEAT_EVERY: Duration = Duration::from_secs(30);
 
 /// Put `images` on `target` as they are on `source`. An image that came from a registry is pulled there by the digest
 /// it was pulled as; the rest go through `docker save | docker load`. Docker Desktop's containerd store keeps the
@@ -2671,43 +2681,21 @@ pub(crate) fn repository_of(image: &str) -> &str {
 /// the registry could not be reached or refused it: the save is what is left.
 pub(crate) fn pull_as(on: &Target, digest: &str, image: &str, slug: &str, log: &Log) -> bool {
     say(slug, "image", json!({ "pulling": image }));
-    let mut command = docker::command_on(on, &["pull", "-q", digest]);
-    command
-        .stdin(Stdio::null())
-        .stdout(Stdio::null())
-        .stderr(Stdio::piped());
-    let Ok(mut child) = command.spawn() else {
+    let command = docker::command_on(on, &["pull", "-q", digest]);
+    // Its exit heard as it happens (bounded waits on it, not on a clock), the heartbeat kept fresh meanwhile.
+    let ran = beating_with(PULL_BEAT_EVERY, heartbeat, || {
+        intentic_bounded::capture(command, PULL_LIMIT, intentic_bounded::Reach::Child)
+    });
+    let Ok(ran) = ran else {
         return false;
     };
-    let said = tail_of(child.stderr.take());
-    let started = Instant::now();
-    let mut last_beat = Instant::now();
-    let pulled = loop {
-        match child.try_wait() {
-            Ok(Some(status)) => break status.success(),
-            Ok(None) if started.elapsed() > PULL_LIMIT => {
-                kill_pid(child.id());
-                let _ = child.wait();
-                break false;
-            }
-            Ok(None) => {}
-            Err(_) => break false,
-        }
-        if last_beat.elapsed() > Duration::from_secs(30) {
-            last_beat = Instant::now();
-            heartbeat();
-        }
-        std::thread::sleep(Duration::from_secs(2));
-    };
-    let words = said
-        .recv_timeout(Duration::from_secs(5))
-        .unwrap_or_default();
+    let pulled = ran.success();
     log.line(&format!(
         "pull {digest}: {}",
         if pulled {
             "done".to_string()
         } else {
-            last_words(&words)
+            last_words(&ran.stderr)
         }
     ));
     pulled && run_on(on, &["tag", digest, image], docker::READ_LIMIT).is_ok()
@@ -3144,24 +3132,12 @@ fn beating<T>(work: impl FnOnce() -> T) -> T {
 }
 
 fn beating_with<T>(every: Duration, beat: fn(), work: impl FnOnce() -> T) -> T {
-    let done = Arc::new(AtomicBool::new(false));
-    let pulse = {
-        let done = Arc::clone(&done);
-        std::thread::spawn(move || {
-            let tick = every.min(Duration::from_secs(1));
-            let mut since = Instant::now();
-            while !done.load(Ordering::SeqCst) {
-                std::thread::sleep(tick);
-                if since.elapsed() >= every && !done.load(Ordering::SeqCst) {
-                    since = Instant::now();
-                    beat();
-                }
-            }
-        })
-    };
+    let mut pulse = crate::util::Pulse::start(every, move || {
+        beat();
+        true
+    });
     let answer = work();
-    done.store(true, Ordering::SeqCst);
-    let _ = pulse.join();
+    pulse.stop();
     answer
 }
 

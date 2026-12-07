@@ -797,36 +797,24 @@ openssl x509 -req -days 3650 -sha256 -in client.csr -CA ca.pem -CAkey ca-key.pem
 pub(super) fn write_into_distro(distro: &str, path: &str, text: &str) -> Result<(), String> {
     let script =
         format!("cat > '{path}.new' && chmod 755 '{path}.new' && mv -f '{path}.new' '{path}'");
-    let mut child = Command::new("wsl.exe")
-        .args(["-d", distro, "-u", "root", "--exec", "sh", "-c", &script])
-        .stdin(Stdio::piped())
-        .stdout(Stdio::null())
-        .stderr(Stdio::piped())
-        .spawn()
-        .map_err(|error| format!("wsl: {error}"))?;
-    if let Some(mut stdin) = child.stdin.take() {
-        stdin
-            .write_all(text.as_bytes())
-            .map_err(|error| format!("writing {path}: {error}"))?;
+    let mut command = Command::new("wsl.exe");
+    command.args(["-d", distro, "-u", "root", "--exec", "sh", "-c", &script]);
+    // Its exit heard as it happens; the text written on a thread of its own, so a WSL that never reads it cannot hold
+    // the deadline up either.
+    let ran = intentic_bounded::capture_with_input(
+        command,
+        text.as_bytes(),
+        Duration::from_secs(30),
+        intentic_bounded::Reach::Child,
+    )
+    .map_err(|error| format!("wsl: {error}"))?;
+    if ran.success() {
+        return Ok(());
     }
-    let deadline = Instant::now() + Duration::from_secs(30);
-    loop {
-        match child.try_wait() {
-            Ok(Some(status)) if status.success() => return Ok(()),
-            Ok(Some(_)) => {
-                let mut said = String::new();
-                if let Some(mut stderr) = child.stderr.take() {
-                    let _ = std::io::Read::read_to_string(&mut stderr, &mut said);
-                }
-                return Err(said.trim().to_string());
-            }
-            Ok(None) if Instant::now() < deadline => std::thread::sleep(Duration::from_millis(50)),
-            _ => {
-                let _ = child.kill();
-                return Err(format!("writing {path} into {distro} did not finish"));
-            }
-        }
+    if ran.timed_out {
+        return Err(format!("writing {path} into {distro} did not finish"));
     }
+    Err(ran.stderr.trim().to_string())
 }
 
 /// `remote` out of the distro into `local`, tried twice: on rog (2026-10-10) the first `cat` after a fresh import's
@@ -1037,6 +1025,7 @@ fn wait_for_engine(
     let deadline = Instant::now() + limit;
     let mut another_keeper = false;
     let mut relaunched = false;
+    // allow(product-polling): dockerd inside the distro answering on its TCP port has no signal to wait on from Windows; asked every two seconds, with the keeper's exit checked each round, bounded by `limit`.
     while Instant::now() < deadline {
         if engine_answers(record) {
             return Ok(());

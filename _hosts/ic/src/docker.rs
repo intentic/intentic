@@ -1308,6 +1308,7 @@ fn pull_retrying(
 ) -> std::result::Result<(), PullStop> {
     let mut cleared_login = false;
     let mut attempt = 0;
+    // allow(product-polling): retry backoff after a download the network broke, PULL_ATTEMPTS at most.
     loop {
         attempt += 1;
         let pulled = once()?;

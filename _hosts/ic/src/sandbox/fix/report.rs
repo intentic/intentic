@@ -317,8 +317,28 @@ impl Poster {
             let mut waiting: HashMap<String, Pending> = HashMap::new();
             let mut last: HashMap<String, (Instant, Stage)> = HashMap::new();
             let mut open = true;
+            // allow(product-polling): the platform's same-stage rate limit (SAME_STAGE_GAP): the poster sleeps only until the next coalesced report is due, and blocks on the queue when nothing waits.
             while open || !waiting.is_empty() {
-                match rx.recv_timeout(Duration::from_millis(200)) {
+                let now = Instant::now();
+                let soonest = next_due(
+                    waiting
+                        .iter()
+                        .map(|(sandbox, report)| (sandbox.as_str(), report.stage)),
+                    &last,
+                    now,
+                );
+                let received = match soonest {
+                    // Nothing waits: asleep on the queue until the next report, or its end.
+                    None => rx.recv().map_err(|_| RecvTimeoutError::Disconnected),
+                    Some(wait) if wait.is_zero() => Err(RecvTimeoutError::Timeout),
+                    Some(wait) if open => rx.recv_timeout(wait),
+                    // The queue is closed, and a coalesced report is still held for the gap.
+                    Some(wait) => {
+                        std::thread::sleep(wait);
+                        Err(RecvTimeoutError::Timeout)
+                    }
+                };
+                match received {
                     Ok(report) => {
                         waiting.insert(report.target.sandbox.clone(), report);
                     }
@@ -327,11 +347,8 @@ impl Poster {
                 }
                 let due: Vec<String> = waiting
                     .iter()
-                    .filter(|(sandbox, report)| match last.get(*sandbox) {
-                        None => true,
-                        Some((at, stage)) => {
-                            *stage != report.stage || at.elapsed() >= SAME_STAGE_GAP
-                        }
+                    .filter(|(sandbox, report)| {
+                        due_in(last.get(sandbox.as_str()), report.stage, Instant::now()).is_zero()
                     })
                     .map(|(sandbox, _)| sandbox.clone())
                     .collect();
@@ -367,6 +384,28 @@ impl Poster {
             let _ = done.recv_timeout(SAME_STAGE_GAP + POST_LIMIT + Duration::from_secs(1));
         }
     }
+}
+
+/// How long until a report of `stage` may go, after the last post for its sandbox (`last`, None before any): at once
+/// for a sandbox's first report or a change of stage, and SAME_STAGE_GAP after the last post within the same stage.
+/// Pure.
+fn due_in(last: Option<&(Instant, Stage)>, stage: Stage, now: Instant) -> Duration {
+    match last {
+        None => Duration::ZERO,
+        Some((_, posted)) if *posted != stage => Duration::ZERO,
+        Some((at, _)) => SAME_STAGE_GAP.saturating_sub(now.saturating_duration_since(*at)),
+    }
+}
+
+/// The soonest any waiting report may go: None when nothing waits, so the poster sleeps until one arrives. Pure.
+fn next_due<'a>(
+    waiting: impl Iterator<Item = (&'a str, Stage)>,
+    last: &HashMap<String, (Instant, Stage)>,
+    now: Instant,
+) -> Option<Duration> {
+    waiting
+        .map(|(sandbox, stage)| due_in(last.get(sandbox), stage, now))
+        .min()
 }
 
 fn post(report: &Pending) {
@@ -419,6 +458,7 @@ pub fn until_taken(
     mut pause: impl FnMut(Duration),
 ) -> Delivery {
     let mut delivery = send();
+    // allow(product-polling): retry backoff after a post the platform did not answer, bounded by `pauses`.
     for wait in pauses {
         if delivery != Delivery::Unanswered {
             break;
@@ -468,6 +508,45 @@ pub fn emit(line: &str) {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn a_report_is_due_at_once_on_a_new_stage_and_after_the_gap_within_one() {
+        let now = Instant::now();
+        assert_eq!(due_in(None, Stage::Fixing, now), Duration::ZERO);
+        let just = (now, Stage::Fixing);
+        assert_eq!(due_in(Some(&just), Stage::Done, now), Duration::ZERO);
+        assert_eq!(due_in(Some(&just), Stage::Fixing, now), SAME_STAGE_GAP);
+        let later = now + SAME_STAGE_GAP;
+        assert_eq!(due_in(Some(&just), Stage::Fixing, later), Duration::ZERO);
+    }
+
+    #[test]
+    fn the_poster_sleeps_on_its_queue_when_nothing_waits_and_until_the_soonest_report_otherwise() {
+        let now = Instant::now();
+        let mut last = HashMap::new();
+        assert_eq!(next_due(std::iter::empty(), &last, now), None);
+        last.insert("a".to_string(), (now, Stage::Fixing));
+        last.insert(
+            "b".to_string(),
+            (now - Duration::from_millis(1500), Stage::Fixing),
+        );
+        assert_eq!(
+            next_due(
+                [("a", Stage::Fixing), ("b", Stage::Fixing)].into_iter(),
+                &last,
+                now
+            ),
+            Some(Duration::from_millis(500))
+        );
+        assert_eq!(
+            next_due(
+                [("a", Stage::Fixing), ("c", Stage::Checking)].into_iter(),
+                &last,
+                now
+            ),
+            Some(Duration::ZERO)
+        );
+    }
 
     /* RFC 4231's own vectors: a hand-rolled HMAC is only as good as the test that pins it. */
     #[test]
