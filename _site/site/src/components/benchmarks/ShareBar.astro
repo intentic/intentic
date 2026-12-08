@@ -1,0 +1,88 @@
+---
+/* THE SHARE ROW under a result's poster: copy the address, post it where developers read, or take the card itself.
+   Each network is a link to its own compose page with the address and the post's words filled in, so the row works
+   with no script; share.ts adds copying and, on a touch device, the system's share sheet. The card is the PNG the build
+   draws beside the page (scripts/og-bench.mjs), the same picture a post unfurls to. */
+import { type SharePost, shareCopy } from "@intentic/site-content/benchmarks";
+import { held } from "../../lib/design/copy-budgets";
+
+interface Props {
+    post: SharePost;
+    /** The card's path on this site, for the download. */
+    image: string;
+    /** The downloaded file's name. */
+    imageName: string;
+}
+
+const { post, image, imageName } = Astro.props;
+const where = "ShareBar";
+held("label", shareCopy.label, where);
+for (const label of [shareCopy.copy, shareCopy.copied, shareCopy.native, shareCopy.image, ...shareCopy.networks.map((network) => network.label)]) {
+    held("action", label, where);
+}
+---
+
+<div class="share" data-share data-url={post.url} data-title={post.title} data-text={post.post}>
+    <p class="eyebrow eyebrow-bare share-label">{shareCopy.label}</p>
+    <div class="share-actions">
+        <button type="button" class="btn btn-sm" data-share-native hidden>{shareCopy.native}</button>
+        <button type="button" class="btn btn-sm" data-share-copy data-label={shareCopy.copy} data-copied={shareCopy.copied}>{shareCopy.copy}</button>
+        {
+            shareCopy.networks.map((network) => (
+                <a class="share-link" href={network.href(post)} target="_blank" rel="noopener" data-network={network.id}>
+                    {network.label}
+                </a>
+            ))
+        }
+        <a class="share-link" href={image} download={imageName}>{shareCopy.image}</a>
+    </div>
+    <span class="sr-only" aria-live="polite" data-share-status></span>
+</div>
+
+<script>
+    import { startShare } from "./share";
+    startShare();
+</script>
+
+<style>
+    .share {
+        display: flex;
+        flex-wrap: wrap;
+        align-items: center;
+        justify-content: space-between;
+        gap: 1rem 2rem;
+        margin-top: 1.5rem;
+    }
+    .share-label {
+        margin: 0;
+    }
+    .share-actions {
+        display: flex;
+        flex-wrap: wrap;
+        align-items: center;
+        gap: 0.5rem 1.5rem;
+    }
+    .share-actions .btn {
+        margin-right: 0.25rem;
+    }
+    .share-link {
+        font-size: 0.875rem;
+        font-weight: var(--font-weight-medium);
+        color: var(--color-link);
+        text-decoration: none;
+        transition: color var(--motion-quick) var(--ease-smooth);
+    }
+    .share-link:hover,
+    .share-link:focus-visible {
+        color: var(--color-gold-bright);
+        text-decoration: underline;
+        text-underline-offset: 0.2em;
+    }
+
+    @media (max-width: 40rem) {
+        .share {
+            flex-direction: column;
+            align-items: flex-start;
+        }
+    }
+</style>

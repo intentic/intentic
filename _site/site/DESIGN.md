@@ -178,6 +178,7 @@ Every drawn diagram is built from five parts.
 - The still frame (reduced motion, no script, a screenshot) is every wire drawn and the last node lit: the process, finished.
 - A figure inside a link holds no Tips: a tap has to mean one thing. The compact Flow refuses them and keeps its caption for screen readers only.
 - Every figure is a `<figure>` with a caption of at most 14 words, and a screen reader reads it as a list of its nodes.
+- A figure people will screenshot (a measured result) carries its signature on the frame's bottom rule (`benchmarks/Signature.astro`: the lotus, the address it lives at, whose method and runs, the date), so a crop of the frame still says whose numbers these are. A result worth posting gets a page of its own whose first screen is its poster (`benchmarks/ResultPoster.astro`, a Stage with the head inside the frame), because a link unfurls to its page's card and a `#fragment` never reaches one.
 - The temple is the site's only metaphor ([landing-blueprint.md](../../docs/marketing/landing-blueprint.md)). Diagrams are literal.
 
 ## Band compositions

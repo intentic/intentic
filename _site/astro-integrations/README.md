@@ -34,7 +34,9 @@ flowchart LR
 - [src/docs-search.mjs](src/docs-search.mjs) — splits built docs pages into heading-led search blocks.
 - [src/html-to-markdown.mjs](src/html-to-markdown.mjs) — the HTML parser and Markdown writer both integrations share.
 - [src/git-lastmod.mjs](src/git-lastmod.mjs) — URL to source files to last commit date.
-- [src/og-images.mjs](src/og-images.mjs) — the OpenGraph card integration: og: tags in, PNG beside the page out.
+- [src/og-images.mjs](src/og-images.mjs) — the OpenGraph card integration: og: tags in, PNG beside the page out. A page
+  that is shared as figures rather than words also writes `<meta name="intentic:og-card">` with JSON, which reaches
+  the site's `render` as `card`.
 
 ## Commands
 

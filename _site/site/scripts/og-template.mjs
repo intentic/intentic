@@ -9,10 +9,16 @@
 
 import { existsSync, readFileSync } from "node:fs";
 import { fileURLToPath } from "node:url";
+import { BENCH_CARD, benchCard } from "./og-bench.mjs";
 
 // Resolved from this file, not process.cwd(), so the assets are found however the build was invoked.
 const REGULAR = fileURLToPath(new URL("./fonts/Inter-Regular.ttf", import.meta.url));
 const BOLD = fileURLToPath(new URL("./fonts/Inter-Bold.ttf", import.meta.url));
+// The site's display face, for the cards that set a claim in it (og-bench.mjs). Static instances of the variable webfont
+// under public/fonts/ (its license is public/fonts/lora-OFL.txt), cut at 400 and 500 with fontTools' instancer, because
+// satori reads neither WOFF2 nor a variable font's axes.
+const LORA = fileURLToPath(new URL("./fonts/Lora-Regular.ttf", import.meta.url));
+const LORA_MEDIUM = fileURLToPath(new URL("./fonts/Lora-Medium.ttf", import.meta.url));
 const BOARD = fileURLToPath(new URL("./og/board-light.png", import.meta.url));
 const MARK = fileURLToPath(new URL("./og/mark.png", import.meta.url));
 
@@ -54,6 +60,12 @@ export function ogFonts() {
     return [
         { name: "Inter", data: readFileSync(REGULAR), weight: 400, style: "normal" },
         { name: "Inter", data: readFileSync(BOLD), weight: 700, style: "normal" },
+        ...(existsSync(LORA) && existsSync(LORA_MEDIUM)
+            ? [
+                  { name: "Lora", data: readFileSync(LORA), weight: /** @type {const} */ (400), style: /** @type {const} */ ("normal") },
+                  { name: "Lora", data: readFileSync(LORA_MEDIUM), weight: /** @type {const} */ (500), style: /** @type {const} */ ("normal") },
+              ]
+            : []),
     ];
 }
 
@@ -167,14 +179,18 @@ let shadow;
  * @param {OgTools} tools
  * @returns {Promise<OgNode>}
  */
-export async function ogCard({ pathname, title, description }, tools) {
+export async function ogCard({ pathname, title, description, card }, tools) {
+    pictures ??= { board: dataUri(BOARD), mark: dataUri(MARK) };
+    // A page that hands over its figures (the benchmark pages) is shared as those figures, not as the product shot.
+    if (card !== undefined) {
+        return benchCard(BENCH_CARD.parse(card), pictures.mark);
+    }
     const landing = LANDING.has(routeOf(pathname));
     // The platform renders the page title as the link's own heading, directly under this picture. Repeating it here
     // spends the card's only headline on a sentence the reader is already being shown, so the landing card says the
     // one thing nothing else on the post says.
     const headline = landing ? "More work. Less AI waste. Same subscriptions." : title;
     const sub = landing ? "A workspace for coding agents." : description;
-    pictures ??= { board: dataUri(BOARD), mark: dataUri(MARK) };
     const { board, mark } = pictures;
     const windowShadowLayer = board === undefined ? undefined : await (shadow ??= windowShadow(tools));
 

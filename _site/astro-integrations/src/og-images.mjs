@@ -21,6 +21,9 @@ const IN_FLIGHT = Math.max(2, Math.min(8, availableParallelism()));
 /** The og: tags a card is drawn from, in the page's <head>; Astro writes `property` before `content`. */
 const OG_META = /<meta\s+property="og:(title|description|url|image)"\s+content="([^"]*)"/giu;
 
+/** What a page hands its own card beyond the og: tags: one JSON value, for a card drawn from figures rather than words. */
+const CARD_META = /<meta\s+name="intentic:og-card"\s+content="([^"]*)"/iu;
+
 const NAMED_ENTITIES = /** @type {Record<string, string>} */ ({ amp: "&", lt: "<", gt: ">", quot: '"', apos: "'" });
 
 /**
@@ -39,9 +42,10 @@ function decodeAttribute(value) {
 
 /**
  * The first og:title, og:description, og:url and og:image in the page's <head>, decoded. A description that only repeats
- * the title is dropped, so a card never says the same sentence twice.
+ * the title is dropped, so a card never says the same sentence twice. `card` is the page's `intentic:og-card` JSON,
+ * parsed; a page that writes one that does not parse fails here rather than shipping a card drawn without it.
  * @param {string} html
- * @returns {{ title: string | undefined, description: string | undefined, url: string | undefined, image: string | undefined }}
+ * @returns {{ title: string | undefined, description: string | undefined, url: string | undefined, image: string | undefined, card: unknown }}
  */
 export function readOgTags(html) {
     const headEnd = html.indexOf("</head>");
@@ -54,7 +58,17 @@ export function readOgTags(html) {
         }
     }
     const { title, description, url, image } = tags;
-    return { title, description: description === title ? undefined : description, url, image };
+    const cardText = CARD_META.exec(head)?.[1];
+    /** @type {unknown} */
+    let card;
+    if (cardText !== undefined) {
+        try {
+            card = JSON.parse(decodeAttribute(cardText));
+        } catch (error) {
+            throw new Error(`The intentic:og-card of ${url ?? "a page"} is not JSON: ${error instanceof Error ? error.message : String(error)}`, { cause: error });
+        }
+    }
+    return { title, description: description === title ? undefined : description, url, image, card };
 }
 
 /** @param {string} file */
@@ -132,7 +146,12 @@ export function ogImages({ width, height, fonts, render }) {
                         throw new Error(`The og:image in ${htmlFile} (${tags.image}) is not where its card is written (${relative}).`);
                     }
 
-                    const node = await render({ pathname, title: tags.title, description: tags.description, url: tags.url }, tools);
+                    /** @type {import("./og-images.d.ts").OgPage} */
+                    const ogPage = { pathname, title: tags.title, description: tags.description, url: tags.url };
+                    if (tags.card !== undefined) {
+                        ogPage.card = tags.card;
+                    }
+                    const node = await render(ogPage, tools);
                     await writeFile(pngFile, await rasterize(node, { width, height }));
                     drawn += 1;
                 });

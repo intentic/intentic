@@ -19,11 +19,14 @@ interface Props {
     caption?: string;
     /** Where the field's figures come from, linked after the caption: CC BY asks for the link. */
     source?: { label: string; href: string };
+    /** The result's own page, where it is shared from: a link at the end of the chart's head. */
+    share?: { label: string; href: string };
     class?: string;
 }
 
-const { standing, unit, title, note, oursTip, caption, source, class: className } = Astro.props;
+const { standing, unit, title, note, oursTip, caption, source, share: shareLink, class: className } = Astro.props;
 held("caption", caption, `FieldChart "${title}"`);
+held("action", shareLink?.label, `FieldChart "${title}"`);
 const format = unit === "tokens" ? tokensK : dollars;
 const max = Math.max(...standing.bars.map((bar) => bar.high ?? bar.value));
 const share = (value: number) => (value / max).toFixed(4);
@@ -37,6 +40,13 @@ const spoken = (bar: FieldStanding["bars"][number]) =>
     <div class="field-head">
         <p class="field-title">{title}</p>
         {note && <p class="field-note">{note}</p>}
+        {
+            shareLink && (
+                <a href={shareLink.href} class="link field-share">
+                    {shareLink.label} →
+                </a>
+            )
+        }
     </div>
     <ul class="field-legend" aria-hidden="true">
         <li data-kind="ours">{fieldNames.ours}</li>
@@ -103,6 +113,10 @@ const spoken = (bar: FieldStanding["bars"][number]) =>
         font-family: var(--font-display);
         font-size: 1.125rem;
         color: var(--role-display-ink);
+    }
+    .field-share {
+        margin-left: auto;
+        font-size: 0.8125rem;
     }
     .field-note {
         margin: 0;

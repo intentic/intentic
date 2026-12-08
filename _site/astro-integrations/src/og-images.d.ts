@@ -21,6 +21,8 @@ export interface OgPage {
     /** Absent when the page has none, or when it only repeats the title. */
     description?: string | undefined;
     url: string;
+    /** The page's `<meta name="intentic:og-card">`, parsed: figures for a card drawn from them. Absent on most pages. */
+    card?: unknown;
 }
 
 export interface OgTools {
@@ -43,6 +45,8 @@ export function readOgTags(html: string): {
     description: string | undefined;
     url: string | undefined;
     image: string | undefined;
+    /** The `intentic:og-card` JSON, parsed. */
+    card: unknown;
 };
 
 /** Draw a PNG card beside every built page whose og:image is its own card URL (`ogImageUrl`). */

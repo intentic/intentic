@@ -2,6 +2,7 @@
 import "../styles/global.css";
 import { getPageMeta } from "@intentic/site-content/page-meta";
 import { ORG_DESCRIPTION, ORG_NAME, ORG_TAGLINE, SITE_URL } from "@intentic/site-content/site";
+import type { BenchCard } from "@intentic/site-content/benchmarks";
 import type { BreadcrumbEntry, FaqEntry } from "@intentic/site-content/structured-data";
 import { buildPageGraph } from "@intentic/site-content/structured-data";
 import { lastModForUrl, ogImageUrl } from "@intentic/astro-integrations";
@@ -15,6 +16,8 @@ interface Props {
     title?: string;
     description?: string;
     ogImage?: string;
+    /** Figures for the page's own OpenGraph card, drawn by scripts/og-template.mjs instead of the product card. */
+    ogCard?: BenchCard;
     /** Breadcrumbs emit BreadcrumbList metadata and mark the page as an article. */
     breadcrumbs?: BreadcrumbEntry[];
 /* Date published is for templated pages absent from page-meta.ts. */
@@ -107,6 +110,7 @@ const cfBeaconToken = import.meta.env.CF_BEACON_TOKEN;
         <meta property="og:image:width" content="1200" />
         <meta property="og:image:height" content="628" />
         <meta property="og:image:alt" content={title} />
+        {Astro.props.ogCard !== undefined && <meta name="intentic:og-card" content={JSON.stringify(Astro.props.ogCard)} />}
         {isArticle && datePublished && <meta property="article:published_time" content={datePublished} />}
         {isArticle && dateModified && <meta property="article:modified_time" content={dateModified} />}
 

@@ -39,7 +39,17 @@ test("og: tags are read from <head> only, decoded as a browser would, first one 
         description: undefined,
         url: "https://example.test/docs/",
         image: "https://example.test/docs/index.png",
+        card: undefined,
     });
+});
+
+test("a page's intentic:og-card is read as JSON, decoded as a browser would, and a broken one fails", () => {
+    const card = { kind: "bench", claim: "A \u201chi\u201d & more", bars: [{ share: 0.5 }] };
+    const attribute = JSON.stringify(card).replaceAll("&", "&amp;").replaceAll('"', "&quot;");
+    const html = `<html><head><meta property="og:title" content="T"><meta name="intentic:og-card" content="${attribute}"></head></html>`;
+    expect(readOgTags(html).card).toEqual(card);
+    expect(readOgTags(page({ title: "No card" })).card).toBeUndefined();
+    expect(() => readOgTags(`<html><head><meta name="intentic:og-card" content="{not json"></head></html>`)).toThrow("is not JSON");
 });
 
 test("a description that only repeats the title is dropped", () => {
@@ -67,6 +77,15 @@ test("cards are drawn beside the pages that name their own card, and only those"
     );
     // A page whose og:image is a shared picture has asked for no card of its own.
     await writeFile(join(root, "elsewhere/index.html"), page({ title: "Elsewhere", url: `${site}/elsewhere/`, image: `${site}/logo.png` }));
+    // A page with figures for its card hands them over with its tags.
+    await mkdir(join(root, "figures"));
+    await writeFile(
+        join(root, "figures/index.html"),
+        page({ title: "Figures", url: `${site}/figures/`, image: `${site}/figures/index.png` }).replace(
+            "</head>",
+            `<meta name="intentic:og-card" content="{&quot;kind&quot;:&quot;bench&quot;}"></head>`,
+        ),
+    );
     // The 404 page is written flat, as dist/404.html, and its card beside it as dist/404.png.
     await writeFile(join(root, "404.html"), page({ title: "Not found", url: `${site}/404/`, image: `${site}/404.png` }));
 
@@ -87,22 +106,23 @@ test("cards are drawn beside the pages that name their own card, and only those"
     await integration.hooks["astro:build:done"]?.(
         unstubbed("Astro build", {
             dir: pathToFileURL(`${root}/`),
-            pages: [{ pathname: "docs/" }, { pathname: "elsewhere/" }, { pathname: "404/" }],
+            pages: [{ pathname: "docs/" }, { pathname: "elsewhere/" }, { pathname: "figures/" }, { pathname: "404/" }],
             logger: unstubbed("Astro logger", { info, warn: jest.fn() }),
         }),
     );
 
-    expect(seen.map((card) => card.pathname).toSorted()).toEqual(["404/", "docs/"]);
-    expect(seen.find((card) => card.pathname === "docs/")).toEqual({
+    expect(seen.map((card) => card.pathname).toSorted()).toEqual(["404/", "docs/", "figures/"]);
+    expect(seen.find((card) => card.pathname === "docs/")).toStrictEqual({
         pathname: "docs/",
         title: "Docs & more",
         description: "Read these",
         url: `${site}/docs/`,
     });
+    expect(seen.find((card) => card.pathname === "figures/")?.card).toEqual({ kind: "bench" });
     expect([...(await readFile(join(root, "docs/index.png"))).subarray(0, 4)]).toEqual(PNG_SIGNATURE);
     expect([...(await readFile(join(root, "404.png"))).subarray(0, 4)]).toEqual(PNG_SIGNATURE);
     expect(await stat(join(root, "elsewhere/index.png")).catch(() => undefined)).toBeUndefined();
-    expect(info).toHaveBeenCalledWith("2 OpenGraph cards drawn.");
+    expect(info).toHaveBeenCalledWith("3 OpenGraph cards drawn.");
 });
 
 test("a page that names its own card but has no og:title fails the build", async () => {

@@ -1,6 +1,7 @@
 import { readdirSync, readFileSync, statSync } from "node:fs";
 import { join, relative } from "node:path";
-import { benchmarksPage, measuredBand, standing } from "@intentic/site-content/benchmarks";
+import { benchmarksPage, measuredBand, overviewCard, resultCard, resultPage, shareableResults, standing } from "@intentic/site-content/benchmarks";
+import { BENCH_CARD } from "../../../scripts/og-bench.mjs";
 import { BENCH_RUNS, benchFigures, median } from "./figures";
 
 // The receipts themselves, read the way receipts.ts reads them at build: every figure below comes from them.
@@ -75,6 +76,43 @@ describe("benchmark figures", () => {
         const page = benchmarksPage(figures, { measured: "30 November 2026 to 1 December 2026", published: "12 November 2026" });
         expect(page.hello.heading).toBe("A “hi”: level with Paseo for the fewest tokens.");
         expect(page.method.rows.some((row) => row.label === "Experiments")).toBe(true);
+    });
+
+    test("each shareable result has an address of its own, and its claim is phrased from the figures", () => {
+        const results = shareableResults(figures);
+        expect(results.map((result) => result.path)).toEqual([
+            "/benchmarks/ademark/hello-tax/",
+            "/benchmarks/ademark/real-prompt/",
+            "/benchmarks/ademark/cost/",
+        ]);
+        expect(results.map((result) => `${result.figure.value}${result.figure.suffix} ${result.claim}`)).toEqual([
+            "42% fewer tokens than Claude Code for a “hi”.",
+            "56% fewer tokens than Claude Code on a real prompt.",
+            "50% cheaper than Claude Code per real prompt.",
+        ]);
+        expect(results.map((result) => result.placing)).toEqual([
+            "Among the 13 ADEs ADEMark measured: level with Paseo for the fewest.",
+            "Among the 13 ADEs ADEMark measured: the second fewest.",
+            "Among the 13 ADEs ADEMark measured: the cheapest.",
+        ]);
+    });
+
+    test("a result's page keeps the test intentic is behind on in view", () => {
+        const page = resultPage(figures, "hello-tax");
+        expect(page.more.tiles.map((tile) => tile.eyebrow)).toEqual(["B3 · Real prompt", "B3 · Cost", "C1 · Orchestrated build"]);
+        expect(page.more.tiles.at(-1)).toMatchObject({ behind: true, figure: { value: 28, suffix: "%" }, href: "/benchmarks/#build" });
+    });
+
+    test("the social cards carry the page's figures and parse as the card script reads them", () => {
+        const cost = shareableResults(figures).find((result) => result.id === "cost")!;
+        const card = resultCard(cost, "1 December 2026");
+        expect(card.chart.bars[0]).toMatchObject({ name: "intentic", value: "$0.104", kind: "ours" });
+        expect(Math.max(...card.chart.bars.map((bar) => bar.share))).toBe(1);
+        expect(card.chart.ref).toBeCloseTo(0.21 / 0.287, 2);
+        expect(card.signature.url).toBe("intentic.dev/benchmarks/ademark/cost/");
+        expect(BENCH_CARD.parse(JSON.parse(JSON.stringify(card)))).toEqual(card);
+        expect(overviewCard(figures, "1 December 2026").figures.map((figure) => figure.value)).toEqual(["42%", "56%", "50%"]);
+        expect(() => BENCH_CARD.parse({ kind: "bench" })).toThrow();
     });
 
     test("the runs the pages quote are all in the receipts", () => {

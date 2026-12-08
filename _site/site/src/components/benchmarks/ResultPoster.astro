@@ -1,0 +1,119 @@
+---
+/* ONE RESULT AS A POSTER: the thing a reader screenshots or a link unfurls to, so everything it needs is inside the
+   frame. The lockup and the test's name on the top rule; the figure at display size with the claim it belongs to; where
+   that places intentic in ADEMark's field, and the field itself with intentic lit; the signature on the bottom rule. The
+   social card (scripts/og-bench.mjs) is the same composition at 1200×628, drawn from the same `ShareableResult`.
+   The figure is set, not counted: a poster is read as a still, and a screenshot taken mid-count would lie. */
+import type { ShareableResult } from "@intentic/site-content/benchmarks";
+import { held } from "../../lib/design/copy-budgets";
+import Corners from "../Corners.astro";
+import Lotus from "../Lotus.astro";
+import FieldChart from "./FieldChart.astro";
+import Signature from "./Signature.astro";
+
+interface Props {
+    result: ShareableResult;
+    /** When the runs were made, written out. */
+    measured: string;
+}
+
+const { result, measured } = Astro.props;
+const where = `ResultPoster "${result.id}"`;
+held("eyebrow", result.eyebrow, where);
+held("heading", `${result.figure.value}${result.figure.suffix} ${result.claim}`, where);
+held("lede", result.placing, where);
+const headingId = `${result.id}-claim`;
+---
+
+<article class="frame poster" aria-labelledby={headingId}>
+    <Corners />
+    <header class="poster-top">
+        <span class="lockup poster-lockup"><Lotus size="md" /><span class="wordmark">intentic</span></span>
+        <p class="eyebrow eyebrow-bare poster-eyebrow">{result.eyebrow}</p>
+    </header>
+    <div class="poster-body">
+        <div class="poster-claim">
+            <h1 id={headingId} class="poster-heading">
+                <span class="poster-figure">{result.figure.value}{result.figure.suffix}</span>
+                <span class="poster-words">{result.claim}</span>
+            </h1>
+            <p class="poster-placing">{result.placing}</p>
+        </div>
+        <FieldChart standing={result.chart.standing} unit={result.chart.unit} title={result.chart.title} note={result.chart.note} class="poster-chart" />
+    </div>
+    <Signature path={result.path} measured={measured} />
+</article>
+
+<style>
+    .poster {
+        container-type: inline-size;
+        padding: clamp(1.25rem, 3.2vw, 2.5rem) clamp(1.25rem, 3.6vw, 2.75rem);
+    }
+    .poster-top {
+        display: flex;
+        flex-wrap: wrap;
+        align-items: center;
+        justify-content: space-between;
+        gap: 0.75rem 1.5rem;
+    }
+    .poster-lockup {
+        --wordmark-size: 1.375rem;
+    }
+    .poster-eyebrow {
+        margin: 0;
+    }
+
+    .poster-body {
+        display: grid;
+        grid-template-columns: minmax(0, 1fr);
+        gap: 2.25rem;
+        padding-block: clamp(1.75rem, 4cqi, 2.75rem);
+    }
+    @container (min-width: 50rem) {
+        .poster-body {
+            grid-template-columns: minmax(0, 5fr) minmax(0, 7fr);
+            align-items: center;
+            gap: clamp(2.5rem, 6cqi, 4.5rem);
+        }
+    }
+
+    .poster-heading {
+        margin: 0;
+        font-family: var(--font-display);
+        font-weight: 400;
+        color: var(--role-display-ink);
+    }
+    /* The figure is the poster's headline: the largest type on the site, at a size that still reads in a feed's thumbnail. */
+    .poster-figure {
+        display: block;
+        margin-left: -0.04em;
+        font-size: clamp(5.5rem, 19cqi, 10.5rem);
+        font-weight: var(--font-weight-medium);
+        line-height: 0.88;
+        letter-spacing: -0.035em;
+        font-variant-numeric: lining-nums;
+    }
+    .poster-words {
+        display: block;
+        max-width: 18ch;
+        margin-top: 1.125rem;
+        font-size: clamp(1.625rem, 4cqi, 2.375rem);
+        line-height: 1.16;
+        text-wrap: balance;
+    }
+    .poster-placing {
+        max-width: 30ch;
+        margin: 1.25rem 0 0;
+        font-size: var(--text-lede);
+        line-height: 1.5;
+        color: var(--color-muted);
+    }
+    @container (min-width: 50rem) {
+        .poster-figure {
+            font-size: clamp(6rem, 13.5cqi, 10.5rem);
+        }
+        .poster-words {
+            font-size: clamp(1.75rem, 3cqi, 2.375rem);
+        }
+    }
+</style>

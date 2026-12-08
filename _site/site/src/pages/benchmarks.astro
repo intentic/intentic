@@ -3,7 +3,7 @@
    method's differences and every receipt. Every figure is worked out at build from the bench's own files
    (lib/benchmarks/receipts.ts), and every sentence that quotes one is phrased from it (site-content/benchmarks.ts). The
    test intentic is behind on (C1) is here at full weight: a benchmark page that drops its losses proves nothing. */
-import { BENCHMARKS_PATH, benchmarksPage } from "@intentic/site-content/benchmarks";
+import { BENCHMARKS_PATH, benchmarksPage, overviewCard, type ResultId } from "@intentic/site-content/benchmarks";
 import BaseLayout from "../layouts/BaseLayout.astro";
 import Corners from "../components/Corners.astro";
 import Footer from "../components/Footer.astro";
@@ -11,6 +11,7 @@ import Nav from "../components/Nav.astro";
 import FieldChart from "../components/benchmarks/FieldChart.astro";
 import PairedBars from "../components/benchmarks/PairedBars.astro";
 import RunsPlot from "../components/benchmarks/RunsPlot.astro";
+import Signature from "../components/benchmarks/Signature.astro";
 import Band from "../components/kit/Band.astro";
 import SectionHead from "../components/kit/SectionHead.astro";
 import Stat from "../components/kit/Stat.astro";
@@ -22,6 +23,8 @@ const copy = benchmarksPage(f, {
     measured: `${formatReleaseDate(f.build.measured.from)} to ${formatReleaseDate(f.build.measured.to)}`,
     published: formatReleaseDate(f.field.published),
 });
+const lastRun = formatReleaseDate(f.build.measured.to);
+const shareOf = (id: ResultId) => ({ label: copy.share.label, href: copy.share.path(id) });
 const anatomyGroups = Object.entries(copy.anatomy.segments).map(([key, label]) => ({
     label,
     ours: f.anatomy.ours[key] ?? 0,
@@ -33,7 +36,7 @@ const buildRows = (pick: "minutes" | "usd") => [
 ];
 ---
 
-<BaseLayout breadcrumbs={[{ name: "Benchmarks", path: BENCHMARKS_PATH }]}>
+<BaseLayout breadcrumbs={[{ name: "Benchmarks", path: BENCHMARKS_PATH }]} ogCard={overviewCard(f, lastRun)}>
     <Nav />
     <main class="flex-1 benchmarks">
         <section class="page-hero">
@@ -63,7 +66,15 @@ const buildRows = (pick: "minutes" | "usd") => [
             <SectionHead slot="head" id="hello-heading" eyebrow={copy.hello.eyebrow} heading={copy.hello.heading} lede={copy.hello.lede} tip={copy.hello.tip} />
             <div class="frame bench-exhibit">
                 <Corners />
-                <FieldChart standing={f.hello.field} unit="tokens" title={copy.hello.chartTitle} note={copy.hello.chartNote} oursTip={copy.hello.oursTip} />
+                <FieldChart
+                    standing={f.hello.field}
+                    unit="tokens"
+                    title={copy.hello.chartTitle}
+                    note={copy.hello.chartNote}
+                    oursTip={copy.hello.oursTip}
+                    share={shareOf("hello-tax")}
+                />
+                <Signature path={BENCHMARKS_PATH} measured={lastRun} class="bench-signature" />
             </div>
         </Band>
 
@@ -71,8 +82,9 @@ const buildRows = (pick: "minutes" | "usd") => [
             <SectionHead slot="head" id="real-heading" eyebrow={copy.real.eyebrow} heading={copy.real.heading} lede={copy.real.lede} />
             <div class="frame bench-exhibit bench-pair">
                 <Corners />
-                <FieldChart standing={f.real.field} unit="tokens" title={copy.real.tokensTitle} note={copy.real.tokensNote} />
-                <FieldChart standing={f.real.usdField} unit="usd" title={copy.real.usdTitle} note={copy.real.usdNote} />
+                <FieldChart standing={f.real.field} unit="tokens" title={copy.real.tokensTitle} note={copy.real.tokensNote} share={shareOf("real-prompt")} />
+                <FieldChart standing={f.real.usdField} unit="usd" title={copy.real.usdTitle} note={copy.real.usdNote} share={shareOf("cost")} />
+                <Signature path={BENCHMARKS_PATH} measured={lastRun} class="bench-signature" />
             </div>
         </Band>
 
@@ -81,6 +93,7 @@ const buildRows = (pick: "minutes" | "usd") => [
             <div class="frame bench-exhibit bench-narrow">
                 <Corners />
                 <PairedBars title={copy.anatomy.chartTitle} names={copy.anatomy.rows} groups={anatomyGroups} />
+                <Signature path={BENCHMARKS_PATH} measured={lastRun} class="bench-signature" />
             </div>
         </Band>
 
@@ -90,6 +103,7 @@ const buildRows = (pick: "minutes" | "usd") => [
                 <Corners />
                 <RunsPlot title={copy.build.minutesTitle} unit="minutes" rows={buildRows("minutes")} />
                 <RunsPlot title={copy.build.usdTitle} unit="usd" rows={buildRows("usd")} />
+                <Signature path={BENCHMARKS_PATH} measured={lastRun} class="bench-signature" />
             </div>
         </Band>
 
@@ -198,6 +212,14 @@ const buildRows = (pick: "minutes" | "usd") => [
     }
     .bench-narrow {
         max-width: 48rem;
+    }
+    /* The signature runs the frame's width under every chart in it, so a screenshot of the frame says whose it is. */
+    .bench-exhibit :global(.bench-signature) {
+        grid-column: 1 / -1;
+        margin-top: 1.75rem;
+    }
+    .bench-pair :global(.bench-signature) {
+        margin-top: -0.75rem;
     }
 
     .bench-ledger {

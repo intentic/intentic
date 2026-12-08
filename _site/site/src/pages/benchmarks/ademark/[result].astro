@@ -1,0 +1,172 @@
+---
+/* /benchmarks/ademark/<result>/: one result a reader may want to post, at an address of its own, because a link
+   unfurls to its page's card and a #fragment never reaches it. The poster is the first screen and the thing a
+   screenshot takes; the share row under it posts the address or downloads the card; the band below keeps the rest of
+   the run in view, the test intentic is behind on included, and leads to the method and the receipts on /benchmarks/.
+   Words: site-content/benchmarks.ts (`resultPage`). Figures: lib/benchmarks/receipts.ts, as on /benchmarks/. */
+import { ogImageUrl } from "@intentic/astro-integrations";
+import { BENCHMARKS_PATH, RESULT_IDS, resultCard, resultPage } from "@intentic/site-content/benchmarks";
+import { SITE_URL } from "@intentic/site-content/site";
+import BaseLayout from "../../../layouts/BaseLayout.astro";
+import Footer from "../../../components/Footer.astro";
+import Nav from "../../../components/Nav.astro";
+import ResultPoster from "../../../components/benchmarks/ResultPoster.astro";
+import ShareBar from "../../../components/benchmarks/ShareBar.astro";
+import Band from "../../../components/kit/Band.astro";
+import SectionHead from "../../../components/kit/SectionHead.astro";
+import { held } from "../../../lib/design/copy-budgets";
+import { benchmarkFigures as f } from "../../../lib/benchmarks/receipts";
+import { formatReleaseDate } from "../../../lib/release";
+
+export const getStaticPaths = () => RESULT_IDS.map((result) => ({ params: { result } }));
+
+const id = RESULT_IDS.find((each) => each === Astro.params.result);
+if (id === undefined) {
+    throw new Error(`benchmarks: no shareable result at ${Astro.url.pathname}.`);
+}
+const copy = resultPage(f, id);
+const { result } = copy;
+const measured = formatReleaseDate(f.build.measured.to);
+const pageUrl = new URL(result.path, SITE_URL);
+const imagePath = new URL(ogImageUrl(pageUrl)).pathname;
+for (const tile of copy.more.tiles) {
+    held("eyebrow", tile.eyebrow, `Result tile "${tile.href}"`);
+    held("line", tile.claim, `Result tile "${tile.href}"`);
+}
+---
+
+<BaseLayout
+    title={result.meta.title}
+    description={result.meta.description}
+    ogCard={resultCard(result, measured)}
+    datePublished={f.build.measured.to}
+    breadcrumbs={[
+        { name: "Benchmarks", path: BENCHMARKS_PATH },
+        { name: result.eyebrow, path: result.path },
+    ]}
+>
+    <Nav />
+    <main class="flex-1 result">
+        <section class="band result-stage" aria-labelledby={`${result.id}-claim`}>
+            <div class="result-lamp" aria-hidden="true"></div>
+            <div class="below-bar relative mx-auto max-w-(--shell-max) px-(--shell-gutter) pb-16">
+                <nav class="result-trail" aria-label="Benchmarks">
+                    <a href={copy.back.href} class="link">← {copy.back.label}</a>
+                    <a href={copy.method.href} class="link">{copy.method.label} →</a>
+                </nav>
+                <ResultPoster result={result} measured={measured} />
+                <ShareBar post={{ url: pageUrl.href, title: result.meta.title, post: result.post }} image={imagePath} imageName={`intentic-${result.id}.png`} />
+            </div>
+        </section>
+
+        <Band ground="wall" id="more" labelledby="more-heading">
+            <SectionHead
+                slot="head"
+                id="more-heading"
+                eyebrow={copy.more.eyebrow}
+                heading={copy.more.heading}
+                lede={copy.more.lede}
+                action={{ ...copy.more.action, kind: "link" }}
+            />
+            <ul class="result-tiles">
+                {
+                    copy.more.tiles.map((tile) => (
+                        <li>
+                            <a href={tile.href} class="result-tile" data-behind={tile.behind ? "" : undefined}>
+                                <span class="result-tile-eyebrow">{tile.eyebrow}</span>
+                                <span class="result-tile-figure">
+                                    {tile.figure.value}
+                                    {tile.figure.suffix}
+                                </span>
+                                <span class="result-tile-claim">{tile.claim}</span>
+                            </a>
+                        </li>
+                    ))
+                }
+            </ul>
+        </Band>
+    </main>
+    <Footer />
+</BaseLayout>
+
+<style>
+    .result-stage {
+        position: relative;
+        isolation: isolate;
+    }
+    /* The lamp behind the poster: the page's one exhibit, lit. */
+    .result-lamp {
+        position: absolute;
+        inset: 0;
+        z-index: -1;
+        background: var(--role-lamp);
+        pointer-events: none;
+    }
+    .result-trail {
+        display: flex;
+        flex-wrap: wrap;
+        justify-content: space-between;
+        gap: 0.5rem 1.5rem;
+        margin-bottom: 1.25rem;
+        font-size: 0.875rem;
+    }
+
+    .result-tiles {
+        display: grid;
+        grid-template-columns: repeat(3, minmax(0, 1fr));
+        gap: var(--tile-gap);
+        margin: 0;
+        padding: 0;
+        list-style: none;
+    }
+    .result-tile {
+        display: flex;
+        flex-direction: column;
+        gap: 0.5rem;
+        height: 100%;
+        padding: 1.5rem 1.5rem 1.375rem;
+        border: 1px solid var(--color-line);
+        background: var(--wash-panel);
+        text-decoration: none;
+        transition: border-color var(--motion-quick) var(--ease-smooth);
+    }
+    .result-tile:hover,
+    .result-tile:focus-visible {
+        border-color: var(--color-line-strong);
+    }
+    .result-tile-eyebrow {
+        font-size: var(--text-2xs);
+        font-weight: var(--font-weight-semibold);
+        letter-spacing: 0.22em;
+        text-transform: uppercase;
+        color: var(--color-gold);
+    }
+    .result-tile-figure {
+        margin-top: 0.25rem;
+        font-family: var(--font-display);
+        font-size: var(--text-display-3);
+        line-height: 1;
+        color: var(--role-display-ink);
+        font-variant-numeric: lining-nums tabular-nums;
+    }
+    .result-tile-claim {
+        font-size: var(--text-note);
+        line-height: 1.5;
+        color: var(--color-muted);
+    }
+    /* The loss reads as plainly as the wins: the same tile, its figure in the ink of a caption rather than the display's. */
+    .result-tile[data-behind] .result-tile-figure {
+        color: var(--color-muted);
+    }
+
+    @media (max-width: 64rem) {
+        .result-tiles {
+            grid-template-columns: repeat(2, minmax(0, 1fr));
+        }
+    }
+    @media (max-width: 40rem) {
+        .result-tiles {
+            grid-template-columns: minmax(0, 1fr);
+        }
+    }
+</style>

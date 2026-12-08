@@ -282,6 +282,211 @@ const receiptsSection = (f: BenchFigures, published: string) => ({
     credit: `Field figures: ADEMark v1, run ${f.field.run}, published ${published} at ademark.dev under CC BY 4.0. We copied them unchanged and added intentic's row from our own runs. ADEMark is not affiliated with intentic and has not reviewed this page.`,
 });
 
+// ---------- results worth sharing ----------
+//
+// Each result a reader may want to post gets its own address under /benchmarks/ademark/, because a social card is read
+// off a URL and a #fragment never reaches it. The address carries the board's name so a second benchmark sits beside
+// this one without moving it. Its page is a poster (the claim, the field, the signature), its card the same at 1200×628.
+
+export type ResultId = "hello-tax" | "real-prompt" | "cost";
+export const RESULT_IDS: readonly ResultId[] = ["hello-tax", "real-prompt", "cost"];
+export const resultPath = (id: ResultId): string => `/benchmarks/ademark/${id}/`;
+
+/** One shareable result: its claim around one figure, the field it is placed in, and the words a post carries. */
+export interface ShareableResult {
+    id: ResultId;
+    path: string;
+    eyebrow: string;
+    /** The figure the claim is about, set at display size: 42 and "%". */
+    figure: { value: number; suffix: string };
+    /** What follows the figure, as one heading: "fewer tokens than Claude Code for a “hi”." */
+    claim: string;
+    /** Where it places intentic in ADEMark's field, phrased from the computed ranks. */
+    placing: string;
+    chart: { standing: FieldStanding; unit: "tokens" | "usd"; title: string; note: string };
+    /** The anchor of this result's band on /benchmarks/, for the method behind it. */
+    anchor: string;
+    meta: { title: string; description: string };
+    /** A post's text; the platform appends the link. */
+    post: string;
+}
+
+const placingAmong = (f: BenchFigures, field: FieldStanding, fewest: string): string =>
+    `Among the ${f.field.ades} ADEs ADEMark measured: ${standing(field, fewest, false)}.`;
+
+export const shareableResults = (f: BenchFigures): ShareableResult[] => {
+    const hello = lessBy(f.hello.tokens.ratio);
+    const real = lessBy(f.real.tokens.ratio);
+    const cost = lessBy(f.real.usd.ratio);
+    return [
+        {
+            id: "hello-tax",
+            path: resultPath("hello-tax"),
+            eyebrow: "B1 · Hello Tax",
+            figure: { value: hello, suffix: "%" },
+            claim: "fewer tokens than Claude Code for a “hi”.",
+            placing: placingAmong(f, f.hello.field, "fewest"),
+            chart: { standing: f.hello.field, unit: "tokens", title: "Tokens sent for “hi”", note: "fewest first" },
+            anchor: "hello",
+            meta: {
+                title: `A “hi” in intentic: ${hello}% fewer tokens than Claude Code`,
+                description: `ADEMark's Hello Tax, run by us: ${tokensK(f.hello.tokens.ours)} tokens for intentic, ${tokensK(f.hello.tokens.claudeCode)} for Claude Code alone, with every run published.`,
+            },
+            post: `A “hi” in intentic sends ${hello}% fewer tokens than Claude Code alone, measured with ADEMark's prompts and scoring. Every run is published:`,
+        },
+        {
+            id: "real-prompt",
+            path: resultPath("real-prompt"),
+            eyebrow: "B3 · Real prompt",
+            figure: { value: real, suffix: "%" },
+            claim: "fewer tokens than Claude Code on a real prompt.",
+            placing: placingAmong(f, f.real.field, "fewest"),
+            chart: { standing: f.real.field, unit: "tokens", title: "Tokens for one read-only question", note: "fewest first" },
+            anchor: "real",
+            meta: {
+                title: `A real prompt in intentic: ${real}% fewer tokens than Claude Code`,
+                description: `One read-only question with ADEMark's prompts: ${tokensK(f.real.tokens.ours)} tokens for intentic, ${tokensK(f.real.tokens.claudeCode)} for Claude Code alone, with every run published.`,
+            },
+            post: `One real prompt in intentic takes ${real}% fewer tokens than in Claude Code alone, measured with ADEMark's prompts and scoring. Every run is published:`,
+        },
+        {
+            id: "cost",
+            path: resultPath("cost"),
+            eyebrow: "B3 · Cost",
+            figure: { value: cost, suffix: "%" },
+            claim: "cheaper than Claude Code per real prompt.",
+            placing: placingAmong(f, f.real.usdField, "cheapest"),
+            chart: { standing: f.real.usdField, unit: "usd", title: "Dollars at ADEMark's prices", note: "cheapest first" },
+            anchor: "real",
+            meta: {
+                title: `A real prompt in intentic costs ${cost}% less than in Claude Code`,
+                description: `At ADEMark's API prices: ${dollars(f.real.usd.ours)} a real prompt for intentic, ${dollars(f.real.usd.claudeCode)} for Claude Code alone, with every run published.`,
+            },
+            post: `A real prompt in intentic costs ${cost}% less than in Claude Code alone at API prices, measured with ADEMark's prompts and scoring. Every run is published:`,
+        },
+    ];
+};
+
+/** The test intentic is behind on, kept beside the wins on every result page. */
+const behind = (f: BenchFigures) => ({
+    eyebrow: "C1 · Orchestrated build",
+    figure: { value: Math.round((f.c1.oursMedian.minutes / f.c1.claudeCodeMedian.minutes - 1) * 100), suffix: "%" },
+    claim: "slower than Claude Code on an orchestrated build.",
+    href: `${BENCHMARKS_PATH}#build`,
+});
+
+/** The signature every exhibit and card carries, so a screenshot cropped to it still says whose, how and when. */
+export const signature = (measured: string) => ({
+    site: "intentic.dev",
+    note: `ADEMark's prompts and scoring, our runs · Opus 5.5 · ${measured}`,
+});
+
+/** The share row under a poster: one copy action, the networks a developer posts to, and the card itself. */
+export const shareCopy = {
+    label: "Share this result",
+    copy: "Copy link",
+    copied: "Link copied",
+    native: "Share",
+    networks: [
+        { id: "x", label: "Post on X", href: ({ url, post }: SharePost) => `https://x.com/intent/post?text=${encodeURIComponent(post)}&url=${encodeURIComponent(url)}` },
+        { id: "bluesky", label: "Post on Bluesky", href: ({ url, post }: SharePost) => `https://bsky.app/intent/compose?text=${encodeURIComponent(`${post} ${url}`)}` },
+        { id: "linkedin", label: "Post on LinkedIn", href: ({ url }: SharePost) => `https://www.linkedin.com/sharing/share-offsite/?url=${encodeURIComponent(url)}` },
+        { id: "hn", label: "Submit to HN", href: ({ url, title }: SharePost) => `https://news.ycombinator.com/submitlink?u=${encodeURIComponent(url)}&t=${encodeURIComponent(title)}` },
+    ],
+    image: "Download card",
+};
+
+/** What a share carries: the page's address, its title, and the post's words. */
+export interface SharePost {
+    url: string;
+    title: string;
+    post: string;
+}
+
+// ---------- the social card ----------
+
+/** One bar of a card's chart, with its value already written and its length as a share of the longest. */
+export interface BenchCardBar {
+    name: string;
+    value: string;
+    share: number;
+    kind: FieldBar["kind"];
+}
+
+/**
+ * What a benchmark page hands its OpenGraph card (`<meta name="intentic:og-card">`, drawn by the site's
+ * scripts/og-bench.mjs): the claim, its figure or figures, the field it is placed in and the signature. Built from the
+ * same figures as the page, so the card cannot say what the page does not.
+ */
+export interface BenchCard {
+    kind: "bench";
+    eyebrow: string;
+    /** One figure set large beside the claim, or a row of labelled ones. */
+    figures: { value: string; label?: string }[];
+    claim: string;
+    placing?: string;
+    chart: { title: string; note: string; bars: BenchCardBar[]; ref: number };
+    signature: { url: string; note: string };
+}
+
+/** A field, the way a card draws it: every bar named and valued, lengths against the longest, the control's mark. */
+export const cardChart = (field: FieldStanding, unit: "tokens" | "usd", title: string, note: string): BenchCard["chart"] => {
+    const format = unit === "tokens" ? tokensK : dollars;
+    const max = Math.max(...field.bars.map((bar) => bar.high ?? bar.value));
+    const nameOf = (bar: FieldBar) => (bar.kind === "field" ? bar.name : fieldNames[bar.kind]);
+    return {
+        title,
+        note,
+        bars: field.bars.map((bar) => ({ name: nameOf(bar), value: format(bar.value), share: bar.value / max, kind: bar.kind })),
+        ref: field.control.value / max,
+    };
+};
+
+/** A shareable result's card. `url` is the page's address as the card prints it, without the scheme. */
+export const resultCard = (result: ShareableResult, measured: string): BenchCard => ({
+    kind: "bench",
+    eyebrow: result.eyebrow,
+    figures: [{ value: `${result.figure.value}${result.figure.suffix}` }],
+    claim: result.claim,
+    placing: result.placing,
+    chart: cardChart(result.chart.standing, result.chart.unit, result.chart.title, result.chart.note),
+    signature: { url: `intentic.dev${result.path}`, note: signature(measured).note },
+});
+
+/** A result's own page: the poster, the share row, and the rest of the run around it. */
+export const resultPage = (f: BenchFigures, id: ResultId) => {
+    const results = shareableResults(f);
+    const result = results.find((each) => each.id === id);
+    if (result === undefined) {
+        throw new Error(`benchmarks: no shareable result "${id}".`);
+    }
+    return {
+        result,
+        back: { label: "All results", href: BENCHMARKS_PATH },
+        method: { label: "See how it was measured", href: `${BENCHMARKS_PATH}#${result.anchor}` },
+        more: {
+            eyebrow: "The whole run",
+            heading: "Every test, including the one we lose.",
+            lede: "The same build and method on each of ADEMark's tests, with every run and request log published.",
+            action: { label: "Check every receipt", href: `${BENCHMARKS_PATH}#receipts` },
+            tiles: [
+                ...results.filter((each) => each.id !== id).map((each) => ({ eyebrow: each.eyebrow, figure: each.figure, claim: each.claim, href: each.path, behind: false })),
+                { ...behind(f), behind: true },
+            ],
+        },
+    };
+};
+
+/** The card for /benchmarks/ itself: the page's claim, its three figures, and the field for a "hi". */
+export const overviewCard = (f: BenchFigures, measured: string): BenchCard => ({
+    kind: "bench",
+    eyebrow: "Benchmarks · ADEMark",
+    figures: statsCopy(f).map((stat) => ({ value: `${stat.value}${stat.suffix}`, label: stat.label })),
+    claim: "Fewer tokens than Claude Code, measured in the open.",
+    chart: cardChart(f.hello.field, "tokens", "Tokens sent for “hi”", "fewest first"),
+    signature: { url: `intentic.dev${BENCHMARKS_PATH}`, note: signature(measured).note },
+});
+
 /** Dates arrive written out by the page: when our runs were made, and when ADEMark published its figures. */
 export const benchmarksPage = (f: BenchFigures, { measured, published }: { measured: string; published: string }) => ({
     hero: {
@@ -297,6 +502,8 @@ export const benchmarksPage = (f: BenchFigures, { measured, published }: { measu
     },
     stripLabel: "The token tests at a glance",
     stats: statsCopy(f),
+    /** Each shareable chart's link to the page it is shared from. */
+    share: { label: "Share result", path: (id: ResultId) => resultPath(id) },
     ...tokenSections(f),
     build: buildSection(f),
     method: { eyebrow: "Method", heading: "How these runs differ from ADEMark's.", rows: methodRows(f, measured), open: "Open" },
