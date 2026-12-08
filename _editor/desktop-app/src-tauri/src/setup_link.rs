@@ -847,7 +847,9 @@ fn is_view_key(view: &str) -> bool {
 /// A page's path below its sandbox: one to four segments of [`is_view_key`]'s letters, so never `..`, a leading or a
 /// doubled slash, a query or a fragment. Pure.
 fn is_page_path(page: &str) -> bool {
-    page.len() <= 200 && (1..=4).contains(&page.split('/').count()) && page.split('/').all(is_view_key)
+    page.len() <= 200
+        && (1..=4).contains(&page.split('/').count())
+        && page.split('/').all(is_view_key)
 }
 
 /// Whether a shell link is a bare `intentic://shell` with a query: no path, fragment, user or port. Pure.
@@ -869,7 +871,18 @@ fn shell_query(url: &url::Url) -> Option<Vec<(String, String)>> {
     if pairs.iter().enumerate().any(|(i, (key, _))| {
         !matches!(
             key.as_str(),
-            "open" | "id" | "at" | "app" | "view" | "page" | "status" | "card" | "panel" | "x" | "y" | "w"
+            "open"
+                | "id"
+                | "at"
+                | "app"
+                | "view"
+                | "page"
+                | "status"
+                | "card"
+                | "panel"
+                | "x"
+                | "y"
+                | "w"
         ) || pairs[..i].iter().any(|(seen, _)| seen == key)
     }) {
         return None;
@@ -937,9 +950,9 @@ fn shell_target(url: &url::Url) -> Option<ShellTarget> {
             _ => None,
         },
         Some("sandbox")
-            if pairs
-                .iter()
-                .all(|(key, _)| matches!(key.as_str(), "open" | "id" | "at" | "app" | "view" | "page")) =>
+            if pairs.iter().all(|(key, _)| {
+                matches!(key.as_str(), "open" | "id" | "at" | "app" | "view" | "page")
+            }) =>
         {
             let id = get("id").filter(|id| is_sandbox_id(id))?.to_string();
             let at = match (get("at"), get("app"), get("view"), get("page")) {

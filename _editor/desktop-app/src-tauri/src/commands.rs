@@ -1242,7 +1242,12 @@ pub fn setup_progress(app: AppHandle, report: SetupReport) {
 /// each: size that window to it. The window is the caller's own, handed to the command by Tauri, so a page can only
 /// ever size the window it stands in.
 #[tauri::command]
-pub fn fit_to_content(app: AppHandle, window: tauri::WebviewWindow, height: f64, ratio: Option<f64>) {
+pub fn fit_to_content(
+    app: AppHandle,
+    window: tauri::WebviewWindow,
+    height: f64,
+    ratio: Option<f64>,
+) {
     crate::windows::bounds::fit_to_content(&app, &window, height, ratio);
 }
 

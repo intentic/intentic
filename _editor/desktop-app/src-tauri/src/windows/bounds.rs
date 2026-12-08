@@ -186,7 +186,10 @@ pub fn fit_to_content(
     let scale = page_scale(page_ratio, window.scale_factor().ok());
     let size = LogicalSize::new(
         CONFIRM_WINDOW_WIDTH,
-        fitted_height(content_height, work.map(|work| work.size.1 * work.scale / scale)),
+        fitted_height(
+            content_height,
+            work.map(|work| work.size.1 * work.scale / scale),
+        ),
     );
     let pixels = whole_pixels(size, scale);
     let _ = window.set_size(pixels);
@@ -310,7 +313,11 @@ pub(super) fn center_over(window: &WebviewWindow, over: Option<&Window>, size: L
 
 /// [`center_over`] for a window built without a page of its own (the link card, link_card.rs, holds two webviews).
 pub(super) fn center_window_over(window: &Window, over: Option<&Window>, size: LogicalSize<f64>) {
-    center_window_over_pixels(window, over, size.to_physical(window.scale_factor().unwrap_or(1.0)));
+    center_window_over_pixels(
+        window,
+        over,
+        size.to_physical(window.scale_factor().unwrap_or(1.0)),
+    );
 }
 
 /// [`center_window_over`] for a window whose size is already in device pixels.
@@ -487,10 +494,17 @@ mod tests {
         // A webview drawn at 1.25 in a window whose scale reads 1: the page's 360 CSS pixels are 450 device pixels.
         assert_eq!(page_scale(Some(1.25), Some(1.0)), 1.25);
         assert_eq!(
-            whole_pixels(LogicalSize::new(440.0, 360.0), page_scale(Some(1.25), Some(1.0))),
+            whole_pixels(
+                LogicalSize::new(440.0, 360.0),
+                page_scale(Some(1.25), Some(1.0))
+            ),
             PhysicalSize::new(550, 450)
         );
-        assert_eq!(page_scale(None, Some(1.5)), 1.5, "an older page sends no ratio");
+        assert_eq!(
+            page_scale(None, Some(1.5)),
+            1.5,
+            "an older page sends no ratio"
+        );
         assert_eq!(page_scale(Some(0.0), Some(1.5)), 1.5);
         assert_eq!(page_scale(Some(f64::NAN), None), 1.0);
     }
