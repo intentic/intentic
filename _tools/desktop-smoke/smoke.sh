@@ -349,6 +349,14 @@ if [ "$KIND" = "deb" ]; then
 fi
 
 # 5. launch
+# Into the workspace, which is what the rest of this tier checks. Since 2026-12-08 a launch opens it only where the
+# workspace last listed a sandbox (desktop-app state.rs `opening`), and otherwise This computer's Agents, in whose window
+# a setup is drawn in place instead of run out of sight (run 48151107086). So the face and a roster with one sandbox
+# are written first, as the Windows tier pins them (desktop-smoke-windows/src/hermetic.ts `launchState`).
+APP_CONFIG_DIR="${XDG_CONFIG_HOME:-$HOME/.config}/dev.intentic.desktop"
+mkdir -p "$APP_CONFIG_DIR"
+printf '"workspace"\n' >"$APP_CONFIG_DIR/last-face.json"
+printf '%s\n' '{"sandboxes":[{"id":"smoke-sandbox","name":"Smoke sandbox","place":"cloud","shared":false}]}' >"$APP_CONFIG_DIR/roster.json"
 setsid "${LAUNCH[@]}" >"$LOG" 2>&1 &
 APP_PID=$!
 
