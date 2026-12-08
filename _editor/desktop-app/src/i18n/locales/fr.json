@@ -531,7 +531,7 @@
             "switch": "Autoriser {name} à afficher des fenêtres sur cet écran",
             "ownApps": "Fonctionne comme mes propres applications",
             "ownAppsSwitch": "Laisser {name} fonctionner comme vos propres applications",
-            "docked": "Dans votre dock : ses applications s’ouvrent là où vous êtes",
+            "docked": "Épinglé à votre barre : ses applications s’ouvrent là où vous êtes",
             "makeNative": "La faire fonctionner comme mes propres applications",
             "controllers": "Manettes de jeu",
             "controllersSwitch": "Laisser {name} utiliser les manettes de jeu de cet ordinateur",

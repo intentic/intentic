@@ -531,7 +531,7 @@
             "switch": "Let {name} show windows on this screen",
             "ownApps": "Works like my own apps",
             "ownAppsSwitch": "Let {name} work like your own apps",
-            "docked": "In your dock: its apps open wherever you are",
+            "docked": "Pinned to your bar: its apps open wherever you are",
             "makeNative": "Make it work like my own apps",
             "controllers": "Game controllers",
             "controllersSwitch": "Let {name} use this computer's game controllers",

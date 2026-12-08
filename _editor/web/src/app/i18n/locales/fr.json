@@ -14614,15 +14614,13 @@
             "charging": "En charge, {percent} %",
             "appDrivable": "son agent peut utiliser ce navigateur",
             "dock": {
-                "label": "Dock",
-                "labelOf": "Dock : {name}",
-                "empty": "Faites glisser un sandbox ici pour garder ses apps sous la main",
-                "dropHere": "Déposez ici pour garder {name} dans le dock",
-                "letGo": "Relâchez pour garder {name} dans le dock",
-                "keep": "Garder dans le dock",
-                "remove": "Retirer du dock",
+                "label": "Apps épinglées",
+                "labelOf": "Apps de {name}",
+                "dropHere": "Déposez ici pour épingler les apps de {name}",
+                "letGo": "Relâchez pour épingler les apps de {name}",
+                "keep": "Épingler ses apps à la barre",
+                "remove": "Désépingler ses apps",
                 "where": {
-                    "here": "Sur cet ordinateur : ses apps s'ouvrent là où vous êtes",
                     "elsewhere": "Sur un autre ordinateur : ses apps s'ouvrent sur l'écran de celui-ci",
                     "notYours": "Partagé avec vous : ses apps sont lancées par son propriétaire",
                     "finding": "Recherche de l'endroit où il tourne…"

@@ -531,7 +531,7 @@
             "switch": "Permitir que {name} muestre ventanas en esta pantalla",
             "ownApps": "Funciona como mis propias apps",
             "ownAppsSwitch": "Permitir que {name} funcione como tus propias apps",
-            "docked": "En tu dock: sus apps se abren dondequiera que estés",
+            "docked": "Fijado en tu barra: sus apps se abren donde estés",
             "makeNative": "Que funcione como mis propias apps",
             "controllers": "Mandos de juego",
             "controllersSwitch": "Permitir que {name} use los mandos de juego de este ordenador",

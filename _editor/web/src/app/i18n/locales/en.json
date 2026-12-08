@@ -14614,15 +14614,13 @@
             "charging": "Charging, {percent}%",
             "appDrivable": "its agent can use this browser",
             "dock": {
-                "label": "Dock",
-                "labelOf": "Dock: {name}",
-                "empty": "Drag a sandbox here to keep its apps at hand",
-                "dropHere": "Drop here to keep {name} in the dock",
-                "letGo": "Let go to keep {name} in the dock",
-                "keep": "Keep in the dock",
-                "remove": "Take off the dock",
+                "label": "Pinned apps",
+                "labelOf": "{name}'s apps",
+                "dropHere": "Drop here to pin {name}'s apps",
+                "letGo": "Let go to pin {name}'s apps",
+                "keep": "Pin its apps to the bar",
+                "remove": "Unpin its apps",
                 "where": {
-                    "here": "On this computer: its apps open wherever you are",
                     "elsewhere": "On another computer: its apps open on that one's screen",
                     "notYours": "Shared with you: its apps are its owner's to start",
                     "finding": "Finding out where it runs…"

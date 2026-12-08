@@ -14614,15 +14614,13 @@
             "charging": "Lädt, {percent} %",
             "appDrivable": "ihr Agent kann diesen Browser bedienen",
             "dock": {
-                "label": "Dock",
-                "labelOf": "Dock: {name}",
-                "empty": "Zieh eine Sandbox hierher, um ihre Apps griffbereit zu haben",
-                "dropHere": "Hier ablegen, um {name} im Dock zu behalten",
-                "letGo": "Loslassen, um {name} im Dock zu behalten",
-                "keep": "Im Dock behalten",
-                "remove": "Aus dem Dock nehmen",
+                "label": "Angeheftete Apps",
+                "labelOf": "Apps von {name}",
+                "dropHere": "Hier ablegen, um die Apps von {name} anzuheften",
+                "letGo": "Loslassen, um die Apps von {name} anzuheften",
+                "keep": "Apps an die Leiste anheften",
+                "remove": "Apps lösen",
                 "where": {
-                    "here": "Auf diesem Computer: ihre Apps öffnen sich dort, wo du bist",
                     "elsewhere": "Auf einem anderen Computer: ihre Apps öffnen sich auf dessen Bildschirm",
                     "notYours": "Mit dir geteilt: ihre Apps startet ihr Eigentümer",
                     "finding": "Es wird ermittelt, wo sie läuft…"

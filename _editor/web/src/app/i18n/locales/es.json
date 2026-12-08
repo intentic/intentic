@@ -14614,15 +14614,13 @@
             "charging": "Cargando, {percent} %",
             "appDrivable": "su agente puede usar este navegador",
             "dock": {
-                "label": "Dock",
-                "labelOf": "Dock: {name}",
-                "empty": "Arrastra un sandbox aquí para tener sus apps a mano",
-                "dropHere": "Suelta aquí para dejar {name} en el dock",
-                "letGo": "Suelta para dejar {name} en el dock",
-                "keep": "Dejar en el dock",
-                "remove": "Quitar del dock",
+                "label": "Apps fijadas",
+                "labelOf": "Apps de {name}",
+                "dropHere": "Suelta aquí para fijar las apps de {name}",
+                "letGo": "Suelta para fijar las apps de {name}",
+                "keep": "Fijar sus apps en la barra",
+                "remove": "Quitar sus apps",
                 "where": {
-                    "here": "En este ordenador: sus apps se abren donde estés",
                     "elsewhere": "En otro ordenador: sus apps se abren en la pantalla de ese",
                     "notYours": "Compartido contigo: sus apps las inicia su propietario",
                     "finding": "Averiguando dónde se ejecuta…"

@@ -562,19 +562,18 @@ flowchart LR
   its panel is up (`intentic-os-panel`); an app that does not say `osPanels` gets This computer at the sign's card.
   The bar's + is in This computer's own window too, where it sets up a folder of this computer as Home's does
   (`features/sandbox/gates/switcherPlace.ts` `useFolderPlace`).
-  A sandbox's tile dragged from the bar onto the bottom middle of the screen, or kept there from its tile's menu, is the
-  one the reader keeps in the dock (`shell/os/OsDock.vue`, `shell/os/osDock.ts`; docs/architecture/os.md, "The
-  screen"), which is not in This computer's own window. The pick is kept per account in this browser
+  A sandbox's tile dragged along the bar to its right end, or pinned there from its tile's menu, is the one whose apps
+  stand before the signs (`shell/os/OsDock.vue`, `shell/os/osDock.ts`; docs/architecture/os.md, "The screen"), which
+  This computer's own window does not draw. The pick is kept per account in this browser
   (`models/home/dockedSandbox.ts`) and named to the app on the roster link (`docked=`), so the app leaves that sandbox's
-  windows on the Space on screen. Over a page the shell keeps a strip of its frame for the dock (`.shell-os-docked`,
-  `ShellDesktop.vue`); on the wallpaper it floats. Where the sandbox runs decides what it offers. If it is on this
-  computer (this browser has reached it on its loopback port, `client/endpoint/onThisComputer.ts`, or the dock's probe,
-  `useEndpoint.ts` `probeWhereItRuns`, just did) and the reader owns or maintains it, the dock lists its apps
-  (`system.screenApps`, asked again when the pointer comes onto the dock at most every 30 s) and a press starts one
-  through its daemon (`system.launchScreenApp`, `shell/os/osLauncher.ts`) where the reader is. A refused start is a
-  notice with its reason. It also offers, once when docked and from its mark's menu, the setup that opens This computer at
-  Sandbox windows (`intentic://shell?open=device&card=screen`, only in an app that says `osDock`). Anywhere else the
-  dock is the sandbox's mark and its agents, a way into it from wherever the reader is.
+  windows on the Space on screen. Where the sandbox runs decides what is pinned. If it is on this computer (this
+  browser has reached it on its loopback port, `client/endpoint/onThisComputer.ts`, or the probe, `useEndpoint.ts`
+  `probeWhereItRuns`, just did) and the reader owns or maintains it, its apps (`system.screenApps`, asked again when the
+  pointer comes onto them at most every 30 s), a press starting one through its daemon (`system.launchScreenApp`,
+  `shell/os/osLauncher.ts`) where the reader is. A refused start is a notice with its reason. It also offers, once when
+  pinned and from its apps' menu, the setup that opens This computer at Sandbox windows
+  (`intentic://shell?open=device&card=screen`, only in an app that says `osDock`). Anywhere else it is the sandbox's
+  logo and name, one press into its agents from wherever the reader is.
   That screen has no browser, so Google's sign-in, which the app otherwise hands to one, cannot be finished there:
   every sign-in surface the app draws (the dialog, `/login`, an invite, the sandbox's sign-in wall) offers the
   emailed code alone, and says why Google is not there when the platform offers it (`client/auth/waysIn.ts`); the

@@ -577,7 +577,7 @@
    a shade at the foot, which lifted the rail's top quarter above the card beside it (the back layer brighter than the
    front) and left the two the same tone a third of the way down. Mixed from the surface ramp rather than the card role.
    INTENTIC OS'S BAR IS THE SAME STONE, the gilt light falling from its top on down the rail (shell/rail/iconRail.css). */
-[data-skin="sanctum"] :is(.icon-rail, .os-bar, .os-dock-strip) {
+[data-skin="sanctum"] :is(.icon-rail, .os-bar) {
     --ui-tile-ground: color-mix(in oklab, var(--color-surface-900) 50%, var(--color-surface-950));
     background-color: var(--ui-tile-ground);
     background-image: linear-gradient(180deg, color-mix(in oklab, var(--sanctum-gold-bright) 1.5%, transparent), transparent 40%);

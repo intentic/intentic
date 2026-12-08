@@ -23,12 +23,11 @@
      is one, and a press on This computer while there opens its own page, Devices; a press on another moves the screen to
      its Space, as Super+N does. The way to add one is there in This computer's own window too, where it sets up a folder
      of this computer the way Home's does (2026-12-08, the owner: no + "when I'm in 'this computer' view").
-     A SANDBOX TILE CARRIES TO THE DOCK (2026-12-08, the owner: "dock one of sandboxes to the MacOS style bottom dock, by
-     dragging and dropping sandbox from top bar"): dragged down, its logo lifts off and follows the pointer, and let go on
-     the dock at the screen's foot it becomes the sandbox kept there (osDock.ts, OsDock.vue). Its tile's menu (a right
-     press, or Shift+F10) keeps it there or takes it off from a keyboard. The tile stays in the bar either way: the bar
-     is where the screen goes, the dock what is kept at hand. This computer's own window draws no dock, so its tiles carry
-     nothing.
+     A SANDBOX TILE CARRIES TO THE BAR'S RIGHT END (2026-12-08, the owner: a sandbox "docked" from the top bar keeps its
+     apps at hand): dragged, its logo lifts off and follows the pointer, and let go before this computer's signs it is the
+     sandbox whose apps are pinned there (osDock.ts, OsDock.vue). Its tile's menu (a right press, or Shift+F10) pins or
+     unpins it from a keyboard. The tile stays on the left either way: the left is where the screen goes, the right what
+     is kept at hand and this computer. This computer's own window pins nothing, so its tiles carry nothing.
      Each carries what waits for its reader there as a small count in its tile's upper right corner, and whether it is
      awake as a dot in its lower right (components/rail/SandboxPresenceDot.vue: green awake, pulsing while its agents work,
      nothing asleep), both never dimmed and inside the tile: the strip scrolls, so it clips whatever stands out of a tile,
@@ -40,8 +39,8 @@
      In the middle the day and the time, and before them, while a sandbox's window has the keyboard, that sandbox's logo
      and name, as the compositor attests it: a sandbox the owner trusts with their own apps draws windows with no frame
      and no title, so the bar says whose window is being typed into (2026-12-07); an ordinary sandbox's in its frame's
-     amber. Ctrl+Alt+Delete brings this bar back over any window. On the right, quiet, what this computer is doing (an
-     update ready, the network, the sound, the battery), each a press of its own, and nothing until the app has said any; then the account. A press
+     amber. Ctrl+Alt+Delete brings this bar back over any window. On the right first the pinned sandbox's apps (OsDock.vue),
+     then, quiet, what this computer is doing (an update ready, the network, the sound, the battery), each a press of its own, and nothing until the app has said any; then the account. A press
      opens that sign's small panel right under it, where what it says is changed (the networks to join, the volume and
      the speakers, the battery's level, the restart into the update), lit while it is up and put away by Escape, a press
      elsewhere or the same sign again; the app draws it, since this page can change no setting (osShell.ts
@@ -81,6 +80,7 @@ import { dockedSandbox, dockSandbox, undockSandbox } from "../../models/home/doc
 import AccountPanel from "../AccountPanel.vue";
 import { provideOsBarPanels } from "./osBarPanels";
 import { dockCarry, pressToDock } from "./osDock";
+import OsDock from "./OsDock.vue";
 import {
     OS_SIGN_CARD,
     openDesktopSpace,
@@ -421,7 +421,9 @@ if (panels) {
                 <span class="font-medium tabular-nums">{{ time }}</span>
             </time>
         </div>
-        <div class="flex items-center gap-1 justify-self-end">
+        <div class="flex min-w-0 items-center gap-1 self-stretch justify-self-end">
+            <!-- The pinned sandbox's apps, and where a carried sandbox is let go. -->
+            <OsDock v-if="docks" class="me-1" />
             <!-- This computer's state, a press for each sign, which opens its small panel under it, where it is changed, and
                  is lit while that is up. Nothing until the app has said anything: This computer's own way is on the left. -->
             <div v-if="signs.length > 0" class="flex items-center" role="group" :aria-label="t(`sandbox.sandboxSwitcher.thisComputer`)">
@@ -457,7 +459,7 @@ if (panels) {
                 <AccountPanel place="bar" />
             </span>
         </div>
-        <!-- The tile carried to the dock, held above the screen: the sandbox's logo on the bar's own ground. -->
+        <!-- The tile carried to the right end, held above the screen: the sandbox's logo on the bar's own ground. -->
         <SortableLift :box="dockCarry?.lift">
             <span v-if="lifted" class="flex size-full items-center justify-center overflow-hidden rounded-md bg-card shadow-xl ring-1 ring-line-strong">
                 <span class="icon-rail-picture flex items-center justify-center overflow-hidden rounded">

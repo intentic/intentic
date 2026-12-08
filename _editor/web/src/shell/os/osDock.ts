@@ -10,20 +10,23 @@ import { dockedSandbox, dockSandbox } from "../../models/home/dockedSandbox";
 import { switchableSandboxes } from "../../models/sandbox/live/roster";
 import { type LauncherApp, type LauncherSandbox, mayLaunch, useOsLauncher } from "./osLauncher";
 
-/* INTENTIC OS'S DOCK (2026-12-08, the owner: "dock one of sandboxes to the MacOS style bottom dock, by dragging and dropping
-   sandbox from top bar"). One of the reader's sandboxes, dragged from the bar onto the bottom middle of the screen, is the
-   one they keep at hand there: the sandbox their own browser, chat and other apps live in. The rail stays the place gone
-   into, any sandbox's, and the dock stays the same under every one, so they work in one sandbox with another's apps a
-   press away (OsDock.vue). It took the place of the bar's apps mark, which listed every sandbox's apps at once.
-   Which one it holds is this screen's (models/home/dockedSandbox.ts): a sandbox kept at hand on one machine may run on
-   another, so the pick is kept in this browser, and told to the app with the roster (desktop.ts `announceDesktopRoster`).
-   What the dock offers depends on where that sandbox runs:
-   - ON THIS COMPUTER, its apps, each started where the reader is. The app leaves a docked sandbox's windows on the Space on
-     screen rather than moving them to the sandbox's own (its shell/spaces.rs, `osDock`), and the reader is offered the
-     two switches that make them feel like this computer's own: may it open windows here, and like their own apps (This
-     computer's Sandbox windows card, which only the owner sets).
-   - ANYWHERE ELSE, a way into it from wherever the reader is: its Space and its agents. Its apps would open on the screen
-     of the computer it runs on.
+/* INTENTIC OS'S PINNED APPS (2026-12-08, the owner: "dock one of sandboxes", "keep having his personal sandbox apps").
+   One of the reader's sandboxes, carried along the bar from the places on its left to its right end, is the one whose
+   apps they keep at hand there: the sandbox their own browser, chat and other apps live in. The rail stays the place
+   gone into, any sandbox's, and the pinned apps stay the same under every one, so they work in one sandbox with
+   another's apps a press away (OsDock.vue). It took the place of the bar's apps mark, which listed every sandbox's apps
+   at once. It was a dock floating at the screen's foot first, the same day, and moved into the bar: over a page a dock
+   either covers the chat's composer or takes a strip across the whole width. The code and the app still call the
+   pinned sandbox the docked one (`docked=` on the roster).
+   Which one it is belongs to this screen (models/home/dockedSandbox.ts): a sandbox kept at hand on one machine may run
+   on another, so the pick is kept in this browser, and told to the app with the roster (desktop.ts
+   `announceDesktopRoster`). What is pinned depends on where that sandbox runs:
+   - ON THIS COMPUTER, its apps, each started where the reader is. The app leaves a pinned sandbox's windows on the Space
+     on screen rather than moving them to the sandbox's own (its shell/spaces.rs, `osDock`), and the reader is offered
+     the two switches that make them feel like this computer's own: may it open windows here, and like their own apps
+     (This computer's Sandbox windows card, which only the owner sets).
+   - ANYWHERE ELSE, a way into its agents from wherever the reader is. Its apps would open on the screen of the computer
+     it runs on.
    - Someone else's sandbox shared with the reader is the same way into it: its apps are its owner's to start. */
 
 /** Where the docked sandbox runs, as far as the dock needs to know: on this computer, elsewhere, not the reader's to
@@ -54,7 +57,7 @@ export const dockAppsOf = (sandbox: LauncherSandbox, apps: readonly LauncherApp[
 
 /** The docked sandbox as the account lists it, while it does: a sandbox removed or no longer shared leaves the dock
  *  drawing nothing, its pick kept for when the list comes back. */
-export function useDockedBox(): ComputedRef<SandboxSummary | undefined> {
+function useDockedBox(): ComputedRef<SandboxSummary | undefined> {
     const sandbox = useSandbox();
     return computed(() => {
         const id = dockedSandbox.value;
@@ -62,14 +65,14 @@ export function useDockedBox(): ComputedRef<SandboxSummary | undefined> {
     });
 }
 
-/* CARRYING A SANDBOX FROM THE BAR TO THE DOCK. The bar's tile lifts off and follows the pointer (SortableLift.vue draws
-   it), the dock lights where it would land, and letting go there docks it. Pointer Events, as every drag in the app: a
+/* CARRYING A SANDBOX ALONG THE BAR TO PIN IT. The bar's tile lifts off and follows the pointer (SortableLift.vue draws
+   it), the bar's right end lights where it would land, and letting go there pins it. Pointer Events, as every drag in the app: a
    press that never travels stays the tile's press. Mouse and pen only. Escape, the window losing focus or a release
    anywhere else puts it back. The tile's own menu (OsBar.vue) docks it from a keyboard. */
 
 // Far enough that a press with a shaky hand still opens the sandbox, as every drag in the app.
 const DRAG_THRESHOLD_PX = 5;
-/** How far around the dock a release still lands on it: a thrown pointer need not hit its edge. */
+/** How far around the pinned apps a release still lands on them: a thrown pointer need not hit their edge. */
 const DOCK_SLACK_PX = 32;
 
 interface Rect {
@@ -90,7 +93,7 @@ export interface DockCarry {
     readonly over: boolean;
 }
 
-// allow(module-state): the one carry under way on this screen, drawn by the bar (the lifted tile) and the dock (the landing)
+// allow(module-state): the one carry under way on this screen, drawn by the bar (the lifted tile) and the pinned apps (the landing)
 export const dockCarry = shallowRef<DockCarry | undefined>(undefined);
 
 // allow(module-state): where the dock lands a carried sandbox, as the dock last registered it

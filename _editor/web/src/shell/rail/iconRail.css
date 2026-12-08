@@ -3,12 +3,9 @@
    on its grid (railFrame.ts), so a tile is sized once for both; a skin repaints the rail over these (skins/sanctum.css). */
 
 /* THE RAIL'S MATERIAL, which Intentic OS's bar across the top of the screen is cut from too (shell/os/OsBar.vue), the same
-   ground with no step between them, so the two are one frame around the page (below); every skin (skins/) paints both. The
-   strip kept under a page for the dock, while one is docked (ShellDesktop.vue, shell/os/OsDock.vue), is the same frame's
-   foot. */
+   ground with no step between them, so the two are one frame around the page (below); every skin (skins/) paints both. */
 .icon-rail,
-.os-bar,
-.os-dock-strip {
+.os-bar {
     /* An inset shadow, not a background: layers over a skin's own background-image without a specificity fight. */
     box-shadow: inset 0 0 0 100vmax color-mix(in oklab, var(--color-brand-950) 11%, transparent);
     /* What the badge's ring is cut from: the card under that same wash, so the plate keeps a clean edge where it
@@ -21,13 +18,12 @@
    so much that the rail's top lifts above the page in front of it. A skin with a material of its own (Silver's glass)
    paints over it. */
 .icon-rail,
-.os-bar,
-.os-dock-strip {
+.os-bar {
     background-image: var(--ui-rail-face);
     background-repeat: no-repeat;
     --ui-rail-face: linear-gradient(180deg, rgb(255 255 255 / 0.3), transparent 40%);
 }
-:root[data-mode="dark"] :is(.icon-rail, .os-bar, .os-dock-strip) {
+:root[data-mode="dark"] :is(.icon-rail, .os-bar) {
     --ui-rail-face: linear-gradient(180deg, rgb(255 255 255 / 0.015), transparent 40%);
 }
 
@@ -38,7 +34,7 @@
    page lies on the bar as it does on the rail: the same hairline of light along its top and the same shade cast up. On
    the desktop there is no rail, and nothing behind a rounded corner but the canvas, so the wallpaper meets the bar
    square. */
-:is(.shell-os, .local-shell-os) > :is(.icon-rail, .os-bar, .os-dock-strip) {
+:is(.shell-os, .local-shell-os) > :is(.icon-rail, .os-bar) {
     background-attachment: fixed;
 }
 :is(.shell-os, .local-shell-os) .icon-rail-page {
