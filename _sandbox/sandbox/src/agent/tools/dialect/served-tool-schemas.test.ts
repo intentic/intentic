@@ -24,6 +24,7 @@ import { terminalHelpServer } from "../../../terminal/terminal-help.js";
 import { createDepsServer } from "../../../workspace/deps/deps-tools.js";
 import { uiServer } from "../../pages/ui-server.js";
 import { devicesOnDemand, REACH_SERVER } from "../../run/harness/devices-on-demand.js";
+import { ContextPruneTurn } from "../../run/harness/prune/context-prune.js";
 import { subagentWaitServer } from "../../subagents/waiting/subagent-wait.js";
 import { workflowTools } from "../../subagents/workflows/script-run-tools.js";
 import { watchServer } from "../../verification/watch-server.js";
@@ -111,6 +112,8 @@ const BUILT = {
         ];
         return loader?.type === "sdk" && "instance" in loader ? sdkListed(loader) : [];
     },
+    "agent/run/harness/prune/context-prune.ts": () =>
+        sdkListed(new ContextPruneTurn({ sessionStore: WORKSPACE_ROOT, conversationId: undefined, conversations: unread("conversations"), signal }).server),
     "agent/subagents/waiting/subagent-wait.ts": () =>
         sdkListed(
             subagentWaitServer({

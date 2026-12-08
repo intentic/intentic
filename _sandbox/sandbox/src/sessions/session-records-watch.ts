@@ -69,12 +69,12 @@ export const watchSessionRecords = (projectsDir: string, changed: () => void): (
             await Promise.all(entries.filter((entry) => entry.isDirectory()).map((entry) => watchProject(join(projectsDir, entry.name))));
             return;
         }
-        for (let dir = dirname(projectsDir); ; dir = dirname(dir)) {
+        for (let child = projectsDir, dir = dirname(child); ; child = dir, dir = dirname(dir)) {
             if (await isDirectory(dir)) {
                 waiting.add(dir);
                 add(dir, () => void arm());
-                // Made between the look and the watch, which then heard nothing of it: looked for again now it is watched.
-                if (await isDirectory(projectsDir)) {
+                // The next directory may have appeared before the watch took hold, while deeper ones are still missing.
+                if (await isDirectory(child)) {
                     await arm();
                 }
                 return;

@@ -77,12 +77,12 @@ const deployingDevice = (over: StackDeviceOptions = {}) =>
 test("with no compose file named, the first of compose's own names at the commit's root is run", async () => {
     await repoAt(root, "all", { "docker-compose.yml": "a", "compose.yml": "b", "docker-compose.yaml": "c", "deploy/compose.yaml": "d" });
     await repoAt(root, "legacy", { "docker-compose.yml": "a", "docker-compose.yaml": "c" });
-    await repoAt(root, "nested", { "deploy/compose.yaml": "d", "README.md": "e" });
+    const nested = await repoAt(root, "nested", { "deploy/compose.yaml": "d", "README.md": "e" });
     expect(await composeOf("all")).toBe("compose.yml");
     expect(await composeOf("legacy")).toBe("docker-compose.yaml");
     await expect(composeOf("nested")).rejects.toMatchObject({
         code: "BAD_REQUEST",
-        message: `"nested"'s last commit (${(await gitOut(join(root, "nested"), "rev-parse", "HEAD")).slice(0, 12)}) has none of ${COMPOSE_FILE_DEFAULTS.join(", ")} at its root: commit one, or name the compose file to run`,
+        message: `"nested"'s last commit (${nested.slice(0, 12)}) has none of ${COMPOSE_FILE_DEFAULTS.join(", ")} at its root: commit one, or name the compose file to run`,
     });
 });
 
