@@ -320,6 +320,7 @@ COPY _extensions/imap/intentic-extension.json /opt/extensions/imap/
 COPY _extensions/slack/intentic-extension.json /opt/extensions/slack/
 COPY _extensions/telegram/intentic-extension.json /opt/extensions/telegram/
 COPY _extensions/whatsapp/intentic-extension.json /opt/extensions/whatsapp/
+COPY _extensions/whatsapp-agent/intentic-extension.json /opt/extensions/whatsapp-agent/
 COPY _extensions/google-workspace/intentic-extension.json /opt/extensions/google-workspace/
 COPY _extensions/microsoft-365/intentic-extension.json /opt/extensions/microsoft-365/
 # The web-builtin UI extensions bake their MANIFEST ONLY — their code is compiled into the web bundle

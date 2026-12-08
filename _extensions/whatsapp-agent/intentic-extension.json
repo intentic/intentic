@@ -1,0 +1,97 @@
+{
+    "$schema": "https://intentic.dev/intentic-extension.schema.json",
+    "publisher": "intentic",
+    "name": "whatsapp-agent",
+    "version": "1.0.0",
+    "category": "connections",
+    "logo": "whatsapp",
+    "engines": {
+        "intentic": "^2.57.0"
+    },
+    "contributes": {
+        "listener": {
+            "provider": "whatsapp-agent",
+            "events": [{ "type": "message", "label": "Messages" }],
+            "automation": {
+                "label": "WhatsApp Agent",
+                "channel": { "label": "Agent card (optional)", "placeholder": "every agent, or one card's id" },
+                "starterPrompt": "The owner just wrote to you in your own WhatsApp chat (WhatsApp → Settings → Agents), each line of the event payload is one JSON event of type `message`: `content` is the text (a `[voice note]`-style marker when they sent a file instead, fetch it with `whatsapp-agent download <extra.attachments[].id>`), `extra.replyTo` is the message they quoted, and `history` holds the chat's recent messages, yours marked `self`. Only the owner can write in this chat. Your answer is sent into it for you when you finish: write it for a phone, short paragraphs and plain text, WhatsApp's own *bold* and _italic_ at most."
+            }
+        },
+        "processes": [
+            {
+                "name": "gateway",
+                "command": "node dist/gateway.js",
+                "autoStart": true
+            }
+        ],
+        "bin": "bin",
+        "capabilities": [
+            {
+                "id": "whatsapp-agent",
+                "kind": "cli",
+                "catalog": {
+                    "name": "WhatsApp Agent",
+                    "logo": "whatsapp",
+                    "description": "Official: chat with your agent in its own WhatsApp chat.",
+                    "category": "communication",
+                    "hint": "WhatsApp's own Agents feature (Settings → Agents), on your own number: no extra phone, and no risk of a ban. The agent gets one chat of its own with you and nothing else: it cannot read your other chats, join groups or message anyone but you. For an agent that reads and answers a number's chats and groups, use the WhatsApp number card instead (unofficial). Messages to an agent are not end-to-end encrypted: they pass through a Meta service on the way here. Agents are rolling out by country; if Settings has no Agents entry yet, it has not reached your account.",
+                    "guide": {
+                        "linkLabel": "WhatsApp on your phone",
+                        "steps": [
+                            "In WhatsApp: `Settings` → `Agents` → `Add agent`. Give it a name and, if you like, a photo.",
+                            "Open the agent's chat → `Chat info` → `API key`, and copy the key.",
+                            "Paste it here.",
+                            "Under Automations, switch on **Your agent on WhatsApp**, then write to the agent: it answers in that chat."
+                        ]
+                    }
+                },
+                "fields": [
+                    {
+                        "key": "apiKey",
+                        "label": "API key",
+                        "secret": true
+                    }
+                ],
+                "env": {},
+                "skill": "skills/whatsapp-agent/SKILL.md",
+                "probe": {
+                    "url": "https://api.whatsapp.com/agent/v1/updates?timeout=0",
+                    "headers": { "Authorization": "Bearer ${apiKey}" }
+                },
+                "status": { "from": "listener" },
+                "channel": { "messageLimit": 4096 },
+                "processors": [
+                    {
+                        "flow": "team-chat",
+                        "operator": "WhatsApp Ireland (Meta)",
+                        "region": "EU/US",
+                        "thirdCountry": true,
+                        "hosts": ["api.whatsapp.com", "lookaside.fbsbx.com"]
+                    }
+                ],
+                "commandActions": [
+                    { "action": "message.send", "command": ["whatsapp-agent", "send"], "content": { "arg": 0, "rest": true } },
+                    { "action": "message.send", "command": ["whatsapp-agent", "send-file"], "content": { "arg": 0 } }
+                ]
+            }
+        ],
+        "automationTemplates": [
+            {
+                "id": "whatsapp-agent-chat",
+                "title": "Your agent on WhatsApp",
+                "logo": "whatsapp",
+                "requires": ["whatsapp-agent"],
+                "trigger": {
+                    "kind": "listener",
+                    "provider": "whatsapp-agent",
+                    "eventType": "message"
+                },
+                "offer": "create",
+                "description": "Write to your agent's WhatsApp chat and it answers there: questions, quick tasks, or work in this workspace, from your phone. Only you can write in that chat.",
+                "note": "instant · one conversation per agent chat",
+                "prompt": "You are the owner's own agent, reachable in a WhatsApp chat of its own. Each line of the event payload is one message the owner wrote there, as JSON: what they wrote (`content`), what they quoted (`extra.replyTo`), files they sent (`extra.attachments`, fetched with `whatsapp-agent download <id>`) and what was said before (`history`, oldest first, `self: true` on your replies). Only the owner can write in this chat.\n\nAnswer questions directly. When asked to change or fix something, do the work in this workspace, run the checks that cover it, and finish with what you changed and how you checked it. When you need a decision, ask one short question and stop: their next message continues this conversation.\n\nYour reply is sent into the chat for you when you finish, read on a phone: short paragraphs, plain text, WhatsApp's own *bold* and _italic_ at most, no tables or headings. To send a file back, use `whatsapp-agent send-file <path>`."
+            }
+        ]
+    }
+}

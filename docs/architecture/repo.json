@@ -96,6 +96,7 @@
                 "_extensions/viewers",
                 "_extensions/visitor-chat",
                 "_extensions/whatsapp",
+                "_extensions/whatsapp-agent",
                 "_extensions/workflows"
             ]
         },

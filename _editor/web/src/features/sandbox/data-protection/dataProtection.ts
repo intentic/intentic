@@ -236,7 +236,9 @@ const SERVICE_NAMES = new Map([
     [`discord`, `Discord`],
     [`slack`, `Slack`],
     [`telegram`, `Telegram`],
-    [`whatsapp`, `WhatsApp`],
+    // The linked device's card, named apart from the official agent's since both are WhatsApp (2026-12-08).
+    [`whatsapp`, `WhatsApp number`],
+    [`whatsapp-agent`, `WhatsApp Agent`],
     [`imap`, `e-mail`],
     [`microsoft365`, `Microsoft 365`],
     [`ezdrp`, `EZD RP`],

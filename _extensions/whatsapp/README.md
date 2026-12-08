@@ -16,6 +16,13 @@ flowchart LR
 
 - The connection is unofficial: the gateway links the way WhatsApp Web does (Baileys), against WhatsApp's terms,
   and numbers get banned. The card and the skill both ask for a dedicated number.
+- (2026-12-08) WhatsApp's own Agents feature is the official way to talk to the agent on WhatsApp, and lives in
+  [whatsapp-agent](../whatsapp-agent). An agent there gets a chat of its own with its creator and cannot reach any
+  other chat, so this extension stays for what only a linked device does: reading and answering a number's chats and
+  groups, and messaging its contacts. The card is named **WhatsApp number** and its one-liner opens with
+  "Unofficial:" (the agent's opens with "Official:"); its hint, its automation source and its skill each point at
+  the WhatsApp Agent card for someone who only wants to chat with the agent. Its ids (`whatsapp` card, provider and
+  CLI, `whatsapp.message.send`) are unchanged, so existing cards, automations and action rules carry on.
 - WhatsApp has no API to call, so the gateway holds the only session. The agent's `whatsapp` CLI (`bin/whatsapp`,
   put on the agent's PATH by `contributes.bin`) forwards to the gateway's loopback control surface, found through a
   `gateway.url` file under the workspace's runtime directory. A chat can be named by JID, phone number or contact

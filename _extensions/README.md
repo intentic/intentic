@@ -56,4 +56,5 @@ flowchart LR
 | [telegram](telegram) | Telegram bot card plus a long-polling gateway. |
 | [viewers](viewers) | File viewers for images, PDF, media, office formats and EPUB. |
 | [visitor-chat](visitor-chat) | The chat widget a customer's site embeds, its public door and its listener, whose visitors wake an agent. |
-| [whatsapp](whatsapp) | WhatsApp linked-device card plus its gateway. |
+| [whatsapp](whatsapp) | WhatsApp number card (unofficial, a linked device) plus its gateway: the agent in a number's chats and groups. |
+| [whatsapp-agent](whatsapp-agent) | WhatsApp Agent card (WhatsApp's official Agents feature) plus its long-polling gateway: the owner's own chat with the agent. |

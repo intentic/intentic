@@ -25,6 +25,7 @@ TREES="
 @intentic/ext-slack:$out/extensions/slack
 @intentic/ext-telegram:$out/extensions/telegram
 @intentic/ext-whatsapp:$out/extensions/whatsapp
+@intentic/ext-whatsapp-agent:$out/extensions/whatsapp-agent
 @intentic/ext-google-workspace:$out/extensions/google-workspace
 @intentic/ext-microsoft-365:$out/extensions/microsoft-365
 "

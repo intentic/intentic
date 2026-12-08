@@ -1,0 +1,26 @@
+{
+    "name": "@intentic/ext-whatsapp-agent",
+    "version": "1.0.0",
+    "description": "WhatsApp's official Agents feature: the agent's own chat with its owner as a capability card, a long-polling gateway process, and a whatsapp-agent CLI",
+    "license": "MIT",
+    "private": true,
+    "type": "module",
+    "scripts": {
+        "build": "tsc",
+        "typecheck": "bun check -p tsconfig.test.json",
+        "test": "suites"
+    },
+    "dependencies": {
+        "@intentic/base": "workspace:*",
+        "@intentic/connector-runtime": "workspace:*",
+        "zod": "catalog:"
+    },
+    "devDependencies": {
+        "@intentic/sandbox-contract": "workspace:*",
+        "@intentic/testing": "workspace:*",
+        "@intentic/tsconfig": "workspace:*",
+        "@types/bun": "catalog:",
+        "@types/node": "catalog:",
+        "typescript": "catalog:"
+    }
+}

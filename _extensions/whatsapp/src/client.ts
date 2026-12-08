@@ -20,9 +20,8 @@ import makeWASocket, {
     type WAVersion,
 } from "baileys";
 import type { ListenerPairing } from "@intentic/sandbox-contract/protocol/doors/listener-protocol";
-import type { Logger } from "@intentic/connector-runtime";
+import { type Logger, toWhatsAppText } from "@intentic/connector-runtime";
 import { bareJid, isGroupJid, jidUser } from "./content.js";
-import { toWhatsAppText } from "./format.js";
 import { fileContentOf, mediaNameOf, VOICE_MIME, voiceNoteOf } from "./media.js";
 import { awaitPairingAnswer } from "./pairing.js";
 import { type DirectoryEntry, type MessageRow, openWaStore, type WaStore } from "./store.js";

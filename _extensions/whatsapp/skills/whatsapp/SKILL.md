@@ -1,12 +1,16 @@
 ---
 name: whatsapp
-description: Read and send messages in the connected WhatsApp number's chats and groups via the whatsapp CLI. Use when asked to message someone on WhatsApp, reply or react, read a chat, or pair WhatsApp.
+description: Read and send messages in the chats and groups of the WhatsApp number linked to this sandbox (unofficial) via the whatsapp CLI. Use when asked to message someone on WhatsApp, reply or react in a chat or group, read one, or pair a number. For the owner's own agent chat, use whatsapp-agent.
 ---
 
-# WhatsApp (connected)
+# WhatsApp number (connected)
 
 This sandbox is paired to a WhatsApp number as a **linked device**. There is no API to curl: the connection
 lives in a gateway process, so everything goes through the `whatsapp` CLI on your PATH.
+
+This is not the **WhatsApp Agent** card. That one is WhatsApp's official Agents feature: a chat of the agent's own
+with the owner, reached with the `whatsapp-agent` CLI, which can write to nobody else. If the owner only wants to
+talk to you on WhatsApp, that is the card to suggest; this one is for acting in a number's chats and groups.
 
 This is an **unofficial** connection (the WhatsApp Web protocol). It is against WhatsApp's terms and the number
 can be banned: never send bulk or unsolicited messages, and prefer replying over initiating. The number should
@@ -15,7 +19,7 @@ be a dedicated one, not the owner's personal number: remind them of that if it c
 ## Setup (do this when nothing is paired yet)
 
 1. The owner needs WhatsApp running on a dedicated number (spare phone, prepaid SIM, or eSIM).
-2. They enter that phone number (with country code) on the WhatsApp capability card.
+2. They enter that phone number (with country code) on the **WhatsApp number** capability card.
 3. The card then shows a **pairing code**. On the phone: WhatsApp → `Settings` → `Linked devices` →
    `Link a device` → `Link with phone number instead` → type the code.
 4. The card turns active within a few seconds. If the code expires before it is entered, a fresh one appears

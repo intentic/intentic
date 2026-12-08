@@ -22,7 +22,7 @@ automations propose <id> --on google --event mail --from someone@example.com --m
 ```
 
 `automations sources` lists the providers this sandbox can listen to (each connected extension declares its own:
-`google`, `microsoft365`, `slack`, `discord`, `telegram`, `whatsapp`, `imap`, `ci`…), with their `--event` values and
+`google`, `microsoft365`, `slack`, `discord`, `telegram`, `whatsapp-agent`, `whatsapp`, `imap`, `ci`…), with their `--event` values and
 whether they take `--from`. `--channel <id>` narrows to one channel, label or folder; `--mentioned` to what is
 addressed to the agent; `--from <sender>` (repeatable) admits only those senders and ignores everyone else. A listener
 always starts a new agent per arrival, so it needs `--model`, and it gets what arrived as its payload. It is as fast
@@ -77,7 +77,10 @@ to the owner in the Approvals view. (They were called drafts, with a `drafts` sk
 ## Extensions
 
 **Extensions** add connectors, channels (Slack, Discord, Telegram, WhatsApp…), viewers and skills, found and installed
-on Sandbox ▸ Extensions.
+on Sandbox ▸ Extensions. WhatsApp comes as two cards for two jobs: **WhatsApp Agent** (`whatsapp-agent`), WhatsApp's
+official Agents feature, is the owner's own chat with the agent and reaches nobody else; **WhatsApp number**
+(`whatsapp`), an unofficial linked device that risks a ban, is for reading and answering a number's chats and groups.
+Someone who only wants to talk to the agent from WhatsApp wants the first.
 
 An extension installed from a registry updates itself by default. The sandbox compares it with its registry every six
 hours and whenever Extensions is opened. A release the registry admitted that asks for no new powers and fits this

@@ -13,7 +13,7 @@
             "provider": "whatsapp",
             "events": [{ "type": "message", "label": "Messages" }],
             "automation": {
-                "label": "WhatsApp",
+                "label": "WhatsApp number",
                 "mentionLabel": "Only when addressed (direct chat, @mention or reply)",
                 "channel": { "label": "Chat JID (optional)", "placeholder": "every chat, a JID from `whatsapp chats`" },
                 "sender": {"label": "Phone number", "placeholder": "447700900123", "hint": "The number part of the JID: country code first, digits only."},
@@ -33,11 +33,11 @@
                 "id": "whatsapp",
                 "kind": "cli",
                 "catalog": {
-                    "name": "WhatsApp",
+                    "name": "WhatsApp number",
                     "logo": "whatsapp",
-                    "description": "Read and reply in WhatsApp chats and groups, and message contacts by name.",
+                    "description": "Unofficial: read and reply in a number's chats and groups.",
                     "category": "communication",
-                    "hint": "Unofficial: this links the way WhatsApp Web does, against WhatsApp's terms, and numbers do get banned. Use a dedicated number, never your personal one.",
+                    "hint": "This links a WhatsApp number as a linked device, the way WhatsApp Web does, against WhatsApp's terms, and numbers do get banned. Use a dedicated number, never your personal one. The agent then reads and answers that number's chats and groups, and messages its contacts by name. Only want to talk to your agent on WhatsApp? Add WhatsApp Agent instead: official, on your own number, with no ban risk.",
                     "guide": {
                         "linkLabel": "WhatsApp on the paired phone",
                         "steps": [

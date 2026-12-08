@@ -10,7 +10,7 @@ import type { InstalledExtension } from "./installed-extensions.js";
 /* The image-split absence probe, against the REAL messaging manifests. */
 
 const EXTENSIONS_SRC = join(repoRoot(import.meta.url), "_extensions");
-const GATEWAYS = ["discord", "imap", "slack", "telegram", "whatsapp"];
+const GATEWAYS = ["discord", "imap", "slack", "telegram", "whatsapp", "whatsapp-agent"];
 
 const manifestOf = async (name: string): Promise<ExtensionManifest> =>
     JSON.parse(await readFile(join(EXTENSIONS_SRC, name, "intentic-extension.json"), "utf8")) as ExtensionManifest;

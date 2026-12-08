@@ -25,6 +25,8 @@ COPY --from=trees extensions/slack /opt/extensions/slack
 COPY --from=trees extensions/telegram /opt/extensions/telegram
 # The whatsapp gateway is JS + WASM (baileys' crypto bridge ships compiled wasm) — no native build step either.
 COPY --from=trees extensions/whatsapp /opt/extensions/whatsapp
+# The whatsapp-agent gateway is pure JS and fetch + JSON like telegram's (WhatsApp's Agent Platform API), with `bin/whatsapp-agent`.
+COPY --from=trees extensions/whatsapp-agent /opt/extensions/whatsapp-agent
 # google-workspace ships more than a gateway: the same tree carries `gw`, the agent's Google CLI (contributes.bin
 # → bin/gw, a launcher over the built dist/). Dependency-free like telegram — Google's APIs are fetch and JSON —
 # so its tree is its own dist plus the two workspace packages it types against.
@@ -36,4 +38,4 @@ COPY --from=trees extensions/microsoft-365 /opt/extensions/microsoft-365
 # mode 644, resolved to nothing, and failed the moment the agent took the skill at its word. Done here rather
 # than as `--chmod` on the COPYs above, because those copy whole deployed trees and would hand the exec bit to
 # every file in node_modules with them. A new pack that ships a `bin` belongs on this line.
-RUN chmod +x /opt/extensions/discord/bin/* /opt/extensions/whatsapp/bin/* /opt/extensions/google-workspace/bin/* /opt/extensions/microsoft-365/bin/* /opt/extensions/imap/bin/*
+RUN chmod +x /opt/extensions/discord/bin/* /opt/extensions/whatsapp/bin/* /opt/extensions/whatsapp-agent/bin/* /opt/extensions/google-workspace/bin/* /opt/extensions/microsoft-365/bin/* /opt/extensions/imap/bin/*

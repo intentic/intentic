@@ -1,0 +1,5 @@
+#!/usr/bin/env node
+/* This launcher runs the compiled WhatsApp Agent CLI (src/cli.ts) from the extension bundle. */
+import { main } from "../dist/cli.js";
+
+await main();

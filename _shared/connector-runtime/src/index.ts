@@ -1,4 +1,4 @@
-export { chunkMessage, openFenceAfter, tablesToCode } from "./chunks.js";
+export { chunkMessage, openFenceAfter, tablesToCode, toWhatsAppText } from "./chunks.js";
 export {
     type ChatMessageRef,
     type ChatReply,

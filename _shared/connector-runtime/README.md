@@ -7,7 +7,7 @@ flowchart LR
     provider["Slack · Discord · Telegram<br/>WhatsApp · IMAP · Google"] <--> gateway(["runConnectorGateway"])
     gateway -- "/listeners routes<br/>state · dispatch · status · stop" --> daemon["Sandbox daemon"]
     daemon -- "ndjson turn stream" --> reply["Chat reply<br/>(Discord, Slack, Telegram)"]
-    daemon -- "ndjson turn stream" --> painter["Buffered painter<br/>(WhatsApp)"]
+    daemon -- "ndjson turn stream" --> painter["Buffered painter<br/>(WhatsApp, WhatsApp Agent)"]
     reply -- "ChatSurface" --> provider
     painter --> provider
 ```
@@ -30,8 +30,10 @@ flowchart LR
   is also the gateway's lease, repeated every 30 s, and a lease tick that finds a connection dead or not yet open
   reconciles first (`gatewayCadence` in `gateway.ts`). It serves `/health` and shuts down on SIGTERM. A connector
   supplies only its `GatewayHooks`.
-- `createBufferedPainter` is the simpler path WhatsApp takes: it sends the answer once at the end, since WhatsApp
-  flags rapid edits as automation and has no threads to keep a card in.
+- `createBufferedPainter` is the simpler path both WhatsApp gateways take: it sends the answer once at the end. A
+  linked device would be flagged for rapid edits as automation, and the official Agent Platform has no edits at all;
+  neither has threads to keep a card in. `toWhatsAppText` rewrites the Markdown a model writes into WhatsApp's own
+  marks for both, so the two cannot drift apart.
 - Long text is cut by `chunkMessage`: at a paragraph, line or space when one is near, and a code block cut in two is
   closed in one message and reopened, language included, in the next. `tablesToCode` redraws Markdown tables as
   aligned code, since chat clients show them as raw pipes. Every delivery and the buffered painter cut this way.
@@ -84,7 +86,7 @@ flowchart LR
 - [src/status-card.ts](src/status-card.ts) — what a status card says, before any platform draws it.
 - [src/painter.ts](src/painter.ts) — the buffered and per-automation painters.
 - [src/progress.ts](src/progress.ts) — a turn's progress as a status shows it, and how a step is worded.
-- [src/chunks.ts](src/chunks.ts) — code-aware message cuts and tables redrawn as code.
+- [src/chunks.ts](src/chunks.ts) — code-aware message cuts, tables redrawn as code, and Markdown into WhatsApp's own marks.
 - [src/reply.ts](src/reply.ts) — `paintReply`, `deliverChunked` and the shared listener constants.
 - [src/listener-memory.ts](src/listener-memory.ts) — dedupe keys, chat rings and typing heartbeats.
 

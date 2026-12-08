@@ -4,8 +4,8 @@ import { ActivityStatusSchema } from "../../schemas/activity.js";
 import { rawRouteUrl } from "../raw/raw-routes.js";
 
 // Wire between the daemon and an extension's realtime-listener gateway (ext-discord, ext-slack, ext-telegram,
-// ext-whatsapp, ext-imap, ext-google-workspace, ext-microsoft-365): the five /listeners/:provider routes (state, dispatch, failure,
-// status, stop). Shared here so both ends compile against one declaration.
+// ext-whatsapp, ext-whatsapp-agent, ext-imap, ext-google-workspace, ext-microsoft-365): the five /listeners/:provider
+// routes (state, dispatch, failure, status, stop). Shared here so both ends compile against one declaration.
 
 // The path of one of the five listener routes for a provider, built from RAW_ROUTES so the gateway and the daemon
 // cannot spell it two ways.
@@ -70,6 +70,7 @@ export const ListenerMessageSchema = z.object({
     // - slack message: threadTs, teamId, attachments
     // - telegram message: chatType, messageId, chatTitle, messageThreadId, attachments
     // - whatsapp message: chatType, chatName, replyTo, attachments
+    // - whatsapp-agent message: agentId, messageId, replyTo, attachments
     // - voice_utterance: path
     // - voice_transcript: path, participants, durationSeconds
     extra: z.record(z.string(), z.unknown()).optional(),

@@ -100,6 +100,7 @@ const DESK_CONNECTIONS = [
     "intentic.imap",
     "intentic.telegram",
     "intentic.whatsapp",
+    "intentic.whatsapp-agent",
 ] as const;
 
 // The desk recording's two special conversations (_site/demo/src/fixture/desk.ts): the scripted run, and the finished draft.

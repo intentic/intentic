@@ -210,6 +210,9 @@
         "_extensions/whatsapp": {
             "entry": ["src/gateway.ts", "src/**/*.test.{ts,mts,mjs}"]
         },
+        "_extensions/whatsapp-agent": {
+            "entry": ["src/cli.ts", "src/gateway.ts", "src/**/*.test.{ts,mts,mjs}"]
+        },
         "_extensions/microsoft-365": {
             "entry": ["src/cli.ts", "src/gateway.ts", "src/server.ts", "src/**/*.test.{ts,mts,mjs}"]
         },

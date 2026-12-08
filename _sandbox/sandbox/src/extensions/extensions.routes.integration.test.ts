@@ -173,6 +173,7 @@ test("the extension list carries every first-party extension, compiled-in UI one
         "intentic.viewers",
         "intentic.visitor-chat",
         "intentic.whatsapp",
+        "intentic.whatsapp-agent",
     ]);
 });
 
