@@ -1385,6 +1385,7 @@
     "browsers": {
         "browserView": {
             "authFailed": "Nie udało się autoryzować widoku przeglądarki ({reason}). Ponawiam.",
+            "cannotDecode": "Ta przeglądarka nie potrafi zdekodować obrazu na żywo ({reason}).",
             "connecting": "Łączę z przeglądarką agenta…",
             "keyboard": "Klawiatura",
             "keyboardField": "Pisanie na stronie",

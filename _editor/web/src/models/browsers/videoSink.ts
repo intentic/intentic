@@ -1,6 +1,6 @@
 // Decodes the daemon's H.264 stream (one WebSocket message per frame, videocast.ts) via WebCodecs' `VideoDecoder`
 // into a canvas, not a <video>/MSE: MSE buffers for smooth playback, which means lag between a click and the
-// picture. The daemon splits the stream and tags each message as keyframe or not; nothing here parses a bitstream.
+// picture. The daemon splits the stream and tags each message as keyframe or not; videoStream.ts decodes it.
 //
 // Two canvases, one picture: video paints into the lower one at the display's own pixels; a still of the settled
 // page (stills.ts) paints into the upper one and shows until a frame the daemon did not mark quiet arrives, so text
@@ -8,11 +8,10 @@
 
 import { t } from "@intentic/ui/i18n";
 import { readEdgeColour } from "./edgeColour";
+import { videoStream } from "./videoStream";
 
 export { commonColour } from "./edgeColour";
 
-// Microseconds per frame at the daemon's fixed 30fps, since chunks require an increasing timestamp.
-const FRAME_US = Math.round(1_000_000 / 30);
 
 // Still pixels per picture pixel, read off the still itself: 1 from a daemon that photographs the display's own
 // pixels, 2 from one older than that, which photographed at twice the CSS pixels (a scrollbar narrower than twice
@@ -26,6 +25,8 @@ export interface VideoSinkEvents {
     readonly onLost?: () => void;
     // The picture painted is now this many pixels: on the first frame and on every frame of another size.
     readonly onSize?: (width: number, height: number) => void;
+    // A decoded frame was drawn, or decoded under a still that shows it already.
+    readonly onPicture?: () => void;
 }
 
 export interface VideoSink {
@@ -81,18 +82,13 @@ const drawStill = (target: HTMLCanvasElement, under: HTMLCanvasElement, bitmap: 
 };
 
 export const videoSink = (onError: (message: string) => void, events: VideoSinkEvents = {}): VideoSink => {
-    let decoder: VideoDecoder | undefined;
     let canvas: HTMLCanvasElement | undefined;
     let context: CanvasRenderingContext2D | undefined;
     let stillCanvas: HTMLCanvasElement | undefined;
-    let stamp = 0;
-    // Deltas are dropped until a keyframe arrives: feeding the decoder a delta first throws and closes it for good.
-    let awaitingKey = true;
-    // Which submitted frames were quiet, by the timestamp the decoder hands back; keyed rather than queued, so a
-    // frame the decoder dropped cannot shift every answer after it.
-    const quietAt = new Map<number, boolean>();
     // Counts every painted motion; a still decoded across one is stale and is not shown.
     let motion = 0;
+    // This browser cannot decode the stream: no still stands in for a picture that will never come.
+    let refused = false;
 
     const hideStill = (): void => {
         if (stillCanvas !== undefined) {
@@ -114,10 +110,9 @@ export const videoSink = (onError: (message: string) => void, events: VideoSinkE
         context?.drawImage(frame, 0, 0);
     };
 
-    const draw = (frame: globalThis.VideoFrame): void => {
+    const draw = (frame: globalThis.VideoFrame, quiet: boolean): void => {
+        events.onPicture?.();
         try {
-            const quiet = quietAt.get(frame.timestamp) ?? false;
-            quietAt.delete(frame.timestamp);
             // A quiet frame under a standing still adds nothing; painting it would only blur the text back.
             if (quiet && stillCanvas?.style.visibility === `visible`) {
                 return;
@@ -133,67 +128,33 @@ export const videoSink = (onError: (message: string) => void, events: VideoSinkE
         }
     };
 
-    const teardown = (): void => {
-        try {
-            if (decoder !== undefined && decoder.state !== `closed`) {
-                decoder.close();
-            }
-        } catch {
-            // A decoder already closing, the state asked for.
-        }
-        decoder = undefined;
-        quietAt.clear();
-    };
+    const stream = videoStream({
+        output: draw,
+        lost: () => events.onLost?.(),
+        refused: (reason) => {
+            refused = true;
+            hideStill();
+            onError(t(`browsers.browserView.cannotDecode`, { reason }));
+        },
+    });
 
     return {
         configure: (codec) => {
-            teardown();
-            stamp = 0;
-            awaitingKey = true;
+            refused = false;
             // A new stream is a new picture (a resize, another window); the still was of the old one.
             hideStill();
             if (!canDecodeVideo()) {
+                stream.close();
                 onError(t(`browsers.browserView.unsupported`));
                 return;
             }
-            const built = new VideoDecoder({
-                output: draw,
-                // A decode error closes the decoder, so the daemon is asked for a fresh stream, whose `ready` builds a new
-                // one, rather than the socket torn down or the picture frozen until the next resize.
-                error: () => {
-                    awaitingKey = true;
-                    quietAt.clear();
-                    events.onLost?.();
-                },
-            });
-            // No `description`: that's for AVCC's length-prefixed form; this is Annex-B with parameter sets repeated
-            // in-band.
-            built.configure({ codec, optimizeForLatency: true });
-            decoder = built;
+            stream.start(codec);
         },
-        push: (bytes, key, quiet) => {
-            if (decoder === undefined || decoder.state !== `configured`) {
-                return;
-            }
-            if (awaitingKey && !key) {
-                return;
-            }
-            awaitingKey = false;
-            stamp += FRAME_US;
-            quietAt.set(stamp, quiet);
-            try {
-                decoder.decode(new EncodedVideoChunk({ type: key ? `key` : `delta`, timestamp: stamp, data: bytes }));
-            } catch {
-                // A frame the decoder refused; recovery is a fresh keyframe, asked for since the periodic one is far.
-                awaitingKey = true;
-                quietAt.delete(stamp);
-                events.onLost?.();
-            }
-        },
+        push: stream.push,
         still: (bytes) => {
             const target = stillCanvas;
             const under = canvas;
-            if (target === undefined || under === undefined) {
+            if (target === undefined || under === undefined || refused) {
                 return;
             }
             const since = motion;
@@ -201,7 +162,7 @@ export const videoSink = (onError: (message: string) => void, events: VideoSinkE
                 .then((bitmap) => {
                     try {
                         // Unless the page moved while this decoded: then the still is of a picture already gone.
-                        if (since === motion && stillCanvas === target) {
+                        if (since === motion && stillCanvas === target && !refused) {
                             drawStill(target, under, bitmap);
                         }
                     } finally {
@@ -224,7 +185,7 @@ export const videoSink = (onError: (message: string) => void, events: VideoSinkE
             hideStill();
         },
         close: () => {
-            teardown();
+            stream.close();
             hideStill();
             canvas = undefined;
             context = undefined;

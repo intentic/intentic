@@ -134,14 +134,15 @@ export interface Screencast<Action extends string, Pointer, Out> {
 
 // One binary message on the window's own socket; the first byte is the daemon's own tag (screencast.ts/videocast.ts
 // share the table). Read per picture rather than behind a mode flag, which could go stale across a reconnect onto a
-// browser whose display just appeared. Answers the frames path's object URL, if the message was one.
-const legacyPicture = (video: VideoSink, pictures: FrameUrls | undefined, isVideo: () => boolean, painted: () => void) => (data: ArrayBuffer): string | undefined => {
+// browser whose display just appeared. Answers the frames path's object URL, if the message was one. A video message
+// is a picture only once the sink decodes it (its `onPicture`): one counted on arrival cleared the pane's line about a
+// decoder that could not read it, 30 times a second.
+const legacyPicture = (video: VideoSink, pictures: FrameUrls | undefined, isVideo: () => boolean) => (data: ArrayBuffer): string | undefined => {
     const bytes = new Uint8Array(data);
     const tag = bytes[0];
     const coded = videoTag(tag);
     if (coded !== undefined) {
         video.push(bytes.subarray(1), coded.key, coded.quiet);
-        painted();
         return undefined;
     }
     if (tag === FRAME_WEBP && isVideo()) {
@@ -192,6 +193,7 @@ export const useScreencast = <Action extends string, Pointer extends object, Out
         onSize: (paintedWidth, paintedHeight) => {
             painted.value = { width: paintedWidth, height: paintedHeight };
         },
+        onPicture: () => options.onPicture?.(),
     });
     // castd's hello is this path's `ready`: the picture's geometry, and the caller's word that a picture is coming.
     const media =
@@ -243,7 +245,7 @@ export const useScreencast = <Action extends string, Pointer extends object, Out
         }
     };
 
-    const legacy = legacyPicture(video, pictures, () => kind.value === `video`, () => options.onPicture?.());
+    const legacy = legacyPicture(video, pictures, () => kind.value === `video`);
     const takePicture = (data: ArrayBuffer): void => {
         const picture = options.detached?.() === true ? undefined : legacy(data);
         if (picture !== undefined) {

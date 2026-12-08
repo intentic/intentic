@@ -240,12 +240,18 @@ test("a reader the daemon refuses is told so rather than retried", async () => {
     expect(sockets).toHaveLength(1);
 });
 
-test("the first keyframe clears the status, and the tag byte never reaches the decoder", async () => {
+// A frame that arrives is no picture until it decodes: one counted on arrival cleared the line about a decoder that could
+// read none of them.
+test("the first decoded frame clears the status, and the tag byte never reaches the decoder", async () => {
     const decoded: { key: boolean; bytes: number[] }[] = [];
+    const outputs: ((frame: object) => void)[] = [];
     stubGlobal(
         `VideoDecoder`,
         class {
             state = `configured`;
+            constructor(init: { output: (frame: object) => void }) {
+                outputs.push(init.output);
+            }
             configure(): void {}
             decode(chunk: { type: string; data: Uint8Array }): void {
                 decoded.push({ key: chunk.type === `key`, bytes: [...chunk.data] });
@@ -268,6 +274,8 @@ test("the first keyframe clears the status, and the tag byte never reaches the d
     expect(view.status.value).toEqual({ kind: `waiting` });
 
     sockets[0]!.deliverFrame([3, 0, 0, 0, 1, 9]);
+    expect(view.status.value).toEqual({ kind: `waiting` });
+    outputs[0]!({ timestamp: 0, displayWidth: 1280, displayHeight: 800, close: () => undefined });
 
     expect(view.status.value).toBeUndefined();
     expect(decoded).toEqual([{ key: true, bytes: [0, 0, 0, 1, 9] }]);

@@ -353,9 +353,10 @@ test("a video stream is announced by its ready, and the geometry it brings is wh
     stubGlobal(
         `VideoDecoder`,
         class {
-            state = `configured`;
+            state = `unconfigured`;
             configure(config: { codec: string }): void {
                 decoded.codec = config.codec;
+                this.state = `configured`;
             }
             decode(chunk: { type: string; data: Uint8Array }): void {
                 decoded.chunks.push({ key: chunk.type === `key`, bytes: [...chunk.data] });
@@ -376,11 +377,13 @@ test("a video stream is announced by its ready, and the geometry it brings is wh
     socket().deliver({ type: `ready`, kind: `video`, width: 1280, height: 880, codec: `avc1.42C028` });
     expect(view.kind.value).toBe(`video`);
     expect([view.viewWidth.value, view.viewHeight.value]).toEqual([1280, 880]);
-    expect(decoded.codec).toBe(`avc1.42C028`);
 
-    // Tag 3 is a keyframe, 4 a delta, and the tag byte itself is stripped before the decoder sees the frame.
+    // Tag 3 is a keyframe, 4 a delta, and the tag byte itself is stripped before the decoder sees the frame. The decoder
+    // is configured with ready's codec at the first keyframe, whose parameter sets it would describe (avcc.ts); this
+    // one carries none, so the stream stays as it came.
     socket().deliverFrame([3, 0, 0, 0, 1, 9]);
     socket().deliverFrame([4, 0, 0, 0, 1, 9]);
+    expect(decoded.codec).toBe(`avc1.42C028`);
     expect(decoded.chunks).toEqual([
         { key: true, bytes: [0, 0, 0, 1, 9] },
         { key: false, bytes: [0, 0, 0, 1, 9] },

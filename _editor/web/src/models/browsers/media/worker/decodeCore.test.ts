@@ -4,6 +4,7 @@
 import "@intentic/testing/dom";
 import type { BrowserMediaServerMessage } from "@intentic/sandbox-contract/browser-wire";
 import { decodeCore } from "./decodeCore";
+import { UNANSWERED_KEYFRAMES_GIVE_UP } from "./stripeVideo";
 import type {
     ChunkLike,
     Drawable,
@@ -42,7 +43,7 @@ class FakeSocket implements SocketLike {
         this.listeners.get(`message`)?.({ data: JSON.stringify(message), code: 0, reason: `` });
     }
     // A video message; with `clip`, castd's clipped frame, its rectangle before the access unit.
-    picture(header: Partial<MediaHeader>, clip?: PictureRect): void {
+    picture(header: Partial<MediaHeader>, clip?: PictureRect, unit = new Uint8Array([0, 0, 0, 1])): void {
         const whole = {
             kind: `video`,
             key: false,
@@ -54,7 +55,6 @@ class FakeSocket implements SocketLike {
             stripeCount: 1,
             ...header,
         } as const;
-        const unit = new Uint8Array([0, 0, 0, 1]);
         this.listeners.get(`message`)?.({
             data: writeMediaMessage({ ...whole, kind: `video`, clip: clip !== undefined }, clip === undefined ? unit : rectPayload(clip, unit)).buffer,
             code: 0,
@@ -74,11 +74,13 @@ class FakeSocket implements SocketLike {
 
 class FakeDecoder implements VideoDecoderLike {
     state: CodecState = `unconfigured`;
+    readonly configs: VideoDecoderConfig[] = [];
     readonly chunks: ChunkLike[] = [];
     // The size of what it decodes: a whole picture, unless a test cuts it into stripes.
     size = { width: 2560, height: 1600 };
     constructor(readonly init: VideoDecoderInitLike) {}
-    configure(): void {
+    configure(config: VideoDecoderConfig): void {
+        this.configs.push(config);
         this.state = `configured`;
     }
     decode(chunk: ChunkLike): void {
@@ -136,6 +138,8 @@ const harness = () => {
     const posted: FromWorker[] = [];
     const sockets: FakeSocket[] = [];
     const decoders: FakeDecoder[] = [];
+    // What each chunk handed to a decoder carried.
+    const fed: AllowSharedBufferSource[] = [];
     const timers: { ms: number; run: () => void }[] = [];
     const stills: StillPicture[] = [];
     const exacts: ExactFrame[] = [];
@@ -152,7 +156,10 @@ const harness = () => {
             return decoder;
         },
         audioDecoder: () => undefined,
-        videoChunk: (init) => ({ type: init.type, timestamp: init.timestamp }),
+        videoChunk: (init) => {
+            fed.push(init.data);
+            return { type: init.type, timestamp: init.timestamp };
+        },
         audioChunk: () => {
             throw new Error(`no sound in this suite`);
         },
@@ -190,6 +197,7 @@ const harness = () => {
         canvas,
         socket,
         decoders,
+        fed,
         posted,
         stills,
         exacts,
@@ -407,6 +415,50 @@ it("says a codec this browser cannot decode once, rather than asking castd for k
     // Every frame is still acked, so castd's queue drains.
     expect(socket.of(`ack`).map((ack) => ack[`id`])).toEqual([1, 2, 3, 4, 5]);
     expect(posted.filter((message) => message.type === `failed`)).toHaveLength(1);
+});
+
+// WebKitGTK's decoder reads H.264 only as AVCC with its record; castd sends Annex B with the parameter sets in band.
+it("configures each stripe's decoder with the parameter sets its keyframe carries, and feeds it AVCC", () => {
+    const { socket, decoders, fed, hello } = harness();
+    hello();
+    const [sps, pps, idr, slice] = [
+        [0x67, 0x42, 0xc0, 0x33],
+        [0x68, 0xce],
+        [0x65, 0x88],
+        [0x41, 0x9a],
+    ];
+    socket.picture({ key: true, id: 1 }, undefined, new Uint8Array([0, 0, 0, 1, ...sps!, 0, 0, 0, 1, ...pps!, 0, 0, 1, ...idr!]));
+    socket.picture({ key: false, id: 2 }, undefined, new Uint8Array([0, 0, 0, 1, ...slice!]));
+    expect(decoders[0]!.configs).toEqual([{ codec: `avc1.42c033`, optimizeForLatency: true, description: new Uint8Array([1, 0x42, 0xc0, 0x33, 0xff, 0xe1, 0, 4, ...sps!, 1, 0, 2, ...pps!]) }]);
+    expect(fed).toEqual([new Uint8Array([0, 0, 0, 4, ...sps!, 0, 0, 0, 2, ...pps!, 0, 0, 0, 2, ...idr!]), new Uint8Array([0, 0, 0, 2, ...slice!])]);
+});
+
+// A decoder that takes the codec and reads none of it (WebKitGTK fed Annex B) left the view asking castd for keyframes
+// forever behind "Waiting for the first frame"; refused, the view falls back to the window's own picture.
+it("refuses a stream whose decoders fail on every keyframe asked for without drawing once", () => {
+    const { socket, decoders, posted, advance, hello } = harness();
+    hello();
+    for (let id = 1; id <= UNANSWERED_KEYFRAMES_GIVE_UP + 1; id += 1) {
+        socket.picture({ key: true, id });
+        decoders.at(-1)!.fail();
+        advance(600);
+    }
+    expect(socket.of(`keyframe`)).toHaveLength(UNANSWERED_KEYFRAMES_GIVE_UP);
+    expect(posted.filter((message) => message.type === `failed`)).toEqual([{ type: `failed`, message: `EncodingError: decode failed` }]);
+});
+
+it("keeps asking for keyframes for a stream that has drawn, however often its decoders fail", () => {
+    const { socket, decoders, posted, advance, hello } = harness();
+    hello();
+    socket.picture({ key: true, id: 1 });
+    decoders[0]!.emit();
+    for (let id = 2; id <= UNANSWERED_KEYFRAMES_GIVE_UP + 3; id += 1) {
+        socket.picture({ key: true, id });
+        decoders.at(-1)!.fail();
+        advance(600);
+    }
+    expect(socket.of(`keyframe`)).toHaveLength(UNANSWERED_KEYFRAMES_GIVE_UP + 2);
+    expect(posted.filter((message) => message.type === `failed`)).toEqual([]);
 });
 
 it("asks for a keyframe when a canvas comes after the stream started, since stripes that never change are never sent again", () => {

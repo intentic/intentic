@@ -60,7 +60,7 @@ const decodes = (): void =>
         },
     );
 
-const opened = async (visible = ref(true), said: { unsupported: number } = { unsupported: 0 }) => {
+const opened = async (visible = ref(true), said: { unsupported: number; pictures?: number } = { unsupported: 0 }) => {
     const sockets: FakeSocket[] = [];
     stubGlobal(
         `WebSocket`,
@@ -80,6 +80,9 @@ const opened = async (visible = ref(true), said: { unsupported: number } = { uns
             visible,
             onUnsupported: () => {
                 said.unsupported += 1;
+            },
+            onPicture: () => {
+                said.pictures = (said.pictures ?? 0) + 1;
             },
             onVideoError: () => undefined,
             socket: { onOpen: (): void => made.syncVisibility() },
@@ -198,6 +201,40 @@ test("a decoder that refuses a frame asks for a fresh stream", async () => {
     // A keyframe, tag 3, as the daemon sends it.
     socket.binary(new Uint8Array([3, 0, 0, 0, 1, 9]).buffer);
     expect(wire().filter((message) => `type` in message && message.type === `keyframe`)).toHaveLength(1);
+});
+
+// The pane's line ("Waiting for the first frame…", or why no picture will come) goes when a picture paints. Counted as a
+// video message arrived, a decoder that read none of them had its line wiped 30 times a second.
+test("a video message is a picture once the decoder hands back a frame of it, not when it arrives", async () => {
+    const decoders: { output: (frame: object) => void }[] = [];
+    stubGlobal(
+        `VideoDecoder`,
+        class {
+            state = `unconfigured`;
+            constructor(readonly init: { output: (frame: object) => void }) {
+                decoders.push(init);
+            }
+            configure(): void {
+                this.state = `configured`;
+            }
+            decode(): void {}
+            close(): void {}
+        },
+    );
+    stubGlobal(
+        `EncodedVideoChunk`,
+        class {
+            constructor(readonly init: object) {}
+        },
+    );
+    const said = { unsupported: 0, pictures: 0 };
+    const { socket } = await opened(ref(true), said);
+    socket.deliver({ type: `ready`, width: 900, height: 600, codec: `avc1.42C028` });
+    socket.binary(new Uint8Array([3, 0, 0, 0, 1, 0x65]).buffer);
+    socket.binary(new Uint8Array([4, 0, 0, 0, 1, 0x41]).buffer);
+    expect(said.pictures).toBe(0);
+    decoders[0]!.output({ timestamp: 0, displayWidth: 900, displayHeight: 600, close: () => undefined });
+    expect(said.pictures).toBe(1);
 });
 
 test("a browser that cannot decode video says so rather than showing an empty box", async () => {

@@ -1385,6 +1385,7 @@
     "browsers": {
         "browserView": {
             "authFailed": "Couldn't authorize the browser view ({reason}); retrying.",
+            "cannotDecode": "This browser can't decode the live view's video ({reason}).",
             "connecting": "Connecting to the agent's browser…",
             "keyboard": "Keyboard",
             "keyboardField": "Typing into the page",
