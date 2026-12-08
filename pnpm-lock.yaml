@@ -251,8 +251,8 @@ catalogs:
       specifier: 0.174.0
       version: 0.174.0
     '@opencode/client':
-      specifier: 2.4.5
-      version: 2.4.5
+      specifier: 2.4.6
+      version: 2.4.6
     '@opentelemetry/api':
       specifier: 1.10.0
       version: 1.10.0
@@ -3033,7 +3033,7 @@ importers:
         version: 0.174.0
       '@opencode/client':
         specifier: 'catalog:'
-        version: 2.4.5(effect@4.1.0)
+        version: 2.4.6(effect@4.1.0)
       '@orpc/client':
         specifier: 'catalog:'
         version: 1.16.1(@opentelemetry/api@1.10.0)
@@ -5982,8 +5982,8 @@ packages:
     cpu: [x64]
     os: [win32]
 
-  '@opencode/client@2.4.5':
-    resolution: {integrity: sha512-RSWFOP5I2EvG2FkIUp8n4Qu2sjG1pt8kb6HaAMU/KgWVWrsxjP/Xx6tzrdxKx5oGJG9go087ug4LwxdWuoXqEw==}
+  '@opencode/client@2.4.6':
+    resolution: {integrity: sha512-MNpNdiSHRPC21TZRH8OJZUA4GCBXD4gob2cQcqRIzIWB7dSefUT8Nhs/bKJxGqdnQhQNnkdpco/S61+1Wv074g==}
     peerDependencies:
       effect: 4.1.0
       solid-js: '>=1.9.0'
@@ -5993,11 +5993,11 @@ packages:
       solid-js:
         optional: true
 
-  '@opencode/protocol@2.4.5':
-    resolution: {integrity: sha512-3/RERxIP5cK001eJu69ydQG6G0wljILNgabcM47wSpsZ8eZSt50Px/HODQCkzdS0oYgccb8WlodyxBksU/8Gag==}
+  '@opencode/protocol@2.4.6':
+    resolution: {integrity: sha512-o+z4ni6H9qN/lJtdDtuJIHyE1xuohVju0uW8Fp34liAOc1kj1TO0nUpgFo82qy+ugx40eBmA8W3UVuV5fu7h3A==}
 
-  '@opencode/schema@2.4.5':
-    resolution: {integrity: sha512-NdBSz9TDD7SdBYnCkESqCu9s8KC21CGDBsE1rYvwW6rfAEc10OGcHseHg9niWttSeiTMihujE8mtkwgv00o/3Q==}
+  '@opencode/schema@2.4.6':
+    resolution: {integrity: sha512-FmkW8XxovSyCf8bbtJWPCGc20cEb29T+hM0E1Fgmf1HjQWDoC87PWDFgCSA+w8Q6+/tbNVgagB+l0RjgEzTMTg==}
 
   '@opentelemetry/api@1.10.0':
     resolution: {integrity: sha512-lMkyes8iHrG+mk6WH7X70MdCLI2RS0FwNBY1PyQ8UemaijE2m5mv5A0Niy3HtbYTFrgkUEQjFMXmSAk2hQDuPQ==}
@@ -8176,6 +8176,7 @@ packages:
 
   '@vue-flow/core@1.48.2':
     resolution: {integrity: sha512-raxhgKWE+G/mcEvXJjGFUDYW9rAI3GOtiHR3ZkNpwBWuIaCC1EYiBmKGwJOoNzVFgwO7COgErnK7i08i287AFA==}
+    deprecated: This package moved to a new home. Please use @xyflow/vue from now on https://vueflow.dev/learn/troubleshooting/migrate-to-v2
     peerDependencies:
       vue: ^3.3.0
 
@@ -15046,19 +15047,19 @@ snapshots:
   '@openai/codex@0.174.0-win32-x64':
     optional: true
 
-  '@opencode/client@2.4.5(effect@4.1.0)':
+  '@opencode/client@2.4.6(effect@4.1.0)':
     dependencies:
-      '@opencode/protocol': 2.4.5
-      '@opencode/schema': 2.4.5
+      '@opencode/protocol': 2.4.6
+      '@opencode/schema': 2.4.6
     optionalDependencies:
       effect: 4.1.0
 
-  '@opencode/protocol@2.4.5':
+  '@opencode/protocol@2.4.6':
     dependencies:
-      '@opencode/schema': 2.4.5
+      '@opencode/schema': 2.4.6
       effect: 4.1.0
 
-  '@opencode/schema@2.4.5':
+  '@opencode/schema@2.4.6':
     dependencies:
       '@standard-schema/spec': 1.1.0
       effect: 4.1.0
