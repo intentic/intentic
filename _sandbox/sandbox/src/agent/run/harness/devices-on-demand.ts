@@ -12,7 +12,7 @@ import { recordSdkToolSchemas } from "./sdk-tool-listing.js";
 // about 11k tokens of schemas, which a Claude Code turn without tool search carried from its first request whether or
 // not it ever touched a computer. A Claude turn granted devices instead starts with one small tool, `devices` on the
 // `reach` server: it says which computers are connected and adds the `devices` server to the running session, so its
-// tools are there for the rest of the turn. The Claude Agent SDK adds a server mid-session with Query.setMcpServers,
+// tools are there for the rest of the turn and the conversation's later turns (loadedIn below). The Claude Agent SDK adds a server mid-session with Query.setMcpServers,
 // which is why this lives in the Claude harness only: the other runtimes (Codex, OpenCode, Cursor, ACP agents) are
 // handed their MCP servers when they start and keep mounting `devices` from the first request.
 //
@@ -32,6 +32,7 @@ type Running = { readonly setMcpServers?: Query["setMcpServers"] };
 // The running session and the servers it started with, told once the SDK's query exists (claude-code-stream.ts
 // streamSdk). Starting is also when what each in-process server's tools cost is recorded (sdk-tool-listing.ts).
 export interface SessionHandle {
+    readonly conversationId: string | undefined;
     readonly started: (running: Running, servers: Record<string, McpServerConfig>) => void;
     readonly current: () => { readonly running: Running; readonly servers: Record<string, McpServerConfig> } | undefined;
 }
@@ -39,6 +40,7 @@ export interface SessionHandle {
 export const sessionHandle = (logsDir: string | undefined, conversationId: string | undefined): SessionHandle => {
     let held: { readonly running: Running; readonly servers: Record<string, McpServerConfig> } | undefined;
     return {
+        conversationId,
         started: (running, servers) => {
             held = { running, servers };
             // allow(silent-catch): the record is a measurement (diagnostics tools); failing to write it costs the turn nothing.
@@ -72,9 +74,18 @@ export interface DevicesOnDemand {
     readonly servers: Record<string, McpServerConfig>;
 }
 
+// ONCE LOADED, KEPT FOR THE CONVERSATION'S LATER TURNS (2026-12-08). A turn resumes the session the turn before ran in, and
+// that session still lists the `devices` tools its loader added. A later turn that started without them read to Claude
+// Code as the server going away: it told the agent "The following MCP servers have disconnected … do not call these
+// tools", and agents repeated that to the owner as the computers dropping out mid-turn and stopped working on them
+// instead of calling the loader again (lamp-sywu, stamp-z6tz, fix-intentic-kji2dh3_24). So a conversation whose turn
+// loaded them starts its next turns with them mounted, the way the other runtimes always do. Held in memory: after a
+// daemon restart the first turn starts without them again, and the loader still works.
+const loadedIn = new Set<string>();
+
 /**
  * Holds the `devices` server out of a Claude turn's starting servers and mounts the loader in its place; a turn with no
- * devices granted is handed back as it was.
+ * devices granted is handed back as it was, and a conversation that loaded them in an earlier turn starts with them.
  */
 export const devicesOnDemand = (
     remote: Record<string, McpServerConfig>,
@@ -88,7 +99,9 @@ export const devicesOnDemand = (
         return { servers: remote };
     }
     const ids = reach?.ids ?? [];
-    let loaded = false;
+    const { conversationId } = session;
+    const kept = conversationId !== undefined && loadedIn.has(conversationId);
+    let loaded = kept;
     const load = async (): Promise<string | undefined> => {
         if (loaded) {
             return undefined;
@@ -104,6 +117,9 @@ export const devicesOnDemand = (
             return `The devices server did not connect: ${error}`;
         }
         loaded = true;
+        if (conversationId !== undefined) {
+            loadedIn.add(conversationId);
+        }
         return undefined;
     };
     const loader = sdk().createSdkMcpServer({
@@ -133,5 +149,6 @@ export const devicesOnDemand = (
             ),
         ],
     });
-    return { servers: { ...rest, [REACH_SERVER]: loader } };
+    // The loader stays beside a kept server, so the turn's tool list matches the one before and its call still answers.
+    return { servers: kept ? { ...rest, [DEVICES_SERVER]: devices, [REACH_SERVER]: loader } : { ...rest, [REACH_SERVER]: loader } };
 };

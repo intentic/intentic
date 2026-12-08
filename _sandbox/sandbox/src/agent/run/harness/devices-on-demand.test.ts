@@ -71,6 +71,43 @@ test("a server that does not connect is said as the tool's error, and the next c
     expect(attempts).toBe(2);
 });
 
+// A later turn resumes the session that listed the tools, and one that started without them read to Claude Code as the
+// server disconnecting, which agents told the owner as the computers dropping out (lamp-sywu, 2026-12-08).
+test("a conversation that loaded devices starts its next turns with them, and the loader answers without loading again", async () => {
+    const first = sessionHandle(undefined, "kept-1");
+    const turn1 = devicesOnDemand({ chrome, devices }, first, reach).servers;
+    expect(Object.keys(turn1)).toEqual(["chrome", REACH_SERVER]);
+    first.started({ setMcpServers: async () => ({ added: ["devices"], removed: [], errors: {} }) }, turn1);
+    await callDevices(turn1);
+
+    let sets = 0;
+    const second = sessionHandle(undefined, "kept-1");
+    const turn2 = devicesOnDemand({ chrome, devices }, second, reach).servers;
+    expect(Object.keys(turn2)).toEqual(["chrome", "devices", REACH_SERVER]);
+    expect(turn2["devices"]).toBe(devices);
+    second.started(
+        {
+            setMcpServers: async () => {
+                sets += 1;
+                return { added: [], removed: [], errors: {} };
+            },
+        },
+        turn2,
+    );
+    const again = await callDevices(turn2);
+    expect(again.isError).not.toBe(true);
+    expect(again.text).toContain("Connected computers:");
+    expect(sets).toBe(0);
+
+    // Another conversation, and one whose load failed, still start without them.
+    expect(Object.keys(devicesOnDemand({ devices }, sessionHandle(undefined, "kept-2"), reach).servers)).toEqual([REACH_SERVER]);
+    const refused = sessionHandle(undefined, "kept-3");
+    const refusedTurn = devicesOnDemand({ devices }, refused, reach).servers;
+    refused.started({ setMcpServers: async () => ({ added: [], removed: [], errors: { devices: "connection refused" } }) }, refusedTurn);
+    await callDevices(refusedTurn);
+    expect(Object.keys(devicesOnDemand({ devices }, sessionHandle(undefined, "kept-3"), reach).servers)).toEqual([REACH_SERVER]);
+});
+
 // The guidance only points at the loader (guidance-reach.ts devicesPointer) and each computer's skill line only names it,
 // so what a turn needs to work on one arrives here, once, when it reaches for one.
 test("the loader's answer carries how to work on the computers, and its description says when to call it", async () => {
