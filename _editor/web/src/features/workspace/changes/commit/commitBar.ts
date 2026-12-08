@@ -18,6 +18,8 @@ export type BarLine =
     | { readonly kind: `committing`; readonly words: string }
     /** Why the last press (Ctrl+Enter included) did nothing. */
     | { readonly kind: `refused`; readonly reason: string }
+    /** Commit was pressed before the lit chip's message was written: it goes once it is (queuedCommit.ts). */
+    | { readonly kind: `queued` }
     /** A push in flight, or just done. */
     | { readonly kind: `push` }
     /** Why the lit chip left the box alone, when the box holds the reader's own text and its placeholder cannot say. */
@@ -34,6 +36,8 @@ export interface BarFacts {
     /** This box's repos with a commit going (this tab's press, or the daemon's own word for another's). */
     readonly committing: readonly string[];
     readonly refused: string | undefined;
+    /** A commit waits on the message being written. */
+    readonly queued: boolean;
     /** The push control's state: in flight or just done, a refusal standing, or an offer. */
     readonly outgoing: `flow` | `held` | `offer` | undefined;
     /** The lit chip's answer, when the box holds the reader's own text. */
@@ -54,6 +58,9 @@ export const barLine = (facts: BarFacts): BarLine => {
     }
     if (facts.refused !== undefined) {
         return { kind: `refused`, reason: facts.refused };
+    }
+    if (facts.queued) {
+        return { kind: `queued` };
     }
     if (facts.outgoing === `flow`) {
         return { kind: `push` };

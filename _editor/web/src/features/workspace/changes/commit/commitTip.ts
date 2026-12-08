@@ -1,0 +1,61 @@
+import type { Tip } from "@intentic/ui";
+import { t } from "@intentic/ui/i18n";
+
+// The Commit press's hover (CommitPress.vue): what the press will record, and the chord that presses it from the box.
+// Nothing while it runs, since the readout beside it already names the repos being committed.
+
+export interface CommitTipFacts {
+    readonly running: boolean;
+    /** Queued on the lit chip's message (queuedCommit.ts), or able to be. */
+    readonly queued: boolean;
+    readonly canQueue: boolean;
+    /** Whose message a queued press waits on. */
+    readonly origin: string | undefined;
+    /** Unresolved conflicts across the listed repos; any stops the press. */
+    readonly conflicted: number;
+    readonly stagesFirst: boolean;
+    readonly changes: number;
+    readonly staged: number;
+    readonly stagedRepos: number;
+    /** The chord, or undefined where there is no keyboard to press it with. */
+    readonly keys: string | undefined;
+}
+
+export const commitTip = (facts: CommitTipFacts): Tip | undefined => {
+    const { keys } = facts;
+    if (facts.running) {
+        return undefined;
+    }
+    const files = { label: t(`shared.files`), value: facts.staged };
+    if (facts.queued) {
+        return { title: t(`workspace.reviewPanel.queuedLine`), rows: [files], note: t(`workspace.reviewPanel.queuedNote`) };
+    }
+    if (facts.canQueue) {
+        return {
+            title: t(`workspace.reviewPanel.commitWhenWritten`),
+            keys,
+            rows: [files],
+            note: t(`workspace.reviewPanel.commitWhenWrittenNote`, { origin: facts.origin ?? `` }),
+        };
+    }
+    if (facts.conflicted > 0) {
+        return {
+            title: t(`workspace.reviewPanel.conflicts`),
+            tone: `danger`,
+            rows: [{ label: t(`shared.files`), value: facts.conflicted }],
+            note: t(`workspace.reviewPanel.stageToResolve`),
+        };
+    }
+    if (facts.stagesFirst) {
+        return { title: t(`workspace.reviewPanel.stageAllFirst`), keys, rows: [{ label: t(`shared.changes`), value: facts.changes }] };
+    }
+    const spread = facts.stagedRepos > 1;
+    return {
+        title: spread
+            ? `${t(`workspace.reviewPanel.commit`)} ${t(`workspace.reviewPanel.repos`, { count: facts.stagedRepos }, facts.stagedRepos)}`
+            : t(`workspace.reviewPanel.commit`),
+        keys,
+        rows: [files],
+        note: spread ? t(`workspace.reviewPanel.onePerRepo`) : undefined,
+    };
+};

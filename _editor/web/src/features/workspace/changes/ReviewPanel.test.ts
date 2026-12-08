@@ -731,3 +731,81 @@ it(`merges this tab's own running discard with the daemon's, and ignores a secon
     await settle();
     expect(useChanges().discarding.value).toEqual([]);
 });
+
+// The complaint this answers: under a lit chip Commit sat greyed out for as long as a model took to write the message,
+// though the reader had already decided to commit whatever it wrote. The press now queues, and the commit goes once the
+// message lands in the box; the same press, before then, takes it back.
+it(`queues a Commit pressed while the lit chip's message is written, and commits with it once it lands`, async () => {
+    const el = await mount();
+    const tree = (staged: boolean): GitChanges => ({
+        repos: [
+            {
+                repo: `root`,
+                branch: `main`,
+                conflicted: [],
+                staged: staged ? [{ path: `agent.ts`, status: `modified` }] : [],
+                unstaged: staged ? [] : [{ path: `agent.ts`, status: `modified` }],
+                origins: { "agent.ts": [`a1`] },
+            },
+        ],
+        originAgents: { a1: { title: TITLE, provider: `claude` } },
+    });
+    const writing = { startedAt: Date.now(), steps: [] };
+    registry.value = [{ ...landing(TITLE), landedMessageDraft: writing }];
+    await answer(tree(false));
+    chip(TITLE)?.click();
+    await settle();
+    await answer(tree(true));
+
+    const press = (): HTMLButtonElement | undefined => buttonNamed(el, `Commit 1`) ?? buttonNamed(el, `Queued`);
+    expect(commitMessage.value).toBe(``);
+    expect(press()?.disabled).toBe(false);
+    press()?.click();
+    await settle();
+    expect(press()?.textContent).toContain(`Queued`);
+    expect(el.textContent).toContain(`Commits as soon as the message is written`);
+    expect(indexRunStart).not.toHaveBeenCalled();
+
+    // Pressed again it is taken back, and pressed once more it queues again.
+    press()?.click();
+    await settle();
+    expect(press()?.textContent).toContain(`Commit`);
+    expect(el.textContent).not.toContain(`Commits as soon as the message is written`);
+    press()?.click();
+    await settle();
+
+    registry.value = [{ ...landing(TITLE), landedMessageDraft: { ...writing, outcome: `written` }, landedMessage: { subject: `fix: turn cleanup` } }];
+    await settle();
+    expect(indexRunStart).toHaveBeenCalledWith(expect.objectContaining({ repo: `root`, op: `commit`, message: `fix: turn cleanup` }));
+});
+
+it(`drops a queued Commit when the reader types their own message, and says so when the draft ends with none`, async () => {
+    const el = await mount();
+    const staged: GitChanges = {
+        repos: [{ repo: `root`, branch: `main`, conflicted: [], staged: [{ path: `agent.ts`, status: `modified` }], unstaged: [], origins: { "agent.ts": [`a1`] } }],
+        originAgents: { a1: { title: TITLE, provider: `claude` } },
+    };
+    const writing = { startedAt: Date.now(), steps: [] };
+    registry.value = [{ ...landing(TITLE), landedMessageDraft: writing }];
+    await answer(staged);
+    chip(TITLE)?.click();
+    await settle();
+    await answer(staged);
+    buttonNamed(el, `Commit 1`)?.click();
+    await settle();
+
+    commitMessage.value = `my own words`;
+    await settle();
+    expect(buttonNamed(el, `Queued`)).toBeUndefined();
+    expect(indexRunStart).not.toHaveBeenCalled();
+
+    commitMessage.value = ``;
+    await settle();
+    buttonNamed(el, `Commit 1`)?.click();
+    await settle();
+    registry.value = [{ ...landing(TITLE), landedMessageDraft: { ...writing, outcome: `failed` } }];
+    await settle();
+    expect(buttonNamed(el, `Queued`)).toBeUndefined();
+    expect(el.textContent).toContain(`No message was written, so nothing was committed.`);
+    expect(indexRunStart).not.toHaveBeenCalled();
+});

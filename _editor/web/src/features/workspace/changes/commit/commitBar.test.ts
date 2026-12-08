@@ -10,6 +10,7 @@ const rest: BarFacts = {
     run: undefined,
     committing: [],
     refused: undefined,
+    queued: false,
     outgoing: undefined,
     chipNotice: undefined,
     noUpstream: false,
@@ -29,6 +30,7 @@ describe(`barLine`, () => {
             conflicts: true,
             committing: [`root`],
             refused: `Write a message first`,
+            queued: true,
             outgoing: `flow`,
             chipNotice: `x`,
         };
@@ -39,9 +41,11 @@ describe(`barLine`, () => {
         expect(barLine({ ...rest, committing: [`root`] })).toEqual({ kind: `committing`, words: `Committing in root…` });
     });
 
-    it(`puts a conflict ahead of a refusal, a refusal ahead of a push, a push ahead of the chip's note`, () => {
+    it(`puts a conflict ahead of a refusal, a refusal ahead of a queued commit, that ahead of a push, a push ahead of the chip's note`, () => {
         expect(barLine({ ...rest, conflicts: true, refused: `no` })).toEqual({ kind: `conflicts` });
         expect(barLine({ ...rest, refused: `no`, outgoing: `flow` })).toEqual({ kind: `refused`, reason: `no` });
+        expect(barLine({ ...rest, refused: `no`, queued: true })).toEqual({ kind: `refused`, reason: `no` });
+        expect(barLine({ ...rest, queued: true, outgoing: `flow` })).toEqual({ kind: `queued` });
         expect(barLine({ ...rest, outgoing: `flow`, chipNotice: `note` })).toEqual({ kind: `push` });
         expect(barLine({ ...rest, chipNotice: `note`, noUpstream: true })).toEqual({ kind: `chip`, notice: `note` });
         expect(barLine({ ...rest, noUpstream: true })).toEqual({ kind: `no-upstream` });

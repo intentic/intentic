@@ -22,7 +22,7 @@ import {
 } from "@intentic/ui";
 import { useNow } from "@intentic/ui/async";
 import { useWorkspaceTabs } from "../../../models/workspace/tabs/useWorkspaceTabs";
-import { computed, ref, watch } from "vue";
+import { computed, nextTick, ref, watch } from "vue";
 import ProviderLogo from "../../../parts/providers/ProviderLogo.vue";
 import HoverCard from "../../chat/tabs/HoverCard.vue";
 import ReviewStat from "./ReviewStat.vue";
@@ -40,6 +40,9 @@ import { useAgents } from "../../../models/fleet/useAgents";
 import { useChat } from "../../../models/conversations/run/useChat";
 import { useLayout } from "../../../workbench/window/useLayout";
 import { boxIsYours, commitMessage, followFilledMessage, nameCommitAfter, namedAfter } from "./commit/commitMessage";
+import { useQueuedCommit } from "./commit/queuedCommit";
+import CommitPress from "./commit/CommitPress.vue";
+import { commitTip } from "./commit/commitTip";
 import {
     ALL_SIDES,
     chipMessageNotice,
@@ -564,36 +567,22 @@ const commitFace = computed<PressFace>(
     () => changes.press.value?.face ?? chipMove.held.value ?? { label: commitLabel.value, count: stagesFirst.value ? 0 : changes.stagedCount.value },
 );
 
-// The commit button's hover: what the press will record, and the chord that presses it from the box. Nothing while it
-// runs, since the readout beside it already names the repos being committed.
+// The chord that presses Commit from the box.
 const COMMIT_KEYS = formatChord(`Mod+Enter`, isApplePlatform());
-const conflictedCount = computed(() => scannable.value.reduce((total, repo) => total + repo.conflicted.length, 0));
-const commitTip = computed((): Tip | undefined => {
-    const keys = mobile.value ? undefined : COMMIT_KEYS;
-    if (commitRunning.value) {
-        return undefined;
-    }
-    if (blockedByConflicts.value) {
-        return {
-            title: t(`workspace.reviewPanel.conflicts`),
-            tone: `danger`,
-            rows: [{ label: t(`shared.files`), value: conflictedCount.value }],
-            note: t(`workspace.reviewPanel.stageToResolve`),
-        };
-    }
-    if (stagesFirst.value) {
-        return { title: t(`workspace.reviewPanel.stageAllFirst`), keys, rows: [{ label: t(`shared.changes`), value: changes.count.value }] };
-    }
-    const spread = stagedRepos.value.length > 1;
-    return {
-        title: spread
-            ? `${t(`workspace.reviewPanel.commit`)} ${t(`workspace.reviewPanel.repos`, { count: stagedRepos.value.length }, stagedRepos.value.length)}`
-            : t(`workspace.reviewPanel.commit`),
-        keys,
-        rows: [{ label: t(`shared.files`), value: changes.stagedCount.value }],
-        note: spread ? t(`workspace.reviewPanel.onePerRepo`) : undefined,
-    };
-});
+const tip = computed(() =>
+    commitTip({
+        running: commitRunning.value,
+        queued: queued.value,
+        canQueue: canQueue.value,
+        origin: filterLabel.value,
+        conflicted: scannable.value.reduce((total, repo) => total + repo.conflicted.length, 0),
+        stagesFirst: stagesFirst.value,
+        changes: changes.count.value,
+        staged: changes.stagedCount.value,
+        stagedRepos: stagedRepos.value.length,
+        keys: mobile.value ? undefined : COMMIT_KEYS,
+    }),
+);
 
 // Sessions this commit would record, and which are still running — scoped exactly like the button. A
 // warning, not a gate: staging part of an unfinished agent's work is ordinary, and `reset --soft` undoes it.
@@ -643,8 +632,8 @@ const runCommit = async (target: readonly RepoTarget[]): Promise<void> => {
     nameCommitAfter(undefined);
 };
 // Ctrl+Enter reaches this too, so a silently-ignored chord just gets retried harder; this names which of the
-// three reasons applied instead.
-const commitBlocker = computed<string | undefined>(() => {
+// three reasons applied instead. Every reason but the message's own also stops a queued press (queuedCommit.ts).
+const pressBlocker = computed<string | undefined>(() => {
     if (blockedByConflicts.value) {
         return t(`workspace.reviewPanel.blockedByConflicts`);
     }
@@ -655,8 +644,11 @@ const commitBlocker = computed<string | undefined>(() => {
     if (discardingNow.value.length > 0) {
         return t(`workspace.words.discarding`);
     }
-    if (commitTarget.value.length === 0) {
-        return t(`workspace.reviewPanel.nothingToCommit`);
+    return commitTarget.value.length === 0 ? t(`workspace.reviewPanel.nothingToCommit`) : undefined;
+});
+const commitBlocker = computed<string | undefined>(() => {
+    if (pressBlocker.value !== undefined) {
+        return pressBlocker.value;
     }
     if (commitMessage.value.trim().length === 0) {
         return t(`workspace.reviewPanel.writeMessageFirst`);
@@ -668,7 +660,23 @@ const blockerNotice = ref<string | undefined>(undefined);
 watch([commitMessage, commitBlocker], () => {
     blockerNotice.value = undefined;
 });
+
+// A commit pressed before its message exists (queuedCommit.ts): queued while the lit chip's message is still written.
+const { queued, canQueue, press } = useQueuedCommit({
+    lit: () => (originFilter.value === YOURS ? undefined : originFilter.value),
+    draft: () => filterDraft.value,
+    written: () => filterMessage.value,
+    onlyMessageMissing: () => commitMessage.value.trim().length === 0 && pressBlocker.value === undefined && chipMove.held.value === undefined,
+    ready: () => commitReady.value && changes.loaded.value,
+    stuck: () => (changes.loaded.value && (blockedByConflicts.value || commitTarget.value.length === 0) ? commitBlocker.value : undefined),
+    commit: () => void runCommit(commitGroups.value),
+    // After the reset of `blockerNotice` above on the same change, so the reason is not cleared in that flush.
+    refuse: (reason) => void nextTick(() => (blockerNotice.value = reason)),
+});
 const doCommit = async (): Promise<void> => {
+    if (press()) {
+        return;
+    }
     if (!commitReady.value) {
         blockerNotice.value = commitBlocker.value;
         return;
@@ -986,6 +994,7 @@ const bar = computed(() =>
         run: runLine.value,
         committing: committingNow.value,
         refused: blockerNotice.value,
+        queued: queued.value,
         outgoing: outgoing.value,
         chipNotice: boxIsYours.value ? chipNotice.value : undefined,
         noUpstream: outgoing.value === `offer` && behindTotal.value === 0 && aheadTotal.value === 0,
@@ -1097,7 +1106,7 @@ const strayFailures = computed<readonly ({ readonly repo: string } & ActionFailu
                     :placeholder="chipNotice ?? commitPlaceholder"
                     :draft="filterDraft"
                     :draft-title="filterLabel"
-                    @submit="doCommit"
+                    @submit="queued || doCommit()"
                 >
                     <template #bar>
                         <!-- The bar's own width says the one thing its buttons can't (commitBar.ts picks which). A line that matters
@@ -1120,6 +1129,7 @@ const strayFailures = computed<readonly ({ readonly repo: string } & ActionFailu
                             <span v-else-if="bar.kind === `refused`" :class="BAR_LINE" class="text-warning" v-tooltip.right.overflow="bar.reason">
                                 {{ bar.reason }}
                             </span>
+                            <span v-else-if="bar.kind === `queued`" :class="BAR_LINE" class="text-muted">{{ t(`workspace.reviewPanel.queuedLine`) }}</span>
                             <!-- The push in flight, in the place its button left: the run's clock, or what just went out. -->
                             <span
                                 v-else-if="bar.kind === `push`"
@@ -1178,23 +1188,15 @@ const strayFailures = computed<readonly ({ readonly repo: string } & ActionFailu
                                 >
                                     <Icon name="cloud-download" class="text-2xs" />
                                 </button>
-                                <!-- Commit reports progress while stages, hooks, and reads run. A code review belongs to the session whose work it is,
-                                     before it lands (its card's menu, freshSession.ts), not to the shared tree's mix of everyone's changes. -->
-                                <Button
+                                <CommitPress
                                     v-if="changes.count.value > 0"
-                                    size="small"
-                                    tone="success"
-                                    thumb tier="accent"
-                                    class="min-w-24 shrink-0 whitespace-nowrap"
-                                    :disabled="!commitReady"
-                                    :loading="commitRunning"
-                                    @click="doCommit"
-                                    v-tooltip.right="commitTip"
-                                >
-                                    <Icon name="check" />{{ commitFace.label }}
-                                    <!-- What a plain Commit records, said on the press itself rather than in a readout beside it. -->
-                                    <span v-if="commitFace.count > 0" class="tabular-nums opacity-70">{{ commitFace.count }}</span>
-                                </Button>
+                                    :face="commitFace"
+                                    :queued="queued"
+                                    :running="commitRunning"
+                                    :disabled="!commitReady && !canQueue && !queued"
+                                    :tip="tip"
+                                    @press="doCommit"
+                                />
                                 <!-- After Commit, in order. It spins in place through its run, the line beside it keeping the clock. Its
                                      word gives way first in a narrow box: the arrow and count carry it, the hover and spoken name the rest. -->
                                 <Button
