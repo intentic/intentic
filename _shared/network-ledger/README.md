@@ -898,8 +898,10 @@ forks, and every close is decided once it is back (P8).
 | P3 over random histories ([conservation.test.ts](src/conservation.test.ts)) | 150 histories of four closes | holds | 22 s |
 
 These are the full sweeps (`LEDGER_SIM_SEEDS=1`, [Commands](#commands)); a plain `test`, and so CI, runs a tenth of
-each suite's seeds. The whole package suite with the full sweeps took 37 minutes on the benchmark machine, on one worker and beside other work (unit tests 25 s;
-the random, outage and `byzantine-third` sweeps 1,164 s; the governed sweeps 1,049 s, 50 chunks of 20 seeds, the
+each suite's seeds. Each seed is a test of its own, so a failure names its seed and the runner reports every second or
+two; the governed suites also check, per ten seeds, that their runs reached contested tags, laws in effect, a handover
+and registrations. The whole package suite with the full sweeps took 37 minutes on the benchmark machine, on one worker and beside other work (unit tests 25 s;
+the random, outage and `byzantine-third` sweeps 1,164 s; the governed sweeps 1,049 s, in chunks of 20 seeds then, the
 slowest 33 s): a governed seed costs about four of the others, with more closes, owners and entries. Before checkpoint
 keys the two sweeps took 876 s and 903 s; every seed now also runs a log author, witnesses that forge log entries in
 half of them, and a check of each checkpoint under the pinned key.
