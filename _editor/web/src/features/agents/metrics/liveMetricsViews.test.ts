@@ -143,14 +143,22 @@ describe("a card's figure", () => {
     // One figure in the card's stats row, memory first since memory is what runs out; the whole reading is its hover.
     it("says what the conversation's processes hold and use, with the whole reading on hover", () => {
         const figure = mount(SessionMetrics, { card: `a1` }, reading()).querySelector<HTMLElement>(`[data-session-metrics]`)!;
-        expect(figure.textContent?.trim()).toBe(`412 MB/37%`);
+        expect(figure.textContent?.trim()).toBe(`0.4 GB/37%`);
         expect(figure.dataset[`tip`]).toBe(`Session usage · CPU 37% · Process memory (RSS) 412 MiB · Processes 12 · 100% = 1 core`);
         expect(figure.classList.contains(`text-warning`)).toBe(false);
     });
 
+    // The card's figure is a glance: a tenth of a GB and whole percent, the hover keeping the exact reading.
+    it("rounds the card's figure to a glance and keeps the precise one for its hover", () => {
+        const metrics = { ...reading(), sessions: { a1: { processes: 2, rssBytes: 260 * MIB, cpuPercent: 0.4 } } };
+        const figure = mount(SessionMetrics, { card: `a1` }, metrics).querySelector<HTMLElement>(`[data-session-metrics]`)!;
+        expect(figure.textContent?.trim()).toBe(`0.3 GB/0%`);
+        expect(figure.dataset[`tip`]).toBe(`Session usage · CPU 0.4% · Process memory (RSS) 260 MiB · Processes 2 · 100% = 1 core`);
+    });
+
     it("leaves CPU out of a first reading rather than guessing it", () => {
         const figure = mount(SessionMetrics, { card: `fresh` }, reading()).querySelector<HTMLElement>(`[data-session-metrics]`)!;
-        expect(figure.textContent?.trim()).toBe(`40 MB`);
+        expect(figure.textContent?.trim()).toBe(`<0.1 GB`);
         expect(figure.dataset[`tip`]?.startsWith(`Session usage · Process memory (RSS) 40 MiB · Processes 1 · `)).toBe(true);
     });
 
@@ -183,10 +191,10 @@ describe("a card's figure", () => {
         app?.unmount();
         // A card whose own conversation holds nothing still says what its working children hold.
         const idle = { ...reading(), sessions: { c1: { processes: 5, rssBytes: 900 * MIB, cpuPercent: 80 } } };
-        expect(mount(SessionMetrics, { card: `a1` }, idle, { from: idle, cardOf: { c1: `a1` } }).textContent?.trim()).toBe(`900 MB/80%`);
+        expect(mount(SessionMetrics, { card: `a1` }, idle, { from: idle, cardOf: { c1: `a1` } }).textContent?.trim()).toBe(`0.9 GB/80%`);
         app?.unmount();
         expect(mount(SessionMetrics, { card: runCardKey(`r1`) }, idle, { from: idle, cardOf: { c1: runCardKey(`r1`) } }).textContent?.trim()).toBe(
-            `900 MB/80%`,
+            `0.9 GB/80%`,
         );
     });
 

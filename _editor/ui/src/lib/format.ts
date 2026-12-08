@@ -169,10 +169,10 @@ export const setFormatLocale = (tag: string): void => {
 };
 
 // A percentage given as 0–100 (or past it: a process busy on four cores is 400): one decimal under ten, whole above,
-// and the sign where the language writes it ("37 %" in French and German).
-export const formatPercent = (percent: number): string => {
+// unless the caller fixes the digits (a glanceable figure says "0%", its hover the "0.4%"), and the sign where the
+// language writes it ("37 %" in French and German).
+export const formatPercent = (percent: number, digits = Math.abs(percent) < 10 ? 1 : 0): string => {
     const locale = formatLocale.value;
-    const digits = Math.abs(percent) < 10 ? 1 : 0;
     let format = percentFormats.get(digits);
     if (format === undefined) {
         format = new Intl.NumberFormat(locale, { style: `percent`, minimumFractionDigits: digits, maximumFractionDigits: digits });

@@ -1,5 +1,5 @@
 <script setup lang="ts">
-import { formatBytes, formatPercent } from "@intentic/ui/format";
+import { formatFixed, formatPercent } from "@intentic/ui/format";
 import { useT } from "@intentic/ui/i18n";
 import { computed, inject } from "vue";
 import { CARD_METRICS_KEY, cardMetricsOf, LIVE_METRICS_KEY, sessionHeavy } from "../../../models/sandbox/liveMetrics";
@@ -23,8 +23,18 @@ const props = defineProps<{
 const metrics = inject(LIVE_METRICS_KEY, undefined);
 const cards = inject(CARD_METRICS_KEY, undefined);
 
-// The figure is as narrow as the card's stats row needs: two-letter units (MB, not MiB; the hover keeps the exact
-// binary ones), a slash between memory and CPU, and no icon.
+// The figure is as narrow as the card's stats row needs and no more precise than a glance reads: memory in gigabytes
+// to one decimal ("0.3 GB", whole from ten up), CPU in whole percent ("0%"), a slash between them, and no icon. The
+// hover keeps the exact figures (MiB, a tenth of a percent).
+const GIB = 1024 ** 3;
+const gigabytes = (bytes: number): string => {
+    const value = bytes / GIB;
+    if (value >= 10) {
+        return `${formatFixed(Math.round(value), 0)} GB`;
+    }
+    // A conversation holding a few megabytes reads as under the figure's step, never as holding nothing.
+    return value < 0.05 ? `<${formatFixed(0.1, 1)} GB` : `${formatFixed(value, 1)} GB`;
+};
 // Strings and a flag, so this leaf redraws only when what it says changes rather than on every reading the board takes.
 const figure = computed<{ readonly short: string; readonly hint: Tip; readonly heavy: boolean } | undefined>(() => {
     const reading = metrics?.value;
@@ -33,7 +43,7 @@ const figure = computed<{ readonly short: string; readonly hint: Tip; readonly h
         return undefined;
     }
     return {
-        short: [formatBytes(session.rssBytes), ...(session.cpuPercent === undefined ? [] : [formatPercent(session.cpuPercent)])].join(`/`),
+        short: [gigabytes(session.rssBytes), ...(session.cpuPercent === undefined ? [] : [formatPercent(session.cpuPercent, 0)])].join(`/`),
         hint: sessionTip(t, session),
         heavy: sessionHeavy(session.rssBytes, reading.sandbox),
     };
@@ -45,9 +55,9 @@ const figure = computed<{ readonly short: string; readonly hint: Tip; readonly h
         v-if="figure !== undefined"
         v-tooltip.top="figure.hint"
         data-session-metrics
-        class="inline-flex min-w-0 items-center gap-1 font-mono tabular-nums"
+        class="inline-flex shrink-0 items-center gap-1 font-mono tabular-nums"
         :class="figure.heavy ? `text-warning` : ``"
     >
-        <span class="truncate">{{ figure.short }}</span>
+        <span>{{ figure.short }}</span>
     </span>
 </template>

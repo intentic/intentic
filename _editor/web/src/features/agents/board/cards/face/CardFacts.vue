@@ -66,44 +66,59 @@ const account = computed(() => login.value.badge ?? (maker.value ? undefined : k
 
 <template>
     <!-- The card hands its `data-shares` through: whether this line shares its row with the land presses. -->
-    <div class="flex min-w-0 flex-wrap items-center gap-x-3 gap-y-1 text-2xs text-subtle empty:hidden">
+    <!-- ONE LINE, NEVER WRAPPED: a second line of metadata cost the card a row for its least-read facts. What does not
+         fit collapses by rank instead, each fact keeping its hover: the login first, down to its person glyph, then the
+         branch down to its branch glyph, then the machine down to its desktop glyph, and only then are the words
+         (sandbox, owner, model) cut short with an ellipsis. The shrink weights are that rank: a factor a hundred times
+         another's takes nearly all of the squeeze before the other gives any. The numbers (diff, geek metrics) never
+         shrink, since a cut number reads as a different one; on a card too narrow even for the glyphs the line's end
+         is clipped rather than wrapped. -->
+    <div class="flex min-w-0 items-center gap-x-3 overflow-hidden whitespace-nowrap text-2xs text-subtle empty:hidden">
         <!-- NO DOT BEFORE A FACT THAT LEADS WITH ITS OWN GLYPH (the runner's desktop, the branch's code mark, the
-             account's person): the glyph already parts it from the one before, and a dot written ahead of it was
-             left at the start of the next line whenever the line wrapped there ("· 👤 someone"). The dot stays only
-             between the two facts that are bare words, whose it is and the model. -->
+             account's person): the glyph already parts it from the one before. The dot stays only between the two
+             facts that are bare words, whose it is and the model. -->
         <!-- Which sandbox this agent is in, shown only when it isn't the reader's own; leads the line since it changes what every other number means. -->
         <span
             v-if="box !== undefined"
-            class="flex min-w-0 shrink-0 items-center gap-1 truncate rounded bg-content/10 px-2.5 py-1 text-muted"
+            class="flex min-w-8 shrink items-center gap-1 overflow-hidden rounded bg-content/10 px-2.5 py-1 text-muted"
             v-tooltip.top="{ title: t(`agents.words.otherSandbox`), rows: [{ label: t(`agents.words.sandbox`), value: box.name }] }"
         >
-            <SandboxLogo :size="12" :image="box.image ?? null" :name="box.name" />
+            <SandboxLogo :size="12" :image="box.image ?? null" :name="box.name" class="shrink-0" />
             <span class="truncate">{{ box.name }}</span>
         </span>
         <!-- Whose it is leads what it runs on: for a card that isn't the reader's own, that outranks the model. -->
         <OwnerMark v-if="provenance !== undefined" :mark="provenance" :own-account="login.own" />
-        <span v-if="model !== undefined" class="inline-flex min-w-0 items-center gap-1.5">
-            <!-- Pulled back into the line's wider gap, so the dot sits as close to whose it is as to the model. -->
-            <span v-if="provenance !== undefined" class="-ml-1.5">·</span>
-            <span class="truncate text-muted" v-tooltip.top="shortModelLabel(model) === model ? undefined : model">{{ shortModelLabel(model) }}</span>
+        <!-- Floored at a few letters ("Opu…"), never squeezed to nothing; the hover always names it, since the line may cut it. -->
+        <!-- Pulled back into the line's wider gap when a dot leads it, so the dot sits as close to whose it is as to the
+             model; the pull is the wrapper's, since its own clip would cut a dot pulled out past its edge. -->
+        <span
+            v-if="model !== undefined"
+            class="inline-flex min-w-10 shrink items-center gap-1.5 overflow-hidden"
+            :class="provenance === undefined ? `` : `-ml-1.5`"
+        >
+            <span v-if="provenance !== undefined" class="shrink-0">·</span>
+            <span class="truncate text-muted" v-tooltip.top="model">{{ shortModelLabel(model) }}</span>
         </span>
         <!-- Where it's running, shown only when that's somewhere other than here: the fleet spreads work across machines without a per-agent choice. -->
         <span
             v-if="agent.runner !== undefined && !maker"
-            class="flex shrink-0 items-center gap-1 truncate"
+            class="flex min-w-3 shrink-[100] items-center gap-1 overflow-hidden"
             v-tooltip.top="{ title: t(`agents.agentCard.runner`), rows: [{ label: t(`agents.agentCard.machine`), value: agent.runner }] }"
         >
-            <Icon name="desktop" class="text-2xs" />
-            {{ agent.runner }}
+            <Icon name="desktop" class="shrink-0 text-2xs" />
+            <span class="truncate">{{ agent.runner }}</span>
         </span>
         <!-- Not on a phone: which login served the turn is the line's least-read fact, and on a phone's width it was the one that broke the line in two. -->
-        <span v-if="account !== undefined && !mobile" v-tooltip.top="account.hint" class="inline-flex min-w-0 shrink items-center gap-1">
+        <span v-if="account !== undefined && !mobile" v-tooltip.top="account.hint" class="inline-flex min-w-3 shrink-[10000] items-center gap-1 overflow-hidden">
             <Icon :name="account.icon" class="shrink-0 text-2xs" />
             <span class="truncate">{{ account.label }}</span>
         </span>
         <!-- Abbreviated on the card, full string on hover; a label, not a control (copy is on the right-click menu). -->
         <!-- Clipped on the card, full identity on hover; nothing renders if the sandbox can't name the account. -->
-        <SessionChip v-if="agent.branch !== undefined && !maker" :branch="agent.branch" :from="agent.branches" />
+        <!-- Wrapped, since the chip draws more than one root (the branch, and where it started from) and so takes no class. -->
+        <span v-if="agent.branch !== undefined && !maker" class="flex min-w-3 shrink-[1000] items-center gap-1 overflow-hidden">
+            <SessionChip :branch="agent.branch" :from="agent.branches" />
+        </span>
         <!-- What the branch changed, alongside the other metadata. A label, not a control: a click on it selects the card like anywhere else (the bar's icons open the review); red and green mark a live diff. -->
         <span
             v-if="diffShown && agent.diff !== undefined"
