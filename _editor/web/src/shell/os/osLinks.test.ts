@@ -1,7 +1,17 @@
 import type { ScreenApps } from "@intentic/sandbox-contract/schemas/screen-apps";
 import { computed, effectScope } from "vue";
 import type { NotificationInput } from "../../workbench/notifications/notifications";
-import { type LinkOutcome, type LinkSeams, linkNotice, OS_OPEN_URL_EVENT, openInDockedBrowser, openUrlOf, peekLink, tellsWhy, useOsLinks } from "./osLinks";
+import {
+    type LinkOutcome,
+    type LinkSeams,
+    linkNotice,
+    OS_OPEN_URL_EVENT,
+    openInDockedBrowser,
+    openUrlOf,
+    peekLink,
+    tellsWhy,
+    useOsLinks,
+} from "./osLinks";
 
 /* A web link on Intentic OS: in the docked sandbox's browser when it can take it, else on the app's link card, saying why
    only where it helps. */
@@ -20,6 +30,7 @@ const seams = (more: Partial<LinkSeams> = {}): LinkSeams & { opened: string[] } 
         openUrl: async (app, url) => {
             opened.push(`${app} ${url}`);
         },
+        openStreamed: () => undefined,
         ...more,
     };
 };
@@ -61,8 +72,12 @@ describe(`openInDockedBrowser`, () => {
     it(`goes to the card, saying why, whenever the sandbox cannot take it`, async () => {
         const cases: [string, Partial<LinkSeams>, LinkOutcome][] = [
             [`nothing docked`, { sandbox: () => undefined }, { to: `card`, why: `noDock` }],
-            [`on another computer`, { place: async () => `elsewhere` }, { to: `card`, why: `elsewhere` }],
-            [`still not found out`, { place: async () => `finding` }, { to: `card`, why: `elsewhere` }],
+            [
+                `on another computer, in an app that cannot show its live picture`,
+                { place: async () => `elsewhere` },
+                { to: `card`, why: `elsewhere` },
+            ],
+            [`still not found out, in that app`, { place: async () => `finding` }, { to: `card`, why: `elsewhere` }],
             [`shared below maintainer`, { place: async () => `notYours` }, { to: `card`, why: `notYours` }],
             [`not let draw here`, { screenApps: async () => apps({ drawing: false, reason: `not allowed` }) }, { to: `card`, why: `cannotDraw` }],
             [`no browser`, { screenApps: async () => apps({ browser: null }) }, { to: `card`, why: `noBrowser` }],
@@ -93,6 +108,42 @@ describe(`openInDockedBrowser`, () => {
     });
 });
 
+describe(`openInDockedBrowser on another computer`, () => {
+    const streaming = (more: Partial<LinkSeams> = {}): LinkSeams & { opened: string[]; streamed: string[] } => {
+        const streamed: string[] = [];
+        return {
+            streamed,
+            ...seams({
+                place: async () => `elsewhere`,
+                openStreamed: () => async (url) => {
+                    streamed.push(url);
+                },
+                ...more,
+            }),
+        };
+    };
+
+    it(`opens the page in its browser as a live picture, also while where it runs is still not found out`, async () => {
+        for (const place of [`elsewhere`, `finding`] as const) {
+            const calls = streaming({ place: async () => place });
+            expect(await openInDockedBrowser(PAGE, calls)).toEqual({ to: `stream`, sandbox: `home` });
+            expect({ place, streamed: calls.streamed, opened: calls.opened }).toEqual({ place, streamed: [PAGE], opened: [] });
+        }
+    });
+
+    it(`goes to the card when its tab did not open, and never streams one shared below maintainer`, async () => {
+        const refused = streaming({
+            openStreamed: () => async () => {
+                throw new Error(`no Chromium`);
+            },
+        });
+        expect(await openInDockedBrowser(PAGE, refused)).toEqual({ to: `card`, why: `failed`, detail: `no Chromium` });
+        const shared = streaming({ place: async () => `notYours` });
+        expect(await openInDockedBrowser(PAGE, shared)).toEqual({ to: `card`, why: `notYours` });
+        expect(shared.streamed).toEqual([]);
+    });
+});
+
 describe(`tellsWhy`, () => {
     const card = (why: Extract<LinkOutcome, { to: `card` }>[`why`]): LinkOutcome => ({ to: `card`, why });
 
@@ -114,6 +165,7 @@ describe(`tellsWhy`, () => {
         }
         expect(tellsWhy(card(`noDock`), `home`, true, new Set())).toBe(false);
         expect(tellsWhy({ to: `browser`, sandbox: `home`, app: `_browser` }, `home`, true, new Set())).toBe(false);
+        expect(tellsWhy({ to: `stream`, sandbox: `home` }, `home`, true, new Set())).toBe(false);
     });
 });
 
@@ -128,6 +180,16 @@ describe(`linkNotice`, () => {
             title: `Home's browser didn't open the link, so it opened here`,
             detail: `notBrowser`,
         });
+    });
+
+    it(`offers to add a browser to one with none, where the press is given`, () => {
+        let pressed = 0;
+        const none = linkNotice({ to: `card`, why: `noBrowser` }, `Home`, () => (pressed += 1));
+        expect(none.title).toBe(`Home has no browser installed, so links open here`);
+        expect(none.actions?.map((action) => action.label)).toEqual([`Add a browser`]);
+        none.actions?.[0]?.run();
+        expect(pressed).toBe(1);
+        expect(linkNotice({ to: `card`, why: `noBrowser` }, `Home`).actions).toBeUndefined();
     });
 });
 
@@ -162,12 +224,15 @@ describe(`useOsLinks`, () => {
                     openUrl: async (app, url) => {
                         opened.push(`${app} ${url}`);
                     },
+                    openStreamed: computed(() => undefined),
+                    addBrowser: () => undefined,
                 },
                 (notice) => notices.push(notice),
                 (url) => peeked.push(url),
             ),
         );
-        const ask = (fromCard = false): boolean => window.dispatchEvent(new CustomEvent(OS_OPEN_URL_EVENT, { detail: { url: PAGE, fromCard }, cancelable: true }));
+        const ask = (fromCard = false): boolean =>
+            window.dispatchEvent(new CustomEvent(OS_OPEN_URL_EVENT, { detail: { url: PAGE, fromCard }, cancelable: true }));
 
         // Claimed: the app leaves the link to the page rather than opening its card.
         expect(ask()).toBe(false);

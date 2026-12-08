@@ -1,7 +1,7 @@
 import type { ScreenApp } from "@intentic/sandbox-contract/schemas/screen-apps";
 import { desktopRosterLink } from "../../app/environments/desktopRoster";
 import { dockedSandbox, dockSandbox, justDocked, undockSandbox } from "../../models/home/dockedSandbox";
-import { dockAppsOf, dockPlaceOf, dockViewsOf, overDock } from "./osDock";
+import { ADD_BROWSER_BRIEF, dockAppsOf, dockBrowserOf, dockPlaceOf, dockViewsOf, overDock, streamedPage } from "./osDock";
 import { opensCard, thisComputerLink } from "./osShell";
 
 /* The dock's own rules: where its sandbox runs, the order of its apps, where a carried sandbox lands, the pick kept, and
@@ -25,6 +25,42 @@ describe(`dockPlaceOf`, () => {
     it(`is not the reader's below maintainer, wherever it runs: its apps are its owner's to start`, () => {
         expect(dockPlaceOf({ hosted: null, tier: `writer` }, true, false)).toBe(`notYours`);
         expect(dockPlaceOf({ hosted: null, tier: `guest` }, false, false)).toBe(`notYours`);
+    });
+});
+
+describe(`dockBrowserOf`, () => {
+    it(`offers the live picture of one on another computer, in an app that opens its Browsers page`, () => {
+        expect(dockBrowserOf(`elsewhere`, undefined, true)).toBe(`streamed`);
+        expect(dockBrowserOf(`elsewhere`, undefined, false)).toBeUndefined();
+    });
+
+    it(`offers to add one to a sandbox here that said it has none, and nothing before it says or from a daemon from before`, () => {
+        expect(dockBrowserOf(`here`, null, true)).toBe(`add`);
+        expect(dockBrowserOf(`here`, null, false)).toBe(`add`);
+        expect(dockBrowserOf(`here`, `_browser`, true)).toBeUndefined();
+        expect(dockBrowserOf(`here`, undefined, true)).toBeUndefined();
+    });
+
+    it(`offers nothing while it is found out, or for one shared below maintainer, whose browser is its owner's`, () => {
+        for (const place of [`finding`, `notYours`, undefined] as const) {
+            expect({ place, offer: dockBrowserOf(place, null, true) }).toEqual({ place, offer: undefined });
+        }
+    });
+});
+
+describe(`streamedPage`, () => {
+    it(`opens the window a tab opened in, and the view's own pick for none or a name the app would refuse`, () => {
+        expect(streamedPage(`browser-own`)).toBe(`browsers/browser-own`);
+        expect(streamedPage(undefined)).toBe(`browsers`);
+        expect(streamedPage(`rog~browser-own`)).toBe(`browsers`);
+        expect(streamedPage(`../x`)).toBe(`browsers`);
+    });
+});
+
+describe(`ADD_BROWSER_BRIEF`, () => {
+    it(`asks for the image's browser pack, which its owner approves, and no browser installed another way`, () => {
+        expect(ADD_BROWSER_BRIEF).toContain(`environment propose browser --pack`);
+        expect(ADD_BROWSER_BRIEF).toContain(`Do not install a browser any other way`);
     });
 });
 
@@ -57,11 +93,9 @@ describe(`dockViewsOf`, () => {
 describe(`dockAppsOf`, () => {
     it(`lists every app by name, keyed by its sandbox`, () => {
         const home = { id: `home`, name: `Home`, image: null };
-        expect(dockAppsOf(home, [app(`vesktop`, `Vesktop`), app(`_browser`, `Chromium`), app(`calc`, `Calculator`)]).map((entry) => entry.key)).toEqual([
-            `home/calc`,
-            `home/_browser`,
-            `home/vesktop`,
-        ]);
+        expect(
+            dockAppsOf(home, [app(`vesktop`, `Vesktop`), app(`_browser`, `Chromium`), app(`calc`, `Calculator`)]).map((entry) => entry.key),
+        ).toEqual([`home/calc`, `home/_browser`, `home/vesktop`]);
     });
 });
 

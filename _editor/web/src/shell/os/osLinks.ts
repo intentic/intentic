@@ -14,9 +14,11 @@ import { openThisComputerSpace, osShell } from "./osShell";
    which app a web link opens in (`system.screenApps` `browser`, the dock's reading while it is fresh) and starts it on the
    address (`system.launchScreenApp` with `url`), which a running browser takes as a tab in its open window. The page claims
    the event by cancelling it: one the page leaves alone (an editor from before this) has the app open the link card.
+   A sandbox on another computer cannot draw here, so the link opens in its browser all the same, as a live picture: a new
+   tab of the person's own window of its Chromium, shown on its Browsers page in its Space (osDock.ts `openStreamed`).
    When the sandbox cannot open it the link still opens, on the app's link card, the quick peek
-   (`intentic://shell?peek=…`): nothing docked, the sandbox on another computer (its windows would open on that one's
-   screen) or not the reader's to start apps in, not let open windows here, no browser installed, or a start that failed.
+   (`intentic://shell?peek=…`): nothing docked, the sandbox elsewhere in an app that cannot open its Browsers page, or not
+   the reader's to start apps in, not let open windows here, no browser installed, or a start that failed.
    A notice says why only where it helps: what the reader can change (let it open windows here) and a failure; the
    others only when the reader pressed Open in browser on the card, which would otherwise seem to do nothing. */
 
@@ -45,7 +47,7 @@ export const peekLink = (url: string): string => `intentic://shell?${new URLSear
 export type PeekWhy =
     /** No sandbox is docked, or the account no longer lists it. */
     | `noDock`
-    /** It runs on another computer, or where it runs could not be found out. */
+    /** It runs on another computer, or where it runs could not be found out, and the app cannot show its live picture. */
     | `elsewhere`
     /** Shared with the reader below maintainer: its apps are its owner's to start. */
     | `notYours`
@@ -60,6 +62,8 @@ export type PeekWhy =
 
 export type LinkOutcome =
     | { readonly to: `browser`; readonly sandbox: string; readonly app: string }
+    /** Its browser as a live picture in its Space, since it runs elsewhere. */
+    | { readonly to: `stream`; readonly sandbox: string }
     | { readonly to: `card`; readonly why: PeekWhy; readonly detail?: string };
 
 /** What a link needs of the docked sandbox, the dock's own reading (osDock.ts); a test hands in its own. */
@@ -68,6 +72,8 @@ export interface LinkSeams {
     readonly place: () => Promise<DockPlace | undefined>;
     readonly screenApps: () => Promise<ScreenApps>;
     readonly openUrl: (app: string, url: string) => Promise<void>;
+    /** A new tab of its browser as a live picture in its Space; undefined when the app cannot show one. */
+    readonly openStreamed: () => ((url: string) => Promise<void>) | undefined;
 }
 
 const card = (why: PeekWhy, detail?: string): LinkOutcome => (detail === undefined ? { to: `card`, why } : { to: `card`, why, detail });
@@ -83,7 +89,16 @@ export async function openInDockedBrowser(url: string, seams: LinkSeams): Promis
         return card(`notYours`);
     }
     if (place !== `here`) {
-        return card(`elsewhere`);
+        const streamed = seams.openStreamed();
+        if (streamed === undefined) {
+            return card(`elsewhere`);
+        }
+        try {
+            await streamed(url);
+        } catch (error) {
+            return card(`failed`, errorMessage(error));
+        }
+        return { to: `stream`, sandbox: box.id };
     }
     let apps: ScreenApps;
     try {
@@ -112,7 +127,7 @@ export async function openInDockedBrowser(url: string, seams: LinkSeams): Promis
  *  once per sandbox (`said`, which this adds to), since the card works and the setup is a press away; for the rest only
  *  when they pressed Open in browser on the card. */
 export const tellsWhy = (outcome: LinkOutcome, sandbox: string, fromCard: boolean, said: Set<string>): boolean => {
-    if (outcome.to === `browser`) {
+    if (outcome.to !== `card`) {
         return false;
     }
     switch (outcome.why) {
@@ -133,8 +148,13 @@ export const tellsWhy = (outcome: LinkOutcome, sandbox: string, fromCard: boolea
     }
 };
 
-/** The notice for a link that opened on the card, in the reader's words. Pure but for the words. */
-export const linkNotice = (outcome: LinkOutcome & { readonly to: `card` }, name: string): Omit<NotificationInput, `kind`> => {
+/** The notice for a link that opened on the card, in the reader's words; with no browser, its press to add one
+ *  (`addBrowser`, osDock.ts) where given. Pure but for the words. */
+export const linkNotice = (
+    outcome: LinkOutcome & { readonly to: `card` },
+    name: string,
+    addBrowser?: () => void,
+): Omit<NotificationInput, `kind`> => {
     switch (outcome.why) {
         case `cannotDraw`:
             return {
@@ -151,8 +171,10 @@ export const linkNotice = (outcome: LinkOutcome & { readonly to: `card` }, name:
             return { tone: `info`, title: t(`shell.os.links.elsewhere`, { name }) };
         case `notYours`:
             return { tone: `info`, title: t(`shell.os.links.notYours`, { name }) };
-        case `noBrowser`:
-            return { tone: `info`, title: t(`shell.os.links.noBrowser`, { name }) };
+        case `noBrowser`: {
+            const notice: Omit<NotificationInput, `kind`> = { tone: `info`, title: t(`shell.os.links.noBrowser`, { name }) };
+            return addBrowser === undefined ? notice : { ...notice, actions: [{ label: t(`shell.os.dock.addBrowser`), run: addBrowser }] };
+        }
         case `noDock`:
             return { tone: `info`, title: t(`shell.os.links.noDock`) };
     }
@@ -164,6 +186,8 @@ export interface LinkDock {
     readonly placeKnown: OsDock[`placeKnown`];
     readonly screenApps: OsDock[`screenApps`];
     readonly openUrl: OsDock[`openUrl`];
+    readonly openStreamed: { readonly value: OsDock[`openStreamed`][`value`] };
+    readonly addBrowser: OsDock[`addBrowser`];
 }
 
 /** Has the app open `url` on its link card. */
@@ -171,11 +195,7 @@ const peekAt = (url: string): void => openDesktopLink(peekLink(url));
 
 /** The dock's sandbox opens the web links the app hands this page, for as long as the calling scope lives: in its browser,
  *  else on the link card (`peek`) with a notice where it helps (`notify`). Intentic OS's screen only. */
-export function useOsLinks(
-    dock: LinkDock,
-    notify: (notice: Omit<NotificationInput, `kind`>) => void,
-    peek: (url: string) => void = peekAt,
-): void {
+export function useOsLinks(dock: LinkDock, notify: (notice: Omit<NotificationInput, `kind`>) => void, peek: (url: string) => void = peekAt): void {
     if (!osShell()) {
         return;
     }
@@ -185,6 +205,7 @@ export function useOsLinks(
         place: dock.placeKnown,
         screenApps: dock.screenApps,
         openUrl: dock.openUrl,
+        openStreamed: () => dock.openStreamed.value,
     };
     const heard = (event: Event): void => {
         const asked = openUrlOf(event);
@@ -195,12 +216,12 @@ export function useOsLinks(
         event.preventDefault();
         const box = dock.box.value;
         void openInDockedBrowser(asked.url, seams).then((outcome) => {
-            if (outcome.to === `browser`) {
+            if (outcome.to !== `card`) {
                 return;
             }
             peek(asked.url);
             if (box !== undefined && tellsWhy(outcome, box.id, asked.fromCard, said)) {
-                notify(linkNotice(outcome, box.name));
+                notify(linkNotice(outcome, box.name, dock.addBrowser));
             }
         });
     };

@@ -16,7 +16,10 @@
      - On this computer, its apps, each started where the reader is. Before its owner has let it open windows here they
        are dimmed, and a press on one, or on the setup's press after them, opens the setup instead: what makes them feel
        like this computer's own, and the way to the switches (This computer's Sandbox windows card). It opens by itself
-       once, as the sandbox is pinned. Anywhere else, or someone else's, no apps: they would open on another screen.
+       once, as the sandbox is pinned. With no browser among them, Add a browser asks an agent in it for one.
+     - Anywhere else, or someone else's, no apps: they would open on another screen. The bar says so in words, not in a
+       tooltip only, and a sandbox on another computer keeps its browser, as a live picture in its Space (osDock.ts
+       `dockBrowserOf`, 2026-12-08: the owner, its apps and a way to a browser missing from a sandbox pinned elsewhere).
      With nothing pinned nothing is drawn, until a sandbox is carried along the bar: then a slot here says what letting go
      does, lit once it would. Any of its presses' menus unpins it.
      It also opens the web links the app hands this page in its sandbox's browser (osLinks.ts). -->
@@ -49,7 +52,7 @@ const t = useT();
 const sandbox = useSandbox();
 const { report } = useNotifications();
 const dock = useOsDock();
-const { box, place, apps, drawing, asking, starting } = dock;
+const { box, place, apps, drawing, asking, starting, browser } = dock;
 // A web link opened anywhere on the screen: a new tab in this sandbox's browser, else the app's link card.
 useOsLinks(dock, report);
 
@@ -95,7 +98,8 @@ const markTip = computed<TooltipValue | undefined>(() => {
     }
     const parts = [
         waiting.value > 0 ? t(`home.otherSandboxes.needing`, { count: waiting.value }, waiting.value) : undefined,
-        place.value === undefined || place.value === `here` ? undefined : t(`shell.os.dock.where.${place.value}`),
+        // Elsewhere and shared are said on the bar itself (`whereWords`); only the wait for it is said here.
+        place.value === `finding` ? t(`shell.os.dock.where.finding`) : undefined,
     ].filter((part) => part !== undefined);
     return parts.length === 0 ? box.value.name : { title: box.value.name, note: parts.join(` · `) };
 });
@@ -109,13 +113,41 @@ const enter = (): void => {
 const views = computed<readonly DockView[]>(() =>
     box.value === undefined
         ? []
-        : dockViewsOf(rememberedTiles(box.value.id), opensPages(), { id: `agents`, to: here(page.agents()), label: t(`shared.agents`), icon: `robot` }),
+        : dockViewsOf(rememberedTiles(box.value.id), opensPages(), {
+              id: `agents`,
+              to: here(page.agents()),
+              label: t(`shared.agents`),
+              icon: `robot`,
+          }),
 );
 const viewTip = (view: DockView): TooltipValue => ({ title: view.label, note: box.value?.name ?? `` });
 const openView = (view: DockView): void => {
     if (box.value !== undefined) {
         openSandboxSpace(box.value.id, view.spot);
     }
+};
+
+/* WHERE IT RUNS, said on the bar where its apps would stand, and ITS BROWSER beside them: as a live picture while it runs
+   elsewhere, or a way to add one while it runs here with none (osDock.ts `dockBrowserOf`). */
+const whereWords = computed(() => {
+    if (place.value === `elsewhere`) {
+        return {
+            text: t(`shell.os.dock.elsewhereShort`),
+            tip: browser.value === `streamed` ? t(`shell.os.dock.elsewhereNote`) : t(`shell.os.dock.where.elsewhere`),
+        };
+    }
+    return place.value === `notYours` ? { text: t(`shell.os.dock.notYoursShort`), tip: t(`shell.os.dock.where.notYours`) } : undefined;
+});
+const browserTip = computed<TooltipValue>(() => ({
+    title: t(`shell.os.dock.browser`),
+    note: `${box.value?.name ?? ``} · ${t(`shell.os.dock.browserNote`)}`,
+}));
+const addTip = computed<TooltipValue>(() => ({
+    title: t(`shell.os.dock.addBrowser`),
+    note: t(`shell.os.dock.addBrowserNote`, { name: box.value?.name ?? `` }),
+}));
+const openStreamed = (): void => {
+    void dock.openStreamed.value?.();
 };
 
 /* THE SETUP, for a sandbox on this computer: what makes its apps feel like this computer's own. */
@@ -148,7 +180,11 @@ const startApp = async (entry: LauncherApp): Promise<void> => {
 };
 const appTip = (entry: LauncherApp): TooltipValue => ({
     title: entry.app.name,
-    note: [box.value?.name, entry.app.drivable ? t(`shell.os.appDrivable`) : undefined, drawing.value === false ? t(`shell.os.dock.notYet`) : undefined]
+    note: [
+        box.value?.name,
+        entry.app.drivable ? t(`shell.os.appDrivable`) : undefined,
+        drawing.value === false ? t(`shell.os.dock.notYet`) : undefined,
+    ]
         .filter((part) => part !== undefined)
         .join(` · `),
 });
@@ -230,7 +266,13 @@ const openMenu = (event: Event): void => {
                             @contextmenu="openMenu"
                             @keydown.shift.f10="openMenu"
                         >
-                            <img v-if="entry.app.icon !== null" :src="entry.app.icon" alt="" class="os-dock-icon object-contain" :class="{ 'opacity-45': drawing === false }" />
+                            <img
+                                v-if="entry.app.icon !== null"
+                                :src="entry.app.icon"
+                                alt=""
+                                class="os-dock-icon object-contain"
+                                :class="{ 'opacity-45': drawing === false }"
+                            />
                             <span
                                 v-else
                                 class="os-dock-icon flex items-center justify-center rounded bg-overlay text-2xs font-semibold text-muted"
@@ -239,10 +281,48 @@ const openMenu = (event: Event): void => {
                             >
                             <Icon v-if="starting === entry.key" name="spinner" spin class="absolute inset-0 m-auto text-sm" aria-hidden="true" />
                         </button>
+                        <!-- No browser among them: a press asks an agent in it for one. -->
+                        <button
+                            v-if="browser === `add`"
+                            type="button"
+                            class="os-dock-tile relative flex shrink-0 items-center justify-center rounded-md text-muted transition-colors hover:bg-overlay hover:text-content focus-visible:outline-2 focus-visible:-outline-offset-2 focus-visible:outline-primary-500"
+                            :aria-label="t(`shell.os.dock.addBrowser`)"
+                            v-tooltip.bottom="dockCarry === undefined && addTip"
+                            data-os-dock-add-browser
+                            @click="dock.addBrowser"
+                            @contextmenu="openMenu"
+                            @keydown.shift.f10="openMenu"
+                        >
+                            <Icon name="globe" class="icon-rail-glyph" aria-hidden="true" />
+                            <Icon name="plus-circle" class="os-dock-add pointer-events-none absolute" aria-hidden="true" />
+                        </button>
                         <span v-if="apps.length === 0" class="flex items-center gap-1.5 px-1.5 text-xs whitespace-nowrap text-muted">
                             <Icon v-if="asking" name="spinner" spin aria-hidden="true" />
                             {{ asking ? t(`shell.os.dock.asking`) : t(`shell.os.dock.noApps`) }}
                         </span>
+                    </template>
+                    <!-- Anywhere else: its browser as a live picture, and where it runs, in words. -->
+                    <template v-else-if="whereWords">
+                        <span class="os-dock-rule" aria-hidden="true"></span>
+                        <button
+                            v-if="browser === `streamed`"
+                            type="button"
+                            class="os-dock-tile flex shrink-0 items-center justify-center rounded-md text-muted transition-colors hover:bg-overlay hover:text-content focus-visible:outline-2 focus-visible:-outline-offset-2 focus-visible:outline-primary-500"
+                            :aria-label="t(`shell.os.dock.viewIn`, { view: t(`shell.os.dock.browser`), name: box.name })"
+                            v-tooltip.bottom="dockCarry === undefined && browserTip"
+                            data-os-dock-browser
+                            @click="openStreamed"
+                            @contextmenu="openMenu"
+                            @keydown.shift.f10="openMenu"
+                        >
+                            <Icon name="globe" class="icon-rail-glyph" aria-hidden="true" />
+                        </button>
+                        <span
+                            class="px-1.5 text-xs whitespace-nowrap text-muted"
+                            v-tooltip.bottom="dockCarry === undefined && whereWords.tip"
+                            data-os-dock-where
+                            >{{ whereWords.text }}</span
+                        >
                     </template>
                 </div>
                 <!-- Before it may open windows here, the way to the setup, lit as the one step asked for. -->
@@ -259,7 +339,9 @@ const openMenu = (event: Event): void => {
                 />
             </template>
             <!-- Nothing pinned, while a sandbox is carried: what letting go here does. -->
-            <span v-else class="flex items-center px-2 text-xs whitespace-nowrap" :class="over ? `text-content` : `text-muted`">{{ carryWords }}</span>
+            <span v-else class="flex items-center px-2 text-xs whitespace-nowrap" :class="over ? `text-content` : `text-muted`">{{
+                carryWords
+            }}</span>
             <!-- Another sandbox carried onto the pinned one: what letting go does, under it. -->
             <span
                 v-if="box && carryWords"
@@ -270,7 +352,12 @@ const openMenu = (event: Event): void => {
             </span>
 
             <AnchoredOverlay v-model="setupOpen" :anchor="surface ?? undefined" side="bottom" cross="end">
-                <div v-if="box" class="flex w-88 max-w-[calc(100vw-1rem)] flex-col gap-3 p-4" role="dialog" :aria-label="t(`shell.os.dock.setupTitle`, { name: box.name })">
+                <div
+                    v-if="box"
+                    class="flex w-88 max-w-[calc(100vw-1rem)] flex-col gap-3 p-4"
+                    role="dialog"
+                    :aria-label="t(`shell.os.dock.setupTitle`, { name: box.name })"
+                >
                     <h2 class="text-sm font-semibold">{{ t(`shell.os.dock.setupTitle`, { name: box.name }) }}</h2>
                     <ul class="flex flex-col gap-2.5 text-sm">
                         <li class="flex items-start gap-2.5">
@@ -339,6 +426,15 @@ const openMenu = (event: Event): void => {
 .os-dock-presence {
     bottom: 1px;
     right: 1px;
+}
+
+/* Add a browser's plus, in the corner a tile's presence dot takes, ringed off the glyph under it. */
+.os-dock-add {
+    bottom: 2px;
+    right: 2px;
+    font-size: 0.7em;
+    border-radius: 9999px;
+    background: var(--ui-tile-ground);
 }
 
 .os-dock-icon {

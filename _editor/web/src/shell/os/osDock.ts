@@ -5,14 +5,16 @@ import { computed, type ComputedRef, onScopeDispose, ref, shallowRef, watch } fr
 import { desktopApp } from "../../app/environments/desktop";
 import { seenOnThisComputer } from "../../client/endpoint/onThisComputer";
 import { probeWhereItRuns } from "../../client/endpoint/useEndpoint";
+import { sandboxScopeOf } from "../../client/sandbox/scope/useSandboxScope";
 import { useSandbox } from "../../client/sandbox/useSandbox";
 import type { SortableLiftBox } from "../../components/sortable/sortableDrag";
 import { swallowClick } from "../../lib/swallowClick";
+import { startAgent } from "../../models/fleet/agentActions";
 import { dockedSandbox, dockSandbox } from "../../models/home/dockedSandbox";
 import { switchableSandboxes } from "../../models/sandbox/live/roster";
 import { type RailTile, railKey } from "../rail/railMemory";
-import { type LauncherApp, type LauncherSandbox, mayLaunch, useOsLauncher } from "./osLauncher";
-import { type SandboxSpot, sandboxSpotQuery } from "./osShell";
+import { type LauncherApp, type LauncherReading, type LauncherSandbox, mayLaunch, useOsLauncher } from "./osLauncher";
+import { openSandboxSpace, opensPages, type SandboxSpot, sandboxSpotQuery } from "./osShell";
 
 /* INTENTIC OS'S PINNED APPS (2026-12-08, the owner: "dock one of sandboxes", "keep having his personal sandbox apps").
    One of the reader's sandboxes, carried along the bar from the places on its left to its right end, is the one whose
@@ -53,12 +55,42 @@ export const dockPlaceOf = (box: Pick<SandboxSummary, `hosted` | `tier`>, seenHe
     return box.hosted !== null || probed ? `elsewhere` : `finding`;
 };
 
+/* ITS BROWSER WHEREVER IT RUNS (2026-12-08, the owner: a pinned sandbox on another computer showed "no browser icon nor
+   ability to install browser"). A sandbox on this computer lists its own Chromium among its apps, a window on this screen.
+   One elsewhere cannot draw here, but its browser still can be had: the person's own window of its Chromium (the Browsers
+   view's "Your browser"), drawn as a live picture in its Space. A sandbox here with no browser at all is offered one: a
+   press asks an agent in it for the image's browser pack, which arrives with the rebuild its owner approves. */
+
+/** What the bar offers for the pinned sandbox's browser beside its apps: its live picture, since it runs elsewhere
+ *  (`streamed`); a way to add one, since it runs here with none (`add`); or nothing, its own browser among its apps or
+ *  not known yet. `pages` is whether the app opens a sandbox's Browsers page (osShell.ts `opensPages`); `browser` the
+ *  daemon's answer, undefined until it answers and from a daemon from before the field. Pure. */
+export const dockBrowserOf = (place: DockPlace | undefined, browser: string | null | undefined, pages: boolean): `streamed` | `add` | undefined => {
+    if (place === `elsewhere`) {
+        return pages ? `streamed` : undefined;
+    }
+    return place === `here` && browser === null ? `add` : undefined;
+};
+
+// A window's name as the app takes one page segment (its setup_link.rs `is_view_key`).
+const VIEW_KEY = /^[A-Za-z0-9][A-Za-z0-9._-]{0,99}$/u;
+
+/** The Browsers page a sandbox's Space opens at: that window when one is named and the app can be asked for it, else
+ *  the view's own pick (the window asking for help, else the person's own, else the start page). Pure. */
+export const streamedPage = (window: string | undefined): string =>
+    window !== undefined && VIEW_KEY.test(window) ? `browsers/${window}` : `browsers`;
+
+/** The agent's brief behind Add a browser: the image's pack, which the owner approves, never a browser of its own
+ *  installing. The brief is the agent's prompt, so it stays English whatever the reader's language. */
+export const ADD_BROWSER_BRIEF =
+    `The owner pressed Add a browser on Intentic OS's bar: this sandbox has no browser it can show on their screen or open their links in. ` +
+    `Ask for the image's browser pack with \`environment propose browser --pack --why "a browser for the owner's screen and their links"\`, ` +
+    `then tell the owner in one or two sentences that Chromium arrives with the rebuild once they approve it. Do not install a browser any other way.`;
+
 /** A docked sandbox's apps in the dock's order, by name: every app it has, whether or not it may draw yet, so the dock
  *  shows what the setup would let start. Pure. */
 export const dockAppsOf = (sandbox: LauncherSandbox, apps: readonly LauncherApp[`app`][]): LauncherApp[] =>
-    apps
-        .map((app) => ({ key: `${sandbox.id}/${app.id}`, sandbox, app }))
-        .toSorted((one, other) => one.app.name.localeCompare(other.app.name));
+    apps.map((app) => ({ key: `${sandbox.id}/${app.id}`, sandbox, app })).toSorted((one, other) => one.app.name.localeCompare(other.app.name));
 
 /** One of the pinned sandbox's rail tiles, drawn in the bar beside its mark: a press opens that page in its Space. */
 export interface DockView {
@@ -237,10 +269,79 @@ export interface OsDock {
     readonly screenApps: () => Promise<ScreenApps>;
     /** Opens a web page in one of its apps, a browser, as a new tab; rejects saying why it did not. */
     readonly openUrl: (app: string, url: string) => Promise<void>;
+    /** What the bar offers for its browser beside its apps (`dockBrowserOf`). */
+    readonly browser: ComputedRef<`streamed` | `add` | undefined>;
+    /** Its browser as a live picture in its Space, at `url` in a new tab of the person's own window when given; undefined
+     *  while nothing is pinned or the app cannot open a sandbox's Browsers page. Rejects saying why the tab did not open. */
+    readonly openStreamed: ComputedRef<((url?: string) => Promise<void>) | undefined>;
+    /** Asks an agent in it for the image's browser pack (`ADD_BROWSER_BRIEF`). */
+    readonly addBrowser: () => void;
+}
+
+/** The two calls behind its streamed browser and Add a browser; a test hands in its own. */
+export interface DockBrowserCalls {
+    /** A new tab of the person's own window in sandbox `id`, starting the window first; answers the window's name. */
+    readonly openOwnTab: (id: string, url: string) => Promise<{ readonly name: string }>;
+    readonly startAgent: (id: string, brief: string) => void;
+}
+
+const dockBrowserCalls: DockBrowserCalls = {
+    openOwnTab: (id, url) => sandboxScopeOf(id).rpc.system.openBrowser({ url }),
+    startAgent: (id, brief) => void startAgent(brief, undefined, undefined, { box: id }),
+};
+
+/** Where the pinned sandbox runs once the dock has found out, for `PLACE_WAIT_MS` at most (still `finding` after them). */
+const placeKnownOf = (place: ComputedRef<DockPlace | undefined>): Promise<DockPlace | undefined> => {
+    if (place.value !== `finding`) {
+        return Promise.resolve(place.value);
+    }
+    return new Promise((resolve) => {
+        const stop = watch(place, (now) => {
+            if (now !== `finding`) {
+                clearTimeout(timer);
+                stop();
+                resolve(now);
+            }
+        });
+        // allow(product-polling): one deadline on one wait, never repeated
+        const timer = setTimeout(() => {
+            stop();
+            resolve(place.value);
+        }, PLACE_WAIT_MS);
+    });
+};
+
+/** The pinned sandbox's browser beside its apps: what the bar offers for it, its live picture, and Add a browser. */
+function useDockBrowser(
+    box: ComputedRef<SandboxSummary | undefined>,
+    place: ComputedRef<DockPlace | undefined>,
+    reading: ComputedRef<LauncherReading | undefined>,
+    calls: DockBrowserCalls,
+): Pick<OsDock, `browser` | `openStreamed` | `addBrowser`> {
+    // allow(compat-untagged): `browser` ships after v1.443.0, in a release not yet tagged to name here
+    const browser = computed(() =>
+        dockBrowserOf(place.value, reading.value?.state === `answered` ? reading.value.answer.browser : undefined, opensPages()),
+    );
+    const openStreamed = computed(() => {
+        const id = box.value?.id;
+        if (id === undefined || !opensPages()) {
+            return undefined;
+        }
+        return async (url?: string): Promise<void> => {
+            const window = url === undefined ? undefined : (await calls.openOwnTab(id, url)).name;
+            openSandboxSpace(id, { page: streamedPage(window) });
+        };
+    });
+    const addBrowser = (): void => {
+        if (box.value !== undefined) {
+            calls.startAgent(box.value.id, ADD_BROWSER_BRIEF);
+        }
+    };
+    return { browser, openStreamed, addBrowser };
 }
 
 /** The dock's state for as long as the calling scope lives: where its sandbox runs, found out once, and its apps. */
-export function useOsDock(): OsDock {
+export function useOsDock(calls: DockBrowserCalls = dockBrowserCalls): OsDock {
     const box = useDockedBox();
     const probed = ref<ReadonlySet<string>>(new Set());
     const place = computed(() =>
@@ -288,25 +389,6 @@ export function useOsDock(): OsDock {
         }
     };
 
-    const placeKnown = (): Promise<DockPlace | undefined> => {
-        if (place.value !== `finding`) {
-            return Promise.resolve(place.value);
-        }
-        return new Promise((resolve) => {
-            const stop = watch(place, (now) => {
-                if (now !== `finding`) {
-                    clearTimeout(timer);
-                    stop();
-                    resolve(now);
-                }
-            });
-            // allow(product-polling): one deadline on one wait, never repeated
-            const timer = setTimeout(() => {
-                stop();
-                resolve(place.value);
-            }, PLACE_WAIT_MS);
-        });
-    };
     const screenApps = async (): Promise<ScreenApps> => {
         const here = sandbox.value;
         if (here === undefined) {
@@ -329,7 +411,22 @@ export function useOsDock(): OsDock {
 
     // An app from before moves the sandbox's windows to its Space, so a start follows them there.
     const staysHere = desktopApp()?.osDock === true;
-    const start = (entry: LauncherApp, current: string | undefined): Promise<boolean> => launcher.launch(entry, staysHere ? entry.sandbox.id : current);
+    const start = (entry: LauncherApp, current: string | undefined): Promise<boolean> =>
+        launcher.launch(entry, staysHere ? entry.sandbox.id : current);
 
-    return { box, place, apps, drawing, asking, starting: launcher.starting, failure: launcher.failure, askAgain, start, placeKnown, screenApps, openUrl };
+    return {
+        box,
+        place,
+        apps,
+        drawing,
+        asking,
+        starting: launcher.starting,
+        failure: launcher.failure,
+        askAgain,
+        start,
+        placeKnown: () => placeKnownOf(place),
+        screenApps,
+        openUrl,
+        ...useDockBrowser(box, place, reading, calls),
+    };
 }

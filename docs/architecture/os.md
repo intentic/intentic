@@ -274,10 +274,18 @@ Its apps depend on where the sandbox runs:
   sandbox's windows on the Space on screen instead of moving them to the sandbox's own
   ([spaces.rs](../../_editor/desktop-app/src-tauri/src/shell/spaces.rs)), so an app opens where the reader is,
   whichever sandbox they are in. An app from before still moves them, so the page follows the window to its Space there.
-- Anywhere else (on the platform, on another machine): none, its mark and rail's tiles alone, since its apps would
-  open on the screen of the computer it runs on.
-- Someone else's sandbox, shared with the reader below maintainer: the same as anywhere else, since its apps are its
-  owner's to start.
+  One that lists no browser (`system.screenApps` `browser` null) is offered Add a browser, a press that starts an agent
+  in it asking for the image's browser pack (`environment propose browser --pack`), which arrives with the rebuild its
+  owner approves. A browser installed by hand was the other way, and the environment skill forbids it.
+- Anywhere else (on the platform, on another machine): no apps, since they would open on the screen of the computer it
+  runs on, and the bar says "On another computer" in words beside its rail's tiles. Its browser stays a press away: the
+  person's own window of its Chromium (the Browsers view's "Your browser"), drawn as a live picture on its Browsers page
+  in its Space (`osDock.ts` `dockBrowserOf`, `openStreamed`). Before this (2026-12-08) such a sandbox showed its mark and
+  tiles alone, the reason in a tooltip, and the owner, with their own sandbox on another computer, found "no browser
+  icon nor ability to install browser". An app from before opens only agents and app pages in a Space, so it gets the
+  words and no browser.
+- Someone else's sandbox, shared with the reader below maintainer: no apps and no browser, since they are its owner's
+  to start, and the bar says "Shared with you".
 
 A sandbox pinned on this computer is offered the setup that makes its windows feel like this computer's own, once when
 it is pinned and from its apps' menu after. The setup has three steps: its apps open wherever you are (pinning did
@@ -326,7 +334,10 @@ one verb: a file, a preview and a page all open in the owner's own sandbox. Thre
   (`features/workspace/explorer/explorerFilter.ts` `isDownload`).
 - **The link card is a quick look, not the browser.** It stays for what cannot go to a sandbox: the app's own sign-in,
   which comes back as an `intentic://` link (shell.rs `peek_link`), and any link while no sandbox is pinned, the pinned
-  one runs on another computer or may not draw here, it has no browser, or its start fails. The card's Open in browser
+  one is shared with the reader or may not draw here, it has no browser (the notice from the card's Open in browser
+  offers Add a browser), or its start fails. A pinned sandbox on another computer opens the link in its browser all the
+  same, as a new tab of the person's own window (`system.openBrowser`) shown live on its Browsers page in its Space; an
+  app from before that cannot open that page sends it to the card. The card's Open in browser
   hands its page over ([link_card.rs](../../_editor/desktop-app/src-tauri/src/windows/link_card.rs)). The card
   downloads nothing and opens a popup in its own place.
 
@@ -525,6 +536,11 @@ flags and the service.
   Space taking the new tab without coming to the reader (the app cannot tell which of a sandbox's windows is its
   browser, sway's security context naming only the sandbox), Chromium's Wayland handover of a url to the running
   instance, the GTK chooser reading the bookmarks, and a download landing in `Downloads/` as set.
+- The browser of a pinned sandbox elsewhere and Add a browser (2026-12-08) are held by unit tests in the page
+  (`osDock.test.ts` `dockBrowserOf`, `streamedPage`; `osLinks.test.ts` a link streamed, its failure, one shared never
+  streamed), and the bar was looked at in the demo with the app's flags stood in: both states, light and dark. Never on
+  a screen. Unchecked: WebKitGTK playing the live picture (it decodes with WebCodecs' `VideoDecoder`, which the view
+  needs and says so without), the new tab coming to the front in the Space opened, and the agent's answer to the brief.
 - The site filter in front of the owner's browser (2026-12-08) is held by tests against a fake CDP browser, never a real
   Chromium under Playwright: auto-attach, popups, out-of-process frames and the marker drawing are unchecked. Known
   holes, by design of a proxy: a cross-origin frame Chromium keeps in the page's own process is reachable through the
