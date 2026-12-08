@@ -311,6 +311,41 @@ const pickerId = menu ? nextPickerId() : undefined;
     .split-toggle::before {
         border-image-width: 13px 13px 13px 0;
     }
+    /* The gold bevel's side rules belong to the outer edges only: on the inner side of each half they met as a second,
+       full-height divider beside the seam. Same values as --house-bronze-bevel(-lit), less the inner side. */
+    /* The transparent 1px border would otherwise show bare fill colour at the join, a pale strip down the middle. */
+    .split-main.btn-primary,
+    .split-toggle.btn-primary {
+        background-origin: border-box;
+    }
+    .split-main.btn-primary {
+        box-shadow:
+            inset 0 1px 0 rgb(255 232 181 / 0.65),
+            inset 0 -2px 0 rgb(79 43 9 / 0.34),
+            inset 1px 0 0 rgb(255 226 165 / 0.2);
+    }
+    .split-main.btn-primary:is(:hover, :focus-visible) {
+        box-shadow:
+            inset 0 1px 0 rgb(255 239 206 / 0.85),
+            inset 0 -2px 0 rgb(79 43 9 / 0.38),
+            inset 1px 0 0 rgb(255 226 165 / 0.3);
+    }
+    .split-toggle.btn-primary {
+        box-shadow:
+            inset 0 1px 0 rgb(255 232 181 / 0.65),
+            inset 0 -2px 0 rgb(79 43 9 / 0.34),
+            inset -1px 0 0 rgb(79 43 9 / 0.18);
+    }
+    .split-toggle.btn-primary:is(:hover, :focus-visible) {
+        box-shadow:
+            inset 0 1px 0 rgb(255 239 206 / 0.85),
+            inset 0 -2px 0 rgb(79 43 9 / 0.38),
+            inset -1px 0 0 rgb(79 43 9 / 0.2);
+    }
+    .split-main.btn-primary:active,
+    .split-toggle.btn-primary:active {
+        box-shadow: var(--house-bronze-bevel-pressed);
+    }
     .split-main.btn-sm,
     .split-main.btn-sm::before {
         border-image-width: 11px 0 11px 11px;
