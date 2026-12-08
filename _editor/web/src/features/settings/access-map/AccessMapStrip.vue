@@ -55,19 +55,26 @@ const said = computed(() => [from?.name, tieSaid(edge, verb)].filter((part) => p
         v-if="strip !== undefined"
         role="img"
         :aria-label="said"
-        class="flex min-w-0 flex-wrap items-center gap-x-2 gap-y-1 text-xs transition-opacity"
+        class="flex min-w-0 max-w-full flex-wrap items-center gap-x-2 gap-y-1 text-xs transition-opacity"
         :class="dim ? `opacity-35` : strip.yours ? `` : `opacity-60`"
     >
         <SandboxLogo v-if="from !== undefined" v-tooltip.top="from.name" :size="14" :image="from.image ?? null" :name="from.name" class="shrink-0 rounded-sm" />
-        <span v-if="strip.answer === `revoked`" class="text-2xs text-muted line-through">{{ t(`settings.accessMap.glyph.revoked`) }}</span>
+        <span v-if="strip.answer === `revoked`" class="text-2xs wrap-anywhere text-muted line-through">{{
+            t(`settings.accessMap.glyph.revoked`)
+        }}</span>
         <template v-else>
-            <span v-for="group in strip.groups" :key="group.key" class="flex shrink-0 items-center">
-                <Icon v-if="markOf(group.key) !== undefined" v-tooltip.top="groupLabel(group.key)" :name="markOf(group.key) ?? `robot`" class="mr-1 text-subtle" />
+            <span v-for="group in strip.groups" :key="group.key" class="flex max-w-full flex-wrap items-center gap-y-1">
+                <Icon
+                    v-if="markOf(group.key) !== undefined"
+                    v-tooltip.top="groupLabel(group.key)"
+                    :name="markOf(group.key) ?? `robot`"
+                    class="mr-1 shrink-0 text-subtle"
+                />
                 <span
                     v-for="slot in group.slots"
                     :key="slot.key"
                     v-tooltip.top="slotTip(slot)"
-                    class="flex size-4 items-center justify-center"
+                    class="flex size-4 shrink-0 items-center justify-center"
                     :class="slot.on ? `text-content` : `text-subtle opacity-35`"
                 >
                     <Icon :name="slot.icon" />
@@ -79,7 +86,7 @@ const said = computed(() => [from?.name, tieSaid(edge, verb)].filter((part) => p
             <span v-if="strip.admin" v-tooltip.top="t(`settings.accessMap.glyph.adminPassword`)" class="flex size-4 shrink-0 items-center justify-center text-content">
                 <Icon name="key" />
             </span>
-            <span v-if="strip.answer === `silent`" class="shrink-0 text-2xs text-subtle">{{ t(`settings.accessMap.state.unreachable`) }}</span>
+            <span v-if="strip.answer === `silent`" class="text-2xs wrap-anywhere text-subtle">{{ t(`settings.accessMap.state.unreachable`) }}</span>
         </template>
         <span v-if="strip.others > 0" v-tooltip.top="othersTip" class="shrink-0 text-2xs tabular-nums text-muted">+{{ strip.others }}</span>
     </span>

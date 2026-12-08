@@ -1,5 +1,5 @@
 <script setup lang="ts">
-import { Button, Icon, InfoHint, SegmentedControl } from "@intentic/ui";
+import { Button, Icon, InfoHint, SegmentedControl, useNarrow } from "@intentic/ui";
 import { useNow } from "@intentic/ui/async";
 import { useT } from "@intentic/ui/i18n";
 import { settingKey, storedValue, storeValue } from "@intentic/ui/storage";
@@ -67,22 +67,12 @@ const onKey = (event: KeyboardEvent): void => {
 };
 
 // Three columns need this much room; narrower, the same thing is said in words.
-const ACROSS_FROM = 640;
 const root = ref<HTMLElement>();
-const width = shallowRef(0);
-const observer = new ResizeObserver(([entry]) => {
-    width.value = entry?.contentRect.width ?? 0;
-});
-onMounted(() => {
-    window.addEventListener(`keydown`, onKey);
-    if (root.value !== undefined) {
-        observer.observe(root.value);
-    }
-});
+const narrow = useNarrow(root, 40);
+onMounted(() => window.addEventListener(`keydown`, onKey));
 onBeforeUnmount(() => {
     window.removeEventListener(`keydown`, onKey);
     clearTimeout(leaving);
-    observer.disconnect();
 });
 
 // The map first; the reader's choice is the account's setting (@intentic/ui/storage), a view preference.
@@ -97,7 +87,6 @@ const views = computed(() => [
     { label: t(`settings.accessMap.viewMap`), value: `map` as const },
     { label: t(`settings.accessMap.viewList`), value: `list` as const },
 ]);
-const narrow = computed(() => width.value > 0 && width.value < ACROSS_FROM);
 const drawn = computed<View>(() => (narrow.value ? `list` : view.value));
 
 // The line under the title: how much the account reaches, and how fresh the reading is.
@@ -159,11 +148,11 @@ const look = {
             <div class="flex min-w-0 flex-col gap-1">
                 <!-- What the map is and how to read it is the (i) beside the tally, as on every other page: the map starts at once. -->
                 <p class="flex items-center gap-2 text-xs text-subtle">
-                    <span>
+                    <span class="min-w-0 wrap-anywhere">
                         <span class="text-content">{{ tally.join(` · `) }}</span>
                         <template v-if="freshness !== ``"> · {{ freshness }}</template>
                     </span>
-                    <InfoHint :label="t(`settings.explainers.about`, { name: t(`settings.section.access`) })">
+                    <InfoHint class="mr-1.5 shrink-0" :label="t(`settings.explainers.about`, { name: t(`settings.section.access`) })">
                         <span class="block text-xs text-content">{{ t(`settings.accessMap.intro`) }}</span>
                     </InfoHint>
                 </p>
@@ -188,8 +177,7 @@ const look = {
             <AccessMapExposures :graph :showable="drawn === `map`" @show="press" />
 
             <template v-if="drawn === `map`">
-                <!-- One line: the four kinds of line, then the two marks that say whose a row of glyphs is. -->
-                <ul class="flex h-5 min-w-0 flex-wrap items-center gap-x-4 overflow-hidden text-xs text-subtle" aria-hidden="true">
+                <ul class="flex min-w-0 flex-wrap items-center gap-x-4 gap-y-1 text-xs text-subtle" aria-hidden="true">
                     <li class="flex items-center gap-1.5"><span class="h-px w-5 bg-(--map-line)" />{{ t(`settings.accessMap.legend.yours`) }}</li>
                     <li class="flex items-center gap-1.5"><span class="w-5 border-t border-dashed border-(--map-line) opacity-60" />{{ t(`settings.accessMap.legend.others`) }}</li>
                     <li class="flex items-center gap-1.5"><span class="h-px w-5 bg-(--access-link)" />{{ t(`settings.accessMap.legend.link`) }}</li>

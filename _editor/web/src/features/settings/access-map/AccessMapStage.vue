@@ -1,4 +1,5 @@
 <script setup lang="ts">
+import { useNarrow } from "@intentic/ui";
 import { useT } from "@intentic/ui/i18n";
 import { computed, ref, useId } from "vue";
 import AccessMapNode from "./AccessMapNode.vue";
@@ -25,20 +26,19 @@ const { graph, lighting, focus, pinned, now, picture } = defineProps<{
 const emit = defineEmits<{ point: [id: string | undefined]; press: [id: string]; clear: []; read: [sandboxId: string] }>();
 
 // Wider gutters from here, for the lines to bend in; the columns stop growing at the third and the drawing centres.
-const ROOMY_FROM = 900;
-const WIDE_FROM = 1200;
-
 const stage = ref<HTMLElement>();
-const { width, layout } = useAccessLayout(stage, () => graph);
-const ready = computed(() => layout.value.width > 0);
+const underRoomy = useNarrow(stage, 56.25);
+const underWide = useNarrow(stage, 75);
 const columns = computed(() => {
-    if (width.value >= WIDE_FROM) {
+    if (!underWide.value) {
         return `grid-cols-[minmax(11rem,14rem)_minmax(15rem,20rem)_minmax(13rem,18rem)] justify-center gap-x-24`;
     }
-    return width.value >= ROOMY_FROM
-        ? `grid-cols-[minmax(10rem,13rem)_minmax(13rem,1fr)_minmax(12rem,16rem)] gap-x-16`
-        : `grid-cols-[minmax(8.5rem,11rem)_minmax(11rem,1fr)_minmax(10rem,13rem)] gap-x-12`;
+    return underRoomy.value
+        ? `grid-cols-[minmax(8.5rem,11rem)_minmax(11rem,1fr)_minmax(10rem,13rem)] gap-x-12`
+        : `grid-cols-[minmax(10rem,13rem)_minmax(13rem,1fr)_minmax(12rem,16rem)] gap-x-16`;
 });
+const layout = useAccessLayout(stage, () => [graph, columns.value]);
+const ready = computed(() => layout.value.width > 0);
 
 const STANDINGS: readonly { readonly standing: Standing; readonly label: () => string }[] = [
     { standing: `yours`, label: () => t(`settings.accessMap.yours`) },

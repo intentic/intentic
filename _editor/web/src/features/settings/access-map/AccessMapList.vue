@@ -98,17 +98,19 @@ const fleetWords = (sandbox: GraphSandbox): string | undefined => {
             <h3 class="text-xs font-medium text-muted">{{ t(`settings.accessMap.columnReaches`) }}</h3>
             <div class="flex flex-col divide-y divide-line-subtle rounded-lg border border-line-subtle bg-card">
                 <article v-for="machine in graph.machines" :key="machine.id" class="flex flex-col gap-1.5 px-3 py-2.5">
-                    <header class="flex min-w-0 items-center gap-2.5">
-                        <span class="flex size-5.5 shrink-0 items-center justify-center rounded-md bg-overlay text-xs text-muted">
-                            <Icon :name="MACHINE_ICONS[machine.kind]" />
+                    <header class="flex min-w-0 flex-wrap items-center gap-x-2.5 gap-y-1">
+                        <span class="flex min-w-0 flex-1 basis-36 items-center gap-2.5">
+                            <span class="flex size-5.5 shrink-0 items-center justify-center rounded-md bg-overlay text-xs text-muted">
+                                <Icon :name="MACHINE_ICONS[machine.kind]" />
+                            </span>
+                            <span class="flex min-w-0 flex-1 flex-col">
+                                <span class="truncate text-sm font-medium text-content">{{ machineName(machine) }}</span>
+                                <span v-if="(machine.detail ?? machine.platform) !== undefined" class="truncate text-xs text-subtle">{{
+                                    machine.detail ?? machine.platform
+                                }}</span>
+                            </span>
                         </span>
-                        <span class="flex min-w-0 flex-1 flex-col">
-                            <span class="truncate text-sm font-medium text-content">{{ machineName(machine) }}</span>
-                            <span v-if="(machine.detail ?? machine.platform) !== undefined" class="truncate text-xs text-subtle">{{
-                                machine.detail ?? machine.platform
-                            }}</span>
-                        </span>
-                        <span v-if="machine.online !== undefined" class="shrink-0 text-xs text-subtle">{{
+                        <span v-if="machine.online !== undefined" class="ml-auto max-w-full text-right text-xs wrap-anywhere text-subtle">{{
                             machine.online ? t(`settings.accessMap.connected`) : t(`settings.accessMap.notConnected`)
                         }}</span>
                     </header>

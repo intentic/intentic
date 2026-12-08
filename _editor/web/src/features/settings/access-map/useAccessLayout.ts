@@ -18,7 +18,6 @@ const read = (stage: HTMLElement): AccessLayout => {
 };
 
 export function useAccessLayout<Watched>(stage: Ref<HTMLElement | undefined>, changes: () => Watched) {
-    const width = shallowRef(0);
     const layout = shallowRef<AccessLayout>(EMPTY);
     let frame: number | undefined;
     const measure = (): void => {
@@ -30,13 +29,7 @@ export function useAccessLayout<Watched>(stage: Ref<HTMLElement | undefined>, ch
             if (stage.value === undefined) {
                 return;
             }
-            width.value = stage.value.getBoundingClientRect().width;
-            // The width picks the columns; the cards are read once Vue has placed them in those columns.
-            void nextTick(() => {
-                if (stage.value !== undefined) {
-                    layout.value = read(stage.value);
-                }
-            });
+            layout.value = read(stage.value);
         });
     };
     const observer = new ResizeObserver(measure);
@@ -53,5 +46,5 @@ export function useAccessLayout<Watched>(stage: Ref<HTMLElement | undefined>, ch
         }
     });
     watch(changes, () => void nextTick(measure));
-    return { width, layout };
+    return layout;
 }

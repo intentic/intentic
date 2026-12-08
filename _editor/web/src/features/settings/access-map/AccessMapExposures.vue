@@ -31,7 +31,7 @@ const focusOf = (exposure: Exposure): string => (exposure.to === YOU_ID ? exposu
         <ul class="flex flex-col gap-1">
             <li v-for="row in rows" :key="row.key" class="flex items-center gap-2 rounded-md px-3 py-1.5" :class="toneFill(`warning`, `soft`)">
                 <Icon name="exclamation-triangle" class="shrink-0 text-xs text-warning" />
-                <span class="min-w-0 flex-1 text-sm text-content">{{ row.words }}</span>
+                <span class="min-w-0 flex-1 text-sm wrap-anywhere text-content">{{ row.words }}</span>
                 <Button v-if="showable" size="small" tier="quiet" :label="t(`settings.accessMap.exposure.show`)" @click="emit(`show`, focusOf(row.exposure))" />
             </li>
         </ul>
