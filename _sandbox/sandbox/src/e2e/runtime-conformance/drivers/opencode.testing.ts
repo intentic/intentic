@@ -136,6 +136,10 @@ export const openCodeDriver = (): RuntimeDriver => ({
     turn,
     wire: { system, effort: (request) => EffortSchema.safeParse(request).data?.reasoning_effort },
     vocabulary: {
+        // OpenCode retries a 429 on its own growing backoff unless the provider names a wait it will not sit out: 80s
+        // idle, past the 300s budget on a loaded CI host (run 48166790462), whose stuck server failed every scenario
+        // after it. A `retry-after` hours out ends the turn at once.
+        spentWindowHeaders: (resetSeconds) => ({ "retry-after": String(resetSeconds) }),
         // The tool list is read in the Claude loop's names and mapped onto OpenCode's actions (opencode-allowlist.ts).
         shellListName: "Bash",
         readListName: "Read",

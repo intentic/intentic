@@ -81,6 +81,9 @@ export interface RuntimeVocabulary {
     readonly callMcp: (server: string, tool: string, args: Readonly<Record<string, string>>) => ScriptedStep;
     // A phrase of the runtime's own base prompt, which a replacement must remove and an append must keep.
     readonly stockPrompt: RegExp;
+    // What its provider sends with a 429 for a window spent hours out, in the headers this runtime reads it from, so
+    // the recovery scenario's refusal ends the turn rather than waiting out the runtime's own backoff.
+    readonly spentWindowHeaders?: (resetSeconds: number) => Readonly<Record<string, string>>;
 }
 
 // What this machine must have for a driver or a scenario to run, named for the stand-down title.
