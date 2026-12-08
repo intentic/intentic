@@ -226,8 +226,9 @@ export const extensionAgentDirsOf = async (services: ExtensionHost): Promise<Ext
     return dirs;
 };
 
-// Absolute `bin` dirs of enabled extensions shipping CLIs, prepended to the turn's PATH so a tool resolves by name; off
-// the cached inventory, since every turn's environment asks.
+// Absolute `bin` dirs of enabled extensions shipping CLIs, prepended to the turn's PATH so a tool resolves by name, and
+// kept for a person's new terminals (terminal-path-sync.ts); off the cached inventory, since every turn's
+// environment asks.
 export const extensionBinDirsOf = async (services: ExtensionHost): Promise<string[]> => {
     const dirs: string[] = [];
     for (const extension of await cachedEnabledExtensions(services)) {

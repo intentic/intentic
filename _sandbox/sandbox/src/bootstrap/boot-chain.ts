@@ -29,7 +29,7 @@ import { killOrphanServiceProcesses } from "../processes/service-processes.js";
 import { restorableJobSessions } from "../agent/tools/jobs/background-jobs.js";
 import { sweepEarlierGenerations } from "../system/boot/generation-sweep.js";
 import { panePids } from "../terminal/terminal-session.js";
-import { prepareTmuxServer } from "../terminal/tmux-server.js";
+import { prepareTmuxServer, TERMINAL_PATH_FILE } from "../terminal/tmux-server.js";
 import type { RunnerModeEnv } from "../runners/runner-mode.js";
 import { seedStarterSite } from "../scaffold/starter-site.js";
 import { linkClaudeState } from "../sessions/session-store.js";
@@ -62,7 +62,7 @@ interface BootChainStep {
 // sweep. Then what an earlier daemon run left running outside tmux (system/boot/generation-sweep.ts).
 const sweepStaleSessions = async ({ logger, services }: BootRun): Promise<void> => {
     // A server that outlived the last daemon (or that netd started) still hands every new pane netd's sockets.
-    await prepareTmuxServer(logger, { SSH_AUTH_SOCK: services.sshAgent.owner });
+    await prepareTmuxServer(logger, { SSH_AUTH_SOCK: services.sshAgent.owner }, TERMINAL_PATH_FILE);
     // Terminals closed inside their undo's grace when the last daemon stopped (terminal/ending/terminal-close.ts):
     // armed again, or ended now when due; a closed panel is ended before the adoptions below could take it back.
     await services.terminalCloses.resume();

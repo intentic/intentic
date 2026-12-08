@@ -11,8 +11,9 @@ import { startGitIntegrity } from "../git/integrity/crash-check.js";
 import { stopCursorRuntimes } from "../runtimes/cursor/cursor-host.js";
 import { QUARANTINE_MS, quarantineRoot } from "../store/conversation-units.js";
 import { createRepeatGate } from "../logs/repeat-gate.js";
-import { adoptTmuxServer, pinTmuxServer } from "../terminal/tmux-server.js";
+import { adoptTmuxServer, pinTmuxServer, TERMINAL_PATH_FILE } from "../terminal/tmux-server.js";
 import { startTmuxWatch } from "../terminal/tmux-watch.js";
+import { startTerminalPathSync } from "../capabilities/extension-inventory/terminal-path-sync.js";
 import { previousRun, previousRunDied } from "../system/boot/restarts/boot-marker.js";
 import { endedUncleanly } from "../system/boot/restarts/restart-record.js";
 import { DAY_MS } from "../system/chore-clock.js";
@@ -91,15 +92,21 @@ const startRootSweeps = (phase: BootPhase): void => {
     // owner's ssh agent socket only where the tmux server is the container's: a daemon on someone's own machine shares
     // their tmux, and their own agent is theirs.
     const serverEnv = role.container ? { SSH_AUTH_SOCK: services.sshAgent.owner } : {};
+    // The enabled extensions' commands in a person's new terminals (terminal/tmux-server.ts): the file kept in step
+    // with the inventory, and the server's line reading it. Container-only for the same reason as the socket.
+    const terminalPath = role.container ? TERMINAL_PATH_FILE : undefined;
+    if (role.container) {
+        shutdown.push(startTerminalPathSync(services, logger));
+    }
     // Once pinned, tmux's own changes are followed (terminal/tmux-watch.ts), so the reaper and the quiet watch list it only
     // when it says something changed. Each server that (re)appears to the watch, the pinned one first, is adopted: its
     // namespace diagnosed, and one forked again after the pinned one died prepared as the pin was, or the owner's
     // terminals lose the ssh agent (terminal/tmux-server.ts adoptTmuxServer).
     const watch = { stop: (): void => undefined };
     shutdown.push(() => watch.stop());
-    void pinTmuxServer(logger, serverEnv).then(() => {
+    void pinTmuxServer(logger, serverEnv, terminalPath).then(() => {
         // Adopting never rejects: each of its steps logs its own failure (terminal/tmux-server.ts).
-        watch.stop = startTmuxWatch({ logger, onServer: (pid) => void adoptTmuxServer(logger, pid, serverEnv) });
+        watch.stop = startTmuxWatch({ logger, onServer: (pid) => void adoptTmuxServer(logger, pid, serverEnv, terminalPath) });
     });
 };
 

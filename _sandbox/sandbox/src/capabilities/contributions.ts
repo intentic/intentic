@@ -53,10 +53,24 @@ interface Cached {
 }
 const inventories = new WeakMap<object, Map<string, Cached>>();
 let generation = 0;
+const invalidationListeners = new Set<() => void>();
 
-// Whatever an inventory was built from may have changed: the next read builds afresh.
+// Whatever an inventory was built from may have changed: the next read builds afresh, and whoever keeps a copy of
+// something read off it outside the daemon (extension-inventory/terminal-path-sync.ts) is told.
 export const invalidateContributions = (): void => {
     generation += 1;
+    for (const listener of invalidationListeners) {
+        listener();
+    }
+};
+
+// Called on every invalidation, from inside the writer that caused it, so a listener only schedules its own read.
+// Returns the unsubscribe.
+export const onContributionsInvalidated = (listener: () => void): (() => void) => {
+    invalidationListeners.add(listener);
+    return () => {
+        invalidationListeners.delete(listener);
+    };
 };
 
 // A capability store whose every write invalidates the inventory.

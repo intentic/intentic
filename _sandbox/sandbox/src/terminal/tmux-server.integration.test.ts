@@ -1,7 +1,12 @@
 import { execFile } from "node:child_process";
+import { mkdtempSync, writeFileSync } from "node:fs";
+import { readFile, writeFile } from "node:fs/promises";
+import { tmpdir } from "node:os";
+import { join } from "node:path";
 import { promisify } from "node:util";
+import { pollUntil } from "@intentic/base/async";
 import { createLogger } from "../logger.js";
-import { adoptTmuxServer, isNoTmuxServer, isNoTmuxTarget, pinTmuxServer, tmuxServerLeaked } from "./tmux-server.js";
+import { adoptTmuxServer, isNoTmuxServer, isNoTmuxTarget, pinTmuxServer, prepareTmuxServer, tmuxServerLeaked, withTerminalPath } from "./tmux-server.js";
 
 // Runs against a real tmux server (src/testing/tmux-fence.ts's private `-S` shim), exercising the pin and proving the
 // fence: nothing here can reach the daemon's socket even though every call is bare `tmux`.
@@ -96,4 +101,44 @@ test("a server forked again after the pin is adopted: kept alive, the ssh agent 
     await tmux("kill-session", "-t", "=from-netd");
     // Emptied, it stays: the next client finds this server, not a fresh one with the defaults.
     expect(Number(await tmux("display", "-p", "#{pid}"))).toBe(pid);
+});
+
+// 2026-12-08: `winapp --help` in the owner's terminal said "command not found" while an agent ran it. tmux hands a new
+// pane its creating client's PATH (netd's, fixed when netd started), over the server's environment; the server's line
+// for a session made without a command is what the daemon can still change.
+test("a person's new terminal finds the enabled extensions' dirs ahead of its client's PATH, as they stand when it opens", async () => {
+    await tmux("kill-server").catch(() => undefined);
+    const dir = mkdtempSync(join(tmpdir(), "terminal-path-"));
+    const file = join(dir, "extension-path");
+    const seen = join(dir, "seen");
+    // Stands in for the image's `zsh`: a plain command, which writes down the PATH its pane started with.
+    const shell = join(dir, "shell");
+    writeFileSync(shell, `#!/bin/sh\nprintf '%s\\n' "$PATH" >> ${JSON.stringify(seen)}\nexec sleep 60\n`, { mode: 0o755 });
+    await tmux("new-session", "-d", "-s", "intentic-holder-probe");
+    await tmux("set-option", "-g", "default-command", shell);
+    // As capabilities/extension-inventory/terminal-path-sync.ts writes it: each dir with its separator.
+    await writeFile(file, "/opt/extensions/discord/bin:/srv/workspace-extensions/windows-apps/bin:");
+
+    await prepareTmuxServer(logger, {}, file);
+    await prepareTmuxServer(logger, {}, file);
+    expect(await tmux("show-options", "-gv", "default-command")).toBe(withTerminalPath(shell, file) ?? "");
+
+    // A client of its own PATH, as netd's control client is: the pane gets that, with the file's dirs in front.
+    const client = { ...process.env, PATH: `/client-only/bin:${process.env["PATH"] ?? ""}` };
+    const lines = async (): Promise<string[]> => (await readFile(seen, "utf8").catch(() => "")).split("\n").filter((line) => line !== "");
+    const opened = async (session: string, count: number): Promise<string | undefined> => {
+        await execFileAsync("tmux", ["new-session", "-d", "-s", session], { env: client });
+        await pollUntil(async () => (await lines()).length >= count, { intervalMs: 20, timeoutMs: 5_000 });
+        return (await lines())[count - 1];
+    };
+    try {
+        expect(await opened("person-1", 1)).toBe(`/opt/extensions/discord/bin:/srv/workspace-extensions/windows-apps/bin:${client.PATH}`);
+        // An extension switched off: the next terminal no longer has its dir.
+        await writeFile(file, "/opt/extensions/discord/bin:");
+        expect(await opened("person-2", 2)).toBe(`/opt/extensions/discord/bin:${client.PATH}`);
+        await writeFile(file, "");
+        expect(await opened("person-3", 3)).toBe(client.PATH);
+    } finally {
+        await tmux("kill-server").catch(() => undefined);
+    }
 });

@@ -88,6 +88,16 @@ passed a file list as one argument under zsh because it expected Bash's field sp
 was rejected because it cannot make zsh implement Bash.) The image smoke probe checks both ordinary and login
 shells, nested shell calls, and the interactive terminal's configuration before release tags move.
 
+An enabled extension's commands (`contributes.bin`) resolve by name in a turn and in a person's terminal, from the
+one inventory (`extensionBinDirsOf`), so a disabled or unapproved extension's are in neither. A turn gets the dirs on
+its PATH (`agent/run/harness/turn-env.ts`). A terminal can't get them that way: tmux gives a new pane the PATH of the
+client that made it, which for netd's terminals is the PATH netd started with. So the container's daemon keeps the dirs
+in `/run/intentic/terminal/extension-path` (`capabilities/extension-inventory/terminal-path-sync.ts`, rewritten on
+every move of the inventory), and the tmux server's `default-command` reads that file as each shell starts
+(`terminal/tmux-server.ts`, set by `prepareTmuxServer`). (2026-12-08: `winapp` ran in turns but was "command not
+found" in the owner's terminals.) A shell opened after an install or a toggle has the change; one already open keeps
+the PATH it started with. A login shell or an ssh session doesn't go through the tmux line and doesn't get the dirs.
+
 A slice's test fake sits beside its slice as `<slice>.testing.ts` (for example `auth/auth-slice.testing.ts`), along with the in-memory stores it holds. `harness/route-services.testing.ts` spreads those fakes into one `Services`, so a new service gets its fake in the slice it joins.
 
 The asking CLIs (`capabilities`, `secrets`, `environment`, `grants`, `needs`, and the read-only `guardrails`) write errors to stdout.
