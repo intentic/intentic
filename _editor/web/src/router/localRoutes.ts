@@ -5,6 +5,7 @@ import { localFace } from "../app/environments/local";
 import { localHost } from "../app/environments/localHost";
 import { useAccount } from "../client/auth/useAccount";
 import { asyncView } from "../components/asyncView";
+import { localFirstScreen } from "../lib/routes/firstScreens";
 import { accountSettingsView, settingsPartRoutes } from "./routeParts";
 import { requireAuth } from "./sessionGuard";
 import { requireSetup } from "./shellGates";
@@ -34,14 +35,16 @@ const desktopRoute: RouteRecordRaw = {
 // same rail, holding what needs no sandbox (local/LocalShell.vue). Files is the folder; every other tile is a view the app
 // adds (localHost.ts), This device first; the account's Settings open from the rail's foot, as in the sandbox shell.
 // Guarded like the sandbox shell: the window's bootstrap seeds what both guards read, so neither waits on a server.
-// Anything else leads back to the folder, since every other screen reads a sandbox.
+// The bare address is the window's first screen (lib/routes/firstScreens.ts `localFirstScreen`): Agents in the app's
+// main window, the folder in a window opened on a folder or a document. Anything else leads back to the folder, since
+// every other screen reads a sandbox.
 export const localRoutes = (): RouteRecordRaw[] => [
     {
         path: `/`,
         beforeEnter: [requireAuth, requireSetup],
         component: () => import(`../local/LocalShell.vue`),
         children: [
-            { path: ``, redirect: localPath(`files`) },
+            { path: ``, redirect: localFirstScreen },
             {
                 // The folder's tree and its documents. The path is the tree's, not the window's: the window is one folder.
                 path: LOCAL_PAGES.files,

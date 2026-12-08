@@ -1,6 +1,6 @@
 # desktop-app
 
-The Tauri app for Windows and Linux that opens on the hosted workspace's Home from the first launch, opens the editor on a folder of the user's own computer with no account, runs sandboxes on that computer from its Devices view, and shows both in the same window.
+The Tauri app for Windows and Linux that opens the editor on a folder of the user's own computer with no account, on the agents that run there from the first launch, shows the hosted workspace and its sandboxes in the same window, and runs sandboxes on that computer from its Devices view.
 
 ```mermaid
 flowchart LR
@@ -162,7 +162,9 @@ flowchart LR
   workspace has listed any, the add tile stands where the cluster would; the account menu shows the named account at once
   and then what the platform answers (below). It opens on the folder it was last
   pointed at (`home-folder.json`), or on `~/intentic/local`, which its first opening creates: nothing is asked before
-  the first screen. A folder picked in the picker (the system's dialog, the app's own on Intentic OS) from an empty folder's page, or one of the folders that page
+  the first screen. That first screen is the agents that run on this computer (`/agents`), as a sandbox's is its board,
+  and a folder or a document window's is what was opened (the web's `lib/routes/firstScreens.ts` `localLanding`;
+  2026-12-08, until then every window opened on its folder). A folder picked in the picker (the system's dialog, the app's own on Intentic OS) from an empty folder's page, or one of the folders that page
   offers (below), takes the window's place
   (`local_pick`, then `point`: a grant of its own, and the new face handed to the page as `intentic:repoint`). The page
   moves to the folder in place, with no reload (the web's `local/folderSwitch.ts`): to the editor a folder is one
@@ -401,20 +403,19 @@ flowchart LR
   Gemini CLI and the rest), working in the window's folder: on this computer's side, or inside the WSL distro that holds
   the folder. The model picker is the sandbox's too, its lanes the harnesses this computer has, each set up or signed
   in from its own lane. The turns, the harnesses and their sign-ins are the file server's
-  ([local-files](../../_devices/local-files)); the app keeps three things. **The reader's yes:** an agent here runs as
-  the reader with nothing between it and their files, so no turn starts until they have read that once and turned
-  agents on for this computer (`host_agents_accept`, kept in `host-agents.json` in the app's config folder, told to the
-  file server at its start and on its control channel, and said to every local window on `desktop://host-agents`). A
-  page asks by command, which needs script, which the local windows' policy lets only the bundle run: a document drawn
-  in a window cannot turn agents on for itself. **How many turns run:** the file server says so each time it changes,
-  and they end with it, so a Quit asks first and says how many, on the quit card (`windows/quit_card.rs`); a file server with turns running is then given a moment to write down what each had drawn before it is killed with the app (`sidecar.rs` `shutdown`). **The way in
+  ([local-files](../../_devices/local-files)); the app keeps two things. **How many turns run:** the file server says
+  so each time it changes, and they end with it, so a Quit asks first and says how many, on the quit card (`windows/quit_card.rs`); a file server with turns running is then given a moment to write down what each had drawn before it is killed with the app (`sidecar.rs` `shutdown`). **The way in
   from a sandbox that cannot be reached:** `intentic://agent-here[?slug=…]`, heard from the app's own windows only (the
   offline page, the workspace's recovery panel), opens a window on Intentic's own folder of this computer
   (`~/.intentic`) with a first message written out for the reader to send or change (`recovery_brief`: which sandbox,
   where `ic` and the logs are, to ask before changing anything). The window takes it with `host_agents_take_draft`,
   which answers only the window on the folder it was written for, once. Nothing is sent for the reader, and none of
   this reaches the platform, so it works when Intentic's own servers are what is down. Repair (below) stays for a
-  reader with no harness of their own: it asks the platform's model and only ever runs `ic`.
+  reader with no harness of their own: it asks the platform's model and only ever runs `ic`. _(2026-12-08) The app
+  kept a third thing until then, the reader's yes: no turn started before they had turned agents on for this computer
+  on a screen of the Agents page (`host_agents_accept`, kept in `host-agents.json` and told to the file server). The
+  owner judged that manual step a place a new reader turned back, so agents here are simply on. The chat's own "This
+  computer · no sandbox" badge still says, every time, that nothing contains the agent._
 - **Fixing a sandbox the workspace cannot reach.** The workspace's recovery panel sends `intentic://fix?slug=…`; the
   app brings Devices forward in the main window, and it runs `ic sandbox fix <slug> [--code <code>] --source app
   --json` with the installed `ic`, looked for where Devices' listing looks, with no console window, one run at a
@@ -452,7 +453,8 @@ flowchart LR
   (`face_close`); with "Quit" chosen, the app ends when the reader closes its last window on screen, a folder window's ×
   included (`quit_with_last_window`). _(2026-10-16) "Quit" ended the app from any face's ×, taking every folder window
   open beside it down too._ The tray's "Open Intentic"
-  opens the last face, "This computer" the main window, "Open workspace" appears once an account has been seen, then
+  opens the last face (This computer's Agents where the workspace has no sandbox to open, "The last face" below),
+  "This computer" the main window, "Open workspace" appears once an account has been seen, then
   "Open a folder…" and "Open a file…" (each in a window of its own), the wake word's two rows once there is an account
   (below), the machine agent's row (Devices), the update row, "Start Intentic at login" and Quit. On a Wayland desktop
   an app cannot un-minimise its own window, and GNOME answers a focus asked without the desktop's token with "Intentic
@@ -598,14 +600,22 @@ flowchart LR
 - **The last face.** `last-face.json` (`home` or `workspace`) is the face the user was last seen choosing: every
   showing of the workspace writes `workspace`, and the main window shown on purpose (a launch into it, the tray's "This
   computer", the workspace's way back) writes `home`. An install without the file (a first launch, or one after an
-  uninstall that removed the app's data) reads `workspace`, so it opens on the workspace's Home (`/home`). _(Until
+  uninstall that removed the app's data) reads `home`, so it opens on This computer, whose first screen is its Agents
+  (`/agents`): a new reader connects a subscription, or not, and talks to an agent with no account and no sandbox. A
+  launch opens the last face, whatever else is going on, but for a workspace with nothing in it: when the roster the
+  workspace last told (`roster.json`) lists no sandbox, as for a new account and after every sign-out, which empties it,
+  the launch opens This computer at its Agents instead (`state.rs` `opening`). A roster that came up empty only because
+  the platform could not be asked keeps the rows it held (below), so an account with sandboxes still opens the
+  workspace. On Intentic OS's screen (kiosk mode) the workspace is the desktop itself, never Home's first run, so a
+  first boot and a workspace with no sandbox open it there as before. _(2026-12-08) A first launch, and a launch last used through the workspace with no sandbox in it, opened on
+  the workspace's Home first run ("Meet your sandbox", "Create sandbox"), where the owner saw new readers leave. (Until
   2026-10-27) It read `workspace` only if the install had ever shown the workspace (`workspace-seen.json`), so every clean
-  reinstall opened the main window on `~/intentic/local` instead of Home._ A launch opens the last face, whatever else is going on
-  (`opening` in `src-tauri/src/lib.rs`): a setup parked across a Windows restart and an engine asleep under a sandbox of
-  this computer are the main window's work, built out of sight for it when the launch opens the workspace, and are
-  processes on both faces' rails (`work_for_main_window`). A launch at sign-in (`--background`, above) shows nothing;
-  a parked setup it resumes is a process like any other, and so is the resume entry's launch finding the app already up.
-  A bare second launch opens the last face too. _(Until 2026-10-26) A parked setup or a sleeping engine opened Devices
+  reinstall opened the main window on `~/intentic/local` instead of Home._ A setup parked across a Windows restart and
+  an engine asleep under a sandbox of this computer are the main window's work, built out of sight for it when the
+  launch opens the workspace, and are processes on both faces' rails (`work_for_main_window` in `src-tauri/src/lib.rs`).
+  A launch at sign-in (`--background`, above) shows nothing; a parked setup it resumes is a process like any other, and
+  so is the resume entry's launch finding the app already up. A bare second launch and the tray's "Open Intentic" open
+  what a launch would (`windows.rs` `show_last_face`). _(Until 2026-10-26) A parked setup or a sleeping engine opened Devices
   instead, and an engine that woke handed over to the workspace by itself._ `home_facts` hands the shell `accountSeen` (a
   sign-in, or the workspace ever shown), `lastFace`, `hostsSandboxes` and `homeFolder`.
 - **Local windows.** The main window, and a folder or a document opened from the tray, the folder menu, a
@@ -1109,7 +1119,7 @@ With…"'s other apps (and KDE's application list) and becomes a default only wh
 | `fix?slug=…[&code=…]` | app windows | Runs `ic sandbox fix` for that sandbox here, out of sight, as `fix:<slug>` (a check `ic` can close on a yes is one of its needs); `code` is the recovery panel's fix code, which `ic` claims so the panel follows the run. A slug or code that is not a plain token drops the link. |
 | `update` | app windows | Installs the downloaded update and restarts. |
 | `setup-stop?sandbox=<id>` | app windows | Stops the setup Devices runs for that sandbox, as its card's Stop does, and shows nothing: the setup page sends it when the reader takes a slow download's offer of a machine of ours, which takes over the sandbox's address. A setup for another sandbox, or none running, is left alone; an id that is not a plain token drops the link. |
-| `launcher[?to=files\|agent]` | app windows | The reader's press that names This computer: the main window in the workspace's place, at Devices, or at its folder with `to=files` (the sandbox switcher's "This computer"). `to=agent` moves nobody: it is the page saying a sign-in begun in a local window is redeemed, so a folder waiting on it goes on (2026-10-26; until then it brought that window forward on its folder's way to a sandbox). An app that predates a `to` reads the bare link, which is Devices. |
+| `launcher[?to=files\|agents\|agent]` | app windows | The reader's press that names This computer: the main window in the workspace's place, at Devices, at its folder with `to=files` (the sandbox switcher's "This computer"), or at its Agents with `to=agents` (Home's first run's "Open This computer", 2026-12-08), each wearing the workspace's rail when `&rail=unrolled\|folded` says it. An app that predates `to=agents` reads it as a word it does not know, which is Devices. `to=agent` moves nobody: it is the page saying a sign-in begun in a local window is redeemed, so a folder waiting on it goes on (2026-10-26; until then it brought that window forward on its folder's way to a sandbox). An app that predates a `to` reads the bare link, which is Devices. |
 | `process?report=<JSON>\|clear=<id>\|hello=1` | the workspace window | A run only the workspace's page holds (a machine of ours, a connected machine), kept as the workspace's so This computer draws it too; that run gone; the page starting to listen, answered with the whole list at once (`processes.rs`). A report out of shape drops the link; one under the id of a run of the app's own is ignored. |
 | `process-act?id=…&act=…[&need=…]` | the workspace window | The reader's answer to a run, given on the page it is drawn on, sent to the run's owner (`processes.rs` `act`). An id, act or need out of shape drops the link. |
 | `badge?mark=…[&count=…][&tooltip=…][&icon=…][&overlay=…][&window=…][&sandbox=…[&name=…]]` | app windows | The workspace tab's mark (`none`, `asks`, `done`, `working`, `offline`) on the app's icon: `icon` for the tray and `overlay` for the Windows taskbar button, each a PNG as unpadded URL-safe base64 of at most 64 KiB and 256 pixels a side; `window` the open sandbox's logo for the window's own icon, in the same encoding; `count` for a Linux dock, heard only with `asks`; `tooltip` after the app's name in the tray's, one line of at most 100 characters; `sandbox` the open sandbox's id and `name` its name (one line of at most 60 characters), whose taskbar button the window's is on Windows. A value out of shape drops the link. |

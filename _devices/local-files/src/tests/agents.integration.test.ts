@@ -25,7 +25,7 @@ beforeEach(() => {
     home = mkdtempSync(join(tmpdir(), `local-files-agents-home-`));
     writeFileSync(join(dir, `notes.txt`), `notes`);
     // No harness at all: these are about who is served, not about a turn (host-agents' own suite runs those).
-    agents = createHostAgents({ home, log: () => undefined, accepted: () => false, harnesses: [] });
+    agents = createHostAgents({ home, log: () => undefined, harnesses: [] });
     grants = new Grants();
     const folder: Grant = { token: FOLDER_TOKEN, id: `w1`, root: dir, name: `project` };
     grants.add(folder);
@@ -65,18 +65,6 @@ describe(`the agents of this computer, beside a window's folder`, () => {
         // Still a folder: the editor tells this window from a sandbox by its surface, and its agents by these routes.
         expect(await (await ask(`/agents`, { token: FOLDER_TOKEN })).json()).toEqual({ agents: [], rev: 1, held: [] });
         expect(await (await ask(`/providers`, { token: FOLDER_TOKEN })).json()).toEqual({ native: [], agents: [], endpoints: [], loops: {} });
-    });
-
-    it(`start no turn until the reader has turned them on`, async () => {
-        const ask = askerOf(localServer(grants, { agents }));
-        const answer = await ask(`/agent`, {
-            method: `POST`,
-            token: FOLDER_TOKEN,
-            headers: { "content-type": `application/json` },
-            body: JSON.stringify({ conversationId: `otter-k7mq`, prompt: `Hello` }),
-        });
-        expect(answer.status).toBe(403);
-        expect(await answer.json()).toEqual({ error: expect.stringContaining(`Agents on this computer are off`) });
     });
 
     it(`are not served to a document opened on its own or to a read-only window`, async () => {

@@ -3,7 +3,7 @@ import { oneLine } from "@intentic/base/one-line";
 import type { AttachFrame } from "@intentic/sandbox-contract/events/agent-events";
 import { clipTitle, newConversationId } from "@intentic/sandbox-contract/ids/conversation-ids";
 import type { Run } from "../run.js";
-import { type HostFolder, type HostState, NOT_ACCEPTED, type Queued, type RunAsk } from "../state.js";
+import { type HostFolder, type HostState, type Queued, type RunAsk } from "../state.js";
 import type { StoredConversation } from "../store.js";
 import { beginTurn } from "../turns.js";
 
@@ -76,9 +76,6 @@ export const agentProcedures = (state: HostState, folder: HostFolder) =>
     ({
         run: async (ask) => {
             await state.loaded;
-            if (!state.accepted()) {
-                return refuse(NOT_ACCEPTED, 403);
-            }
             const id = ask.conversationId ?? newConversationId();
             const prompt = wordsOf(ask);
             const queued: Queued = { prompt, attachments: ask.attachments ?? [], ask };

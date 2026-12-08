@@ -213,6 +213,23 @@ test("links sent together reach the app one at a time, the first at once", async
     }
 });
 
+/* THIS COMPUTER, ASKED FOR BY NAME (setup_link.rs `LauncherTo`): its folder from the switcher and every way back, its
+   agents from Home's first run, each wearing the workspace's rail when the press says it. */
+test("This computer is asked for at its folder, or at its agents, with the rail the workspace had", async () => {
+    const { openThisComputer } = await load();
+    const { sent } = recordedLocation();
+    jest.useFakeTimers();
+    try {
+        openThisComputer();
+        openThisComputer(`folded`);
+        openThisComputer(`unrolled`, `agents`);
+        jest.advanceTimersByTime(1_000);
+    } finally {
+        jest.useRealTimers();
+    }
+    expect(sent).toEqual([`intentic://launcher?to=files`, `intentic://launcher?to=files&rail=folded`, `intentic://launcher?to=agents&rail=unrolled`]);
+});
+
 /* THE LOOK RIDES BESIDE THE SCHEME, so the app hands the reader's look to the next page it builds (windows.rs). */
 test("the look the reader keeps is announced beside the scheme", async () => {
     const { announceDesktopMode } = await load();

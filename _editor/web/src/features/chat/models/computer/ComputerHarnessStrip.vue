@@ -1,31 +1,40 @@
 <script setup lang="ts">
 import { Button, ui } from "@intentic/ui";
+import type { AgentProvider } from "@intentic/sandbox-contract/schemas/agent";
 import { useT } from "@intentic/ui/i18n";
 import { computed, inject, ref } from "vue";
-import { cancelHarness, startHarness } from "../../../../models/conversations/accounts/computerSignIn";
+import { harnessAttempts } from "../../../../models/conversations/accounts/computerSignIn";
 import { usePaneView } from "../../../../models/conversations/panel/useChat-view";
-import { computerHarness, computerHarnesses, harnessesListed } from "../../../../models/providers/computer/computerHarnesses";
+import { choosableHarnesses, computerHarness, computerHarnesses, harnessesListed } from "../../../../models/providers/computer/computerHarnesses";
+import { defaultModelFor } from "../../../../models/providers/providerCatalog";
 import { ACCOUNT_NUDGE } from "../../accounts/accountNudge";
 import ChatGateRow from "../../accounts/ChatGateRow.vue";
 import ChatChooseModelButton from "../ChatChooseModelButton.vue";
-import { useHarnessAttempt } from "./harnessAttempt";
+import ComputerHarnessChooser from "./ComputerHarnessChooser.vue";
+import ComputerHarnessProgress from "./ComputerHarnessProgress.vue";
+import { useHarnessAttempt, useHarnessPresses } from "./harnessAttempt";
 
 // WHAT STANDS BETWEEN THIS CHAT AND ITS FIRST TURN ON THIS COMPUTER, above the composer, drawn as a sandbox's account gate
-// is (ChatGateRow.vue, ChatAccountPanel.vue): the coding agent it would run on is not here yet, is signed out, or was
-// signed in once and refused its last turn. One sentence and the presses that answer it, in the gate's own order: another
-// agent where one here runs, then the one press that makes this one run (set it up, or sign it in), which a press on the
-// composer's Send shakes (accountNudge.ts). Pressed, the line follows the attempt for as long as it takes, as a sandbox's
-// follows a sign-in waiting in the browser, with the same Cancel; failed, it says why, with Try again. Nothing while the
-// agent can run. A sandbox's other lines (the privacy shield, the trial, hosted hours) have no meaning here and are not
-// drawn (ChatPaneNotices.vue).
+// is (ChatGateRow.vue, ChatAccountPanel.vue). In the order a reader meets it:
+// - Nothing on this computer can run yet (a new reader's first chat): a pick between the agents it could set up, side by
+//   side, none put first (ComputerHarnessChooser.vue). A fresh chat opens on the sandbox's default provider, which says
+//   nothing of what this reader wants, so the chat is not shown as waiting on Claude: a press switches this conversation
+//   to the picked one and starts setting it up.
+// - Under way: the two steps and how long it has been going, for as long as it takes (ComputerHarnessProgress.vue).
+// - It ended without the agent running: one line saying why, with Try again.
+// - Another agent here runs and this chat's does not: one sentence, the way to another, and the one press that makes this
+//   one run, which a press on the composer's Send shakes (accountNudge.ts).
+// Nothing while the agent can run. A sandbox's other lines (the privacy shield, the trial, hosted hours) have no meaning
+// here and are not drawn (ChatPaneNotices.vue).
 
 const t = useT();
-const { provider } = usePaneView();
+const { conversation, provider } = usePaneView();
 
 const harness = computed(() => computerHarness(provider.value));
 const blocked = computed(() => (harness.value === undefined || harness.value.standing === `ready` ? undefined : harness.value));
 const named = computed(() => ({ harness: blocked.value?.label ?? `` }));
-const { attempt, busy, working, pageUrl, pressLabel } = useHarnessAttempt(() => blocked.value);
+const { busy, failure, pressLabel } = useHarnessAttempt(() => blocked.value);
+const presses = useHarnessPresses();
 const sentence = computed(() => {
     const standing = blocked.value;
     if (standing === undefined) {
@@ -42,35 +51,43 @@ const sentence = computed(() => {
 });
 // Another coding agent here can run: picking it is a way on that waits for nothing.
 const others = computed(() => computerHarnesses.value.some((other) => other.standing === `ready` && other.id !== provider.value));
+// None can: the chat waits on a pick between the ones this computer could set up or sign in.
+const options = computed(() => choosableHarnesses(computerHarnesses.value));
+const choosing = computed(() => harnessesListed.value && !computerHarnesses.value.some((other) => other.standing === `ready`) && options.value.length > 0);
 // The listing has answered and names no program at all: nothing here can run until the reader installs one.
 const none = computed(() => harnessesListed.value && computerHarnesses.value.length === 0);
+
+// The pick: this conversation onto that agent's default model, as a draft seated on a runnable one is (computerSignIn.ts
+// `seatDrafts`), and its set up started, unless a press elsewhere (its lane in the picker) already has it under way.
+const choose = (id: AgentProvider): void => {
+    if (id !== provider.value) {
+        conversation.value.selection.apply({ kind: `selectModel`, pick: { provider: id, value: defaultModelFor(id) } });
+    }
+    const phase = harnessAttempts.value[id]?.phase;
+    if (phase !== `starting` && phase !== `waiting`) {
+        void presses.start(id);
+    }
+};
 
 // Each press on a composer that cannot send shakes the way on, keyed so a second press shakes it again.
 const nudge = inject(ACCOUNT_NUDGE, ref(0));
 </script>
 
 <template>
-    <!-- Under way: fetched onto this computer first (minutes), then the agent's own sign-in, finished in the browser here. -->
-    <ChatGateRow v-if="blocked !== undefined && busy" role="status" :icon="attempt?.phase === `waiting` ? `clock` : `spinner`" :spin="attempt?.phase !== `waiting`" tone="text-link" data-harness-strip>
-        {{ working }}
+    <ComputerHarnessProgress v-if="blocked !== undefined && busy" :harness="blocked" />
+
+    <!-- It ended without the agent running: said once, short, with the way to try again or put it away. -->
+    <ChatGateRow v-else-if="blocked !== undefined && failure !== undefined" role="alert" icon="exclamation-circle" tone="text-danger" wide data-harness-strip data-harness-failed>
+        <span class="line-clamp-2 break-words" v-tooltip.top.overflow="failure">{{ failure }}</span>
         <template #actions>
-            <button type="button" :class="ui.textButton({ tone: `subtle`, size: `xs` })" @click="cancelHarness(blocked.id)">{{ t(`ui.action.cancel`) }}</button>
-            <a v-if="pageUrl !== undefined" :href="pageUrl" target="_blank" rel="noopener noreferrer" :class="ui.textButton({ size: `xs` }, `font-semibold`)">
-                {{ t(`chat.computer.harness.openPage`) }}
-            </a>
+            <button type="button" :class="ui.textButton({ tone: `subtle`, size: `xs` })" @click="presses.cancel(blocked.id)">{{ t(`ui.action.dismiss`) }}</button>
+            <button type="button" :class="ui.textButton({ size: `xs` }, `font-semibold`)" @click="void presses.start(blocked.id)">{{ t(`ui.action.tryAgain`) }}</button>
         </template>
     </ChatGateRow>
 
-    <!-- It ended without the agent running: said once, with the way to try again or put it away. -->
-    <ChatGateRow v-else-if="blocked !== undefined && attempt?.phase === `failed`" role="alert" icon="exclamation-circle" tone="text-danger" data-harness-strip>
-        {{ t(`chat.computer.harness.failed`, { harness: blocked.label, reason: attempt.error }) }}
-        <template #actions>
-            <button type="button" :class="ui.textButton({ tone: `subtle`, size: `xs` })" @click="cancelHarness(blocked.id)">{{ t(`ui.action.dismiss`) }}</button>
-            <button type="button" :class="ui.textButton({ size: `xs` }, `font-semibold`)" @click="startHarness(blocked.id)">{{ t(`ui.action.tryAgain`) }}</button>
-        </template>
-    </ChatGateRow>
+    <ComputerHarnessChooser v-else-if="choosing" :options="options" :nudge="nudge" @choose="choose" />
 
-    <!-- Not runnable yet: another agent where one runs here, and the one press that makes this one run. -->
+    <!-- Not runnable yet while another is: another agent, and the one press that makes this one run. -->
     <ChatGateRow v-else-if="blocked !== undefined" :icon="blocked.standing === `setUp` ? `download` : `sign-in`" tone="text-subtle" wide data-harness-strip>
         {{ sentence }}
         <template #actions>
@@ -90,7 +107,7 @@ const nudge = inject(ACCOUNT_NUDGE, ref(0));
                 :label="pressLabel"
                 :class="{ 'ui-shake': nudge > 0 }"
                 data-harness-press
-                @click="startHarness(blocked.id)"
+                @click="void presses.start(blocked.id)"
             >
                 <template #icon><Icon :name="blocked.standing === `setUp` ? `download` : `sign-in`" /></template>
             </Button>

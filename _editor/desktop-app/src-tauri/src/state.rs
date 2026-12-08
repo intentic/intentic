@@ -143,7 +143,7 @@ impl Look {
 
 /// Which of the app's two faces the user was last seen choosing: the workspace (the hosted editor) or Home (the
 /// main local window, windows.rs `HOME`: the editor's shell on a folder of this computer, with This device beside
-/// it). What a launch and the tray's "Open Intentic" open onto (lib.rs `opening`), kept on disk as `last-face.json`.
+/// it). What a launch and the tray's "Open Intentic" open onto ([`opening`]), kept on disk as `last-face.json`.
 /// The spelling `home` is the one the launcher's card had before the main window took its place (2026-09-30), so a
 /// file written then still reads.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
@@ -160,12 +160,56 @@ pub fn default_home_folder(home: &Path) -> PathBuf {
     home.join("intentic").join("local")
 }
 
-/// The face a launch opens: the one in `last-face.json`, and the workspace (its Home, `/home`) on an install that has
-/// none, a fresh one or one whose app data the uninstaller removed. _(Until 2026-10-27) An install without the file
-/// opened the workspace only if it had ever shown it (`workspace-seen.json`), and the main window on
-/// `~/intentic/local` otherwise, so every clean reinstall landed on This computer's folder instead of Home._
-fn face_or_first(stored: Option<Face>) -> Face {
-    stored.unwrap_or(Face::Workspace)
+/// The face last chosen: the one in `last-face.json`, and This computer on an install that has none, a fresh one or one
+/// whose app data the uninstaller removed. Its page is built at the launch, so it comes up on its first screen, Agents
+/// (the web's router/localRoutes.ts), where a new reader connects a subscription, or not, and talks to an agent at once.
+/// _(2026-12-08) An install without the file read the workspace, so a first launch opened on its Home's first run ("Meet
+/// your sandbox", "Create sandbox"), where the owner saw new readers leave: a reader with no account and no sandbox had
+/// nothing there but a page about making one. (Until 2026-10-27) It read the workspace only if the install had ever
+/// shown it (`workspace-seen.json`), and the main window on `~/intentic/local` otherwise._
+///
+/// On Intentic OS's screen (`os_screen`, os.rs `kiosk`) a first boot reads the workspace still: its Home there is the
+/// desktop itself (`/home?desktop=1`, the web's OsDesktop.vue), with the system bar over it, never Home's first run.
+fn face_or_first(stored: Option<Face>, os_screen: bool) -> Face {
+    stored.unwrap_or(if os_screen {
+        Face::Workspace
+    } else {
+        Face::Home
+    })
+}
+
+/// Where a bare "open the app" puts the reader: a launch, a bare second launch, the tray's "Open Intentic" (windows.rs
+/// `show_last_face`). The face they last chose, and nothing a process would rather show: a setup parked across a restart
+/// and an engine asleep under a sandbox of this computer are processes like any other, which the main window runs out of
+/// sight and both faces' rails draw (processes.rs, windows/present.rs). _(2026-10-26) Either one opened This device
+/// instead, and an engine that woke then handed over to the workspace by itself. (2026-12-08) This was lib.rs's, for a
+/// launch alone; a second launch and the tray read the last face bare._
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum Opening {
+    /// The workspace, as it was left: an install last used through it, whose account has a sandbox to open.
+    Workspace,
+    /// This computer, on whichever screen it was left on: an install last used through it, and a first launch
+    /// ([`face_or_first`]). A page built now comes up on its first screen, Agents.
+    Home,
+    /// This computer, taken to its Agents page: an install last used through the workspace that has no sandbox to open
+    /// there. The roster the workspace last told lists none (a new account, or anybody after a sign-out, which empties
+    /// it), so the workspace would open on its Home's first run; This computer's agents need no account and no sandbox.
+    Agents,
+}
+
+/// The [`Opening`] for the face last chosen, and whether the workspace last listed any sandbox (`roster.json`). A
+/// roster that came up empty only because the platform could not be asked keeps the rows it held (project.rs
+/// `roster_to_keep`), so an account with sandboxes still opens the workspace while the platform is down. On Intentic
+/// OS's screen (`os_screen`) the workspace is the desktop, which has nothing of Home's first run to step around. Pure.
+///
+/// _(2026-12-08) Every launch opened the face last chosen, so a reader who had last seen the workspace with no sandbox,
+/// or had signed out there, opened the app on its Home's first run again._
+pub(crate) const fn opening(last_face: Face, sandboxes: bool, os_screen: bool) -> Opening {
+    match last_face {
+        Face::Home => Opening::Home,
+        Face::Workspace if sandboxes || os_screen => Opening::Workspace,
+        Face::Workspace => Opening::Agents,
+    }
 }
 
 /// A folder or document the user opened in a local window (local.rs), newest first: what Home and the tray
@@ -284,7 +328,7 @@ pub struct AppState {
     /// Whether the quit card has asked, once, what quitting does to the sandboxes on this computer, and been answered
     /// (windows/quit_card.rs).
     quit_engine_told: Mutex<bool>,
-    /// The face a launch and the tray's "Open Intentic" open onto (lib.rs `opening`).
+    /// The face a launch and the tray's "Open Intentic" open onto ([`opening`]).
     last_face: Mutex<Face>,
     /// Whether a sign-in has ever completed here (`intentic://auth`, auth.rs). What earns the tray its "Open
     /// workspace" row and tells Home whether this install has an account to go back to.
@@ -351,7 +395,10 @@ impl AppState {
         let hosts_sandboxes = read_json(&config_dir.join("hosts-sandboxes.json")).unwrap_or(false);
         let workspace_seen = read_json(&config_dir.join("workspace-seen.json")).unwrap_or(false);
         let quit_engine_told = read_json(&config_dir.join(QUIT_ENGINE_TOLD)).unwrap_or(false);
-        let last_face = face_or_first(read_json(&config_dir.join("last-face.json")));
+        let last_face = face_or_first(
+            read_json(&config_dir.join("last-face.json")),
+            crate::os::kiosk(),
+        );
         let account_seen = read_json(&config_dir.join("account-seen.json")).unwrap_or(false);
         let home_folder = read_json(&config_dir.join("home-folder.json"));
         let roster = read_roster(&config_dir);
@@ -448,6 +495,13 @@ impl AppState {
 
     pub fn last_face(&self) -> Face {
         *self.last_face.lock().unwrap()
+    }
+
+    /// Where a bare "open the app" puts the reader now ([`opening`]): the last face, read beside the roster without
+    /// copying it, since its rows carry their logos.
+    pub fn opening(&self) -> Opening {
+        let sandboxes = !self.roster.lock().unwrap().sandboxes.is_empty();
+        opening(self.last_face(), sandboxes, crate::os::kiosk())
     }
 
     /// Written only on a change, like [`AppState::remember_ui_mode`]: the workspace is shown far more often than the
@@ -882,7 +936,10 @@ mod tests {
             quit_engine_told: Mutex::new(
                 read_json(&config_dir.join(QUIT_ENGINE_TOLD)).unwrap_or(false),
             ),
-            last_face: Mutex::new(face_or_first(read_json(&config_dir.join("last-face.json")))),
+            last_face: Mutex::new(face_or_first(
+                read_json(&config_dir.join("last-face.json")),
+                false,
+            )),
             account_seen: Mutex::new(
                 read_json(&config_dir.join("account-seen.json")).unwrap_or(false),
             ),
@@ -1201,19 +1258,81 @@ mod tests {
     }
 
     /// An install with no `last-face.json` (a first launch, or one after an uninstall that removed the app's data)
-    /// opens the workspace's Home; the file, once there, is the answer.
+    /// opens This computer, whose page built at the launch comes up on Agents; the file, once there, is the answer.
+    /// _(Until 2026-12-08) It opened the workspace's Home, on its first run._
     #[test]
-    fn a_launch_with_no_last_face_opens_the_workspace() {
-        assert_eq!(face_or_first(None), Face::Workspace);
-        assert_eq!(face_or_first(Some(Face::Home)), Face::Home);
-        assert_eq!(face_or_first(Some(Face::Workspace)), Face::Workspace);
+    fn a_launch_with_no_last_face_opens_this_computer() {
+        assert_eq!(face_or_first(None, false), Face::Home);
+        assert_eq!(
+            opening(face_or_first(None, false), false, false),
+            Opening::Home
+        );
+        assert_eq!(face_or_first(Some(Face::Home), false), Face::Home);
+        assert_eq!(face_or_first(Some(Face::Workspace), false), Face::Workspace);
+        // Intentic OS's first boot opens its desktop, which is the workspace's.
+        assert_eq!(face_or_first(None, true), Face::Workspace);
+        assert_eq!(
+            opening(face_or_first(None, true), false, true),
+            Opening::Workspace
+        );
+        assert_eq!(face_or_first(Some(Face::Home), true), Face::Home);
+    }
+
+    /// A bare "open the app" opens the face last chosen, except a workspace with no sandbox to open: This computer's
+    /// Agents then, rather than the workspace's Home on its first run. Nothing a process is doing decides it.
+    #[test]
+    fn a_launch_opens_the_last_face_unless_the_workspace_has_no_sandbox() {
+        assert_eq!(opening(Face::Workspace, true, false), Opening::Workspace);
+        assert_eq!(opening(Face::Workspace, false, false), Opening::Agents);
+        assert_eq!(opening(Face::Home, true, false), Opening::Home);
+        assert_eq!(opening(Face::Home, false, false), Opening::Home);
+        // On Intentic OS's screen the workspace is the desktop, sandboxes or not.
+        assert_eq!(opening(Face::Workspace, false, true), Opening::Workspace);
+        assert_eq!(opening(Face::Home, false, true), Opening::Home);
+    }
+
+    /// What the workspace last listed decides, as the next launch reads it from disk: a first launch, which has no
+    /// roster either, opens This computer; the workspace with a sandbox listed, the workspace; a sign-out, which
+    /// empties the roster, This computer's Agents again.
+    #[test]
+    fn the_roster_on_disk_decides_whether_the_workspace_has_anything_to_open() {
+        let dir = std::env::temp_dir().join(format!("intentic-opening-{}", uuid::Uuid::new_v4()));
+        std::fs::create_dir_all(&dir).unwrap();
+        assert_eq!(state_in(&dir).opening(), Opening::Home);
+        state_in(&dir).remember_last_face(Face::Workspace);
+        assert_eq!(state_in(&dir).opening(), Opening::Agents);
+        state_in(&dir).remember_roster(Roster {
+            account: Some(crate::setup_link::RosterAccount {
+                email: "ada@example.com".into(),
+                name: None,
+                image: None,
+            }),
+            sandboxes: vec![crate::setup_link::RosterEntry {
+                id: "cmsandbox0001".into(),
+                name: "Taxes".into(),
+                place: "cloud".into(),
+                shared: false,
+                image: None,
+            }],
+            docked: None,
+        });
+        assert_eq!(state_in(&dir).opening(), Opening::Workspace);
+        state_in(&dir).remember_roster(Roster::default());
+        assert_eq!(state_in(&dir).opening(), Opening::Agents);
+        std::fs::remove_dir_all(&dir).unwrap();
     }
 
     #[test]
     fn the_last_face_survives_a_launch_and_its_file_is_the_wire_word() {
         let dir = std::env::temp_dir().join(format!("intentic-face-{}", uuid::Uuid::new_v4()));
         std::fs::create_dir_all(&dir).unwrap();
+        assert_eq!(state_in(&dir).last_face(), Face::Home);
+        state_in(&dir).remember_last_face(Face::Workspace);
         assert_eq!(state_in(&dir).last_face(), Face::Workspace);
+        assert_eq!(
+            std::fs::read_to_string(dir.join("last-face.json")).unwrap(),
+            "\"workspace\""
+        );
         state_in(&dir).remember_last_face(Face::Home);
         assert_eq!(state_in(&dir).last_face(), Face::Home);
         assert_eq!(

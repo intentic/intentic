@@ -4,7 +4,7 @@ import type { OauthAccount } from "@intentic/sandbox-contract/schemas/providers/
 import { fetchAdapter, harnessState } from "../engines.js";
 import type { HarnessFacts } from "../harness-facts.js";
 import type { HarnessSpec } from "../harnesses.js";
-import { type HostFolder, type HostState, NOT_ACCEPTED } from "../state.js";
+import type { HostFolder, HostState } from "../state.js";
 
 // THE CONTRACT'S `providers` AND `accounts` GROUPS ON THIS COMPUTER. A provider here is a harness the reader has, or
 // could have, on the side of the computer the folder is on; its one account is that harness's own stored sign-in, which
@@ -82,9 +82,6 @@ export const accountsProcedures = (state: HostState, folder: HostFolder) =>
             return { accounts: [accountOf(harness, known, state.startedAt, expired)] };
         },
         start: async ({ provider }) => {
-            if (!state.accepted()) {
-                return refuse(NOT_ACCEPTED, 403);
-            }
             const harness = state.harnessNamed(provider) ?? refuse(`This computer runs no harness for that provider.`, 404);
             const host = state.hostFor(folder.place);
             const key = state.keyOf(host, harness);

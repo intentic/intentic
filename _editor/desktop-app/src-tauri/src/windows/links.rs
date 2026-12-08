@@ -1,7 +1,7 @@
 use super::chrome::work_the_window;
 use super::mode::announced;
 use super::present::{Asked, Press};
-use super::{show_device, show_home_at, FILES_ROUTE, HOME};
+use super::{show_device, show_home_at, AGENTS_ROUTE, FILES_ROUTE, HOME};
 use crate::setup_link::{
     parse_link, LauncherTo, Link, NoticeVerb, ProcessLink, SetupArgs, Source, WindowVerb,
 };
@@ -86,17 +86,12 @@ pub fn handle_link(app: &AppHandle, link: &str, source: Source) {
             let _ = tauri::Emitter::emit(app, "desktop://analytics-consent", allow);
         }
         // The workspace's way back to this computer: This device (a setup page's way back to the run it handed over,
-        // a sandbox's "restart in the app"), or the folder itself (the sandbox switcher's "This computer").
-        // Wearing the rail the workspace had at the press, when it says it (the web's local/railArrival.ts).
+        // a sandbox's "restart in the app"), the folder itself (the sandbox switcher's "This computer"), or its Agents
+        // (Home's first run's "Open This computer"). Wearing the rail the workspace had at the press, when it says it
+        // (the web's local/railArrival.ts).
         Some(Link::Launcher {
-            to: LauncherTo::Files { rail },
-        }) => {
-            let route = match rail {
-                Some(rail) => format!("{FILES_ROUTE}?rail={}", rail.word()),
-                None => FILES_ROUTE.to_string(),
-            };
-            show_home_at(app, Press::by(Asked::Page), Some(&route))
-        }
+            to: to @ (LauncherTo::Files { .. } | LauncherTo::Agents { .. }),
+        }) => show_home_at(app, Press::by(Asked::Page), launcher_route(to).as_deref()),
         Some(Link::Launcher {
             to: LauncherTo::Device,
         }) => show_device(app, Press::by(Asked::Page)),
@@ -204,6 +199,21 @@ pub fn handle_link(app: &AppHandle, link: &str, source: Source) {
 ///
 /// _(2026-10-26) A setup brought This device in over the workspace that asked for it, unless Home said it drew the run
 /// itself (`stay`); and a run that stopped, or asked something, brought it in later anyway (setup.rs `alert_setup`)._
+/// The screen of This computer `launcher?to=files|agents` takes it to: its folder, or its Agents, wearing the rail the
+/// workspace had at the press when the link says it (`?rail=`, the web's local/railArrival.ts). None for a launcher link
+/// that names no such screen. Pure.
+fn launcher_route(to: LauncherTo) -> Option<String> {
+    let (route, rail) = match to {
+        LauncherTo::Files { rail } => (FILES_ROUTE, rail),
+        LauncherTo::Agents { rail } => (AGENTS_ROUTE, rail),
+        LauncherTo::Device | LauncherTo::Agent => return None,
+    };
+    Some(match rail {
+        Some(rail) => format!("{route}?rail={}", rail.word()),
+        None => route.to_string(),
+    })
+}
+
 pub(crate) fn park_setup(app: &AppHandle, mut args: SetupArgs) {
     args.minted_at = args.minted_at.or_else(|| {
         std::time::SystemTime::now()
@@ -256,4 +266,40 @@ fn confirm_setup(app: &AppHandle, args: SetupArgs) {
                 park_setup(&handle, args);
             }
         });
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::setup_link::Rail;
+
+    /// The rail's "This computer" lands on the folder and Home's first run's on Agents, each wearing the rail the
+    /// workspace had; This device and a sign-in's redemption are no screen of this kind.
+    #[test]
+    fn the_launcher_takes_this_computer_to_the_screen_its_link_names() {
+        assert_eq!(
+            launcher_route(LauncherTo::Files { rail: None }).as_deref(),
+            Some("/workspace")
+        );
+        assert_eq!(
+            launcher_route(LauncherTo::Files {
+                rail: Some(Rail::Folded)
+            })
+            .as_deref(),
+            Some("/workspace?rail=folded")
+        );
+        assert_eq!(
+            launcher_route(LauncherTo::Agents {
+                rail: Some(Rail::Unrolled)
+            })
+            .as_deref(),
+            Some("/agents?rail=unrolled")
+        );
+        assert_eq!(
+            launcher_route(LauncherTo::Agents { rail: None }).as_deref(),
+            Some("/agents")
+        );
+        assert_eq!(launcher_route(LauncherTo::Device), None);
+        assert_eq!(launcher_route(LauncherTo::Agent), None);
+    }
 }

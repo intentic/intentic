@@ -15,10 +15,13 @@ import { conversations } from "../tabs/useChat-tabs";
    opens the browser on this computer and finishes by itself. Nothing here holds a credential or sees one: the window
    only watches the attempt (`accounts.status`) and reads the computer's harnesses again once it has landed. */
 
-/** Where one harness's press stands: asked and not yet answered, waiting on the browser, or refused with the words why. */
+/**
+ * Where one harness's press stands: asked and not yet answered, waiting on the browser, or refused with the words why.
+ * `since` is when it was pressed, so a fetch that runs for minutes can say how long it has been going.
+ */
 export type HarnessAttempt =
-    | { readonly phase: `starting` }
-    | { readonly phase: `waiting`; readonly handshake: string; readonly url: string }
+    | { readonly phase: `starting`; readonly since: number }
+    | { readonly phase: `waiting`; readonly since: number; readonly handshake: string; readonly url: string }
     | { readonly phase: `failed`; readonly error: string };
 
 export const harnessAttempts = sandboxRef<Readonly<Record<string, HarnessAttempt>>>(() => ({}));
@@ -129,7 +132,8 @@ export const startHarness = async (id: AgentProvider): Promise<void> => {
     issued += 1;
     const ticket = issued;
     tickets.set(id, ticket);
-    put(id, { phase: `starting` });
+    const since = Date.now();
+    put(id, { phase: `starting`, since });
     try {
         // No deadline: the answer comes once the harness is on this computer, however long the download takes.
         const start = await rpc().accounts.start({ provider: routed(id) }, { context: { deadline: false } });
@@ -138,7 +142,7 @@ export const startHarness = async (id: AgentProvider): Promise<void> => {
             void rpc().accounts.cancel({ provider: routed(id), handshake: start.handshake }).catch(cancelFailed);
             return;
         }
-        put(id, { phase: `waiting`, handshake: start.handshake, url: start.url });
+        put(id, { phase: `waiting`, since, handshake: start.handshake, url: start.url });
         await watchAttempt(id, ticket, start);
     } catch (error) {
         if (live(id, ticket)) {

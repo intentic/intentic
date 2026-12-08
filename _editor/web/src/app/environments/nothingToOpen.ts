@@ -9,7 +9,12 @@ sandbox is, makes one on a press, and offers the unfinished one by name, finishe
 (features/home/newSandbox/). Nobody is moved out of Home for either: the setup page that used to answer them made a
 sandbox by arriving, and in the desktop app handed its install over with This computer swapped in over the workspace; it
 is gone, and its old addresses land on Home too (router/setupRoutes.ts). _(2026-10-22) The app put the reader on This
-computer instead, with the workspace waiting behind it on a page saying there was nothing to open._ */
+computer instead, with the workspace waiting behind it on a page saying there was nothing to open._
+
+(2026-12-08) The desktop app no longer OPENS on this page: a launch with no sandbox to open (a first launch, a new
+account's, any after a sign-out) puts the reader on This computer's Agents instead, where an agent needs no account and
+no sandbox (the app's state.rs `opening`), and this page's "Open This computer" goes there too. Inside the workspace
+nothing changes: a reader who comes to it with nothing to open still lands here, the only page there is in a browser. */
 
 /**
  * The place for an account with nothing to open: Home's first run. The same address as lib/routes/firstScreens.ts

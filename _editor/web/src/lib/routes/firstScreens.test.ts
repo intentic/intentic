@@ -1,5 +1,6 @@
-import { homePath, insidePath, page } from "@intentic/sandbox-contract/app-routes";
-import { HOME_PATH, insideScreen, rootLanding, sandboxEntry, sandboxLanding } from "./firstScreens";
+import { homePath, insidePath, localPath, page } from "@intentic/sandbox-contract/app-routes";
+import { type LocalFace, wearFace } from "../../app/environments/local";
+import { HOME_PATH, insideScreen, localFirstScreen, localLanding, rootLanding, sandboxEntry, sandboxLanding } from "./firstScreens";
 
 // Home is the first screen; a sandbox's own first screen is its board, inside it. A guest keeps the one way in it has.
 
@@ -26,6 +27,28 @@ test(`a phone and the Android app open inside the sandbox open last, on its boar
 
 test(`with no sandbox to open, Home is the landing for everyone`, () => {
     expect(rootLanding(GUEST, true, undefined)).toBe(HOME_PATH);
+});
+
+// This computer's first screen is its agents, as a sandbox's is its board; a folder or a document opened in a window of
+// its own lands on what was opened.
+test(`This computer's main window lands on its agents, a window opened on a folder on that folder`, () => {
+    expect(localLanding(true)).toBe(localPath(`agents`));
+    expect(localLanding(true)).toBe(`/agents`);
+    expect(localLanding(false)).toBe(localPath(`files`));
+});
+
+test(`a local window's first screen is read off the face it wears`, () => {
+    const face: LocalFace = { daemonUrl: `http://127.0.0.1:47201`, token: `t`.repeat(64), id: `f1`, name: `local`, path: `/home/ada/intentic/local` };
+    try {
+        wearFace({ ...face, home: true });
+        expect(localFirstScreen()).toBe(localPath(`agents`));
+        wearFace({ ...face, name: `shop`, path: `/home/ada/shop` });
+        expect(localFirstScreen()).toBe(localPath(`files`));
+        wearFace({ ...face, name: `notes.md`, path: `/home/ada/docs`, file: `notes.md` });
+        expect(localFirstScreen()).toBe(localPath(`files`));
+    } finally {
+        delete window.__INTENTIC_LOCAL__;
+    }
 });
 
 test(`entering a sandbox lands on its board, never back on Home`, () => {

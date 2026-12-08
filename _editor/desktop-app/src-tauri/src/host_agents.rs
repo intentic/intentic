@@ -1,44 +1,29 @@
 //! AGENTS ON THIS COMPUTER (`_devices/host-agents`, served by the file server beside each window's folder): what the
-//! app itself keeps of them. The turns, the harnesses and their sign-ins are the file server's; three things are the
-//! app's, because only the app may say them or because they outlive a window:
+//! app itself keeps of them. The turns, the harnesses and their sign-ins are the file server's; two things are the
+//! app's, because they outlive a window:
 //!
-//! - **The reader's yes.** An agent here runs as the reader, with nothing between it and their files, so no turn
-//!   starts until they have read that once and turned agents on for this computer. The answer is kept here
-//!   (`host-agents.json` in the app's config folder) and told to the file server: as `--agents-accepted` when it is
-//!   started, and on its control channel the moment it is given. A page can only ask the app for it by command, which
-//!   needs script, which the local windows' policy lets only the bundle run: a document drawn in a window cannot turn
-//!   agents on for itself.
 //! - **How many turns run.** The file server says so each time it changes (`agents`), and they end with it, so a Quit
 //!   asks first (windows/quit.rs).
 //! - **The way in from a sandbox that cannot be reached.** `intentic://agent-here[?slug=…]`, from the app's own windows
 //!   (the offline page, the workspace's recovery panel): a window on Intentic's own folder of this computer
 //!   (`~/.intentic`), with a first message written out for the reader to send or change. Nothing is sent for them, and
 //!   nothing of this path reaches the platform, so it works when Intentic's own servers are what is down.
+//!
+//! _(2026-12-08) A third was the reader's yes: no turn started until they had turned agents on for this computer on a
+//! screen of their own, kept in `host-agents.json` in the app's config folder and told to the file server
+//! (`--agents-accepted`, then an `agents` line on its control channel). The owner judged that manual step a place a new
+//! reader turned back, so agents here are simply on, and a `host-agents.json` left on disk is no longer read. The chat's
+//! own "This computer · no sandbox" badge still says, every time, that nothing contains the agent, and every call the
+//! agent asks about still goes to the reader on a card._
 
 use std::path::{Path, PathBuf};
 use std::sync::atomic::{AtomicUsize, Ordering};
 use std::sync::{Mutex, PoisonError};
 
-use serde::{Deserialize, Serialize};
-use tauri::{AppHandle, Emitter, Manager, Webview};
-
-use crate::state::{read_json, write_json};
-
-const FILE_NAME: &str = "host-agents.json";
-
-/// Told to every local window when the reader's answer changes.
-const EVENT: &str = "desktop://host-agents";
+use tauri::{AppHandle, Emitter, Webview};
 
 /// Told to every local window when a first message waits for the window on its folder.
 const DRAFT_EVENT: &str = "desktop://host-agents-draft";
-
-#[derive(Debug, Default, Serialize, Deserialize)]
-#[serde(rename_all = "camelCase")]
-struct Stored {
-    accepted: bool,
-    /// When they said so, in seconds, for whoever reads the file later.
-    accepted_at: Option<u64>,
-}
 
 /// How many turns the file server last said are running.
 static RUNNING: AtomicUsize = AtomicUsize::new(0);
@@ -51,34 +36,6 @@ struct Draft {
 }
 
 static DRAFT: Mutex<Option<Draft>> = Mutex::new(None);
-
-fn path_of(app: &AppHandle) -> PathBuf {
-    app.path()
-        .app_config_dir()
-        .ok()
-        .map(|dir| dir.join(FILE_NAME))
-        .unwrap_or_else(|| PathBuf::from(FILE_NAME))
-}
-
-fn now() -> u64 {
-    std::time::SystemTime::now()
-        .duration_since(std::time::UNIX_EPOCH)
-        .map(|duration| duration.as_secs())
-        .unwrap_or(0)
-}
-
-/// Whether the reader has turned agents on for this computer.
-pub fn accepted(app: &AppHandle) -> bool {
-    read_json::<Stored>(&path_of(app)).is_some_and(|stored| stored.accepted)
-}
-
-/// The control line that tells the file server (`_devices/local-files/src/control.ts`, `agents`).
-pub fn control_line(accepted: bool) -> String {
-    format!(
-        "{}\n",
-        serde_json::json!({ "op": "agents", "accepted": accepted })
-    )
-}
 
 /// The file server said how many turns run now.
 pub fn note_running(running: usize) {
@@ -95,37 +52,6 @@ pub fn note_stopped() {
 
 pub fn running() -> usize {
     RUNNING.load(Ordering::SeqCst)
-}
-
-fn state_of(app: &AppHandle) -> serde_json::Value {
-    serde_json::json!({ "accepted": accepted(app), "running": running() })
-}
-
-/// Whether agents are on for this computer, and how many turns run.
-#[tauri::command]
-pub fn host_agents_state(app: AppHandle) -> serde_json::Value {
-    state_of(&app)
-}
-
-/// The reader turned agents on for this computer: kept, told to the file server, and said to every local window.
-#[tauri::command]
-pub fn host_agents_accept(app: AppHandle) -> Result<serde_json::Value, String> {
-    let stored = Stored {
-        accepted: true,
-        accepted_at: Some(now()),
-    };
-    if !write_json(&path_of(&app), &stored) {
-        return Err("Intentic could not save that on this computer.".to_string());
-    }
-    // A file server that is not running yet is told when it starts (sidecar.rs `spawn`).
-    if let Err(error) = crate::sidecar::send(&app, &control_line(true)) {
-        eprintln!("intentic: the file server was not told agents are on: {error}");
-    }
-    let state = state_of(&app);
-    if let Err(error) = app.emit(EVENT, &state) {
-        eprintln!("intentic: the windows could not be told agents are on: {error}");
-    }
-    Ok(state)
 }
 
 /// The first message waiting for the window that asks, taken: only the window on the folder it was written for gets
@@ -191,18 +117,6 @@ pub fn requested(app: &AppHandle, slug: Option<String>) {
 #[cfg(test)]
 mod tests {
     use super::*;
-
-    #[test]
-    fn the_control_line_is_one_json_line_the_file_server_reads() {
-        assert_eq!(
-            control_line(true),
-            "{\"accepted\":true,\"op\":\"agents\"}\n"
-        );
-        assert_eq!(
-            control_line(false),
-            "{\"accepted\":false,\"op\":\"agents\"}\n"
-        );
-    }
 
     #[test]
     fn the_recovery_brief_names_the_sandbox_and_where_to_look() {

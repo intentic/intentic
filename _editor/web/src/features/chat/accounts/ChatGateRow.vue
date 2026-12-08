@@ -3,8 +3,9 @@ import type { IconName } from "@intentic/ui";
 
 // THE ONE LINE ABOVE THE COMPOSER WHEN THIS CHAT CANNOT SEND YET, as a card: a mark, the sentence, and the presses that
 // answer it at the end. Every such line draws in it, a sandbox's (ChatAccountPanel.vue: a sign-in waiting or failed, a
-// model not the reader's, nothing connected) and this computer's (ComputerHarnessStrip.vue: a coding agent not set up,
-// signed out, or being set up), so a reader meets the same line, in the same place, whichever side the chat runs on.
+// model not the reader's, nothing connected) and this computer's (ComputerHarnessStrip.vue: a coding agent not set up or
+// signed out while another runs, or one whose set up failed), so a reader meets the same line, in the same place,
+// whichever side the chat runs on. A pick between agents and a set up under way are cards of their own there.
 
 const { spin = false, wide = false } = defineProps<{
     icon: IconName;

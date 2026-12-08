@@ -1,4 +1,5 @@
-import { homePath, isSandboxPage, legacyTarget, page, type PageName, parseAppPath } from "@intentic/sandbox-contract/app-routes";
+import { homePath, isSandboxPage, legacyTarget, localPath, page, type PageName, parseAppPath } from "@intentic/sandbox-contract/app-routes";
+import { localFace } from "../../app/environments/local";
 import { sandboxOfAddress, toHome, toInside } from "./links";
 
 // WHERE THE APP OPENS, AND WHERE A SANDBOX OPENS. Two answers since 2026-10-25, when Home (the master view, every
@@ -25,6 +26,18 @@ export const sandboxLanding = (sandbox: string, tier: LandingTier): string => {
     }
     return toInside(sandbox, page.agents());
 };
+
+/**
+ * THIS COMPUTER'S OWN FIRST SCREEN, the bare address of the desktop app's window on a folder (router/localRoutes.ts). In
+ * its main window, the agents that run on this computer (local/agents/LocalAgents.vue, which goes on to the folder where
+ * the app's sidecar runs none), as a sandbox's is its board: where a new reader lands from the first launch, connects a
+ * subscription or not, and talks to an agent with no account and no sandbox. A folder or a document opened in a window of
+ * its own lands on that folder, since the window was opened for it. Until 2026-12-08 every window landed on its folder.
+ */
+export const localLanding = (mainWindow: boolean): string => localPath(mainWindow ? `agents` : `files`);
+
+/** This window's own first screen, the bare address's redirect: read at each arrival, since a spare window wears its face late. */
+export const localFirstScreen = (): string => localLanding(localFace()?.home === true);
 
 /**
  * The bare address. On a desktop, Home for everyone who has one to stand on: the person's own master view, before and

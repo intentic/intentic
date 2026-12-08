@@ -40,12 +40,6 @@ describe(`a turn on this computer`, () => {
         await waitFor(async () => expect(await readdir(join(at.home, `conversations`))).toContain(`otter-k7mq.json`));
     });
 
-    it(`starts nothing until the reader has turned agents on`, async () => {
-        at.accept(false);
-        expect(await Promise.resolve(say(`otter-k7mq`, `Hello`)).catch((error: Error) => error.message)).toContain(`Agents on this computer are off`);
-        expect(await at.agents.proceduresFor(at.folder).agents.list?.(undefined, CALL)).toMatchObject({ agents: [] });
-    });
-
     it(`runs the harness in the folder, in its asking mode, on the model picked`, async () => {
         await say(`otter-k7mq`, `which`, { model: `large` });
         const asked = await watch(at.agents, at.folder, `otter-k7mq`);
@@ -217,6 +211,21 @@ describe(`a harness that is not signed in`, () => {
             expect((await accounts())[0]?.needsReauth).toBeUndefined();
             await procedures.agent.run?.({ conversationId: `otter-k7mq`, prompt: `Hello` }, CALL);
             expect(said((await watch(at.agents, at.folder, `otter-k7mq`)).rows)).toContain(`Hi there`);
+        } finally {
+            await at.dispose();
+        }
+    });
+
+    it(`signs Gemini CLI in with Google in the browser, the first of the ways it offers`, async () => {
+        const at = await world(fakeHarness(`--signed-out=${join(tmpdir(), `fake-harness-${crypto.randomUUID()}`)}`, `--gemini-sign-in`));
+        try {
+            const procedures = at.agents.proceduresFor(at.folder);
+            const started = await procedures.accounts.start?.({ provider: `claude` }, CALL);
+            expect(started).toMatchObject({ flow: `device`, url: `` });
+            const handshake = started?.handshake ?? ``;
+            await waitFor(async () => expect(await procedures.accounts.status?.({ provider: `claude`, handshake }, CALL)).toEqual({ status: `ok` }));
+            await procedures.agent.run?.({ conversationId: `otter-k7mq`, prompt: `Hello` }, CALL);
+            expect(said((await watch(at.agents, at.folder, `otter-k7mq`)).rows)).toBe(`Hi there`);
         } finally {
             await at.dispose();
         }

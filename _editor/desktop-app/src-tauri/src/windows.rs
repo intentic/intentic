@@ -7,7 +7,7 @@ use self::mode::settle_face_background;
 use self::present::Press;
 use self::scripts::open_in_place;
 use self::warmth::WARM;
-use crate::state::{AppState, Face};
+use crate::state::{AppState, Face, Opening};
 use std::time::Duration;
 use tauri::{AppHandle, Manager, Url, Webview, Window};
 
@@ -37,7 +37,8 @@ page asked for (a panel floated out, `FLOATING`) or one the reader did (a folder
 local.rs `FILES`). */
 pub const WORKSPACE: &str = "workspace";
 
-/// The main local window: where a launch without an account opens, and what the launcher's card became (2026-09-30).
+/// The main local window: where a first launch opens, and a launch with no sandbox to open (state.rs `opening`), and
+/// what the launcher's card became (2026-09-30).
 pub const HOME: &str = "home";
 
 /// Draw the face `label` in the frame, the other stepping aside in the same turn (frame.rs `show`), with the platform's
@@ -389,6 +390,10 @@ pub const THIS_COMPUTER_DESKTOP_ROUTE: &str = "/desktop";
 /// The route of the folder itself.
 pub const FILES_ROUTE: &str = "/workspace";
 
+/// The route of the agents that run on this computer, in the main window's folder (the web's local/agents/LocalAgents.vue,
+/// which goes on to the folder where the sidecar runs none): This computer's first screen, as a sandbox's is its board.
+pub const AGENTS_ROUTE: &str = "/agents";
+
 /// The route of a process's own page in the local shell (the web's local routes, shell/rail/processes/), which hands a
 /// process with a page of its own (a folder's setup, Repair, Devices' runs) to that page.
 pub const PROCESS_ROUTE: &str = "/process";
@@ -419,11 +424,14 @@ fn show_home_at(app: &AppHandle, press: Press, route: Option<&str>) {
     });
 }
 
-/// The face this app was last used through, as a bare launch and the tray's "Open Intentic" open it.
+/// The face this app was last used through, as a launch, a bare second launch and the tray's "Open Intentic" open it
+/// (state.rs `opening`): This computer's Agents in place of a workspace with no sandbox to open, whose Home would greet
+/// the reader with its first run. The main window starts the file server itself, since it is a window on a folder.
 pub fn show_last_face(app: &AppHandle, press: Press) {
-    match app.state::<AppState>().last_face() {
-        Face::Home => show_home(app, press),
-        Face::Workspace => show_workspace(app, press),
+    match app.state::<AppState>().opening() {
+        Opening::Home => show_home(app, press),
+        Opening::Agents => show_home_at(app, press, Some(AGENTS_ROUTE)),
+        Opening::Workspace => show_workspace(app, press),
     }
 }
 

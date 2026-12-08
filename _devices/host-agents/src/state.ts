@@ -28,9 +28,6 @@ export interface HostAgentsOptions {
     // Where conversations are kept (`~/.intentic/host-agents`).
     readonly home: string;
     readonly log: (line: string) => void;
-    // Whether the reader has turned agents on for this computer. Until then no turn starts and nothing is fetched or
-    // signed in: reading what is already there is all a window may do.
-    readonly accepted: () => boolean;
     readonly now?: (() => number) | undefined;
     readonly harnesses?: readonly HarnessSpec[] | undefined;
     readonly hostFor?: ((place: Place) => PlaceHost) | undefined;
@@ -62,13 +59,11 @@ export interface Live extends LiveTurn {
     failure: string | undefined;
 }
 
-export const NOT_ACCEPTED = `Agents on this computer are off. Turn them on from this window's Agents page first.`;
 const NO_CONVERSATION = `No such conversation in this folder.`;
 
 export class HostState {
     readonly now: () => number;
     readonly log: (line: string) => void;
-    readonly accepted: () => boolean;
     readonly harnesses: readonly HarnessSpec[];
     readonly hostFor: (place: Place) => PlaceHost;
     readonly store: ConversationStore;
@@ -100,7 +95,6 @@ export class HostState {
     constructor(options: HostAgentsOptions) {
         this.now = options.now ?? Date.now;
         this.log = options.log;
-        this.accepted = options.accepted;
         this.harnesses = options.harnesses ?? HARNESSES;
         this.hostFor = options.hostFor ?? placeHosts();
         this.store = conversationStore(options.home, options.log);
@@ -249,11 +243,6 @@ export class HostState {
     // for a harness that is not set up there, which is looked for again each time rather than remembered as absent, and
     // said by nobody: most of the harnesses a window asks about are not on any one computer.
     async factsFor(folder: HostFolder, harness: HarnessSpec): Promise<HarnessFacts | undefined> {
-        // Reading a harness starts it. Until the reader has turned agents on, nothing of theirs is started: a window
-        // learns only which harnesses are here, which is a look at the disk.
-        if (!this.accepted()) {
-            return undefined;
-        }
         const host = this.hostFor(folder.place);
         const key = this.keyOf(host, harness);
         const known = this.facts.get(key);

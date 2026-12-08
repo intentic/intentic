@@ -106,6 +106,30 @@ export const computerHarnesses = computed(() =>
 
 export const computerHarness = (id: AgentProvider): ComputerHarness | undefined => computerHarnesses.value.find((harness) => harness.id === id);
 
+// The model family a reader knows each program by, which the chooser names first (the program's own name goes small
+// beside it), in the order it offers them: alphabetical by family, none put first. Brand names, so never translated.
+const FAMILIES = new Map([
+    [`claude`, `Claude`],
+    [`gemini`, `Gemini`],
+    [`codex`, `GPT`],
+]);
+const FAMILY_ORDER = [...FAMILIES.keys()];
+
+/** The model family a program is known by (Claude for Claude Code, GPT for Codex), where it has one apart from its name. */
+export const harnessFamily = (id: AgentProvider): string | undefined => FAMILIES.get(id);
+
+/**
+ * The agents a chat could be set up or signed in on from here, as the chooser offers them when none can run yet: the ones
+ * the account routes answer for and not ready, Claude, Gemini and GPT first, any other in the listing's own order.
+ */
+export const choosableHarnesses = (harnesses: readonly ComputerHarness[]): ComputerHarness[] => {
+    const rank = (harness: ComputerHarness): number => {
+        const at = FAMILY_ORDER.indexOf(harness.id);
+        return at === -1 ? FAMILY_ORDER.length : at;
+    };
+    return harnesses.filter((harness) => harness.asked && harness.standing !== `ready`).toSorted((a, b) => rank(a) - rank(b));
+};
+
 /** The listing has answered: from here on an empty list means no coding agent is on this computer, not one unread. */
 export const harnessesListed = computed(() => advertisedLoops.value !== undefined);
 

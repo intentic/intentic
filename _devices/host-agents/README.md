@@ -8,7 +8,7 @@ flowchart LR
     host -->|"ACP on stdio"| harness["The reader's harness<br/>Claude Code · Codex · Gemini CLI · …"]
     host -->|"wsl.exe -d distro"| distro["The same, inside<br/>the folder's WSL distro"]
     host --> record["~/.intentic/host-agents<br/>one file per conversation"]
-    host --> engines["~/.intentic/engines/host-agents<br/>adapters fetched once"]
+    host --> engines["~/.intentic/engines/host-agents<br/>harnesses fetched once"]
     reading["acp-events<br/>the daemon's own reading"] --> host
 ```
 
@@ -24,9 +24,12 @@ flowchart LR
   as they are. No fence: it runs as the reader. No subagents, automations, loops or schedules, no credential of
   Intentic's, nothing reachable from another machine, and nothing that calls the platform, so it works while Intentic's
   own servers are what is down. Work that should be contained, unattended or shared belongs in a sandbox.
-- **Off until the reader turns it on.** `accepted()` is the app's word that the reader has read what running an agent
-  on their own computer means. Until then no turn starts, nothing is fetched and nothing is signed in; a window may
-  only read what is already there.
+- **On from the start.** A window whose folder this process serves may start a turn at once: there is nothing to
+  turn on first. _(2026-12-08) Until then no turn started, nothing was fetched and nothing was signed in until the
+  reader had pressed "Turn on agents for this computer" on a screen saying what an agent outside a sandbox can reach,
+  and the app passed that yes on (`accepted()`). The owner judged the extra step a place a new reader turned back. The
+  chat's own "This computer · no sandbox" badge still says, every time, that nothing contains the agent, and the
+  posture below did not change._
 - **The posture is not a sandbox's.** There a container is the boundary and a turn may run without asking. Here every
   call the agent asks about goes to the reader on a permission card, a turn is put in the agent's asking mode before it
   is prompted, and no turn is ever put in an agent's run-without-asking mode: the contract's `bypassPermissions` is
@@ -40,13 +43,17 @@ flowchart LR
   reader's own login shell has, asked once per side, so an agent finds what a terminal would (a version manager's
   PATH); a program on one of Windows' drives that a distro's PATH lists is never taken for the distro's own. A window
   sees only its own folder's conversations.
-- **Harnesses** (`harnesses.ts`). One whose own program speaks the protocol (Gemini CLI, Grok Build, Kimi, Devin,
-  OpenCode) runs where the reader installed it. One whose vendor publishes a separate adapter (Claude Code, Codex) uses
-  that adapter from PATH, or fetches it once, at a version pinned here, under the reader's home in that place and
-  never globally (`engines.ts`). It is fetched and run by this process itself acting as Bun where the computer has no
-  Node (a compiled Bun program started with `BUN_BE_BUN=1`), and by the distro's own npm and Node inside WSL.
+- **Harnesses** (`harnesses.ts`). Grok Build, Kimi, Devin and OpenCode speak the protocol in their own program and
+  run only where the reader installed them. Claude Code and Codex speak it through an adapter their vendor publishes,
+  and Gemini CLI through its own program started with `--acp`. Those three are used from PATH, or fetched once from
+  npm, at a version pinned here, under the reader's home in that place and never globally (`engines.ts`), so a reader
+  who has none of them installed is still offered all three. A fetched one is fetched and run by this process itself
+  acting as Bun where the computer has no Node (a compiled Bun program started with `BUN_BE_BUN=1`), and by the
+  distro's own npm and Node inside WSL.
   _Measured 2026-11-24: Claude Code's adapter is 822 MB on disk on Linux (fetched in 26 s), 436 MB on Windows (79 s)
-  and 457 MB inside a WSL distro (15 s, by the distro's npm); Codex's is 179 MB on Windows (5 s)._
+  and 457 MB inside a WSL distro (15 s, by the distro's npm); Codex's is 179 MB on Windows (5 s). Measured 2026-12-08:
+  Gemini CLI 0.72.1 is 123 MB on disk on Linux, fetched in 2 s by npm with install scripts skipped, so its optional
+  native modules (a terminal and a keychain) were not built; not measured on Windows or by Bun._
 - **Sign-in is the harness's own** (`sign-in.ts`). Nothing here holds a credential. A harness already signed in for the
   reader's terminal is signed in here. Otherwise the agent's own sign-in is run, the way it offers over the protocol:
   asked of the running agent, or as its own command with no terminal, its page's address read off what it prints. The

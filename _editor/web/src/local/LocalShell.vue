@@ -53,12 +53,12 @@ import { useLocalProject } from "./useLocalProject";
 // the workspace's own cluster (shell/rail/OtherSandboxes.vue), or the add tile while there are none; then Files, the
 // folder itself, and every other view the app adds (Passwords, localHost.ts); at the foot, the account, the sandbox
 // shell's own control (AccountPanel: Settings open in this window, Sign out leaves it on its folder), or the sign-in
-// before there is one (LocalAccountTile). Where this computer runs agents and the reader has turned them on, the chat
-// stands at the right of every page, in the sandbox shell's own right-hand column (agents/LocalChat.vue), and the
-// Agents tile opens the sandbox's own board. The cluster and Mod+Alt+H unroll the rail onto every sandbox
-// (LocalMasterRail.vue), the sections going into the bookmark at its foot (LocalSectionPicker.vue), the change played
-// as the workspace plays its own (shell/rail/railMorph.ts). The tiles are the sandbox shell's own
-// (shell/rail/iconRail.css), so signing in changes what the rail holds, never what it is.
+// before there is one (LocalAccountTile). Where this computer runs agents, the chat stands at the right of every page,
+// in the sandbox shell's own right-hand column (agents/LocalChat.vue), and the Agents tile opens the sandbox's own
+// board. The cluster and Mod+Alt+H unroll the rail onto every sandbox (LocalMasterRail.vue), the sections going into the
+// bookmark at its foot (LocalSectionPicker.vue), the change played as the workspace plays its own
+// (shell/rail/railMorph.ts). The tiles are the sandbox shell's own (shell/rail/iconRail.css), so signing in changes what
+// the rail holds, never what it is.
 
 const t = useT();
 const host = localHost();
@@ -133,29 +133,25 @@ const agentsTile = computed<Tile | undefined>(() => {
     return waiting > 0 ? { ...tile, badge: { count: waiting, tooltip: t(`agents.agentsTile.needYou`, { count: waiting }, waiting) } } : tile;
 });
 // This computer's own page (the view the app marks `logo`, Devices) has no tile: the logo above is its door.
-// THE CHAT, AT THE RIGHT OF EVERY PAGE, as a sandbox's shell stands it (local/agents/LocalChat.vue): once this computer
-// runs agents and the reader has turned them on, never before, since the yes is what lets the sidecar start a turn. The
-// column's width is written onto the grid as the sandbox shell writes it (ShellDesktop.vue `--side-width`), the chat's
-// own stored width, or none while it is tucked away into its bookmark, so a drag of its edge restyles the grid alone.
-// Its code arrives with the first yes: a window whose computer runs no agents, or before the reader has said yes, holds
-// none of the chat in memory.
+// THE CHAT, AT THE RIGHT OF EVERY PAGE, as a sandbox's shell stands it (local/agents/LocalChat.vue): wherever this
+// computer runs agents. The column's width is written onto the grid as the sandbox shell writes it (ShellDesktop.vue
+// `--side-width`), the chat's own stored width, or none while it is tucked away into its bookmark, so a drag of its edge
+// restyles the grid alone. Its code arrives only then: a window whose computer runs no agents holds none of the chat in
+// memory. _(2026-12-08) It also waited for the reader to turn agents on for this computer (local/agents/LocalAgents.vue
+// says why that step went)._
 const loadLocalChat = () => import(`./agents/LocalChat.vue`);
 const LocalChat = defineAsyncComponent(() => loadChunk(loadLocalChat));
-const agentsHost = host.agents;
-// Read as the shell is built rather than once it has mounted: the first screen waits on the answer (below).
-const followed = agentsHost?.follow();
 // INTENTIC OS'S SCREEN GONE INTO THIS COMPUTER WITH NOTHING OPENED YET (LocalDesktop.vue): the rail over the wallpaper,
 // and no chat beside it until something is opened from the rail, as a sandbox's Space stands (shell/ShellDesktop.vue).
 const nothingOpen = computed(() => route.name === `local-desktop`);
-const chatOn = computed(() => computerAgents.value && agentsHost?.accepted.value === true);
-const chatBeside = computed(() => chatOn.value && !nothingOpen.value);
+const chatBeside = computed(() => computerAgents.value && !nothingOpen.value);
 
 // THE SCREEN THIS WINDOW IS FIRST SEEN WITH (lib/windows/firstScreenDrawn.ts): the app swaps it in for the workspace once
 // its page says it is drawn, so what would otherwise come in a moment later is waited for first. The rail's sandboxes,
 // from the app's record (main.ts waits on it before mounting, though not for good); and the chat's column, which
-// stands beside every page once this computer runs agents and the reader has turned them on, known only once the
-// folder's sidecar has said hello and the app has said the reader's yes, and then drawn by a chunk of its own. Until
-// 2026-11-29 both came in after the window was on screen: the page beside the rail narrowed under the reader.
+// stands beside every page once this computer runs agents, known only once the folder's sidecar has said hello, and
+// then drawn by a chunk of its own. Until 2026-11-29 both came in after the window was on screen: the page beside the
+// rail narrowed under the reader.
 if (heldLocalRoster.value === undefined) {
     holdFirstScreenUntil(localRosterAtStart());
 }
@@ -172,13 +168,12 @@ const sidecarHeard = (): Promise<void> =>
           });
 // The hello is watched for from here, while the shell is being built, so the watch goes with the shell.
 const chatSettled = async (heard: Promise<void>): Promise<void> => {
-    await followed;
     await heard;
-    if (chatOn.value) {
+    if (computerAgents.value) {
         await loadChunk(loadLocalChat);
     }
 };
-if (agentsHost !== undefined) {
+if (host.agents !== undefined) {
     holdFirstScreenUntil(chatSettled(sidecarHeard()));
 }
 const layout = useLayout();
@@ -382,7 +377,7 @@ onUnmounted(() => stopTaking?.());
                 </RouterView>
             </div>
         </main>
-        <!-- The chat in the right-hand column, with its quick bar over the page while tucked: once agents are on here. -->
+        <!-- The chat in the right-hand column, with its quick bar over the page while tucked: where agents run here. -->
         <LocalChat v-if="chatBeside" />
         <!-- The window's close, held back for unsaved edits: asked over any screen, Files or not. -->
         <CloseGuardDialog :open="closeAsked" :question="closeQuestion" @cancel="keepWindow" @confirm="closeWindow" />
@@ -397,7 +392,7 @@ onUnmounted(() => stopTaking?.());
 }
 
 .local-shell {
-    /* The sandbox shell's three columns: the chat's is 0 wide until agents are on here (LocalChat.vue). */
+    /* The sandbox shell's three columns: the chat's is 0 wide where no agents run here (LocalChat.vue). */
     grid-template-columns: var(--icon-rail-width) minmax(0, 1fr) minmax(0, var(--side-width, 0px));
     /* One explicit row, so a stray element landing in an implicit row can't starve 1fr to zero height. */
     grid-template-rows: minmax(0, 1fr);

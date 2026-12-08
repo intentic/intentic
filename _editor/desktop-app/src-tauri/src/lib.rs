@@ -64,8 +64,6 @@ use tauri::menu::{
 use tauri::tray::TrayIconBuilder;
 use tauri::{AppHandle, Manager, RunEvent, Wry};
 
-use state::Face;
-
 /// Every `intentic://` link — intercepted webview navigation, OS deep link, or second-instance argv — funnels
 /// through here, carrying which of those it was: only the first is a link this app watched its own window ask
 /// for, and `setup_link::Source` is what that distinction buys.
@@ -90,27 +88,6 @@ fn sign_in(
     // A switch (Home's "Switch to …" on a folder of another account): the sign-in page asks which account rather than
     // answering with the one the browser holds (the web's DesktopAuth.vue `picking`).
     auth::start(&app, switch_account.unwrap_or(false), asked_in)
-}
-
-/// What a launch opens onto: the face the reader last chose, and nothing a process would rather show. A setup parked across
-/// a restart and an engine asleep under a sandbox of this computer are processes like any other: the main window runs
-/// them out of sight, and both faces' rails say how they stand (processes.rs, windows/present.rs). _(2026-10-26) Either
-/// one opened This device instead, and an engine that woke then handed over to the workspace by itself._
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
-enum Opening {
-    /// The workspace, on its Home: an install last used through it, and a first launch (state.rs `face_or_first`).
-    Workspace,
-    /// An install last used through the main window: the editor's shell on a folder of this computer,
-    /// `~/intentic/local` at first (local.rs), which needs no account at all.
-    Home,
-}
-
-/// The face a launch opens: the last one chosen, whatever else is going on. Pure.
-const fn opening(last_face: Face) -> Opening {
-    match last_face {
-        Face::Home => Opening::Home,
-        Face::Workspace => Opening::Workspace,
-    }
 }
 
 /// Whether a launch has work for the main window before anyone looks at it (a setup parked across a restart, an engine
@@ -306,9 +283,7 @@ pub fn run() {
             first_task::first_task_clear,
             first_task::first_task_pick_folder,
             first_task::first_task_take_draft,
-            // Agents on this computer itself (host_agents.rs): the reader's yes, and a first message waiting for a window.
-            host_agents::host_agents_state,
-            host_agents::host_agents_accept,
+            // Agents on this computer itself (host_agents.rs): a first message waiting for a window.
             host_agents::host_agents_take_draft,
             // Repair, the agent that runs on this computer outside every sandbox (repair.rs).
             repair::repair_state,
@@ -437,11 +412,10 @@ pub fn run() {
                 let state = app.state::<state::AppState>();
                 let launch = windows::present::Press::by(windows::present::Asked::Launch);
                 // A launch at sign-in puts nothing on screen: it is the app going into the tray, not somebody asking.
-                match (background, opening(state.last_face())) {
-                    (true, _) => {}
-                    (false, Opening::Workspace) => windows::show_workspace(app.handle(), launch),
-                    // It starts the file server itself, since it is a window on a folder.
-                    (false, Opening::Home) => windows::show_home(app.handle(), launch),
+                // Any other opens what a bare second launch and the tray's "Open Intentic" open: the last face, or This
+                // computer's Agents where the workspace has no sandbox to open (state.rs `opening`).
+                if !background {
+                    windows::show_last_face(app.handle(), launch);
                 }
                 // The engine is asked for by its socket, never by `docker info`, which would hold the first window of
                 // the launch for tens of seconds on exactly the machines this is about (scripts.rs). The main window's
@@ -757,13 +731,8 @@ fn create_tray(app: &AppHandle) -> tauri::Result<()> {
 mod tests {
     use super::*;
 
-    /* WHAT OPENS: the face the reader last chose, and nothing else decides it (windows/present.rs). */
-
-    #[test]
-    fn a_launch_opens_the_last_face_whatever_a_process_is_doing() {
-        assert_eq!(opening(Face::Workspace), Opening::Workspace);
-        assert_eq!(opening(Face::Home), Opening::Home);
-    }
+    /* WHAT OPENS: the face the reader last chose, or This computer's Agents where the workspace has no sandbox to open,
+    and no process decides it (state.rs `opening` and its tests, windows/present.rs). */
 
     /// A setup parked across a restart and an engine asleep under a sandbox of this computer are the main window's work,
     /// run out of sight whichever face the launch opens; a machine no sandbox has run on has nothing to wake.

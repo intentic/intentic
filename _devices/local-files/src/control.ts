@@ -39,9 +39,6 @@ export const ControlMessageSchema = z.discriminatedUnion(`op`, [
     z.object({ op: z.literal(`answer`), id: z.string().min(1).max(128), ok: z.boolean(), error: z.string().max(2000).optional() }),
     // Fetch the office editor now, with no document open, so the first one opens without the wait.
     z.object({ op: z.literal(`prefetch-office`) }),
-    // Whether the reader has turned agents on for this computer (the app keeps their answer): until it says yes, no
-    // turn starts here and nothing is fetched or signed in (@intentic/host-agents).
-    z.object({ op: z.literal(`agents`), accepted: z.boolean() }),
 ]);
 export type ControlMessage = z.infer<typeof ControlMessageSchema>;
 export type AnswerMessage = Extract<ControlMessage, { readonly op: `answer` }>;

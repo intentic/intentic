@@ -20,7 +20,7 @@ import { Watches } from "./watch.js";
 // says which on stdout, and serves the folders the app grants on stdin until that stdin closes.
 //
 //   intentic-files serve --origin tauri://localhost --cache <dir> --office-page <dir> [--derived-cache <dir>]
-//                        [--search-tools <dir>] [--agents-home <dir>] [--agents-accepted] [--no-agents]
+//                        [--search-tools <dir>] [--agents-home <dir>] [--no-agents]
 //   intentic-files version
 
 declare const INTENTIC_AGENT_VERSION: string | undefined;
@@ -37,22 +37,14 @@ const say = (event: ControlEvent): void => {
 };
 
 // The agents that run on this computer itself, served to the windows beside their folders: where their conversations
-// are kept, whether the reader has turned them on (the app says so, at the start and whenever it changes), and how
-// many turns run, said to the app each time that changes.
-const agentsOfThisComputer = (home: string | undefined, accepted: boolean) => {
-    const reader = { accepted };
+// are kept, and how many turns run, said to the app each time that changes.
+const agentsOfThisComputer = (home: string | undefined) => {
     const agents = createHostAgents({
         home: home ?? join(homedir(), STATE_DIR, `host-agents`),
         log: (line) => log(`[agents] ${line}`),
-        accepted: () => reader.accepted,
     });
     agents.onRunningChanged((running) => say({ event: `agents`, running }));
-    return {
-        agents,
-        accept: (on: boolean): void => {
-            reader.accepted = on;
-        },
-    };
+    return agents;
 };
 
 const serveFolders = async (argv: readonly string[]): Promise<void> => {
@@ -68,8 +60,6 @@ const serveFolders = async (argv: readonly string[]): Promise<void> => {
             port: { type: `string`, default: `0` },
             // Where this computer's conversations are kept; under the reader's home unless the app names a place.
             "agents-home": { type: `string` },
-            // The reader already turned agents on (the app keeps their answer and says it again on the control channel).
-            "agents-accepted": { type: `boolean`, default: false },
             // Serve folders only: no agents on this computer at all.
             "no-agents": { type: `boolean`, default: false },
         },
@@ -88,8 +78,7 @@ const serveFolders = async (argv: readonly string[]): Promise<void> => {
     const tools = searchToolsIn(values[`search-tools`]);
     log(`search: ${tools.native ?? `no ripgrep here`}${tools.linux === undefined ? `` : `, ${tools.linux} for WSL folders`}`);
     const rg = tools.native === undefined && tools.linux === undefined ? undefined : ripgrepWith(tools);
-    const hosted = values[`no-agents`] ? undefined : agentsOfThisComputer(values[`agents-home`], values[`agents-accepted`]);
-    const agents = hosted?.agents;
+    const agents = values[`no-agents`] ? undefined : agentsOfThisComputer(values[`agents-home`]);
     const server = createLocalFilesServer({
         grants,
         office,
@@ -128,7 +117,6 @@ const serveFolders = async (argv: readonly string[]): Promise<void> => {
             server,
             office,
             asks,
-            agentsAccepted: hosted?.accept,
             say,
             log,
         }),

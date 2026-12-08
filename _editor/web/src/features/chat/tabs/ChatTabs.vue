@@ -25,6 +25,7 @@ import PastChatList from "../panel/PastChatList.vue";
 import { computerAgents, supportsRoute } from "../../../client/sandbox/useDaemonRoutes";
 import { useT } from "@intentic/ui/i18n";
 import { useSandbox } from "../../../client/sandbox/useSandbox";
+import { localFace } from "../../../app/environments/local";
 
 // The chat panel's own bar: names the active conversation and drops the full list (ChatTabList) on click, a header over a
 // sheet wherever the chat stands (the Agents board is the standing list of chats). Reads the conversation list from
@@ -126,9 +127,12 @@ const pickNotOpen = (id: string): void => {
 };
 
 // The open sandbox's logo, half-transparent before the title (2026-12-04, the owner): which sandbox this chat talks to,
-// said by its own picture where the eye already is, in place of the colour a sandbox used to wear on the rail. None in
-// a window with no sandbox (a folder of this computer).
+// said by its own picture where the eye already is, in place of the colour a sandbox used to wear on the rail. In a
+// window on a folder of this computer the chat talks to no sandbox, so it wears This computer's own mark, the one its
+// rail tile wears. _(Until 2026-12-08) The folder stood in as a sandbox there, and the title wore its initial, an "L"
+// for `~/intentic/local`._ Read once: a window is on a folder of this computer from its first paint or never.
 const { active: openSandbox } = useSandbox();
+const onThisComputer = localFace() !== undefined;
 
 // The header title renames the chat you're in (F2, double-click); a list card renames itself in place. Both
 // use createInlineRename, so either renames the agent registry entry too.
@@ -380,15 +384,16 @@ onBeforeUnmount(() => {
             type="button"
             data-chat-switcher
             class="chat-tab group flex h-7 min-w-0 items-center gap-1 rounded-md pr-1.5"
-            :class="[openSandbox ? `pl-0.5` : `pl-5`, { 'chat-tab-on': listOpen }]"
+            :class="[openSandbox || onThisComputer ? `pl-0.5` : `pl-5`, { 'chat-tab-on': listOpen }]"
             :aria-expanded="listOpen"
             aria-haspopup="dialog"
             :aria-label="t(`chat.chatTabs.switchChatOpen`, { count: conversations.length })"
             @click="listOpen = !listOpen"
             @dblclick.prevent.stop="beginRename()"
         >
+            <Icon v-if="onThisComputer" name="desktop" class="shrink-0 text-sm opacity-50" data-chat-computer-mark />
             <SandboxLogo
-                v-if="openSandbox"
+                v-else-if="openSandbox"
                 :size="14"
                 :image="openSandbox.image"
                 :name="openSandbox.name"

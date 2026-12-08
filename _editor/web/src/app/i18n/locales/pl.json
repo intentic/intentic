@@ -5753,6 +5753,19 @@
         },
         "computer": {
             "badge": "Ten komputer · bez sandboxa",
+            "home": {
+                "title": "Daj każdemu agentowi dom",
+                "line": "Tutaj agent sięga do całego Twojego komputera. Sandbox daje mu własną przestrzeń, osobną dla każdego projektu: bezpiecznie i w porządku.",
+                "create": "Utwórz pierwszy sandbox",
+                "createAnother": "Utwórz sandbox",
+                "figure": "Cały komputer albo jeden sandbox na projekt",
+                "everything": "Wszystko",
+                "examples": {
+                    "shop": "Sklep",
+                    "blog": "Blog",
+                    "taxes": "Podatki"
+                }
+            },
             "mode": {
                 "ask": "Najpierw pytaj",
                 "askNote": "Agent pyta, zanim coś zrobi, z wyjątkiem tego, na co już pozwalają jego własne ustawienia na tym komputerze.",
@@ -5768,12 +5781,17 @@
                 "signedOut": "{harness} nie jest zalogowany na tym komputerze.",
                 "expired": "Logowanie {harness} na tym komputerze już nie działa. Zaloguj się ponownie, aby kontynuować.",
                 "refusedTurn": "{harness} odrzucił tę turę, ponieważ nie jest zalogowany na tym komputerze.",
-                "settingUp": "Konfigurowanie {harness} na tym komputerze. Może to potrwać kilka minut.",
-                "starting": "Rozpoczynanie logowania do {harness}…",
-                "inBrowser": "Dokończ logowanie do {harness} w przeglądarce na tym komputerze. Potem wszystko potoczy się samo.",
+                "choose": "Wybierz agenta",
+                "stepInstall": "Instalacja",
+                "stepSignIn": "Logowanie",
+                "installing": "Instalowanie…",
+                "takesMinutes": "To może potrwać kilka minut",
+                "starting": "Uruchamianie logowania…",
+                "inBrowser": "Dokończ logowanie w przeglądarce",
                 "openPage": "Otwórz stronę logowania",
-                "failed": "Nie udało się zalogować do {harness}: {reason}",
-                "timedOut": "Logowanie nie zostało ukończone na czas. Rozpocznij je ponownie.",
+                "failedSetUp": "Nie udało się skonfigurować {harness}: {reason}",
+                "failedSignIn": "Nie udało się zalogować do {harness}: {reason}",
+                "timedOut": "upłynął limit czasu",
                 "terminal": "Zaloguj się do {harness} w terminalu na tym komputerze, a potem wyślij ponownie."
             },
             "picker": {
@@ -15969,17 +15987,6 @@
         "firstTaskSendFailed": "Przestrzeń robocza nie mogła wysłać Twojego pierwszego zadania.",
         "agents": {
             "title": "Agenci",
-            "consent": {
-                "title": "Uruchomić agenta na tym komputerze?",
-                "lead": "To uruchamia agenta programistycznego, którego już tu masz, na przykład Claude Code lub Codex, w folderze {folder}, poza jakimkolwiek sandboxem.",
-                "runsAsYou": "Działa jako Ty, z uprawnieniami Twojego konta na tym komputerze.",
-                "reach": "Może czytać, zmieniać i usuwać wszystko, co może Twoje konto: inne projekty, klucze SSH, dane przeglądarki.",
-                "noUndo": "Nie ma migawki ani cofania. To, co zmieni, pozostaje zmienione.",
-                "asks": "Pyta, zanim coś zrobi, z wyjątkiem tego, na co już pozwalają własne ustawienia agenta na tym komputerze.",
-                "sandbox": "Praca bez nadzoru lub ryzykowna powinna odbywać się w sandboxie, gdzie agent jest odizolowany, a jego praca jest sprawdzana, zanim trafi do Twoich plików.",
-                "turnOn": "Włącz agentów na tym komputerze",
-                "unavailable": "Agentów można włączyć tylko w aplikacji desktopowej Intentic."
-            },
             "choice": {
                 "here": "Na tym komputerze (bez sandboxa)",
                 "sandbox": "W sandboxie",

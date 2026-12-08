@@ -26,7 +26,6 @@ export interface World {
     readonly agents: HostAgents;
     readonly folder: HostFolder;
     readonly home: string;
-    readonly accept: (on: boolean) => void;
     // The app quit and started again: every turn and harness process ended, and a new process reads the same home.
     readonly restarted: () => HostAgents;
     readonly dispose: () => Promise<void>;
@@ -37,12 +36,10 @@ export const world = async (harness: HarnessSpec = fakeHarness(), installed = tr
     const root = await realpath(await mkdtemp(join(tmpdir(), `host-agents-folder-`)));
     const native = nativePlace();
     const host: PlaceHost = { ...native, which: (bin) => Promise.resolve(bin === `fake-harness` && installed ? process.execPath : undefined) };
-    let accepted = true;
     const started = (): HostAgents =>
         createHostAgents({
             home,
             log: (line) => (process.env[`HOST_AGENTS_TEST_LOG`] === undefined ? undefined : console.error(line)),
-            accepted: () => accepted,
             harnesses: [harness],
             hostFor: () => host,
         });
@@ -58,9 +55,6 @@ export const world = async (harness: HarnessSpec = fakeHarness(), installed = tr
         },
         folder: { root, place: { kind: `native` } },
         home,
-        accept: (on) => {
-            accepted = on;
-        },
         dispose: async () => {
             agents.close();
             await rm(home, { recursive: true, force: true });

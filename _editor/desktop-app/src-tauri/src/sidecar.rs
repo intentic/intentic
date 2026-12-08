@@ -201,10 +201,6 @@ fn spawn(app: &AppHandle, port: Option<u16>) -> Result<(Child, ChildStdin, Child
         .arg(&search_tools)
         .arg("--port")
         .arg(port.unwrap_or(0).to_string());
-    // The reader's yes to agents on this computer, said at the start so a file server started again mid-run keeps it.
-    if crate::host_agents::accepted(app) {
-        command.arg("--agents-accepted");
-    }
     command
         .stdin(Stdio::piped())
         .stdout(Stdio::piped())

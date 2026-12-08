@@ -172,7 +172,7 @@ export const nativeHost = (): LocalHost => ({
     project: PROJECT,
     onboarding: onboardingHost(),
     repair: repairHost(),
-    // The agents that run on this computer itself: the reader's yes to them, and a first message held for this window.
+    // The agents that run on this computer itself: a first message held for this window.
     agents: hostAgentsHost(),
     // The remove dialog's door onto this computer: the same `ic` calls This device's rows make (device/sandboxes.ts).
     machine: {

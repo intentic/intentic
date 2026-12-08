@@ -1,5 +1,5 @@
 <!-- HOME'S FIRST RUN: what the person sees before their first sandbox, which since Home became the first screen
-     (2026-10-25) is the first thing a new account, or a visitor not signed in yet, sees at all. It names the one idea the
+     (2026-10-25) is the first thing a new account, or a visitor not signed in yet, sees at all in a browser. It names the one idea the
      rest of the app is built on, what a sandbox is, in a line, then draws how it is used (HomeNoSandboxFigure.vue: you
      ask, agents work inside it, you keep the change) and makes one on a press: the new sandbox's dialog, then its tile and
      its run's page in this one's place, which stays until its home conversation is on screen here (newSandbox/newSandbox.ts;
@@ -15,7 +15,13 @@
      - In the desktop app, a quiet line at the foot leads to This computer (the app's own files and tools, no sandbox
        needed): the one way off this page for someone who opened the app for their computer, not for a sandbox. Raw text,
        never a tile on the rail or a button beside Create, so the page still asks for one press (2026-10-27). With a
-       sandbox, the account menu's row and Alt+0 are the way there.
+       sandbox, the account menu's row and Alt+0 are the way there. It lands on This computer's Agents, its first screen,
+       where an agent needs no sandbox (`launcher?to=agents`, 2026-12-08; until then its folder's files).
+     - THE DESKTOP APP NO LONGER OPENS HERE (2026-12-08). A launch with no sandbox to open (a first launch, a new
+       account's, any after a sign-out) opens on This computer's Agents instead (the app's state.rs `opening`): the
+       owner saw this page lose new readers who wanted to connect a subscription and talk to an agent at once. It stays
+       the page for an account with no sandbox in a browser, where there is no This computer, and for a desktop reader
+       who goes to the workspace with nothing in it.
      - ON INTENTIC OS'S SCREEN NONE OF THIS IS DRAWN (2026-12-03, the owner: "it's not an app, it's an OS"). Home there is
        the desktop (OsDesktop.vue, which MasterHomeView.vue draws in this page's place), since the system bar over it
        already holds every way on. -->
@@ -80,7 +86,7 @@ const inDesktopApp = desktopApp() !== undefined;
             </div>
             <p v-if="inDesktopApp" class="text-xs text-subtle" data-home-this-computer>
                 {{ t(`home.firstRun.thisComputerLead`) }}
-                <button type="button" class="rounded text-link hover:underline focus-visible:outline focus-visible:outline-2 focus-visible:outline-link" @click="openThisComputer(`unrolled`)">
+                <button type="button" class="rounded text-link hover:underline focus-visible:outline focus-visible:outline-2 focus-visible:outline-link" @click="openThisComputer(`unrolled`, `agents`)">
                     {{ t(`home.firstRun.thisComputerLink`) }}
                 </button>
             </p>

@@ -3,8 +3,8 @@ import type { AdapterSpec, HarnessSpec } from "./harnesses.js";
 import type { PlaceHost } from "./place.js";
 
 // HOW ONE HARNESS IS STARTED IN ONE PLACE: its own program on PATH, its adapter on PATH, or the adapter this package
-// fetched. Looked for again on every start rather than remembered, since a reader installs and removes these in a
-// terminal this process never sees.
+// fetched (Gemini CLI's "adapter" is its own program, fetched the same way). Looked for again on every start rather
+// than remembered, since a reader installs and removes these in a terminal this process never sees.
 
 // What starts a harness's ACP process: its argv, run with no shell, and the variables laid over the place's own.
 export interface HarnessLaunch {
@@ -57,11 +57,12 @@ const fetchedLaunch = async (host: PlaceHost, harness: HarnessSpec, adapter: Ada
     if (!(await host.exists(program))) {
         return undefined;
     }
+    const args = adapter.args ?? [];
     if (entry.kind === `program`) {
-        return { argv: [program], env: {}, source: `fetched` };
+        return { argv: [program, ...args], env: {}, source: `fetched` };
     }
     const runtime = await scriptRuntime(host);
-    return runtime === undefined ? undefined : { argv: [...runtime.argv, program], env: runtime.env, source: `fetched` };
+    return runtime === undefined ? undefined : { argv: [...runtime.argv, program, ...args], env: runtime.env, source: `fetched` };
 };
 
 export const harnessState = async (host: PlaceHost, harness: HarnessSpec): Promise<HarnessState> => {
@@ -69,7 +70,7 @@ export const harnessState = async (host: PlaceHost, harness: HarnessSpec): Promi
     if (adapter !== undefined) {
         const onPath = await host.which(adapter.bin);
         if (onPath !== undefined) {
-            return { state: `ready`, launch: { argv: [onPath], env: {}, source: `path` } };
+            return { state: `ready`, launch: { argv: [onPath, ...(adapter.args ?? [])], env: {}, source: `path` } };
         }
         const fetched = await fetchedLaunch(host, harness, adapter);
         if (fetched !== undefined) {

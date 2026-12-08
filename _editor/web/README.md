@@ -516,7 +516,9 @@ flowchart LR
   sign-in and returns to `/home?add=sandbox`, the address of Home's new sandbox (below). The shell renders `ShellDesktop.vue`
   (rail, side panel and terminal) or `ShellMobile.vue` (one screen at a time). An account with nothing to
   open lands on Home's first run rather than on setup (which used to start a machine the moment it arrived), in the
-  desktop app too (`app/environments/nothingToOpen.ts`). An unfinished setup of the reader's own is offered by name on
+  desktop app's workspace too (`app/environments/nothingToOpen.ts`); the desktop app itself opens on This computer's
+  Agents instead when the workspace has no sandbox to open, and its local windows' bare address is that page in the
+  main window (`lib/routes/firstScreens.ts` `localLanding`, 2026-12-08). An unfinished setup of the reader's own is offered by name on
   that first run and finished in place, in a tile of Home's rail, in a browser and the desktop app alike. A link naming a sandbox (`/?sandbox=<id>`, the
   desktop app's, for a synced folder or a sandbox picked on a local window's rail) opens the shell inside it, on
   the screen it was last left on or its board (`sandboxEntry`), if the account lists it, and otherwise says that

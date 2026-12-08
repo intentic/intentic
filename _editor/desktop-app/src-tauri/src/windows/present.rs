@@ -22,7 +22,8 @@
 pub enum Asked {
     /// A row of the tray's menu.
     Tray,
-    /// A launch of the app: its first face (lib.rs `opening`), the reader's last one.
+    /// A launch of the app: its first face (state.rs `opening`), the reader's last one, or This computer's Agents where
+    /// the workspace has no sandbox to open.
     Launch,
     /// The app started again while it runs, bare: what the tray's "Open Intentic" opens.
     SecondLaunch,

@@ -111,17 +111,21 @@ export const DESKTOP_UPDATE_LINK = `intentic://update`;
 /* The way back to the app's setup card once "Back to your workspace" has stepped it aside: the same face, holding the same run. */
 export const DESKTOP_LAUNCHER_LINK = `intentic://launcher`;
 
-/* THIS COMPUTER, the app's other face: its main local window on its folder (setup_link.rs `Launcher { files: true }`).
-   The workspace window's way back there, from the sandbox switcher and from the screens outside the shell (sign-in,
-   setup) that would otherwise be a dead end in a window whose only frame is the page. An app older than `to` reads the
-   bare link, which is this computer too.
+/* THIS COMPUTER, the app's other face: its main local window on its folder (setup_link.rs `LauncherTo`). The workspace
+   window's way back there, from the sandbox switcher and from the screens outside the shell (sign-in, setup) that would
+   otherwise be a dead end in a window whose only frame is the page. An app older than `to` reads the bare link, which is
+   this computer too.
+   `screen` is where it comes up: the folder (`files`, the switcher's This computer and every way back), or the agents
+   that run on this computer (`agents`, This computer's first screen: Home's first run, for a reader with no sandbox to
+   open, 2026-12-08). An app older than `to=agents` reads it as a word it does not know, This device: This computer
+   still, on another of its screens.
    `rail` is how the workspace's rail stands at the press, so This computer comes up wearing the same one, as a sandbox
    picked on the rail does: unrolled onto every sandbox (This computer lit among them, a second press folding it), or
    folded onto its own sections (setup_link.rs `rail`, the web's local/railArrival.ts). Until 2026-11-11 a local window
    kept the rail it was left with, folded when it had never been unrolled, so the first press from the workspace's
    unrolled rail swapped in a rail of another shape. Left out, the window keeps whatever rail it has. */
-export const openThisComputer = (rail?: `unrolled` | `folded`): void =>
-    openDesktopLink(`${DESKTOP_LAUNCHER_LINK}?to=files${rail === undefined ? `` : `&rail=${rail}`}`);
+export const openThisComputer = (rail?: `unrolled` | `folded`, screen: `files` | `agents` = `files`): void =>
+    openDesktopLink(`${DESKTOP_LAUNCHER_LINK}?to=${screen}${rail === undefined ? `` : `&rail=${rail}`}`);
 
 /* A SIGN-IN THAT BEGAN ON THIS COMPUTER IS DONE (auth.rs `complete_path`, which writes `back=agent` onto the completion
    this page is). The redemption has to happen here, in the workspace's page, because that is where the platform's

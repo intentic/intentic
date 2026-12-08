@@ -5753,6 +5753,19 @@
         },
         "computer": {
             "badge": "Este equipo · sin sandbox",
+            "home": {
+                "title": "Dale a cada agente un hogar",
+                "line": "Aquí un agente llega a todo tu equipo. Un sandbox le da un espacio propio, uno por proyecto: seguro y ordenado.",
+                "create": "Crea tu primer sandbox",
+                "createAnother": "Crear un sandbox",
+                "figure": "Todo tu equipo, o un sandbox por proyecto",
+                "everything": "Todo",
+                "examples": {
+                    "shop": "Tienda",
+                    "blog": "Blog",
+                    "taxes": "Impuestos"
+                }
+            },
             "mode": {
                 "ask": "Preguntar primero",
                 "askNote": "El agente pregunta antes de actuar, salvo en lo que su propia configuración en este equipo ya permite.",
@@ -5768,12 +5781,17 @@
                 "signedOut": "{harness} no ha iniciado sesión en este equipo.",
                 "expired": "El inicio de sesión de {harness} en este equipo ya no funciona. Vuelve a iniciar sesión para continuar.",
                 "refusedTurn": "{harness} rechazó este turno porque no ha iniciado sesión en este equipo.",
-                "settingUp": "Configurando {harness} en este equipo. Puede tardar unos minutos.",
-                "starting": "Iniciando sesión en {harness}…",
-                "inBrowser": "Termina de iniciar sesión en {harness} en el navegador de este equipo. Después, esto continúa solo.",
-                "openPage": "Abrir la página de inicio de sesión",
-                "failed": "No se pudo iniciar sesión en {harness}: {reason}",
-                "timedOut": "El inicio de sesión no se completó a tiempo. Inícialo de nuevo.",
+                "choose": "Elige un agente",
+                "stepInstall": "Instalación",
+                "stepSignIn": "Inicio de sesión",
+                "installing": "Instalando…",
+                "takesMinutes": "Puede tardar unos minutos",
+                "starting": "Abriendo el inicio de sesión…",
+                "inBrowser": "Continúa en tu navegador",
+                "openPage": "Abrir página de inicio de sesión",
+                "failedSetUp": "No se pudo configurar {harness}: {reason}",
+                "failedSignIn": "No se pudo iniciar sesión en {harness}: {reason}",
+                "timedOut": "se agotó el tiempo",
                 "terminal": "Inicia sesión en {harness} desde un terminal en este equipo y vuelve a enviar."
             },
             "picker": {
@@ -6625,17 +6643,6 @@
         "firstTaskSendFailed": "El espacio de trabajo no pudo enviar tu primera tarea.",
         "agents": {
             "title": "Agentes",
-            "consent": {
-                "title": "¿Ejecutar un agente en este equipo?",
-                "lead": "Esto inicia un agente de programación que ya tienes aquí, como Claude Code o Codex, en la carpeta {folder}, fuera de cualquier sandbox.",
-                "runsAsYou": "Se ejecuta como tú, con los permisos de tu cuenta en este equipo.",
-                "reach": "Puede leer, cambiar o borrar todo lo que tu cuenta puede: otros proyectos, claves SSH, datos del navegador.",
-                "noUndo": "No hay instantánea ni vuelta atrás. Lo que cambia, queda cambiado.",
-                "asks": "Pregunta antes de actuar, salvo en lo que la propia configuración del agente en este equipo ya permite.",
-                "sandbox": "El trabajo desatendido o arriesgado corresponde a un sandbox, donde el agente está contenido y su trabajo se revisa antes de llegar a tus archivos.",
-                "turnOn": "Activar los agentes en este equipo",
-                "unavailable": "Los agentes solo se pueden activar desde la aplicación de escritorio de Intentic."
-            },
             "choice": {
                 "here": "En este equipo (sin sandbox)",
                 "sandbox": "En un sandbox",

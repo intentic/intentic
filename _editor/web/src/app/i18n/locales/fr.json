@@ -5753,6 +5753,19 @@
         },
         "computer": {
             "badge": "Cet ordinateur · hors sandbox",
+            "home": {
+                "title": "Donnez un foyer à chaque agent",
+                "line": "Ici, un agent a accès à tout votre ordinateur. Un sandbox lui donne un espace à lui, un par projet : sûr et bien rangé.",
+                "create": "Créer votre premier sandbox",
+                "createAnother": "Créer un sandbox",
+                "figure": "Tout votre ordinateur, ou un sandbox par projet",
+                "everything": "Tout",
+                "examples": {
+                    "shop": "Boutique",
+                    "blog": "Blog",
+                    "taxes": "Impôts"
+                }
+            },
             "mode": {
                 "ask": "Demander d'abord",
                 "askNote": "L'agent demande avant d'agir, sauf pour ce que ses propres réglages sur cet ordinateur autorisent déjà.",
@@ -5768,12 +5781,17 @@
                 "signedOut": "{harness} n'est pas connecté sur cet ordinateur.",
                 "expired": "La connexion de {harness} sur cet ordinateur ne fonctionne plus. Reconnectez-vous pour continuer.",
                 "refusedTurn": "{harness} a refusé ce tour, car il n'est pas connecté sur cet ordinateur.",
-                "settingUp": "Installation de {harness} sur cet ordinateur. Cela peut prendre quelques minutes.",
-                "starting": "Démarrage de la connexion à {harness}…",
-                "inBrowser": "Terminez la connexion à {harness} dans le navigateur de cet ordinateur. Ensuite, cela continue tout seul.",
+                "choose": "Choisissez un agent",
+                "stepInstall": "Installation",
+                "stepSignIn": "Connexion",
+                "installing": "Installation…",
+                "takesMinutes": "Cela peut prendre quelques minutes",
+                "starting": "Démarrage de la connexion…",
+                "inBrowser": "Terminez la connexion dans votre navigateur",
                 "openPage": "Ouvrir la page de connexion",
-                "failed": "Impossible de connecter {harness} : {reason}",
-                "timedOut": "La connexion n'a pas été terminée à temps. Relancez-la.",
+                "failedSetUp": "Impossible d'installer {harness} : {reason}",
+                "failedSignIn": "Impossible de connecter {harness} : {reason}",
+                "timedOut": "délai dépassé",
                 "terminal": "Connectez-vous à {harness} dans un terminal sur cet ordinateur, puis renvoyez."
             },
             "picker": {
@@ -6625,17 +6643,6 @@
         "firstTaskSendFailed": "L'espace de travail n'a pas pu envoyer votre première tâche.",
         "agents": {
             "title": "Agents",
-            "consent": {
-                "title": "Exécuter un agent sur cet ordinateur ?",
-                "lead": "Cela démarre un agent de code que vous avez déjà ici, comme Claude Code ou Codex, dans le dossier {folder}, hors de toute sandbox.",
-                "runsAsYou": "Il s'exécute sous votre compte, avec ses droits sur cet ordinateur.",
-                "reach": "Il peut lire, modifier ou supprimer tout ce que votre compte peut : d'autres projets, des clés SSH, les données du navigateur.",
-                "noUndo": "Il n'y a ni instantané ni retour en arrière. Ce qu'il modifie reste modifié.",
-                "asks": "Il demande avant d'agir, sauf pour ce que les propres réglages de l'agent sur cet ordinateur autorisent déjà.",
-                "sandbox": "Le travail sans surveillance ou risqué a sa place dans une sandbox, où l'agent est contenu et son travail relu avant d'atteindre vos fichiers.",
-                "turnOn": "Activer les agents sur cet ordinateur",
-                "unavailable": "Les agents ne s'activent que depuis l'application de bureau Intentic."
-            },
             "choice": {
                 "here": "Sur cet ordinateur (hors sandbox)",
                 "sandbox": "Dans une sandbox",

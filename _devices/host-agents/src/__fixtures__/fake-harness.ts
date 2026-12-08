@@ -31,6 +31,21 @@ const signIn = (): void => {
     }
 };
 
+// `--gemini-sign-in` offers the sign-ins Gemini CLI 0.72.1 offers over the protocol, in its order and shape (read in its
+// bundle's `initialize`), and is signed in only by the first: the other three need a key or a gateway it was not given.
+const GEMINI_AUTH_METHODS = [
+    { id: `oauth-personal`, name: `Log in with Google`, description: `Log in with your Google account` },
+    { id: `gemini-api-key`, name: `Gemini API key`, description: `Use an API key with Gemini Developer API`, _meta: { "api-key": { provider: `google` } } },
+    { id: `vertex-ai`, name: `Vertex AI`, description: `Use an API key with Vertex AI GenAI API` },
+    { id: `gateway`, name: `AI API Gateway`, description: `Use a custom AI API Gateway`, _meta: { gateway: { protocol: `google`, restartRequired: `false` } } },
+];
+const authMethods = () => {
+    if (args.has(`--command-sign-in`)) {
+        return [{ id: `login`, name: `Log in`, type: `terminal` as const, args: [`auth`, `login`] }];
+    }
+    return args.has(`--gemini-sign-in`) ? GEMINI_AUTH_METHODS : [{ id: `browser`, name: `Log in in the browser` }];
+};
+
 const MODES = [
     { id: `default`, name: `Manual` },
     { id: `acceptEdits`, name: `Accept edits` },
@@ -125,11 +140,12 @@ const serve = (): void => {
         .onRequest(methods.agent.initialize, () => ({
             protocolVersion: 1,
             agentCapabilities: { loadSession: true, sessionCapabilities: { resume: {}, close: {} } },
-            authMethods: args.has(`--command-sign-in`)
-                ? [{ id: `login`, name: `Log in`, type: `terminal` as const, args: [`auth`, `login`] }]
-                : [{ id: `browser`, name: `Log in in the browser` }],
+            authMethods: authMethods(),
         }))
-        .onRequest(methods.agent.authenticate, () => {
+        .onRequest(methods.agent.authenticate, ({ params }) => {
+            if (args.has(`--gemini-sign-in`) && params.methodId !== `oauth-personal`) {
+                throw new RequestError(-32_000, `${params.methodId} needs what it was not given`);
+            }
             signIn();
             return {};
         })

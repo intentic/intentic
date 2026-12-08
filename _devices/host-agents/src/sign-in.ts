@@ -9,8 +9,8 @@ import type { PlaceHost } from "./place.js";
 // SIGNING A HARNESS IN, the harness's own way: nothing here holds a credential or speaks to a provider. An agent says
 // over the protocol how it can be signed in, and this runs the first way that needs no terminal:
 //
-// - a method of the agent's own (Codex's "Login with ChatGPT"): `authenticate` is asked of the running agent, which
-//   opens the browser on this computer itself and answers when the sign-in has landed;
+// - a method of the agent's own (Codex's "Login with ChatGPT", Gemini CLI's "Log in with Google"): `authenticate` is
+//   asked of the running agent, which opens the browser on this computer itself and answers when the sign-in has landed;
 // - a command of the agent's own (Claude Code's `auth login`): run here with no terminal, its page's address read off
 //   what it prints, and finished when it exits.
 //

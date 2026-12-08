@@ -675,6 +675,10 @@ pub enum LauncherTo {
     /// `to=files`: the folder the window is on, with the rail the workspace had at the press when it says it
     /// (`&rail=unrolled|folded`), so This computer comes up wearing the same one (the web's local/railArrival.ts).
     Files { rail: Option<Rail> },
+    /// `to=agents` (2026-12-08): the agents that run on this computer, in the window's folder, This computer's first
+    /// screen (Home's first run's "Open This computer"), with the rail as `to=files` carries it. An app older than the
+    /// word reads it as anything else it does not know, This device: This computer still, on another of its screens.
+    Agents { rail: Option<Rail> },
     /// `to=agent`: back to the folder whose way to an agent began the sign-in, whose own sandbox's setup starts by
     /// itself once the workspace says who signed in (windows.rs).
     Agent,
@@ -996,9 +1000,10 @@ pub enum Link {
     Auth(AuthArgs),
     /* `intentic://update` — the workspace banner's button, and the reason the SPA can offer a swap it has no way to perform. */
     Update,
-    /// `intentic://launcher[?to=files[&rail=unrolled|folded]|agent]`: the workspace's way back to this computer's face,
-    /// the main local window. Bare, This device (the setup page's way back to the run it handed over); `to=files`, the
-    /// folder itself (the rail's "This computer", wearing the workspace's rail when `rail` says it); `to=agent`, wherever that folder's way to an agent currently stands. The
+    /// `intentic://launcher[?to=files|agents[&rail=unrolled|folded]|agent]`: the workspace's way back to this computer's
+    /// face, the main local window. Bare, This device (the setup page's way back to the run it handed over); `to=files`,
+    /// the folder itself (the rail's "This computer", wearing the workspace's rail when `rail` says it); `to=agents`, its
+    /// Agents (Home's first run's "Open This computer"), wearing the rail the same way; `to=agent`, wherever that folder's way to an agent currently stands. The
     /// name is the launcher's, whose place the main window took: a page that predates it still sends it, and an app
     /// that predates `to` reads the bare link.
     Launcher {
@@ -1216,16 +1221,18 @@ pub fn parse_link(url: &str, source: Source) -> Option<Link> {
         },
         "update" => source.is_app().then_some(Link::Update),
         "launcher" => source.is_app().then(|| Link::Launcher {
-            to: match get("to").as_deref() {
-                Some("files") => LauncherTo::Files {
-                    rail: match get("rail").as_deref() {
-                        Some("unrolled") => Some(Rail::Unrolled),
-                        Some("folded") => Some(Rail::Folded),
-                        _ => None,
-                    },
-                },
-                Some("agent") => LauncherTo::Agent,
-                _ => LauncherTo::Device,
+            to: {
+                let rail = || match get("rail").as_deref() {
+                    Some("unrolled") => Some(Rail::Unrolled),
+                    Some("folded") => Some(Rail::Folded),
+                    _ => None,
+                };
+                match get("to").as_deref() {
+                    Some("files") => LauncherTo::Files { rail: rail() },
+                    Some("agents") => LauncherTo::Agents { rail: rail() },
+                    Some("agent") => LauncherTo::Agent,
+                    _ => LauncherTo::Device,
+                }
             },
         }),
         // App-window only, like `update`. A sandbox id out of shape is no request: there is nothing to stop "for".
@@ -2264,6 +2271,22 @@ mod tests {
             parse_link("intentic://launcher?to=files&rail=sideways", APP),
             Some(Link::Launcher {
                 to: LauncherTo::Files { rail: None }
+            })
+        );
+        // This computer's Agents, its first screen (Home's first run's "Open This computer"), wearing the rail as Files
+        // does; never the sign-in's `agent` below, one letter away.
+        assert_eq!(
+            parse_link("intentic://launcher?to=agents&rail=unrolled", APP),
+            Some(Link::Launcher {
+                to: LauncherTo::Agents {
+                    rail: Some(Rail::Unrolled)
+                }
+            })
+        );
+        assert_eq!(
+            parse_link("intentic://launcher?to=agents", APP),
+            Some(Link::Launcher {
+                to: LauncherTo::Agents { rail: None }
             })
         );
         // The way back from a sign-in that began on a folder: where it lands is worked out at the press (windows.rs).

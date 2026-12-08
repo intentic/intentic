@@ -1,7 +1,7 @@
 <script setup lang="ts">
 import type { Disposable } from "@intentic/extension-api";
 import { t } from "@intentic/ui/i18n";
-import { computed, onMounted, onUnmounted } from "vue";
+import { computed, onMounted, onUnmounted, provide } from "vue";
 import ChatPanel from "../../features/chat/panel/ChatPanel.vue";
 import ChatQuickBar from "../../features/chat/panel/ChatQuickBar.vue";
 import { readComputerHarnesses } from "../../models/conversations/accounts/computerSignIn";
@@ -10,14 +10,17 @@ import SidePanel from "../../shell/side/SidePanel.vue";
 import { registerBuiltin } from "../../workbench/commands/builtinCommands";
 import { chatBarSlot, chatSlot } from "../../workbench/window/panelSlots";
 import { useFollowComputerRuns } from "./followRuns";
+import { useSandbox } from "../../client/sandbox/useSandbox";
+import { recordedUntilListed, useFolderPlace } from "../../features/sandbox/gates/switcherPlace";
+import { SANDBOX_PITCH } from "../../features/chat/models/computer/sandboxPitch";
 
 /* THE CHAT OF A FOLDER WINDOW, WHERE THIS COMPUTER RUNS AGENTS (2026-11-25): the sandbox shell's own right-hand column
    (shell/side/SidePanel.vue), at the right of every page of the window as it stands at the right of every page of a
    sandbox, the same width, the same edge to drag and the same bookmark to tuck it into, with the same quick bar over the
-   page while it is tucked (ChatQuickBar.vue). Mounted by the shell only once the reader has turned agents on for this
-   computer (LocalShell.vue): before that the Agents page is the one screen saying what that means, and no chat stands
-   anywhere. Until 2026-11-25 the chat was the Agents page's own right side, beside a list of its own, and nothing about
-   the window read like a sandbox's.
+   page while it is tucked (ChatQuickBar.vue). Mounted by the shell wherever the folder's sidecar runs agents
+   (LocalShell.vue). Until 2026-11-25 the chat was the Agents page's own right side, beside a list of its own, and
+   nothing about the window read like a sandbox's. _(2026-12-08) It also waited for the reader to turn agents on for this
+   computer, on a screen of the Agents page; that step is gone (LocalAgents.vue says why)._
 
    What a sandbox window mounts above its router for the same column (shell/window/PoppablePanels.vue) is the chat, the
    terminal and the live browser, each able to move into a window of its own; a folder window has the chat alone, and no
@@ -33,6 +36,16 @@ onUnmounted(() => park.remove());
 // is published, so the panel is moved, never built again.
 const chatTarget = computed(() => (chatParked.value ? chatBarSlot.value : null) ?? chatSlot.value ?? park);
 const inBar = computed(() => chatBarSlot.value !== null && chatTarget.value === chatBarSlot.value);
+
+// The chat's "not sandboxed" chip offers this window's way to a sandbox (ChatComputerBadge.vue, sandboxPitch.ts): the
+// rail's own Add sandbox, and whether the account has one yet, read as the rail reads its tiles (the app's record of what
+// the workspace last listed, until the account's own list has answered).
+const place = useFolderPlace();
+const { sandboxes } = useSandbox();
+provide(SANDBOX_PITCH, {
+    add: place.addSandbox,
+    hasSandboxes: computed(() => (recordedUntilListed() ?? sandboxes.value).length > 0),
+});
 
 // The fold, by keyboard as by its button, the sandbox shell's own command (shell/commands/useShellCommands.ts).
 let commands: readonly Disposable[] = [];
