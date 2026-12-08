@@ -3,6 +3,7 @@
 import "@intentic/testing/dom";
 import type { Environment } from "@intentic/sandbox-contract/schemas/environment";
 import { advanceTimersByTimeAsync } from "@intentic/testing/bun";
+import { QueryClient, VueQueryPlugin } from "@tanstack/vue-query";
 import { type App, createApp, defineComponent, nextTick, ref } from "vue";
 
 const state = ref<Environment | undefined>(undefined);
@@ -11,8 +12,7 @@ jest.mock(`../../../../models/sandbox/environment/useEnvironment`, () => ({
     ENVIRONMENT_KEY: [`environment`],
     useEnvironment: () => ({ state, query: { refetch } }),
 }));
-const written: unknown[] = [];
-jest.mock(`@tanstack/vue-query`, () => ({ useQueryClient: () => ({ setQueryData: (_key: unknown, value: unknown) => written.push(value) }) }));
+const queryClient = new QueryClient();
 const sandboxJson = jest.fn(async (_path: string, _init?: RequestInit): Promise<Environment> => ({ waitsForAgents: true }));
 jest.mock(`../../../../client/sandbox/sandboxClient`, () => ({ sandboxJson: (path: string, init?: RequestInit) => sandboxJson(path, init) }));
 
@@ -29,6 +29,7 @@ const use = (): ReturnType<typeof useRebuildWhenIdle> => {
             },
         }),
     );
+    app.use(VueQueryPlugin, { queryClient });
     app.mount(document.createElement(`div`));
     return used!;
 };
@@ -40,7 +41,7 @@ afterEach(() => {
     state.value = undefined;
     refetch.mockClear();
     sandboxJson.mockClear();
-    written.length = 0;
+    queryClient.clear();
 });
 
 it(`asks the sandbox to hold the rebuild, and withdraws it, taking the environment it answers with`, async () => {
@@ -51,9 +52,11 @@ it(`asks the sandbox to hold the rebuild, and withdraws it, taking the environme
         headers: { "content-type": `application/json` },
         body: JSON.stringify({ host: `rog`, hash: `approved` }),
     });
+    expect(queryClient.getQueryData([`environment`])).toEqual({ waitsForAgents: true });
+    sandboxJson.mockResolvedValueOnce({});
     await idle.cancel();
     expect(sandboxJson).toHaveBeenLastCalledWith(`/environment/rebuild-when-idle`, { method: `DELETE` });
-    expect(written).toEqual([{ waitsForAgents: true }, { waitsForAgents: true }]);
+    expect(queryClient.getQueryData([`environment`])).toEqual({});
 });
 
 it(`offers the wait only where the sandbox says it can`, () => {

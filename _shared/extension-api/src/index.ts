@@ -1,5 +1,15 @@
 export * from "./api.js";
-export * from "./background.js";
+export {
+    conversions,
+    sandboxDocument,
+    type SandboxDocument,
+    type SandboxDocumentOptions,
+    sandboxLedger,
+    type SandboxLedger,
+    sandboxPoll,
+    type SandboxPoll,
+    type SandboxPollOptions,
+} from "./background.js";
 export * from "./diff.js";
 export * from "./engines.js";
 export * from "./facts.js";

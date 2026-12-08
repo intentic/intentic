@@ -55,21 +55,23 @@ const SANDBOX = `sbx-1`;
 // A key, or the predicate deciding one; narrowed to the one field vue-query's Query actually needs here.
 type Match = { queryKey?: readonly unknown[]; predicate?: (query: { queryKey: readonly unknown[] }) => boolean };
 let filters: Match[];
+let invalidateSpy: ReturnType<typeof jest.spyOn>;
+
+// The module-scoped throttle remembers its last performance.now() across cases. Keep that clock monotonic.
+beforeAll(() => jest.useFakeTimers());
+afterAll(() => jest.useRealTimers());
 
 beforeEach(() => {
     filters = [];
-    // Fake, because the rescan is throttled at module scope: one test's window would otherwise swallow the next one's
-    // leading call.
-    jest.useFakeTimers();
-    jest.spyOn(queryClient, `invalidateQueries`).mockImplementation(async (given) => {
+    invalidateSpy = jest.spyOn(queryClient, `invalidateQueries`).mockImplementation(async (given) => {
         filters.push(((typeof given === `function` ? given() : given) ?? {}) as Match);
     });
 });
 
 afterEach(() => {
     // Drains the trailing run so the throttle's window is closed again, not merely abandoned mid-flight.
-    jest.advanceTimersByTime(5_000);
-    jest.useRealTimers();
+    jest.advanceTimersByTime(2 * CHANGES_REFRESH_MS);
+    invalidateSpy.mockRestore();
     registry.value = [];
     streaming.value = false;
 });

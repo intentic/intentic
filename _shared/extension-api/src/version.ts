@@ -220,4 +220,6 @@
 // Extensions can read the harness profile a role sets for its conversations.
 // 2.64.0 (2026-12-07) records the updated `undelivered` description in `@intentic/sandbox-contract/schemas/s2s`.
 // The count covers failed sends until a later message gets through or the contact is heard from again.
-export const extensionApiVersion = "2.64.0";
+// 2.65.0 (2026-12-08) adds `TerminalCloseSchema`, `TerminalReopenSchema` and `TerminalForceQuitSchema` to
+// `@intentic/sandbox-contract/schemas/terminal` for terminal close with Undo and force quit.
+export const extensionApiVersion = "2.65.0";
