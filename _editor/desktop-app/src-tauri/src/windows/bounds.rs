@@ -159,7 +159,12 @@ fn kept_on_screen(top: f64, height: f64, work: WorkArea) -> f64 {
 
 /* THE PAGE SAYS HOW TALL IT IS, AND THE WINDOW FOLLOWS: the close question's card, and the system bar's panel, which
  * keeps its top-left where it hangs under the bar rather than being centred again (os_panel.rs `fit`). */
-pub fn fit_to_content(app: &AppHandle, window: &WebviewWindow, content_height: f64) {
+pub fn fit_to_content(
+    app: &AppHandle,
+    window: &WebviewWindow,
+    content_height: f64,
+    page_ratio: Option<f64>,
+) {
     if window.label() == super::os_panel::OS_PANEL {
         super::os_panel::fit(app, window, content_height);
         return;
@@ -175,15 +180,20 @@ pub fn fit_to_content(app: &AppHandle, window: &WebviewWindow, content_height: f
         let _ = window.set_always_on_top(false);
     }
     let work = window_work_area(window).or_else(|| work_area(app));
+    // The card is sized in the pixels its page is drawn at, not the window's DPI scale: on Windows the two part (a
+    // webview zoomed, or one still on the scale of the monitor it was built on), and a height turned into pixels by
+    // the window's scale left the card a fifth short on such a screen, with a scrollbar down it (2026-12-08).
+    let scale = page_scale(page_ratio, window.scale_factor().ok());
     let size = LogicalSize::new(
         CONFIRM_WINDOW_WIDTH,
-        fitted_height(content_height, work.map(|work| work.size.1)),
+        fitted_height(content_height, work.map(|work| work.size.1 * work.scale / scale)),
     );
-    let _ = window.set_size(whole_pixels(size, window.scale_factor().unwrap_or(1.0)));
-    center_over(window, shown_face(app).as_ref(), size);
+    let pixels = whole_pixels(size, scale);
+    let _ = window.set_size(pixels);
+    center_window_over_pixels(&window.as_ref().window(), shown_face(app).as_ref(), pixels);
     if let (Some(work), Ok(at)) = (work, window.outer_position()) {
         let top = f64::from(at.y) / work.scale;
-        let kept = kept_on_screen(top, size.height, work);
+        let kept = kept_on_screen(top, f64::from(pixels.height) / work.scale, work);
         if (kept - top).abs() >= 1.0 {
             let _ = window.set_position(PhysicalPosition::new(
                 at.x,
@@ -191,6 +201,16 @@ pub fn fit_to_content(app: &AppHandle, window: &WebviewWindow, content_height: f
             ));
         }
     }
+}
+
+/// The device pixels one of the page's CSS pixels takes: the ratio the page reports, which is what it is drawn at,
+/// else the window's own scale, else 1. Pure.
+fn page_scale(page_ratio: Option<f64>, window_scale: Option<f64>) -> f64 {
+    [page_ratio, window_scale]
+        .into_iter()
+        .flatten()
+        .find(|scale| scale.is_finite() && *scale > 0.0)
+        .unwrap_or(1.0)
 }
 
 /// The frame takes the frame of the folder or document window the workspace is opened from (`show_workspace_from`),
@@ -290,7 +310,11 @@ pub(super) fn center_over(window: &WebviewWindow, over: Option<&Window>, size: L
 
 /// [`center_over`] for a window built without a page of its own (the link card, link_card.rs, holds two webviews).
 pub(super) fn center_window_over(window: &Window, over: Option<&Window>, size: LogicalSize<f64>) {
-    let own: PhysicalSize<u32> = size.to_physical(window.scale_factor().unwrap_or(1.0));
+    center_window_over_pixels(window, over, size.to_physical(window.scale_factor().unwrap_or(1.0)));
+}
+
+/// [`center_window_over`] for a window whose size is already in device pixels.
+fn center_window_over_pixels(window: &Window, over: Option<&Window>, own: PhysicalSize<u32>) {
     let placed = over.filter(|over| window_on_screen(over)).and_then(|over| {
         Some(centered(
             over.outer_position().ok()?,
@@ -458,6 +482,19 @@ mod tests {
 
     /// A card grows downward under a heading that stays put — until its bottom edge would leave the work
     /// area, and then it moves up by exactly the overhang, never above the top margin.
+    #[test]
+    fn a_card_is_sized_in_the_pixels_its_page_is_drawn_at() {
+        // A webview drawn at 1.25 in a window whose scale reads 1: the page's 360 CSS pixels are 450 device pixels.
+        assert_eq!(page_scale(Some(1.25), Some(1.0)), 1.25);
+        assert_eq!(
+            whole_pixels(LogicalSize::new(440.0, 360.0), page_scale(Some(1.25), Some(1.0))),
+            PhysicalSize::new(550, 450)
+        );
+        assert_eq!(page_scale(None, Some(1.5)), 1.5, "an older page sends no ratio");
+        assert_eq!(page_scale(Some(0.0), Some(1.5)), 1.5);
+        assert_eq!(page_scale(Some(f64::NAN), None), 1.0);
+    }
+
     #[test]
     fn a_growing_card_keeps_its_heading_still_and_its_bottom_on_screen() {
         let work = screen((1531.0, 883.0));

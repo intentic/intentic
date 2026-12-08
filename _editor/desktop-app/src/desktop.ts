@@ -367,8 +367,8 @@ export const parkSetupForPc = (args: SetupArgs): Promise<void> => invoke(`park_s
 export const onQuitting = (handler: () => void): Promise<UnlistenFn> => listen(`desktop://quitting`, () => handler());
 /** This window has said what it had to say before the app quits; the app quits without waiting out the rest. */
 export const quitReady = (): Promise<void> => emit(`desktop://quit-ready`);
-/* This page's content is `height` tall: size the window to it (fitWindow.ts is the caller). */
-export const fitToContent = (height: number): Promise<void> => invoke(`fit_to_content`, { height });
+/* This page's content is `height` CSS pixels tall at the webview's own `ratio`: size the window to it (fitWindow.ts). */
+export const fitToContent = (height: number, ratio: number): Promise<void> => invoke(`fit_to_content`, { height, ratio });
 /** End a run and everything it started. */
 export const runStop = (id: string): Promise<void> => invoke(`run_stop`, { id });
 /** Show a run's transcript in the machine's own file manager, selected. */

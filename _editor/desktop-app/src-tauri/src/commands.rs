@@ -1238,11 +1238,12 @@ pub fn setup_progress(app: AppHandle, report: SetupReport) {
     crate::windows::setup::announce_setup(&app, &report);
 }
 
-/// The calling window's page has measured its content (fitWindow.ts): size that window to it. The window is
-/// the caller's own, handed to the command by Tauri, so a page can only ever size the window it stands in.
+/// The calling window's page has measured its content (fitWindow.ts), in CSS pixels drawn at `ratio` device pixels
+/// each: size that window to it. The window is the caller's own, handed to the command by Tauri, so a page can only
+/// ever size the window it stands in.
 #[tauri::command]
-pub fn fit_to_content(app: AppHandle, window: tauri::WebviewWindow, height: f64) {
-    crate::windows::bounds::fit_to_content(&app, &window, height);
+pub fn fit_to_content(app: AppHandle, window: tauri::WebviewWindow, height: f64, ratio: Option<f64>) {
+    crate::windows::bounds::fit_to_content(&app, &window, height, ratio);
 }
 
 /* WHAT THE APP IS DOING ABOUT ITS OWN VERSION — read on mount, then followed on `desktop://update`. */

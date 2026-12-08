@@ -57,7 +57,7 @@ const fitNow = async (): Promise<void> => {
     await nextTick();
     const height = content.value === undefined ? 0 : Math.ceil(content.value.getBoundingClientRect().height);
     if (height > 0) {
-        await fitToContent(height);
+        await fitToContent(height, window.devicePixelRatio);
     }
 };
 
