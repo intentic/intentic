@@ -29,6 +29,40 @@ const wallpaper: Ref<Wallpaper> = definePreference<Wallpaper>({
 
 watch(wallpaper, apply, { immediate: true, flush: `sync` });
 
+// THE PICTURE IS KEPT LOADED for as long as it is worn, not only while a board draws it. A CSS background holds its
+// image only while an element shows it: once the board was left, the browser was free to drop the picture, and coming
+// back after a while fetched it again (through a service worker that had gone idle) and decoded it, which showed the
+// bare canvas, black at night, for a second or two. An Image held here keeps it in the browser's memory cache, so the
+// board's background finds it at once. Its address is read back from wallpapers.css (`--wallpaper-art` on <html>),
+// which alone knows which cut a scheme, a skin and a screen wear.
+let held: HTMLImageElement | undefined;
+
+const artUrl = (): string | undefined => {
+    const art = getComputedStyle(document.documentElement).getPropertyValue(`--wallpaper-art`).trim();
+    if (!art.startsWith(`url(`)) {
+        return undefined;
+    }
+    const inner = art.slice(4, -1).trim();
+    const quote = inner.at(0);
+    return quote === `"` || quote === `'` ? inner.slice(1, -1) : inner;
+};
+
+const hold = (): void => {
+    const url = artUrl();
+    if (url === undefined) {
+        held = undefined;
+    } else if (held?.src !== new URL(url, document.baseURI).href) {
+        held = new Image();
+        held.src = url;
+    }
+};
+
+new MutationObserver(hold).observe(document.documentElement, { attributes: true, attributeFilter: [ATTRIBUTE, `data-mode`, `data-skin`] });
+window.matchMedia?.(`(max-width: 40rem) and (max-resolution: 1.5dppx)`).addEventListener(`change`, hold);
+// The stylesheet may land after this module runs (the dev server injects it): look again once the page has loaded.
+window.addEventListener(`load`, hold, { once: true });
+hold();
+
 export function useWallpaper() {
     return { wallpaper };
 }

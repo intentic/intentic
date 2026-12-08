@@ -40,6 +40,25 @@
         }
     }
 
+    /* THE GROUND UNDER IT: each picture's own colours, top to bottom (its 900px rung averaged into three bands), drawn
+       below the art so the frame before the picture decodes is that picture's light rather than the bare canvas, which
+       at night is black. */
+    [data-wallpaper="mist"] {
+        --wallpaper-ground: linear-gradient(#f1e1d0, #f2e1cb, #dcc9b3);
+    }
+    [data-wallpaper="mist"][data-mode="dark"] {
+        --wallpaper-ground: linear-gradient(#0c1828, #171c28, #0d111a);
+    }
+    [data-wallpaper="valley"] {
+        --wallpaper-ground: linear-gradient(#bec2c6, #b9bcbf, #919494);
+    }
+    [data-wallpaper="valley"][data-mode="dark"] {
+        --wallpaper-ground: linear-gradient(#7d878f, #727b81, #242b2b);
+    }
+    [data-wallpaper="valley"][data-skin="silver"][data-mode="dark"] {
+        --wallpaper-ground: linear-gradient(#6c747b, #636a6f, #252c2c);
+    }
+
     /* THE LIGHT OVER IT, per scheme rather than per picture: a well under the header row so its controls read, and a
        soft close at the edges so the cards sit in the picture rather than on it. Day is lifted toward paper, night
        taken down toward the canvas. */
@@ -64,17 +83,19 @@
         --wallpaper-tray: rgb(0 0 0 / 0.32);
     }
 
-    /* The canvas colour stays under the art, so the board is its usual self for the frame before the picture decodes.
-       The picture is pinned to the window (`fixed`), not to the board: sized against the board, opening the bottom pane
+    /* The picture's ground stays under the art (and the canvas colour under that), so the frame before the picture
+       decodes already reads as it. The picture is pinned to the window (`fixed`), not to the board: sized against the board, opening the bottom pane
        or a side panel rescaled and re-cropped the whole picture. The scrim's two layers stay on the board's own box,
        since they frame its header row and edges. */
     [data-wallpaper] .agents-board {
         background-color: var(--color-canvas);
-        background-image: var(--wallpaper-scrim), linear-gradient(var(--wallpaper-veil), var(--wallpaper-veil)), var(--wallpaper-art);
+        background-image:
+            var(--wallpaper-scrim), linear-gradient(var(--wallpaper-veil), var(--wallpaper-veil)), var(--wallpaper-art),
+            var(--wallpaper-ground);
         background-position: center;
         background-size: cover;
         background-repeat: no-repeat;
-        background-attachment: scroll, scroll, scroll, fixed;
+        background-attachment: scroll, scroll, scroll, fixed, fixed;
     }
 
     /* A dashed card is a place for something and has no fill of its own, which on the picture put its words straight
@@ -127,7 +148,7 @@ html[data-wallpaper][data-mode="dark"] {
 }
 html[data-wallpaper] .os-desktop {
     background-color: var(--color-canvas);
-    background-image: linear-gradient(var(--os-desktop-veil), var(--os-desktop-veil)), var(--wallpaper-art);
+    background-image: linear-gradient(var(--os-desktop-veil), var(--os-desktop-veil)), var(--wallpaper-art), var(--wallpaper-ground);
     background-position: center;
     background-size: cover;
     background-repeat: no-repeat;

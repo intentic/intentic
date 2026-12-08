@@ -78,13 +78,16 @@ rail stays solid (the last block of `wallpapers.css`). `useWallpaper.ts` stores 
 their normal canvas background. The scheme picks each picture's dark or light version and its scrims, and every picture is toned the
 same way: dimmed by a veil that keeps its own hue (warm paper by day, dark by night), never desaturated, which read as grey. While one is worn the board's lane headers drop their
 canvas band and stop pinning, since a pinned header with nothing behind it would slide over the cards under it.
+The worn picture never goes blank on the way back to the board: `useWallpaper.ts` holds an `Image` of it for as long as
+it is worn, so the browser keeps it loaded while no board shows it, and `--wallpaper-ground` (the picture's own colours
+as a gradient) lies under it, so a frame before it decodes is the picture's light, not the black canvas.
 
 - A picture's masters are `src/assets/wallpaper/<name>-dark.png` and `<name>-light.png`, 16:9;
   `pnpm --filter @intentic/web wallpaper:art` encodes every master into the AVIF rungs under
   `public/assets/wallpaper/`, which are committed, plus the blurred grounds its `GROUNDS` list names.
 - Picking a look never changes the wallpaper, Silver included: the two rows are independent, so a picture someone
   chose stays chosen when they try another look.
-- A new wallpaper needs its masters, its name in `WALLPAPERS`, its `--wallpaper-art` rules in `wallpapers.css` and
+- A new wallpaper needs its masters, its name in `WALLPAPERS`, its `--wallpaper-art` and `--wallpaper-ground` rules in `wallpapers.css` and
   a `settings.appearance.wallpaper.<name>` label in every locale.
 
 ## Key files
