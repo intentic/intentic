@@ -103,6 +103,7 @@ export const ICONS = {
     key: OBJECT_GLYPHS[`key`],
     knowledge: OBJECT_GLYPHS[`knowledge`],
     "layout-left": ACTION_GLYPHS[`layout-left`],
+    "layout-right": ACTION_GLYPHS[`layout-right`],
     link: ACTION_GLYPHS[`link`],
     "link-broken": ACTION_GLYPHS[`link-broken`],
     "list-check": NAVIGATION_GLYPHS[`list-check`],

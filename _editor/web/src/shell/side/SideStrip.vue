@@ -1,7 +1,7 @@
 <script setup lang="ts">
 import { type Tip, ui, vMiddleclick } from "@intentic/ui";
 import { useT } from "@intentic/ui/i18n";
-import { type ComponentPublicInstance, nextTick, useTemplateRef, watch } from "vue";
+import { type ComponentPublicInstance, nextTick, onScopeDispose, useTemplateRef, watch } from "vue";
 import type { SideViewLabel } from "../../workbench/side/sideViews";
 
 // The side panel's strip: one tab per thing opened beside, in the workspace file strip's idiom (FileTabs.vue) so the two
@@ -106,22 +106,37 @@ const onClose = (event: Event, id: string): void => {
     closeKeepingFocus(id);
 };
 
-// A tab just opened past the strip's end is brought into view.
+// A tab just opened past the strip's end is brought into view, and so is the tab on screen when the strip narrows under
+// it: the tools of the tab on screen share the bar (sideBar.ts), and arrive after the tab does.
+// The tab's whole box, its close press with it.
+const reveal = (): void => {
+    const tab = active === undefined ? undefined : tabEls.get(active);
+    (tab?.parentElement ?? tab)?.scrollIntoView?.({ block: `nearest`, inline: `nearest` });
+};
 watch(
     () => active,
-    async (id) => {
+    async () => {
         await nextTick();
-        if (id !== undefined) {
-            tabEls.get(id)?.scrollIntoView?.({ block: `nearest`, inline: `nearest` });
-        }
+        reveal();
     },
     { immediate: true },
 );
+const resized = new ResizeObserver(() => reveal());
+watch(scroller, (element, before) => {
+    if (before) {
+        resized.unobserve(before);
+    }
+    if (element) {
+        resized.observe(element);
+    }
+});
+onScopeDispose(() => resized.disconnect());
 </script>
 
 <template>
     <!-- allow(substitutes): the side panel's open documents, each closable: documents, not the parts of one view -->
-    <div ref="scroller" class="scrollbar-none flex min-w-0 flex-1 items-stretch overflow-x-auto" role="tablist" :aria-label="t(`shell.sidePanel.label`)" @wheel="onWheel" @contextmenu.self="emit('contextmenu', undefined, $event)">
+    <!-- Never narrower than about one tab: the tools of the tab on screen share the bar (sideBar.ts) and give way first. -->
+    <div ref="scroller" class="scrollbar-none flex min-w-24 flex-1 items-stretch overflow-x-auto" role="tablist" :aria-label="t(`shell.sidePanel.label`)" @wheel="onWheel" @contextmenu.self="emit('contextmenu', undefined, $event)">
         <!-- The tab and its close press side by side in one box: a role="tab" makes its children presentational, so a
              button inside it would be no button at all to a screen reader. The box carries the pointer gestures. -->
         <!-- allow(substitutes): one of the documents above -->

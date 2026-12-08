@@ -158,7 +158,7 @@ export const BUILTIN_COMMANDS = {
         when: onSurface(`side`),
     },
     "side.keepTab": { title: () => t(`ui.action.keepOpen`), category: SIDE_PANEL, icon: `pin` },
-    "side.openInSection": { title: () => t(`shell.sidePanel.openInSection`), category: SIDE_PANEL, icon: `expand` },
+    "side.openInSection": { title: () => t(`shell.sidePanel.openInSection`), category: SIDE_PANEL, icon: `arrow-up-right` },
     "side.toggleSplit": { title: () => t(`shell.sidePanel.toggleSplit`), category: SIDE_PANEL, icon: `split-columns`, when: onSurface(`side`) },
     "side.toggleTucked": { title: () => t(`shell.sidePanel.toggleTucked`), category: SIDE_PANEL, icon: `chevrons-right` },
 

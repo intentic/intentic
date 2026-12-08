@@ -392,7 +392,7 @@ const sentExact = computed(() => (props.message.sentAt === undefined ? undefined
                 v-tooltip.top="t(`chat.chatMessageView.openBeside`)"
                 @click="openClaimed(errandSubject, $event.currentTarget as Element)"
             >
-                <Icon name="expand" class="text-2xs" />
+                <Icon name="layout-right" class="text-2xs" />
                 {{ errandSubject.label }}
             </button>
             <template #errand>

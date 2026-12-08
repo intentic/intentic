@@ -2,7 +2,7 @@
 // chat's slot is the same element whatever comes and goes beside it.
 import "@intentic/testing/dom";
 import { installUi } from "@intentic/ui";
-import { type App, createApp, defineComponent, h, nextTick, ref } from "vue";
+import { type App, createApp, defineComponent, h, nextTick, ref, Teleport } from "vue";
 
 // Whether the chat is in the side panel rather than a window of its own, whether it is folded into its strip, and whether
 // the quick bar holds its composer meanwhile: the facts the panel reads from the chat.
@@ -17,8 +17,9 @@ jest.mock("../../models/conversations/panel/chatPanelLayout", () => ({ chatInSid
 jest.mock("../../models/conversations/run/useChat", () => ({ useChat: () => ({ conversations: ref([]) }) }));
 
 const { default: SidePanel } = await import("./SidePanel.vue");
-const { closeAllTabs, closeTab, openBeside, setTucked, sideTabId, useSidePanel } = await import("../../workbench/side/sideTabs");
+const { activateTab, closeAllTabs, closeTab, openBeside, setTucked, sideTabId, useSidePanel } = await import("../../workbench/side/sideTabs");
 const { registerSideView } = await import("../../workbench/side/sideViews");
+const { useSideBarSeat } = await import("../../workbench/side/sideBar");
 const { chatSlot } = await import("../../workbench/window/panelSlots");
 const { focusComposer } = await import("../../models/conversations/tabs/useChat-tabs");
 
@@ -28,6 +29,20 @@ const panel = useSidePanel();
 const Body = defineComponent({
     props: { input: { type: Object, required: true } },
     setup: (props) => () => h(`p`, { class: `stub-body` }, `body ${String(props.input[`n`])}`),
+});
+
+// A side view with a toolbar of its own, which it hangs in the panel's bar (sideBar.ts).
+const ToolBody = defineComponent({
+    props: { input: { type: Object, required: true } },
+    setup: (props) => {
+        const seat = useSideBarSeat();
+        return () => [
+            h(Teleport, { to: seat.value ?? `body`, disabled: seat.value === undefined, defer: true }, [
+                h(`button`, { class: `stub-tool` }, `tool ${String(props.input[`n`])}`),
+            ]),
+            h(`p`, { class: `stub-body` }, `body ${String(props.input[`n`])}`),
+        ];
+    },
 });
 
 const lent = ref(false);
@@ -43,6 +58,13 @@ beforeAll(() => {
             home: () => ({ label: `Things`, open: openedHome }),
             component: async () => Body,
             lent: () => lent.value,
+        }),
+        registerSideView({
+            id: `tooled`,
+            owner: `builtin`,
+            label: `Tooled`,
+            describe: (input) => ({ title: `Tooled ${String(input[`n`])}`, icon: `screen` }),
+            component: async () => ToolBody,
         }),
         // One live thing per window, shown under whichever of its tabs is on screen.
         registerSideView({
@@ -121,6 +143,27 @@ it(`stands what was opened beside the chat in its own column, and never moves th
     await settle();
     expect(host.querySelector(`.side-tabs`)).toBeNull();
     expect(chatSlot.value).toBe(slot);
+});
+
+// One bar over what was opened: a tab's own toolbar rides the panel's bar after the tabs, the tab on screen's alone shown,
+// rather than a second bar under the strip.
+it(`hangs the toolbar of the tab on screen in the panel's own bar, and only that tab's`, async () => {
+    const host = await mount();
+    openBeside(`tooled`, { n: 1 }, { keep: true });
+    openBeside(`tooled`, { n: 2 }, { keep: true });
+    await settle();
+
+    const bar = host.querySelector(`.side-tabs > .view-header`);
+    const shownTools = (): string[] =>
+        [...(bar?.querySelectorAll(`.stub-tool`) ?? [])].filter((tool) => tool.parentElement?.classList.contains(`hidden`) !== true).map((tool) => tool.textContent ?? ``);
+    expect(shownTools()).toEqual([`tool 2`]);
+    // Every body keeps its own seat, so a tab behind keeps its toolbar for when it is back in front.
+    expect(bar?.querySelectorAll(`.stub-tool`).length).toBe(2);
+    expect(host.querySelector(`[role="tabpanel"] .stub-tool`)).toBeNull();
+
+    activateTab(sideTabId(`tooled`, { n: 1 }));
+    await settle();
+    expect(shownTools()).toEqual([`tool 1`]);
 });
 
 // The chat folds into a bookmark on the window's edge (ChatTucked.vue), staying mounted behind it, so its transcript

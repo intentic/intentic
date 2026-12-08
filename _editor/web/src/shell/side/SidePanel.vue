@@ -1,6 +1,6 @@
 <script setup lang="ts">
 import type { Disposable } from "@intentic/extension-api";
-import { ContextMenu, FreshnessFrame, ResizeSeam, ui } from "@intentic/ui";
+import { ContextMenu, FreshnessFrame, ResizeSeam } from "@intentic/ui";
 import { loadChunk } from "@intentic/ui/chunk";
 import { useT } from "@intentic/ui/i18n";
 import type { MenuItem } from "primevue/menuitem";
@@ -42,6 +42,9 @@ import {
     useSidePanel,
 } from "../../workbench/side/sideTabs";
 import { describeTab, homeOf, shownSideActive, shownSideTabs, type SideViewEntry, type SideViewLabel, sideViewOf } from "../../workbench/side/sideViews";
+import { sideBarSeatId } from "../../workbench/side/sideBar";
+import SideBarActions from "./SideBarActions.vue";
+import SideBarSeat from "./SideBarSeat.vue";
 import SideBookmark from "./SideBookmark.vue";
 import SideStrip, { type SideStripItem } from "./SideStrip.vue";
 import SideTucked from "./SideTucked.vue";
@@ -371,7 +374,7 @@ const menuItems = computed<MenuItem[]>(() => {
         place:
             home === undefined
                 ? undefined
-                : { label: t(`shell.sidePanel.openIn`, { section: home.label }), icon: `expand`, command: `side.openInSection`, run: () => openHome(tab) },
+                : { label: t(`shell.sidePanel.openIn`, { section: home.label }), icon: `arrow-up-right`, command: `side.openInSection`, run: () => openHome(tab) },
         close: () => closeTab(tab.id),
         closeOthers: shownSideTabs.value.length < 2 ? undefined : () => closeOtherTabs(tab.id),
         closeToRight: toRight.size === 0 ? undefined : () => closeTabsByReader(toRight),
@@ -439,8 +442,10 @@ onBeforeUnmount(() => {
             :inert="tucked ? true : undefined"
             :aria-label="t(`shell.sidePanel.tabs`)"
         >
-            <!-- `.view-header`, so the desktop app's window buttons take their corner from this bar when it reaches it. -->
-            <div class="view-header flex items-stretch">
+            <!-- The panel's one bar: the tabs, the toolbar of the tab on screen, the panel's own presses. `.view-header`, so
+                 the desktop app's window buttons take their corner from this bar when it reaches it; `tabbar`, the container
+                 a file's hoisted controls size their words against, as in the Workspace's tab row (EditorPane.vue). -->
+            <div class="view-header @container/tabbar flex items-stretch">
                 <SideStrip
                     :tabs="items"
                     :active="shownSideActive"
@@ -451,51 +456,25 @@ onBeforeUnmount(() => {
                     @close="closeTab"
                     @contextmenu="onTabMenu"
                 />
-                <div class="flex shrink-0 items-center gap-0.5 px-1">
-                    <button
-                        v-if="activeTab !== undefined && activeTab.id === panel.peek.value"
-                        type="button"
-                        :class="ui.iconButton({ size: `md` })"
-                        :aria-label="t(`ui.action.keepOpen`)"
-                        v-tooltip.bottom="{ title: t(`ui.action.keepOpen`), note: t(`shell.sidePanel.doubleClickToKeep`) }"
-                        @click="keepTab(activeTab.id)"
-                    >
-                        <Icon name="pin" class="text-xs" />
-                    </button>
-                    <!-- The section the rail picked, back beside what was opened, or what was opened over all of the middle. -->
-                    <button
-                        v-if="beside"
-                        type="button"
-                        :class="ui.iconButton({ size: `md` })"
-                        :aria-label="t(`shell.sidePanel.showSection`)"
-                        :aria-pressed="!fills"
-                        v-tooltip.bottom="fills ? t(`shell.sidePanel.showSection`) : t(`shell.sidePanel.fillMiddle`)"
-                        @click="setSplit(fills)"
-                    >
-                        <Icon name="split-columns" class="text-xs" />
-                    </button>
-                    <button
-                        v-if="activeTab !== undefined && activeHome !== undefined"
-                        type="button"
-                        :class="ui.iconButton({ size: `md` })"
-                        :aria-label="t(`shell.sidePanel.openIn`, { section: activeHome.label })"
-                        v-tooltip.bottom="{ title: t(`shell.sidePanel.openIn`, { section: activeHome.label }) }"
-                        @click="openHome(activeTab)"
-                    >
-                        <Icon name="expand" class="text-xs" />
-                    </button>
-                    <!-- Last, nearest the edge it folds into: the gesture the drag past the floor also makes. -->
-                    <button
-                        v-if="!floating"
-                        type="button"
-                        :class="ui.iconButton({ size: `md` })"
-                        :aria-label="t(`shell.sidePanel.tuckAway`)"
-                        v-tooltip.bottom="{ title: t(`shell.sidePanel.tuckAway`), note: t(`shell.sidePanel.tuckAwayNote`) }"
-                        @click="tuckAway"
-                    >
-                        <Icon name="chevrons-right" class="text-xs" />
-                    </button>
-                </div>
+                <!-- Where each tab's body hangs its toolbar (sideBar.ts), the seat of the tab on screen shown, ended by a rule
+                     that keeps its presses apart from the panel's own; nothing at all for a tab with no toolbar. -->
+                <div
+                    v-for="tab in panel.tabs.value"
+                    :key="tab.id"
+                    :id="sideBarSeatId(domIdOf(tab.id))"
+                    class="min-w-0 items-center pl-2 after:ml-1.5 after:h-4 after:w-px after:shrink-0 after:bg-line empty:hidden"
+                    :class="tab.id === shownSideActive ? `flex` : `hidden`"
+                ></div>
+                <SideBarActions
+                    :keepable="activeTab !== undefined && activeTab.id === panel.peek.value"
+                    :fills="beside ? fills : undefined"
+                    :home="activeTab === undefined ? undefined : activeHome?.label"
+                    :tuckable="!floating"
+                    @keep="activeTab && keepTab(activeTab.id)"
+                    @split="setSplit(fills)"
+                    @home="activeTab && openHome(activeTab)"
+                    @tuck="tuckAway"
+                />
             </div>
             <!-- Every body stays mounted and in place: a hidden preview is never detached (which would reload the app) and a
                  file keeps where it was scrolled to. Hidden ones are invisible and inert, so nothing in them takes focus.
@@ -513,9 +492,11 @@ onBeforeUnmount(() => {
                     :inert="tab.id === shownSideActive ? undefined : true"
                 >
                     <!-- Per tab, so a slow read in a hidden tab never speaks for the one shown. -->
-                    <FreshnessFrame :offline="offline" :lost-at="lostAt">
-                        <component :is="bodyOf(tab)" :input="tab.input" :jump="panel.jumps.value[tab.id]" />
-                    </FreshnessFrame>
+                    <SideBarSeat :seat="sideBarSeatId(domIdOf(tab.id))">
+                        <FreshnessFrame :offline="offline" :lost-at="lostAt">
+                            <component :is="bodyOf(tab)" :input="tab.input" :jump="panel.jumps.value[tab.id]" />
+                        </FreshnessFrame>
+                    </SideBarSeat>
                 </div>
                 <div
                     v-for="{ key, tab } in sharedBodies"
@@ -528,9 +509,11 @@ onBeforeUnmount(() => {
                     :inert="tab.id === shownSideActive ? undefined : true"
                 >
                     <!-- Per tab, so a slow read in a hidden tab never speaks for the one shown. -->
-                    <FreshnessFrame :offline="offline" :lost-at="lostAt">
-                        <component :is="bodyOf(tab)" :input="tab.input" :jump="panel.jumps.value[tab.id]" />
-                    </FreshnessFrame>
+                    <SideBarSeat :seat="sideBarSeatId(domIdOf(tab.id))">
+                        <FreshnessFrame :offline="offline" :lost-at="lostAt">
+                            <component :is="bodyOf(tab)" :input="tab.input" :jump="panel.jumps.value[tab.id]" />
+                        </FreshnessFrame>
+                    </SideBarSeat>
                 </div>
             </div>
         </section>

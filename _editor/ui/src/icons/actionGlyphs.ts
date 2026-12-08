@@ -30,6 +30,8 @@ export const ACTION_GLYPHS = {
     "flow-rows": { outline: `M9 2h6v5H9Z M4 17h6v5H4Z M14 17h6v5h-6Z M12 7v5 M7 12h10 M7 12v5 M17 12v5` },
     fork: { outline: `M6 8v8 M6 12h6l6-6`, solid: `m6 2 3 3-3 3-3-3Z m0 14 3 3-3 3-3-3Z m12-16 3 3-3 3-3-3Z` },
     "layout-left": { outline: `M3 4h18v16H3Z M9 4v16 M13 12h5 M15 9l-3 3 3 3` },
+    // Into the narrow pane on the right: what is open moves beside the section, into the side panel.
+    "layout-right": { outline: `M3 4h18v16H3Z M15 4v16 M11 12H6 M9 9l3 3-3 3` },
     link: { outline: `m9 15 6-6 M7 13l-3 3v3l2 2h3l4-4 M11 7l4-4h3l3 3v3l-3 3` },
     "link-broken": { outline: `m8 15-4 4 2 2h3l4-4 M11 7l4-4h3l3 3-4 4 M3 3l4 4 M17 17l4 4 M4 10H1 M14 1v3` },
     pencil: { outline: `m3 21 1-6L17 2l5 5L9 20Z M13 6l5 5` },
