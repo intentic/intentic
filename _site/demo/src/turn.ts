@@ -510,8 +510,11 @@ export const createRun = (conversationId: string, prompt: string, beats: readonl
             finish(`stopped`);
         },
         attach: (sink) => {
-            // Head carries the story so far; facts replay next, then live entries.
-            const rows: TranscriptRow[] = structuredClone(fold.rows);
+            // Head carries the story so far; facts replay next, then live entries. Each row is stamped with the run that
+            // made it, as the daemon stamps them (turn-runs.ts `rows`): it is how the chat finds this run's rows on a
+            // re-attach and draws the head over them. Unstamped, every re-attach (the client's 30 s silence watchdog
+            // re-attaches a run parked on its plan) landed below them, and the hero's chat told its prompt again each time.
+            const rows: TranscriptRow[] = fold.rows.map((row) => ({ ...structuredClone(row), run: id }));
             sink.emit({ kind: `attached`, run: id, startedAt: now, seq, rows });
             for (const fact of facts) {
                 sink.emit(fact);

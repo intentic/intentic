@@ -35,13 +35,13 @@ const SESSION_SEED = { "intentic.demo.mode": `hero` };
 const LOOK = window.name.endsWith(LIGHT_SUFFIX)
     ? { "ui-color-scheme": `light`, "ui-skin": `none`, "ui-wallpaper": `mist` }
     : { "ui-color-scheme": `dark`, "ui-skin": `sanctum`, "ui-wallpaper": `mist` };
-// Its turns show their tool calls as they run (models/conversations/tools/useToolCalls.ts): the hero is there to show
-// work being done, and folded, a turn reads as a "Thinking…" line beside rows that never appear.
+// Tool calls stay folded, as the app's own default: the hero shows the plan an agent wrote, not the files it read on the
+// way (until 2026-12-08 they were shown, and a Read row above the plan read as noise).
 // The chat docks at HERO_CHAT_WIDTH (app px): the narrowest width at which its reading column and composer reach their
 // cap (chat.css, the 36rem `--chat-measure`), so the chat is as wide as it gets and every pixel past it is the board's.
 // The frame's 1792px width (live-demo.ts LOGICAL_WIDTH) is what leaves the board three lanes beside it.
 const HERO_CHAT_WIDTH = `644`;
-const LOCAL_SEED = { ...LOOK, "ui-chat-show-tool-calls": `on`, "ui-chat-width": HERO_CHAT_WIDTH };
+const LOCAL_SEED = { ...LOOK, "ui-chat-width": HERO_CHAT_WIDTH };
 
 /** A Storage that lives as long as the page: the same methods, kept in a Map. */
 const memoryStorage = (seed: Record<string, string>) => {

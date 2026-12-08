@@ -170,7 +170,7 @@ const inDemo = (link: PageLink): string => insidePath(DEMO_SANDBOX, link);
 
 const SHOTS: Shot[] = [
     // The live frame's first view: the calm board, and beside it the checkout agent's plan waiting on Approve (the hero
-    // recording opens its run parked there, _site/demo/src/turn.ts). Tool calls shown, as the embedded frame shows them.
+    // recording opens its run parked there, _site/demo/src/turn.ts). Tool calls folded, as the embedded frame keeps them.
     {
         name: "hero-home",
         path: inDemo(pages.agents()),
@@ -178,7 +178,7 @@ const SHOTS: Shot[] = [
         // The live frame's own size and chat width (live-demo.ts LOGICAL_WIDTH, embed.ts HERO_CHAT_WIDTH): the board in
         // three lanes beside the chat at its widest useful width. 1.5× is 2688px, past the frame's 1248px at 2×.
         viewport: { width: 1792, height: 1008 },
-        storage: { "ui-chat-show-tool-calls": "on", "ui-chat-width": "644" },
+        storage: { "ui-chat-width": "644" },
         dpr: 1.5,
         waitFor: "text=Keep planning",
         settleMs: 1400,

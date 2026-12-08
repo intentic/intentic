@@ -593,9 +593,8 @@ html.live-open {
 
 /* THE GOLD THREAD: when the live frame has drawn (landing/live-demo.ts sets `data-state="live"`), a line in the signal
    colour runs from the lotus along the top edge both ways, down both sides and meets under the frame, the frame glows
-   once, and the ledge says it answers. The rules first give the finished state, which is all reduced motion and a
-   second visit get; the animations below only draw the way there. A phone never draws the frame in the page, so it gets
-   neither. */
+   once. The rules first give the finished state, which is all reduced motion and a second visit get; the animations
+   below only draw the way there. A phone never draws the frame in the page, so it gets none of it. */
 .home.home-focused .window-app {
     --thread-color: var(--color-accent);
     --thread-glow: color-mix(in oklab, var(--color-accent) 70%, transparent);
@@ -652,29 +651,6 @@ html.live-open {
     opacity: 0.6;
 }
 
-/* The ledge was empty; while the frame is live it carries this. */
-.home.home-focused .live-chip {
-    display: inline-flex;
-    gap: 0.45rem;
-    align-items: center;
-    font-family: var(--font-mono);
-    font-size: var(--text-2xs);
-    line-height: 1;
-    color: var(--color-content);
-    white-space: nowrap;
-    visibility: hidden;
-}
-.home.home-focused .live-chip::before {
-    content: "";
-    width: 0.45rem;
-    height: 0.45rem;
-    border-radius: 50%;
-    background: var(--color-success);
-}
-.home.home-focused .live[data-state="live"] .live-chip {
-    visibility: visible;
-}
-
 @keyframes thread-x {
     from {
         transform: scaleX(0);
@@ -693,14 +669,6 @@ html.live-open {
 @keyframes frame-glow {
     50% {
         box-shadow: var(--role-stage-shadow), 0 0 0 1px var(--thread-glow), 0 0 3.5rem var(--thread-glow);
-    }
-}
-@keyframes live-ping {
-    from {
-        box-shadow: 0 0 0 0 color-mix(in oklab, var(--color-success) 60%, transparent);
-    }
-    to {
-        box-shadow: 0 0 0 0.45rem transparent;
     }
 }
 @media (prefers-reduced-motion: no-preference) {
@@ -723,17 +691,10 @@ html.live-open {
         .window-app {
             animation: frame-glow 1.6s ease-in-out 1.4s;
         }
-        .live-chip {
-            animation: hero-fade 0.5s ease-out 1.7s backwards;
-        }
-        .live-chip::before {
-            animation: live-ping 1.8s ease-out 2.2s 3;
-        }
     }
 }
 @media (max-width: 48rem) {
-    .home.home-focused .thread,
-    .home.home-focused .live-chip {
+    .home.home-focused .thread {
         display: none;
     }
 }

@@ -33,10 +33,11 @@ const servedRoster = (): AgentSummary[] => {
     const fleet = demoMode.id === `busy` ? [...fleetRoster(STARTED_AT), ...busyFleet(STARTED_AT)] : fleetRoster(STARTED_AT);
     const agents = deskEdition ? deskRoster(STARTED_AT) : fleet.filter((agent) => demoMode.agents?.includes(agent.id) ?? true);
     // The transcript specimen, the conversation no account can serve and the two a press would only send into the same
-    // wall (fixture/specimen.ts) ride along in a dev build only, whatever the mode, and never into a screenshot: a shot
-    // taken off a dev server must match one taken off the build.
+    // wall (fixture/specimen.ts) ride along in a dev build only, and never into a screenshot or the landing page's hero:
+    // a shot taken off a dev server must match one taken off the build, and the site's dev server is where the hero is
+    // judged, where four failed and asking cards read as a broken product.
     const specimens = [specimenCard(STARTED_AT), accessWallCard(STARTED_AT), workspaceBrokenCard(STARTED_AT), repeatedFailureCard(STARTED_AT)];
-    const served = import.meta.env.DEV && !photographed ? [...agents, ...specimens] : agents;
+    const served = import.meta.env.DEV && !photographed && demoMode.id !== `hero` ? [...agents, ...specimens] : agents;
     return [...home, ...(demoQuiet() ? served.map(quietCard) : served)];
 };
 export const roster = { agents: servedRoster(), rev: 1 };

@@ -99,6 +99,20 @@ console.info(
     `[demo] ${demoMode.id}: fixture daemon serving ${served.served} of the contract's ${served.contract} routes; anything else answers 404 and logs here, with the reason unserved.ts gives for it.`,
 );
 
+// The hero's rail wears no counts. Each badge is true of the recording (uncommitted files, waiting messages, runs, needs),
+// but on the landing page five numbers down the rail read as a product shouting for attention before the visitor has
+// done anything (the owner's, 2026-12-08). Drawn away rather than taken out of the data, which every other mode and
+// screenshot still shows. `icon-rail-mark` is a tile's badge and its running spinner (shell/rail/RailTile.vue).
+const quietRail = (): void => {
+    if (demoMode.id !== `hero`) {
+        return;
+    }
+    const style = document.createElement(`style`);
+    style.textContent = `.icon-rail-mark { display: none !important; }`;
+    document.head.append(style);
+};
+
+quietRail();
 announceWhenDrawn();
 showRailHint();
 await import("@intentic/web/main");
