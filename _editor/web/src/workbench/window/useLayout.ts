@@ -264,12 +264,6 @@ const setTerminalOpen = (open: boolean): void => {
     writeWindowState(terminalOpenKey(activeSandboxId.value), open ? `1` : `0`);
 };
 
-// Toggles the panel only; terminal sessions live in the shared cache (useTerminal) and reattach on reopen rather than
-// restarting.
-const toggleTerminalVisibility = (): void => {
-    setTerminalOpen(!terminalOpen.value);
-};
-
 const setSidebarPanel = (panel: SidebarPanel): void => {
     sidebarPanel.value = panel;
     // A deep link into changes/history must not land on a collapsed sidebar.
@@ -356,7 +350,6 @@ export function useLayout() {
         setSidebarCollapsed,
         toggleSidebar,
         setTerminalOpen,
-        toggleTerminalVisibility,
         setSidebarPanel,
         toggleShowIgnored,
         toggleHideTests,

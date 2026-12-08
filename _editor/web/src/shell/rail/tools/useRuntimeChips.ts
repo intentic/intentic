@@ -65,7 +65,7 @@ export function useRuntimeChips(): RuntimeChips {
                       count: activity.count.value,
                       summary: activity.summary.value,
                       quiet: quietRunRows(),
-                      open: terminal.open.value,
+                      open: terminal.shown.value,
                       keys: commandShortcut(`terminal.toggle`),
                   })
                 : undefined,

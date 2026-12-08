@@ -1,6 +1,7 @@
 import "@intentic/testing/dom";
 import { receivePreferenceChange } from "@intentic/ui/preference";
-import { DEFAULT_HEIGHT, MIN_HEIGHT, usePanelHeight } from "./usePanelHeight";
+import { ref } from "vue";
+import { DEFAULT_HEIGHT, MIN_HEIGHT, TUCK_BELOW_PX, usePanelHeight } from "./usePanelHeight";
 
 // Pins the panel's height: the default until one is remembered, a remembered one clamped to the floor and to 80% of
 // the viewport, and what the seam drags clamped the same way and remembered per surface.
@@ -37,5 +38,34 @@ describe(`the panel's height`, () => {
         const panel = usePanelHeight(`dock`);
         receivePreferenceChange({ key: `ui-dock-terminal-height`, raw: `180` });
         expect(panel.height.value).toBe(180);
+    });
+
+    // Dragged past half its floor, the docked panel tucks into its bookmark (TerminalBookmark.vue), as the side chat does.
+    describe(`with a fold`, () => {
+        const folding = () => {
+            const tucked = ref(false);
+            const panel = usePanelHeight(`dock`, { tucked, setTucked: (now) => (tucked.value = now) });
+            return { tucked, panel };
+        };
+
+        it(`tucks past half its floor, keeping the height it comes back at`, () => {
+            const { tucked, panel } = folding();
+            panel.seamHeight.value = 300;
+            panel.seamHeight.value = TUCK_BELOW_PX - 1;
+            expect([tucked.value, panel.height.value, panel.seamHeight.value, panel.minHeight]).toEqual([true, 300, 0, 0]);
+        });
+
+        it(`comes back out when the same drag goes back up, held at its floor until it is past it`, () => {
+            const { tucked, panel } = folding();
+            panel.seamHeight.value = 10;
+            panel.seamHeight.value = TUCK_BELOW_PX;
+            expect([tucked.value, panel.height.value]).toEqual([false, MIN_HEIGHT]);
+        });
+
+        it(`stops at the floor without one`, () => {
+            const panel = usePanelHeight(`dock`);
+            panel.seamHeight.value = 10;
+            expect([panel.height.value, panel.minHeight]).toEqual([MIN_HEIGHT, MIN_HEIGHT]);
+        });
     });
 });

@@ -14678,6 +14678,7 @@
             "refreshSessions": "Recargar las sesiones",
             "restartShell": "Reiniciar la shell",
             "scrollback": "Historial, {scrollbackName}",
+            "showTerminal": "Mostrar terminal",
             "split": "Dividir",
             "splitTerminal": "Dividir el terminal",
             "tab": "Pestaña",

@@ -1,4 +1,6 @@
 import { sandboxRef } from "@intentic/extension-api";
+import { boolPreference } from "@intentic/ui/preference";
+import { computed } from "vue";
 import { useLayout } from "../../workbench/window/useLayout";
 import { closeTerminal, forceQuitTerminal, killTerminal, listTerminals, reopenTerminal, UNDO_MS } from "./terminalsQuery";
 import {
@@ -133,14 +135,38 @@ export const clearTerminalRequest = (): void => {
     requested.value = undefined;
 };
 
+/**
+ * Folded into its bookmark on the window's bottom edge (features/terminal/panel/TerminalBookmark.vue), as the side chat folds
+ * into its own on the right: the reader's own choice, made by dragging the panel's top edge past half its floor, and
+ * kept like its height. The panel stays mounted at its height, out of sight under the page, so its shells are never
+ * resized and it comes back as it was left. Only the docked panel tucks: a panel in a window of its own clears it
+ * (TerminalPanel.vue), since that window is the terminal.
+ */
+export const terminalTucked = boolPreference(`ui-terminal-tucked`, false);
+export const setTerminalTucked = (tucked: boolean): void => {
+    terminalTucked.value = tucked;
+};
+
 export function useTerminalPanel() {
     const layout = useLayout();
+    const tucked = computed(() => terminalTucked.value);
+    // Open and on screen: not folded into its bookmark. What a press that says "show me the terminal" reads.
+    const shown = computed(() => layout.terminalOpen.value && !tucked.value);
+    // Every ask to see the terminal brings it out of its bookmark too.
+    const setOpen = (open: boolean): void => {
+        if (open) {
+            setTerminalTucked(false);
+        }
+        layout.setTerminalOpen(open);
+    };
+    // Tucked, the rail tile and Ctrl+` bring it out rather than putting it further away.
+    const toggle = (): void => setOpen(!shown.value);
     const openFocused = (name: string, about?: Omit<TerminalRequest, `name`>): void => {
         // A runner's session is listed only while this browser holds it, so it is held before the panel looks for it.
         holdRunnerTerminal(name);
         // Sets `requested` before opening so an already-mounting panel observes the transition.
         requested.value = { name, ...about };
-        layout.setTerminalOpen(true);
+        setOpen(true);
     };
     // Never opens the panel: a closed one lists the session on its next open, an open one relists in place.
     const surface = (name: string): void => {
@@ -149,7 +175,7 @@ export function useTerminalPanel() {
     // Opens a new shell tab from anywhere: straight into a mounted panel, else flags the spawn for the panel that
     // setOpen brings up. `cwd` is workspace-relative; absent starts at the workspace root.
     const spawnShell = (cwd?: string): void => {
-        layout.setTerminalOpen(true);
+        setOpen(true);
         if (liveNewTab !== undefined) {
             liveNewTab(cwd);
             return;
@@ -158,8 +184,10 @@ export function useTerminalPanel() {
     };
     return {
         open: layout.terminalOpen,
-        setOpen: layout.setTerminalOpen,
-        toggle: layout.toggleTerminalVisibility,
+        shown,
+        tucked,
+        setOpen,
+        toggle,
         requested,
         surfaced,
         openFocused,

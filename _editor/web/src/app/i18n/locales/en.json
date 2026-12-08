@@ -14678,6 +14678,7 @@
             "refreshSessions": "Refresh sessions",
             "restartShell": "Restart shell",
             "scrollback": "Scrollback, {scrollbackName}",
+            "showTerminal": "Show terminal",
             "split": "Split",
             "splitTerminal": "Split terminal",
             "tab": "Tab",

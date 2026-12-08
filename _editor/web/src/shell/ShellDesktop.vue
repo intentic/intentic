@@ -293,8 +293,8 @@ const stopSectionVisits = router.afterEach((to, from, failure) => {
 });
 onUnmounted(stopSectionVisits);
 watch(
-    () => terminal.open.value,
-    (open) => open && showSection(),
+    () => terminal.shown.value,
+    (shown) => shown && showSection(),
 );
 
 // The geek metrics, read once here and handed down (LIVE_METRICS_KEY) to the board's header and cards and to the rail's

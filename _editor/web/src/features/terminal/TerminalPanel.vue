@@ -3,13 +3,14 @@ import { keyCap } from "@intentic/ui/keys";
 import { Button, ContextMenu, EmptyState, formatCount, Icon, Modal, ResizeSeam, SearchBar, type Tip, toneTint, ui, useDevice } from "@intentic/ui";
 import type { Disposable } from "@intentic/extension-api";
 import { useT } from "@intentic/ui/i18n";
-import { computed, onBeforeUnmount, onMounted, ref, watch } from "vue";
+import { computed, nextTick, onBeforeUnmount, onMounted, ref, useTemplateRef, watch } from "vue";
 import { registerBuiltin } from "../../workbench/commands/builtinCommands";
 import { commandShortcut, tipWithShortcut, withShortcut } from "../../workbench/commands/useCommands";
 import { formatChord, isApplePlatform } from "../../workbench/commands/keybindings";
 import { postTurnControl } from "../../client/sandbox/streams/turnStream";
 import { useSandbox } from "../../client/sandbox/useSandbox";
 import BackgroundProcesses from "./BackgroundProcesses.vue";
+import TerminalBookmark from "./panel/TerminalBookmark.vue";
 import TerminalStrip from "./panel/TerminalStrip.vue";
 import WorkTerminals from "./WorkTerminals.vue";
 import { useTerminalFloating } from "./terminalFloating";
@@ -18,9 +19,16 @@ import { useTerminalsQuery } from "../../models/terminal/terminalsQuery";
 import { runnerTerminalHelp } from "../../models/terminal/runnerTerminals";
 import { useChat } from "../../models/conversations/run/useChat";
 import { createTerminalTabs, type TerminalTabsSource, terminalSessionOf } from "./useTerminal";
-import { clearTerminalRequest, consumeSpawnRequest, registerTerminalSpawn, type TerminalRequest } from "../../models/terminal/useTerminalPanel";
+import {
+    clearTerminalRequest,
+    consumeSpawnRequest,
+    registerTerminalSpawn,
+    setTerminalTucked,
+    terminalTucked,
+    type TerminalRequest,
+} from "../../models/terminal/useTerminalPanel";
 import { labelFor, stripIndex } from "./panel/stripSegments";
-import { DEFAULT_HEIGHT, MIN_HEIGHT, usePanelHeight } from "./panel/usePanelHeight";
+import { DEFAULT_HEIGHT, usePanelHeight } from "./panel/usePanelHeight";
 import { usePanelWait } from "./panel/usePanelWait";
 import { useScrollbackView } from "./panel/useScrollbackView";
 import { useTerminalFind } from "./panel/useTerminalFind";
@@ -130,7 +138,38 @@ const { finding, findQuery, findInput, findLabel, runFind, findNext, findPreviou
     sessionOf: terminalSessionOf,
 });
 onBeforeUnmount(unbindFind);
-const { height, seamHeight, maxHeight } = usePanelHeight(storageKey);
+// Docked, the panel tucks into its bookmark on the window's bottom edge when its top edge is dragged past half its floor
+// (usePanelHeight.ts). Tucked, it keeps its height out of sight under the page, never resized, so its shells keep their
+// grid and it comes back as it was left; only its bookmark stands above the edge.
+const tucked = computed(() => resizable && terminalTucked.value);
+// In a window of its own the panel is the terminal, never tucked: a fold left from the docked panel would have the rail
+// tile and Ctrl+` bring it "out" rather than close it.
+watch(
+    () => floating.here.value,
+    (here) => here && setTerminalTucked(false),
+    { immediate: true },
+);
+const { height, seamHeight, minHeight, maxHeight } = usePanelHeight(storageKey, { tucked, setTucked: setTerminalTucked });
+// Tucked, the seam lies on the window's bottom edge, out of reach till the panel is back, except to the drag that tucked
+// it, which may still draw it back out.
+const seamDragging = ref(false);
+const panelEl = useTemplateRef<HTMLElement>(`panelEl`);
+const bookmark = useTemplateRef<InstanceType<typeof TerminalBookmark>>(`bookmark`);
+// Tucked from the keyboard's own place (a terminal, the strip), the keyboard follows to the bookmark rather than typing
+// into a shell no one sees.
+watch(tucked, async (now) => {
+    if (now && panelEl.value?.contains(document.activeElement)) {
+        await nextTick();
+        bookmark.value?.focus();
+    }
+});
+const untuck = async (): Promise<void> => {
+    setTerminalTucked(false);
+    await nextTick();
+    if (activeName.value !== undefined) {
+        terminalSessionOf(activeName.value)?.term.focus();
+    }
+};
 const { coarse } = useDevice();
 const { ctrlArmed, EXTRA_KEYS } = useTouchKeys(tabs.sendInput);
 // One class for the Ctrl toggle and the keys beside it, in the kit's own style (lib/ui.ts). 44px: they exist only on a
@@ -208,24 +247,38 @@ watch(
     <!-- Docked, a floor of the notification lane (laneSeat.ts): toasts stand on its top edge, never over the output being
          read, and ride up and down with it as it opens, closes or is dragged. The card fill backs the top rule: the line
          token is translucent, so over the bare canvas it vanished into the strip, where the strip's own rule reads. -->
+    <!-- Tucked, it hangs just under the page's bottom edge (the main area clips it), at the size it had. -->
     <div
-        :data-lane-floor="resizable ? `` : undefined"
-        class="term relative flex min-h-0 shrink-0 border-t border-line bg-card"
-        :class="[vertical ? 'flex-row' : 'flex-col', { 'h-full': !resizable }]"
+        ref="panelEl"
+        :data-lane-floor="resizable && !tucked ? `` : undefined"
+        class="term flex min-h-0 shrink-0 border-t border-line bg-card"
+        :class="[vertical ? 'flex-row' : 'flex-col', tucked ? 'absolute inset-x-0 bottom-0 translate-y-full' : 'relative', { 'h-full': !resizable }]"
         :style="resizable ? { height: `${height}px` } : undefined"
     >
+        <TerminalBookmark
+            v-if="tucked"
+            ref="bookmark"
+            class="absolute right-6 bottom-full"
+            :count="order.length"
+            :asking="help !== undefined"
+            @reveal="untuck"
+        />
         <!-- Seam rides the panel's top edge in flow; its negative margin gives back the height it takes. -->
         <ResizeSeam
             v-if="resizable"
             v-model="seamHeight"
             axis="y"
             pane="after"
-            :min="MIN_HEIGHT"
+            :min="minHeight"
             :max="maxHeight"
             :reset="DEFAULT_HEIGHT"
             :title="t(`ui.resizeSeam.doubleClickResets`)"
+            :class="{ 'pointer-events-none': tucked && !seamDragging }"
+            @pointerdown="seamDragging = true"
+            @pointerup="seamDragging = false"
+            @pointercancel="seamDragging = false"
         />
-        <TerminalStrip :tabs="tabs" :floating="floating" :vertical="vertical" :offers-window="offersWindow">
+        <TerminalStrip :inert="tucked || undefined" :tabs="tabs" :floating="floating" :vertical="vertical" :offers-window="offersWindow">
             <WorkTerminals />
             <BackgroundProcesses />
             <button
@@ -257,7 +310,7 @@ watch(
             </button>
         </TerminalStrip>
         <!-- Panes and the touch keys under them: always a column, whichever side the bar is on. -->
-        <div class="relative flex min-h-0 min-w-0 flex-1 flex-col">
+        <div class="relative flex min-h-0 min-w-0 flex-1 flex-col" :inert="tucked || undefined">
             <!-- Agent requests appear above the prompt they concern. -->
             <div v-if="help" :class="toneTint(`warning`, `strong`, `flex shrink-0 flex-col gap-2 border-b px-3 py-2`)">
                 <div class="flex items-start gap-2 text-xs">

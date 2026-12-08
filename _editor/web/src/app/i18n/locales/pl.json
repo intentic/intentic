@@ -13969,6 +13969,7 @@
             "refreshSessions": "Odśwież sesje",
             "restartShell": "Zrestartuj powłokę",
             "scrollback": "Historia, {scrollbackName}",
+            "showTerminal": "Pokaż terminal",
             "split": "Podziel",
             "splitTerminal": "Podziel terminal",
             "tab": "Karta",
