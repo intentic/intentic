@@ -22,6 +22,8 @@ const directory = async (): Promise<string> => {
 test(`a launch is pinned to the workspace, on a PC hosting nothing, with no setup parked, as the team's own install`, () => {
     const state = launchState(`http://127.0.0.1:4000`, `http://127.0.0.1:4000`);
     expect(JSON.parse(state.get(`last-face.json`) ?? `null`)).toBe(`workspace`);
+    // The workspace opens only where it last listed a sandbox (desktop-app state.rs `opening`).
+    expect(JSON.parse(state.get(`roster.json`) ?? `{}`).sandboxes).toHaveLength(1);
     expect(JSON.parse(state.get(`hosts-sandboxes.json`) ?? `null`)).toBe(false);
     expect(state.has(`resume-setup.json`)).toBe(true);
     expect(state.get(`resume-setup.json`)).toBeUndefined();

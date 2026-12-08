@@ -28,7 +28,7 @@ flowchart LR
   answers a Cloudflare-style 530 (the offline page with `status=http-530`, held there without reloading the 530, and
   back on the workspace once it answers, which is told `machineFace` only on a computer that hosts sandboxes); and,
   given `--editor-dist`, only the API down (the editor's own `/platform-unavailable`, left up). Each launch has its own
-  WebView2 profile (`WEBVIEW2_USER_DATA_FOLDER`), the app's decision files and `roster.json` pinned and put back, the
+  WebView2 profile (`WEBVIEW2_USER_DATA_FOLDER`), the app's decision files and `roster.json` (one sandbox listed, so the workspace opens) pinned and put back, the
   Rust side's calls sent to a dead proxy, and the names on `.test`, so nothing reaches intentic. The app's own
   WebView2 arguments are read from `scripts.rs` and kept ahead of the scenario's, since the variable replaces them
   (`outage.ts`). It quits any running copy of the app first. Deep runs only; the Linux tier's half is

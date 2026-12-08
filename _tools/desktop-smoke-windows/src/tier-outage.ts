@@ -2,8 +2,8 @@
 // which and why). Every scenario is this launch's alone: the app's decision files pinned and put back (hermetic.ts
 // `pinFiles`), a throwaway WebView2 profile (`WEBVIEW2_USER_DATA_FOLDER`), the Rust side's calls sent to a dead proxy,
 // and the workspace's address played by a local stub, so nothing reaches intentic and no signed-in profile is read or
-// written. `roster.json` is pinned absent too: a platform address the profile holds no session for reads as "nobody
-// signed in", which the app writes into it.
+// written. `roster.json` is pinned too, and put back: a platform address the profile holds no session for reads as
+// "nobody signed in", which the app writes into it, and the launch opens the workspace only where it lists a sandbox.
 // It needs the app installed (`install --keep-installed`) and quits any copy of it that runs: a running copy would take
 // this tier's launch through the single-instance plugin and never see its environment.
 
@@ -17,7 +17,7 @@ import { setTimeout as delay } from "node:timers/promises";
 import { appExecutable, appRunning, launchApp, quitApp } from "./app.js";
 import { APP_IDENTIFIER, PRODUCT_NAME } from "./constants.js";
 import type { Harness } from "./harness.js";
-import { listen, pinFiles, restore } from "./hermetic.js";
+import { listen, pinFiles, restore, ROSTER_WITH_A_SANDBOX } from "./hermetic.js";
 import {
     BROWSER_ARGS_SOURCE,
     browserArgsOf,
@@ -110,7 +110,8 @@ const runScenario = async (harness: Harness, machine: Machine, scenario: Scenari
             [`last-face.json`, JSON.stringify(`workspace`)],
             [`hosts-sandboxes.json`, JSON.stringify(false)],
             [`resume-setup.json`, undefined],
-            [`roster.json`, undefined],
+            // A sandbox listed, so the launch opens the workspace window this tier reads (hermetic.ts says why).
+            [`roster.json`, ROSTER_WITH_A_SANDBOX],
             // A test launch sends no analytics (hermetic.ts `launchState` says why).
             [`analytics-consent`, `deny`],
         ]),
