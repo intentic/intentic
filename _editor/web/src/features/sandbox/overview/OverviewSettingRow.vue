@@ -7,7 +7,9 @@ defineProps<{
     label: string;
     // The id of the row's switch, when it has one: the name then presses it.
     labelFor?: string;
-    // The name over its value rather than beside it: for a value that needs the row's whole width, an address.
+    // A value as long as an address: beside its name only once the row has room for the whole of it (28rem holds a sandbox host), over it
+    // below that, where beside it the address broke mid-host. Until 2026-12-08 it stood over its value at every width,
+    // a row's height spent on a wide card with the room to spare.
     stacked?: boolean;
 }>();
 </script>
@@ -16,8 +18,11 @@ defineProps<{
     <!-- Its own container: beside its value only where the row has 24rem, over it on a narrower one. On a phone the 7rem
          name left the value a column a word or two wide ("Sleeps when / nobody uses / it, and…", seven lines), and at
          20rem a row with a switch still left its sentence 10rem, three lines (2026-12-05). -->
-    <div class="@container/setting flex min-w-0 flex-wrap gap-x-3 py-1" :class="stacked ? `items-center` : `items-start`">
-        <dt class="shrink-0 text-xs text-subtle" :class="stacked ? `basis-full pt-1` : `basis-full pt-1 @sm/setting:w-28 @sm/setting:basis-auto @sm/setting:py-1`">
+    <div class="@container/setting flex min-w-0 flex-wrap items-start gap-x-3 py-1">
+        <dt
+            class="shrink-0 basis-full pt-1 text-xs text-subtle"
+            :class="stacked ? `@md/setting:w-28 @md/setting:basis-auto @md/setting:py-1` : `@sm/setting:w-28 @sm/setting:basis-auto @sm/setting:py-1`"
+        >
             <label v-if="labelFor" :for="labelFor" class="cursor-pointer">{{ label }}</label>
             <template v-else>{{ label }}</template>
         </dt>
