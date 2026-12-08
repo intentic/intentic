@@ -574,12 +574,21 @@ flowchart LR
   pinned and from its apps' menu, the setup that opens This computer at Sandbox windows
   (`intentic://shell?open=device&card=screen`, only in an app that says `osDock`). Anywhere else it is the sandbox's
   logo and name, one press into its agents from wherever the reader is.
-  That screen has no browser, so Google's sign-in, which the app otherwise hands to one, cannot be finished there:
+  The pinned sandbox's browser is the screen's browser (2026-12-08, `shell/os/osLinks.ts`): the app hands every web link
+  out of it to this page as the cancelable `intentic-os-open-url` event, which the dock claims, then asks the sandbox
+  which app a link opens in (`system.screenApps` `browser`, the dock's reading while it is under 30 s old) and starts it
+  on the address (`system.launchScreenApp` with `url`), a new tab in a running one. Where that cannot happen (nothing
+  pinned, the sandbox elsewhere or shared below maintainer, not let draw here, no browser, a refused start) the link
+  opens on the app's link card (`intentic://shell?peek=<page>`), with a notice only where it helps: always for a
+  failure, once per sandbox for one not let draw here (with the setup press), and the rest only when the reader pressed
+  the card's Open in browser.
+  That screen has no system browser, so Google's sign-in, which the app otherwise hands to one, cannot be finished there:
   every sign-in surface the app draws (the dialog, `/login`, an invite, the sandbox's sign-in wall) offers the
   emailed code alone, and says why Google is not there when the platform offers it (`client/auth/waysIn.ts`); the
   emailed code is shown even by a platform that says it offers Google only. A sandbox's no-access gate offers Try again
   rather than Switch Google account, and adding an account and Settings' Link Google are not offered there.
-  A link out of the app opens on the app's own link card over it (the desktop app's `windows/link_card.rs`).
+  The sign-in's page, and a link the pinned sandbox's browser cannot take, open on the app's own link card over it (the
+  desktop app's `windows/link_card.rs`).
 - **On a phone.** `ShellMobile.vue` shows one screen at a time, and has no tab bar. The first screen is the agents
   board of the sandbox open last (Home's list of sandboxes only with none open yet; `rootLanding`), with the desktop's
   rail down its left

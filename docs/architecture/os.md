@@ -293,20 +293,75 @@ avatar, moves nothing when raised that way. While any of these panels is up, no 
 except on the panel itself: the panel is what the reader asked for, and a sign's panel is a window over the page, so a
 label the page drew where it hangs would land under it (the owner had seen exactly that).
 
-There is no web browser on the screen (2026-12-05). Chromium was the desktop edition's largest package (440 MB of the
-1.5 GB the edition added to the server image), there for the owner's own browsing and for what the app hands a browser.
-A link out of the app now opens on the app's own link card, a small window over the app with the page's title and
-address, Back and Close ([link_card.rs](../../_editor/desktop-app/src-tauri/src/windows/link_card.rs)); it downloads
-nothing and opens a popup in its own place. Signing in on this screen is by emailed code (or a passkey): Google refuses
-to sign in inside an embedded webview, and there is no browser to hand that sign-in to.
+There is no system browser on the screen (2026-12-05). Chromium was the desktop edition's largest package (440 MB of
+the 1.5 GB the edition added to the server image), there for the owner's own browsing and for what the app hands a
+browser. Signing in to Intentic on this screen is by emailed code (or a passkey): Google refuses to sign in inside an
+embedded webview, and the sign-in has to come back to the app, which a browser in a sandbox cannot do.
+
+The pinned sandbox's browser is the screen's browser (2026-12-08, the owner: Intentic OS should feel like the reader
+"does not need a browser at all"). A web link out of the app, from a chat, a page or a card, opens as a new tab in the
+browser of the sandbox pinned to the bar, a real Chromium with the owner's own sign-ins, extensions and downloads,
+rather than in a second engine of the app's. The app hands the address to the workspace's page
+([shell/browser.rs](../../_editor/desktop-app/src-tauri/src/shell/browser.rs)), which asks that sandbox which app a link
+opens in (`system.screenApps` `browser`) and starts it on the address (`system.launchScreenApp` with `url`;
+[osLinks.ts](../../_editor/web/src/shell/os/osLinks.ts), the daemon's
+[screen-apps.ts](../../_sandbox/sandbox/src/desktop/screen-apps.ts)); a running Chromium takes it as a new tab. Opening is
+one verb: a file, a preview and a page all open in the owner's own sandbox. Three decisions keep it so:
+
+- **There is no tab strip of the shell's own.** The browser keeps Chromium's tabs, history, bookmarks and settings.
+  Drawing them in the shell would mean rebuilding a browser's interface, the long tail that sends people back to a
+  browser of their own.
+- **Its files are the workspace's.** A download lands in the workspace's `Downloads/` folder without asking where, and
+  an upload's file chooser opens on the workspace with Downloads beside it (`bin/on-screen`, the
+  [sandbox README](../../_sandbox/sandbox/README.md)). The folder ignores itself (a `.gitignore` of `*`), so a
+  repository at the workspace root never picks a download up, and the explorer lists it all the same
+  (`features/workspace/explorer/explorerFilter.ts` `isDownload`).
+- **The link card is a quick look, not the browser.** It stays for what cannot go to a sandbox: the app's own sign-in,
+  which comes back as an `intentic://` link (shell.rs `peek_link`), and any link while no sandbox is pinned, the pinned
+  one runs on another computer or may not draw here, it has no browser, or its start fails. The card's Open in browser
+  hands its page over ([link_card.rs](../../_editor/desktop-app/src-tauri/src/windows/link_card.rs)). The card
+  downloads nothing and opens a popup in its own place.
+
+What that browser is, measured on 2026-12-08 in the sandbox's own Chromium (Playwright 1.64.1's build, Google Chrome for
+Testing 156.0.8078.4, on the sandbox's desktop):
+
+- **What works.** Widevine answers (`requestMediaKeySystemAccess("com.widevine.alpha")`, software-secure only, so
+  streaming sites that require hardware DRM play at lower resolution or not at all; no service was tried). The Chrome Web
+  Store offers to install extensions (uBlock Origin Lite's install prompt came up; the store also shows a "switch to
+  Chrome" nudge). Chrome for Testing opens every window under a bar saying it is for automated testing only, and one
+  warning against `--no-sandbox`; `on-screen` passes `--disable-infobars` and `--test-type`, which take both away.
+- **What does not.** Passkeys: there is no platform authenticator (`isUserVerifyingPlatformAuthenticatorAvailable()` is
+  false), and a security key or a phone over Bluetooth has no way into the container. Printing: the image has no CUPS,
+  so Save as PDF is all there is. Saved passwords sit in the profile without a keyring (libsecret is installed, no
+  keyring daemon runs), so anything in the sandbox can read them. Notifications from a page have no way to the
+  screen's notification daemon (not tried). Signing in to Chromium itself, for sync, is not offered by this build.
+- **What it costs in safety.** Chrome for Testing does not update itself: it moves only when the sandbox image moves
+  Playwright's pin, so the owner's everyday browser is as current as their last image. It runs as root with
+  `--no-sandbox`, so Chromium's own sandbox is off and the container (and Kata, once it is the default) is the only wall
+  between a page that breaks the renderer and the sandbox's workspace, credentials and agents.
+
+So "you do not need a browser" is not yet a claim to make in public: passkeys and the update lag are the two that would
+make someone install one. Neither the site nor the marketing makes it (checked 2026-12-08).
 
 A sandbox's own browser is another matter (2026-12-07). A Chromium-family browser that a sandbox shows on the screen
 (its own Chromium is among its apps pinned to the bar) keeps a profile in the sandbox's workspace and opens a DevTools port on the
 sandbox's loopback. So the sandbox's agent can drive the very window the owner sees, by ref, with the `web` tools'
 `browser_connect`, while the owner uses it too: the agent can open a page there, fill a form, or finish what the owner
 started. Nothing else on the screen can be read or driven from a sandbox. The port reaches that browser inside the
-sandbox, never the compositor, and its window wears the amber frame like any other. What the owner signs into there,
-the agent can act as, which is why it is a sandbox's browser and not the system's.
+sandbox, never the compositor, and its window wears the amber frame like any other.
+
+Since that browser became the owner's everyday one (2026-12-08), holding their bank and their mail, agents are off in it
+until the owner allows a site. `browser_connect` tells it apart by its `_on-screen-` profile and attaches only through a
+site filter the daemon runs in front of its DevTools port
+([screen-browser-gate.ts](../../_sandbox/sandbox/src/browser/tools/apps/screen-browser-gate.ts),
+[site-filter-proxy.ts](../../_sandbox/sandbox/src/browser/tools/apps/site-filter-proxy.ts)): the agent sees only the
+tabs on sites the owner listed in Sandbox ▸ Access ▸ Allowed, "Agents in your browser", and the blank tabs it opens; any
+other site is refused with a sentence saying where the owner allows it; a tab that leaves the list is taken out of its
+reach; browser-wide reads (all cookies, storage, downloads, permissions) are refused; and each page it holds wears a
+marker the owner sees. The list is the owner's alone to write (no agent, panel or extension token reaches its route),
+and a pause takes everything at once. It is a consent gate on the agent's tools, not a wall: agents run as root in the
+same container as the profile, so one set on getting around it could read the profile from disk or dial the port
+itself. A wall would be keeping agents with a shell out of the sandbox the owner browses in, which a role can do today.
 
 With no internet the app shows its own copy of the editor and reaches each sandbox on its loopback port with a session
 the machine mints through `docker exec`. The daemon accepts that because whoever holds the machine is root over the
@@ -455,6 +510,19 @@ flags and the service.
   opens the platform's `/desktop-auth` page on the link card, which cannot tell it is there and still offers Google,
   whose sign-in refuses the card; its emailed-code link is the way through, untried on a real screen.
 - The link card has not been opened on a real Intentic OS screen yet: its tests are the app's own.
+- Links opening in the pinned sandbox's browser (2026-12-08) are held by unit tests in the app's Rust (the door, the
+  `peek` link from the app's own pages only), the page (`osLinks.test.ts`: each fallback to the card) and the daemon (a
+  url launch, a refused one, a running Chromium taking the url and ending at once), and `on-screen`'s downloads and
+  chooser settings by tests against stand-in profiles. Never on a screen. Unchecked there: a running Chromium on another
+  Space taking the new tab without coming to the reader (the app cannot tell which of a sandbox's windows is its
+  browser, sway's security context naming only the sandbox), Chromium's Wayland handover of a url to the running
+  instance, the GTK chooser reading the bookmarks, and a download landing in `Downloads/` as set.
+- The site filter in front of the owner's browser (2026-12-08) is held by tests against a fake CDP browser, never a real
+  Chromium under Playwright: auto-attach, popups, out-of-process frames and the marker drawing are unchecked. Known
+  holes, by design of a proxy: a cross-origin frame Chromium keeps in the page's own process is reachable through the
+  page's session, a navigation the owner starts can be read for a moment before the filter cuts the tab, and a site is a
+  host and its subdomains with no public-suffix list (`github.io` covers every Pages site). The "Agents in your browser"
+  card has not been looked at in a browser.
 - The bar's panels were looked at only in a browser, with the app's IPC answered from a fixture. What puts one under
   its sign is unverified on a screen: sway showing it from its scratchpad and moving it in one command, a floating
   window keeping its top-left as the page resizes it, and the focus loss that puts it away.

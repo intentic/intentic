@@ -1,5 +1,6 @@
 import { refuse } from "@intentic/contract-serve";
 import type { ScreenApps } from "@intentic/sandbox-contract/schemas/screen-apps";
+import { type ScreenBrowserAccess, screenBrowserSite } from "@intentic/sandbox-contract/schemas/screen-browser";
 import type { Info } from "@intentic/sandbox-contract/schemas/system";
 import { closeOwnBrowser, closeOwnTab, OWN_SESSION, openOwnBrowser, ownSession } from "../../browser";
 import { DESK_SANDBOX_NAME } from "../../fixture/desk";
@@ -31,9 +32,25 @@ const info: Info = {
     updateAvailable: false,
 };
 
+// The sites the visitor, as the owner, lets agents use in the browser shown on their screen (Access ▸ Allowed, "Agents in
+// your browser"): two allowed a while ago, so the list and its pause are seen; a write lasts the visit.
+let screenBrowserAccess: ScreenBrowserAccess = {
+    paused: false,
+    sites: [
+        { site: `github.com`, addedAt: new Date(Date.now() - 3 * 86_400_000).toISOString() },
+        { site: `docs.stripe.com`, addedAt: new Date(Date.now() - 26 * 3_600_000).toISOString() },
+    ],
+};
+const writeScreenBrowserAccess = (paused: boolean, typed: readonly string[]): ScreenBrowserAccess => {
+    const added = new Map(screenBrowserAccess.sites.map((entry) => [entry.site, entry.addedAt]));
+    const sites = [...new Set(typed.map(screenBrowserSite).filter((site): site is string => site !== undefined))];
+    screenBrowserAccess = { paused, sites: sites.map((site) => ({ site, addedAt: added.get(site) ?? new Date().toISOString() })) };
+    return screenBrowserAccess;
+};
+
 // THE APPS THIS SANDBOX CAN SHOW ON ITS OWNER'S SCREEN, for Intentic OS's launcher (the editor's shell/os/OsLauncher.vue):
 // a browser its agent can drive, a few desktop apps with icons of their own, one with none, and one that ends as it starts
-// (an X11-only app finds no display there), so the launcher's refusal is seen too.
+// (an X11-only app finds no display there), so the launcher's refusal is seen too. A web link opens in the browser.
 const appIcon = (ground: string, glyph: string): string =>
     `data:image/svg+xml,${encodeURIComponent(`<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 48 48"><rect x="4" y="4" width="40" height="40" rx="10" fill="${ground}"/>${glyph}</svg>`)}`;
 const screenApps: ScreenApps = {
@@ -47,6 +64,7 @@ const screenApps: ScreenApps = {
         { id: `org.inkscape.Inkscape`, name: `Inkscape`, note: `Vector Graphics Editor`, drivable: false, icon: null },
         { id: `display-im7.q16`, name: `ImageMagick (color depth=q16)`, note: `Display and edit image files`, drivable: false, icon: null },
     ],
+    browser: `_browser`,
 };
 
 export const systemDoors = {
@@ -136,7 +154,11 @@ export const systemDoors = {
     // The sandbox's own desktop, drawn and streamed in the page (desktop.ts): up, with its windows.
     desktop: () => desktopState(),
     screenApps: () => screenApps,
-    launchScreenApp: async ({ id }) => {
+    launchScreenApp: async ({ id, url }) => {
+        const app = screenApps.apps.find((each) => each.id === id);
+        if (url !== undefined && app !== undefined && !app.drivable) {
+            return refuse(`${app.name} doesn't open web pages: a link opens in this sandbox's browser.`, 400);
+        }
         await new Promise((resolve) => setTimeout(resolve, 600));
         return id === `display-im7.q16`
             ? refuse(`ImageMagick (color depth=q16) ended as it started: display-im7.q16: unable to open X server \`' @ error/display.c/DisplayImageCommand/412.`, 502)
@@ -146,4 +168,6 @@ export const systemDoors = {
     // The owner's say over taking updates by itself, and a release not to offer again (daemon/updates.ts).
     autoUpdate: (input) => configureAutoUpdate(input),
     skipUpdate: ({ version }) => skipRelease(version),
+    screenBrowserAccess: () => screenBrowserAccess,
+    setScreenBrowserAccess: ({ paused, sites }) => writeScreenBrowserAccess(paused, sites),
 } satisfies Doors<`system`>;

@@ -2,9 +2,10 @@ import { invoke } from "@tauri-apps/api/core";
 import { t } from "@intentic/ui/i18n";
 
 // THE LINK CARD'S STRIP, IN THE READER'S WORDS (src-tauri/src/windows/link_card.rs builds the card, LinkCard.vue draws
-// the strip). On Intentic OS's screen, which has no browser, a web page a link out of the app asked for opens on a card
-// of the app's own: this strip over the page, saying what the page is and where, with Back and Close. The page under it
-// is another webview, remote and granted nothing; the strip only hears about it from the app. Pure but for the one call.
+// the strip). On Intentic OS's screen a web link opens in the docked sandbox's own browser (src-tauri/src/shell/browser.rs)
+// and, while it cannot, or for the app's own sign-in, on a card of the app's own, a quick peek: this strip over the page,
+// saying what the page is and where, with Back, Open in browser while a sandbox is docked, and Close. The page under it is
+// another webview, remote and granted nothing; the strip only hears about it from the app. Pure but for the one call.
 
 /** What the app tells the strip (link_card.rs `Shown`), on `window.__INTENTIC_LINK__` and again at each change. */
 export interface LinkShown {
@@ -14,6 +15,8 @@ export interface LinkShown {
     /** Whether Back goes anywhere. */
     readonly back: boolean;
     readonly loading: boolean;
+    /** Whether a sandbox is docked whose browser could take the page (Open in browser). Absent from an app before it. */
+    readonly browser?: boolean;
 }
 
 /** The event the app announces a change with, after setting `window.__INTENTIC_LINK__` (link_card.rs `told_script`). */
@@ -62,5 +65,6 @@ export const secure = (url: string): boolean => url.startsWith(`https:`);
 /** The lock's words, for its tooltip and for a reader who cannot see it. */
 export const securityWords = (url: string): string => (secure(url) ? t(`desktop.link.secure`) : t(`desktop.link.notSecure`));
 
-/** Back a page, or close the card: the strip's two presses (link_card.rs `link_card_act`, granted to the strip alone). */
-export const linkCardAct = (act: `back` | `close`): Promise<void> => invoke(`link_card_act`, { act });
+/** Back a page, hand it to the docked sandbox's browser and close the card, or close it: the strip's presses
+ *  (link_card.rs `link_card_act`, granted to the strip alone). */
+export const linkCardAct = (act: `back` | `browser` | `close`): Promise<void> => invoke(`link_card_act`, { act });

@@ -2,7 +2,11 @@ import { createServer, type Server } from "node:http";
 import { freePort } from "@intentic/base/fs";
 import { z } from "zod";
 import type { RpcMessage } from "../../../agent/tools/turn-mounts.js";
+import { WORKSPACE_ROOT } from "@intentic/constants";
+import type { ScreenBrowserAccess } from "@intentic/sandbox-contract/schemas/screen-browser";
 import { type AppEndpoint, appAttachmentOf, appEndpointOf, type AttachRouter, createAppAttachment, drivesApp, ownBrowserReason, probeApp } from "./app-attach.js";
+import { onScreenBrowserOf, type ScreenBrowserGate } from "./screen-browser-gate.js";
+import type { SiteFilterOptions } from "./site-filter-proxy.js";
 
 // browser_connect's own decisions, with no browser: what an endpoint may be, which listeners are the sandbox's own
 // browsers, what a DevTools door answering wrongly is told, and where calls go while an app is attached.
@@ -224,5 +228,168 @@ describe("an attached app", () => {
         const inert = appAttachmentOf(undefined);
         expect(inert.tools(listed)).toEqual(listed);
         expect(inert.owner()).toBeUndefined();
+    });
+});
+
+// The owner's own browser on their screen: bin/on-screen starts it with a `_on-screen-<browser>` profile under the
+// sandbox's browser profiles, and it holds whatever they sign into, so it is attached only through the site filter
+// (site-filter-proxy.ts, tested on its own against a fake browser) and only once the owner allowed a site.
+const PROFILES = `${WORKSPACE_ROOT}/.intentic/local/browser`;
+const ON_SCREEN = [`/usr/lib/chromium/chromium --remote-debugging-port=9333 --user-data-dir=${PROFILES}/_on-screen-chromium about:blank`, "bash /opt/sandbox/bin/on-screen chromium"];
+const FILTER_SOCKET = "ws://127.0.0.1:1/devtools/browser/filter";
+
+// The owner's list as given, a watcher the test can fire, and a stand-in filter recording how it was started.
+const screenGate = (access: ScreenBrowserAccess, failing?: string) => {
+    const listeners = new Set<(next: ScreenBrowserAccess) => void>();
+    const started: SiteFilterOptions[] = [];
+    const pending: string[] = [];
+    const counts = { rechecks: 0, closed: 0 };
+    const gate: ScreenBrowserGate = {
+        profilesDir: PROFILES,
+        marker: "An agent of test-sandbox is using this page",
+        sites: {
+            get: async () => access,
+            watch: (listener) => {
+                listeners.add(listener);
+                return () => listeners.delete(listener);
+            },
+        },
+        startFilter: async (options) => {
+            if (failing !== undefined) {
+                throw new Error(failing);
+            }
+            started.push(options);
+            return {
+                endpoint: FILTER_SOCKET,
+                recheck: () => (counts.rechecks += 1),
+                notes: () => pending.splice(0),
+                close: async () => {
+                    counts.closed += 1;
+                },
+            };
+        },
+    };
+    return { gate, listeners, started, pending, counts };
+};
+const allowing = (...sites: string[]): ScreenBrowserAccess => ({ paused: false, sites: sites.map((site) => ({ site, addedAt: "2026-12-08T10:00:00.000Z" })) });
+
+describe("the owner's own browser", () => {
+    it("is told apart by an on-screen profile under the sandbox's browser profiles, and nothing else", () => {
+        expect(onScreenBrowserOf(ON_SCREEN, PROFILES)).toBe("chromium");
+        expect(onScreenBrowserOf([`chrome --user-data-dir ${PROFILES}/_on-screen-chrome/ --remote-debugging-port=0`], PROFILES)).toBe("chrome");
+        expect(onScreenBrowserOf([`chrome --user-data-dir=${PROFILES}/../browser/_on-screen-chrome`], PROFILES)).toBe("chrome");
+        for (const other of [
+            ["electron /app --remote-debugging-port=9222"],
+            [`chrome --user-data-dir=/tmp/_on-screen-chrome`],
+            [`chrome --user-data-dir=${PROFILES}/_own`],
+            [`chrome --user-data-dir=${PROFILES}/work-account`],
+            [`chrome --user-data-dir=${PROFILES}`],
+            // Only the listener's own command line counts, not an ancestor's.
+            ["electron /app --remote-debugging-port=9222", `chrome --user-data-dir=${PROFILES}/_on-screen-chromium`],
+        ]) {
+            expect(onScreenBrowserOf(other, PROFILES)).toBeUndefined();
+        }
+    });
+
+    it("is refused, naming where the owner allows sites, with no gate, no site allowed, agents paused, or a filter that cannot start", async () => {
+        const door = await appDoor();
+        const connect = callOf("browser_connect", { endpoint: String(door.port) });
+        const router = fakeRouter();
+        const attached: string[] = [];
+        const attach = async (socket: string): Promise<{ readonly refusal: string }> => {
+            attached.push(socket);
+            return { refusal: "unused" };
+        };
+        // A router built with no gate behaves as before for every app but this one.
+        const ungated = createAppAttachment({ attach, commandsOf: async () => ON_SCREEN });
+        expect(said(await ungated.handle(connect, router))).toContain("cannot ask which sites the owner lets agents use");
+
+        const empty = screenGate({ paused: false, sites: [] });
+        const answer = await createAppAttachment({ attach, commandsOf: async () => ON_SCREEN, screenBrowser: empty.gate }).handle(connect, router);
+        expect(ResultSchema.parse(answer?.result).isError).toBe(true);
+        expect(said(answer)).toContain("they have not let agents use any site in it yet");
+        expect(said(answer)).toContain('Sandbox ▸ Access ▸ Allowed ("Agents in your browser")');
+        expect(said(answer)).toContain("Do not retry");
+        expect(empty.started).toEqual([]);
+
+        const paused = screenGate({ ...allowing("github.com"), paused: true });
+        expect(said(await createAppAttachment({ attach, commandsOf: async () => ON_SCREEN, screenBrowser: paused.gate }).handle(connect, router))).toContain("The owner has paused agents in their own browser");
+        expect(paused.started).toEqual([]);
+
+        const broken = screenGate(allowing("github.com"), "socket hang up");
+        expect(said(await createAppAttachment({ attach, commandsOf: async () => ON_SCREEN, screenBrowser: broken.gate }).handle(connect, router))).toContain("did not answer on its DevTools socket (socket hang up)");
+
+        expect(router.lines).toEqual([]);
+        expect(attached).toEqual([]);
+    });
+
+    it("is driven through the filter on the owner's sites, follows their list, tells the agent what was taken away, and stops the filter on detach", async () => {
+        const door = await appDoor();
+        const key = `app@127.0.0.1:${String(door.port)}`;
+        const screen = screenGate(allowing("github.com", "docs.rs"));
+        const attached: string[] = [];
+        const attach = async (socket: string): Promise<{ readonly refusal: string }> => {
+            attached.push(socket);
+            return { refusal: "unused" };
+        };
+        const attachment = createAppAttachment({ attach, commandsOf: async () => ON_SCREEN, screenBrowser: screen.gate });
+        const router = fakeRouter();
+
+        const connected = said(await attachment.handle(callOf("browser_connect", { endpoint: String(door.port) }), router));
+        expect(connected).toMatch(/^### Connected\nThe browser_\* tools on this server now drive the owner's own browser \(Electron 45\.5\.0\)/);
+        expect(connected).toContain("for the sites they let agents use: github.com, docs.rs");
+        expect(connected).toContain("the owner sees a marker on each page you hold");
+        await attachment.prepare(key);
+        // The backend connects to the filter, which alone holds the browser's own socket.
+        expect(attached).toEqual([FILTER_SOCKET]);
+        expect(screen.started).toHaveLength(1);
+        const options = screen.started[0];
+        expect(options?.upstream).toBe(socketOf(door));
+        expect(options?.marker).toBe("An agent of test-sandbox is using this page");
+        expect(options?.policy()).toEqual({ paused: false, sites: ["github.com", "docs.rs"] });
+        expect(options?.refusal("bank.example")).toContain("bank.example is not one of the sites the owner lets agents use");
+
+        // The owner's change reaches the running filter at once.
+        for (const listener of screen.listeners) {
+            listener({ ...allowing("github.com"), paused: true });
+        }
+        expect(options?.policy()).toEqual({ paused: true, sites: ["github.com"] });
+        expect(screen.counts.rechecks).toBe(1);
+
+        // What the filter has to say goes before the next answer, once.
+        const answer: RpcMessage = { jsonrpc: "2.0", id: 9, result: { content: [{ type: "text", text: "### Page state" }] } };
+        screen.pending.push("A page you held in the owner's browser went to bank.example, so it was taken out of your reach.");
+        expect(said(attachment.noted(answer))).toBe("A page you held in the owner's browser went to bank.example, so it was taken out of your reach.\n### Page state");
+        expect(attachment.noted(answer)).toBe(answer);
+        const failed: RpcMessage = { jsonrpc: "2.0", id: 9, error: { code: -32_000, message: "gone" } };
+        screen.pending.push("note");
+        expect(attachment.noted(failed)).toBe(failed);
+
+        expect(said(await attachment.handle(callOf("browser_disconnect"), router))).toMatch(/^### Disconnected/);
+        expect(screen.counts.closed).toBe(1);
+        expect(screen.listeners.size).toBe(0);
+
+        // Connected again, it starts over from the list as it stands; the turn's end stops it too.
+        await attachment.handle(callOf("browser_connect", { endpoint: String(door.port) }), router);
+        expect(screen.started).toHaveLength(2);
+        attachment.close();
+        expect(screen.counts.closed).toBe(2);
+        expect(screen.listeners.size).toBe(0);
+    });
+
+    it("leaves every other app as it was, gate or no gate", async () => {
+        const door = await appDoor();
+        const screen = screenGate(allowing("github.com"));
+        const attached: string[] = [];
+        const attach = async (socket: string): Promise<{ readonly refusal: string }> => {
+            attached.push(socket);
+            return { refusal: "unused" };
+        };
+        const attachment = createAppAttachment({ attach, commandsOf: async () => ["electron /app --remote-debugging-port=9222"], screenBrowser: screen.gate });
+        const connected = said(await attachment.handle(callOf("browser_connect", { endpoint: String(door.port) }), fakeRouter()));
+        expect(connected).toMatch(/now drive Electron 45\.5\.0 at 127\.0\.0\.1:\d+ \(1 window\)/);
+        await attachment.prepare(`app@127.0.0.1:${String(door.port)}`);
+        expect(attached).toEqual([socketOf(door)]);
+        expect(screen.started).toEqual([]);
     });
 });

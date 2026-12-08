@@ -29,7 +29,20 @@ export const ScreenAppsSchema = z.object({
     reason: z.string().nullable(),
     // Listed whether or not it may draw, so a launcher can say what it would offer.
     apps: z.array(ScreenAppSchema),
+    // THE OWNER'S BROWSER IN THIS SANDBOX (2026-12-08): the id of the app a web link opens in when Intentic OS hands one
+    // to this sandbox (the sandbox in the dock): its first drivable browser, the sandbox's own Chromium where nothing
+    // else is installed. Null when it has none, and the link opens on the app's own link card instead.
+    browser: z.string().regex(SCREEN_APP_ID_PATTERN).nullable(),
 });
 export type ScreenApps = z.infer<typeof ScreenAppsSchema>;
 
 export const ScreenAppIdParamSchema = z.object({ id: z.string().regex(SCREEN_APP_ID_PATTERN) });
+
+// A web page to open: http or https only, so nothing a launch is handed reads as a local file or a browser flag.
+export const ScreenUrlSchema = z.url({ protocol: /^https?$/ });
+
+export const ScreenAppLaunchSchema = ScreenAppIdParamSchema.extend({
+    // The page the app opens; only a drivable app (a browser) takes one.
+    url: ScreenUrlSchema.optional(),
+});
+export type ScreenAppLaunch = z.infer<typeof ScreenAppLaunchSchema>;

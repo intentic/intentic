@@ -1,7 +1,7 @@
 import { access, constants, mkdir, open, readdir, readFile, stat } from "node:fs/promises";
 import { homedir, tmpdir } from "node:os";
 import { basename, dirname, extname, isAbsolute, join, relative } from "node:path";
-import type { ScreenApp, ScreenApps } from "@intentic/sandbox-contract/schemas/screen-apps";
+import { type ScreenApp, type ScreenApps, ScreenUrlSchema } from "@intentic/sandbox-contract/schemas/screen-apps";
 import { undefinedIfMissing } from "@intentic/base/errors";
 import { readTextIfExists } from "@intentic/base/fs";
 import { spawnAs } from "../workload/workload-class.js";
@@ -219,16 +219,18 @@ const launchables = async (place: ScreenAppsPlace): Promise<Launchable[]> => {
     return own === undefined ? listed : [await ownBrowserLaunchable(own), ...listed];
 };
 
-/** What the launcher lists for this sandbox. */
-export const listScreenApps = async (place: ScreenAppsPlace): Promise<ScreenApps> => ({
-    ...(await screenDrawing(place.socket)),
-    apps: (await launchables(place)).map((entry) => entry.app),
-});
+/** What the launcher lists for this sandbox, and the browser a web link opened anywhere on the OS goes to: the first
+ *  drivable app listed, so the sandbox's own Chromium whenever it is offered, since it is listed first. */
+export const listScreenApps = async (place: ScreenAppsPlace): Promise<ScreenApps> => {
+    const apps = (await launchables(place)).map((entry) => entry.app);
+    return { ...(await screenDrawing(place.socket)), apps, browser: apps.find((app) => app.drivable)?.id ?? null };
+};
 
-/** Why a launch did not happen: the sandbox may not draw, no such app, or the app ended at once. */
+/** Why a launch did not happen: the sandbox may not draw, no such app, a web page handed to an app that is no browser,
+ *  or the app ended at once. */
 export class ScreenAppRefusal extends Error {
     constructor(
-        readonly kind: "cannotDraw" | "unknown" | "failed",
+        readonly kind: "cannotDraw" | "unknown" | "notBrowser" | "failed",
         message: string,
     ) {
         super(message);
@@ -253,8 +255,11 @@ const lastWords = (log: string): string =>
  * Starts one of this sandbox's apps on the owner's screen through `on-screen`, in its own process group so it outlives
  * a daemon restart, as an app the owner opened should. Settles once it has kept running past the first moment, or ended
  * cleanly within it (a browser handing its window to the one already open); throws a ScreenAppRefusal otherwise.
+ * With a url, a drivable browser opens that page: it is the last argument, after every flag on-screen adds, and a
+ * Chromium already running on that profile takes it as a new tab while the process started for it ends at once with 0,
+ * which is the clean hand-over above. Any other app is refused one.
  */
-export const launchScreenApp = async (place: ScreenAppsPlace, id: string): Promise<void> => {
+export const launchScreenApp = async (place: ScreenAppsPlace, id: string, url?: string): Promise<void> => {
     const drawing = await screenDrawing(place.socket);
     if (!drawing.drawing) {
         throw new ScreenAppRefusal("cannotDraw", drawing.reason ?? "");
@@ -262,6 +267,13 @@ export const launchScreenApp = async (place: ScreenAppsPlace, id: string): Promi
     const app = (await launchables(place)).find((entry) => entry.app.id === id);
     if (app === undefined) {
         throw new ScreenAppRefusal("unknown", `No app ${id} is installed in this sandbox.`);
+    }
+    if (url !== undefined && !app.app.drivable) {
+        throw new ScreenAppRefusal("notBrowser", `${app.app.name} doesn't open web pages: a link opens in this sandbox's browser.`);
+    }
+    // The route's schema has said so already; checked here too, since this becomes an argument the browser reads.
+    if (url !== undefined && !ScreenUrlSchema.safeParse(url).success) {
+        throw new ScreenAppRefusal("notBrowser", "Only an http or https link opens in this sandbox's browser.");
     }
     // Kept after the start, for whoever wants to know why an app went away later.
     const logs = join(tmpdir(), "intentic-screen-apps");
@@ -271,7 +283,7 @@ export const launchScreenApp = async (place: ScreenAppsPlace, id: string): Promi
     const log = await open(logPath, "w");
     const child = await (async () => {
         try {
-            return spawnAs({ class: "panel" }, place.onScreen, [...app.argv], { detached: true, stdio: ["ignore", log.fd, log.fd] });
+            return spawnAs({ class: "panel" }, place.onScreen, url === undefined ? [...app.argv] : [...app.argv, url], { detached: true, stdio: ["ignore", log.fd, log.fd] });
         } finally {
             await log.close();
         }

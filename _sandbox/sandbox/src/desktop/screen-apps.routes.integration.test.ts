@@ -8,7 +8,7 @@ import { call } from "@orpc/server";
 import type { OrpcContext } from "../app-env.js";
 import { errorCode } from "../harness/route-client.testing.js";
 import { createScreenAppsRoutes } from "./screen-apps.routes.js";
-import { OWN_BROWSER_APP, type ScreenAppsPlace } from "./screen-apps.js";
+import { launchScreenApp, OWN_BROWSER_APP, ScreenAppRefusal, type ScreenAppsPlace } from "./screen-apps.js";
 
 /* What Intentic OS's launcher reads from a sandbox and the press that starts one of its apps, over a sandbox of fixture
    files: the desktop entries of a user, a Flatpak export and the system, their icons, a screen socket that is there or
@@ -41,6 +41,8 @@ case "$1" in
     */refused) echo "on-screen: refusing --ignore-gpu-blocklist: it overrides the browser's GPU safety list." >&2; exit 64 ;;
     */handed-over) exit 0 ;;
 esac
+# A browser already running on its profile takes the link as a new tab, and the process started for it ends at once.
+case "$2" in https://handed.example/*) exit 0 ;; esac
 exec sleep 30
 `,
 );
@@ -133,6 +135,8 @@ test("lists the apps a launcher shows, each with its icon, the sandbox's own Chr
         { id: "refused", name: "Refused", note: null, icon: null, drivable: false },
         { id: "kde-viewer", name: "Viewer", note: null, icon: null, drivable: false },
     ]);
+    // A web link goes to the first browser listed: the sandbox's own, ahead of the Flatpak's Brave.
+    expect(off.browser).toBe(OWN_BROWSER_APP);
     await drawing(true);
     expect(await call(routes.screenApps, undefined, { context })).toMatchObject({ drawing: true, reason: null });
 });
@@ -144,9 +148,14 @@ test("an SVG icon is carried as one, and a Chromium with an entry of its own is 
     expect(listed.apps.filter((app) => app.name === "Chromium")).toEqual([
         { id: "chromium", name: "Chromium", note: null, icon: `data:image/svg+xml;base64,${Buffer.from(SVG).toString("base64")}`, drivable: true },
     ]);
+    expect(listed.browser).toBe("chromium");
     // Without the user's copy hiding it, Draw is listed, from the system's entry.
     const unhidden = await call(createScreenAppsRoutes(() => svgPlace).screenApps, undefined, { context });
     expect(unhidden.apps.find((app) => app.id === "draw")).toMatchObject({ name: "Draw", note: "Draw pictures" });
+    // The sandbox's own Chromium is still offered there; without it no app listed is a browser, and none is named.
+    expect(unhidden.browser).toBe(OWN_BROWSER_APP);
+    const noBrowser = await call(createScreenAppsRoutes(() => ({ ...svgPlace, ownBrowser: async () => undefined })).screenApps, undefined, { context });
+    expect(noBrowser.browser).toBeNull();
 });
 
 test("a launch while the sandbox may not draw is refused with the sentence the owner reads, and starts nothing", async () => {
@@ -176,6 +185,40 @@ test("an app that hands its window over and ends cleanly is a launch; one that e
     const refused = call(routes.launchScreenApp, { id: "refused" }, { context });
     await expect(refused).rejects.toThrow("Refused ended as it started: on-screen: refusing --ignore-gpu-blocklist");
     expect(await errorCode(refused)).toBe("BAD_GATEWAY");
+});
+
+test("a web link opens in a browser as its last argument; a running one takes it and the start ends cleanly", async () => {
+    await drawing(true);
+    const page = "https://example.com/a?q=$(id)&b='1'#top";
+    expect(await call(routes.launchScreenApp, { id: OWN_BROWSER_APP, url: page }, { context })).toEqual({ ok: true });
+    const opened = lastAsked();
+    started.push(opened.pid);
+    // As given, one argument: spawn has no shell.
+    expect(opened.argv).toEqual([browser, page]);
+    expect(() => process.kill(opened.pid, 0)).not.toThrow();
+    // The Flatpak's Brave is a browser too, and an entry's own arguments come first.
+    await call(routes.launchScreenApp, { id: "com.brave.Browser", url: "http://example.com/" }, { context });
+    const brave = lastAsked();
+    started.push(brave.pid);
+    expect(brave.argv).toEqual(["/usr/bin/brave-browser", "http://example.com/"]);
+    // Chromium already open on the profile: the second process hands the link over and exits 0 at once.
+    expect(await call(routes.launchScreenApp, { id: OWN_BROWSER_APP, url: "https://handed.example/doc" }, { context })).toEqual({ ok: true });
+    const handed = lastAsked();
+    expect(handed.argv).toEqual([browser, "https://handed.example/doc"]);
+    expect(() => process.kill(handed.pid, 0)).toThrow();
+});
+
+test("a web link handed to an app that is no browser, or one that is no http or https link, is refused and starts nothing", async () => {
+    await drawing(true);
+    const calc = call(routes.launchScreenApp, { id: "org.example.Calc", url: "https://example.com/" }, { context });
+    await expect(calc).rejects.toThrow("Calculator doesn't open web pages: a link opens in this sandbox's browser.");
+    expect(await errorCode(calc)).toBe("BAD_REQUEST");
+    for (const url of ["file:///etc/passwd", "javascript:alert(1)", "--user-data-dir=/tmp/x", "chrome://settings"]) {
+        expect(await errorCode(call(routes.launchScreenApp, { id: OWN_BROWSER_APP, url }, { context }))).toBe("BAD_REQUEST");
+    }
+    // Past the route too: what becomes the browser's argument is checked where it is made.
+    await expect(launchScreenApp(place, OWN_BROWSER_APP, "--enable-unsafe-webgpu")).rejects.toThrow(ScreenAppRefusal);
+    expect(existsSync(asked)).toBe(false);
 });
 
 test("an app this sandbox does not list, a hidden one included, is not found", async () => {

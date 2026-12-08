@@ -13318,6 +13318,22 @@
             "settings": {
                 "open": "Open Messages"
             }
+        },
+        "screenBrowser": {
+            "title": "Agents in your browser",
+            "about": "The browser this sandbox shows on your own screen keeps whatever you sign into there, so agents cannot use it until you allow a site here. They then see only your tabs on those sites and their subdomains, plus the blank tabs they open themselves; any other site is refused, a tab that leaves your sites is taken back, and every page an agent holds wears a marker. This asks agents' tools for your consent; it is not a wall, since agents run in the same sandbox as that browser.",
+            "add": "Add site",
+            "field": "Site agents may use",
+            "fieldHint": "A host name, like github.com. Its subdomains come with it.",
+            "notASite": "{value} is not a site. Type a host name, like github.com.",
+            "already": "{site} is already allowed.",
+            "empty": "No site yet: agents cannot use your browser. Add a site to let them use your tabs on it.",
+            "pause": "Pause agents in your browser",
+            "pauseLine": "Takes back every page an agent holds there at once, and keeps your sites for later.",
+            "pausedLine": "Paused: no agent can use your browser, and the pages they held were taken back.",
+            "allowedAt": "Allowed {when}",
+            "remove": "Remove {site}",
+            "couldNotSave": "Your browser's sites could not be saved."
         }
     },
     "settings": {
@@ -14641,6 +14657,16 @@
                 "openSetup": "Open Sandbox windows",
                 "done": "Done",
                 "toDo": "Not yet"
+            },
+            "links": {
+                "cannotDraw": "Opened here: {name} can't open windows on this screen yet",
+                "cannotDrawDetail": "Let {name} open windows on this screen to open links in its browser.",
+                "failed": "{name}'s browser didn't open the link, so it opened here",
+                "unreachable": "Couldn't reach {name}, so the link opened here",
+                "elsewhere": "{name} runs on another computer, so links open here",
+                "notYours": "{name} is shared with you, so links open here: its browser is its owner's",
+                "noBrowser": "{name} has no browser installed, so links open here",
+                "noDock": "Keep a sandbox in the dock to open links in its browser"
             }
         }
     },

@@ -13318,6 +13318,22 @@
             "settings": {
                 "open": "Abrir Mensajes"
             }
+        },
+        "screenBrowser": {
+            "title": "Agentes en tu navegador",
+            "about": "El navegador que este sandbox muestra en tu propia pantalla guarda todo aquello en lo que inicias sesión, así que los agentes no pueden usarlo hasta que permitas un sitio aquí. Entonces solo ven tus pestañas en esos sitios y sus subdominios, además de las pestañas en blanco que abren ellos mismos; cualquier otro sitio se rechaza, una pestaña que sale de tus sitios se les retira y cada página que tiene un agente lleva una marca. Esto pide tu consentimiento para las herramientas de los agentes; no es un muro, porque los agentes se ejecutan en el mismo sandbox que ese navegador.",
+            "add": "Añadir sitio",
+            "field": "Sitio que pueden usar los agentes",
+            "fieldHint": "Un nombre de host, como github.com. Sus subdominios van incluidos.",
+            "notASite": "{value} no es un sitio. Escribe un nombre de host, como github.com.",
+            "already": "{site} ya está permitido.",
+            "empty": "Aún no hay sitios: los agentes no pueden usar tu navegador. Añade un sitio para que usen tus pestañas en él.",
+            "pause": "Pausar agentes en tu navegador",
+            "pauseLine": "Retira de inmediato cada página que un agente tenga allí y guarda tus sitios para más tarde.",
+            "pausedLine": "En pausa: ningún agente puede usar tu navegador y se retiraron las páginas que tenían.",
+            "allowedAt": "Permitido {when}",
+            "remove": "Quitar {site}",
+            "couldNotSave": "No se pudieron guardar los sitios de tu navegador."
         }
     },
     "settings": {
@@ -14641,6 +14657,16 @@
                 "openSetup": "Abrir Ventanas de sandbox",
                 "done": "Hecho",
                 "toDo": "Pendiente"
+            },
+            "links": {
+                "cannotDraw": "Abierto aquí: {name} aún no puede abrir ventanas en esta pantalla",
+                "cannotDrawDetail": "Deja que {name} abra ventanas en esta pantalla para abrir los enlaces en su navegador.",
+                "failed": "El navegador de {name} no abrió el enlace, así que se abrió aquí",
+                "unreachable": "No se pudo contactar con {name}, así que el enlace se abrió aquí",
+                "elsewhere": "{name} se ejecuta en otro ordenador, así que los enlaces se abren aquí",
+                "notYours": "{name} está compartido contigo, así que los enlaces se abren aquí: su navegador es de su propietario",
+                "noBrowser": "{name} no tiene ningún navegador instalado, así que los enlaces se abren aquí",
+                "noDock": "Deja un sandbox en el dock para abrir los enlaces en su navegador"
             }
         }
     },

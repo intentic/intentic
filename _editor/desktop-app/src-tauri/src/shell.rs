@@ -1,5 +1,6 @@
 //! Intentic OS's desktop shell. The compositor integration runs only in the Linux kiosk session.
 
+pub mod browser;
 pub mod lock;
 pub mod screen;
 pub mod status;
@@ -56,31 +57,60 @@ pub fn status_hello(app: &tauri::AppHandle) {
 }
 
 /// Open `url`, every door out of the app (a sign-in, a link) through here. Anywhere but Intentic OS's screen it goes to
-/// the machine's own opener, as it always has. On that screen there is no browser (the desktop edition carries none), so
-/// a web page opens on the app's own link card over the app (windows/link_card.rs), and anything that is not a web page
-/// (a mail draft, a call) is refused with a line in the log: there is nothing there to hand it to.
+/// the machine's own opener, as it always has. On that screen there is no browser of the system's (the desktop edition
+/// carries none): a web page opens as a new tab in the docked sandbox's own browser, handed to the workspace's page
+/// (shell/browser.rs), or on the app's own link card over the app (windows/link_card.rs) while no sandbox is docked or no
+/// such page is up; anything that is not a web page (a mail draft, a call) is refused with a line in the log: there is
+/// nothing there to hand it to.
 pub fn open_link(app: &tauri::AppHandle, url: &str) -> Result<(), String> {
+    open_by(app, url, browser::at_hand(app))
+}
+
+/// Open `url` as [`open_link`] does, but on Intentic OS's screen always on the link card, never in the docked sandbox's
+/// browser: the app's own flows that come back to it as an `intentic://` link from the page (the sign-in, auth.rs, whose
+/// finish also closes the card), which a browser in a sandbox has no way to hand back; and a page the workspace's page
+/// could not open in that browser (`intentic://shell?peek=…`, setup_link.rs `peek_of`).
+pub fn peek_link(app: &tauri::AppHandle, url: &str) -> Result<(), String> {
+    open_by(app, url, false)
+}
+
+fn open_by(app: &tauri::AppHandle, url: &str, to_browser: bool) -> Result<(), String> {
     use crate::windows::link_card::{self, Door};
-    match link_card::door(url, link_card::here()) {
+    let card = |page: tauri::Url| {
+        let handle = app.clone();
+        app.run_on_main_thread(move || link_card::show(&handle, page))
+            .map_err(|error| error.to_string())
+    };
+    match link_card::door(url, link_card::here(), to_browser) {
         Door::Opener => {
             use tauri_plugin_opener::OpenerExt;
             app.opener()
                 .open_url(url, None::<&str>)
                 .map_err(|error| error.to_string())
         }
-        Door::Card(page) => {
-            let handle = app.clone();
-            app.run_on_main_thread(move || link_card::show(&handle, page))
-                .map_err(|error| error.to_string())
+        Door::Browser(page) => {
+            if browser::hand(app, &page, false) {
+                Ok(())
+            } else {
+                card(page)
+            }
         }
+        Door::Card(page) => card(page),
         Door::Refused => {
             eprintln!(
-                "intentic: refused to open {url}: Intentic OS's screen opens only web pages, on the app's link card"
+                "intentic: refused to open {url}: Intentic OS's screen opens only web pages, in the docked sandbox's browser or on the app's link card"
             );
             Err(format!(
                 "{url} is not a web page, and this screen has nothing else to open it with"
             ))
         }
+    }
+}
+
+/// The page the workspace's page could not open in the docked sandbox's browser (`intentic://shell?peek=…`), on the card.
+pub fn peek(app: &tauri::AppHandle, page: tauri::Url) {
+    if let Err(error) = peek_link(app, page.as_str()) {
+        eprintln!("intentic: could not peek at {page}: {error}");
     }
 }
 

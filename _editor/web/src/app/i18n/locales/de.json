@@ -13318,6 +13318,22 @@
             "settings": {
                 "open": "Nachrichten öffnen"
             }
+        },
+        "screenBrowser": {
+            "title": "Agenten in deinem Browser",
+            "about": "Der Browser, den diese Sandbox auf deinem eigenen Bildschirm zeigt, behält alles, worin du dich dort anmeldest. Deshalb können Agenten ihn erst nutzen, wenn du hier eine Website erlaubst. Dann sehen sie nur deine Tabs auf diesen Websites und deren Subdomains sowie die leeren Tabs, die sie selbst öffnen; jede andere Website wird abgelehnt, ein Tab, der deine Websites verlässt, wird ihnen entzogen, und jede Seite, die ein Agent hält, trägt eine Markierung. Das holt deine Zustimmung für die Werkzeuge der Agenten ein; es ist keine Mauer, denn Agenten laufen in derselben Sandbox wie dieser Browser.",
+            "add": "Website hinzufügen",
+            "field": "Website, die Agenten nutzen dürfen",
+            "fieldHint": "Ein Hostname wie github.com. Seine Subdomains gehören dazu.",
+            "notASite": "{value} ist keine Website. Gib einen Hostnamen ein, etwa github.com.",
+            "already": "{site} ist bereits erlaubt.",
+            "empty": "Noch keine Website: Agenten können deinen Browser nicht nutzen. Füge eine Website hinzu, damit sie deine Tabs darauf nutzen können.",
+            "pause": "Agenten in deinem Browser pausieren",
+            "pauseLine": "Entzieht sofort jede Seite, die ein Agent dort hält, und behält deine Websites für später.",
+            "pausedLine": "Pausiert: Kein Agent kann deinen Browser nutzen, und die Seiten, die sie hielten, wurden ihnen entzogen.",
+            "allowedAt": "Erlaubt {when}",
+            "remove": "{site} entfernen",
+            "couldNotSave": "Die Websites deines Browsers konnten nicht gespeichert werden."
         }
     },
     "settings": {
@@ -14641,6 +14657,16 @@
                 "openSetup": "Sandbox-Fenster öffnen",
                 "done": "Erledigt",
                 "toDo": "Noch nicht"
+            },
+            "links": {
+                "cannotDraw": "Hier geöffnet: {name} darf auf diesem Bildschirm noch keine Fenster öffnen",
+                "cannotDrawDetail": "Erlaube {name}, auf diesem Bildschirm Fenster zu öffnen, damit Links in seinem Browser aufgehen.",
+                "failed": "Der Browser von {name} hat den Link nicht geöffnet, deshalb ging er hier auf",
+                "unreachable": "{name} war nicht erreichbar, deshalb ging der Link hier auf",
+                "elsewhere": "{name} läuft auf einem anderen Computer, deshalb gehen Links hier auf",
+                "notYours": "{name} ist mit dir geteilt, deshalb gehen Links hier auf: sein Browser gehört seinem Besitzer",
+                "noBrowser": "In {name} ist kein Browser installiert, deshalb gehen Links hier auf",
+                "noDock": "Leg eine Sandbox ins Dock, um Links in ihrem Browser zu öffnen"
             }
         }
     },

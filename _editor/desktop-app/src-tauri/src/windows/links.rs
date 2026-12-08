@@ -24,6 +24,9 @@ pub fn handle_link(app: &AppHandle, link: &str, source: Source) {
         Some(Link::Shell(target)) => crate::shell::open(app, target),
         // A page that draws the system bar has started listening: the status as it stands (shell/status.rs).
         Some(Link::ShellStatus) => crate::shell::status_hello(app),
+        // The workspace's page could not open a web page in the docked sandbox's browser: on the link card instead
+        // (shell/browser.rs).
+        Some(Link::ShellPeek(page)) => crate::shell::peek(app, page),
         // `stay` (Home drawing the run itself) is every setup's way now, so it is read and needs nothing more.
         Some(Link::Setup { args, stay: _ }) => match source {
             // A project's setup gets the folder this app parked for it, and only here (project.rs).

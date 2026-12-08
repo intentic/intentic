@@ -43,15 +43,16 @@ export const mayLaunch = (tier: SandboxSummary[`tier`]): boolean => MAY_LAUNCH.h
  *  Pure. */
 export const spaceAfterLaunch = (sandbox: string, current: string | undefined): string | undefined => (sandbox === current ? undefined : sandbox);
 
-/** The two calls, to a sandbox's own daemon. A preview or a test hands in its own. */
+/** The two calls, to a sandbox's own daemon. A preview or a test hands in its own. `url` is a web page a browser opens as
+ *  a new tab (osLinks.ts). */
 export interface LauncherCalls {
     readonly list: (sandbox: string) => Promise<ScreenApps>;
-    readonly launch: (sandbox: string, app: string) => Promise<{ readonly ok: true }>;
+    readonly launch: (sandbox: string, app: string, url?: string) => Promise<{ readonly ok: true }>;
 }
 
 const daemonCalls: LauncherCalls = {
     list: (sandbox) => sandboxScopeOf(sandbox).rpc.system.screenApps(),
-    launch: (sandbox, app) => sandboxScopeOf(sandbox).rpc.system.launchScreenApp({ id: app }),
+    launch: (sandbox, app, url) => sandboxScopeOf(sandbox).rpc.system.launchScreenApp(url === undefined ? { id: app } : { id: app, url }),
 };
 
 export interface OsLauncher {
@@ -62,6 +63,10 @@ export interface OsLauncher {
     readonly failure: Readonly<ShallowRef<string | undefined>>;
     /** Asks every sandbox again; what each said last stays shown until it answers. */
     readonly refresh: (sandboxes: readonly LauncherSandbox[]) => void;
+    /** Asks one sandbox again, as `refresh` does, and answers what it said; rejects when it could not be asked. */
+    readonly read: (sandbox: LauncherSandbox) => Promise<ScreenApps>;
+    /** Opens a web page in one of a sandbox's apps, a browser, as a new tab (osLinks.ts); rejects saying why it did not. */
+    readonly openUrl: (sandbox: string, app: string, url: string) => Promise<void>;
     /** Starts one app; true once its sandbox has started it, and the screen is on its Space. */
     readonly launch: (entry: LauncherApp, current: string | undefined) => Promise<boolean>;
 }
@@ -74,17 +79,28 @@ export function useOsLauncher(calls: LauncherCalls = daemonCalls, toSpace: (sand
     const settle = (id: string, reading: LauncherReading): void => {
         readings.value = new Map(readings.value).set(id, reading);
     };
+    const read = async (sandbox: LauncherSandbox): Promise<ScreenApps> => {
+        if (readings.value.get(sandbox.id) === undefined) {
+            settle(sandbox.id, { state: `asking` });
+        }
+        try {
+            const answer = await calls.list(sandbox.id);
+            settle(sandbox.id, { state: `answered`, answer });
+            return answer;
+        } catch (error) {
+            settle(sandbox.id, { state: `failed`, message: errorMessage(error) });
+            throw error;
+        }
+    };
     const refresh = (sandboxes: readonly LauncherSandbox[]): void => {
         failure.value = undefined;
         for (const sandbox of sandboxes) {
-            if (readings.value.get(sandbox.id) === undefined) {
-                settle(sandbox.id, { state: `asking` });
-            }
-            void calls.list(sandbox.id).then(
-                (answer) => settle(sandbox.id, { state: `answered`, answer }),
-                (error) => settle(sandbox.id, { state: `failed`, message: errorMessage(error) }),
-            );
+            // allow(silent-catch): the sandbox's reading says it failed and why (read settles it), which the dock draws
+            read(sandbox).catch(() => undefined);
         }
+    };
+    const openUrl = async (sandbox: string, app: string, url: string): Promise<void> => {
+        await calls.launch(sandbox, app, url);
     };
     const launch = async (entry: LauncherApp, current: string | undefined): Promise<boolean> => {
         if (starting.value !== undefined) {
@@ -106,5 +122,5 @@ export function useOsLauncher(calls: LauncherCalls = daemonCalls, toSpace: (sand
         }
         return true;
     };
-    return { readings, starting, failure, refresh, launch };
+    return { readings, starting, failure, refresh, read, openUrl, launch };
 }

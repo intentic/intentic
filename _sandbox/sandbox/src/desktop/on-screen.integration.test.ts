@@ -1,7 +1,7 @@
 import { chmodSync, existsSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, rmSync, symlinkSync, writeFileSync } from "node:fs";
 import { createServer, type Server } from "node:net";
 import { tmpdir } from "node:os";
-import { join } from "node:path";
+import { dirname, join } from "node:path";
 import { spawnSync } from "node:child_process";
 import { packageRoot } from "@intentic/constants/node";
 import { statePath } from "../state-paths.js";
@@ -31,6 +31,8 @@ const installed = readFileSync(SCRIPT, "utf8").replaceAll("/run/intentic/screen/
 writeFileSync(script, installed.replaceAll("/dev/dri/", `${dri}/`));
 writeFileSync(noGpuScript, installed.replaceAll("/dev/dri/", `${noDri}/`));
 const gpuState = join(dir, "gpu-state");
+// GTK's bookmarks, which a browser's start writes: never the real home's.
+const config = join(dir, "config");
 let server: Server | undefined;
 
 const screenshotGuidance = async (): Promise<string> => {
@@ -177,12 +179,13 @@ describe("a Chromium-family browser on the owner's screen", () => {
     };
     const run = (args: string[], env: Record<string, string> = {}) => {
         const result = spawnSync("sh", [script, ...args], {
-            env: { ...process.env, WORKSPACE_ROOT: workspace, INTENTIC_GPU_STATE: join(dir, "no-gpu-state"), ...env },
+            env: { ...process.env, WORKSPACE_ROOT: workspace, XDG_CONFIG_HOME: config, INTENTIC_GPU_STATE: join(dir, "no-gpu-state"), ...env },
             encoding: "utf8",
         });
         return { status: result.status, stderr: result.stderr, args: result.stdout.split("\n").filter((line) => line !== "") };
     };
-    const root = process.getuid?.() === 0 ? ["--no-sandbox"] : [];
+    // As root on-screen turns Chromium's own sandbox off, and with it the bar warning that the flag is unsupported.
+    const root = process.getuid?.() === 0 ? ["--no-sandbox", "--test-type"] : [];
 
     beforeAll(async () => {
         server = createServer();
@@ -221,6 +224,8 @@ describe("a Chromium-family browser on the owner's screen", () => {
         const given = ["--user-data-dir=/tmp/mine", "--remote-debugging-port=9333", "--ozone-platform=x11", "--no-sandbox"];
         expect(run([chromium, ...given]).args).toEqual(["--no-first-run", "--no-default-browser-check", ...given]);
         expect(run([chromium, "--remote-debugging-pipe"]).args).not.toContain("--remote-debugging-port=0");
+        // A caller's own --test-type is not given twice.
+        expect(run([chromium, "--test-type"]).args.filter((arg) => arg === "--test-type")).toEqual(["--test-type"]);
     });
 
     test("an app that is not a Chromium-family browser gets none of it", () => {
@@ -238,6 +243,21 @@ describe("a Chromium-family browser on the owner's screen", () => {
         expect(own.args[0]).toBe(chrome);
         expect(own.args).toContain(`--user-data-dir=${profiles}/_on-screen-chromium`);
         expect(own.args.at(-1)).toBe("about:blank");
+        // Chrome for Testing's bar saying it is only for automated testing is taken off it, and off no other browser.
+        expect(own.args).toContain("--disable-infobars");
+        expect(run([fakeBrowser("chromium")]).args).not.toContain("--disable-infobars");
+        // Started by its path too, as the launcher starts the sandbox's own browser (screen-apps.ts), and as given.
+        expect(run([chrome, "https://example.com"]).args.slice(1)).toEqual([
+            "--no-first-run",
+            "--no-default-browser-check",
+            `--user-data-dir=${profiles}/_on-screen-chromium`,
+            "--remote-debugging-port=0",
+            "--ozone-platform=wayland",
+            ...root,
+            "--disable-infobars",
+            "https://example.com",
+        ]);
+        expect(run([chrome, "--disable-infobars"]).args.filter((arg) => arg === "--disable-infobars")).toEqual(["--disable-infobars"]);
     });
 
     test("the GPU's unsafe flags are still refused for a browser", () => {
@@ -267,6 +287,112 @@ describe("a Chromium-family browser on the owner's screen", () => {
         expect(spawnSync("sh", [noScreen, "--devtools"], { env: { ...process.env, WORKSPACE_ROOT: workspace }, encoding: "utf8" }).stdout).toBe(
             "chromium 127.0.0.1:41234\n",
         );
+    });
+});
+
+// The browser on the owner's screen keeps its files in the workspace (2026-12-08): downloads in Downloads, which a
+// repository at the workspace root never sees, the file chooser opening on the workspace with both in its sidebar, set
+// in the profile's Preferences only while no browser holds it, and merged into what Chromium wrote there.
+describe("a browser on the owner's screen keeps its files in the workspace", () => {
+    const workspace = join(dir, "files-workspace");
+    const downloads = join(workspace, "Downloads");
+    const profile = join(statePath(workspace, ".intentic/local/browser/"), "_on-screen-chromium");
+    const preferences = join(profile, "Default/Preferences");
+    const bookmarks = join(dir, "files-config/gtk-3.0/bookmarks");
+    const chromium = join(dir, "files-bin/chromium");
+    mkdirSync(dirname(chromium), { recursive: true });
+    writeFileSync(chromium, `#!/bin/sh\nprintf '%s\\n' "$@"\n`);
+    chmodSync(chromium, 0o755);
+    const run = (args: string[] = []) => {
+        const result = spawnSync("sh", [script, chromium, ...args], {
+            env: { ...process.env, WORKSPACE_ROOT: workspace, XDG_CONFIG_HOME: join(dir, "files-config"), INTENTIC_GPU_STATE: join(dir, "no-gpu-state") },
+            encoding: "utf8",
+        });
+        return { status: result.status, stderr: result.stderr, args: result.stdout.split("\n").filter((line) => line !== "") };
+    };
+    const prefs = (): string => readFileSync(preferences, "utf8");
+    const FOLDERS = {
+        download: { default_directory: downloads, prompt_for_download: false },
+        savefile: { default_directory: downloads },
+        selectfile: { last_directory: workspace },
+    };
+
+    beforeAll(async () => {
+        mkdirSync(workspace, { recursive: true });
+        server = createServer();
+        await new Promise<void>((resolve) => server?.listen(socket, resolve));
+    });
+    afterAll(async () => {
+        await new Promise<void>((resolve) => server?.close(() => resolve()));
+        server = undefined;
+    });
+
+    test("a first start saves downloads to the workspace's Downloads without asking, and the file chooser opens on the workspace", () => {
+        expect(run(["https://example.com"])).toMatchObject({ status: 0, stderr: "" });
+        expect(JSON.parse(prefs())).toEqual(FOLDERS);
+        expect(readFileSync(join(downloads, ".gitignore"), "utf8")).toBe("*\n");
+        expect(readFileSync(bookmarks, "utf8")).toBe(`file://${workspace} Workspace\nfile://${downloads} Downloads\n`);
+        // Said once however often it starts.
+        run();
+        expect(readFileSync(bookmarks, "utf8")).toBe(`file://${workspace} Workspace\nfile://${downloads} Downloads\n`);
+    });
+
+    test("a repository at the workspace root never picks a download up", () => {
+        run();
+        expect(spawnSync("git", ["init", "-q", workspace]).status).toBe(0);
+        writeFileSync(join(downloads, "report.pdf"), "%PDF");
+        writeFileSync(join(workspace, "notes.md"), "kept");
+        const status = spawnSync("git", ["-C", workspace, "status", "--porcelain", "--untracked-files=all"], { encoding: "utf8" });
+        const untracked = status.stdout.split("\n");
+        expect(untracked).toContain("?? notes.md");
+        expect(untracked.filter((line) => line.includes("Downloads"))).toEqual([]);
+    });
+
+    test("what Chromium wrote is kept, the folders are set again, and the owner's own bookmarks stay first", () => {
+        mkdirSync(dirname(preferences), { recursive: true });
+        writeFileSync(preferences, JSON.stringify({
+            profile: { name: "Owner", exit_type: "Normal" },
+            download: { directory_upgrade: true, default_directory: "/root/Downloads", prompt_for_download: true },
+            savefile: "not a section",
+            browser: { window_placement: { maximized: true } },
+        }));
+        writeFileSync(bookmarks, "file:///srv/photos Photos");
+        expect(run().status).toBe(0);
+        expect(JSON.parse(prefs())).toEqual({
+            profile: { name: "Owner", exit_type: "Normal" },
+            download: { directory_upgrade: true, ...FOLDERS.download },
+            savefile: FOLDERS.savefile,
+            selectfile: FOLDERS.selectfile,
+            browser: { window_placement: { maximized: true } },
+        });
+        expect(readFileSync(bookmarks, "utf8")).toBe(`file:///srv/photos Photos\nfile://${workspace} Workspace\nfile://${downloads} Downloads\n`);
+    });
+
+    test("a profile a browser holds, a Preferences that is not JSON, and a caller's own profile are left alone, and the browser starts", () => {
+        // Running: the profile's lock names a live pid, and that browser will write its own Preferences as it ends.
+        writeFileSync(preferences, '{"download":{"default_directory":"/elsewhere"}}');
+        symlinkSync(`sandbox-host-${String(process.pid)}`, join(profile, "SingletonLock"));
+        expect(run(["https://example.com/tab"]).args.at(-1)).toBe("https://example.com/tab");
+        expect(prefs()).toBe('{"download":{"default_directory":"/elsewhere"}}');
+        rmSync(join(profile, "SingletonLock"));
+        // A lock left by a browser that ended holds nothing.
+        symlinkSync("sandbox-host-2147483646", join(profile, "SingletonLock"));
+        run();
+        expect(JSON.parse(prefs())).toEqual(FOLDERS);
+        rmSync(join(profile, "SingletonLock"));
+        writeFileSync(preferences, "{ torn");
+        const torn = run(["https://example.com/"]);
+        expect(torn.status).toBe(0);
+        expect(torn.args.at(-1)).toBe("https://example.com/");
+        expect(torn.stderr).toContain("is not the JSON object Chromium writes, so it is left as it is");
+        expect(prefs()).toBe("{ torn");
+        const mine = join(dir, "files-mine");
+        expect(run([`--user-data-dir=${mine}`]).status).toBe(0);
+        expect(existsSync(mine)).toBe(false);
+        // A Downloads whose .gitignore the owner took away is not given one back.
+        rmSync(join(downloads, ".gitignore"));
+        run();
+        expect(existsSync(join(downloads, ".gitignore"))).toBe(false);
     });
 });
 
@@ -323,7 +449,7 @@ while :; do sleep 1 & wait $!; done
     const run = (env: Record<string, string> = {}, args: string[] = app) => {
         const result = spawnSync("sh", [script, "--x11", ...args], {
             env: {
-                ...process.env, ...PINS, PATH, INTENTIC_GPU_STATE: join(dir, "no-gpu-state"), DISPLAY: ":88",
+                ...process.env, ...PINS, PATH, XDG_CONFIG_HOME: config, INTENTIC_GPU_STATE: join(dir, "no-gpu-state"), DISPLAY: ":88",
                 WAYLAND_DISPLAY: "unrestricted", WAYLAND_SOCKET: "99", MOZ_ENABLE_WAYLAND: "1", ...env,
             },
             encoding: "utf8",

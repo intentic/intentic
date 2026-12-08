@@ -978,7 +978,8 @@ flowchart LR
   from a browser it did not launch. Only loopback is accepted, and never a port of the sandbox's own browsers (an
   owner's window, or a Chromium an @playwright/mcp backend launched, told by the listener's process ancestry): a
   signed-in profile's DevTools port is on loopback too, and `web` attached to it would act as an account no grant gave
-  the turn.
+  the turn. (2026-12-08) The one exception is the owner's own browser on their screen (below, a listener started with
+  an `--user-data-dir` under `.intentic/local/browser/_on-screen-*`), which is attached through a site filter, see there.
 - Every browser window the daemon lists, an agent's or the person's own, is one record (`browser/state/`), and each
   change to it raises its `seq` and goes two ways: to the browsers list on the runtime feed's beat, and at once, whole,
   to that window's view sockets as `state` (browser-wire), so the tabs a viewer draws and the picture it shows agree.
@@ -1117,10 +1118,17 @@ flowchart LR
   installed are left out. Each carries its icon as a data: URL (hicolor at 128 px down to 32 px, scalable SVG, then
   pixmaps; PNG and SVG only, 96 KB at most). The sandbox's own Chromium, which Playwright installs with no entry, is
   offered as `_browser` unless an installed Chromium has an entry of its own. The answer also says whether the
-  sandbox may draw now (its socket is there). `system.launchScreenApp` (`POST /system/screen/apps/{id}/launch`) runs the
-  entry's Exec, with its file and URL field codes dropped, through `bin/on-screen` in a process group of its own, so the
-  app outlives a daemon restart. While the sandbox may not draw it refuses with a sentence (412). An app that ends within
-  1.2 s with an error, such as an X11-only app or a flag `on-screen` refuses, is reported with its last words (502).
+  sandbox may draw now (its socket is there), and (2026-12-08) names `browser`, the app a web link opened anywhere on
+  Intentic OS goes to: the first drivable app listed, so `_browser` whenever it is offered, and null when no app is a
+  browser. `system.launchScreenApp` (`POST /system/screen/apps/{id}/launch`) runs the entry's Exec, with its file and
+  URL field codes dropped, through `bin/on-screen` in a process group of its own, so the app outlives a daemon restart.
+  While the sandbox may not draw it refuses with a sentence (412). An app that ends within 1.2 s with an error, such as
+  an X11-only app or a flag `on-screen` refuses, is reported with its last words (502); one that ends cleanly in that
+  time handed its window to one already open, and counts as started.
+  (2026-12-08) With a `url` (http or https, checked by the route and again where the argument is made), a drivable
+  browser opens that page: the url is its last argument, after every flag `on-screen` adds, and no shell reads it. A
+  Chromium already running on that profile takes the url as a new tab, and the process started for it exits 0 at once,
+  the clean hand-over above. Any other app is refused a url with a sentence (400).
   Both routes are maintainer-floored and reach no control token. The app's output goes to
   `$TMPDIR/intentic-screen-apps/<id>.log`.
   (2026-12-07) **The agent can drive a browser it shows there.** `on-screen` starts a Chromium-family browser
@@ -1132,11 +1140,50 @@ flowchart LR
   `DevToolsActivePort`. `on-screen --devtools` prints `<browser> 127.0.0.1:<port>` for each such browser still running
   (Chromium holds the profile's `SingletonLock` while it runs), and the `web` tools' `browser_connect` attaches to that
   port, so the agent reads and acts on the window the owner sees, by ref. The browser also gets Wayland
-  (`--ozone-platform=wayland`), `--no-sandbox` as root as every browser here does, and no first-run prompts. Any of
-  these flags the caller passes is left as given. Electron apps and Flatpak browsers get none of it. That is the one
+  (`--ozone-platform=wayland`), `--no-sandbox` as root as every browser here does, and no first-run prompts.
+  (2026-12-08) With the `--no-sandbox` it adds `--test-type`, and to Playwright's own build (a `chrome` under
+  `ms-playwright`, which is Chrome for Testing) `--disable-infobars`: without them every window opens under a bar
+  warning of an unsupported flag and another, which cannot be closed, saying the build is only for automated testing
+  (CfT 156, checked by screenshot). Any of these flags the caller passes is left as given. Electron apps and Flatpak browsers get none of it. That is the one
   thing on the owner's screen an agent can read or drive: the desktop tools' text says so only while the socket is
   there (`desktop/on-screen.ts` `ON_SCREEN_BROWSER`), and the port reaches that browser's windows inside the sandbox,
-  never the compositor. What the owner signs into in that window, the agent can act as.
+  never the compositor.
+  (2026-12-08) **That browser keeps its files in the workspace.** Before it starts a browser on a profile it manages
+  (not a caller's own `--user-data-dir`), `on-screen` makes `$WORKSPACE_ROOT/Downloads`, writing a `.gitignore` of `*`
+  into it when it makes it, so a repository at the workspace root never sees a download. The editor's explorer lists
+  the folder and its files though git ignores them (`explorerFilter.ts` `isDownload`). Into the profile's `Default/Preferences` it merges
+  `download.default_directory` and `savefile.default_directory` (that folder), `download.prompt_for_download` (false)
+  and `selectfile.last_directory` (the workspace root), keeping every other key, and only while no browser holds the
+  profile, since Chromium rewrites the whole file as it ends. A Preferences that is not JSON is left as it is, and the
+  browser starts all the same. It also adds the workspace and Downloads to GTK's file-chooser bookmarks
+  (`$XDG_CONFIG_HOME/gtk-3.0/bookmarks`, `~/.config` by default), once each, so an upload's chooser offers both in its
+  sidebar. So a download saves without asking where, and the owner changing these folders in the browser's settings
+  lasts until its next start.
+  (2026-12-08) **Off until the owner allows a site.** What the owner signs into in that window is theirs, so
+  `browser_connect` recognises that browser by its listener's `--user-data-dir` (an `_on-screen-` profile under
+  `.intentic/local/browser/`, `apps/screen-browser-gate.ts`) and refuses it while the owner's list is empty or paused.
+  The list is `{ paused, sites: [{ site, addedAt }] }` on the auth root (`screen-browser-sites.json`, mode 0600), read and
+  written only by the owner (`GET`/`PUT /system/screen/browser-access`, owner floor, no agent, panel, extension or
+  control token) from the editor's Access ▸ Allowed, "Agents in your browser". A site is a host and its subdomains
+  (`www.` dropped; no public-suffix list is a dependency here, so `github.io` would cover every Pages site under it).
+  With a site allowed, the agent's backend connects not to the browser but to a CDP proxy the daemon runs on loopback
+  for the life of the attachment (`apps/site-filter-proxy.ts`, rules in `cdp-site-rules.ts` and
+  `site-filter-verdicts.ts`). The agent sees only page targets on allowed sites (with their frames and workers) and the
+  blank pages it opened; `Target.createTarget`, `Page.navigate`, `Target.attachToTarget` and history jumps to any other
+  site are refused with a sentence that names the site and where the owner allows it, and says not to retry. A page it
+  holds that navigates off the list is detached (`Target.detachedFromTarget`, and a note before the next tool answer),
+  and the owner's change of list reaches a running filter at once: a removed site's pages are taken away, an added
+  site's offered, a pause takes everything. Browser-wide reads and acts (`Storage.*` cookies and quotas,
+  `Network.getAllCookies`, downloads and permission grants, the service worker and extension domains, certificate
+  overrides) are refused, and `Browser.setDownloadBehavior` is answered without touching the owner's setting. Each page
+  the agent holds wears a small marker the owner can see ("An agent of <sandbox> is using this page"), drawn from the
+  proxy's own session in an isolated world inside a closed shadow root, and erased when the agent lets go.
+  This is a consent gate on the agent's tools, not a containment boundary: agents run as root in the same container,
+  so one set on it could read the profile from disk, reach the browser's port directly, or edit the list's file. It
+  keeps an agent that follows its tools from wandering into the owner's other sign-ins, and shows the owner what it
+  touches; it does not stop one that sets out to get around it. Cross-origin frames Chromium keeps in the page's own
+  process are reachable through that page's session, and a navigation the owner starts can be read for the moment
+  before the filter detaches it.
 - Every MCP server the daemon hosts for a turn (its browser routers, the machines and browsers it was granted, its
   extension cards' endpoints, the desktop) is a mount at one door, `ALL /mcp/<name>` (`agent/tools/turn-mounts.ts`). Each
   turn holds a bearer of its own, leased the names it mounted and forgotten when the turn ends, and the door refuses

@@ -12609,6 +12609,22 @@
             "settings": {
                 "open": "Otwórz Wiadomości"
             }
+        },
+        "screenBrowser": {
+            "title": "Agenci w twojej przeglądarce",
+            "about": "Przeglądarka, którą ten sandbox pokazuje na twoim własnym ekranie, przechowuje wszystko, do czego się w niej logujesz, więc agenci nie mogą z niej korzystać, dopóki nie zezwolisz tu na jakąś witrynę. Wtedy widzą tylko twoje karty na tych witrynach i ich subdomenach oraz puste karty, które sami otworzą; każda inna witryna jest odrzucana, karta, która opuści twoje witryny, zostaje im odebrana, a każda strona, którą trzyma agent, nosi znacznik. To prośba o twoją zgodę dla narzędzi agentów, a nie mur: agenci działają w tym samym sandboksie co ta przeglądarka.",
+            "add": "Dodaj witrynę",
+            "field": "Witryna, z której agenci mogą korzystać",
+            "fieldHint": "Nazwa hosta, np. github.com. Jej subdomeny też się liczą.",
+            "notASite": "{value} to nie witryna. Wpisz nazwę hosta, np. github.com.",
+            "already": "{site} jest już dozwolona.",
+            "empty": "Brak witryn: agenci nie mogą korzystać z twojej przeglądarki. Dodaj witrynę, aby mogli używać twoich kart na niej.",
+            "pause": "Wstrzymaj agentów w twojej przeglądarce",
+            "pauseLine": "Od razu odbiera każdą stronę, którą trzyma tam agent, i zachowuje twoje witryny na później.",
+            "pausedLine": "Wstrzymane: żaden agent nie może korzystać z twojej przeglądarki, a strony, które trzymali, zostały im odebrane.",
+            "allowedAt": "Dozwolona {when}",
+            "remove": "Usuń {site}",
+            "couldNotSave": "Nie udało się zapisać witryn twojej przeglądarki."
         }
     },
     "settings": {
@@ -13932,6 +13948,16 @@
                 "openSetup": "Otwórz Okna sandboxów",
                 "done": "Gotowe",
                 "toDo": "Jeszcze nie"
+            },
+            "links": {
+                "cannotDraw": "Otwarto tutaj: {name} nie może jeszcze otwierać okien na tym ekranie",
+                "cannotDrawDetail": "Pozwól {name} otwierać okna na tym ekranie, żeby linki otwierały się w jego przeglądarce.",
+                "failed": "Przeglądarka {name} nie otworzyła linku, więc otworzył się tutaj",
+                "unreachable": "Nie udało się połączyć z {name}, więc link otworzył się tutaj",
+                "elsewhere": "{name} działa na innym komputerze, więc linki otwierają się tutaj",
+                "notYours": "{name} jest Ci udostępniony, więc linki otwierają się tutaj: jego przeglądarka należy do właściciela",
+                "noBrowser": "W {name} nie ma zainstalowanej przeglądarki, więc linki otwierają się tutaj",
+                "noDock": "Umieść sandbox w docku, żeby otwierać linki w jego przeglądarce"
             }
         }
     },

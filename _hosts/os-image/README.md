@@ -120,8 +120,8 @@ flowchart LR
   visible, while a sandbox the owner trusts may go fullscreen, and Ctrl+Alt+Delete always brings the bar back. The app
   follows binding and window events over sway IPC, without starting a process for each sandbox shortcut.
   Pairing happens in the app or on the LAN page, so the console drop-in is removed. There is no web browser and no
-  Xwayland: a link out of the app opens in a window of the app's own, and signing in on this screen is by emailed
-  code, since Google refuses to sign in inside an embedded webview. Chromium was 440 MB of the 1.5 GB the desktop added. A
+  Xwayland: a web link out of the app opens as a new tab in the browser of the sandbox kept in the dock, else on a card
+  of the app's own, and signing in on this screen is by emailed code, since Google refuses to sign in inside an embedded webview. Chromium was 440 MB of the 1.5 GB the desktop added. A
   sandbox may still show a browser of its own, from its own image.
 - **The app draws the bar; swaybar is its fallback.** The page draws the sandboxes, the day, this computer's state, and
   the apps of the sandbox the owner pins at its right end (docs/architecture/os.md, "The screen"), and the app hides swaybar (`bar mode invisible`) once the page

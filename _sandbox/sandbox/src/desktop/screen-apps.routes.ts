@@ -12,6 +12,7 @@ import { launchScreenApp, listScreenApps, ScreenAppRefusal, type ScreenAppsPlace
 const ERROR_CODE = {
     cannotDraw: "PRECONDITION_FAILED",
     unknown: "NOT_FOUND",
+    notBrowser: "BAD_REQUEST",
     failed: "BAD_GATEWAY",
 } as const satisfies Record<ScreenAppRefusal["kind"], string>;
 
@@ -37,7 +38,7 @@ export const createScreenAppsRoutes = (place: () => ScreenAppsPlace = sandboxScr
         screenApps: i.screenApps.handler(() => listScreenApps(place())),
         launchScreenApp: i.launchScreenApp.handler(async ({ input }) => {
             try {
-                await launchScreenApp(place(), input.id);
+                await launchScreenApp(place(), input.id, input.url);
             } catch (error) {
                 if (error instanceof ScreenAppRefusal) {
                     throw new ORPCError(ERROR_CODE[error.kind], { message: error.message });

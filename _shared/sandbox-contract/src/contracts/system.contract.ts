@@ -12,6 +12,7 @@ import {
 } from "../schemas/devices.js";
 import { deviceCiRunnerRoutes } from "./device-ci-runners.contract.js";
 import { deviceStackRoutes } from "./device-stacks.contract.js";
+import { screenBrowserRoutes } from "./screen-browser.contract.js";
 import { EgressOwnerKeysReadSchema } from "../schemas/egress.js";
 import { SandboxReachSchema } from "../schemas/sandbox-reach.js";
 import { PresenceReportSchema } from "../schemas/logs.js";
@@ -26,7 +27,7 @@ import {
     StorageReportSchema,
 } from "../schemas/metrics.js";
 import { OkSchema } from "../schemas/shared.js";
-import { ScreenAppIdParamSchema, ScreenAppsSchema } from "../schemas/screen-apps.js";
+import { ScreenAppLaunchSchema, ScreenAppsSchema } from "../schemas/screen-apps.js";
 import {
     DaemonSessionSchema,
     InfoSchema,
@@ -505,10 +506,10 @@ export const systemContract = {
             path: "/system/screen/apps/{id}/launch",
             summary: "Start an app on your screen",
             description:
-                "Starts one of this sandbox's apps on the screen of the computer it runs on, in a window framed in amber with the sandbox's name. Refused, saying why, while the owner does not let this sandbox draw there. A Chromium-family browser gets a profile of its own and a DevTools port on the sandbox's loopback, so the sandbox's agent can drive that window.",
+                "Starts one of this sandbox's apps on the screen of the computer it runs on, in a window framed in amber with the sandbox's name. Refused, saying why, while the owner does not let this sandbox draw there. A Chromium-family browser gets a profile of its own and a DevTools port on the sandbox's loopback, so the sandbox's agent can drive that window. With a url (http or https), a browser opens that page, in a new tab of its window when one is already open; any other app is refused one.",
         })
         .meta({ floor: "maintainer" })
-        .input(ScreenAppIdParamSchema)
+        .input(ScreenAppLaunchSchema)
         .output(OkSchema),
     // In-process and spawned alike: the board draws each under the card of the conversation that started it, and a chat
     // draws it on the card of the call that started it. Pushed through the `subagents` runtime domain, never polled. A
@@ -595,4 +596,5 @@ export const systemContract = {
     ...deviceStackRoutes,
     // The self-hosted CI runners on a connected computer, for the Pipelines view (device-ci-runners.contract.ts).
     ...deviceCiRunnerRoutes,
+    ...screenBrowserRoutes,
 };

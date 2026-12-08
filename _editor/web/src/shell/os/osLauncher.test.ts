@@ -46,7 +46,7 @@ describe(`useOsLauncher`, () => {
     };
 
     it(`asks every sandbox, keeps each answer, and says a sandbox that could not answer failed`, async () => {
-        const calls = lists({ work: { drawing: true, reason: null, apps: [app(`calc`, `Calculator`)] }, lab: new Error(`asleep`) });
+        const calls = lists({ work: { drawing: true, reason: null, apps: [app(`calc`, `Calculator`)], browser: null }, lab: new Error(`asleep`) });
         const launcher = useOsLauncher(calls, () => {});
         launcher.refresh([work, lab]);
         expect(launcher.readings.value.get(`work`)).toEqual({ state: `asking` });

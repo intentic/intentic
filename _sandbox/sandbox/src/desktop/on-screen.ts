@@ -5,7 +5,7 @@ export const SCREEN_SOCKET = "/run/intentic/screen/wayland-0";
 // The one window on the owner's screen an agent can read and act in (2026-12-07): a Chromium-family browser this sandbox
 // shows there, through the DevTools port bin/on-screen gives it. The rest of the screen stays out of reach.
 export const ON_SCREEN_BROWSER =
-    "The one exception is a browser this sandbox shows there (`on-screen chromium`, or google-chrome, brave, microsoft-edge; the owner can also open it from their screen's launcher): `on-screen --devtools` prints its DevTools port, and the `web` tools' browser_connect with that port drives the window the owner sees, by ref. It keeps what the owner signs into there, so act in it only for what they asked. Nothing else on their screen can be seen or driven.";
+    "The one exception is a browser this sandbox shows there (`on-screen chromium`, or google-chrome, brave, microsoft-edge; the owner can also open it from their screen's launcher): `on-screen --devtools` prints its DevTools port, and the `web` tools' browser_connect with that port drives the window the owner sees, by ref, on the sites the owner lets agents use (in Intentic, under Sandbox ▸ Access ▸ Allowed): nothing until they allow one, and a refused site is not retried. It keeps what the owner signs into there, so act in it only for what they asked. Nothing else on their screen can be seen or driven.";
 
 // Read when the desktop is described, not at daemon startup: sway can restart while the sandbox keeps running.
 export const onScreenGuidance = (socket: string = SCREEN_SOCKET): string => {

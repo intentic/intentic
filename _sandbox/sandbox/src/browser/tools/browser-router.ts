@@ -13,6 +13,7 @@ import { fileUrlRefusal, withSandboxNotes } from "./tool-notes.js";
 import { settleTargets } from "./element-targets.js";
 import { callWebmcp, WEBMCP_CALL_SCHEMA, WEBMCP_CALL_TOOL, type WebmcpTarget, webmcpTargetOf } from "./webmcp-call.js";
 import { appAttachmentOf, type AttachRouter } from "./apps/app-attach.js";
+import type { ScreenBrowserGate } from "./apps/screen-browser-gate.js";
 import { wantsAnnotation, withAnnotatedScreenshots, withAnnotateParameter } from "./vision/annotated-screenshot.js";
 
 // One MCP server standing in for every browser a turn may drive, hosted in this daemon and reached over HTTP, so a
@@ -99,6 +100,8 @@ export interface RouterDeps {
     // The backend attached to an app's DevTools browser socket (browser-tools.ts prepareAttachedApp); absent offers no
     // browser_connect.
     readonly attach?: (socket: string) => Promise<Prepared>;
+    // The owner's own browser's site gate (apps/screen-browser-gate.ts); absent, browser_connect refuses that browser.
+    readonly screenBrowser?: ScreenBrowserGate;
 }
 
 // A screenshot of the viewport and a bare pause, answered off castd when the owner's window has one (undefined sends
@@ -329,7 +332,7 @@ export const createBrowserRouter = (manifest: RouterManifest, deps: RouterDeps):
     let clientInitialize: Record<string, unknown> | undefined;
     let closed = false;
     // An app browser_connect attached this server to (apps/app-attach.ts): its backend is one more owner here, under its own key.
-    const app = appAttachmentOf(manifest.appAttach === true ? deps.attach : undefined, manifest.conversationId);
+    const app = appAttachmentOf(manifest.appAttach === true ? deps.attach : undefined, manifest.conversationId, deps.screenBrowser);
 
     const send = (backend: Backend, message: RpcMessage): void => {
         try {
@@ -512,7 +515,7 @@ export const createBrowserRouter = (manifest: RouterManifest, deps: RouterDeps):
             deps.screenshotTaken?.({ owner, conversationId: manifest.conversationId, params: message.params, answer });
         }
         tellBrowsed(deps.castd, !closed, owner, manifest.conversationId);
-        const steered = withSignedInDoor(manifest.coveredHosts, message.params, withPlacedNote(answer, note));
+        const steered = withSignedInDoor(manifest.coveredHosts, message.params, withPlacedNote(app.noted(answer), note));
         return { ...(network === undefined ? steered : redactNetworkAnswer(network, steered)), id: message.id ?? null };
     };
 

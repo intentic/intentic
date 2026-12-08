@@ -18,6 +18,14 @@ describe(`the explorer's ignored-entry filter`, () => {
     it(`lists ignored entries once the switch is on`, () => {
         expect(shows({ ...file(`main.js`), ignored: true }, { showIgnored: true })).toBe(true);
     });
+
+    // The browser on Intentic OS's screen saves into Downloads, which ignores itself so git never sees a download.
+    it(`lists the browser's downloads though their folder ignores them, but not that folder's own .gitignore`, () => {
+        expect(shows({ name: `invoice.pdf`, path: `Downloads/invoice.pdf`, type: `file`, ignored: true })).toBe(true);
+        expect(shows({ name: `photos`, path: `Downloads/photos`, type: `dir`, ignored: true })).toBe(true);
+        expect(shows({ name: `.gitignore`, path: `Downloads/.gitignore`, type: `file`, ignored: true })).toBe(false);
+        expect(shows({ name: `a.pdf`, path: `repo/Downloads/a.pdf`, type: `file`, ignored: true })).toBe(false);
+    });
 });
 
 // The half that decides what "a test" is. A filter that eats a source file is worse than one that leaves a test

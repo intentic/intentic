@@ -1013,14 +1013,32 @@ flowchart LR
   system's dialog exactly as before; `INTENTIC_PICKER=app` draws the card on another Linux desktop and
   `INTENTIC_PICKER=system` keeps GTK's on Intentic OS. _(Until 2026-12-05) Intentic OS showed GTK3's stock "Select
   Folder" dialog (Recent, Home, Other Locations), the only window on that screen not in the app's look._
-- **Links out of the app on Intentic OS's screen** ([src-tauri/src/windows/link_card.rs](src-tauri/src/windows/link_card.rs),
-  2026-12-05). The desktop edition carries no browser, so in kiosk mode every door out of the app (`shell::open_link`:
-  a sign-in, a link from the workspace, a local window or a framed preview, `open_url`) opens a web page on the app's
-  own link card instead of handing it to the system's opener. A card window over the app, owned by the frame so sway
+- **Links out of the app on Intentic OS's screen: the docked sandbox's browser** ([src-tauri/src/shell/browser.rs](src-tauri/src/shell/browser.rs),
+  2026-12-08). The desktop edition carries no browser of the system's, so in kiosk mode every web link out of the app (a
+  link from the workspace, a local window or a framed preview, `open_url`, all through `shell::open_link`) opens as a new
+  tab in the browser of the sandbox the owner keeps in the dock (`roster.docked`), a real Chromium with their own
+  sign-ins. The app cannot call that sandbox's daemon, so it hands the address to the workspace's page, the one page
+  that holds the dock, as the cancelable `intentic-os-open-url` DOM event (`{ url, fromCard }`); the page claims it by
+  cancelling it, asks the sandbox which app a web link opens in (`system.screenApps` `browser`) and starts it on the
+  address (`system.launchScreenApp` with `url`; the web's `shell/os/osLinks.ts`). Only that page hears it, so a link
+  opens one tab. The page asks for the link card instead (`intentic://shell?peek=<page>`, believed from the app's own
+  pages alone, never from outside or a window on a folder) when nothing is docked, the sandbox runs on another
+  computer, is shared below maintainer, may not draw here, has no browser or refused; a page that does not cancel the
+  event (an editor from before, the offline page) gets the card too, from the event's own script. With no sandbox docked,
+  or no workspace page up, the link goes straight to the card. The sign-in always opens on the card
+  (`shell::peek_link`, auth.rs): its finish comes back as an `intentic://auth` link from the page, which a browser in a
+  sandbox could not hand back. A running browser's window stays where it is: the docked sandbox's new windows open on
+  the Space on screen (shell/spaces.rs), but sway attests whose a window is, not which of the sandbox's apps drew it, so
+  nothing moves an existing browser window to the reader.
+- **The link card, a quick peek** ([src-tauri/src/windows/link_card.rs](src-tauri/src/windows/link_card.rs),
+  2026-12-05). Where a web link does not go to the docked sandbox's browser (above), it opens on the app's own link card
+  instead of the system's opener. A card window over the app, owned by the frame so sway
   floats it centred over it, off the taskbar, as the file picker's is; two webviews in it, one above the other: a strip
   of the app's own bundle (`index.html` handed `window.__INTENTIC_LINK__`, `src/link/LinkCard.vue`) with Back, the
-  page's title and address (a lock, or an open one for plain http) and Close, and under it the page, an ordinary remote
-  page. Only the strip is granted anything (`link_card_act`, Back and Close, `capabilities/link-card.json`, named by
+  page's title and address (a lock, or an open one for plain http), Open in browser while a sandbox is docked (the
+  page's address handed to that sandbox's browser as above, `fromCard`, and the card closed) and Close, and under it the
+  page, an ordinary remote page. Only the strip is granted anything (`link_card_act`, Back, Open in browser and Close,
+  `capabilities/link-card.json`, named by
   webview so the page under it is not), and no capability names a remote origin, so the page cannot reach the app. The
   page goes to http and https pages and builds its own frames; a popup or `target=_blank` loads in the card itself; a
   download is refused, as is every permission it asks (camera, microphone, location, notifications); an `intentic://`
@@ -1028,7 +1046,8 @@ flowchart LR
   or phone link has nothing to open it there and is refused with a line in the log. One card at a time: a second link
   opens in the card that is up, which sway brings to the Space on screen. A sign-in finished on it closes it. Outside
   kiosk mode nothing changes: the system's opener, as before. _(Until 2026-12-05) the image carried a browser, and
-  links went to it._
+  links went to it. (Until 2026-12-08) every web link opened on the card, a second, weaker browser with no sign-ins,
+  downloads or permissions._
 - **The system bar's panels on Intentic OS's screen** ([src-tauri/src/windows/os_panel.rs](src-tauri/src/windows/os_panel.rs),
   2026-12-06). A press on one of the bar's signs (network, sound, battery, the update waiting) opens a small card hanging
   under the sign rather than This computer's whole page. The bar's page has no IPC, so it asks by link
@@ -1257,7 +1276,8 @@ reloaded onto their new address and token.
 - [src-tauri/src/os.rs](src-tauri/src/os.rs) and [src/device/intenticOs/SystemCard.vue](src/device/intenticOs/SystemCard.vue) — Intentic OS: the system as `ic os` reports it, the changes Devices makes to it, and kiosk mode.
 - [src-tauri/src/os_settings.rs](src-tauri/src/os_settings.rs) and [src/device/intenticOs/ThisComputer.vue](src/device/intenticOs/ThisComputer.vue) — Intentic OS: this computer's network, sound, screens, keyboard and drives as `ic os` reports them, the changes the This computer cards make, and the thread that watches the drives.
 - [src-tauri/src/picker.rs](src-tauri/src/picker.rs) and [src/picker/FilePicker.vue](src/picker/FilePicker.vue) — every folder or file the app asks for: the app's own picker on Intentic OS (its card's window in `windows/picker_card.rs`), the system's dialog elsewhere.
-- [src-tauri/src/windows/link_card.rs](src-tauri/src/windows/link_card.rs) and [src/link/LinkCard.vue](src/link/LinkCard.vue) — a web page a link out of the app opened on Intentic OS's screen, which has no browser: the app's own card, its strip over the page.
+- [src-tauri/src/shell/browser.rs](src-tauri/src/shell/browser.rs) — a web link on Intentic OS's screen handed to the workspace's page, for the docked sandbox's browser.
+- [src-tauri/src/windows/link_card.rs](src-tauri/src/windows/link_card.rs) and [src/link/LinkCard.vue](src/link/LinkCard.vue) — a web page a link out of the app opened on Intentic OS's screen while the docked sandbox's browser cannot take it, and the sign-in: the app's own card, its strip over the page.
 
 ## Building
 

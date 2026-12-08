@@ -13318,6 +13318,22 @@
             "settings": {
                 "open": "Ouvrir Messages"
             }
+        },
+        "screenBrowser": {
+            "title": "Agents dans votre navigateur",
+            "about": "Le navigateur que ce sandbox affiche sur votre propre écran garde tout ce à quoi vous vous y connectez : les agents ne peuvent donc pas l'utiliser tant que vous n'autorisez pas un site ici. Ils ne voient alors que vos onglets sur ces sites et leurs sous-domaines, ainsi que les onglets vides qu'ils ouvrent eux-mêmes ; tout autre site est refusé, un onglet qui quitte vos sites leur est retiré, et chaque page qu'un agent tient porte un marqueur. Cela demande votre consentement pour les outils des agents ; ce n'est pas un mur, car les agents s'exécutent dans le même sandbox que ce navigateur.",
+            "add": "Ajouter un site",
+            "field": "Site que les agents peuvent utiliser",
+            "fieldHint": "Un nom d'hôte, comme github.com. Ses sous-domaines sont inclus.",
+            "notASite": "{value} n'est pas un site. Saisissez un nom d'hôte, comme github.com.",
+            "already": "{site} est déjà autorisé.",
+            "empty": "Aucun site pour l'instant : les agents ne peuvent pas utiliser votre navigateur. Ajoutez un site pour qu'ils puissent y utiliser vos onglets.",
+            "pause": "Mettre en pause les agents dans votre navigateur",
+            "pauseLine": "Retire aussitôt chaque page qu'un agent y tient, et garde vos sites pour plus tard.",
+            "pausedLine": "En pause : aucun agent ne peut utiliser votre navigateur, et les pages qu'ils tenaient leur ont été retirées.",
+            "allowedAt": "Autorisé {when}",
+            "remove": "Retirer {site}",
+            "couldNotSave": "Les sites de votre navigateur n'ont pas pu être enregistrés."
         }
     },
     "settings": {
@@ -14641,6 +14657,16 @@
                 "openSetup": "Ouvrir Fenêtres des sandboxes",
                 "done": "Fait",
                 "toDo": "Pas encore"
+            },
+            "links": {
+                "cannotDraw": "Ouvert ici : {name} ne peut pas encore ouvrir de fenêtres sur cet écran",
+                "cannotDrawDetail": "Autorisez {name} à ouvrir des fenêtres sur cet écran pour ouvrir les liens dans son navigateur.",
+                "failed": "Le navigateur de {name} n’a pas ouvert le lien, il s’est donc ouvert ici",
+                "unreachable": "Impossible de joindre {name}, le lien s’est donc ouvert ici",
+                "elsewhere": "{name} tourne sur un autre ordinateur, les liens s’ouvrent donc ici",
+                "notYours": "{name} est partagé avec vous, les liens s’ouvrent donc ici : son navigateur appartient à son propriétaire",
+                "noBrowser": "{name} n’a aucun navigateur installé, les liens s’ouvrent donc ici",
+                "noDock": "Gardez une sandbox dans le dock pour ouvrir les liens dans son navigateur"
             }
         }
     },

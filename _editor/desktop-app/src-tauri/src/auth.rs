@@ -170,8 +170,11 @@ pub fn act(app: &AppHandle, act: &str) {
     }
 }
 
+/// The sign-in page in the machine's browser, or on Intentic OS's screen on the app's link card, never in the docked
+/// sandbox's browser: its finish comes back to the app as an `intentic://auth` link from the page, which only the card
+/// hands back, and its finish closes the card (`finish`).
 fn open_browser(app: &AppHandle, url: &str) -> Result<(), String> {
-    crate::shell::open_link(app, url)
+    crate::shell::peek_link(app, url)
         .map_err(|error| format!("could not open your browser to sign in: {error}"))
 }
 

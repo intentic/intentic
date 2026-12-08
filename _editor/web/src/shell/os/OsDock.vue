@@ -14,7 +14,8 @@
      - anywhere else, or someone else's, its name and logo as one press into its agents: a way into it from wherever the
        reader is.
      With nothing pinned nothing is drawn, until a sandbox is carried along the bar: then a slot here says what letting go
-     does, lit once it would. Any of its presses' menus unpins it. -->
+     does, lit once it would. Any of its presses' menus unpins it.
+     It also opens the web links the app hands this page in its sandbox's browser (osLinks.ts). -->
 <script setup lang="ts">
 import type { TooltipValue } from "@intentic/ui";
 import { AnchoredOverlay, Button, ContextMenu, SandboxLogo, ui } from "@intentic/ui";
@@ -29,6 +30,7 @@ import { switchableSandboxes } from "../../models/sandbox/live/roster";
 import { useNotifications } from "../../workbench/notifications/notifications";
 import { dockCarry, useDockLanding, useOsDock } from "./osDock";
 import type { LauncherApp } from "./osLauncher";
+import { useOsLinks } from "./osLinks";
 import { openSandboxSpace, openThisComputerSpace } from "./osShell";
 
 const t = useT();
@@ -36,6 +38,8 @@ const sandbox = useSandbox();
 const { report } = useNotifications();
 const dock = useOsDock();
 const { box, place, apps, drawing, asking, starting } = dock;
+// A web link opened anywhere on the screen: a new tab in this sandbox's browser, else the app's link card.
+useOsLinks(dock, report);
 
 const osHome = useOsHome();
 // The sandbox whose Space is on screen, none on the desktop: where a start lands in an app that does not keep it here.

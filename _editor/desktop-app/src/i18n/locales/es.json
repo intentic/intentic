@@ -897,6 +897,8 @@
     "link": {
         "label": "Enlace",
         "back": "Atrás",
+        "openInBrowser": "Abrir en el navegador",
+        "toBrowser": "Al navegador",
         "loading": "Cargando…",
         "secure": "Conexión segura",
         "notSecure": "No es segura: esta página no está cifrada"

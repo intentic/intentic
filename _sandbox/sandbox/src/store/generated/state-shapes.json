@@ -217,6 +217,12 @@
       "since": "v1.317.0"
     }
   ],
+  "auth:screen-browser-sites.json": [
+    {
+      "type": "{ paused: boolean; sites: { addedAt: string; site: string }[] }",
+      "since": "unreleased"
+    }
+  ],
   "auth:secret-host-mode.json": [
     {
       "type": "{ mode: \"each\" | \"off\" }",

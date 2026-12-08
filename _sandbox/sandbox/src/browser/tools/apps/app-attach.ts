@@ -7,6 +7,7 @@ import { scanListeningPorts } from "../../../ports/port-scan.js";
 import { parentPid } from "../../../system/resources/proc-stat.js";
 import { OWNER_WINDOW_FLAG } from "../../sessions/owner-browser.js";
 import type { McpToolSchema, Prepared } from "../browser-router.js";
+import { DEFAULT_SCREEN_PROFILES, type GatedBrowser, onScreenBrowserOf, openScreenBrowser, type ScreenBrowserGate } from "./screen-browser-gate.js";
 
 // A Chromium-based app running in this sandbox (an Electron app an agent builds or runs on the sandbox's desktop, a
 // Chromium it started itself), driven through the `web` server's own browser tools: `browser_connect` brings up one more
@@ -19,6 +20,10 @@ import type { McpToolSchema, Prepared } from "../browser-router.js";
 // Chromium listens on loopback too, and the credential-free server attached to it would act as an account no grant gave
 // this turn. That is a rule about what may be named, not a network boundary: whatever the agent forwards to a loopback
 // port is its own doing.
+// (2026-12-08) The owner's own browser, the one bin/on-screen shows on their screen with a `_on-screen-` profile, is
+// attached only through the site filter (screen-browser-gate.ts): off until the owner allows a site, then those sites'
+// pages and the blank pages the agent opens, with a marker on each page it holds. A consent gate on these tools, not a
+// containment boundary: the agent runs as root beside that profile.
 
 const CONNECT_TOOL = "browser_connect";
 const DISCONNECT_TOOL = "browser_disconnect";
@@ -38,15 +43,19 @@ const CONNECT_SCHEMA: McpToolSchema = {
     title: "Connect to an app",
     description:
         "Point this server's browser tools at a Chromium-based app running in this sandbox (an Electron app you build or " +
-        "run on the sandbox's desktop, a Chromium you started, or a browser this sandbox shows on the owner's own screen, " +
-        "whose port `on-screen --devtools` prints) through its DevTools port, so browser_snapshot, " +
+        "run on the sandbox's desktop, a Chromium you started, or the owner's own browser this sandbox shows on their " +
+        "screen, whose port `on-screen --devtools` prints) through its DevTools port, so browser_snapshot, " +
         "browser_click and the rest act on the app's windows by ref instead of on desktop pixels. Start the app with " +
         "`--remote-debugging-port=<port>` first (an app already running must be quit and started again with it; as root " +
         "Electron also needs `--no-sandbox`), for example `DISPLAY=<the desktop's display> npx electron . " +
         "--remote-debugging-port=9222 --no-sandbox &`. Only this sandbox's loopback is accepted. Answers with a snapshot " +
         "of the app's current window. Until browser_disconnect or the end of the turn every browser_* call on this " +
         "server goes to the app, and browser_tabs lists and selects its windows. Detaching (browser_disconnect, " +
-        "browser_close, or the turn ending) never closes the app.",
+        "browser_close, or the turn ending) never closes the app. The owner's own browser holds their sign-ins, so it is " +
+        "off until they allow sites for agents, in Intentic under Sandbox ▸ Access ▸ Allowed (\"Agents in your browser\"): " +
+        "you then see only its tabs on those sites and the blank tabs you open, anything else is refused, a tab that " +
+        "leaves those sites is taken out of your reach, and the owner sees a marker on each page you hold. A refused site " +
+        "is not retried: ask the owner to allow it.",
     inputSchema: {
         type: "object",
         properties: {
@@ -240,6 +249,8 @@ export interface AttachRouter {
 export interface AttachDeps {
     // The backend for one attached app's browser socket (browser-tools.ts prepareAttachedApp).
     readonly attach: (socket: string) => Promise<Prepared>;
+    // The owner's own browser's gate (screen-browser-gate.ts); absent, that browser is refused.
+    readonly screenBrowser?: ScreenBrowserGate | undefined;
     // Whatever listens on a port, then its ancestors' command lines (listenerCommands); tests stand one in.
     readonly commandsOf?: (port: number) => Promise<readonly string[]>;
     // The conversation whose turn holds the router, told apart while an app is attached (drivesApp).
@@ -257,6 +268,9 @@ export interface AppAttachment {
     // Answers browser_connect, browser_disconnect, and browser_close while an app is attached, under the call's id;
     // undefined for any other call.
     readonly handle: (message: RpcMessage, router: AttachRouter, signal?: AbortSignal) => Promise<RpcMessage | undefined>;
+    // A backend's answer with what the owner's browser's filter has to tell the agent put before it (a page taken out
+    // of its reach); the answer as it came otherwise.
+    readonly noted: (answer: RpcMessage) => RpcMessage;
     // The listed tools with browser_connect and browser_disconnect added and browser_close saying what it does here.
     readonly tools: (listed: readonly McpToolSchema[]) => McpToolSchema[];
     // The router closed with its turn: whatever was attached is no longer.
@@ -299,41 +313,63 @@ interface Attached {
     readonly endpoint: AppEndpoint;
     readonly socket: string;
     readonly product: string;
+    // The owner's own browser, behind its site filter; undefined for any other app.
+    readonly gated: GatedBrowser | undefined;
 }
 
 const where = (endpoint: AppEndpoint): string => `${endpoint.host}:${String(endpoint.port)}`;
 
-// Why the port is not an app's (one of the sandbox's own browsers), undefined when it may be connected. A scan that fails
-// refuses rather than letting an unvetted port through; a port it cannot attribute to a process here is none of the
-// sandbox's own, which all run in this PID namespace.
-const ownerVetted = async (endpoint: AppEndpoint, commandsOf: (port: number) => Promise<readonly string[]>): Promise<string | undefined> => {
+// Whether the port may be connected, and whether it is the owner's own browser on their screen (`onScreen`), or why it is
+// not an app's (one of the sandbox's own browsers). A scan that fails refuses rather than letting an unvetted port
+// through; a port it cannot attribute to a process here is none of the sandbox's own, which all run in this PID namespace.
+const ownerVetted = async (
+    endpoint: AppEndpoint,
+    commandsOf: (port: number) => Promise<readonly string[]>,
+    profilesDir: string,
+): Promise<{ readonly onScreen: boolean } | Refusal> => {
     try {
-        const own = ownBrowserReason(await commandsOf(endpoint.port));
-        return own === undefined ? undefined : `${where(endpoint)}: ${own}.`;
+        const commands = await commandsOf(endpoint.port);
+        const own = ownBrowserReason(commands);
+        if (own !== undefined) {
+            return { refusal: `${where(endpoint)}: ${own}.` };
+        }
+        return { onScreen: onScreenBrowserOf(commands, profilesDir) !== undefined };
     } catch (error) {
-        return `${where(endpoint)}: could not tell what listens there (${errorMessage(error)}), so it was not connected.`;
+        return { refusal: `${where(endpoint)}: could not tell what listens there (${errorMessage(error)}), so it was not connected.` };
     }
 };
 
+interface VettedApp {
+    readonly endpoint: AppEndpoint;
+    readonly probed: ProbedApp;
+    readonly onScreen: boolean;
+}
+
 // The app a browser_connect names, vetted and probed, or why it goes nowhere: all of it before any backend is paid for.
-const appOf = async (message: RpcMessage, commandsOf: (port: number) => Promise<readonly string[]>): Promise<{ readonly endpoint: AppEndpoint; readonly probed: ProbedApp } | Refusal> => {
+const appOf = async (message: RpcMessage, commandsOf: (port: number) => Promise<readonly string[]>, profilesDir: string): Promise<VettedApp | Refusal> => {
     const endpoint = appEndpointOf(ConnectArgsSchema.safeParse(message.params?.["arguments"]).data?.endpoint ?? "");
     if ("refusal" in endpoint) {
         return endpoint;
     }
-    const own = await ownerVetted(endpoint, commandsOf);
-    if (own !== undefined) {
-        return { refusal: own };
+    const vetted = await ownerVetted(endpoint, commandsOf, profilesDir);
+    if ("refusal" in vetted) {
+        return vetted;
     }
     const probed = await probeApp(endpoint);
-    return "refusal" in probed ? probed : { endpoint, probed };
+    return "refusal" in probed ? probed : { endpoint, probed, onScreen: vetted.onScreen };
 };
 
-const connectedNote = (probed: ProbedApp, endpoint: AppEndpoint): string =>
-    `### Connected\nThe browser_* tools on this server now drive ${probed.product} at ${where(endpoint)} ` +
-    `(${probed.windows === 1 ? "1 window" : `${String(probed.windows)} windows`}), not this server's own browser, until ` +
-    `browser_disconnect or the end of the turn; neither closes the app. browser_tabs lists and selects its windows. Its ` +
-    `current window:`;
+const connectedNote = (probed: ProbedApp, endpoint: AppEndpoint, gated: GatedBrowser | undefined): string =>
+    gated === undefined
+        ? `### Connected\nThe browser_* tools on this server now drive ${probed.product} at ${where(endpoint)} ` +
+          `(${probed.windows === 1 ? "1 window" : `${String(probed.windows)} windows`}), not this server's own browser, until ` +
+          `browser_disconnect or the end of the turn; neither closes the app. browser_tabs lists and selects its windows. Its ` +
+          `current window:`
+        : `### Connected\nThe browser_* tools on this server now drive the owner's own browser (${probed.product}) at ` +
+          `${where(endpoint)}, for the sites they let agents use: ${gated.sites.join(", ")}. You see only its tabs on those ` +
+          `sites and the blank tabs you open; any other site is refused, a tab that leaves those sites is taken out of your ` +
+          `reach, and the owner sees a marker on each page you hold. It keeps their sign-ins: act there only for what they ` +
+          `asked. Until browser_disconnect or the end of the turn; neither closes the browser. Its current window:`;
 
 const disconnectedAnswer = (was: Attached | undefined, verb: string): RpcMessage =>
     textAnswer(
@@ -353,6 +389,10 @@ export const createAppAttachment = (deps: AttachDeps): AppAttachment => {
     const commandsOf = deps.commandsOf ?? ((port: number) => listenerCommands(port));
 
     const attachedAs = (attached: Attached | undefined): void => {
+        // The owner's browser's filter lives as long as its attachment.
+        if (current?.gated !== undefined && current.gated !== attached?.gated) {
+            current.gated.close();
+        }
         current = attached;
         if (deps.conversationId === undefined) {
             return;
@@ -377,16 +417,21 @@ export const createAppAttachment = (deps: AttachDeps): AppAttachment => {
         if (router.closed()) {
             return refusalAnswer("this turn's browsers are already closed");
         }
-        const app = await appOf(message, commandsOf);
+        const app = await appOf(message, commandsOf, deps.screenBrowser?.profilesDir ?? DEFAULT_SCREEN_PROFILES);
         if ("refusal" in app) {
             return refusalAnswer(app.refusal);
         }
         const { endpoint, probed } = app;
         const key = `app@${where(endpoint)}`;
-        if (current?.key !== key) {
+        // The owner's browser starts over on each connect, so a second one reads their list as it stands now.
+        if (current?.key !== key || app.onScreen) {
             detach(router);
         }
-        attachedAs({ key, endpoint, socket: probed.socket, product: probed.product });
+        const gated = app.onScreen ? await openScreenBrowser(deps.screenBrowser, probed.socket) : undefined;
+        if (gated !== undefined && "refusal" in gated) {
+            return refusalAnswer(gated.refusal);
+        }
+        attachedAs({ key, endpoint, socket: gated?.socket ?? probed.socket, product: probed.product, gated });
         const line = await router.line(key, endpoint.port, message.id, signal);
         const answer = "refusal" in line ? refusalAnswer(line.refusal) : await line.send({ name: "browser_snapshot", arguments: {} });
         const failed = failureOf(answer);
@@ -394,7 +439,7 @@ export const createAppAttachment = (deps: AttachDeps): AppAttachment => {
             detach(router);
             return refusalAnswer(`Could not attach to ${probed.product} at ${where(endpoint)}: ${failed}`);
         }
-        return headed(answer, connectedNote(probed, endpoint));
+        return headed(answer, connectedNote(probed, endpoint, gated));
     };
 
     const answerOf = async (message: RpcMessage, router: AttachRouter, signal: AbortSignal | undefined): Promise<RpcMessage | undefined> => {
@@ -419,6 +464,10 @@ export const createAppAttachment = (deps: AttachDeps): AppAttachment => {
             return answer === undefined ? undefined : { ...answer, id: message.id ?? null };
         },
         tools: withAppTools,
+        noted: (answer) => {
+            const notes = current?.gated?.notes() ?? [];
+            return notes.length === 0 || !AnswerSchema.safeParse(answer.result).success ? answer : headed(answer, notes.join("\n"));
+        },
         close: () => attachedAs(undefined),
     };
 };
@@ -430,10 +479,11 @@ const INERT: AppAttachment = {
     prepare: () => undefined,
     handle: async () => undefined,
     tools: (listed) => [...listed],
+    noted: (answer) => answer,
     close: () => undefined,
 };
 
 /** The router's attachment: a live one where `attach` is given, an inert one otherwise, so the router asks it the same
  * questions either way. */
-export const appAttachmentOf = (attach: AttachDeps["attach"] | undefined, conversationId?: string): AppAttachment =>
-    attach === undefined ? INERT : createAppAttachment({ attach, conversationId });
+export const appAttachmentOf = (attach: AttachDeps["attach"] | undefined, conversationId?: string, screenBrowser?: ScreenBrowserGate): AppAttachment =>
+    attach === undefined ? INERT : createAppAttachment({ attach, conversationId, screenBrowser });

@@ -5,7 +5,8 @@ set -eu
 
 # The browser profiles of the sandbox, persisted with its workspace (browser/sessions/session-store.ts); a browser this
 # starts keeps its own there, under a name no account's profile takes (as the owner's own window's `_own`).
-profiles="${WORKSPACE_ROOT:-/work}/.intentic/local/browser"
+workspace="${WORKSPACE_ROOT:-/work}"
+profiles="$workspace/.intentic/local/browser"
 
 if [ "$#" -eq 0 ] || [ "$1" = "--help" ]; then
     echo "Usage: on-screen <command> [args...] — show an app on this computer's screen."
@@ -15,20 +16,30 @@ if [ "$#" -eq 0 ] || [ "$1" = "--help" ]; then
     echo "It draws on this computer's GPU when the sandbox has the render node; Vulkan needs the vulkan image pack."
     echo "A Chromium-family browser (on-screen chromium, google-chrome, brave, microsoft-edge) gets a profile of its own and a"
     echo "DevTools port on this sandbox's loopback: on-screen --devtools prints it, and the web tools' browser_connect drives"
-    echo "that window, the one the owner sees. Nothing else on the owner's screen can be seen or driven."
+    echo "that window, the one the owner sees, on the sites the owner allows agents in Intentic (Sandbox > Access > Allowed,"
+    echo "\"Agents in your browser\"): nothing until they add one. Nothing else on the owner's screen can be seen or driven."
+    echo "That browser saves downloads to the workspace's Downloads folder without asking, and its file chooser opens on"
+    echo "the workspace. A web link the owner opens on Intentic OS comes to it as a new tab when this sandbox is the one"
+    echo "their links open in."
     exit 0
 fi
+# Whether a browser holds this profile now: Chromium holds the profile's SingletonLock (a link to <host>-<pid>) while it
+# runs.
+profile_in_use() {
+    holder=$(readlink "$1/SingletonLock" 2>/dev/null || true)
+    holder=${holder##*-}
+    case "$holder" in '' | *[!0-9]*) return 1 ;; esac
+    [ -d "/proc/$holder" ]
+}
 # Each browser this started that is still running, as `<browser> 127.0.0.1:<port>`: Chromium writes the port it picked
-# into the profile's DevToolsActivePort, and holds the profile's SingletonLock (a link to <host>-<pid>) while it runs.
+# into the profile's DevToolsActivePort.
 if [ "$1" = "--devtools" ]; then
     found=""
     for profile in "$profiles"/_on-screen-*; do
         [ -r "$profile/DevToolsActivePort" ] || continue
-        lock=$(readlink "$profile/SingletonLock" 2>/dev/null || true)
-        pid=${lock##*-}
         port=$(head -n 1 "$profile/DevToolsActivePort")
-        case "$pid$port" in '' | *[!0-9]*) continue ;; esac
-        [ -n "$pid" ] && [ -n "$port" ] && [ -d "/proc/$pid" ] || continue
+        case "$port" in '' | *[!0-9]*) continue ;; esac
+        profile_in_use "$profile" || continue
         echo "${profile##*/_on-screen-} 127.0.0.1:$port"
         found=1
     done
@@ -136,21 +147,118 @@ case "${1##*/}" in
     brave | brave-browser | brave-browser-stable | brave-browser-beta | brave-browser-nightly) browser=brave ;;
     microsoft-edge | microsoft-edge-stable | microsoft-edge-beta | microsoft-edge-dev) browser=microsoft-edge ;;
 esac
+
+# DOWNLOADS AND UPLOADS IN THE WORKSPACE (2026-12-08). The browser on the owner's screen is where a web link opened
+# anywhere on Intentic OS goes (desktop/screen-apps.ts), so its files live with the sandbox's: a download lands in the
+# workspace's Downloads folder without asking where, "Save page as" offers the same folder, and an upload's file chooser
+# opens on the workspace, with the workspace and Downloads in the chooser's sidebar (GTK's bookmarks, which GTK 4 reads
+# too). Downloads ignores itself (a .gitignore of `*`, written when this makes the folder), so a repository at the
+# workspace root never picks a download up. Chromium keeps the folders in the profile's Default/Preferences and rewrites
+# that whole file as it ends, so they are merged in, every other key kept, and only while no browser holds the profile;
+# a Preferences that is not JSON is left as it is. None of it stops the browser starting.
+browser_files() {
+    command -v node >/dev/null 2>&1 || return 0
+    prefs="$1/Default/Preferences"
+    if profile_in_use "$1"; then
+        prefs=""
+    fi
+    ON_SCREEN_WORKSPACE="$workspace" ON_SCREEN_PREFS="$prefs" ON_SCREEN_BOOKMARKS="${XDG_CONFIG_HOME:-$HOME/.config}/gtk-3.0/bookmarks" \
+        node - <<'JS' || echo "on-screen: this browser's downloads and file chooser were not pointed at the workspace this time." >&2
+const fs = require("node:fs");
+const { dirname, join } = require("node:path");
+const { pathToFileURL } = require("node:url");
+const { ON_SCREEN_WORKSPACE: workspace, ON_SCREEN_PREFS: prefsFile, ON_SCREEN_BOOKMARKS: bookmarks } = process.env;
+const downloads = join(workspace, "Downloads");
+try {
+    fs.mkdirSync(downloads);
+    fs.writeFileSync(join(downloads, ".gitignore"), "*\n");
+} catch (error) {
+    if (error.code !== "EEXIST") throw error;
+}
+const text = (file) => {
+    try {
+        return fs.readFileSync(file, "utf8");
+    } catch (error) {
+        if (error.code === "ENOENT") return undefined;
+        throw error;
+    }
+};
+const marks = text(bookmarks) ?? "";
+const marked = new Set(marks.split("\n").map((line) => line.split(" ")[0]));
+const missing = [[workspace, "Workspace"], [downloads, "Downloads"]]
+    .map(([path, label]) => [pathToFileURL(path).href, label])
+    .filter(([uri]) => !marked.has(uri));
+if (missing.length > 0) {
+    fs.mkdirSync(dirname(bookmarks), { recursive: true });
+    const lead = marks === "" || marks.endsWith("\n") ? "" : "\n";
+    fs.appendFileSync(bookmarks, lead + missing.map((mark) => mark.join(" ") + "\n").join(""));
+}
+if (prefsFile !== "") {
+    const object = (value) => value !== null && typeof value === "object" && !Array.isArray(value);
+    const before = text(prefsFile);
+    let prefs = {};
+    if (before !== undefined) {
+        try {
+            prefs = JSON.parse(before);
+        } catch {
+            prefs = undefined;
+        }
+    }
+    if (!object(prefs)) {
+        console.error(`on-screen: ${prefsFile} is not the JSON object Chromium writes, so it is left as it is.`);
+        process.exit(0);
+    }
+    const set = (section, key, value) => {
+        if (!object(prefs[section])) prefs[section] = {};
+        prefs[section][key] = value;
+    };
+    set("download", "default_directory", downloads);
+    set("download", "prompt_for_download", false);
+    set("savefile", "default_directory", downloads);
+    set("selectfile", "last_directory", workspace);
+    const after = JSON.stringify(prefs);
+    if (after !== before) {
+        fs.mkdirSync(dirname(prefsFile), { recursive: true });
+        const temporary = `${prefsFile}.on-screen-${process.pid}`;
+        fs.writeFileSync(temporary, after);
+        fs.renameSync(temporary, prefsFile);
+    }
+}
+JS
+}
+
 if [ -n "$browser" ]; then
-    port=1 profile=1 ozone=1 sandboxed=1
+    port=1 profile=1 ozone=1 sandboxed=1 test_type=1 infobars=1
     for arg in "$@"; do
         case "$arg" in
             --remote-debugging-port=* | --remote-debugging-pipe*) port="" ;;
             --user-data-dir=*) profile="" ;;
             --ozone-platform=* | --ozone-platform-hint=*) ozone="" ;;
             --no-sandbox) sandboxed="" ;;
+            --test-type) test_type="" ;;
+            --disable-infobars) infobars="" ;;
         esac
     done
     command=$1
     shift
+    # CHROME FOR TESTING'S BARS (2026-12-08). The sandbox's own browser is Playwright's build, Chrome for Testing, and
+    # it opens every window under a bar nobody can close saying it is only for automated testing; --disable-infobars
+    # takes that away (CfT 156.0.8078.4, checked by screenshot on the sandbox's desktop). This is about to be the owner's
+    # everyday browser. Another browser keeps its bars, which may be the owner's to read.
+    case "$command" in
+        "${PLAYWRIGHT_BROWSERS_PATH:-$HOME/.cache/ms-playwright}"/chromium-*/chrome-linux*/chrome | */ms-playwright/chromium-*/chrome-linux*/chrome)
+            if [ -n "$infobars" ]; then
+                set -- --disable-infobars "$@"
+            fi
+            ;;
+    esac
     # As root Chromium will not start with its own sandbox, and the container is the boundary, as for every browser the
-    # sandbox runs (browser/sessions/owner-browser.ts).
+    # sandbox runs (browser/sessions/owner-browser.ts). With --test-type beside it (2026-12-08): without it every window
+    # opens under a bar warning that --no-sandbox is unsupported, and the owner did not pass that flag, this script did.
     if [ -n "$sandboxed" ] && [ "$(id -u)" = 0 ]; then
+        if [ -n "$test_type" ]; then
+            set -- --test-type "$@"
+        fi
         set -- --no-sandbox "$@"
     fi
     # Chromium picks X11 unless told; there is no X on this screen unless --x11 asked for one.
@@ -164,6 +272,7 @@ if [ -n "$browser" ]; then
     fi
     if [ -n "$profile" ]; then
         mkdir -p "$profiles/_on-screen-$browser"
+        browser_files "$profiles/_on-screen-$browser"
         set -- "--user-data-dir=$profiles/_on-screen-$browser" "$@"
     fi
     set -- "$command" --no-first-run --no-default-browser-check "$@"

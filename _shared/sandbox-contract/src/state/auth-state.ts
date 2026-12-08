@@ -73,6 +73,9 @@ export const AUTH_STATE_FILES: readonly StateFile[] = [
     // (2026-11-25) Which secrets each managed stack may receive, from which repository, on which computer (the daemon's
     // secrets/stack-grants.ts).
     { path: "stack-grants.json", portability: "identity", note: "Let each managed stack receive its secrets again from Deployments." },
+    // (2026-12-08) The sites the owner lets agents use in the browser this sandbox shows on their screen (the daemon's
+    // browser/tools/apps/screen-browser-sites.ts): a yes about their own signed-in browser, which the target asks again.
+    { path: "screen-browser-sites.json", portability: "identity", note: "Let agents use sites in your browser again from Access, Allowed." },
     // (2026-11-25) The key this sandbox marks secret values with (HMACs, never a value: the daemon's
     // secrets/marks/secret-marks.ts), which tell a rotated secret from the one a stack was deployed with. Meaningless under
     // any other key, so a target mints its own, and each stack's marks start again with its next deploy.

@@ -1,4 +1,5 @@
 import type { SandboxSummary } from "@intentic/api-contract";
+import type { ScreenApps } from "@intentic/sandbox-contract/schemas/screen-apps";
 import { computed, type ComputedRef, onScopeDispose, ref, shallowRef, watch } from "vue";
 import { desktopApp } from "../../app/environments/desktop";
 import { seenOnThisComputer } from "../../client/endpoint/onThisComputer";
@@ -169,8 +170,11 @@ export const pressToDock = (event: PointerEvent, id: string): void => {
 /* THE DOCK'S OWN READING: where its sandbox runs, and its apps when that is here. */
 
 // How long the apps the dock last heard stand before the pointer coming onto it asks again: an app installed a minute ago
-// is there by the time the reader reaches for it, without the dock asking on a clock.
+// is there by the time the reader reaches for it, without the dock asking on a clock. A link opened in its browser
+// (osLinks.ts) takes them as they stand within the same time, and asks again after it.
 const ASK_AGAIN_MS = 30_000;
+// How long a link waits for the dock to find out where its sandbox runs before it opens on the link card instead.
+const PLACE_WAIT_MS = 5_000;
 
 export interface OsDock {
     readonly box: ComputedRef<SandboxSummary | undefined>;
@@ -188,6 +192,13 @@ export interface OsDock {
     /** Starts one of its apps: where the reader is in an app that keeps it there, else on its Space (`current` the
      *  sandbox whose Space is on screen). */
     readonly start: (entry: LauncherApp, current: string | undefined) => Promise<boolean>;
+    /** Where its sandbox runs once the dock has found out, for a few seconds at most (still `finding` after them). */
+    readonly placeKnown: () => Promise<DockPlace | undefined>;
+    /** Its apps as it last said them, while that was a moment ago, else asked again; rejects when it cannot be asked,
+     *  or it is not on this computer. */
+    readonly screenApps: () => Promise<ScreenApps>;
+    /** Opens a web page in one of its apps, a browser, as a new tab; rejects saying why it did not. */
+    readonly openUrl: (app: string, url: string) => Promise<void>;
 }
 
 /** The dock's state for as long as the calling scope lives: where its sandbox runs, found out once, and its apps. */
@@ -239,9 +250,48 @@ export function useOsDock(): OsDock {
         }
     };
 
+    const placeKnown = (): Promise<DockPlace | undefined> => {
+        if (place.value !== `finding`) {
+            return Promise.resolve(place.value);
+        }
+        return new Promise((resolve) => {
+            const stop = watch(place, (now) => {
+                if (now !== `finding`) {
+                    clearTimeout(timer);
+                    stop();
+                    resolve(now);
+                }
+            });
+            // allow(product-polling): one deadline on one wait, never repeated
+            const timer = setTimeout(() => {
+                stop();
+                resolve(place.value);
+            }, PLACE_WAIT_MS);
+        });
+    };
+    const screenApps = async (): Promise<ScreenApps> => {
+        const here = sandbox.value;
+        if (here === undefined) {
+            throw new Error(`the docked sandbox is not on this computer`);
+        }
+        const known = reading.value;
+        if (known?.state === `answered` && Date.now() - askedAt < ASK_AGAIN_MS) {
+            return known.answer;
+        }
+        askedAt = Date.now();
+        return launcher.read(here);
+    };
+    const openUrl = async (app: string, url: string): Promise<void> => {
+        const here = sandbox.value;
+        if (here === undefined) {
+            throw new Error(`the docked sandbox is not on this computer`);
+        }
+        await launcher.openUrl(here.id, app, url);
+    };
+
     // An app from before moves the sandbox's windows to its Space, so a start follows them there.
     const staysHere = desktopApp()?.osDock === true;
     const start = (entry: LauncherApp, current: string | undefined): Promise<boolean> => launcher.launch(entry, staysHere ? entry.sandbox.id : current);
 
-    return { box, place, apps, drawing, asking, starting: launcher.starting, failure: launcher.failure, askAgain, start };
+    return { box, place, apps, drawing, asking, starting: launcher.starting, failure: launcher.failure, askAgain, start, placeKnown, screenApps, openUrl };
 }

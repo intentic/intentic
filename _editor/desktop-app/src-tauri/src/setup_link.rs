@@ -836,15 +836,19 @@ fn is_view_key(view: &str) -> bool {
             .all(|byte| byte.is_ascii_alphanumeric() || matches!(byte, b'.' | b'_' | b'-'))
 }
 
+/// Whether a shell link is a bare `intentic://shell` with a query: no path, fragment, user or port. Pure.
+fn bare_shell(url: &url::Url) -> bool {
+    matches!(url.path(), "" | "/")
+        && url.fragment().is_none()
+        && url.username().is_empty()
+        && url.password().is_none()
+        && url.port().is_none()
+}
+
 /// A shell link's query, each key at most once and every key one a shell link has: None for anything else. It has no
 /// path, fragment, user or port.
 fn shell_query(url: &url::Url) -> Option<Vec<(String, String)>> {
-    if !matches!(url.path(), "" | "/")
-        || url.fragment().is_some()
-        || !url.username().is_empty()
-        || url.password().is_some()
-        || url.port().is_some()
-    {
+    if !bare_shell(url) {
         return None;
     }
     let pairs: Vec<(String, String)> = url.query_pairs().into_owned().collect();
@@ -864,6 +868,26 @@ fn shell_query(url: &url::Url) -> Option<Vec<(String, String)>> {
 fn is_status_hello(url: &url::Url) -> bool {
     shell_query(url)
         .is_some_and(|pairs| pairs.len() == 1 && pairs[0].0 == "status" && pairs[0].1 == "hello")
+}
+
+/// `intentic://shell?peek=<web page>`, exactly: a web page the workspace's page could not open in the docked sandbox's
+/// browser, to open on the link card instead (shell/browser.rs). The page's address, an http or https one, as one escaped
+/// value, and nothing beside it: a shell link that navigates never carries a URL ([`shell_target`]). The app's own pages
+/// alone may ask it (`parse_link`): from outside, or from a window on a folder, it would let anything put a page of its
+/// choosing over the app. Pure.
+fn peek_of(url: &url::Url) -> Option<url::Url> {
+    if !bare_shell(url) {
+        return None;
+    }
+    let pairs: Vec<(String, String)> = url.query_pairs().into_owned().collect();
+    let [(key, value)] = pairs.as_slice() else {
+        return None;
+    };
+    if key != "peek" {
+        return None;
+    }
+    let page = url::Url::parse(value).ok()?;
+    matches!(page.scheme(), "http" | "https").then_some(page)
 }
 
 /// A shell link can only navigate. Even an external link has no settings, command, URL or message to apply.
@@ -928,6 +952,9 @@ pub enum Link {
     /// [`is_status_hello`]). From the app's own pages, the workspace's and every local window's: from outside it would
     /// mean nothing.
     ShellStatus,
+    /// `intentic://shell?peek=<web page>`: the page the workspace's page could not open in the docked sandbox's browser,
+    /// on the link card instead ([`peek_of`]). From the app's own pages only.
+    ShellPeek(url::Url),
     AnalyticsConsent(bool),
     /// `stay`: the page that asked keeps the window, and draws the run itself from the reports it hears
     /// (windows/links.rs `park_setup`). Only the app's own window may ask it: a stranger's link that ran
@@ -1161,7 +1188,11 @@ pub fn parse_link(url: &str, source: Source) -> Option<Link> {
         "shell" if is_status_hello(&parsed) => {
             (!matches!(source, Source::External)).then_some(Link::ShellStatus)
         }
-        "shell" => shell_target(&parsed).map(Link::Shell),
+        "shell" => match peek_of(&parsed) {
+            // Never from outside, nor from a window on a folder, This computer's own included ([`peek_of`]).
+            Some(page) => source.is_app().then_some(Link::ShellPeek(page)),
+            None => shell_target(&parsed).map(Link::Shell),
+        },
         "signin" => Some(Link::SignIn {
             switch_account: get("switch").is_some(),
         }),
@@ -1768,6 +1799,60 @@ mod tests {
             ),
             None
         );
+    }
+
+    /// A peek at a web page the docked sandbox's browser could not open: from the app's own pages alone, never from
+    /// outside nor from a window on a folder (This computer's included, which may press the bar's other shell links),
+    /// an http or https address whole, and nothing beside it.
+    #[test]
+    fn a_peek_is_the_app_pages_own_and_only_at_a_web_page() {
+        let page = "https://example.test/a?b=c#top";
+        let link = crate::shell::browser::peek_link(&url::Url::parse(page).unwrap());
+        for source in [
+            APP,
+            Source::App {
+                window: "floating-agents",
+            },
+        ] {
+            assert_eq!(
+                parse_link(&link, source),
+                Some(Link::ShellPeek(url::Url::parse(page).unwrap()))
+            );
+        }
+        for source in [
+            Source::External,
+            Source::Files {
+                window: crate::windows::HOME,
+            },
+            Source::Files { window: "files-1" },
+        ] {
+            assert_eq!(parse_link(&link, source), None);
+        }
+        assert_eq!(
+            parse_link("intentic://shell?peek=http://localhost:5173/", APP),
+            Some(Link::ShellPeek(
+                url::Url::parse("http://localhost:5173/").unwrap()
+            ))
+        );
+        for link in [
+            "intentic://shell?peek=",
+            "intentic://shell?peek=not%20a%20url",
+            "intentic://shell?peek=file:///etc/passwd",
+            "intentic://shell?peek=javascript:alert(1)",
+            "intentic://shell?peek=intentic://shell?open=desktop",
+            "intentic://shell?peek=mailto:a@b.test",
+            "intentic://shell?peek=data:text/html,hi",
+            "intentic://shell?peek=https://a.test/&peek=https://b.test/",
+            "intentic://shell?peek=https://a.test/&open=desktop",
+            "intentic://shell?open=desktop&peek=https://a.test/",
+            "intentic://shell?status=hello&peek=https://a.test/",
+            "intentic://shell?url=https://a.test/",
+            "intentic://shell/peek?peek=https://a.test/",
+            "intentic://shell?peek=https://a.test/#x",
+            "intentic://shell:1?peek=https://a.test/",
+        ] {
+            assert_eq!(parse_link(link, APP), None, "{link}");
+        }
     }
 
     /* The app's own workspace window, which is where every in-app link in these tests comes from. */

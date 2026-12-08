@@ -44,6 +44,7 @@ import { bookmarksDocument } from "../browser/bookmarks/bookmarks-store.js";
 import { browsingHistoryDocument } from "../browser/history/browsing-store.js";
 import { browserPermissionsDocument } from "../browser/permissions/permission-store.js";
 import { ownTabsDocument } from "../browser/tabs/own-tabs.js";
+import { screenBrowserSitesDocument } from "../browser/tools/apps/screen-browser-sites.js";
 import { browserPasskeysDocument } from "../browser/tools/passkeys.js";
 import { credentialPolicyDocument } from "../capabilities/broker/broker-policy.js";
 import { capabilitiesDocument } from "../capabilities/capabilities-store.js";
@@ -213,6 +214,7 @@ const documentsPart1 = (): readonly DocumentSpec[] => [
     browsingHistoryDocument,
     browserPermissionsDocument,
     ownTabsDocument,
+    screenBrowserSitesDocument,
     browserPasskeysDocument,
     credentialPolicyDocument,
     capabilitiesDocument,
@@ -289,10 +291,10 @@ const documentsPart2 = (): readonly DocumentSpec[] => [
     s2sListingDocument,
     identityAttestationsDocument,
     identityDomainsDocument,
+    sandboxIdentityDocument,
 ];
 
 const documentsPart3 = (): readonly DocumentSpec[] => [
-    sandboxIdentityDocument,
     s2sOutboxDocument,
     s2sThreadsDocument,
     s2sSeenIdsDocument,

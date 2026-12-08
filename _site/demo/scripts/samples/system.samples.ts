@@ -22,7 +22,8 @@ export const systemSamples: GroupSamples<`system`> = ({ host }) => ({
     closeBrowserPage: { name: `browser-checkout-stripe`, pageId: `page_docs` },
     desktop: undefined,
     screenApps: undefined,
-    launchScreenApp: { id: `org.gnome.Calculator` },
+    // A web link, opened in the sandbox's own browser.
+    launchScreenApp: { id: `_browser`, url: `https://example.com/` },
     browsingHistory: { profile: `_own` },
     // A page the fixture never had: nothing to forget, and the rest of the visit sees the same history.
     forgetBrowsingHistory: { profile: `_own`, forget: { kind: `urls`, urls: [`https://never-visited.test/`] } },
