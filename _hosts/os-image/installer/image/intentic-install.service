@@ -1,0 +1,12 @@
+# Installs Intentic OS on this computer's disk (/usr/libexec/intentic-install, the `install` script beside this file),
+# then restarts into it. A failure says why on the screen and stays there.
+[Unit]
+Description=Install Intentic OS
+DefaultDependencies=no
+After=basic.target systemd-udev-trigger.service
+
+[Service]
+Type=oneshot
+ExecStart=/usr/libexec/intentic-install
+StandardOutput=journal
+StandardError=journal

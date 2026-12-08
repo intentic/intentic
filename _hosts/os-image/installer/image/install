@@ -1,0 +1,249 @@
+#!/bin/bash
+# Intentic OS's installer: writes the installed system, built ahead of time, onto this computer's disk. It runs in the
+# installer ISO's initramfs (intentic-install.service, started by rd.systemd.unit=intentic-install.target), from the
+# payload make-iso.sh packed into the ISO: the disk bootc-image-builder made, taken apart into its BIOS boot code, EFI
+# system partition files, /boot and root filesystems.
+#
+# The disk gets that disk's partitions at the same places, the root grown to fill it. Of each XFS filesystem only the
+# blocks it uses are written (make-iso.sh's map of them), by parallel writers; each then gets a new UUID, so every
+# machine's disk is its own, and the boot entries, fstab, mount units and GRUB's bootuuid.cfg are pointed at them.
+# Where the machine has a TPM2 the root goes into LUKS2 first, bound to the TPM's PCR 7 with a random one-time
+# passphrase that the first boot replaces with a recovery key (intentic-tpm-enroll), as the Anaconda installer did.
+# The payload's checksum is taken while it is written; a damaged stick leaves a disk that does not boot, and says so.
+#
+# Which disk: intentic.disk=/dev/... on the kernel command line, else the first internal one (not removable, not on
+# USB, not the medium this runs from, not a zram or loop device). It is erased whole.
+set -euo pipefail
+export PATH=/usr/sbin:/usr/bin:/sbin:/bin
+
+LABEL=INTENTIC-OS
+RUN=/run/intentic
+MEDIA=$RUN/media
+PAYLOAD=$RUN/payload
+TARGET=$RUN/target
+BOOT=$RUN/boot
+ESP=$RUN/esp
+KEY=$RUN/luks-key
+started=$(cut -d' ' -f1 /proc/uptime)
+
+say() {
+    printf '%s\n' "$*" > /dev/console 2>/dev/null || true
+    # The serial console as well, where one answers: a test's log, a headless box's console.
+    timeout 1 sh -c 'printf "%s\r\n" "$1" > /dev/ttyS0' _ "$*" 2>/dev/null || true
+}
+fail() {
+    trap - ERR
+    say ""
+    say "Intentic OS was not installed: $*"
+    say "Nothing on this disk will start. Restart from the USB stick to try again."
+    # Never a reboot: a stick first in the boot order would start the install over and over.
+    exec sleep infinity
+}
+trap 'fail "step \"$BASH_COMMAND\" failed (line $LINENO)."' ERR
+arg() { tr ' ' '\n' < /proc/cmdline | sed -n "s/^$1=//p" | tail -n 1; }
+part() { case "$1" in *[0-9]) echo "${1}p$2" ;; *) echo "$1$2" ;; esac; }
+uuid() { blkid -p -s UUID -o value "$1"; }
+# Rewrites a file in place, keeping its inode and with it its SELinux label: this environment has no policy to label
+# a new file with. $1 the file, the rest a sed program.
+edit() {
+    local file="$1" text
+    shift
+    text=$(sed "$@" "$file")
+    printf '%s\n' "$text" > "$file"
+}
+# A line on the screen with the seconds since the installer started.
+mark() { say "  $* ($(awk -v a="$started" -v b="$(cut -d' ' -f1 /proc/uptime)" 'BEGIN { printf "%.1f", b - a }') s)"; }
+# The SELinux label of $1 onto the rest (files made here, which have none).
+label_like() {
+    local label
+    label=$(getfattr --only-values -n security.selinux "$1" 2>/dev/null) || return 0
+    shift
+    setfattr -n security.selinux -v "$label" "$@"
+}
+
+say ""
+say "Installing Intentic OS"
+mkdir -p "$MEDIA" "$PAYLOAD" "$TARGET" "$BOOT" "$ESP"
+
+# 1. The medium, by its label: a CD, or a USB stick the ISO was written to.
+media=""
+for _ in $(seq 1 150); do
+    media=$(blkid -o device -t LABEL="$LABEL" 2>/dev/null | head -n 1) && [ -n "$media" ] && break
+    udevadm settle --timeout=1 2>/dev/null || sleep 0.2
+done
+[ -n "$media" ] || fail "the installer's own files (a disk labelled $LABEL) were not found."
+mount -t iso9660 -o ro "$media" "$MEDIA"
+[ -f "$MEDIA/payload.squashfs" ] && [ -f "$MEDIA/payload.sha256" ] || fail "$media holds no Intentic OS payload."
+# Read alongside the write below (the same pages: the stick is read once), checked before the disk is made bootable.
+(cd "$MEDIA" && sha256sum --quiet -c payload.sha256 > /dev/null 2>&1 && echo ok > "$RUN/verified" || echo bad > "$RUN/verified") &
+verify=$!
+mount -t squashfs -o ro,loop "$MEDIA/payload.squashfs" "$PAYLOAD"
+# shellcheck source=/dev/null
+. "$PAYLOAD/layout.env"
+
+# 2. The disk.
+media_disk=$(lsblk -ndo PKNAME "$media" 2>/dev/null || true)
+media_disk=/dev/${media_disk:-$(basename "$media")}
+disk=$(arg intentic.disk)
+if [ -z "$disk" ]; then
+    # Not on USB either: a USB SSD left plugged in often calls itself not removable.
+    for candidate in $(lsblk -dnpo NAME); do
+        case "$candidate" in "$media_disk" | *zram* | *loop*) continue ;; esac
+        read -r rm type ro tran < <(lsblk -dno RM,TYPE,RO,TRAN "$candidate") || continue
+        if [ "$rm" = 0 ] && [ "$type" = disk ] && [ "$ro" = 0 ] && [ "${tran:-}" != usb ]; then disk=$candidate; break; fi
+    done
+fi
+[ -n "$disk" ] && [ -b "$disk" ] || fail "no internal disk to install Intentic OS on."
+[ "$disk" != "$media_disk" ] || fail "$disk is the installer's own medium."
+bytes=$(blockdev --getsize64 "$disk")
+need=$(( ROOT_START_BYTES + ROOT_BYTES + 1024 * 1024 ))
+[ "$bytes" -ge "$need" ] || fail "$disk holds $((bytes / 1000000000)) GB; Intentic OS needs at least $((need / 1000000000 + 1)) GB."
+tpm=0
+# The TPM's driver loads as udev finds it, alongside the disks.
+udevadm settle --timeout=5 2>/dev/null || true
+[ "$(cat /sys/class/tpm/tpm0/tpm_version_major 2>/dev/null)" = 2 ] && tpm=1
+say "  onto $disk ($((bytes / 1000000000)) GB$( [ "$tpm" = 1 ] && echo ", encrypted and bound to this machine's TPM" ))"
+
+# 3. Partitions: the payload disk's, at the same sectors, the root to the end of the disk.
+for old in $(lsblk -nrpo NAME "$disk" | tail -n +2); do wipefs -aq "$old" 2> /dev/null || true; done
+wipefs -aq "$disk"
+sfdisk -q --wipe always --wipe-partitions always "$disk" <<EOF
+label: gpt
+start=$BIOSBOOT_START, size=$BIOSBOOT_SIZE, type=$BIOSBOOT_TYPE
+start=$ESP_START, size=$ESP_SIZE, type=$ESP_TYPE
+start=$BOOT_START, size=$BOOT_SIZE, type=$BOOT_TYPE
+start=$ROOT_START, type=$ROOT_TYPE
+EOF
+udevadm settle --timeout=10 2>/dev/null || true
+p_bios=$(part "$disk" 1) p_esp=$(part "$disk" 2) p_boot=$(part "$disk" 3) p_root=$(part "$disk" 4)
+for p in "$p_bios" "$p_esp" "$p_boot" "$p_root"; do
+    for _ in $(seq 1 50); do [ -b "$p" ] && break; sleep 0.1; done
+    [ -b "$p" ] || fail "$p did not appear after partitioning."
+done
+mark "partitioned"
+
+# 4. The filesystems, the root's copy alongside the rest.
+rootdev=$p_root
+luks=""
+if [ "$tpm" = 1 ]; then
+    # 256 random bits, so PBKDF2 at its minimum: stretching makes a guessable passphrase costly to guess, and this one
+    # is not guessable. systemd-cryptenroll gives the TPM's and the recovery key's slots the same.
+    (umask 077 && od -An -N32 -tx1 /dev/urandom | tr -dc '0-9a-f' > "$KEY")
+    [ "$(wc -c < "$KEY")" -eq 64 ] || fail "could not make a disk passphrase."
+    cryptsetup luksFormat --type luks2 --batch-mode --pbkdf pbkdf2 --pbkdf-force-iterations 1000 --key-file "$KEY" "$p_root"
+    luks=$(cryptsetup luksUUID "$p_root")
+    cryptsetup open --key-file "$KEY" "$p_root" "luks-$luks"
+    rootdev=/dev/mapper/luks-$luks
+fi
+# The blocks /boot and the root use (make-iso.sh's maps), shared out among parallel writers: one stream reading and
+# writing in turn (xfs_copy) leaves the disk idle while the stick is read and the payload unpacked, and the other way
+# about. Each run is read, unpacked and written by its own dd, past the page cache both ways (what it read dropped,
+# what it writes direct): cached, the unpacked image and the writes waiting for the disk would fill a small machine's
+# memory beside the stick's own pages, and the copy slows to whatever reclaiming them leaves.
+writers=$(nproc)
+[ "$writers" -ge 4 ] || writers=4
+[ "$writers" -le 8 ] || writers=8
+{ sed "s|^|$p_boot boot.img |" "$PAYLOAD/boot.map"; sed "s|^|$rootdev root.img |" "$PAYLOAD/root.map"; } > "$RUN/runs"
+total=$(awk '{ s += $4 } END { printf "%.0f", s }' "$RUN/runs")
+pids=()
+for w in $(seq 1 "$writers"); do
+    awk -v w="$w" -v n="$writers" '(NR - 1) % n == w - 1' "$RUN/runs" | while read -r target image offset length; do
+        dd if="$PAYLOAD/$image" of="$target" bs=4M iflag=skip_bytes,count_bytes,nocache oflag=seek_bytes,direct conv=notrunc status=none \
+            skip="$offset" seek="$offset" count="$length" 2>> "$RUN/write.log" || exit 1
+        echo "$length" >> "$RUN/written.$w"
+    done &
+    pids+=($!)
+done
+dd if="$PAYLOAD/mbr.bin" of="$disk" bs=440 count=1 conv=notrunc status=none
+dd if="$PAYLOAD/biosboot.img" of="$p_bios" bs=1M status=none
+mkfs.vfat -n "$ESP_LABEL" "$p_esp" > /dev/null
+mount "$p_esp" "$ESP"
+cp -R "$PAYLOAD/esp/." "$ESP/"
+# How far, on the screen (not the serial console, which keeps every line).
+while kill -0 "${pids[@]}" 2> /dev/null; do
+    done_bytes=$(cat "$RUN"/written.* 2> /dev/null | awk '{ s += $1 } END { printf "%.0f", s }')
+    printf '\r  writing Intentic OS: %d%%' $((done_bytes * 100 / total)) > /dev/console 2> /dev/null || true
+    sleep 0.5
+done
+printf '\r\033[K' > /dev/console 2> /dev/null || true
+for pid in "${pids[@]}"; do wait "$pid" || fail "Intentic OS was not written to $disk: $(tail -n 3 "$RUN/write.log")"; done
+sync
+mark "system written ($((total / 1048576)) MiB)"
+# Each filesystem its own UUID, so no two disks this ISO installed are taken for each other (GRUB finds /boot by it,
+# and XFS will not mount two of the same at once).
+for device in "$p_boot" "$rootdev"; do
+    xfs_db -x -c "uuid generate" "$device" > "$RUN/uuid.log" 2>&1 || fail "$device got no UUID of its own: $(tail -n 2 "$RUN/uuid.log")"
+done
+# On the disk before XFS reads it: the kernel's XFS reads past the page cache these writes went through.
+sync
+
+# 5. The root grown to its partition, and everything that named the payload's UUIDs pointed at this disk's.
+boot_uuid=$(uuid "$p_boot")
+root_uuid=$(uuid "$rootdev")
+[ "$boot_uuid" != "$SRC_BOOT_UUID" ] && [ "$root_uuid" != "$SRC_ROOT_UUID" ] || fail "the new UUIDs did not take."
+esp_uuid=$(uuid "$p_esp")
+mount "$rootdev" "$TARGET"
+xfs_growfs -d "$TARGET" > /dev/null
+mount "$p_boot" "$BOOT"
+entries=("$BOOT"/loader/entries/*.conf)
+[ -f "${entries[0]}" ] || fail "the payload's /boot has no boot entry."
+for entry in "${entries[@]}"; do
+    edit "$entry" -e "/^options / s/root=UUID=$SRC_ROOT_UUID/root=UUID=$root_uuid/" \
+        -e "/^options / s/boot=UUID=$SRC_BOOT_UUID/boot=UUID=$boot_uuid/" \
+        ${luks:+-e "/^options / s/\$/ rd.luks.uuid=luks-$luks/"}
+    grep -q "root=UUID=$root_uuid" "$entry" || fail "$(basename "$entry") does not name the new root."
+done
+for cfg in "$BOOT/grub2/bootuuid.cfg" "$ESP/EFI/fedora/bootuuid.cfg"; do
+    if [ -f "$cfg" ]; then printf 'set BOOT_UUID="%s"\n' "$boot_uuid" > "$cfg"; fi
+done
+deployments=("$TARGET"/ostree/deploy/*/deploy/*.0)
+[ "${#deployments[@]}" -eq 1 ] && [ -d "${deployments[0]}/etc" ] || fail "the payload does not hold one deployment."
+etc=${deployments[0]}/etc
+# fstab, and the units bootc-image-builder mounts /, /boot and /boot/efi with.
+for file in "$etc/fstab" "$etc"/systemd/system/*.mount; do
+    [ -f "$file" ] && [ ! -L "$file" ] || continue
+    grep -q -e "$SRC_ROOT_UUID" -e "$SRC_BOOT_UUID" -e "$SRC_ESP_UUID" "$file" || continue
+    edit "$file" -e "s/$SRC_ROOT_UUID/$root_uuid/g" -e "s/$SRC_BOOT_UUID/$boot_uuid/g" -e "s/$SRC_ESP_UUID/$esp_uuid/g"
+done
+if [ -n "$luks" ]; then
+    printf 'luks-%s UUID=%s none x-initrd.attach\n' "$luks" "$luks" > "$etc/crypttab"
+    mkdir -p "$etc/intentic"
+    cp "$KEY" "$etc/intentic/luks-initial-key"
+    chmod 0400 "$etc/intentic/luks-initial-key"
+    label_like "$etc/fstab" "$etc/crypttab" "$etc/intentic" "$etc/intentic/luks-initial-key"
+    # Bound now (PCR 7: the Secure Boot state, which this boot and the installed system's share), so the first boot
+    # unlocks by itself.
+    systemd-cryptenroll --unlock-key-file="$KEY" --tpm2-device=auto --tpm2-pcrs=7 "$p_root" > "$RUN/cryptenroll.log" 2>&1 \
+        || fail "the disk could not be bound to the TPM: $(tail -n 2 "$RUN/cryptenroll.log")"
+fi
+# Whatever still names the payload's disk would wait for it at every boot, and drop to an emergency shell.
+stale=$(grep -rlI -e "$SRC_ROOT_UUID" -e "$SRC_BOOT_UUID" -e "$SRC_ESP_UUID" "$etc" "$BOOT/loader" "$BOOT/grub2" "$ESP" 2>/dev/null || true)
+[ -z "$stale" ] || fail "these still name the installer's own disk: ${stale//$'\n'/ }"
+sync
+mark "pointed at this disk"
+
+# 6. The payload as it was read must be the payload as it was built; then the disk is made the next boot.
+wait "$verify" || true
+mark "checksum read"
+if [ "$(cat "$RUN/verified" 2>/dev/null)" != ok ]; then
+    umount "$TARGET" "$BOOT" "$ESP"
+    wipefs -aq "$p_esp" "$p_boot" || true
+    fail "the USB stick's copy of Intentic OS is damaged (its checksum does not match). Write the ISO to the stick again."
+fi
+for old in $(efibootmgr 2>/dev/null | sed -n 's/^Boot\([0-9A-F]\{4\}\)\*\{0,1\} Intentic OS.*/\1/p'); do
+    efibootmgr -q -b "$old" -B || true
+done
+if efibootmgr -q --create --disk "$disk" --part 2 --label "Intentic OS" --loader '\EFI\fedora\shimx64.efi'; then
+    entry=$(efibootmgr | sed -n 's/^Boot\([0-9A-F]\{4\}\)\*\{0,1\} Intentic OS.*/\1/p' | head -n 1)
+    [ -n "$entry" ] && efibootmgr -q --bootnext "$entry" || true
+else
+    say "  (no boot entry could be added; the firmware will find the disk's EFI\\BOOT\\BOOTX64.EFI by itself)"
+fi
+
+umount "$ESP" "$BOOT" "$TARGET"
+if [ -n "$luks" ]; then cryptsetup close "luks-$luks"; fi
+umount "$PAYLOAD" "$MEDIA" 2> /dev/null || true
+sync
+now=$(cut -d' ' -f1 /proc/uptime)
+say "Intentic OS is installed: $(awk -v a="$started" -v b="$now" 'BEGIN { printf "%.1f", b - a }') s here, $(awk -v b="$now" 'BEGIN { printf "%.0f", b }') s since the kernel started. Restarting into it."
+systemctl reboot

@@ -1,0 +1,5 @@
+# bootc-image-builder's config for the raw disk the image installer ISO is made from (disk.sh --type iso): a root of
+# 32 GiB, the size make-iso.sh re-makes it at, so it holds the image with room for the first update's deployment.
+[[customizations.filesystem]]
+mountpoint = "/"
+minsize = "32 GiB"

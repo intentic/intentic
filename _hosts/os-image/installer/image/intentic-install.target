@@ -1,0 +1,7 @@
+# The installer ISO's initramfs boots to this (rd.systemd.unit=intentic-install.target) rather than looking for a root
+# to switch to: the basic system (udev, the kernel's modules), then the install.
+[Unit]
+Description=Intentic OS installer
+Requires=basic.target intentic-install.service
+After=basic.target intentic-install.service
+AllowIsolate=yes

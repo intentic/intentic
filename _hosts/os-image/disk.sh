@@ -1,7 +1,8 @@
 #!/usr/bin/env bash
-# Build qcow2, raw or anaconda-iso boot media with bootc-image-builder; default image is ghcr.io/intentic/os:stable.
-# The ISO erases the first disk and installs encrypted, TPM2-bound storage; its default config is installer/bib-config.toml.
-# Output defaults to out/<type>. With Docker, copy the image into a volume-backed podman store; OS_ENGINE=podman uses the host store.
+# Build qcow2, raw, iso or anaconda-iso boot media with bootc-image-builder; default image is ghcr.io/intentic/os:stable.
+# Either ISO erases the first disk and installs encrypted, TPM2-bound storage. iso writes a disk built here (installer/image);
+# anaconda-iso runs Anaconda with installer/bib-config.toml. Output defaults to out/<type>, an ISO at bootiso/install.iso.
+# With Docker, the image is copied into a volume-backed podman store; OS_ENGINE=podman uses the host store.
 # --name NAME names its containers (NAME, NAME-load) and removes them on INT/TERM/HUP, so a caller's stop really stops.
 set -euo pipefail
 HERE="$(cd "$(dirname "$0")" && pwd)"
@@ -29,14 +30,20 @@ while [ $# -gt 0 ]; do
         --config) CONFIG="$2"; shift 2 ;;
         --out) OUT="$2"; shift 2 ;;
         --name) NAME="$2"; shift 2 ;;
-        -h | --help) sed -n '2,6p' "$0"; exit 0 ;;
+        -h | --help) sed -n '2,7p' "$0"; exit 0 ;;
         *) echo "disk.sh: unknown argument $1 (see --help)" >&2; exit 2 ;;
     esac
 done
-case "$TYPE" in qcow2 | raw | anaconda-iso) ;; *) echo "disk.sh: --type is qcow2, raw or anaconda-iso" >&2; exit 2 ;; esac
-if [ -z "$CONFIG" ] && [ "$TYPE" = anaconda-iso ]; then
-    CONFIG="$HERE/installer/bib-config.toml"
+case "$TYPE" in qcow2 | raw | iso | anaconda-iso) ;; *) echo "disk.sh: --type is qcow2, raw, iso or anaconda-iso" >&2; exit 2 ;; esac
+if [ -z "$CONFIG" ]; then
+    case "$TYPE" in
+        iso) CONFIG="$HERE/installer/image/raw.toml" ;;
+        anaconda-iso) CONFIG="$HERE/installer/bib-config.toml" ;;
+    esac
 fi
+# iso: bootc-image-builder makes a raw disk, which installer/image/make-iso.sh makes the ISO of.
+BIB_TYPE=$TYPE
+[ "$TYPE" = iso ] && BIB_TYPE=raw
 OUT="${OUT:-$HERE/out/$TYPE}"
 mkdir -p "$OUT"
 OUT="$(cd "$OUT" && pwd)"
@@ -90,7 +97,7 @@ echo "disk.sh: building $TYPE from $IMAGE into $OUT"
     --security-opt label=type:unconfined_t \
     "${store[@]}" "${cgroup[@]}" "${config_mount[@]}" \
     -v "$OUT:/output" \
-    "$BIB" --type "$TYPE" --rootfs xfs --build-container "$BUILD_IMAGE" "${config_arg[@]}" "$IMAGE" &
+    "$BIB" --type "$BIB_TYPE" --rootfs xfs --build-container "$BUILD_IMAGE" "${config_arg[@]}" "$IMAGE" &
 wait $!
 
 if [ "$TYPE" = anaconda-iso ]; then
@@ -100,6 +107,18 @@ if [ "$TYPE" = anaconda-iso ]; then
     "${ENGINE_CMD[@]}" run --rm "${named[@]}" --security-opt label=disable \
         -v "$OUT/bootiso:/iso" -v "$HERE/installer/boot-menu.sh:/boot-menu.sh:ro" \
         "$BUILD_IMAGE" bash /boot-menu.sh /iso/install.iso "${OS_ISO_MENU_WAIT:-5}" &
+    wait $!
+fi
+
+if [ "$TYPE" = iso ]; then
+    # In a container of the image itself, privileged for its loop devices and device mapper: the ISO boots the image's
+    # own kernel, and its initramfs is made with the image's dracut and tools. The raw disk (32 GiB, sparse) goes once
+    # it is taken in, removed in there: under a rootful engine it is root's.
+    mkdir -p "$OUT/bootiso"
+    "${ENGINE_CMD[@]}" run --rm --privileged "${named[@]}" --security-opt label=disable \
+        -v "$OUT:/out" -v "$HERE/installer/image:/src:ro" --entrypoint bash \
+        "$IMAGE" -c 'bash /src/make-iso.sh "$@" && rm -rf /out/image' make-iso /out/image/disk.raw /out/bootiso/install.iso \
+        "${OS_ISO_MENU_WAIT:-5}" &
     wait $!
 fi
 

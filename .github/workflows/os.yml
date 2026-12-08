@@ -390,7 +390,7 @@ jobs:
         run: |
           sudo podman pull --authfile "$HOME/.docker/config.json" "ghcr.io/intentic/os@$OS"
           sudo podman tag "ghcr.io/intentic/os@$OS" ghcr.io/intentic/os:stable
-          bash _hosts/os-image/disk.sh --type anaconda-iso --image ghcr.io/intentic/os:stable --out "$RUNNER_TEMP/iso"
+          bash _hosts/os-image/disk.sh --type iso --image ghcr.io/intentic/os:stable --out "$RUNNER_TEMP/iso"
           bash _hosts/os-image/disk.sh --type qcow2 --image ghcr.io/intentic/os:stable --out "$RUNNER_TEMP/qcow2"
           sudo chown -R "$(id -u)" "$RUNNER_TEMP/iso" "$RUNNER_TEMP/qcow2"
 
@@ -400,10 +400,10 @@ jobs:
         if: needs.plan.outputs.channel == 'stable'
         run: bash _hosts/os-image/install-test.sh --iso "$RUNNER_TEMP/iso/bootiso/install.iso" --out "$RUNNER_TEMP/install-test"
 
-      # THE DOWNLOAD. The ISO is past a release asset's 2 GB cap, so both files go to the R2 bucket the site worker
-      # binds (_site/site/wrangler.jsonc), under os/<version>/, with os/stable.json written last: the worker reads that
-      # manifest for /os/iso, /os/qcow2 and /os/latest.json, so it never names a file that is not up yet. Only an ISO
-      # that installed and booted above gets here. The newest three versions stay; older ones are deleted.
+      # THE DOWNLOAD. The VM disk is about 2 GB, at a release asset's 2 GiB cap, so both files go to the R2 bucket the
+      # site worker binds (_site/site/wrangler.jsonc), under os/<version>/, with os/stable.json written last: the worker
+      # reads that manifest for /os/iso, /os/qcow2 and /os/latest.json, so it never names a file that is not up yet.
+      # Only an ISO that installed and booted above gets here. The newest three versions stay; older ones are deleted.
       - name: Publish the installer to intentic.dev/os
         if: needs.plan.outputs.channel == 'stable'
         env:

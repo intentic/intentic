@@ -6,9 +6,11 @@
 # Checks that the unattended install finishes, that the installed system boots to a login prompt by itself (the TPM
 # unlocked its root: nobody typed a passphrase), that it serves its pairing page, and, reading the disk from outside,
 # that the root is LUKS2 holding only the TPM's slot and a recovery key (intentic-tpm-enroll's work on that first
-# boot). The screen is saved as PNGs in DIR for a person to look at, Anaconda's own log as anaconda.log, and how long
-# the install and the first boot took is said.
-# --iso reuses an ISO already built; otherwise disk.sh builds one from --image (default ghcr.io/intentic/os:stable).
+# boot). The screen is saved as PNGs in DIR for a person to look at, and how long the install and the first boot took
+# is said. The serial log holds the installer's own steps with their times; an Anaconda ISO's (disk.sh --type
+# anaconda-iso) log is kept as anaconda.log.
+# --iso reuses an ISO already built; otherwise disk.sh builds one (--type iso) from --image (default
+# ghcr.io/intentic/os:stable).
 set -euo pipefail
 HERE="$(cd "$(dirname "$0")" && pwd)"
 ENGINE="${OS_ENGINE:-$(command -v docker >/dev/null 2>&1 && echo docker || echo podman)}"
@@ -32,7 +34,7 @@ mkdir -p "$OUT"
 OUT="$(cd "$OUT" && pwd)"
 
 if [ -z "$ISO" ]; then
-    bash "$HERE/disk.sh" --type anaconda-iso --image "$IMAGE" --out "$OUT"
+    bash "$HERE/disk.sh" --type iso --image "$IMAGE" --out "$OUT"
     ISO="$OUT/bootiso/install.iso"
 fi
 [ "$ISO" -ef "$OUT/install.iso" ] || cp "$ISO" "$OUT/install.iso"
@@ -79,20 +81,21 @@ vm() {
 shot() { kill -0 "$QEMU" 2>/dev/null && timeout 5 sh -c "echo screendump screen-$1.ppm > mon.in"; sleep 2; }
 mkfifo mon.in mon.out 2>/dev/null
 
-# 1. The install, from the ISO. -no-reboot: the kickstart's reboot ends QEMU, which is how the install is seen to finish.
+# 1. The install, from the ISO. -no-reboot: the installer's reboot ends QEMU, which is how the install is seen to finish.
 vm serial-install.log -cdrom install.iso -boot d
-# Anaconda sends its whole log to a virtio port of that name when there is one (the boot's own file stays empty).
+# Anaconda sends its whole log to a virtio port of that name when there is one (the boot's own file stays empty); the
+# image installer writes its steps to the serial console.
 started=$SECONDS
 for i in $(seq 1 2700); do kill -0 "$QEMU" 2>/dev/null || break; sleep 1; [ $((i % 300)) -eq 0 ] && shot "install-$i"; done
 name="the unattended install finishes"; check test "$i" -lt 2700
 echo "      install: $((SECONDS - started))s from power-on to its reboot"
-mv serial-install.log.anaconda anaconda.log 2>/dev/null
+if [ -s serial-install.log.anaconda ]; then mv serial-install.log.anaconda anaconda.log; else rm -f serial-install.log.anaconda; fi
 kill "$QEMU" 2>/dev/null; wait "$QEMU" 2>/dev/null
 
 # 2. The first boot of what was installed.
 vm serial-boot.log
 started=$SECONDS
-for i in $(seq 1 300); do grep -aq "login:" serial-boot.log && break; sleep 1; done
+for i in $(seq 1 300); do grep -aqs "login:" serial-boot.log && break; sleep 1; done
 name="the installed system boots to a login prompt without a passphrase"; check grep -aq "login:" serial-boot.log
 login=$((SECONDS - started))
 # The screen 20 seconds after the login prompt, for the recovery key, while the page is waited for.

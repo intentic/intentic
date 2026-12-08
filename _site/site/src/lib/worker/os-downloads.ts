@@ -1,7 +1,7 @@
 // INTENTIC OS DOWNLOADS: the installer ISO and VM disk, served from the R2 bucket os.yml publishes to
-// (_hosts/os-image/publish-download.sh). The ISO is past a GitHub release asset's 2 GB cap, so unlike the desktop
-// routes these are not release redirects: the worker streams the bucket's objects itself, ranges included, so a
-// download that drops resumes.
+// (_hosts/os-image/publish-download.sh). The VM disk is about 2 GB, at a GitHub release asset's 2 GiB cap, so unlike
+// the desktop routes these are not release redirects: the worker streams the bucket's objects itself, ranges included,
+// so a download that drops resumes.
 //
 //   /os/latest.json        the manifest (os/stable.json): version, date, each file's name, size and sha256
 //   /os/iso, /os/qcow2     302 to the current version's file, so the link never carries a version

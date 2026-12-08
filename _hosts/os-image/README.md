@@ -11,7 +11,7 @@ flowchart LR
     server --> disk["disk.sh<br/>bootc-image-builder"]
     desktop --> disk
     disk --> qcow2["qcow2 · raw<br/>VM or drive"]
-    disk --> iso["anaconda-iso<br/>USB installer"]
+    disk --> iso["iso · anaconda-iso<br/>USB installer"]
     qcow2 --> smoke["smoke.sh<br/>boot in QEMU, check"]
     qcow2 --> view["view.sh<br/>screen in the editor,<br/>driven over QMP"]
 ```
@@ -245,36 +245,59 @@ inhibitor and the lock screen.
 
 ## Installing
 
-`disk.sh --type anaconda-iso` makes an unattended installer ([installer/bib-config.toml](installer/bib-config.toml)). It
-erases the first internal disk only, never the stick it booted from. "First" is the order `lsblk` lists disks in, so
-on a machine with more than one internal disk it need not be the one meant: a data disk on the first SATA port is
-erased before the SSD on the second. Where the machine has a TPM2, the root is LUKS2
-with a random one-time passphrase, bound to the TPM's PCR 7 (the Secure Boot state) during the install, so the first
-boot unlocks by itself. On that boot `intentic-tpm-enroll` adds a recovery key, removes the one-time passphrase,
-prints the key on the console and keeps it, root's alone, until the owner says they have it: the desktop shows it at
-every session start, and the steward reads it to the owner through `ic os recovery`
-([hosts README](../README.md#disk-encryption-and-recovery)). Without a TPM nothing could unlock an unattended disk, so
-the root is left unencrypted.
+`disk.sh --type iso` makes an unattended installer ([installer/image](installer/image)). It erases the first internal
+disk only, never the stick it booted from nor another disk on USB. "First" is the order `lsblk` lists disks in, so on a
+machine with more than one internal disk it need not be the one meant: a data disk on the first SATA port is erased
+before the SSD on the second. `intentic.disk=/dev/...` on the kernel command line (`e` at the boot menu) names the disk
+instead. Where the machine has a TPM2, the root is LUKS2 with a random one-time passphrase, bound to the TPM's PCR 7
+(the Secure Boot state) during the install, so the first boot unlocks by itself. On that boot `intentic-tpm-enroll` adds
+a recovery key, removes the one-time passphrase, prints the key on the console and keeps it, root's alone, until the
+owner says they have it: the desktop shows it at every session start, and the steward reads it to the owner through
+`ic os recovery` ([hosts README](../README.md#disk-encryption-and-recovery)). Without a TPM nothing could unlock an
+unattended disk, so the root is left unencrypted.
 
-The boot menu counts down 5 seconds, and its first entry says what it does: "Install Intentic OS (erases the first
-internal disk)". Any key stops the countdown. bootc-image-builder makes a menu that waits 60 seconds and reads "Install
-Fedora Linux 44", so disk.sh rewrites it afterwards with [installer/boot-menu.sh](installer/boot-menu.sh), in all three
-places it lives: BIOS, the ISO's EFI folder, and the EFI system partition the firmware actually boots
-(`OS_ISO_MENU_WAIT` sets the seconds). The one-time passphrase's LUKS slot uses PBKDF2 at cryptsetup's minimum instead
-of the default argon2id, as systemd does for the TPM's and recovery key's slots: the passphrase is 256 random bits, so
-slowing down guesses adds nothing. With the default, formatting the volume took 18 seconds.
+The ISO does not install the image; it carries the installed system and writes it, the way omarchy's ISO writes its
+prebuilt btrfs image. [installer/image/make-iso.sh](installer/image/make-iso.sh), in a container of the image itself,
+takes apart a raw disk bootc-image-builder made of it ([raw.toml](installer/image/raw.toml)): its BIOS boot code and
+partition, its EFI system partition's files, and its /boot and 32 GiB root re-made as XFS images with 4 KiB sectors (so
+they mount on 4K-sector disks and LUKS volumes), each with a map of the blocks it uses, all in a zstd squashfs (1.0 GB).
+Beside it go the image's own kernel, an initramfs dracut makes from the image with [install](installer/image/install) in
+it, and Fedora's signed shim and GRUB, so Secure Boot boots it and the TPM measures the same PCR 7 here as on the
+installed system. The same file boots as a CD and written to a USB stick, on UEFI only.
 
-In install-test.sh's VM (2 vCPU, 4 GiB, the ISO as a CD, a software TPM, 2026-12-07):
+[install](installer/image/install) partitions the disk as bootc-image-builder's, the root to the end of it; formats the
+root as LUKS2 where there is a TPM2; writes the mapped blocks of /boot and the root (2.1 GB) with parallel writers,
+skipping the free space; gives each filesystem a new UUID and points the boot entry, fstab, the mount units and GRUB's
+`bootuuid.cfg` at them (and stops if anything still names the old ones); grows the root; binds the LUKS volume to the
+TPM; checks the payload's SHA-256, read while it was written; adds an "Intentic OS" firmware boot entry and makes it the
+next boot; and restarts. It prints each step with its time on the screen and the serial console. A failure says what
+failed and stays on the screen rather than restart into the installer again.
 
-| | 1.443.0 ISO | With these changes |
-| --- | --- | --- |
-| Power-on to Anaconda starting | 93 s | 32 s |
-| Power-on to the install's reboot | 222 s | 103 s |
-| First boot to the pairing page | 52 s | 37 s |
+The boot menu counts down 5 seconds (`OS_ISO_MENU_WAIT`), and its first entry says what it does: "Install Intentic OS
+(erases the first internal disk)". Any key stops the countdown. The one-time passphrase's LUKS slot uses PBKDF2 at
+cryptsetup's minimum instead of the default argon2id, as systemd does for the TPM's and recovery key's slots: the
+passphrase is 256 random bits, so slowing down guesses adds nothing.
 
-Of the 103 seconds, deploying the image's 77 layers (1.0 GB) from the ISO takes 51, and loading Anaconda's 1 GB
-runtime about 26. install-test.sh says how long the install and the first boot took, and keeps Anaconda's own log as
-`anaconda.log`.
+In install-test.sh's VM (2 vCPU, 4 GiB, the ISO as a CD, a software TPM, 2026-12-07 and 08, on a shared host whose
+load moves these by several seconds):
+
+| | 1.443.0 ISO (Anaconda) | Anaconda, tuned | Image installer |
+| --- | --- | --- | --- |
+| Power-on to the install's reboot | 222 s | 96–103 s | 46–50 s |
+| First boot to the login prompt | 39 s | 29–33 s | 30–43 s |
+| First boot to the pairing page | 52 s | 37–40 s | 36–58 s |
+
+Both installers leave the same deployment, so the first boot is the same system's: the slow end of its range is a run
+with the host's load at 15 on 16 threads. Of the 48 seconds, firmware and the menu's countdown take about 9, the kernel
+2, and the installer 33–37, of which writing the 2.1 GB takes 15–31. It wrote as fast from a USB stick (QEMU's xHCI) as
+from the CD, and no faster with 4 vCPUs or onto a raw disk file: what is left is this host's disk, which took 10–13
+seconds just to store 2 GB of zeros for the VM. install-test.sh says how long the install and the first boot took.
+
+`disk.sh --type anaconda-iso` still makes the earlier installer, the one for a machine that boots by BIOS: Anaconda
+with a kickstart ([installer/bib-config.toml](installer/bib-config.toml)), the same TPM binding, the first internal
+disk by the same order (a USB disk that calls itself not removable included), its bootc-image-builder menu rewritten
+by [installer/boot-menu.sh](installer/boot-menu.sh) to the same 5 seconds. Its installs take about twice as long, and
+install-test.sh keeps Anaconda's own log as `anaconda.log`.
 
 PCR 7 measures whether Secure Boot is on and which keys it trusts, not the kernel command line (PCR 8) or the kernel
 and initramfs (PCR 9), so the TPM unseals the disk for any boot Secure Boot lets through. Two things keep a person at
@@ -550,7 +573,7 @@ machine, sent over SSH at each step.
 | --- | --- | --- |
 | QEMU/KVM, 2 vCPU, 4 GiB, virtio, nested under WSL2 (smoke.sh) | server | boots to `running`; Docker, the Kata runtime and its initrd, the pairing page, `ic os status` and a green `ic os health` under greenboot (2026-10-13). Not paired: that needs a real setup code. Kata's guest does not boot under nested virtualization |
 | QEMU/KVM, 4 vCPU, 6 GiB, std VGA, nested under WSL2 | desktop | greetd logs in, sway starts, the Intentic app (1.334.0) fills the screen (2026-10-13) |
-| QEMU/KVM, q35, OVMF with Secure Boot on, swtpm TPM2, blank 40 GiB disk (install-test.sh) | server, from the installer ISO | unattended install; first boot unlocks the LUKS2 root through the TPM with nobody typing, shows the recovery key, serves the pairing page; the disk ends with only the TPM and recovery-key slots (2026-10-13; again 2026-12-07 with the 5-second menu and the PBKDF2 slot, the install 96 s) |
+| QEMU/KVM, q35, OVMF with Secure Boot on, swtpm TPM2, blank 40 GiB disk (install-test.sh) | server, from the installer ISO | unattended install; first boot unlocks the LUKS2 root through the TPM with nobody typing, shows the recovery key, serves the pairing page; the disk ends with only the TPM and recovery-key slots (2026-10-13; again 2026-12-07 with the 5-second menu and the PBKDF2 slot, the install 96 s; 2026-12-08 from the image installer built by `disk.sh --type iso`, the install 46–50 s, and from a USB stick on xHCI) |
 | QEMU/KVM, 2 vCPU, 4 GiB, virtio, on z440 (Debian 13) in a privileged container (smoke.sh) | desktop, on its own minimal base | boots to `running`; Docker, the Kata runtime and its initrd, the pairing page, `ic os status`, a green `ic os health` under greenboot, and the `intentic` user in `docker` and lingering (2026-12-05). The screen was not looked at, and the installer ISO was not run on this base |
 
 Physical machines are added here as they are tried. The kernel is Fedora 44's, so anything Fedora supports should
@@ -583,8 +606,11 @@ console.
 - [build.sh](build.sh), [disk.sh](disk.sh), [smoke.sh](smoke.sh) — build an image, make a disk or installer, boot and check it.
 - [view.sh](view.sh), [view-qmp.py](view-qmp.py) — an edition in a VM whose screen is the computer's screen in the editor, with screenshots, typing and clicks from a shell.
 - [view-run.sh](view-run.sh) — that VM as the Run view's `os` target: up on Run, its serial console as the log, down on Stop.
-- [installer/bib-config.toml](installer/bib-config.toml), [installer/boot-menu.sh](installer/boot-menu.sh) — the installer's
-  kickstart, and its boot menu rewritten after bootc-image-builder (a 5-second countdown, entries that say Intentic OS).
+- [installer/image/make-iso.sh](installer/image/make-iso.sh), [install](installer/image/install) — the installer ISO:
+  the installed system built ahead of time from a raw disk, with block maps and its own boot environment, and the
+  initramfs program that writes it, encrypted and TPM-bound, and points it at the new disk.
+- [installer/bib-config.toml](installer/bib-config.toml), [installer/boot-menu.sh](installer/boot-menu.sh) — the Anaconda
+  installer's kickstart (`--type anaconda-iso`, for BIOS), and its boot menu rewritten after bootc-image-builder.
 - [install-test.sh](install-test.sh) — the installer end to end, with a software TPM and Secure Boot, and how long it took.
 - [metal.sh](metal.sh), [metal-box.sh](metal-box.sh), [Containerfile.dev](Containerfile.dev), [checks.sh](checks.sh) — install, update and check a physical test machine, with the dev layer its images carry and the checks it shares with smoke.sh.
 - [publish-download.sh](publish-download.sh) — a release's ISO and VM disk, up to the R2 bucket intentic.dev/os serves.
