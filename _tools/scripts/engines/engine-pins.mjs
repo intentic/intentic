@@ -58,8 +58,24 @@ export const ENGINE_PINS = [
     {
         id: "claude",
         label: "Claude Code",
-        // The daemon imports this SDK and spawns the CLI it ships; one npm package carries both.
-        upstream: { kind: "npm", package: "@anthropic-ai/claude-agent-sdk" },
+        // The daemon imports this SDK and spawns the CLI it ships; one npm package carries both, but the binary itself is
+        // in a platform package per OS and arch. Upstream sometimes skips one for a release (0.3.339 shipped no
+        // win32-arm64), so a version counts only once every platform package has it too: pinning it would leave that
+        // platform without a CLI and pnpm would prune its release-age exclusion, breaking the nine-site count below.
+        upstream: {
+            kind: "npm",
+            package: "@anthropic-ai/claude-agent-sdk",
+            alsoPublished: [
+                "darwin-arm64",
+                "darwin-x64",
+                "linux-arm64",
+                "linux-arm64-musl",
+                "linux-x64",
+                "linux-x64-musl",
+                "win32-arm64",
+                "win32-x64",
+            ].map((platform) => `@anthropic-ai/claude-agent-sdk-${platform}`),
+        },
         sites: [
             site(WORKSPACE, /^ {2}"@anthropic-ai\/claude-agent-sdk": (\S+)$/gm, 1),
             // pnpm holds a just-published version back until it has aged; the SDK and its eight platform packages are
