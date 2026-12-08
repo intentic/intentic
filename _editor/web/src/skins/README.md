@@ -47,7 +47,9 @@ flowchart LR
   was. It is never translucent, since nothing stands behind it and the wallpaper belongs to the system's layer. A
   second, specular streak lower down read as shine and went.
   The sandbox's face on the overview (`.sandbox-nameplate`) is the one plate of another material, a warm umber veneer
-  run to the card's edges whose grain shows only up close (2026-12-04).
+  run to the card's edges whose grain shows only up close (2026-12-04). Every look has one: its shape is in
+  `src/styles.css`, where the plain light look wears pale maple, and Silver answers with silvered driftwood
+  (2026-12-08, picked over linen bookcloth and limestone, and over brushed steel and reeded glass).
   Until 2026-12-03 Sanctum was carved stone with a gold rule round every panel.
 - Sanctum's accent is its gold. It restates the whole `--color-primary-*` ramp, with 500 as the house gold and
   300 as the bright gold, so every selection, tab, check, toggle, focus ring and the Send button share that one

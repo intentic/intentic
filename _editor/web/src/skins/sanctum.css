@@ -603,13 +603,9 @@
     box-shadow: inset -1px 0 0 rgb(255 240 210 / 0.07);
 }
 
-/* THE SANDBOX'S NAMEPLATE (the overview's head, SandboxOverview.vue) is the one plate of another material: a warm umber
-   veneer run to the card's edges, lit along its top and by the room, its grain seen only up close. The sandbox's face is
-   the only thing that wears it, so it reads as a name on a door rather than a texture on a page. 2026-12-04. */
+/* THE SANDBOX'S NAMEPLATE (the overview's head, SandboxOverview.vue; its shape is in styles.css) is a warm umber veneer,
+   lit along its top and by the room, its grain seen only up close. 2026-12-04. */
 [data-skin="sanctum"] .sandbox-nameplate {
-    margin: calc(-1 * var(--ui-card-padding)) calc(-1 * var(--ui-card-padding)) 0;
-    padding: calc(var(--ui-card-padding) - 0.125rem) var(--ui-card-padding) calc(var(--ui-card-padding) - 0.25rem);
-    border-radius: var(--ui-radius) var(--ui-radius) 0 0;
     background-color: oklch(25% 0.018 56);
     background-image:
         linear-gradient(180deg, rgb(255 236 200 / 0.045), transparent 60%),
@@ -622,13 +618,6 @@
         inset 0 1px 0 rgb(255 240 210 / 0.07),
         0 1px 0 rgb(6 4 2 / 0.45);
 }
-/* The plate's lower edge already parts it from the lists under it, so their drawn rule goes and they start a card's
-   padding below it. */
-[data-skin="sanctum"] .sandbox-nameplate + * {
-    border-top-color: transparent;
-    padding-top: 0.25rem;
-}
-
 /* HOVER IS A BREATH OF LIGHT. The picked tile stays raised under the pointer and the switcher keeps its neutral plate
    (iconRail.css). */
 [data-skin="sanctum"] .icon-rail-tile:not(.sandbox-switcher, .ui-row-select-on):hover {

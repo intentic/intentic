@@ -95,6 +95,9 @@
     --ui-rail-cast: -6px 0 10px -6px rgb(0 0 0 / 0.32);
     --ui-bar-cast: 0 -6px 10px -6px rgb(0 0 0 / 0.32);
 
+    /* The nameplate's driftwood: the dark look's fibres weathered to grey, dark grain with a few raised light ones. */
+    --silver-driftwood: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='1200' height='240'%3E%3Cfilter id='w' x='-5%25' y='-25%25' width='110%25' height='150%25'%3E %3CfeTurbulence type='fractalNoise' baseFrequency='0.004 0.02' numOctaves='2' seed='14' result='bend'/%3E %3CfeTurbulence type='fractalNoise' baseFrequency='0.0022 0.12' numOctaves='3' seed='29' result='fib'/%3E %3CfeDisplacementMap in='fib' in2='bend' scale='40' xChannelSelector='R' yChannelSelector='G' result='grain'/%3E %3CfeColorMatrix in='grain' values='0 0 0 0 0.02 0 0 0 0 0.02 0 0 0 0 0.02 -0.95 0 0 0 0.46' result='dark'/%3E %3CfeColorMatrix in='grain' values='0 0 0 0 1 0 0 0 0 1 0 0 0 0 1 0.45 0 0 0 -0.27' result='lit'/%3E %3CfeMerge%3E%3CfeMergeNode in='dark'/%3E%3CfeMergeNode in='lit'/%3E%3C/feMerge%3E%3C/filter%3E%3Crect width='100%25' height='100%25' filter='url(%23w)'/%3E%3C/svg%3E");
+
     /* The polished plate: the loud button, and nothing else that shouts. */
     --silver-plate: linear-gradient(180deg, #f1f2f3 0%, #dcdee0 46%, #c6c9cc 54%, #d5d7da 100%);
     --silver-plate-ink: #18191b;
@@ -573,4 +576,19 @@
 /* Lane names over the valley take the brighter ink: the subtle grey they wear on the canvas sank into the mist. */
 [data-skin="silver"][data-wallpaper] .agents-board [data-lane] .ui-section-label {
     color: color-mix(in oklab, var(--color-content) 82%, transparent);
+}
+
+/* THE SANDBOX'S NAMEPLATE (the overview's head; its shape is in styles.css) is silvered driftwood: Sanctum's veneer
+   weathered to a near-neutral grey, a step lighter than the card so it reads as a plate of another material rather than
+   more glass (2026-12-08, the owner picked it over brushed steel and reeded glass). Unlayered, as the shape is. */
+[data-skin="silver"] .sandbox-nameplate {
+    background-color: oklch(34% 0.0035 80);
+    background-image:
+        linear-gradient(180deg, rgb(255 255 255 / 0.05), transparent 60%),
+        var(--silver-driftwood);
+    background-size: 100% 100%, max(1200px, 100%) 100%;
+    background-repeat: no-repeat;
+    box-shadow:
+        inset 0 1px 0 rgb(255 255 255 / 0.08),
+        0 1px 0 rgb(0 0 0 / 0.45);
 }

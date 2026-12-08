@@ -261,7 +261,7 @@ const saveStyledLogo = async (image: string): Promise<void> => {
             <!-- WHO IT IS, as one block: the logo, the name and its colour, each the press that changes it. What it runs
                  (the image, the version) stands at the line's far end while there is room, and under the name, on the
                  name's own edge, when there is not, so nothing is ever stranded under the logo. `sandbox-nameplate` is
-                 the hook a look may give the sandbox's face a material by (sanctum.css). -->
+                 the hook each look gives the sandbox's face a material by (styles.css, sanctum.css, silver.css). -->
             <div class="sandbox-nameplate grid grid-cols-[3rem_minmax(0,1fr)] items-center gap-x-3 @2xl:gap-x-6">
                 <div class="relative size-12">
                     <!-- The logo tile is the control itself for the owner and Full access, in every state; anyone else sees the logo alone. -->
