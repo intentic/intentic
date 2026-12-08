@@ -128,6 +128,8 @@ const stream = async (sandboxId: string, signal: AbortSignal): Promise<void> => 
     if (slot === undefined) {
         return;
     }
+    // Ends the open stream's iterator from outside it, set once the stream answers (below).
+    let stopReading: (() => void) | undefined;
     try {
         // Armed before the connect too, so a hung connect (a dead tunnel) trips it instead of leaving the optimistic
         // paint up.
@@ -142,11 +144,28 @@ const stream = async (sandboxId: string, signal: AbortSignal): Promise<void> => 
         // `usage.capacity`: that hello arrives on the stream this opens, the last one may be from before an update, and a
         // daemon from before the option drops the key as it drops `roster`, sending nothing the door then waits on.
         const frames = await sandboxRpc.system.events({ clientId, roster: `changes`, capacity: `true` }, { signal: cut });
+        // The cut is meant to end the body under the iterator, and with it the loop below; this attempt ends it too, rather
+        // than trust the browser to. A webview that kept the body flowing after its fetch's signal aborted (2026-12-08,
+        // Intentic OS's WebKitGTK) left the loop inside the stream of the sandbox switched away from: its frames went on
+        // filling the board of the one switched to for minutes, and that one's own stream never opened. Closing the
+        // iterator cancels the body's reader, and no frame read after the cut, or for a sandbox no longer active, is applied.
+        const iterator = frames[Symbol.asyncIterator]();
+        // allow(silent-catch): closing a stream already given up on; how it ended is the read's to say, below.
+        stopReading = (): void => void iterator.return?.()?.catch(() => undefined);
+        if (cut.aborted) {
+            stopReading();
+        }
+        cut.addEventListener(`abort`, stopReading, { once: true });
         signalConnection({ kind: `opened` });
         armWatchdog();
         // The daemon just registered this connection's blank roster entry; announce this tab's current activity.
         presenceStreamOpened(clientId);
-        for await (const frame of frames) {
+        for (;;) {
+            const read = await iterator.next();
+            if (read.done === true || cut.aborted || switchedDuring(sandboxId)) {
+                break;
+            }
+            const frame = read.value;
             lastFrameAt = Date.now();
             // Stamps, not just counts, each run of frames so a later break can be told from a daemon that never holds a
             // stream up (connection.ts); only the first frame of a run matters.
@@ -162,6 +181,9 @@ const stream = async (sandboxId: string, signal: AbortSignal): Promise<void> => 
         throw silence.signal.aborted ? silence.signal.reason : error;
     } finally {
         clearTimeout(watchdog);
+        if (stopReading !== undefined) {
+            cut.removeEventListener(`abort`, stopReading);
+        }
         // Release the stream permit after every attempt, including backoff.
         slot();
     }

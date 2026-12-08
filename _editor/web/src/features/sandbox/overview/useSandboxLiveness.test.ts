@@ -62,7 +62,9 @@ jest.mock("../../../app/hotReload", () => ({ reloadOnHotUpdate: () => undefined 
 jest.mock("../../../lib/queryPersistence", () => ({ queryClient: { removeQueries: () => undefined } }));
 jest.mock("../../../workbench/presence/usePresence", () => ({ clearPresence: () => undefined, presenceStreamOpened: () => undefined }));
 jest.mock("../../../models/fleet/useAgents", () => ({ desyncAgents: () => undefined }));
-jest.mock("../live/systemEvents", () => ({ applySystemEvent: () => undefined }));
+// Every frame the loop applied, and for which sandbox.
+const applied: { readonly frame: unknown; readonly sandboxId: string }[] = [];
+jest.mock("../live/systemEvents", () => ({ applySystemEvent: (frame: unknown, sandboxId: string) => applied.push({ frame, sandboxId }) }));
 jest.mock("../live/systemEventRouting", () => ({ sandboxQueryPredicate: () => () => false }));
 jest.mock("../diagnosis/useDiagnosis", () => ({ sandboxSeemsAlive: () => seemsAlive, startDiagnosis: () => undefined, stopDiagnosis: () => undefined }));
 
@@ -101,6 +103,7 @@ beforeEach(async () => {
     events.mockImplementation(async (_input, { signal }) => hangs(signal));
     await nextTick();
     signals.length = 0;
+    applied.length = 0;
 });
 
 afterEach(async () => {
@@ -321,4 +324,35 @@ test(`a break waits on the platform's list for a few seconds at most before the 
     await advanceTimersByTimeAsync(3_100);
 
     expect(events).toHaveBeenCalledTimes(2);
+});
+
+// 2026-12-08, Intentic OS: a switch away from one sandbox aborted its stream's fetch, but the webview kept the body
+// flowing, so that sandbox's frames went on filling the board of the one switched to, and its own stream never opened.
+test(`a switch ends a stream whose body outlives its abort, applies none of its frames after it, and dials the box switched to`, async () => {
+    let closed = false;
+    events.mockImplementationOnce(async () => {
+        // Deaf to the signal: a frame every few milliseconds until something closes the iterator itself.
+        const iterator: AsyncIterator<unknown> & AsyncIterable<unknown> = {
+            next: async () => {
+                await new Promise((resolve) => setTimeout(resolve, 5));
+                return closed ? { done: true, value: undefined } : { done: false, value: { kind: `heartbeat`, rev: 1559 } };
+            },
+            return: async () => {
+                closed = true;
+                return { done: true, value: undefined };
+            },
+            [Symbol.asyncIterator]: () => iterator,
+        };
+        return iterator;
+    });
+    start();
+    await waitFor(() => expect(applied.length).toBeGreaterThan(0));
+
+    activeSandboxId.value = `sb-2`;
+    await nextTick();
+    const atSwitch = applied.length;
+    await waitFor(() => expect(events).toHaveBeenCalledTimes(2));
+    await new Promise((resolve) => setTimeout(resolve, 30));
+
+    expect({ closed, after: applied.slice(atSwitch) }).toEqual({ closed: true, after: [] });
 });
