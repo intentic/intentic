@@ -99,6 +99,11 @@ class Queue {
     }
 }
 
+// Events between turns of the real event loop. An event's work only ever awaits microtasks, so a run that never handed
+// the loop a turn would hold it for the whole run: a test runner's timeout is a timer and could not end a run past it.
+// A thousand events are a tenth of a second or so; the turn costs microseconds and changes nothing in the run.
+const YIELD_EVERY = 1000;
+
 export class World<P> {
     public now: number;
     private seq = 0;
@@ -206,6 +211,9 @@ export class World<P> {
             this.now = event.at;
             events += 1;
             await event.run();
+            if (events % YIELD_EVERY === 0) {
+                await new Promise<void>((resolve) => setImmediate(resolve));
+            }
         }
         return events;
     }
