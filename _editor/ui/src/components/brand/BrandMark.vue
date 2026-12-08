@@ -4,6 +4,7 @@ import { computed, ref, watch } from "vue";
 import { artSrc, type Brand, brandUrl, loadBrand } from "./brandMark.js";
 import { brandPalette } from "../../lib/brandColor.js";
 import { isIconName } from "../../icons/iconSets.js";
+import { basePx } from "../../composables/useTextSize.js";
 import { initialsOf } from "../../lib/format.js";
 import Icon from "../primitives/Icon.vue";
 
@@ -86,7 +87,7 @@ const palette = computed(() => brand.value?.palette ?? (drawing.value === undefi
             // Stretched to the container and held square, rather than sized here: the height belongs to
             // whatever sits beside it, and that is in rem, so a pixel written here would be right at one
             // browser font size and wrong at every other.
-            ...(flush ? { width: `auto`, height: `auto`, aspectRatio: `1` } : { width: `${size}px`, height: `${size}px` }),
+            ...(flush ? { width: `auto`, height: `auto`, aspectRatio: `1` } : { width: basePx(size), height: basePx(size) }),
             ...(palette === undefined
                 ? {}
                 : {
@@ -109,9 +110,9 @@ const palette = computed(() => brand.value?.palette ?? (drawing.value === undefi
                 v-if="glyph !== undefined"
                 :name="glyph"
                 :class="tinted === undefined ? undefined : `brand-ink`"
-                :style="{ fontSize: `${size * (plain ? 0.625 : 0.5)}px` }"
+                :style="{ fontSize: basePx(size * (plain ? 0.625 : 0.5)) }"
             />
-            <span v-else-if="initials !== undefined" class="font-semibold leading-none" :style="{ fontSize: `${Math.max(7, size * 0.375)}px` }">
+            <span v-else-if="initials !== undefined" class="font-semibold leading-none" :style="{ fontSize: basePx(Math.max(7, size * 0.375)) }">
                 {{ initials }}
             </span>
         </template>
@@ -121,8 +122,8 @@ const palette = computed(() => brand.value?.palette ?? (drawing.value === undefi
             class="absolute"
             :class="plain ? `bg-current` : `brand-mark`"
             :style="{
-                width: `${size * 0.625}px`,
-                height: `${size * 0.625}px`,
+                width: basePx(size * 0.625),
+                height: basePx(size * 0.625),
                 // Prefixed as well as not: unprefixed `mask` is recent in Safari, and where it is not understood
                 // the element keeps its background and paints a filled square: the one failure here that looks
                 // like a bug rather than like a fallback.

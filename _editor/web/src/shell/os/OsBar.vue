@@ -432,12 +432,12 @@ if (panels) {
     align-items: center;
     gap: 0.75rem;
     /* The rail's measures at the bar's size, so a tile, a logo, the avatar and a glyph here are the rail's own, smaller.
-       Divided out of --ui-scale as the rail's are (railFrame.ts): chrome does not grow with the app's text size. */
-    --icon-rail-tile-size: calc(1.625rem / var(--ui-scale));
-    --icon-rail-picture-size: calc(1.125rem / var(--ui-scale));
-    --icon-rail-glyph-size: calc(1rem / var(--ui-scale));
-    --icon-rail-mark-size: calc(0.4375rem / var(--ui-scale));
-    height: calc(1.875rem / var(--ui-scale));
+       Divided out of --ui-text-scale as the rail's are (railFrame.ts): chrome does not grow with the app's text size. */
+    --icon-rail-tile-size: calc(1.625rem / var(--ui-text-scale));
+    --icon-rail-picture-size: calc(1.125rem / var(--ui-text-scale));
+    --icon-rail-glyph-size: calc(1rem / var(--ui-text-scale));
+    --icon-rail-mark-size: calc(0.4375rem / var(--ui-text-scale));
+    height: calc(1.875rem / var(--ui-text-scale));
     /* The desktop's corner over the rail (`.os-bar-corner`) before the first place. */
     padding-inline: var(--icon-rail-width) 0.5rem;
 }

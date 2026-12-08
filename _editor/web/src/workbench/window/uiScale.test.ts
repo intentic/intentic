@@ -19,8 +19,8 @@ describe(`uiScale`, () => {
     it(`converts a pointer position into the unit widths are stored in`, () => {
         useTextSize().setTextSize(`default`);
 
-        // Comfortable (110%): a drag to 387 screen pixels is the 352 the column was measured at.
-        expect(toAppPx(387.2)).toBeCloseTo(352);
+        // Comfortable (110%) on the app's 110% base: a drag to 425.92 screen pixels is the 352 the column was measured at.
+        expect(toAppPx(425.92)).toBeCloseTo(352);
     });
 
     it(`survives the round trip at every size`, () => {
@@ -31,11 +31,12 @@ describe(`uiScale`, () => {
     });
 
     it(`grows the editors' type with the app, so code never reads smaller than the panel beside it`, () => {
+        // Every rung on the app's 110% base (UI_BASE): 13 × 1.1, × 1.21 and × 1.32.
         useTextSize().setTextSize(`compact`);
-        expect(toScreenPx(13)).toBe(13);
-        useTextSize().setTextSize(`default`);
         expect(toScreenPx(13)).toBe(14);
-        useTextSize().setTextSize(`large`);
+        useTextSize().setTextSize(`default`);
         expect(toScreenPx(13)).toBe(16);
+        useTextSize().setTextSize(`large`);
+        expect(toScreenPx(13)).toBe(17);
     });
 });

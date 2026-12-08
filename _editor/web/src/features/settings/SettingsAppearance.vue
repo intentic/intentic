@@ -141,7 +141,8 @@ const setThemeChoice = (value: ThemeRow): void => {
     setScheme(look.scheme);
 };
 const wallpaperOptions = computed(() => WALLPAPERS.map((value) => ({ label: t(`settings.appearance.wallpaper.${value}`), value })));
-// Labeled by effect, not percentage, so nobody sets this and the browser's 110% zoom together.
+// Labeled by effect, not percentage, so nobody sets this and the browser's 110% zoom together. Each rung is a share of
+// the app's own 110% base (tokens.css `--ui-base`), so Compact is already the size the browser's 110% zoom once gave.
 const textSizeOptions = computed(() => [
     { label: t(`settings.words.iconRailCompact`), value: `compact` as const },
     {

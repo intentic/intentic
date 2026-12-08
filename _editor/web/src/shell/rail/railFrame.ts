@@ -2,8 +2,8 @@ import { ICON_RAIL_WIDTH_REM } from "../../workbench/window/iconRailWidth";
 
 // The rail's measures as the custom properties its stylesheet reads (iconRail.css), for the shell to set on its grid: one
 // table for every shell that draws a rail, so a tile in a window on a folder is the tile the sandbox shell draws. Rail
-// measures divide out --ui-scale: chrome doesn't grow with the app's text size.
-const rail = (value: string): string => `calc(${value} / var(--ui-scale))`;
+// measures divide out --ui-text-scale: chrome doesn't grow with the reader's text size, only with the app's base (tokens.css).
+const rail = (value: string): string => `calc(${value} / var(--ui-text-scale))`;
 
 export const railFrame = () => ({
     "--icon-rail-width": rail(`${ICON_RAIL_WIDTH_REM}rem`),

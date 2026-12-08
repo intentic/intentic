@@ -13365,7 +13365,7 @@
                 "language": "Langue",
                 "languageHint": "La langue dans laquelle cette interface est écrite. Vos fichiers, vos chats et vos agents n'y touchent pas.",
                 "textSize": "Taille du texte",
-                "textSizeComfortableHint": "110 % — la taille à laquelle l'interface a été dessinée",
+                "textSizeComfortableHint": "110 % de la taille par défaut",
                 "textSizeLarge": "Grand",
                 "textSizeNow": "Actuellement {percent} %.",
                 "theme": "Thème",

@@ -1,4 +1,4 @@
-import { NARROW_HYSTERESIS_REM } from "@intentic/ui";
+import { NARROW_HYSTERESIS_REM, UI_BASE } from "@intentic/ui";
 import { CAPACITY_RAIL_PX, PANE_COMFORT_PX } from "../../../../chat/panel/capacity/chatCapacity";
 import { ICON_RAIL_SCREEN_PX } from "../../../../../workbench/window/iconRailWidth";
 import { DEFAULT_CHAT_WIDTH } from "../../../../../workbench/window/useLayout";
@@ -69,19 +69,22 @@ describe(`cardFit`, () => {
 describe(`the roomy board's width`, () => {
     it(`keeps three lanes on a 2560px screen beside a chat showing its usage rail`, () => {
         const screen = 3840 / 1.5;
-        const chrome = 48 + 10 + 1;
-        const board = screen - ICON_RAIL_SCREEN_PX - (PANE_COMFORT_PX + CAPACITY_RAIL_PX) - chrome;
+        // Everything but the rail is in app pixels, drawn at the app's base zoom (UI_BASE): the screen's room left of
+        // the rail, the gutter and the seam is divided down to them, and the lane grid's padding is in rem already.
+        const room = (screen - ICON_RAIL_SCREEN_PX - 10 - 1) / UI_BASE;
+        const board = room - (PANE_COMFORT_PX + CAPACITY_RAIL_PX) - 48;
         expect(board).toBeGreaterThanOrEqual((ROOMY_BOARD_REM + NARROW_HYSTERESIS_REM) * 16);
     });
 });
 
-// A 1600px screen beside the chat at its default width keeps three lanes, whatever they hold. Until 2026-11-23 the roomy
-// width was 90rem, so that board (69.9rem, measured in the demo) folded into two wide columns whenever one lane was empty,
-// and the owner found three columns arriving too late. The board's element is what is measured, so only the chat's seam
-// (1px) comes off besides the rail and the chat.
+// A 1600px-wide app beside the chat at its default width keeps three lanes, whatever they hold. Until 2026-11-23 the
+// roomy width was 90rem, so that board (69.9rem, measured in the demo) folded into two wide columns whenever one lane was
+// empty, and the owner found three columns arriving too late. Since the app draws at a 110% base (UI_BASE, 2026-12-08)
+// that is a 1760px screen: a 1600px one is the 110% browser zoom the owner read it at, and folds. The board's element
+// is what is measured, so only the chat's seam (1px) comes off besides the rail and the chat.
 describe(`a laptop-sized board`, () => {
-    it(`keeps three lanes on a 1600px screen beside the chat at its default width`, () => {
-        const board = 1600 - ICON_RAIL_SCREEN_PX - DEFAULT_CHAT_WIDTH - 1;
+    it(`keeps three lanes on a 1760px screen beside the chat at its default width`, () => {
+        const board = (1760 - ICON_RAIL_SCREEN_PX - 1) / UI_BASE - DEFAULT_CHAT_WIDTH;
         expect(board).toBeGreaterThanOrEqual((ROOMY_BOARD_REM + NARROW_HYSTERESIS_REM) * 16);
     });
 });

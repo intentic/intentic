@@ -1,6 +1,7 @@
 <!-- The sandbox's own picture or monogram: no plate, no border, so it reads quietly on whatever sits behind it. -->
 <script setup lang="ts">
 import { computed } from "vue";
+import { basePx } from "../../composables/useTextSize.js";
 import Icon from "../primitives/Icon.vue";
 
 const { size, image, name } = defineProps<{
@@ -38,9 +39,9 @@ const box = computed(() =>
     size === undefined
         ? { width: `100%`, height: `100%`, fontSize: undefined as string | undefined }
         : {
-              width: `${size}px`,
-              height: `${size}px`,
-              fontSize: `${Math.max(10, size * 0.45)}px`,
+              width: basePx(size),
+              height: basePx(size),
+              fontSize: basePx(Math.max(10, size * 0.45)),
           },
 );
 </script>
@@ -53,6 +54,6 @@ const box = computed(() =>
     >
         <img v-if="src" :src="src" alt="" class="h-full w-full object-contain" draggable="false" />
         <span v-else-if="letter !== undefined" class="font-semibold uppercase leading-none text-content">{{ letter }}</span>
-        <Icon v-else name="server" :style="{ fontSize: size === undefined ? `1.125rem` : `${size * 0.55}px` }" />
+        <Icon v-else name="server" :style="{ fontSize: size === undefined ? `1.125rem` : basePx(size * 0.55) }" />
     </span>
 </template>

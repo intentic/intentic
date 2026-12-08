@@ -13365,7 +13365,7 @@
                 "language": "Language",
                 "languageHint": "The language this interface is written in. Your files, your chats and your agents are untouched.",
                 "textSize": "Text size",
-                "textSizeComfortableHint": "110% — the size the interface was drawn at",
+                "textSizeComfortableHint": "110% of the default size",
                 "textSizeLarge": "Large",
                 "textSizeNow": "Now {percent}%.",
                 "theme": "Theme",

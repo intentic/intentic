@@ -1,6 +1,7 @@
 <!-- A person, in a circle: one avatar for every face in the app (roster, member list, account control, profile, pipeline author). -->
 <script setup lang="ts">
 import { computed } from "vue";
+import { basePx } from "../../composables/useTextSize.js";
 import { initialsOf } from "../../lib/format.js";
 import Icon from "../primitives/Icon.vue";
 
@@ -40,9 +41,9 @@ const hideBrokenImage = (event: Event): void => {
         class="relative flex shrink-0 items-center justify-center overflow-hidden rounded-full"
         :class="[idle ? `grayscale` : ``, hue === undefined ? `border border-line bg-content/5 text-muted` : `text-white`]"
         :style="{
-            width: `${size}px`,
-            height: `${size}px`,
-            fontSize: `${Math.max(7, size * 0.375)}px`,
+            width: basePx(size),
+            height: basePx(size),
+            fontSize: basePx(Math.max(7, size * 0.375)),
             ...(hue === undefined ? {} : { backgroundColor: `hsl(${hue} 55% 28%)` }),
             ...(ring > 0 ? { boxShadow: `0 0 0 ${ring}px var(--color-card)` } : {}),
         }"

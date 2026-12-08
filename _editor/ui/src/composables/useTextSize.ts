@@ -18,9 +18,23 @@ export const NAMED_TEXT_SIZES: readonly TextSize[] = [`compact`, `default`, `lar
 const STORAGE_KEY = `ui-text-size`;
 const ATTRIBUTE = `data-text-size`;
 
-// Base text size as a share of the browser base font; the multiplier every rem in tokens.css scales off (one
-// `[data-text-size]` rule per rung there). Stored as a percentage, not px, so a raised browser base font is preserved.
-// `scale` is the same number for pixel widths (useLayout) that need conversion (`--ui-scale` on the CSS side).
+/**
+ * The app's own zoom, under every rung: tokens.css `--ui-base`, which the two must agree on. 110%, the browser zoom the
+ * owner found comfortable (2026-12-08), drawn by the app itself so a browser at 100% shows it.
+ */
+export const UI_BASE = 1.1;
+
+/**
+ * A length given in pixels at the browser's own size, drawn at the app's base zoom as everything sized in rem is. For
+ * the pictures sized by a number (a face, a logo, a mark): written as plain `px` they stayed the browser's size while
+ * the text beside them grew with the base. Not the reader's text size: a face keeps its size across that, as before.
+ */
+export const basePx = (px: number): string => `calc(${px}px * var(--ui-base, 1))`;
+
+// Each rung's text size as a share of the base; the multiplier every rem in tokens.css scales off, with the base (one
+// `[data-text-size]` rule per rung there). A share of the browser's font, not px, so a raised browser base font is kept.
+// `scale` is rung times base: what an app pixel is drawn at, for pixel widths (useLayout) that need conversion
+// (`--ui-scale` on the CSS side). `percent` is the rung alone, the size the reader chose.
 const SCALES: Record<TextSize, number> = { 90: 0.9, compact: 1, default: 1.1, large: 1.2, 135: 1.35, 150: 1.5, 175: 1.75, 200: 2 };
 
 const sizes = new Set<string>(TEXT_SIZES);
@@ -46,10 +60,10 @@ const textSize: Ref<TextSize> = definePreference<TextSize>({
     apply,
 });
 
-const scale: ComputedRef<number> = computed(() => SCALES[textSize.value]);
+const scale: ComputedRef<number> = computed(() => SCALES[textSize.value] * UI_BASE);
 
-/** The size as a whole percentage, for saying a rung that has no name ("150%"). */
-const percent: ComputedRef<number> = computed(() => Math.round(scale.value * 100));
+/** The rung as a whole percentage, for saying one that has no name ("150%"). */
+const percent: ComputedRef<number> = computed(() => Math.round(SCALES[textSize.value] * 100));
 
 const setTextSize = (value: TextSize): void => {
     textSize.value = value;

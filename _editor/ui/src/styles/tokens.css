@@ -146,39 +146,40 @@
     --ui-tip-quote-max-lines: 8;
 }
 
-/* Compact text size is the default scale. */
+/* THE APP'S OWN ZOOM, AND THE TEXT SIZE ON TOP OF IT. `--ui-base` is what 100% means: the browser's 110% zoom was the
+   comfortable size (2026-12-08, the owner), so the app draws at that size by itself and a browser left at 100% shows it.
+   The root font size carries it, so every rem grows by it the way the browser's zoom grows the page. `--ui-text-scale`
+   is the reader's rung of the text size ladder (useTextSize.ts TEXT_SIZES, the same base in UI_BASE there), and
+   `--ui-scale` is the two together: the factor an app pixel (uiScale.ts) is drawn at. Chrome that does not grow with
+   the text size (the rail, railFrame.ts) divides out `--ui-text-scale` alone, so it still grows with the base. */
 :root {
-    font-size: 100%;
-    --ui-scale: 1;
+    --ui-base: 1.1;
+    --ui-text-scale: 1;
+    --ui-scale: calc(var(--ui-base) * var(--ui-text-scale));
+    font-size: calc(100% * var(--ui-scale));
 }
-/* The rest of the text size ladder (useTextSize.ts TEXT_SIZES): Settings names three rungs, the zoom keys reach them all. */
+/* The rest of the text size ladder (useTextSize.ts TEXT_SIZES): Settings names three rungs, the zoom keys reach them all.
+   Compact has no attribute: it is the rule above. */
 [data-text-size="90"] {
-    font-size: 90%;
-    --ui-scale: 0.9;
+    --ui-text-scale: 0.9;
 }
 [data-text-size="default"] {
-    font-size: 110%;
-    --ui-scale: 1.1;
+    --ui-text-scale: 1.1;
 }
 [data-text-size="large"] {
-    font-size: 120%;
-    --ui-scale: 1.2;
+    --ui-text-scale: 1.2;
 }
 [data-text-size="135"] {
-    font-size: 135%;
-    --ui-scale: 1.35;
+    --ui-text-scale: 1.35;
 }
 [data-text-size="150"] {
-    font-size: 150%;
-    --ui-scale: 1.5;
+    --ui-text-scale: 1.5;
 }
 [data-text-size="175"] {
-    font-size: 175%;
-    --ui-scale: 1.75;
+    --ui-text-scale: 1.75;
 }
 [data-text-size="200"] {
-    font-size: 200%;
-    --ui-scale: 2;
+    --ui-text-scale: 2;
 }
 
 /* WEIGHT, PER SCHEME Dark writes ~30 units lighter than light does, and the two then LOOK like the same weight. */

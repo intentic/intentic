@@ -4,7 +4,7 @@ import { NATIVE_PROVIDERS } from "@intentic/sandbox-contract/models/provider-spe
 import type { AgentProvider } from "@intentic/sandbox-contract/schemas/agent";
 import type { TranslatorAccount } from "@intentic/sandbox-contract/schemas/providers/plan-limits";
 import { KeyedProviderSchema } from "@intentic/sandbox-contract/schemas/providers/provider-subscriptions";
-import { SegmentedControl, SkeletonRows } from "@intentic/ui";
+import { basePx, SegmentedControl, SkeletonRows } from "@intentic/ui";
 import { useT } from "@intentic/ui/i18n";
 import { computed } from "vue";
 import { useAuth } from "../../../../client/auth/useAuth";
@@ -111,7 +111,7 @@ const picked = computed<readonly string[]>(() => (accounts === `all` ? [] : acco
                 @change="(values) => emit(`change`, values)"
             >
                 <template #mark="{ value, size }">
-                    <span class="flex shrink-0 items-center justify-center text-subtle" :style="{ width: `${size}px`, height: `${size}px`, fontSize: `${size}px` }">
+                    <span class="flex shrink-0 items-center justify-center text-subtle" :style="{ width: basePx(size), height: basePx(size), fontSize: basePx(size) }">
                         <ProviderLogo v-if="rows.providerOf.has(value)" :provider="rows.providerOf.get(value) ?? ``" />
                     </span>
                 </template>

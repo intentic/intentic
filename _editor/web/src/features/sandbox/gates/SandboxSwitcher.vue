@@ -189,12 +189,12 @@ const openLogo = (): void => {
 <style scoped>
 /* The fallback matches the rail's own sizing, so the chip holds its size across text sizes regardless. */
 .sandbox-switcher {
-    width: var(--icon-rail-tile-size, calc(2.75rem / var(--ui-scale)));
-    height: var(--icon-rail-tile-size, calc(2.75rem / var(--ui-scale)));
+    width: var(--icon-rail-tile-size, calc(2.75rem / var(--ui-text-scale)));
+    height: var(--icon-rail-tile-size, calc(2.75rem / var(--ui-text-scale)));
 }
 
 /* Same reading for the corner badge: the rail's mark size when this sits in the rail, its own copy of the number when it doesn't. */
 .sandbox-switcher-mark {
-    font-size: var(--icon-rail-mark-size, calc(0.625rem / var(--ui-scale)));
+    font-size: var(--icon-rail-mark-size, calc(0.625rem / var(--ui-text-scale)));
 }
 </style>

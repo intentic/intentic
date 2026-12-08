@@ -1,5 +1,5 @@
 <script setup lang="ts">
-import { type IconName, InlineRename, Row, toneFill } from "@intentic/ui";
+import { basePx, type IconName, InlineRename, Row, toneFill } from "@intentic/ui";
 import UsageMeter from "../../chat/session/UsageMeter.vue";
 import type { PlanHeadroom } from "../../../models/providers/usageStatus";
 import { useT } from "@intentic/ui/i18n";
@@ -71,7 +71,7 @@ const DOT_TONE: Record<string, string> = {
             <span
                 class="flex shrink-0 items-center justify-center"
                 :class="[state === `action` ? `text-muted` : ``, exhausted ? `opacity-50` : ``]"
-                :style="{ width: `${mark}px` }"
+                :style="{ width: basePx(mark) }"
             >
                 <Icon v-if="icon !== undefined" :name="icon" class="text-2xs" />
                 <UsageMeter v-else-if="headroom && !pending" :headroom="headroom" :activity="activity" flank="left" />

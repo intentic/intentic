@@ -430,6 +430,6 @@ export { type ColorScheme, type SchemeChoice, useTheme } from "./composables/use
 // The swatch picker and the ladder it picks from (a sandbox's colour, a preset logo's glyph): every pick at one lightness.
 export { default as ColorPicker } from "./components/forms/ColorPicker.vue";
 export { DEFAULT_SWATCH, SWATCHES, type Swatch, type SwatchKey, nearestSwatch, swatchHex } from "./lib/themeColor.js";
-export { type TextSize, useTextSize } from "./composables/useTextSize.js";
+export { basePx, type TextSize, UI_BASE, useTextSize } from "./composables/useTextSize.js";
 // Whether the interface moves: the Appearance row, its OS fallback, and the one answer script-played moves ask.
 export { lessMotion, useMotion } from "./motion/choice.js";

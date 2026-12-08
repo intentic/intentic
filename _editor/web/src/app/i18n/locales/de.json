@@ -13365,7 +13365,7 @@
                 "language": "Sprache",
                 "languageHint": "Die Sprache, in der diese Oberfläche geschrieben ist. Ihre Dateien, Ihre Chats und Ihre Agenten bleiben unberührt.",
                 "textSize": "Textgröße",
-                "textSizeComfortableHint": "110 % — die Größe, in der die Oberfläche gezeichnet wurde",
+                "textSizeComfortableHint": "110 % der Standardgröße",
                 "textSizeLarge": "Groß",
                 "textSizeNow": "Jetzt {percent} %.",
                 "theme": "Design",

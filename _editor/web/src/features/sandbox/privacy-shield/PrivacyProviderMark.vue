@@ -1,6 +1,6 @@
 <script setup lang="ts">
 import { PROVIDER_BRAND_PATHS, providerFillRule } from "@intentic/constants";
-import { Icon } from "@intentic/ui";
+import { basePx, Icon } from "@intentic/ui";
 import { computed } from "vue";
 import { providerMark } from "./privacyShield";
 
@@ -17,7 +17,7 @@ const mark = computed(() => providerMark(provider, local));
     <span
         v-if="size !== undefined"
         class="grid shrink-0 place-items-center text-content"
-        :style="{ width: `${size}px`, height: `${size}px`, fontSize: `${Math.round(size * 0.48)}px` }"
+        :style="{ width: basePx(size), height: basePx(size), fontSize: basePx(Math.round(size * 0.48)) }"
         aria-hidden="true"
     >
         <svg v-if="`brand` in mark" viewBox="0 0 24 24" width="1em" height="1em" fill="currentColor">

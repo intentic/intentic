@@ -1,5 +1,5 @@
 <script setup lang="ts">
-import { Avatar, type Tip } from "@intentic/ui";
+import { Avatar, basePx, type Tip } from "@intentic/ui";
 import { useT } from "@intentic/ui/i18n";
 import { computed } from "vue";
 import { identityHue } from "../../lib/identityHue";
@@ -65,8 +65,8 @@ const overflowNames = computed(() => members.slice(MAX_AVATARS).map(nameOf).join
             :class="direction === `column` ? `rounded-full bg-overlay ring-2 ring-card` : `pl-1.5`"
             :style="
                 direction === `column`
-                    ? { width: `${size}px`, height: `${size}px`, fontSize: `${Math.max(7, size * 0.375)}px` }
-                    : { fontSize: `${Math.max(7, size * 0.375)}px` }
+                    ? { width: basePx(size), height: basePx(size), fontSize: basePx(Math.max(7, size * 0.375)) }
+                    : { fontSize: basePx(Math.max(7, size * 0.375)) }
             "
             v-tooltip="overflowNames"
             >+{{ overflow }}</span

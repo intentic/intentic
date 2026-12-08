@@ -1,7 +1,7 @@
 <script setup lang="ts">
 import type { CapabilitySummary } from "@intentic/sandbox-contract/schemas/capabilities";
 import { type CredentialReach, REACHABLE_CREDENTIAL_KINDS } from "@intentic/sandbox-contract/schemas/members";
-import { BrandMark, SegmentedControl, SkeletonRows } from "@intentic/ui";
+import { basePx, BrandMark, SegmentedControl, SkeletonRows } from "@intentic/ui";
 import { computed } from "vue";
 import { rpcQuery } from "../../../client/sandbox/rpcQuery";
 import { useSandboxQuery } from "../../../client/sandbox/useSandboxQuery";
@@ -161,7 +161,7 @@ const byValue = computed(() => new Map(accounts.value.map((account) => [`${CONNE
                         :logo="byValue.get(value)?.logo"
                         :icon="byValue.get(value)?.icon"
                     />
-                    <span v-else class="flex shrink-0 items-center justify-center text-subtle" :style="{ width: `${size}px`, height: `${size}px` }">
+                    <span v-else class="flex shrink-0 items-center justify-center text-subtle" :style="{ width: basePx(size), height: basePx(size) }">
                         <Icon name="key" class="text-2xs" />
                     </span>
                 </template>

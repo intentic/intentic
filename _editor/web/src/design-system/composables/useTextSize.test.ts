@@ -1,7 +1,7 @@
 import "@intentic/testing/dom";
 import { freshImport } from "@intentic/testing/bun";
 
-/* Compact (100%) is the shipped default — no attribute, scale 1. */
+/* Compact (100%) is the shipped default — no attribute, drawn at the app's base zoom alone (UI_BASE). */
 
 // Storage and the anti-flash attribute are read once, at module scope, so each case needs its own evaluation of it.
 const TEXT_SIZE = import.meta.resolve("@intentic/ui/text-size");
@@ -14,28 +14,29 @@ beforeEach(() => {
 
 describe(`useTextSize`, () => {
     it(`opens at Compact with no attribute`, async () => {
-        const { useTextSize } = await load();
+        const { useTextSize, UI_BASE } = await load();
 
         expect(useTextSize().textSize.value).toBe(`compact`);
-        expect(useTextSize().scale.value).toBe(1);
+        expect(useTextSize().scale.value).toBe(UI_BASE);
+        expect(useTextSize().percent.value).toBe(100);
         expect(document.documentElement.hasAttribute(`data-text-size`)).toBe(false);
     });
 
     it(`restores a saved size onto the document`, async () => {
         localStorage.setItem(`ui-text-size`, `large`);
-        const { useTextSize } = await load();
+        const { useTextSize, UI_BASE } = await load();
 
         expect(useTextSize().textSize.value).toBe(`large`);
-        expect(useTextSize().scale.value).toBeCloseTo(1.2);
+        expect(useTextSize().scale.value).toBeCloseTo(1.2 * UI_BASE);
         expect(document.documentElement.getAttribute(`data-text-size`)).toBe(`large`);
     });
 
     it(`restores Comfortable with the attribute set`, async () => {
         localStorage.setItem(`ui-text-size`, `default`);
-        const { useTextSize } = await load();
+        const { useTextSize, UI_BASE } = await load();
 
         expect(useTextSize().textSize.value).toBe(`default`);
-        expect(useTextSize().scale.value).toBeCloseTo(1.1);
+        expect(useTextSize().scale.value).toBeCloseTo(1.1 * UI_BASE);
         expect(document.documentElement.getAttribute(`data-text-size`)).toBe(`default`);
     });
 
@@ -90,9 +91,10 @@ describe(`useTextSize`, () => {
 
     it(`restores a rung only the zoom keys reach`, async () => {
         localStorage.setItem(`ui-text-size`, `150`);
-        const { useTextSize } = await load();
+        const { useTextSize, UI_BASE } = await load();
 
-        expect(useTextSize().scale.value).toBeCloseTo(1.5);
+        expect(useTextSize().scale.value).toBeCloseTo(1.5 * UI_BASE);
+        expect(useTextSize().percent.value).toBe(150);
         expect(document.documentElement.getAttribute(`data-text-size`)).toBe(`150`);
     });
 });

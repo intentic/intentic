@@ -13365,7 +13365,7 @@
                 "language": "Idioma",
                 "languageHint": "El idioma en el que está escrita esta interfaz. Tus archivos, tus chats y tus agentes no se tocan.",
                 "textSize": "Tamaño del texto",
-                "textSizeComfortableHint": "110 %: el tamaño con el que se dibujó la interfaz",
+                "textSizeComfortableHint": "110 % del tamaño predeterminado",
                 "textSizeLarge": "Grande",
                 "textSizeNow": "Ahora {percent} %.",
                 "theme": "Tema",

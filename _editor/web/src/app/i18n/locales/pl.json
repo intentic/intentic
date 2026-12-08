@@ -12656,7 +12656,7 @@
                 "language": "Język",
                 "languageHint": "Język, w którym napisany jest ten interfejs. Twoje pliki, czaty i agenty pozostają nietknięte.",
                 "textSize": "Rozmiar tekstu",
-                "textSizeComfortableHint": "110% — rozmiar, w jakim narysowano interfejs",
+                "textSizeComfortableHint": "110% rozmiaru domyślnego",
                 "textSizeLarge": "Duży",
                 "textSizeNow": "Teraz {percent}%.",
                 "theme": "Motyw",

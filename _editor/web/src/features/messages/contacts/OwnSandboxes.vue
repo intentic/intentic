@@ -1,5 +1,5 @@
 <script setup lang="ts">
-import { Avatar, Button, Notice, Picker, type PickerOption, Row, RowGroup, RowNote, SandboxLogo } from "@intentic/ui";
+import { Avatar, basePx, Button, Notice, Picker, type PickerOption, Row, RowGroup, RowNote, SandboxLogo } from "@intentic/ui";
 import { noticeFrom } from "@intentic/ui/async";
 import { useT } from "@intentic/ui/i18n";
 import { computed, ref, shallowRef } from "vue";
@@ -99,7 +99,7 @@ const pair = async (far: { readonly id: string; readonly name: string }): Promis
             <template #lead="{ mark }">
                 <!-- A logo brings its own colour, on the card as the rail sits one; a sandbox with none is a face in its own colour,
                      or in the one the contact list beside it draws it in once it is a contact. -->
-                <span v-if="sandbox.image" class="flex shrink-0 items-center justify-center overflow-hidden rounded-full bg-card" :style="{ width: `${mark}px`, height: `${mark}px` }">
+                <span v-if="sandbox.image" class="flex shrink-0 items-center justify-center overflow-hidden rounded-full bg-card" :style="{ width: basePx(mark), height: basePx(mark) }">
                     <SandboxLogo :image="sandbox.image" :name="sandbox.name" />
                 </span>
                 <Avatar v-else :size="mark" :name="sandbox.name" v-bind="contact === undefined ? {} : { src: sandboxFace(contact.fingerprint) }" />
