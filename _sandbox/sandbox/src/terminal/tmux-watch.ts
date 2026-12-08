@@ -493,7 +493,9 @@ export const tmuxLister =
     (tmuxArgs: readonly string[] = []) =>
     async (): Promise<string> => {
         try {
-            return (await forkedExec("tmux", [...tmuxArgs, "display-message", "-p", TMUX_STAMP_FORMAT, ";", "list-panes", "-a", "-F", PANE_ROW])).stdout;
+            // Force UTF-8 output so tmux preserves the row's tab separators under the C locale.
+            const args = ["-u", ...tmuxArgs, "display-message", "-p", TMUX_STAMP_FORMAT, ";", "list-panes", "-a", "-F", PANE_ROW];
+            return (await forkedExec("tmux", args)).stdout;
         } catch (error) {
             if (isNoTmuxServer(error)) {
                 return stdoutOf(error) ?? "";

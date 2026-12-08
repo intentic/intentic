@@ -32,7 +32,7 @@ const fakeTmux = (state: { command: string; listing: string }) => {
         if (args[0] === "set-option" && args[2] === "default-command") {
             state.command = args[3] ?? "";
         }
-        return args[0] === "list-panes" ? state.listing : "";
+        return args[0] === "-u" && args[1] === "list-panes" ? state.listing : "";
     };
     return { tmux, calls };
 };

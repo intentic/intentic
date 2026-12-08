@@ -142,7 +142,7 @@ export const armShellJail = (args: readonly string[], files: ShellJailFiles = sh
             await tmux(["kill-session", "-t", `=${HOLDER_SESSION}`]).catch(() => undefined);
         }
         const armedAt = Number((await readFile(files.armedAt, "utf8").catch(undefinedIfMissing)) ?? "0");
-        const listing = await tmux(["list-panes", "-a", "-F", `#{session_name}\t#{session_created}\t#{${JAIL_MARK}}`]);
+        const listing = await tmux(["-u", "list-panes", "-a", "-F", `#{session_name}\t#{session_created}\t#{${JAIL_MARK}}`]);
         for (const session of unjailedSessions(listing, armedAt)) {
             // allow(silent-catch): a session already gone is what this asks for.
             await tmux(["kill-session", "-t", `=${session}`]).catch(() => undefined);
