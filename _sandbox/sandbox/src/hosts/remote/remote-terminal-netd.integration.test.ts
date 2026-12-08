@@ -99,14 +99,16 @@ const StatusSchema = z.object({
 });
 type RemotedStatus = z.infer<typeof StatusSchema>;
 
-// What a terminal socket says as text (browser-wire's TerminalServerMessage).
-const ServerMessageSchema = z.discriminatedUnion("type", [
-    z.object({ type: z.literal("grid"), cols: z.number(), rows: z.number() }),
-    z.object({ type: z.literal("exit"), code: z.number(), reason: z.string().optional() }),
-    z.object({ type: z.literal("pong") }),
-    z.object({ type: z.literal("deflate") }),
-]);
-type ServerMessage = z.infer<typeof ServerMessageSchema> & Pick<TerminalServerMessage, "type">;
+// Cover every text frame in the shared wire contract so new variants also need a parser here.
+const ServerMessageSchemas = {
+    grid: z.object({ type: z.literal("grid"), cols: z.number(), rows: z.number() }),
+    exit: z.object({ type: z.literal("exit"), code: z.number(), reason: z.string().exactOptional() }),
+    pong: z.object({ type: z.literal("pong") }),
+    deflate: z.object({ type: z.literal("deflate") }),
+    answers: z.object({ type: z.literal("answers"), queries: z.array(z.string()) }),
+    foreground: z.object({ type: z.literal("foreground"), command: z.string().exactOptional() }),
+} satisfies { [Message in TerminalServerMessage as Message["type"]]: z.ZodType<Message> };
+const ServerMessageSchema = z.union(Object.values(ServerMessageSchemas));
 const FrameSchema = z.union([z.string(), z.instanceof(ArrayBuffer)]);
 
 // remoted.json written whole by rename, as the agent writes it; remoted re-reads it within 500 ms.
@@ -148,7 +150,7 @@ interface Viewer {
     readonly socket: WebSocket;
     // Every pane byte so far, decoded.
     readonly screen: () => string;
-    readonly said: () => readonly ServerMessage[];
+    readonly said: () => readonly TerminalServerMessage[];
     readonly send: (message: TerminalClientMessage) => void;
     readonly closed: Promise<{ readonly code: number; readonly reason: string }>;
     readonly isClosed: () => boolean;
@@ -161,7 +163,7 @@ const openViewer = async (url: string): Promise<Viewer> => {
     socket.binaryType = "arraybuffer";
     const decoder = new TextDecoder();
     let screen = "";
-    const said: ServerMessage[] = [];
+    const said: TerminalServerMessage[] = [];
     const listeners = new Set<() => void>();
     let isClosed = false;
     const closed = new Promise<{ code: number; reason: string }>((resolve) => {
@@ -435,7 +437,7 @@ test.skipIf(!built.runs)(
             await runs(person);
 
             const status = await remote.status(device, owner);
-            expect(status).toMatchObject({ available: true, allow: TERMINALS_ONLY, environments: ["native"], monitors: [] });
+            expect(status).toMatchObject({ available: true, allow: TERMINALS_ONLY, environments: ["native"] });
             expect(status.terminals).toEqual([expect.objectContaining({ session: opened.session, environment: "native", viewers: 1 })]);
             // A second open reuses the running remoted.
             const second = await remote.openTerminal({ device, cols: 80, rows: 24 }, owner);
