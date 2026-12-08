@@ -113,46 +113,23 @@
     }
 }
 
-/* INTENTIC OS'S SCREEN (shell/os/): the wallpaper is the system's ground, under the bar across the top and the desktop
-   (features/home/OsDesktop.vue `.os-desktop`, the bar over the picture alone), and never under the rail,
-   which stays its own solid material. So the screen reads as two layers at a glance: the system's, the picture and the
-   bar on it, and the open sandbox's, the rail standing in front (2026-12-03, the owner). Both paint the same picture
-   pinned to the window, so it runs on unbroken from the bar into the desktop; the bar lays a frosted veil of the
-   scheme's ground over it, enough for its small type. A page with content keeps its own canvas: the picture is the
-   desktop's, not a backdrop to read through. Unlayered and keyed on <html> with the element named, since the skins
-   (sanctum.css, silver.css) paint `.os-bar` unlayered too. */
+/* INTENTIC OS'S SCREEN (shell/os/): the wallpaper is the desktop, the picture inside the frame the bar and the rail make
+   (features/home/OsDesktop.vue `.os-desktop`, the bar over the picture alone, or a sandbox's rail beside it). The frame
+   stays its own solid material over any picture, one piece from the bar's top down the rail (shell/rail/iconRail.css,
+   2026-12-08, the owner); from 2026-12-03 the bar was frosted glass on the picture, so the bar and the rail read as two
+   materials meeting at the corner. A page with content keeps its own canvas: the picture is the desktop's, not a
+   backdrop to read through. */
 html[data-wallpaper] {
     --os-desktop-veil: rgb(252 247 238 / 0.06);
-    --os-bar-glass: rgb(255 252 246 / 0.62);
-    --os-bar-glass-edge: rgb(112 88 54 / 0.12);
 }
 html[data-wallpaper][data-mode="dark"] {
     --os-desktop-veil: transparent;
-    --os-bar-glass: rgb(16 14 12 / 0.58);
-    --os-bar-glass-edge: rgb(255 255 255 / 0.06);
 }
-html[data-wallpaper] .os-desktop,
-html[data-wallpaper][data-os-bar] header.os-bar {
+html[data-wallpaper] .os-desktop {
     background-color: var(--color-canvas);
+    background-image: linear-gradient(var(--os-desktop-veil), var(--os-desktop-veil)), var(--wallpaper-art);
     background-position: center;
     background-size: cover;
     background-repeat: no-repeat;
     background-attachment: fixed;
-}
-html[data-wallpaper] .os-desktop {
-    background-image: linear-gradient(var(--os-desktop-veil), var(--os-desktop-veil)), var(--wallpaper-art);
-}
-html[data-wallpaper][data-os-bar] header.os-bar {
-    background-image: linear-gradient(var(--os-bar-glass), var(--os-bar-glass)), var(--wallpaper-art);
-    box-shadow: none;
-    border-bottom-color: var(--os-bar-glass-edge);
-    /* What a count's ring is cut from on the glass (OsBar.vue `.os-bar-mark`): the veil's own tone, near enough. */
-    --ui-tile-ground: var(--color-canvas);
-}
-/* The rail's material, one shade deeper (OsBar.vue `::before`), has no place on glass. */
-html[data-wallpaper][data-os-bar] header.os-bar::before {
-    content: none;
-}
-html[data-wallpaper][data-os-bar] header.os-bar > * {
-    --ui-tile-ground: var(--color-canvas);
 }

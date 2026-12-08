@@ -63,6 +63,7 @@
     --ui-room-light: radial-gradient(1400px 900px at 0% 0%, rgb(236 200 140 / 0.075), rgb(236 200 140 / 0.02) 55%, transparent 85%);
     --ui-card-shadow: inset 0 1px 0 rgb(255 240 210 / 0.05), 0 1px 2px rgb(6 4 2 / 0.4), 0 12px 28px -14px rgb(6 4 2 / 0.7);
     --ui-rail-cast: -6px 0 10px -6px rgb(6 4 2 / 0.3);
+    --ui-bar-cast: 0 -6px 10px -6px rgb(6 4 2 / 0.3);
 
     /* THE PICKED FACE: the fine hatch in the gold, over a raised fill. At twice these values the picked row out-shouted the
        words on it (2026-12-03). */
@@ -574,8 +575,9 @@
    holds the whole height: the rail sits about 0.035 of lightness under the card and as far over the canvas, so it reads
    behind a side panel and in front of a page alike. Until 2026-12-04 the ground was 70% card with 6% gold at the top and
    a shade at the foot, which lifted the rail's top quarter above the card beside it (the back layer brighter than the
-   front) and left the two the same tone a third of the way down. Mixed from the surface ramp rather than the card role. */
-[data-skin="sanctum"] .icon-rail {
+   front) and left the two the same tone a third of the way down. Mixed from the surface ramp rather than the card role.
+   INTENTIC OS'S BAR IS THE SAME STONE, the gilt light falling from its top on down the rail (shell/rail/iconRail.css). */
+[data-skin="sanctum"] :is(.icon-rail, .os-bar) {
     --ui-tile-ground: color-mix(in oklab, var(--color-surface-900) 50%, var(--color-surface-950));
     background-color: var(--ui-tile-ground);
     background-image: linear-gradient(180deg, color-mix(in oklab, var(--sanctum-gold-bright) 1.5%, transparent), transparent 40%);
@@ -625,16 +627,6 @@
 [data-skin="sanctum"] .sandbox-nameplate + * {
     border-top-color: transparent;
     padding-top: 0.25rem;
-}
-
-/* INTENTIC OS'S BAR IS THE SAME STONE, smooth. */
-[data-skin="sanctum"] .os-bar {
-    --ui-tile-ground: color-mix(in oklab, var(--color-surface-900) 50%, var(--color-surface-950));
-    background-color: var(--ui-tile-ground);
-    background-image: linear-gradient(color-mix(in oklab, var(--sanctum-gold-bright) 1.5%, transparent), color-mix(in oklab, var(--sanctum-gold-bright) 1.5%, transparent));
-    background-size: 100% 100%;
-    background-repeat: no-repeat;
-    box-shadow: none;
 }
 
 /* HOVER IS A BREATH OF LIGHT. The picked tile stays raised under the pointer and the switcher keeps its neutral plate

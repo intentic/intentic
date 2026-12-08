@@ -528,12 +528,12 @@ flowchart LR
 - **On Intentic OS.** When the desktop app is a machine's whole screen (`osShell` on `__INTENTIC_DESKTOP__`,
   `shell/os/osShell.ts`), `ShellDesktop.vue` and `local/LocalShell.vue` take a top row for one thin system bar
   (`shell/os/OsBar.vue`) across the whole screen, the rail and the columns under it. The bar holds what is the
-  screen's: at its top-left corner, invisible until the pointer is on it, the desktop (Super+D); on its left the places
-  the screen can go into, This computer (Super+0), then every sandbox in the reader's order, which is Super+1–9's, and
-  the add tile; in the middle the day; on
-  the right this computer's state as the app pushes it (`intentic-os-status`), each sign a press that opens This
-  computer at its card (the sound at Sound), and the account control
-  (`shell/AccountPanel.vue`, `place="bar"`), or signed out a Sign in button. The rail holds what is the place gone
+  screen's, cut from the rail's material so the two are one frame round the page: in its top-left corner over the rail,
+  This computer (Super+0), then every sandbox in the reader's order, which is Super+1–9's, and the add tile; in the
+  middle the day; on the right this computer's state as the app pushes it (`intentic-os-status`), each sign a press
+  that opens This computer at its card (the sound at Sound), the account control (`shell/AccountPanel.vue`,
+  `place="bar"`), or signed out a Sign in button, and past it, in the top-right corner and invisible until the pointer
+  is on it, the desktop (Super+D). The rail holds what is the place gone
   into's own: a sandbox's apps, with no logo and no others' cluster, or This computer's sections, and it never
   unrolls. The desktop has no rail at all (`features/home/osDesktop.ts`): Home marked as the desktop
   (`/home?desktop=1`, which the app shows in the desktop's own Space), or Home with no sandbox to open, draws the

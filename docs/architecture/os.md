@@ -214,11 +214,16 @@ of the sandbox's socket, so every X window reaches the compositor under the sand
 limited like its native ones, and the display ends with the app. Neither pack is in a published image: the drivers
 alone are 81 MB. An agent asks the owner for one as for any other pack (`environment propose vulkan --pack`).
 
-The desktop is a Space of its own (Super+D, or a press in the screen's top-left corner, `features/home/osDesktop.ts`):
-the wallpaper alone under the bar, with no rail, no page and no chat, since the rail belongs only to a place gone into
-(2026-12-04, the owner: from This computer there was no way back to the wallpaper). The corner is the bar's edge before
-its first mark, drawn as nothing until the pointer is on it, as the sliver at the end of Windows' taskbar is; the
-lotus that was the desktop's press until then read as an app's mark that opened no app. Going into This computer or a
+The bar and the rail are one frame round the page, an L of the same material with no step between them, over a
+wallpaper too (2026-12-08, the owner: the bar "should share the same background as the icons rail"); the page lies in
+front of both and casts its shade onto each. Where they meet, the screen's top-left corner, is This computer, the whole
+square a press. The desktop is a Space of its own (Super+D, or a press in the screen's top-right corner,
+`features/home/osDesktop.ts`): the wallpaper alone under the bar, with no rail, no page and no chat, since the rail
+belongs only to a place gone into (2026-12-04, the owner: from This computer there was no way back to the wallpaper).
+That corner is the bar's edge past the account, drawn as nothing until the pointer is on it, as the sliver at the end of
+Windows' taskbar is; the lotus that was the desktop's press until 2026-12-04 read as an app's mark that opened no app,
+and the top-left corner, its place until the frame, became a square of its own that read as a mark missing when
+empty. Going into This computer or a
 sandbox opens nothing in it yet: its Space shows its rail over the same wallpaper, and the reader picks from the rail
 what to open (2026-12-04, the owner). Going from a view of one sandbox into another keeps that view, its board on the
 other's board (2026-12-07, the owner: switching "should keep me on that view, just at different sandbox"). A press on the place already open opens its own page, a sandbox's settings or

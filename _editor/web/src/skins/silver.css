@@ -93,6 +93,7 @@
     --ui-room-light: none;
     --ui-card-shadow: var(--silver-glint), 0 1px 2px rgb(0 0 0 / 0.25), 0 10px 24px -14px rgb(0 0 0 / 0.5);
     --ui-rail-cast: -6px 0 10px -6px rgb(0 0 0 / 0.32);
+    --ui-bar-cast: 0 -6px 10px -6px rgb(0 0 0 / 0.32);
 
     /* The polished plate: the loud button, and nothing else that shouts. */
     --silver-plate: linear-gradient(180deg, #f1f2f3 0%, #dcdee0 46%, #c6c9cc 54%, #d5d7da 100%);

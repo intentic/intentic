@@ -2,8 +2,8 @@
    computer (local/LocalShell.vue) draw the same column of the same tiles. The measures are custom properties the shell sets
    on its grid (railFrame.ts), so a tile is sized once for both; a skin repaints the rail over these (skins/sanctum.css). */
 
-/* THE RAIL'S MATERIAL, which Intentic OS's bar across the top of the screen is cut from too (shell/os/OsBar.vue), so the
-   two read as one frame around the page; every skin (skins/) paints both. */
+/* THE RAIL'S MATERIAL, which Intentic OS's bar across the top of the screen is cut from too (shell/os/OsBar.vue), the same
+   ground with no step between them, so the two are one frame around the page (below); every skin (skins/) paints both. */
 .icon-rail,
 .os-bar {
     /* An inset shadow, not a background: layers over a skin's own background-image without a specificity fight. */
@@ -17,13 +17,37 @@
 /* THE ROOM'S LIGHT FALLS DOWN THE RAIL'S HEAD, in every look: a breath of it, faded out a third of the way down, and never
    so much that the rail's top lifts above the page in front of it. A skin with a material of its own (Silver's glass)
    paints over it. */
-.icon-rail {
+.icon-rail,
+.os-bar {
     background-image: var(--ui-rail-face);
     background-repeat: no-repeat;
     --ui-rail-face: linear-gradient(180deg, rgb(255 255 255 / 0.3), transparent 40%);
 }
-:root[data-mode="dark"] .icon-rail {
+:root[data-mode="dark"] :is(.icon-rail, .os-bar) {
     --ui-rail-face: linear-gradient(180deg, rgb(255 255 255 / 0.015), transparent 40%);
+}
+
+/* ON INTENTIC OS'S SCREEN THE BAR AND THE RAIL ARE ONE FRAME, an L round the page (2026-12-08, the owner: the bar "should
+   share the same background as the icons rail"). Until then the bar was a material of its own, a shade under the rail or
+   frosted glass on the wallpaper, which drew a seam across the rail's head and read as two strips meeting. Every look's
+   light and grain is pinned to the window on both, so it falls from the bar's top on down the rail with no joint. The
+   page lies on the bar as it does on the rail: the same hairline of light along its top and the same shade cast up. On
+   the desktop there is no rail, and nothing behind a rounded corner but the canvas, so the wallpaper meets the bar
+   square. */
+:is(.shell-os, .local-shell-os) > :is(.icon-rail, .os-bar) {
+    background-attachment: fixed;
+}
+:is(.shell-os, .local-shell-os) .icon-rail-page {
+    border-top: 1px solid var(--ui-edge-line);
+    box-shadow: var(--ui-rail-cast), var(--ui-bar-cast);
+}
+:is(.shell-os, .local-shell-os) .side-panel:not(.side-fills) {
+    box-shadow: inset 0 1px 0 var(--ui-edge-line), var(--ui-bar-cast);
+}
+.shell-os-desktop .icon-rail-page {
+    border-inline-start: 0;
+    border-radius: 0;
+    box-shadow: var(--ui-bar-cast);
 }
 
 .icon-rail {
