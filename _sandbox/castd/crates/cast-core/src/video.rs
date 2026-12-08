@@ -12,7 +12,7 @@ use crate::exact;
 use crate::frame::{Frame, FrameFormat};
 use crate::geometry::{Band, Rect};
 use crate::header::{FLAG_KEY, FLAG_REFINE, Header, KIND_VIDEO};
-use crate::hub::{Client, Hub, Inflight, Lossless, Media, Out};
+use crate::hub::{Client, Hub, Lossless, Media, Out};
 use crate::rate::{self, RateCtl};
 use crate::wake::wait_any;
 use bytes::Bytes;
@@ -1789,11 +1789,10 @@ fn encode_loop(
                     c.restart_video();
                     continue;
                 }
-                q.push_back(Inflight {
-                    id: frame_id,
-                    sent: now,
-                    bytes: total,
-                });
+                drop(q);
+                let target_kbps = f64::from(hub.target_kbps.load(Ordering::Relaxed));
+                let sent = c.sending(frame_id, total, target_kbps, now);
+                c.inflight.lock().push_back(sent);
             }
             c.frames.fetch_add(1, Ordering::Relaxed);
             if c.exacting() {

@@ -94,7 +94,8 @@ Exactly browser-wire's protocol (`_sandbox/netd/crates/browser-wire/src/lib.rs`)
   `QueryPointer`, at most every 8 ms), so a viewer can draw the computer's own pointer when something other than its
   own hand moved it: an app warping it, or the person at a connected computer (cast-core's README).
 - **`stats`** about once a second: the round trip (WebSocket pings castd sends), the bitrate aimed for, frames sent in
-  the last second, and how long acks queue beyond their minimum.
+  the last second, and the queue standing before the acks: how much later the last few came than their own pictures'
+  size explains, above the least in 10 s, and 0 while nothing is in flight (cast-core's README).
 
 ## A viewer on this computer
 

@@ -14,6 +14,8 @@ castd's streaming engine without its platform: the media socket, the encoder eve
   [ffi.rs](src/vaapi/ffi.rs) its API written out, [h264.rs](src/vaapi/h264.rs) the SPS and PPS it hands the driver.
 - [src/input.rs](src/input.rs) — viewers' input as the platform receives it, and the thread it runs on.
 - [src/video.rs](src/video.rs) — the pipeline: damage, paint-over, the shared encoder, the per-viewer send and skip.
+- [src/rate.rs](src/rate.rs) — the bitrate: which viewer steers, the media socket's ack-driven controller and flow
+  gate; [rate_sim.rs](src/rate_sim.rs) the simulated link its tests run on.
 - [src/server.rs](src/server.rs) — the media socket's upgrade and the control endpoints, on any byte stream.
 
 ## What a platform provides
@@ -453,6 +455,88 @@ the copies go, about twice that crossed the link. Twice is the share of the run 
   copy of each frame's last packet alone would, and was not tried.
 - 40 ms with 5% loss, 6 to 7% frozen with the copies off there; they were not measured at 40 ms.
 - Starting on a bad link and openh264's keyframes, as above.
+
+## The socket's bitrate on a relayed path
+
+A viewer with no peer of its own (two home networks whose NATs will not let a connection through, a firewall) gets its
+pictures on `media` through the sandbox's tunnel: Cloudflare, netd, the device's uplink. That path seldom runs out of
+capacity, but it stalls: omen's acks through it on 2026-12-08 came back in 47 to 110 ms, with spikes to 270, and TCP
+holds everything behind a spike. The socket's controller (`RateCtl` in [src/rate.rs](src/rate.rs)) steers by the ack
+each picture brings back, and until 2026-12-08 it took three things in those acks for a queue of its own making:
+
+- **a picture's own size**: a keyframe of eight frames at the cap takes 130 ms of a link at the cap to send, and its
+  ack came back that much later;
+- **a spike on the path**, which holds every ack behind it at once;
+- **the last ack's delay**, which stood as the queue after every picture had been acked.
+
+Each time it cut the bitrate by 15%. It climbed back only while motion pressed against the cap, and a desktop with
+pauses between changes seldom did that. On a jittery link (wanbench below) it sat at its floor, and the picture was
+blurred. The acks are now read as follows (`AckDelay`, and `Hub::sending` where a picture goes out):
+
+- **The round trip is the least delay of the last 10 s**, taken from the delays as they came.
+- **Each ack is measured against what its own picture explains.** castd keeps a virtual link carrying the target, or
+  what the encoder is putting out when that is more. Each picture sent adds its bits, and the time the link then needs
+  to send them is how late the picture's ack may be with nothing queued (`Inflight::expect_ms`). The link drains a
+  quarter faster than it carries, so what a keyframe left behind is excused for about half a second, not for as long
+  as the content keeps pressing. The backlog the flow gate and the controller read is also the oldest picture's age
+  beyond its own.
+- **The queue is a standing one**, as Copa reads it: the least of the last three acks (or of those within 250 ms),
+  each less its picture's own time, above the round trip. A spike lifts one ack; a queue of ours lifts every ack.
+- **Nothing in flight, no queue**: `Hub::viewer` says 0 while every picture is acked.
+- **A cut needs two late readings in a row**: late (a 30 ms queue, or the oldest picture 80 ms past a round trip) for a
+  round trip and 20 ms, at least 100 ms (`late_for`), so one reading caught by a pause on the path does not cut.
+- **The encoder's output is what is aimed under the link, not its target.** openh264 at its QP ceiling put out 1.5 to
+  1.9 times its target in the 3 Mbit/s step below, so a cut to 85% of what the link delivered, and the recovery up to
+  90% of it, are divided by how far the encoder runs over (`over`). An encoder that keeps to its target is unaffected.
+- **Recovery comes back to just under where it stood.** A cut remembers what the link delivered (or the target, when
+  the content was not pressing). From a second later the target climbs back toward 90% of that, by 6% and
+  100 kbit/s every 200 ms, whether or not the screen is moving. Past it, only pressing content probes, by 2% a second,
+  and a ceiling unconfirmed for 15 s is forgotten once content presses past it again.
+- **Rejected, measured**: a virtual link drained at the target itself. It held a keyframe's backlog behind every
+  picture for as long as the content pressed, and openh264's overshoot filled it as fast as the real queue it then
+  explained away: in the 3 Mbit/s step pictures lagged 224 ms at the median and 585 at the 95th percentile. Waiting
+  out a whole pause before cutting (200 ms, then a round trip) let the queue overflow the bottleneck's buffer, and
+  SCTP's resends held pictures for 375 to 634 ms at the 95th percentile.
+
+Measured 2026-12-08 in this sandbox on `rog` with [examples/wanbench](examples/wanbench) in `dc` mode (the pictures
+on a data channel, steered by these acks; openh264, 45 s; other work kept 6 to 7 of 16 cores busy). Each row is one
+`run.sh --mode dc --seconds 45` with the link given, the controller before this change and now, each built with
+openh264 alone.
+The two 3 Mbit/s rows are two runs each, and show how far runs of the same link spread. Target and sent are kbit/s
+over the run (over the step for the step rows); lag is capture to glass, p50 / p95, ms:
+
+| Link | Before: target / sent, fps | Now: target / sent, fps | Lag before | Lag now |
+| --- | --- | --- | --- | --- |
+| No impairment | – / 3646, 53.7 | – / 3630, 54.1 | 28.4 / 55.2 | 27.3 / 54.2 |
+| 60 ms, jitter 60 ms, 20 Mbit/s (`--rtt 60 --jitter 60 --caps 0:20000`) | 300 / 673, 40.7 | 8405 / 3634, 47.1 | 69.6 / 112.8 | 82.3 / 115.5 |
+| 60 ms, jitter 200 ms, 20 Mbit/s | 300 / 634, 29.1 | 842 / 1435, 33.5 | 123.5 / 161.8 | 133.4 / 174.5 |
+| 40 ms, 10 → 3 → 10 Mbit/s: the 3 Mbit/s step | 1007 / 1659 | 1397 / 1821 | 55.2 / 161.7 | 52.1 / 134.2 |
+| The same, again | 1045 / 1784 | 1536 / 2313 | 52.7 / 210.2 | 93.9 / 306.2 |
+| Back at 10 Mbit/s, both runs | 1213 / 2052, 2271 / 3232 | 5886 / 3511, 1712 / 2961 | | |
+
+On the jittery links the picture gets the bitrate its content asks for (3.6 Mbit/s here) instead of the floor; what it
+costs is lag from the larger pictures, 10 to 13 ms at the median. wanbench's floor is 300 kbit/s. On the link too slow
+for the content the two controllers stay within each other's spread. Neither impairment is the tunnel itself: netem's
+jitter is spread evenly over every packet, where the tunnel pauses now and then.
+
+[src/rate_sim.rs](src/rate_sim.rs) is a deterministic link for the unit tests, on a virtual clock. castd's own
+controller, flow gate and ack reading send a desktop's pictures (a page of new content every 4 s, a second of
+scrolling, the paint-over, a caret) across a FIFO link of a given capacity and delay, which may pause. The relay scene
+is the tunnel as measured: 20 Mbit/s, a 60 ms round trip, a pause of 100 to 220 ms every second and a half or so. The
+step scene is wanbench's cap schedule with the encoder 50% over its target. "Before" is the previous controller with
+its clock made injectable. Lag is each motion picture's arrival after it was sent, after the first 10 s:
+
+| Scene | Mean target before / now, Mbit/s | Under 4 Mbit/s before / now | Lag p50 / p95 before, ms | Lag now |
+| --- | --- | --- | --- | --- |
+| Relay | 1.50 / 10.3 | 85% / 0% | 30 / 102 | 37 / 137 |
+| 3 Mbit/s link, scrolling | 2.83 / 2.86 | | 36 / 56 | 35 / 82 |
+| 10 → 3 → 10 Mbit/s, encoder 50% over | 3.01 / 3.41 | | 34 / 91 | 35 / 104 |
+| Clean 20 Mbit/s, 20 ms round trip | 15.1 / 16.6 | | 20 / 94 | 20 / 100 |
+
+`a_jittery_relay_keeps_the_bitrate_a_slow_link_still_brings_it_down` holds bounds on these: on the relay above
+8 Mbit/s and under 4 Mbit/s less than a tenth of the time, on the slow link under 3.3 Mbit/s with p95 under 120 ms,
+on the step p95 under 150 ms. The simulated slow link lags more at the 95th percentile than before (82 against
+56 ms): a cut waits for a second late reading.
 
 ## Sharpening what stopped moving
 

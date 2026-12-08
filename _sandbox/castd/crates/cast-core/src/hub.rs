@@ -122,14 +122,9 @@ pub struct Inflight {
     pub id: u32,
     pub sent: Instant,
     pub bytes: usize,
-}
-
-/// Send->ack delay tracking: `base` is the (slowly expiring) minimum, the excess over it is queueing somewhere on the
-/// path (network buffers or a slow decoder).
-pub struct DelayEst {
-    pub base_ms: f64,
-    pub base_at: Instant,
-    pub queue_ms: f64,
+    /// How long its own size takes on a link carrying the target, behind what went before it (`AckDelay::sent`):
+    /// what its ack's delay holds that is not queueing.
+    pub expect_ms: f64,
 }
 
 pub struct RateEst {
@@ -195,7 +190,8 @@ pub struct Client {
     /// Fell behind while someone else steers the bitrate: frames are skipped until its backlog drains, then it gets a
     /// keyframe.
     pub skipping: AtomicBool,
-    pub delay: Mutex<DelayEst>,
+    /// Its acks' delays, read as how full its link is.
+    pub delay: Mutex<crate::rate::AckDelay>,
     /// When this viewer last sent input, in ms since the hub started (0: never).
     pub last_input: AtomicU64,
     /// The size this viewer's box last asked for.
@@ -249,11 +245,13 @@ impl Client {
         let mut q = self.inflight.lock();
         let mut acked = 0;
         let mut sample = None;
+        let now = Instant::now();
         while let Some(f) = q.front() {
             if wrapping_le(f.id, id) {
                 acked += f.bytes;
                 if f.id == id {
-                    sample = Some(f.sent.elapsed().as_secs_f64() * 1000.0);
+                    let ms = now.saturating_duration_since(f.sent).as_secs_f64() * 1000.0;
+                    sample = Some((ms, f.expect_ms));
                 }
                 q.pop_front();
             } else {
@@ -261,14 +259,8 @@ impl Client {
             }
         }
         drop(q);
-        if let Some(ms) = sample {
-            let mut e = self.delay.lock();
-            if ms < e.base_ms || e.base_at.elapsed().as_secs() >= 10 {
-                e.base_ms = ms;
-                e.base_at = Instant::now();
-            }
-            let qd = ms - e.base_ms;
-            e.queue_ms = e.queue_ms * 0.7 + qd * 0.3;
+        if let Some((ms, expect_ms)) = sample {
+            self.delay.lock().acked(ms, expect_ms, now);
         }
         let mut d = self.delivered.lock();
         d.bytes += acked;
@@ -283,6 +275,24 @@ impl Client {
             d.bytes = 0;
             d.window_start = Instant::now();
         }
+    }
+
+    /// A frame of `bytes` goes out to this viewer now, while the bitrate aims at `target_kbps`: its in-flight record.
+    pub fn sending(&self, id: u32, bytes: usize, target_kbps: f64, now: Instant) -> Inflight {
+        let expect_ms = self.delay.lock().sent(bytes, target_kbps, now);
+        Inflight {
+            id,
+            sent: now,
+            bytes,
+            expect_ms,
+        }
+    }
+
+    /// How much longer its oldest unacknowledged frame has been out than its own size explains, ms (0: none out).
+    pub fn backlog_excess_ms(&self) -> f64 {
+        self.inflight.lock().front().map_or(0.0, |f| {
+            (f.sent.elapsed().as_secs_f64() * 1000.0 - f.expect_ms).max(0.0)
+        })
     }
 
     /// Frames in flight and age of the oldest unacknowledged one.
@@ -342,14 +352,21 @@ impl Client {
 
     /// This viewer as the bitrate policy sees it: what its acks say, or on a track what its congestion control says.
     pub fn viewer(&self) -> Viewer {
+        // Nothing of ours in flight, nothing of ours queued: the last acks' reading stands until the next ack otherwise.
+        let idle = self.inflight.lock().is_empty();
+        let queue_ms = if idle {
+            0.0
+        } else {
+            self.delay.lock().queue_ms
+        };
         let mut v = Viewer {
             id: self.id,
             started: self.started.load(Ordering::Relaxed),
             internal: self.internal,
             last_input: self.last_input.load(Ordering::Relaxed),
             delivered_kbps: self.delivered.lock().rate_bps / 1000.0,
-            queue_ms: self.delay.lock().queue_ms,
-            backlog_age_ms: self.backlog().1 as f64,
+            queue_ms,
+            backlog_age_ms: self.backlog_excess_ms(),
             rtt_ms: self.rtt_ms(),
             estimate_kbps: None,
         };
@@ -642,11 +659,7 @@ impl Hub {
             needs_keyframe: AtomicBool::new(true),
             started: AtomicBool::new(false),
             skipping: AtomicBool::new(false),
-            delay: Mutex::new(DelayEst {
-                base_ms: f64::MAX,
-                base_at: Instant::now(),
-                queue_ms: 0.0,
-            }),
+            delay: Mutex::new(crate::rate::AckDelay::new()),
             last_input: AtomicU64::new(0),
             want_size: Mutex::new(None),
             frames: AtomicU32::new(0),
