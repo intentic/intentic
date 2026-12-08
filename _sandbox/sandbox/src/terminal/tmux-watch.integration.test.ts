@@ -1,6 +1,6 @@
 import { execFile, spawn, spawnSync } from "node:child_process";
 import { promisify } from "node:util";
-import { SETTLES, waitFor } from "@intentic/testing/bun";
+import { SETTLES, stubEnv, unstubAllEnvs, waitFor } from "@intentic/testing/bun";
 import { createLogger } from "../logger.js";
 import { pinTmuxServer } from "./tmux-server.js";
 import { createTmuxListing, createTmuxWatch, type TmuxListing, type TmuxWatch, tmuxLister } from "./tmux-watch.js";
@@ -34,6 +34,7 @@ const paneCommand = ["sleep", "300"] as const;
 const newSession = (name: string): void => tmuxDetached("new-session", "-d", "-s", name, ...paneCommand);
 
 beforeAll(async () => {
+    stubEnv("LC_ALL", "C");
     await pinTmuxServer(logger);
     // The fence's private socket, as the server itself names it.
     const socket = await tmux("display", "-p", "#{socket_path}");
@@ -55,6 +56,7 @@ beforeAll(async () => {
 });
 
 afterAll(async () => {
+    unstubAllEnvs();
     watch.stop();
     // The sessions the last test leaves, so a suite after this one on the same server finds it as the pin left it.
     for (const session of ["made", "watched", "agent-made", "second"]) {

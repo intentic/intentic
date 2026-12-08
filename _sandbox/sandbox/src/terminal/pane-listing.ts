@@ -73,7 +73,8 @@ export const createPaneListing = (listPanes: ListPanes, now: () => number = Date
     };
 };
 
-const daemonPanes = createPaneListing(() => forkedExec("tmux", ["list-panes", "-a", "-F", PANE_FORMAT]));
+// tmux replaces tabs with underscores for a non-UTF-8 client, corrupting PANE_FORMAT's field separators.
+const daemonPanes = createPaneListing(() => forkedExec("tmux", ["-u", "list-panes", "-a", "-F", PANE_FORMAT]));
 export const freshPanes = daemonPanes.fresh;
 export const recentPanes = daemonPanes.recent;
 export const panesChanged = daemonPanes.changed;

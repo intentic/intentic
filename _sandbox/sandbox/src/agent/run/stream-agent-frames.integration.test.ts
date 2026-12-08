@@ -2,6 +2,7 @@ import { experimentArm } from "@intentic/agent-context/experiments";
 import { getEventListeners } from "node:events";
 import type { AgentEvent } from "@intentic/sandbox-contract/events/agent-events";
 import type { UsageWindow } from "@intentic/sandbox-contract/schemas/providers/plan-limits";
+import { SandboxSettingsSchema } from "@intentic/sandbox-contract/schemas/settings";
 import { SETTLES, waitFor } from "@intentic/testing/bun";
 import type { Services } from "../../composition.js";
 import { collect } from "../../harness/route-client.testing.js";
@@ -42,6 +43,8 @@ const turnServices = (
             ...recorded.overrides,
             logger,
             git: { sync: async () => ({ status: "current" }) },
+            // These frames are independent of the test host's workspace layout.
+            sandboxSettings: { get: async () => SandboxSettingsSchema.parse({ workspaceMap: false }) },
             agent,
             ...notedFleet((conversationId, event) => {
                 if (RESUME_EVENTS.has(event.kind)) {
@@ -96,6 +99,7 @@ const armsOf = (conversationId: string) => ({
     toolHotSetArm: experimentArm("tool-hot-set", conversationId, 0.5),
     guidanceOnDemandArm: experimentArm("guidance-on-demand", conversationId, 0.5),
     guidanceOnDemandCohort: GUIDANCE_ON_DEMAND_REVISION,
+    contextPruneArm: experimentArm("context-prune", conversationId, 0.5),
     meterLineArm: experimentArm("meter-line", conversationId, 0.5),
 });
 

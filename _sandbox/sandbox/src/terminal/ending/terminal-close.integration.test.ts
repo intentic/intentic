@@ -3,11 +3,12 @@ import { existsSync, mkdtempSync, readFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { promisify } from "node:util";
-import { waitFor } from "@intentic/testing/bun";
+import { stubEnv, unstubAllEnvs, waitFor } from "@intentic/testing/bun";
 import { createLogger } from "../../logger.js";
 import { statOf } from "../../seams/session-processes.js";
 import { forceQuitSession } from "./force-quit.js";
-import { PANE_FORMAT, paneStates } from "../pane-state.js";
+import { freshPanes } from "../pane-listing.js";
+import { paneStates } from "../pane-state.js";
 import { killTmuxSession } from "./session-kill.js";
 import { createTerminalCloses } from "./terminal-close.js";
 import { endTerminal } from "./terminal-end.js";
@@ -46,11 +47,14 @@ const pidIn = async (file: string): Promise<number> =>
         { timeout: 5_000 },
     );
 
-const closeAtOf = async (name: string): Promise<number | undefined> => paneStates(await tmux("list-panes", "-a", "-F", PANE_FORMAT)).get(name)?.closeAt;
+const closeAtOf = async (name: string): Promise<number | undefined> => paneStates((await freshPanes()).stdout).get(name)?.closeAt;
 
 beforeAll(async () => {
+    // tmux's pane listing must keep its tab separators even when the daemon has a non-UTF-8 locale.
+    stubEnv("LC_ALL", "C");
     await pinTmuxServer(logger);
 });
+afterAll(unstubAllEnvs);
 
 test("a killed session takes along what ignored its hangup, SIGTERM first and SIGKILL after the grace", async () => {
     const dir = mkdtempSync(join(tmpdir(), "session-kill-"));
