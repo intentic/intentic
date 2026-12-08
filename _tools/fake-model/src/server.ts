@@ -35,7 +35,8 @@ export interface ScriptedStep {
     // Call a freeform tool with raw text (Codex's `apply_patch`); the Responses surface's own, prose on the others.
     readonly custom?: { readonly name: string; readonly input: string };
     /** Fail this request at the HTTP layer: how a rate limit, an auth refusal or an outage is scripted. */
-    readonly failWith?: { readonly status: number; readonly body: JsonValue };
+    // `headers` ride the refusal as a provider sends them (a 429's rate-limit headers are what a CLI decides its wait by).
+    readonly failWith?: { readonly status: number; readonly body: JsonValue; readonly headers?: Readonly<Record<string, string>> };
     // Take the request and never answer it, the connection held open until the model closes: how a provider that went
     // silent mid-request is scripted (a stall watchdog's case, or a turn stopped while it waits).
     readonly hang?: true;
@@ -250,6 +251,9 @@ export const startFakeModel = async (options: FakeModelOptions = {}): Promise<Fa
                     return;
                 }
                 if (step.failWith !== undefined) {
+                    for (const [name, value] of Object.entries(step.failWith.headers ?? {})) {
+                        response.setHeader(name, value);
+                    }
                     sendJson(response, step.failWith.status, step.failWith.body);
                     return;
                 }

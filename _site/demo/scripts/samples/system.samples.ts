@@ -24,6 +24,9 @@ export const systemSamples: GroupSamples<`system`> = ({ host }) => ({
     screenApps: undefined,
     // A web link, opened in the sandbox's own browser.
     launchScreenApp: { id: `_browser`, url: `https://example.com/` },
+    // The fixture's two sites written back unpaused: each keeps its addedAt, so the list reads as it was.
+    screenBrowserAccess: undefined,
+    setScreenBrowserAccess: { paused: false, sites: [`github.com`, `docs.stripe.com`] },
     browsingHistory: { profile: `_own` },
     // A page the fixture never had: nothing to forget, and the rest of the visit sees the same history.
     forgetBrowsingHistory: { profile: `_own`, forget: { kind: `urls`, urls: [`https://never-visited.test/`] } },

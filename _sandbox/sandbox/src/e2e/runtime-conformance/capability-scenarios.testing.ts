@@ -396,7 +396,13 @@ const recovery: Scenario = {
     claim: () => "a model's rate-limit refusal ends the turn on a coded frame auto-resume keys off",
     inapplicable: ({ recovery: recovers }) => (recovers ? undefined : "not claimed: a turn the provider refused is not re-run"),
     run: async (driver) => {
-        const seen = await driver.turn({ script: [{ failWith: { status: 429, body: { error: { message: "conformance rate limit", type: "rate_limit_error" } } } }] });
+        // A refusal in Anthropic's own words for a spent window, its reset two hours out: the Claude CLI then ends the turn
+        // on it at once. Without them its retry watchdog backs off on its own clock until the daemon's attempt cap ends the
+        // turn: 70s idle, and past the 300s budget on a loaded CI host (run 48142913650), whose stuck turn starved the
+        // scenario after it as well. The throttle's cap is the runner's unit test. Other runtimes ignore these headers.
+        const reset = String(Math.floor(Date.now() / 1000) + 7200);
+        const headers = { "anthropic-ratelimit-unified-status": "rejected", "anthropic-ratelimit-unified-reset": reset };
+        const seen = await driver.turn({ script: [{ failWith: { status: 429, headers, body: { error: { message: "conformance rate limit", type: "rate_limit_error" } } } }] });
         done(seen);
         const codes = framesOf(seen.events, "error").map((frame) => frame.code);
         expect(codes.some((code) => code !== undefined && RECOVERABLE.has(code)), `codes seen: ${JSON.stringify(codes)}`).toBe(true);
