@@ -295,7 +295,7 @@ html[data-variant="desk"] .home.home-focused .hero .plate-img {
     pointer-events: none;
 }
 
-/* The whole stack's width: an app is read at its own size, and 1280px drawn into 78rem keeps its type near its own. */
+/* The whole stack's width: the app's 1792px (live-demo.ts) drawn into 78rem, zoomed out so its board keeps three lanes. */
 .home.home-focused .window-app {
     width: 100%;
     box-shadow: var(--hero-frame-glow), var(--role-stage-shadow);
@@ -330,8 +330,8 @@ html[data-variant="desk"] .home.home-focused .hero .plate-img {
 }
 .home.home-focused .live-stage iframe {
     display: block;
-    width: var(--live-w, 1280px);
-    height: var(--live-h, 720px);
+    width: var(--live-w, 1792px);
+    height: var(--live-h, 1008px);
     border: 0;
     opacity: 0;
     transform: scale(var(--live-scale, 1));
@@ -491,7 +491,7 @@ html.live-open {
         margin-top: 2.4rem;
     }
     /* A phone gets the chat column alone, at a size its type can be read at: the plan and its Approve, cut from the
-       poster's right third (the chat is 432 of its 1280 points) and anchored at its foot, where the plan waits. The
+       poster's right part (the chat is 707 of its 1792 points) and anchored at its foot, where the plan waits. The
        whole desktop drawn 342px wide was a picture of an app, not one. Landing.astro's `appSizes` asks for the width. */
     .home.home-focused .window-crop-app {
         aspect-ratio: 4 / 5;
@@ -499,7 +499,7 @@ html.live-open {
     .home.home-focused .screen-app {
         position: absolute;
         inset: auto 0 0 auto;
-        width: 296.3%;
+        width: 253.5%;
         max-width: none;
     }
     /* The press sits where the composer is, so the composer fades under it; the plan and its Approve stay clear. */

@@ -175,8 +175,11 @@ const SHOTS: Shot[] = [
         name: "hero-home",
         path: inDemo(pages.agents()),
         mode: "hero",
-        viewport: { width: 1280, height: 720 },
-        storage: { "ui-chat-show-tool-calls": "on" },
+        // The live frame's own size and chat width (live-demo.ts LOGICAL_WIDTH, embed.ts HERO_CHAT_WIDTH): the board in
+        // three lanes beside the chat at its widest useful width. 1.5× is 2688px, past the frame's 1248px at 2×.
+        viewport: { width: 1792, height: 1008 },
+        storage: { "ui-chat-show-tool-calls": "on", "ui-chat-width": "644" },
+        dpr: 1.5,
         waitFor: "text=Keep planning",
         settleMs: 1400,
         fullHeight: true,
@@ -194,7 +197,7 @@ const SHOTS: Shot[] = [
     },
 
     // The landing page's hero is the demo itself, live (_site/site/src/components/landing/live-demo.ts), and `hero-home`
-    // above is its poster: the view the live frame opens on, at the frame's own 1280×720.
+    // above is its poster: the view the live frame opens on, at the frame's own 1792×1008.
     //
     // The board with the chat parked on the rail, so its three lanes get the whole window: one card asking for you,
     // three at work, three done (the showcase roster, _site/demo/src/mode.ts). Opened from a conversation first, since

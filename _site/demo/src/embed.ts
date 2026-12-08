@@ -37,7 +37,11 @@ const LOOK = window.name.endsWith(LIGHT_SUFFIX)
     : { "ui-color-scheme": `dark`, "ui-skin": `sanctum`, "ui-wallpaper": `mist` };
 // Its turns show their tool calls as they run (models/conversations/tools/useToolCalls.ts): the hero is there to show
 // work being done, and folded, a turn reads as a "Thinking…" line beside rows that never appear.
-const LOCAL_SEED = { ...LOOK, "ui-chat-show-tool-calls": `on` };
+// The chat docks at HERO_CHAT_WIDTH (app px): the narrowest width at which its reading column and composer reach their
+// cap (chat.css, the 36rem `--chat-measure`), so the chat is as wide as it gets and every pixel past it is the board's.
+// The frame's 1792px width (live-demo.ts LOGICAL_WIDTH) is what leaves the board three lanes beside it.
+const HERO_CHAT_WIDTH = `644`;
+const LOCAL_SEED = { ...LOOK, "ui-chat-show-tool-calls": `on`, "ui-chat-width": HERO_CHAT_WIDTH };
 
 /** A Storage that lives as long as the page: the same methods, kept in a Map. */
 const memoryStorage = (seed: Record<string, string>) => {

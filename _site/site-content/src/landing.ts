@@ -25,7 +25,7 @@ export interface ShotImage {
 // shows `poster`, a screenshot of the very view the live frame opens on, so the swap is a cross-fade between two
 // pictures of one screen. The poster is also the page's LCP.
 export interface HeroDemo {
-    /** Screenshot of the view the live frame opens on (capture.mts, taken at the frame's own 1280×720). */
+    /** Screenshot of the view the live frame opens on (capture.mts, taken at the frame's own 1792×1008). */
     poster: ShotImage;
     /** The live frame's accessible name. */
     frameTitle: string;
