@@ -136,14 +136,44 @@ export const opensDesktop = (): boolean => desktopApp()?.osDesktop === true;
 /** The desktop's Space: the bar over the wallpaper and nothing else, as Super+D shows it. */
 export const openDesktopSpace = (): void => openDesktopLink(`intentic://shell?open=desktop`);
 
-/** A sandbox's Space, the sandbox open in it, as Super+1–9 does; at its agents when `at` says so (the dock's way to a
- *  sandbox elsewhere, osDock.ts). */
-export const openSandboxSpace = (id: string, at?: `agents`): void => {
-    const query = new URLSearchParams({ open: `sandbox`, id });
-    if (at !== undefined) {
-        query.set(`at`, at);
+/** Whether the app opens any of a sandbox's pages on a press (`osPages`): one from before takes only its agents and its
+ *  apps, so the pinned sandbox's other rail tiles are not drawn for it. */
+export const opensPages = (): boolean => desktopApp()?.osPages === true;
+
+/** Where in a sandbox a press goes: its agents, or one of its pages by its path below the sandbox (`board`,
+ *  `ext/komodo/main`), as its rail's tile there addresses it. */
+export type SandboxSpot = `agents` | { readonly page: string };
+
+// An app's page, as the app takes it from a build from before (its setup_link.rs `is_app_id`, `is_view_key`).
+const APP_PAGE = /^ext\/([a-z0-9][a-z0-9-]{0,63})(?:\/([A-Za-z0-9][A-Za-z0-9._-]{0,99}))?$/u;
+
+/**
+ * The query that takes the app to `spot` in a sandbox, or undefined when the app cannot be asked for it: an app that
+ * opens pages (`pages`) any page, one from before only the agents and an app's page. Pure.
+ */
+export const sandboxSpotQuery = (spot: SandboxSpot, pages: boolean): Readonly<Record<string, string>> | undefined => {
+    const page = spot === `agents` ? `agents` : spot.page;
+    if (page === `agents`) {
+        return { at: `agents` };
     }
-    openDesktopLink(`intentic://shell?${query.toString()}`);
+    if (pages) {
+        return { page };
+    }
+    const app = APP_PAGE.exec(page);
+    if (app === null || app[1] === undefined) {
+        return undefined;
+    }
+    return app[2] === undefined ? { app: app[1] } : { app: app[1], view: app[2] };
+};
+
+/** A sandbox's Space, the sandbox open in it, as Super+1–9 does; at `at` when it says so (the pinned sandbox's tiles
+ *  in the bar, OsDock.vue), and nowhere when the app cannot be asked for that. */
+export const openSandboxSpace = (id: string, at?: SandboxSpot): void => {
+    const spot = at === undefined ? {} : sandboxSpotQuery(at, opensPages());
+    if (spot === undefined) {
+        return;
+    }
+    openDesktopLink(`intentic://shell?${new URLSearchParams({ open: `sandbox`, id, ...spot }).toString()}`);
 };
 
 /* A SIGN'S PANEL (2026-12-06, the owner: the network or the sound "should not open a full-screen view", a neat overlay

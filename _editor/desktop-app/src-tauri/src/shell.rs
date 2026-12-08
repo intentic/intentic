@@ -152,6 +152,7 @@ pub(crate) fn sandbox_path(id: &str, at: &SandboxAt) -> String {
             app,
             view: Some(view),
         } => format!("/ext/{app}/{view}?sandbox={id}"),
+        SandboxAt::Page(page) => format!("/s/{id}/{page}"),
     }
 }
 
@@ -228,6 +229,10 @@ mod tests {
                 }
             ),
             "/ext/pipelines/runs.v2?sandbox=box_2"
+        );
+        assert_eq!(
+            sandbox_path("box_2", &SandboxAt::Page("ext/komodo/main".into())),
+            "/s/box_2/ext/komodo/main"
         );
         // An id from the roster rather than a link is escaped, so it stays one query value.
         assert_eq!(

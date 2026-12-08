@@ -25,7 +25,7 @@
      of this computer the way Home's does (2026-12-08, the owner: no + "when I'm in 'this computer' view").
      A SANDBOX TILE CARRIES TO THE BAR'S RIGHT END (2026-12-08, the owner: a sandbox "docked" from the top bar keeps its
      apps at hand): dragged, its logo lifts off and follows the pointer, and let go before this computer's signs it is the
-     sandbox whose apps are pinned there (osDock.ts, OsDock.vue). Its tile's menu (a right press, or Shift+F10) pins or
+     sandbox pinned there, its mark, its rail's tiles and its apps (osDock.ts, OsDock.vue). Its tile's menu (a right press, or Shift+F10) pins or
      unpins it from a keyboard. The tile stays on the left either way: the left is where the screen goes, the right what
      is kept at hand and this computer. This computer's own window pins nothing, so its tiles carry nothing.
      Each carries what waits for its reader there as a small count in its tile's upper right corner, and whether it is
@@ -39,7 +39,7 @@
      In the middle the day and the time, and before them, while a sandbox's window has the keyboard, that sandbox's logo
      and name, as the compositor attests it: a sandbox the owner trusts with their own apps draws windows with no frame
      and no title, so the bar says whose window is being typed into (2026-12-07); an ordinary sandbox's in its frame's
-     amber. Ctrl+Alt+Delete brings this bar back over any window. On the right first the pinned sandbox's apps (OsDock.vue),
+     amber. Ctrl+Alt+Delete brings this bar back over any window. On the right first the pinned sandbox (OsDock.vue),
      then, quiet, what this computer is doing (an update ready, the network, the sound, the battery), each a press of its own, and nothing until the app has said any; then the account. A press
      opens that sign's small panel right under it, where what it says is changed (the networks to join, the volume and
      the speakers, the battery's level, the restart into the update), lit while it is up and put away by Escape, a press
@@ -422,8 +422,8 @@ if (panels) {
             </time>
         </div>
         <div class="flex min-w-0 items-center gap-1 self-stretch justify-self-end">
-            <!-- The pinned sandbox's apps, and where a carried sandbox is let go. -->
-            <OsDock v-if="docks" class="me-1" />
+            <!-- The pinned sandbox, and where a carried sandbox is let go. -->
+            <OsDock v-if="docks" />
             <!-- This computer's state, a press for each sign, which opens its small panel under it, where it is changed, and
                  is lit while that is up. Nothing until the app has said anything: This computer's own way is on the left. -->
             <div v-if="signs.length > 0" class="flex items-center" role="group" :aria-label="t(`sandbox.sandboxSwitcher.thisComputer`)">

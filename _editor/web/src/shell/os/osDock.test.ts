@@ -1,7 +1,7 @@
 import type { ScreenApp } from "@intentic/sandbox-contract/schemas/screen-apps";
 import { desktopRosterLink } from "../../app/environments/desktopRoster";
 import { dockedSandbox, dockSandbox, justDocked, undockSandbox } from "../../models/home/dockedSandbox";
-import { dockAppsOf, dockPlaceOf, overDock } from "./osDock";
+import { dockAppsOf, dockPlaceOf, dockViewsOf, overDock } from "./osDock";
 import { opensCard, thisComputerLink } from "./osShell";
 
 /* The dock's own rules: where its sandbox runs, the order of its apps, where a carried sandbox lands, the pick kept, and
@@ -25,6 +25,32 @@ describe(`dockPlaceOf`, () => {
     it(`is not the reader's below maintainer, wherever it runs: its apps are its owner's to start`, () => {
         expect(dockPlaceOf({ hosted: null, tier: `writer` }, true, false)).toBe(`notYours`);
         expect(dockPlaceOf({ hosted: null, tier: `guest` }, false, false)).toBe(`notYours`);
+    });
+});
+
+describe(`dockViewsOf`, () => {
+    const agents = { id: `agents`, to: `/s/box/agents`, label: `Agents`, icon: `robot` as const };
+    const tiles = [
+        agents,
+        { id: `board`, to: `/s/box/board`, label: `Board` },
+        { id: `komodo`, to: `/s/box/ext/komodo/main`, label: `Komodo`, icon: `server` as const },
+        { id: `board`, to: `/board`, label: `Board again` },
+    ];
+
+    it(`draws every tile its rail kept, in order and once each, a press into its page`, () => {
+        expect(dockViewsOf(tiles, true, agents)).toEqual([
+            { key: `agents`, id: `agents`, label: `Agents`, icon: `robot`, spot: `agents` },
+            { key: `board`, id: `board`, label: `Board`, spot: { page: `board` } },
+            { key: `ext/komodo/main`, id: `komodo`, label: `Komodo`, icon: `server`, spot: { page: `ext/komodo/main` } },
+        ]);
+    });
+
+    it(`draws only the tiles an app from before can open: its agents and its apps' pages`, () => {
+        expect(dockViewsOf(tiles, false, agents).map((view) => view.key)).toEqual([`agents`, `ext/komodo/main`]);
+    });
+
+    it(`draws its agents for a sandbox whose rail was never drawn in this browser`, () => {
+        expect(dockViewsOf([], true, agents).map((view) => view.key)).toEqual([`agents`]);
     });
 });
 

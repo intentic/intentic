@@ -1,5 +1,6 @@
 import type { SandboxSummary } from "@intentic/api-contract";
 import type { ScreenApps } from "@intentic/sandbox-contract/schemas/screen-apps";
+import type { IconName } from "@intentic/ui";
 import { computed, type ComputedRef, onScopeDispose, ref, shallowRef, watch } from "vue";
 import { desktopApp } from "../../app/environments/desktop";
 import { seenOnThisComputer } from "../../client/endpoint/onThisComputer";
@@ -9,7 +10,9 @@ import type { SortableLiftBox } from "../../components/sortable/sortableDrag";
 import { swallowClick } from "../../lib/swallowClick";
 import { dockedSandbox, dockSandbox } from "../../models/home/dockedSandbox";
 import { switchableSandboxes } from "../../models/sandbox/live/roster";
+import { type RailTile, railKey } from "../rail/railMemory";
 import { type LauncherApp, type LauncherSandbox, mayLaunch, useOsLauncher } from "./osLauncher";
+import { type SandboxSpot, sandboxSpotQuery } from "./osShell";
 
 /* INTENTIC OS'S PINNED APPS (2026-12-08, the owner: "dock one of sandboxes", "keep having his personal sandbox apps").
    One of the reader's sandboxes, carried along the bar from the places on its left to its right end, is the one whose
@@ -26,9 +29,10 @@ import { type LauncherApp, type LauncherSandbox, mayLaunch, useOsLauncher } from
      on screen rather than moving them to the sandbox's own (its shell/spaces.rs, `osDock`), and the reader is offered
      the two switches that make them feel like this computer's own: may it open windows here, and like their own apps
      (This computer's Sandbox windows card, which only the owner sets).
-   - ANYWHERE ELSE, a way into its agents from wherever the reader is. Its apps would open on the screen of the computer
-     it runs on.
-   - Someone else's sandbox shared with the reader is the same way into it: its apps are its owner's to start. */
+   - ANYWHERE ELSE, no apps: they would open on the screen of the computer it runs on.
+   - Someone else's sandbox shared with the reader the same: its apps are its owner's to start.
+   Wherever it runs, its mark leads (a press goes into it) and its rail's tiles follow it, each its own press into that
+   page of it (`dockViewsOf`), then its apps. */
 
 /** Where the docked sandbox runs, as far as the dock needs to know: on this computer, elsewhere, not the reader's to
  *  start apps in, or not known yet while the probe runs. */
@@ -55,6 +59,40 @@ export const dockAppsOf = (sandbox: LauncherSandbox, apps: readonly LauncherApp[
     apps
         .map((app) => ({ key: `${sandbox.id}/${app.id}`, sandbox, app }))
         .toSorted((one, other) => one.app.name.localeCompare(other.app.name));
+
+/** One of the pinned sandbox's rail tiles, drawn in the bar beside its mark: a press opens that page in its Space. */
+export interface DockView {
+    readonly key: string;
+    readonly id: string;
+    readonly label: string;
+    readonly icon?: IconName;
+    readonly spot: SandboxSpot;
+}
+
+/**
+ * The pinned sandbox's rail tiles as the bar draws them (2026-12-08, the owner: it "should show all pinned main icons rail
+ * icons"): the tiles its rail last kept in this browser (railMemory.ts `rememberedTiles`), in their order, each once, and
+ * only those the app can be asked to open (osShell.ts `sandboxSpotQuery`, `pages` whether it opens any page). A sandbox
+ * whose rail was never drawn here has none remembered, and gets `fallback`, its agents. Pure.
+ */
+export const dockViewsOf = (tiles: readonly RailTile[], pages: boolean, fallback: RailTile): DockView[] => {
+    const seen = new Set<string>();
+    const views: DockView[] = [];
+    for (const tile of tiles.length === 0 ? [fallback] : tiles) {
+        const page = railKey(tile.to).replace(/^\/+/u, ``);
+        if (page === `` || seen.has(page)) {
+            continue;
+        }
+        const spot: SandboxSpot = page === `agents` ? `agents` : { page };
+        if (sandboxSpotQuery(spot, pages) === undefined) {
+            continue;
+        }
+        seen.add(page);
+        const view: DockView = { key: page, id: tile.id, label: tile.label, spot };
+        views.push(tile.icon === undefined ? view : { ...view, icon: tile.icon });
+    }
+    return views;
+};
 
 /** The docked sandbox as the account lists it, while it does: a sandbox removed or no longer shared leaves the dock
  *  drawing nothing, its pick kept for when the list comes back. */

@@ -1,37 +1,49 @@
-<!-- INTENTIC OS'S PINNED APPS (osDock.ts): one of the reader's sandboxes, dragged along the bar from the places on its left
-     to its right end, kept at hand there under every Space, the way a sandbox's programs are pinned to a taskbar
-     (2026-12-08, the owner). It is drawn in the bar itself, before this computer's signs (OsBar.vue), so it takes no room
-     from the page and covers nothing: the rail keeps the screen's whole height, and nothing stands over a page's foot,
-     where the chat's composer is. A dock floating at the screen's foot was the first try, the same day, and went: over a
-     page it either covered the composer or took a strip across the whole width (the owner: "I don't like how this dock
-     takes entire width on the bottom").
-     The sandbox's own mark is not repeated here: its tile on the left says what waits there and whether it is awake. By
-     where it runs:
-     - on this computer, its apps, each started where the reader is. Before its owner has let it open windows here they
+<!-- INTENTIC OS'S PINNED SANDBOX (osDock.ts): one of the reader's sandboxes, dragged along the bar from the places on its
+     left to its right end, kept at hand there under every Space, the way a program is pinned to a taskbar (2026-12-08, the
+     owner). It is drawn in the bar itself, before this computer's signs (OsBar.vue), so it takes no room from the page and
+     covers nothing: the rail keeps the screen's whole height, and nothing stands over a page's foot, where the chat's
+     composer is. A dock floating at the screen's foot was the first try, the same day, and went: over a page it either
+     covered the composer or took a strip across the whole width (the owner: "I don't like how this dock takes entire width
+     on the bottom").
+     It is drawn as that dock was: the sandbox's mark, a hairline, then what it keeps, every one a mark of its own and a
+     press of its own, and a hairline setting the whole apart from this computer's signs. (2026-12-08, the owner: the
+     sandbox's full name after its logo, one press into its agents, read as "a full, single button that doesn't seem to
+     differ from" its tile on the left; the dock's "icon and then border divider and then apps" was the look kept.) Its
+     name is in the tooltips only.
+     - Its mark, with what waits there and whether it is awake as the bar draws them: a press goes into it.
+     - Its rail's tiles, the ones its rail keeps (its permanent ones and the reader's pins), as this browser last saw them
+       (osDock.ts `dockViewsOf`): a press opens that page of it in its Space. Its agents alone for one never opened here.
+     - On this computer, its apps, each started where the reader is. Before its owner has let it open windows here they
        are dimmed, and a press on one, or on the setup's press after them, opens the setup instead: what makes them feel
        like this computer's own, and the way to the switches (This computer's Sandbox windows card). It opens by itself
-       once, as the sandbox is pinned.
-     - anywhere else, or someone else's, its name and logo as one press into its agents: a way into it from wherever the
-       reader is.
+       once, as the sandbox is pinned. Anywhere else, or someone else's, no apps: they would open on another screen.
      With nothing pinned nothing is drawn, until a sandbox is carried along the bar: then a slot here says what letting go
      does, lit once it would. Any of its presses' menus unpins it.
      It also opens the web links the app hands this page in its sandbox's browser (osLinks.ts). -->
 <script setup lang="ts">
 import type { TooltipValue } from "@intentic/ui";
-import { AnchoredOverlay, Button, ContextMenu, SandboxLogo, ui } from "@intentic/ui";
+import { AnchoredOverlay, Button, ContextMenu, SandboxLogo } from "@intentic/ui";
 import Icon from "@intentic/ui/icon";
 import { useT } from "@intentic/ui/i18n";
 import type { MenuItem } from "primevue/menuitem";
 import { computed, ref, watch } from "vue";
 import { useSandbox } from "../../client/sandbox/useSandbox";
+import { presenceOf } from "../../client/sandbox/wake/sandboxPresence";
+import SandboxPresenceDot from "../../components/rail/SandboxPresenceDot.vue";
 import { useOsHome } from "../../features/home/osDesktop";
+import { here, page } from "../../lib/routes/links";
+import { useSandboxAttention } from "../../features/sandbox/overview/sandboxAttention";
 import { justDocked, undockSandbox } from "../../models/home/dockedSandbox";
+import { useHomeAttention } from "../../models/home/useHomeAttention";
 import { switchableSandboxes } from "../../models/sandbox/live/roster";
 import { useNotifications } from "../../workbench/notifications/notifications";
-import { dockCarry, useDockLanding, useOsDock } from "./osDock";
+import ViewBadgeChip from "../../workbench/views/ViewBadgeChip.vue";
+import RailIcon from "../rail/RailIcon.vue";
+import { rememberedTiles } from "../rail/railMemory";
+import { dockCarry, type DockView, dockViewsOf, useDockLanding, useOsDock } from "./osDock";
 import type { LauncherApp } from "./osLauncher";
 import { useOsLinks } from "./osLinks";
-import { openSandboxSpace, openThisComputerSpace } from "./osShell";
+import { openSandboxSpace, openThisComputerSpace, opensPages } from "./osShell";
 
 const t = useT();
 const sandbox = useSandbox();
@@ -61,6 +73,50 @@ const carryWords = computed(() => {
 
 const surface = ref<HTMLElement | null>(null);
 useDockLanding(() => surface.value);
+
+/* ITS MARK: what waits there and whether it is awake, as the bar reads every sandbox (the same store, at its pace), and
+   the open sandbox's own count as its tile on the left wears it. */
+const readings = useHomeAttention({ everyMs: 45_000 });
+const own = useSandboxAttention().badge;
+const presence = computed(() => (box.value === undefined ? undefined : presenceOf(box.value, readings.value.get(box.value.id))));
+const waiting = computed(() => (box.value === undefined ? 0 : (readings.value.get(box.value.id)?.needsYou ?? 0)));
+const badge = computed(() => {
+    if (box.value === undefined) {
+        return undefined;
+    }
+    if (box.value.id === sandbox.activeSandboxId.value) {
+        return own.value;
+    }
+    return waiting.value > 0 ? { count: waiting.value } : undefined;
+});
+const markTip = computed<TooltipValue | undefined>(() => {
+    if (box.value === undefined) {
+        return undefined;
+    }
+    const parts = [
+        waiting.value > 0 ? t(`home.otherSandboxes.needing`, { count: waiting.value }, waiting.value) : undefined,
+        place.value === undefined || place.value === `here` ? undefined : t(`shell.os.dock.where.${place.value}`),
+    ].filter((part) => part !== undefined);
+    return parts.length === 0 ? box.value.name : { title: box.value.name, note: parts.join(` · `) };
+});
+const enter = (): void => {
+    if (box.value !== undefined) {
+        openSandboxSpace(box.value.id);
+    }
+};
+
+/* ITS RAIL'S TILES, as its rail last kept them in this browser. */
+const views = computed<readonly DockView[]>(() =>
+    box.value === undefined
+        ? []
+        : dockViewsOf(rememberedTiles(box.value.id), opensPages(), { id: `agents`, to: here(page.agents()), label: t(`shared.agents`), icon: `robot` }),
+);
+const viewTip = (view: DockView): TooltipValue => ({ title: view.label, note: box.value?.name ?? `` });
+const openView = (view: DockView): void => {
+    if (box.value !== undefined) {
+        openSandboxSpace(box.value.id, view.spot);
+    }
+};
 
 /* THE SETUP, for a sandbox on this computer: what makes its apps feel like this computer's own. */
 const setupOpen = ref(false);
@@ -97,17 +153,6 @@ const appTip = (entry: LauncherApp): TooltipValue => ({
         .join(` · `),
 });
 
-const agents = (): void => {
-    if (box.value !== undefined) {
-        openSandboxSpace(box.value.id, `agents`);
-    }
-};
-const agentsTip = computed<TooltipValue | undefined>(() =>
-    box.value === undefined || (place.value !== `elsewhere` && place.value !== `notYours`)
-        ? undefined
-        : { title: t(`shell.os.dock.agentsOf`, { name: box.value.name }), note: t(`shell.os.dock.where.${place.value}`) },
-);
-
 const menu = ref<{ show: (event: Event) => void }>();
 const menuItems = computed<MenuItem[]>(() => [
     ...(place.value === `here` ? [{ label: t(`shell.os.dock.setUp`), command: () => (setupOpen.value = true) }] : []),
@@ -120,128 +165,146 @@ const openMenu = (event: Event): void => {
 </script>
 
 <template>
-    <div
-        v-if="shown"
-        ref="surface"
-        class="os-dock relative flex min-w-0 items-center gap-0.5 self-stretch rounded-md px-0.5 transition-[box-shadow,background-color]"
-        :class="[
-            box === undefined || carryWords !== undefined ? `border border-dashed` : undefined,
-            over ? `border-primary-500 bg-primary-500/10` : `border-line-strong`,
-        ]"
-        role="toolbar"
-        :aria-label="box === undefined ? t(`shell.os.dock.label`) : t(`shell.os.dock.labelOf`, { name: box.name })"
-        data-os-dock
-        @pointerenter="dock.askAgain"
-    >
-        <template v-if="box">
-            <!-- On this computer: its apps, started where the reader is. -->
-            <div v-if="place === `here`" class="scrollbar-none flex min-w-0 items-center gap-0.5 self-stretch overflow-x-auto">
+    <div v-if="shown" class="flex min-w-0 items-center self-stretch">
+        <div
+            ref="surface"
+            class="os-dock relative flex min-w-0 items-center gap-0.5 self-stretch rounded-md px-0.5 transition-[box-shadow,background-color]"
+            :class="[
+                box === undefined || carryWords !== undefined ? `border border-dashed` : undefined,
+                over ? `border-primary-500 bg-primary-500/10` : `border-line-strong`,
+            ]"
+            role="toolbar"
+            :aria-label="box === undefined ? t(`shell.os.dock.label`) : t(`shell.os.dock.labelOf`, { name: box.name })"
+            data-os-dock
+            @pointerenter="dock.askAgain"
+        >
+            <template v-if="box">
+                <!-- Its mark: a press goes into it. -->
                 <button
-                    v-for="entry in apps"
-                    :key="entry.key"
                     type="button"
-                    class="os-dock-tile relative flex shrink-0 items-center justify-center rounded-md transition-colors enabled:hover:bg-overlay focus-visible:outline-2 focus-visible:-outline-offset-2 focus-visible:outline-primary-500"
-                    :aria-label="entry.app.name"
-                    :aria-busy="starting === entry.key ? `true` : undefined"
-                    :disabled="starting !== undefined"
-                    v-tooltip.bottom="dockCarry === undefined && appTip(entry)"
-                    data-os-dock-app
-                    @click="startApp(entry)"
+                    class="os-dock-tile group relative flex shrink-0 items-center justify-center rounded-md transition-colors hover:bg-overlay focus-visible:outline-2 focus-visible:-outline-offset-2 focus-visible:outline-primary-500"
+                    :aria-label="box.name"
+                    v-tooltip.bottom="dockCarry === undefined && markTip"
+                    data-os-dock-sandbox
+                    @click="enter"
                     @contextmenu="openMenu"
                     @keydown.shift.f10="openMenu"
                 >
-                    <img v-if="entry.app.icon !== null" :src="entry.app.icon" alt="" class="os-dock-icon object-contain" :class="{ 'opacity-45': drawing === false }" />
-                    <span
-                        v-else
-                        class="os-dock-icon flex items-center justify-center rounded bg-overlay text-2xs font-semibold text-muted"
-                        :class="{ 'opacity-45': drawing === false }"
-                        >{{ entry.app.name.charAt(0).toUpperCase() }}</span
-                    >
-                    <Icon v-if="starting === entry.key" name="spinner" spin class="absolute inset-0 m-auto text-sm" aria-hidden="true" />
+                    <span class="icon-rail-picture flex items-center justify-center overflow-hidden rounded" aria-hidden="true">
+                        <SandboxLogo :image="box.image ?? null" :name="box.name" />
+                    </span>
+                    <ViewBadgeChip :badge="badge" class="icon-rail-mark os-dock-mark pointer-events-none absolute" aria-hidden="true" />
+                    <SandboxPresenceDot :presence="presence" class="os-dock-presence" />
                 </button>
-                <span v-if="apps.length === 0" class="flex items-center gap-1.5 px-1.5 text-xs whitespace-nowrap text-muted">
-                    <Icon v-if="asking" name="spinner" spin aria-hidden="true" />
-                    {{ asking ? t(`shell.os.dock.asking`) : t(`shell.os.dock.noApps`) }}
-                </span>
-            </div>
-            <!-- Anywhere else: its name, a way into its agents. -->
-            <button
-                v-else-if="place === `elsewhere` || place === `notYours`"
-                type="button"
-                :class="ui.textButton({ tone: `quiet`, flush: true }, `h-(--icon-rail-tile-size) min-w-0 shrink rounded-md px-1.5 hover:bg-overlay`)"
-                :aria-label="t(`shell.os.dock.agentsOf`, { name: box.name })"
-                v-tooltip.bottom="dockCarry === undefined && agentsTip"
-                data-os-dock-agents
-                @click="agents"
-                @contextmenu="openMenu"
-                @keydown.shift.f10="openMenu"
-            >
-                <span class="icon-rail-picture flex shrink-0 items-center justify-center overflow-hidden rounded" aria-hidden="true">
-                    <SandboxLogo :image="box.image ?? null" :name="box.name" />
-                </span>
-                <span class="max-w-32 truncate" aria-hidden="true">{{ box.name }}</span>
-                <Icon name="robot" class="shrink-0 text-sm" aria-hidden="true" />
-            </button>
-            <span v-else class="flex items-center gap-1.5 px-1.5 text-xs whitespace-nowrap text-muted">
-                <Icon name="spinner" spin aria-hidden="true" />{{ t(`shell.os.dock.where.finding`) }}
-            </span>
-            <!-- Before it may open windows here, the way to the setup, lit as the one step asked for. -->
-            <Button
-                v-if="place === `here` && drawing === false"
-                size="small"
-                tier="accent"
-                class="ms-0.5 shrink-0"
-                :label="t(`shell.os.dock.setUp`)"
-                :aria-expanded="setupOpen"
-                aria-haspopup="dialog"
-                data-os-dock-setup
-                @click="setupOpen = !setupOpen"
-            />
-        </template>
-        <!-- Nothing pinned, while a sandbox is carried: what letting go here does. -->
-        <span v-else class="flex items-center px-2 text-xs whitespace-nowrap" :class="over ? `text-content` : `text-muted`">{{ carryWords }}</span>
-        <!-- Another sandbox carried onto the pinned one: what letting go does, under it. -->
-        <span
-            v-if="box && carryWords"
-            class="pointer-events-none absolute end-0 top-[calc(100%+0.375rem)] z-10 rounded-md bg-card px-2 py-1 text-xs whitespace-nowrap shadow-md ring-1 ring-line"
-            role="status"
-        >
-            {{ carryWords }}
-        </span>
-
-        <AnchoredOverlay v-model="setupOpen" :anchor="surface ?? undefined" side="bottom" cross="end">
-            <div v-if="box" class="flex w-88 max-w-[calc(100vw-1rem)] flex-col gap-3 p-4" role="dialog" :aria-label="t(`shell.os.dock.setupTitle`, { name: box.name })">
-                <h2 class="text-sm font-semibold">{{ t(`shell.os.dock.setupTitle`, { name: box.name }) }}</h2>
-                <ul class="flex flex-col gap-2.5 text-sm">
-                    <li class="flex items-start gap-2.5">
-                        <Icon name="check-circle" class="shrink-0 text-success" :aria-label="t(`shell.os.dock.done`)" />
-                        <span>{{ t(`shell.os.dock.stepWhere`) }}</span>
-                    </li>
-                    <li class="flex items-start gap-2.5">
-                        <Icon
-                            :name="drawing === true ? `check-circle` : `circle`"
-                            class="shrink-0"
-                            :class="drawing === true ? `text-success` : `text-subtle`"
-                            :aria-label="drawing === true ? t(`shell.os.dock.done`) : t(`shell.os.dock.toDo`)"
-                        />
-                        <span>{{ t(`shell.os.dock.stepDraw`) }}</span>
-                    </li>
-                    <li class="flex items-start gap-2.5">
-                        <Icon name="circle" class="shrink-0 text-subtle" aria-hidden="true" />
-                        <span class="flex flex-col gap-0.5">
-                            <span>{{ t(`shell.os.dock.stepTrust`) }}</span>
-                            <span class="text-xs text-muted">{{ t(`shell.os.dock.stepTrustNote`) }}</span>
+                <span class="os-dock-rule" aria-hidden="true"></span>
+                <!-- Its rail's tiles, each a press into that page of it. -->
+                <div class="scrollbar-none flex min-w-0 shrink items-center gap-0.5 self-stretch overflow-x-auto">
+                    <button
+                        v-for="view in views"
+                        :key="view.key"
+                        type="button"
+                        class="os-dock-tile flex shrink-0 items-center justify-center rounded-md text-muted transition-colors hover:bg-overlay hover:text-content focus-visible:outline-2 focus-visible:-outline-offset-2 focus-visible:outline-primary-500"
+                        :aria-label="t(`shell.os.dock.viewIn`, { view: view.label, name: box.name })"
+                        v-tooltip.bottom="dockCarry === undefined && viewTip(view)"
+                        data-os-dock-view
+                        @click="openView(view)"
+                        @contextmenu="openMenu"
+                        @keydown.shift.f10="openMenu"
+                    >
+                        <RailIcon :section="view.id" :fallback="view.icon" :label="view.label" class="icon-rail-glyph" />
+                    </button>
+                    <!-- On this computer: its apps, started where the reader is. -->
+                    <template v-if="place === `here`">
+                        <span class="os-dock-rule" aria-hidden="true"></span>
+                        <button
+                            v-for="entry in apps"
+                            :key="entry.key"
+                            type="button"
+                            class="os-dock-tile relative flex shrink-0 items-center justify-center rounded-md transition-colors enabled:hover:bg-overlay focus-visible:outline-2 focus-visible:-outline-offset-2 focus-visible:outline-primary-500"
+                            :aria-label="entry.app.name"
+                            :aria-busy="starting === entry.key ? `true` : undefined"
+                            :disabled="starting !== undefined"
+                            v-tooltip.bottom="dockCarry === undefined && appTip(entry)"
+                            data-os-dock-app
+                            @click="startApp(entry)"
+                            @contextmenu="openMenu"
+                            @keydown.shift.f10="openMenu"
+                        >
+                            <img v-if="entry.app.icon !== null" :src="entry.app.icon" alt="" class="os-dock-icon object-contain" :class="{ 'opacity-45': drawing === false }" />
+                            <span
+                                v-else
+                                class="os-dock-icon flex items-center justify-center rounded bg-overlay text-2xs font-semibold text-muted"
+                                :class="{ 'opacity-45': drawing === false }"
+                                >{{ entry.app.name.charAt(0).toUpperCase() }}</span
+                            >
+                            <Icon v-if="starting === entry.key" name="spinner" spin class="absolute inset-0 m-auto text-sm" aria-hidden="true" />
+                        </button>
+                        <span v-if="apps.length === 0" class="flex items-center gap-1.5 px-1.5 text-xs whitespace-nowrap text-muted">
+                            <Icon v-if="asking" name="spinner" spin aria-hidden="true" />
+                            {{ asking ? t(`shell.os.dock.asking`) : t(`shell.os.dock.noApps`) }}
                         </span>
-                    </li>
-                </ul>
-                <p class="text-xs text-muted">{{ t(`shell.os.dock.onlyYou`) }}</p>
-                <div class="flex justify-end gap-2">
-                    <Button size="small" tier="quiet" :label="t(`shell.os.dock.later`)" @click="setupOpen = false" />
-                    <Button size="small" tier="accent" :label="t(`shell.os.dock.openSetup`)" data-os-dock-open-setup @click="setUp" />
+                    </template>
                 </div>
-            </div>
-        </AnchoredOverlay>
-        <ContextMenu ref="menu" :model="menuItems" :min-width="11" />
+                <!-- Before it may open windows here, the way to the setup, lit as the one step asked for. -->
+                <Button
+                    v-if="place === `here` && drawing === false"
+                    size="small"
+                    tier="accent"
+                    class="ms-0.5 shrink-0"
+                    :label="t(`shell.os.dock.setUp`)"
+                    :aria-expanded="setupOpen"
+                    aria-haspopup="dialog"
+                    data-os-dock-setup
+                    @click="setupOpen = !setupOpen"
+                />
+            </template>
+            <!-- Nothing pinned, while a sandbox is carried: what letting go here does. -->
+            <span v-else class="flex items-center px-2 text-xs whitespace-nowrap" :class="over ? `text-content` : `text-muted`">{{ carryWords }}</span>
+            <!-- Another sandbox carried onto the pinned one: what letting go does, under it. -->
+            <span
+                v-if="box && carryWords"
+                class="pointer-events-none absolute end-0 top-[calc(100%+0.375rem)] z-10 rounded-md bg-card px-2 py-1 text-xs whitespace-nowrap shadow-md ring-1 ring-line"
+                role="status"
+            >
+                {{ carryWords }}
+            </span>
+
+            <AnchoredOverlay v-model="setupOpen" :anchor="surface ?? undefined" side="bottom" cross="end">
+                <div v-if="box" class="flex w-88 max-w-[calc(100vw-1rem)] flex-col gap-3 p-4" role="dialog" :aria-label="t(`shell.os.dock.setupTitle`, { name: box.name })">
+                    <h2 class="text-sm font-semibold">{{ t(`shell.os.dock.setupTitle`, { name: box.name }) }}</h2>
+                    <ul class="flex flex-col gap-2.5 text-sm">
+                        <li class="flex items-start gap-2.5">
+                            <Icon name="check-circle" class="shrink-0 text-success" :aria-label="t(`shell.os.dock.done`)" />
+                            <span>{{ t(`shell.os.dock.stepWhere`) }}</span>
+                        </li>
+                        <li class="flex items-start gap-2.5">
+                            <Icon
+                                :name="drawing === true ? `check-circle` : `circle`"
+                                class="shrink-0"
+                                :class="drawing === true ? `text-success` : `text-subtle`"
+                                :aria-label="drawing === true ? t(`shell.os.dock.done`) : t(`shell.os.dock.toDo`)"
+                            />
+                            <span>{{ t(`shell.os.dock.stepDraw`) }}</span>
+                        </li>
+                        <li class="flex items-start gap-2.5">
+                            <Icon name="circle" class="shrink-0 text-subtle" aria-hidden="true" />
+                            <span class="flex flex-col gap-0.5">
+                                <span>{{ t(`shell.os.dock.stepTrust`) }}</span>
+                                <span class="text-xs text-muted">{{ t(`shell.os.dock.stepTrustNote`) }}</span>
+                            </span>
+                        </li>
+                    </ul>
+                    <p class="text-xs text-muted">{{ t(`shell.os.dock.onlyYou`) }}</p>
+                    <div class="flex justify-end gap-2">
+                        <Button size="small" tier="quiet" :label="t(`shell.os.dock.later`)" @click="setupOpen = false" />
+                        <Button size="small" tier="accent" :label="t(`shell.os.dock.openSetup`)" data-os-dock-open-setup @click="setUp" />
+                    </div>
+                </div>
+            </AnchoredOverlay>
+            <ContextMenu ref="menu" :model="menuItems" :min-width="11" />
+        </div>
+        <!-- What the sandbox keeps, set apart from this computer's signs after it. -->
+        <span v-if="box" class="os-dock-rule ms-1" aria-hidden="true"></span>
     </div>
 </template>
 
@@ -251,6 +314,31 @@ const openMenu = (event: Event): void => {
 .os-dock-tile {
     width: var(--icon-rail-tile-size);
     height: var(--icon-rail-tile-size);
+}
+
+/* The hairlines between its mark, its rail's tiles, its apps and this computer's signs, as the dock at the screen's foot
+   drew them, at the bar's size. */
+.os-dock-rule {
+    flex-shrink: 0;
+    width: 1px;
+    height: calc(1rem / var(--ui-text-scale));
+    margin-inline: 0.125rem;
+    background: var(--color-line-strong);
+}
+
+/* Its mark's count and presence dot, in the corners the bar's own tiles wear them (OsBar.vue `.os-bar-mark`). */
+.os-dock-mark {
+    top: 1px;
+    right: 1px;
+    height: 1.4em;
+    min-width: 1.4em;
+    padding-inline: 0.2em;
+    --tw-ring-shadow: 0 0 0 1px var(--ui-tile-ground);
+}
+
+.os-dock-presence {
+    bottom: 1px;
+    right: 1px;
 }
 
 .os-dock-icon {

@@ -815,6 +815,10 @@ pub enum SandboxAt {
     /// One of its apps, an extension by its id, at one of the app's views when `view` names it (`app=…[&view=…]`):
     /// the editor's `/ext/:ext/:key?`.
     App { app: String, view: Option<String> },
+    /// One of its pages by its path below the sandbox (`page=board`, `page=ext/komodo/main`), opened in the sandbox's own
+    /// frame (`/s/<id>/<page>`): a tile of its rail kept at hand in the system bar's pinned sandbox (the web's
+    /// shell/os/OsDock.vue).
+    Page(String),
 }
 
 /// An app's extension id, as the editor routes it: lowercase letters, digits and dashes, never a path. Pure.
@@ -836,6 +840,12 @@ fn is_view_key(view: &str) -> bool {
             .all(|byte| byte.is_ascii_alphanumeric() || matches!(byte, b'.' | b'_' | b'-'))
 }
 
+/// A page's path below its sandbox: one to four segments of [`is_view_key`]'s letters, so never `..`, a leading or a
+/// doubled slash, a query or a fragment. Pure.
+fn is_page_path(page: &str) -> bool {
+    page.len() <= 200 && (1..=4).contains(&page.split('/').count()) && page.split('/').all(is_view_key)
+}
+
 /// Whether a shell link is a bare `intentic://shell` with a query: no path, fragment, user or port. Pure.
 fn bare_shell(url: &url::Url) -> bool {
     matches!(url.path(), "" | "/")
@@ -855,7 +865,7 @@ fn shell_query(url: &url::Url) -> Option<Vec<(String, String)>> {
     if pairs.iter().enumerate().any(|(i, (key, _))| {
         !matches!(
             key.as_str(),
-            "open" | "id" | "at" | "app" | "view" | "status" | "card" | "panel" | "x" | "y" | "w"
+            "open" | "id" | "at" | "app" | "view" | "page" | "status" | "card" | "panel" | "x" | "y" | "w"
         ) || pairs[..i].iter().any(|(seen, _)| seen == key)
     }) {
         return None;
@@ -925,13 +935,16 @@ fn shell_target(url: &url::Url) -> Option<ShellTarget> {
         Some("sandbox")
             if pairs
                 .iter()
-                .all(|(key, _)| matches!(key.as_str(), "open" | "id" | "at" | "app" | "view")) =>
+                .all(|(key, _)| matches!(key.as_str(), "open" | "id" | "at" | "app" | "view" | "page")) =>
         {
             let id = get("id").filter(|id| is_sandbox_id(id))?.to_string();
-            let at = match (get("at"), get("app"), get("view")) {
-                (None, None, None) => SandboxAt::Home,
-                (Some("agents"), None, None) => SandboxAt::Agents,
-                (None, Some(app), view) if is_app_id(app) && view.is_none_or(is_view_key) => {
+            let at = match (get("at"), get("app"), get("view"), get("page")) {
+                (None, None, None, None) => SandboxAt::Home,
+                (Some("agents"), None, None, None) => SandboxAt::Agents,
+                (None, None, None, Some(page)) if is_page_path(page) => {
+                    SandboxAt::Page(page.to_string())
+                }
+                (None, Some(app), view, None) if is_app_id(app) && view.is_none_or(is_view_key) => {
                     SandboxAt::App {
                         app: app.to_string(),
                         view: view.map(str::to_string),
@@ -1558,6 +1571,42 @@ mod tests {
                 "V".repeat(100)
             )),
             sandbox(app(&"a".repeat(64), Some(&"V".repeat(100))))
+        );
+        assert_eq!(
+            opens("intentic://shell?open=sandbox&id=box&page=board"),
+            sandbox(SandboxAt::Page("board".into()))
+        );
+        assert_eq!(
+            opens("intentic://shell?open=sandbox&page=ext/komodo/main&id=box"),
+            sandbox(SandboxAt::Page("ext/komodo/main".into()))
+        );
+        for page in [
+            "",
+            "../settings",
+            "/board",
+            "board/",
+            "a//b",
+            "a/b/c/d/e",
+            "board?x=1",
+            "board#top",
+        ] {
+            assert_eq!(
+                opens(&format!(
+                    "intentic://shell?open=sandbox&id=box&page={}",
+                    url::form_urlencoded::byte_serialize(page.as_bytes()).collect::<String>()
+                )),
+                None,
+                "{page}"
+            );
+        }
+        // A page is the whole of where: never beside agents or an app.
+        assert_eq!(
+            opens("intentic://shell?open=sandbox&id=box&page=board&at=agents"),
+            None
+        );
+        assert_eq!(
+            opens("intentic://shell?open=sandbox&id=box&page=board&app=komodo"),
+            None
         );
         assert_eq!(
             opens("intentic://shell?open=desktop"),

@@ -240,14 +240,22 @@ whether it charges, and the restart into the waiting update with what it does to
 anywhere else, or the same sign again put it away, and the sign is lit while its panel is up. A system dialog would take
 the focus and put the panel away, so nothing in one asks through a dialog: the restart's press is the yes.
 
-The apps that live in sandboxes open from the bar's right end, where the reader pins one sandbox's apps (2026-12-08,
+The apps that live in sandboxes open from the bar's right end, where the reader pins one sandbox (2026-12-08,
 the owner: "dock one of sandboxes", keeping "his personal sandbox apps" at hand). The reader drags one of their
-sandboxes along the bar, from the places on its left to its right end, or picks Pin its apps to the bar from its tile's
-menu (a right press, or Shift+F10), and its apps stand there before this computer's signs: the sandbox their own
-browser, chat and other programs live in (`shell/os/OsDock.vue`, `shell/os/osDock.ts`). The rail stays the place gone
+sandboxes along the bar, from the places on its left to its right end, or picks Pin to the bar from its tile's
+menu (a right press, or Shift+F10), and it stands there before this computer's signs: the sandbox their own
+browser, chat and other programs live in (`shell/os/OsDock.vue`, `shell/os/osDock.ts`). It is drawn as the dock at
+the screen's foot was: the sandbox's mark (its waiting count and awake dot; a press goes into it), a hairline, its
+rail's tiles, then its apps, every one a mark and a press of its own, and a hairline before the signs. Its name is in
+the tooltips only (2026-12-08, the owner: its full name after its logo, one press into its agents, did not read as
+different from its tile on the left). The rail's tiles are the ones its rail keeps, its permanent ones and the
+reader's pins, as this browser last drew them (`shell/rail/railMemory.ts` `rememberedTiles`), its agents alone for one
+never opened here; a press opens that page of it in its Space (`intentic://shell?open=sandbox&id=…&page=board`, the
+app's `SandboxAt::Page`, which opens `/s/<id>/<page>`). An app from before takes only `at=agents` and an app's
+`app=…&view=…`, so the bar draws only those tiles for it (`osPages`). The rail stays the place gone
 into, any sandbox's, and the pinned apps stay the same under every one, so the reader works in one sandbox with
-another's apps a press away. One sandbox is pinned at a time: dropping another replaces it, and Unpin its apps (in the
-menu of any of them, or the tile's) clears it. The tile stays on the left either way. The pick belongs to this screen
+another's apps a press away. One sandbox is pinned at a time: dropping another replaces it, and Unpin from the bar (in
+the menu of any of its marks, or the tile's) clears it. The tile stays on the left either way. The pick belongs to this screen
 and is kept in this browser per account (`models/home/dockedSandbox.ts`), since a sandbox kept at hand on one machine
 may run on another. With nothing pinned nothing is drawn there until a sandbox is carried along the bar.
 It was a dock floating at the screen's foot first, the same day. Over a page a dock either covers what the page ends
@@ -256,7 +264,7 @@ with, the chat's composer first, or takes a strip of the frame across the whole 
 screen's height, and a pointer thrown at the screen's top edge cannot overshoot it. The price is the icons' size, a
 bar tile's, and a row that scrolls once it holds more apps than the bar's right half.
 
-What is pinned depends on where the sandbox runs:
+Its apps depend on where the sandbox runs:
 
 - On this computer (this browser has reached it on its loopback port, or a probe of that port just did): each
   graphical app installed in it. Each daemon lists them from its freedesktop desktop entries and starts one through
@@ -266,8 +274,8 @@ What is pinned depends on where the sandbox runs:
   sandbox's windows on the Space on screen instead of moving them to the sandbox's own
   ([spaces.rs](../../_editor/desktop-app/src-tauri/src/shell/spaces.rs)), so an app opens where the reader is,
   whichever sandbox they are in. An app from before still moves them, so the page follows the window to its Space there.
-- Anywhere else (on the platform, on another machine): its logo and name as one press into its agents, since its apps
-  would open on the screen of the computer it runs on.
+- Anywhere else (on the platform, on another machine): none, its mark and rail's tiles alone, since its apps would
+  open on the screen of the computer it runs on.
 - Someone else's sandbox, shared with the reader below maintainer: the same as anywhere else, since its apps are its
   owner's to start.
 

@@ -8,6 +8,7 @@ import {
     osSignsOf,
     osStatusOf,
     panelShownOf,
+    sandboxSpotQuery,
     thisComputerLink,
 } from "./osShell";
 
@@ -127,5 +128,23 @@ describe(`whose window has the keyboard`, () => {
         expect(focusedOwnerOf({ slug: `lab`, id: null, trusted: false }, boxes)).toEqual({ name: `lab`, image: null, trusted: false });
         expect(focusedOwnerOf({ slug: `old`, id: `box-gone`, trusted: false }, boxes)).toEqual({ name: `old`, image: null, trusted: false });
         expect(focusedOwnerOf(null, boxes)).toBeUndefined();
+    });
+});
+
+describe(`where in a sandbox a press goes`, () => {
+    it(`asks an app that opens pages for any page, and for the agents the way every app takes them`, () => {
+        expect(sandboxSpotQuery(`agents`, true)).toEqual({ at: `agents` });
+        expect(sandboxSpotQuery({ page: `agents` }, true)).toEqual({ at: `agents` });
+        expect(sandboxSpotQuery({ page: `board` }, true)).toEqual({ page: `board` });
+        expect(sandboxSpotQuery({ page: `ext/komodo/main` }, true)).toEqual({ page: `ext/komodo/main` });
+    });
+
+    it(`asks an app from before only for the agents and an app's page, which it takes`, () => {
+        expect(sandboxSpotQuery(`agents`, false)).toEqual({ at: `agents` });
+        expect(sandboxSpotQuery({ page: `ext/komodo` }, false)).toEqual({ app: `komodo` });
+        expect(sandboxSpotQuery({ page: `ext/komodo/main.v2` }, false)).toEqual({ app: `komodo`, view: `main.v2` });
+        expect(sandboxSpotQuery({ page: `board` }, false)).toBeUndefined();
+        expect(sandboxSpotQuery({ page: `ext/Komodo` }, false)).toBeUndefined();
+        expect(sandboxSpotQuery({ page: `ext/komodo/a/b` }, false)).toBeUndefined();
     });
 });

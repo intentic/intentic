@@ -39,6 +39,8 @@ pub(super) const BROWSER_ARGS: &str = concat!(
 /// osDock says this build takes the sandbox in the dock on the roster (`intentic://roster?…&docked=<id>`, whose windows
 /// then open on the Space on screen, shell/spaces.rs) and opens This device at its Sandbox windows card
 /// (`intentic://shell?open=device&card=screen`): a build from before ignores the first and refuses the second whole.
+/// osPages says a sandbox link may name any of its pages (`intentic://shell?open=sandbox&id=…&page=board`), as the pinned
+/// sandbox's rail tiles in the bar do: a build from before refuses it whole, so the bar draws only its agents and apps.
 pub(super) fn workspace_init_script(
     install_id: &str,
     update: Option<&str>,
@@ -50,7 +52,7 @@ pub(super) fn workspace_init_script(
         None => "null".to_string(),
     };
     format!(
-        "{}(function () {{ if (!window.__INTENTIC_DESKTOP__) {{ window.__INTENTIC_DESKTOP__ = Object.freeze({{ version: \"{}\", installId: \"{install_id}\", update: {update}, loopbackUngated: true, frameless: true, projectSync: true, notices: true, nativeCopy: {}, wake: {wake}, sandboxWakes: true, processes: true, devicePair: true, machineFace: {machine_face}, osShell: {}, osCards: true, osDesktop: true, osPanels: true, osDock: true, internal: {} }}); }} }})();",
+        "{}(function () {{ if (!window.__INTENTIC_DESKTOP__) {{ window.__INTENTIC_DESKTOP__ = Object.freeze({{ version: \"{}\", installId: \"{install_id}\", update: {update}, loopbackUngated: true, frameless: true, projectSync: true, notices: true, nativeCopy: {}, wake: {wake}, sandboxWakes: true, processes: true, devicePair: true, machineFace: {machine_face}, osShell: {}, osCards: true, osDesktop: true, osPanels: true, osDock: true, osPages: true, internal: {} }}); }} }})();",
         launch_id_script(),
         crate::commands::VERSION,
         // Only where the page's message reaches drop_copy.rs: WebView2 is what says where a dropped file is.
@@ -238,6 +240,14 @@ mod tests {
     fn the_page_is_told_this_build_keeps_a_sandbox_in_the_dock() {
         assert!(workspace_init_script("install-1", None, false, false).contains("osDock: true"));
         assert!(workspace_init_script("install-1", None, true, true).contains("osDock: true"));
+    }
+
+    /// The bar draws the pinned sandbox's every rail tile, not only its agents and apps, only on this word (the web's
+    /// shell/os/osShell.ts `opensPages`).
+    #[test]
+    fn the_page_is_told_this_build_opens_any_page_of_a_sandbox() {
+        assert!(workspace_init_script("install-1", None, false, false).contains("osPages: true"));
+        assert!(workspace_init_script("install-1", None, true, true).contains("osPages: true"));
     }
 
     /// The page offers the app's notifications in its settings, and sends them, only on this word (desktop.ts

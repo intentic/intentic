@@ -64,6 +64,10 @@ interface DesktopWebview {
      * (`card=screen`). An older one moves them to its Space, so a start from the dock follows them there, and opens This
      * device bare. */
     osDock?: boolean;
+    /* THIS BUILD OPENS ANY PAGE OF A SANDBOX FROM THE SYSTEM BAR (`intentic://shell?open=sandbox&id=…&page=board`, the
+     * app's setup_link.rs `SandboxAt::Page`): every rail tile the pinned sandbox keeps. An older one refuses the link
+     * whole, so the bar draws only its agents and its apps' pages, which such a build takes. */
+    osPages?: boolean;
 }
 
 declare global {
