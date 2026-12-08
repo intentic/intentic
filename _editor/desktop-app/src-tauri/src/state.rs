@@ -775,6 +775,7 @@ fn read_roster(config_dir: &Path) -> Roster {
         Some(StoredRoster::Sandboxes(sandboxes)) => Roster {
             account: None,
             sandboxes,
+            docked: None,
         },
         None => Roster::default(),
     }
@@ -917,6 +918,7 @@ mod tests {
                     image: None,
                 })
                 .collect(),
+            docked: None,
         };
         let state = state_in(&dir);
         state.remember_roster(roster(
@@ -1280,6 +1282,7 @@ mod tests {
                 shared: false,
                 image: Some("data:image/png;base64,iVBORw0KGgo=".into()),
             }],
+            docked: None,
         };
         state_in(&dir).remember_roster(told.clone());
         assert_eq!(state_in(&dir).roster(), told);
@@ -1300,6 +1303,7 @@ mod tests {
             Roster {
                 account: told.account.clone(),
                 sandboxes: vec![logoless.clone()],
+                docked: None,
             }
         );
         // The file as it was first written, a bare list, is read as that list with nobody named.
@@ -1313,6 +1317,7 @@ mod tests {
             Roster {
                 account: None,
                 sandboxes: vec![logoless],
+                docked: None,
             }
         );
         std::fs::remove_dir_all(&dir).unwrap();

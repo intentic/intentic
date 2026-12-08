@@ -1,0 +1,244 @@
+import type { SandboxSummary } from "@intentic/api-contract";
+import { computed, type ComputedRef, onScopeDispose, ref, shallowRef, watch } from "vue";
+import { desktopApp } from "../../app/environments/desktop";
+import { seenOnThisComputer } from "../../client/endpoint/onThisComputer";
+import { probeWhereItRuns } from "../../client/endpoint/useEndpoint";
+import { useSandbox } from "../../client/sandbox/useSandbox";
+import type { SortableLiftBox } from "../../components/sortable/sortableDrag";
+import { swallowClick } from "../../lib/swallowClick";
+import { dockedSandbox, dockSandbox } from "../../models/home/dockedSandbox";
+import { switchableSandboxes } from "../../models/sandbox/live/roster";
+import { type LauncherApp, type LauncherSandbox, mayLaunch, useOsLauncher } from "./osLauncher";
+
+/* INTENTIC OS'S DOCK (2026-12-08, the owner: "dock one of sandboxes to the MacOS style bottom dock, by dragging and dropping
+   sandbox from top bar"). One of the reader's sandboxes, dragged from the bar onto the bottom middle of the screen, is the
+   one they keep at hand there: the sandbox their own browser, chat and other apps live in. The rail stays the place gone
+   into, any sandbox's, and the dock stays the same under every one, so they work in one sandbox with another's apps a
+   press away (OsDock.vue). It took the place of the bar's apps mark, which listed every sandbox's apps at once.
+   Which one it holds is this screen's (models/home/dockedSandbox.ts): a sandbox kept at hand on one machine may run on
+   another, so the pick is kept in this browser, and told to the app with the roster (desktop.ts `announceDesktopRoster`).
+   What the dock offers depends on where that sandbox runs:
+   - ON THIS COMPUTER, its apps, each started where the reader is. The app leaves a docked sandbox's windows on the Space on
+     screen rather than moving them to the sandbox's own (its shell/spaces.rs, `osDock`), and the reader is offered the
+     two switches that make them feel like this computer's own: may it open windows here, and like their own apps (This
+     computer's Sandbox windows card, which only the owner sets).
+   - ANYWHERE ELSE, a way into it from wherever the reader is: its Space and its agents. Its apps would open on the screen
+     of the computer it runs on.
+   - Someone else's sandbox shared with the reader is the same way into it: its apps are its owner's to start. */
+
+/** Where the docked sandbox runs, as far as the dock needs to know: on this computer, elsewhere, not the reader's to
+ *  start apps in, or not known yet while the probe runs. */
+export type DockPlace = `here` | `elsewhere` | `notYours` | `finding`;
+
+/**
+ * Where a docked sandbox runs: here once this browser has reached it on this computer's loopback port, elsewhere when the
+ * platform runs it, or when the probe found it on no loopback here; and not the reader's to start apps in below
+ * maintainer, wherever it runs. Pure.
+ */
+export const dockPlaceOf = (box: Pick<SandboxSummary, `hosted` | `tier`>, seenHere: boolean, probed: boolean): DockPlace => {
+    if (!mayLaunch(box.tier)) {
+        return `notYours`;
+    }
+    if (seenHere) {
+        return `here`;
+    }
+    return box.hosted !== null || probed ? `elsewhere` : `finding`;
+};
+
+/** A docked sandbox's apps in the dock's order, by name: every app it has, whether or not it may draw yet, so the dock
+ *  shows what the setup would let start. Pure. */
+export const dockAppsOf = (sandbox: LauncherSandbox, apps: readonly LauncherApp[`app`][]): LauncherApp[] =>
+    apps
+        .map((app) => ({ key: `${sandbox.id}/${app.id}`, sandbox, app }))
+        .toSorted((one, other) => one.app.name.localeCompare(other.app.name));
+
+/** The docked sandbox as the account lists it, while it does: a sandbox removed or no longer shared leaves the dock
+ *  drawing nothing, its pick kept for when the list comes back. */
+export function useDockedBox(): ComputedRef<SandboxSummary | undefined> {
+    const sandbox = useSandbox();
+    return computed(() => {
+        const id = dockedSandbox.value;
+        return id === undefined ? undefined : switchableSandboxes(sandbox.sandboxes.value).find((box) => box.id === id);
+    });
+}
+
+/* CARRYING A SANDBOX FROM THE BAR TO THE DOCK. The bar's tile lifts off and follows the pointer (SortableLift.vue draws
+   it), the dock lights where it would land, and letting go there docks it. Pointer Events, as every drag in the app: a
+   press that never travels stays the tile's press. Mouse and pen only. Escape, the window losing focus or a release
+   anywhere else puts it back. The tile's own menu (OsBar.vue) docks it from a keyboard. */
+
+// Far enough that a press with a shaky hand still opens the sandbox, as every drag in the app.
+const DRAG_THRESHOLD_PX = 5;
+/** How far around the dock a release still lands on it: a thrown pointer need not hit its edge. */
+const DOCK_SLACK_PX = 32;
+
+interface Rect {
+    readonly left: number;
+    readonly top: number;
+    readonly right: number;
+    readonly bottom: number;
+}
+
+/** Whether a pointer at `x`, `y` is over the dock, `slack` around its edge included. Pure. */
+export const overDock = (x: number, y: number, rect: Rect | undefined, slack: number = DOCK_SLACK_PX): boolean =>
+    rect !== undefined && x >= rect.left - slack && x <= rect.right + slack && y >= rect.top - slack && y <= rect.bottom + slack;
+
+/** The sandbox being carried, where its lifted tile is drawn, and whether letting go now would dock it. */
+export interface DockCarry {
+    readonly id: string;
+    readonly lift: SortableLiftBox;
+    readonly over: boolean;
+}
+
+// allow(module-state): the one carry under way on this screen, drawn by the bar (the lifted tile) and the dock (the landing)
+export const dockCarry = shallowRef<DockCarry | undefined>(undefined);
+
+// allow(module-state): where the dock lands a carried sandbox, as the dock last registered it
+let landing: () => HTMLElement | null | undefined = () => undefined;
+
+/** The dock names the element a carried sandbox lands on, for as long as the calling scope lives. */
+export const useDockLanding = (element: () => HTMLElement | null | undefined): void => {
+    landing = element;
+    onScopeDispose(() => {
+        if (landing === element) {
+            landing = () => undefined;
+        }
+    });
+};
+
+/** Starts carrying sandbox `id` from its tile in the bar, once the press has travelled. */
+export const pressToDock = (event: PointerEvent, id: string): void => {
+    if (event.pointerType === `touch` || event.button !== 0 || event.ctrlKey || event.metaKey || event.shiftKey || event.altKey) {
+        return;
+    }
+    const tile = event.currentTarget instanceof HTMLElement ? event.currentTarget.getBoundingClientRect() : undefined;
+    if (tile === undefined) {
+        return;
+    }
+    const origin = { x: event.clientX, y: event.clientY };
+    const grab = { x: event.clientX - tile.left, y: event.clientY - tile.top };
+    const listening = new AbortController();
+    const { signal } = listening;
+    const end = (): void => {
+        listening.abort();
+        dockCarry.value = undefined;
+        document.documentElement.style.removeProperty(`cursor`);
+    };
+    const move = (moved: PointerEvent): void => {
+        if (dockCarry.value === undefined && Math.hypot(moved.clientX - origin.x, moved.clientY - origin.y) < DRAG_THRESHOLD_PX) {
+            return;
+        }
+        // Without this a press-and-drag paints a text selection across whatever it passes.
+        moved.preventDefault();
+        document.documentElement.style.setProperty(`cursor`, `grabbing`);
+        dockCarry.value = {
+            id,
+            lift: { left: moved.clientX - grab.x, top: moved.clientY - grab.y, width: tile.width, height: tile.height, settling: false },
+            over: overDock(moved.clientX, moved.clientY, landing()?.getBoundingClientRect()),
+        };
+    };
+    const up = (released: PointerEvent): void => {
+        const carried = dockCarry.value;
+        if (carried !== undefined) {
+            // The release also lands as a click on the tile it was pressed on, which would open the sandbox.
+            swallowClick();
+            if (overDock(released.clientX, released.clientY, landing()?.getBoundingClientRect())) {
+                dockSandbox(id);
+            }
+        }
+        end();
+    };
+    const key = (pressed: KeyboardEvent): void => {
+        if (pressed.key === `Escape` && dockCarry.value !== undefined) {
+            pressed.preventDefault();
+            pressed.stopPropagation();
+            end();
+        }
+    };
+    window.addEventListener(`pointermove`, move, { signal });
+    window.addEventListener(`pointerup`, up, { signal });
+    window.addEventListener(`pointercancel`, end, { signal });
+    // Away to another window mid-carry: the release may never be heard here.
+    window.addEventListener(`blur`, end, { signal });
+    window.addEventListener(`keydown`, key, { signal, capture: true });
+};
+
+/* THE DOCK'S OWN READING: where its sandbox runs, and its apps when that is here. */
+
+// How long the apps the dock last heard stand before the pointer coming onto it asks again: an app installed a minute ago
+// is there by the time the reader reaches for it, without the dock asking on a clock.
+const ASK_AGAIN_MS = 30_000;
+
+export interface OsDock {
+    readonly box: ComputedRef<SandboxSummary | undefined>;
+    readonly place: ComputedRef<DockPlace | undefined>;
+    /** Its apps, once it has answered; empty before. */
+    readonly apps: ComputedRef<readonly LauncherApp[]>;
+    /** Whether it may open windows on this screen, once it has said; undefined before, or when it could not be asked. */
+    readonly drawing: ComputedRef<boolean | undefined>;
+    /** Its daemon has not answered yet. */
+    readonly asking: ComputedRef<boolean>;
+    readonly starting: ReturnType<typeof useOsLauncher>[`starting`];
+    readonly failure: ReturnType<typeof useOsLauncher>[`failure`];
+    /** Asks its daemon for its apps again, unless it answered a moment ago. */
+    readonly askAgain: () => void;
+    /** Starts one of its apps: where the reader is in an app that keeps it there, else on its Space (`current` the
+     *  sandbox whose Space is on screen). */
+    readonly start: (entry: LauncherApp, current: string | undefined) => Promise<boolean>;
+}
+
+/** The dock's state for as long as the calling scope lives: where its sandbox runs, found out once, and its apps. */
+export function useOsDock(): OsDock {
+    const box = useDockedBox();
+    const probed = ref<ReadonlySet<string>>(new Set());
+    const place = computed(() =>
+        box.value === undefined ? undefined : dockPlaceOf(box.value, seenOnThisComputer(box.value.id), probed.value.has(box.value.id)),
+    );
+    // Asked once per sandbox while this dock lives: the answer is remembered (onThisComputer.ts), and a sandbox found
+    // nowhere here is offered as one elsewhere rather than asked about again.
+    watch(
+        place,
+        (now) => {
+            const found = box.value;
+            if (now !== `finding` || found === undefined) {
+                return;
+            }
+            void probeWhereItRuns(found).finally(() => {
+                probed.value = new Set(probed.value).add(found.id);
+            });
+        },
+        { immediate: true },
+    );
+
+    const launcher = useOsLauncher();
+    const sandbox = computed<LauncherSandbox | undefined>(() =>
+        box.value === undefined || place.value !== `here` ? undefined : { id: box.value.id, name: box.value.name, image: box.value.image ?? null },
+    );
+    const reading = computed(() => (sandbox.value === undefined ? undefined : launcher.readings.value.get(sandbox.value.id)));
+    const apps = computed(() =>
+        sandbox.value === undefined || reading.value?.state !== `answered` ? [] : dockAppsOf(sandbox.value, reading.value.answer.apps),
+    );
+    const drawing = computed(() => (reading.value?.state === `answered` ? reading.value.answer.drawing : undefined));
+    const asking = computed(() => sandbox.value !== undefined && (reading.value === undefined || reading.value.state === `asking`));
+
+    let askedAt = Number.NEGATIVE_INFINITY;
+    const ask = (): void => {
+        if (sandbox.value === undefined) {
+            return;
+        }
+        askedAt = Date.now();
+        launcher.refresh([sandbox.value]);
+    };
+    watch(() => sandbox.value?.id, ask, { immediate: true });
+    const askAgain = (): void => {
+        if (Date.now() - askedAt >= ASK_AGAIN_MS) {
+            ask();
+        }
+    };
+
+    // An app from before moves the sandbox's windows to its Space, so a start follows them there.
+    const staysHere = desktopApp()?.osDock === true;
+    const start = (entry: LauncherApp, current: string | undefined): Promise<boolean> => launcher.launch(entry, staysHere ? entry.sandbox.id : current);
+
+    return { box, place, apps, drawing, asking, starting: launcher.starting, failure: launcher.failure, askAgain, start };
+}

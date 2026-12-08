@@ -13903,15 +13903,38 @@
             "volume": "Dźwięk {percent}%",
             "battery": "Bateria {percent}%",
             "charging": "Ładowanie, {percent}%",
-            "apps": "Aplikacje",
-            "appsSearch": "Szukaj aplikacji",
-            "appsAsking": "Pytam twoje sandboxy o ich aplikacje…",
-            "appsNoneMayDraw": "Żaden sandbox na tym komputerze nie może jeszcze pokazywać okien na jego ekranie. Pozwól któremuś w Ten komputer, Okna sandboxów.",
-            "appsLetDraw": "Otwórz Ten komputer",
-            "appsNone": "Sandboxy, które mogą tu pokazywać okna, nie mają zainstalowanych aplikacji z oknem.",
-            "appsNoMatch": "Żadna aplikacja nie pasuje do „{query}”.",
-            "appIn": "W {sandbox}",
-            "appDrivable": "jego agent może używać tej przeglądarki"
+            "appDrivable": "jego agent może używać tej przeglądarki",
+            "dock": {
+                "label": "Dok",
+                "labelOf": "Dok: {name}",
+                "empty": "Przeciągnij tu sandbox, by mieć jego aplikacje pod ręką",
+                "dropHere": "Upuść tutaj, by zatrzymać {name} w doku",
+                "letGo": "Puść, by zatrzymać {name} w doku",
+                "keep": "Zatrzymaj w doku",
+                "remove": "Usuń z doku",
+                "where": {
+                    "here": "Na tym komputerze: jego aplikacje otwierają się tam, gdzie jesteś",
+                    "elsewhere": "Na innym komputerze: jego aplikacje otwierają się na tamtym ekranie",
+                    "notYours": "Udostępniony tobie: jego aplikacje uruchamia właściciel",
+                    "finding": "Sprawdzam, gdzie działa…"
+                },
+                "agentsOf": "Agenci w {name}",
+                "asking": "Pytam o jego aplikacje…",
+                "noApps": "Nie ma jeszcze aplikacji z oknem",
+                "notYet": "nie może jeszcze otwierać tu okien",
+                "startFailed": "Nie udało się uruchomić {app}",
+                "setUp": "Skonfiguruj",
+                "setupTitle": "Niech {name} działa jak część tego komputera",
+                "stepWhere": "Jego aplikacje otwierają się tam, gdzie jesteś, a nie w jego własnej przestrzeni",
+                "stepDraw": "Może otwierać okna na tym ekranie",
+                "stepTrust": "Jego okna zachowują się jak twoje własne aplikacje",
+                "stepTrustNote": "Otwierają się gotowe do pisania, mogą wypełnić ekran i nie mają bursztynowej ramki. Ctrl+Alt+Delete zawsze przywraca pasek.",
+                "onlyYou": "Tylko ty możesz to włączyć, w Ten komputer, Okna sandboxów.",
+                "later": "Nie teraz",
+                "openSetup": "Otwórz Okna sandboxów",
+                "done": "Gotowe",
+                "toDo": "Jeszcze nie"
+            }
         }
     },
     "terminal": {

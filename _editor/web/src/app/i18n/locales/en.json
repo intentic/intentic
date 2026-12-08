@@ -14612,15 +14612,38 @@
             "volume": "Sound {percent}%",
             "battery": "Battery {percent}%",
             "charging": "Charging, {percent}%",
-            "apps": "Apps",
-            "appsSearch": "Search apps",
-            "appsAsking": "Asking your sandboxes for their apps…",
-            "appsNoneMayDraw": "No sandbox on this computer may show windows on its screen yet. Let one in This computer, under Sandbox windows.",
-            "appsLetDraw": "Open This computer",
-            "appsNone": "The sandboxes that may show windows here have no apps with a window installed.",
-            "appsNoMatch": "No app matches “{query}”.",
-            "appIn": "In {sandbox}",
-            "appDrivable": "its agent can use this browser"
+            "appDrivable": "its agent can use this browser",
+            "dock": {
+                "label": "Dock",
+                "labelOf": "Dock: {name}",
+                "empty": "Drag a sandbox here to keep its apps at hand",
+                "dropHere": "Drop here to keep {name} in the dock",
+                "letGo": "Let go to keep {name} in the dock",
+                "keep": "Keep in the dock",
+                "remove": "Take off the dock",
+                "where": {
+                    "here": "On this computer: its apps open wherever you are",
+                    "elsewhere": "On another computer: its apps open on that one's screen",
+                    "notYours": "Shared with you: its apps are its owner's to start",
+                    "finding": "Finding out where it runs…"
+                },
+                "agentsOf": "{name}'s agents",
+                "asking": "Asking for its apps…",
+                "noApps": "No apps with a window installed yet",
+                "notYet": "can't open windows here yet",
+                "startFailed": "{app} didn't start",
+                "setUp": "Set up",
+                "setupTitle": "Make {name} feel like this computer's own",
+                "stepWhere": "Its apps open wherever you are, not on its own Space",
+                "stepDraw": "It may open windows on this screen",
+                "stepTrust": "Its windows behave like your own apps",
+                "stepTrustNote": "They open ready to type into, may fill the screen and wear no amber frame. Ctrl+Alt+Delete always brings the bar back.",
+                "onlyYou": "Only you can turn these on, in This computer under Sandbox windows.",
+                "later": "Not now",
+                "openSetup": "Open Sandbox windows",
+                "done": "Done",
+                "toDo": "Not yet"
+            }
         }
     },
     "terminal": {

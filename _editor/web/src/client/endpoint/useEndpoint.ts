@@ -245,6 +245,32 @@ const reset = (sandboxId: string): void => {
     demoted.delete(sandboxId);
 };
 
+/**
+ * WHERE A SANDBOX OTHER THAN THE OPEN ONE RUNS, found out once and remembered (onThisComputer.ts), for a part that needs to
+ * know before the reader has gone into it: Intentic OS's dock, which offers a sandbox on this computer its apps and one
+ * elsewhere only a way to it (shell/os/osDock.ts). The same probe the open sandbox gets, and only where the loopback
+ * shortcut is already allowed: nothing is asked of the reader for it. A probe nobody answered leaves what was known.
+ */
+export const probeWhereItRuns = async (sandbox: {
+    readonly id: string;
+    readonly daemonUrl: string | null;
+    readonly token: string | null;
+    readonly hosted: object | null;
+    readonly localHostname: string | null;
+}): Promise<void> => {
+    if (sandbox.daemonUrl === null || !couldBeOnThisMachine(sandbox) || (await shortcutAnswer(sandbox.id)) !== `allowed`) {
+        return;
+    }
+    const endpoint = await selectEndpoint({
+        daemonUrl: sandbox.daemonUrl,
+        token: sandbox.token ?? undefined,
+        localId: sandbox.token === null ? rememberedLocalId(sandbox.id) : undefined,
+        hosted: sandbox.hosted,
+        localHostname: sandbox.localHostname,
+    });
+    rememberRoute(sandbox.id, endpoint);
+};
+
 export function useEndpoint() {
     return {
         daemonBase,

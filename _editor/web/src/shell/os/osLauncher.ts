@@ -2,22 +2,16 @@ import type { SandboxSummary } from "@intentic/api-contract";
 import { errorMessage } from "@intentic/base/errors";
 import type { ScreenApp, ScreenApps } from "@intentic/sandbox-contract/schemas/screen-apps";
 import { shallowRef, type ShallowRef } from "vue";
-import { seenOnThisComputer } from "../../client/endpoint/onThisComputer";
 import { sandboxScopeOf } from "../../client/sandbox/scope/useSandboxScope";
-import { arrangedSandboxes } from "../../models/home/sandboxOrder";
 import { openSandboxSpace } from "./osShell";
 
-/* THE LAUNCHER (2026-12-07): one list of the apps every sandbox on this computer may show on its screen, under the bar's
-   apps mark (OsLauncher.vue), each marked with its sandbox. The apps live in the sandboxes: each daemon lists the
-   desktop entries installed in it and says whether its owner lets it draw (system.screenApps; the daemon's
-   desktop/screen-apps.ts), and a press asks that daemon to start one through its `on-screen`. The screen service puts
-   a sandbox's window in its sandbox's Space (the app's shell/spaces.rs), so the screen goes there after the start, where
-   the window is (docs/architecture/os.md "The screen").
-   Only sandboxes on THIS computer are asked: one on another Intentic OS machine may be let draw on that one's screen,
-   and its apps would open there. A sandbox counts as here once this browser has reached it on its loopback port
-   (client/endpoint/onThisComputer.ts), which going into its Space does. */
+/* STARTING A SANDBOX'S OWN APPS ON THE SCREEN (2026-12-07): each daemon lists the graphical apps installed in it from their
+   desktop entries and says whether its owner lets it draw (system.screenApps; the daemon's desktop/screen-apps.ts), and a
+   press asks that daemon to start one through its `on-screen`. The dock (osDock.ts, OsDock.vue) is where they are
+   pressed, for the one sandbox it holds (2026-12-08). Until then the bar's apps mark opened one launcher over every
+   sandbox on this computer, which the dock replaced (docs/architecture/os.md "The screen"). */
 
-/** A sandbox the launcher asks, as the bar draws it. */
+/** A sandbox whose apps are asked for, as the bar draws it. */
 export interface LauncherSandbox {
     readonly id: string;
     readonly name: string;
@@ -30,7 +24,7 @@ export type LauncherReading =
     | { readonly state: `failed`; readonly message: string }
     | { readonly state: `answered`; readonly answer: ScreenApps };
 
-/** One app on the launcher, with the sandbox it lives in. */
+/** One app a sandbox can show on the screen, with the sandbox it lives in. */
 export interface LauncherApp {
     /** `<sandbox>/<app>`: the same app in two sandboxes is two tiles. */
     readonly key: string;
@@ -38,60 +32,18 @@ export interface LauncherApp {
     readonly app: ScreenApp;
 }
 
-/** The launcher's whole picture: the tiles, and what to say when there are none. */
-export interface LauncherView {
-    readonly apps: readonly LauncherApp[];
-    /** Some sandbox has not answered yet. */
-    readonly asking: boolean;
-    /** Why the list is empty: no sandbox here may draw, none of those has an app, or nothing matches the search. */
-    readonly empty: `noneMayDraw` | `noApps` | `noMatch` | undefined;
-}
-
 // The routes are the owner's and a maintainer's (system.contract.ts screenApps): a sandbox shared at a lower tier would
 // only refuse.
 const MAY_LAUNCH = new Set<SandboxSummary[`tier`]>([`owner`, `maintainer`]);
 
-/** The sandboxes the launcher asks, in the bar's order: the reader's to run, and on this computer. Pure. */
-export const launcherSandboxes = (rows: readonly SandboxSummary[], here: (id: string) => boolean, order?: readonly string[]): LauncherSandbox[] =>
-    arrangedSandboxes(rows, order)
-        .filter((row) => MAY_LAUNCH.has(row.tier) && here(row.id))
-        .map((row) => ({ id: row.id, name: row.name, image: row.image ?? null }));
-
-// Folded for matching: case and accents do not decide whether "écran" finds "Ecran".
-const folded = (text: string): string => text.normalize(`NFD`).replace(/\p{Diacritic}/gu, ``).toLocaleLowerCase();
-
-/** Whether a tile answers the search: every word of it in the app's name, what it is, or its sandbox's name. Pure. */
-export const launcherMatches = (entry: LauncherApp, query: string): boolean => {
-    const words = folded(query).split(/\s+/).filter((word) => word !== ``);
-    const haystack = folded(`${entry.app.name} ${entry.app.note ?? ``} ${entry.sandbox.name}`);
-    return words.every((word) => haystack.includes(word));
-};
-
-/**
- * What the launcher shows: the apps of every sandbox that may draw, by name and then by sandbox in the bar's order, those
- * that answer the search; and when there is none, which empty it is. A sandbox that may not draw or did not answer adds
- * nothing. Pure.
- */
-export const launcherView = (sandboxes: readonly LauncherSandbox[], readings: ReadonlyMap<string, LauncherReading>, query: string): LauncherView => {
-    const asking = sandboxes.some((sandbox) => (readings.get(sandbox.id)?.state ?? `asking`) === `asking`);
-    const drawing = sandboxes.flatMap((sandbox, rank) => {
-        const reading = readings.get(sandbox.id);
-        return reading?.state === `answered` && reading.answer.drawing ? [{ sandbox, rank, apps: reading.answer.apps }] : [];
-    });
-    const all = drawing
-        .flatMap(({ sandbox, rank, apps }) => apps.map((app) => ({ entry: { key: `${sandbox.id}/${app.id}`, sandbox, app }, rank })))
-        .toSorted((one, other) => one.entry.app.name.localeCompare(other.entry.app.name) || one.rank - other.rank)
-        .map(({ entry }) => entry);
-    const apps = all.filter((entry) => launcherMatches(entry, query));
-    const empty = apps.length > 0 || asking ? undefined : drawing.length === 0 ? `noneMayDraw` : all.length === 0 ? `noApps` : `noMatch`;
-    return { apps, asking, empty };
-};
+/** Whether the reader may start a sandbox's apps at its tier. Pure. */
+export const mayLaunch = (tier: SandboxSummary[`tier`]): boolean => MAY_LAUNCH.has(tier);
 
 /** Where the screen goes after a start: the app's sandbox's Space, where its window opens, unless it is there already.
  *  Pure. */
 export const spaceAfterLaunch = (sandbox: string, current: string | undefined): string | undefined => (sandbox === current ? undefined : sandbox);
 
-/** The launcher's two calls, to a sandbox's own daemon. A preview or a test hands in its own. */
+/** The two calls, to a sandbox's own daemon. A preview or a test hands in its own. */
 export interface LauncherCalls {
     readonly list: (sandbox: string) => Promise<ScreenApps>;
     readonly launch: (sandbox: string, app: string) => Promise<{ readonly ok: true }>;
@@ -101,9 +53,6 @@ const daemonCalls: LauncherCalls = {
     list: (sandbox) => sandboxScopeOf(sandbox).rpc.system.screenApps(),
     launch: (sandbox, app) => sandboxScopeOf(sandbox).rpc.system.launchScreenApp({ id: app }),
 };
-
-/** Whether this browser has reached the sandbox on its loopback port: on this computer. */
-export const onThisComputer = (id: string): boolean => seenOnThisComputer(id);
 
 export interface OsLauncher {
     readonly readings: Readonly<ShallowRef<ReadonlyMap<string, LauncherReading>>>;
@@ -117,7 +66,7 @@ export interface OsLauncher {
     readonly launch: (entry: LauncherApp, current: string | undefined) => Promise<boolean>;
 }
 
-/** The launcher's state: each sandbox's answer, asked each time the launcher opens, and the start under way. */
+/** Each sandbox's answer, asked whenever the caller asks again, and the start under way. */
 export function useOsLauncher(calls: LauncherCalls = daemonCalls, toSpace: (sandbox: string) => void = openSandboxSpace): OsLauncher {
     const readings = shallowRef<ReadonlyMap<string, LauncherReading>>(new Map());
     const starting = shallowRef<string | undefined>(undefined);

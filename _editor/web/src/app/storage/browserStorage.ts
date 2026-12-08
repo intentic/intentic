@@ -49,6 +49,9 @@ export const googleCredentialKey = accountKeys(`intentic.gid.`);
 export const ACTIVE_SANDBOX_KEY = accountKey(`intentic.activeSandboxId`);
 // The sandboxes this browser last reached over loopback, by row id (client/endpoint/onThisComputer.ts).
 export const ON_THIS_COMPUTER_KEY = accountKey(`intentic.onThisComputer`);
+// The sandbox Intentic OS's dock holds on this screen (shell/os/osDock.ts): the account's, and this browser's alone, since
+// a sandbox kept at hand on one machine's screen may run on another's.
+export const OS_DOCKED_KEY = accountKey(`intentic.osDocked`);
 
 // The chat's tabs, per sandbox (models/conversations/tabs/tabSnapshot.ts).
 export const chatTabsKey = sandboxKeys(`intentic.chatTabs.`);

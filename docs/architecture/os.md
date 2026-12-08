@@ -240,24 +240,47 @@ whether it charges, and the restart into the waiting update with what it does to
 anywhere else, or the same sign again put it away, and the sign is lit while its panel is up. A system dialog would take
 the focus and put the panel away, so nothing in one asks through a dialog: the restart's press is the yes.
 
-The apps that live in sandboxes open from one launcher (2026-12-07). The bar's apps mark, first on its right side,
-opens a panel that lists the graphical apps of every sandbox on this computer that may draw (`shell/os/OsLauncher.vue`).
-Each app shows its icon with its sandbox's logo in the corner, and its sandbox's name under it when the apps come from
-more than one sandbox: the same app in two sandboxes is two programs, with two homes and two agents. Each daemon lists
-what is installed in it from its freedesktop desktop entries and starts an app through `on-screen`
-(`system.screenApps`, `system.launchScreenApp`; the [sandbox README](../../_sandbox/sandbox/README.md)), so an app
-installed a minute ago is there the next time the launcher opens. The launcher is the page's own panel, not one the app
-draws, since starting an app changes no setting. Only the sandboxes this browser has reached on their loopback port are
-asked: a sandbox on another Intentic OS machine may be let draw on that machine's screen, and its app would open there.
-A sandbox never gone into on this screen is missing from the launcher until it is. After a start the screen moves to
-the app's sandbox's Space (2026-12-07). The screen service puts a sandbox's window in its sandbox's Space
-([spaces.rs](../../_editor/desktop-app/src-tauri/src/shell/spaces.rs)), so staying where the press was would show
-nothing while the window opened out of sight. A start from that Space stays there. A start the sandbox refuses keeps
-the panel open and says why: the owner has not let it draw, or the app ended as it started, in its own last words.
-The launcher replaces the favourite apps set aside on 2026-11-29 (below): those were the editor's extension views, and
-these are the sandbox's own programs.
+The apps that live in sandboxes open from the dock (2026-12-08, the owner: "dock one of sandboxes to the MacOS style
+bottom dock, by dragging and dropping sandbox from top bar"). The reader drags one of their sandboxes from the bar onto
+the bottom middle of the screen, or picks Keep in the dock from its tile's menu (a right press, or Shift+F10), and the
+dock keeps it there: the sandbox their own browser, chat and other programs live in (`shell/os/OsDock.vue`,
+`shell/os/osDock.ts`). The rail stays the place gone into, any sandbox's, and the dock is the same under every one, so
+the reader works in one sandbox with another's apps a press away. The dock holds one sandbox: dropping another replaces
+it, and Take off the dock (in its mark's menu or the tile's) empties it. The tile stays in the bar either way. The pick
+belongs to this screen and is kept in this browser per account (`models/home/dockedSandbox.ts`), since a sandbox kept at
+hand on one machine may run on another. On the wallpaper an empty dock says where to drop one. Over a page the dock has
+a strip of the frame to itself, the foot of the bar and rail's L, so it never covers the page.
 
-The launcher, the signs' panels and the account's menu behave as one set, the way a desktop top bar's menus do (GNOME
+What the dock offers depends on where its sandbox runs:
+
+- On this computer (this browser has reached it on its loopback port, or a probe of that port just did): the sandbox's
+  mark, then each graphical app installed in it. Each daemon lists them from its freedesktop desktop entries and starts
+  one through `on-screen` (`system.screenApps`, `system.launchScreenApp`; the
+  [sandbox README](../../_sandbox/sandbox/README.md)), so an app installed a minute ago is there the next time the
+  pointer comes onto the dock. The page names the docked sandbox to the app on the roster link (`docked=`), and the app
+  leaves that sandbox's windows on the Space on screen instead of moving them to the sandbox's own
+  ([spaces.rs](../../_editor/desktop-app/src-tauri/src/shell/spaces.rs)), so an app opens where the reader is, whichever
+  sandbox they are in. An app from before the dock still moves them, so the page follows the window to its Space there.
+- Anywhere else (on the platform, on another machine): quick access only. The sandbox's mark opens its Space and a
+  second button its agents, since its apps would open on the screen of the computer it runs on.
+- Someone else's sandbox, shared with the reader below maintainer: the same as anywhere else, since its apps are its
+  owner's to start.
+
+A sandbox docked on this computer is offered the setup that makes its windows feel like this computer's own, once when
+it is docked and from its mark's menu after. The setup has three steps: its apps open wherever you are (the dock did
+that), it may open windows on this screen (the sandbox says whether it may), and its windows behave like your own apps
+(the trusted tier below: focused, fullscreen if they ask, no amber frame). The page cannot read the third, so it stays a
+step to take. The page that draws the dock can change none of them, so its one button opens This computer at Sandbox
+windows (`intentic://shell?open=device&card=screen`). There the docked sandbox stands first, with one press, Make it
+work like my own apps, that turns on both. Until the sandbox may draw, its apps in the dock are dimmed and a press on
+one opens the setup. A start the sandbox refuses is reported as a notice with its reason: it may not draw yet, or the
+app ended as it started, in its own last words.
+
+The dock took the place of the bar's apps mark (2026-12-07), a panel that listed every reached sandbox's apps at once
+and moved the screen to the app's Space after a start. The dock's apps also stand in for the favourite apps set aside on
+2026-11-29 (below): those were the editor's extension views, and these are the sandbox's own programs.
+
+The signs' panels and the account's menu behave as one set, the way a desktop top bar's menus do (GNOME
 Shell's, a Mac's menu bar; `shell/os/osBarPanels.ts`, 2026-12-07). Only one is up at a time. While a panel the reader
 pressed open is up, moving the pointer onto another panel's mark opens that panel in its place at once, and a press on
 the mark of the panel that is up puts it away. The account's menu, which also opens when the pointer rests on the
@@ -273,7 +296,7 @@ nothing and opens a popup in its own place. Signing in on this screen is by emai
 to sign in inside an embedded webview, and there is no browser to hand that sign-in to.
 
 A sandbox's own browser is another matter (2026-12-07). A Chromium-family browser that a sandbox shows on the screen
-(its own Chromium is on the launcher) keeps a profile in the sandbox's workspace and opens a DevTools port on the
+(its own Chromium is among its apps in the dock) keeps a profile in the sandbox's workspace and opens a DevTools port on the
 sandbox's loopback. So the sandbox's agent can drive the very window the owner sees, by ref, with the `web` tools'
 `browser_connect`, while the owner uses it too: the agent can open a page there, fill a form, or finish what the owner
 started. Nothing else on the screen can be read or driven from a sandbox. The port reaches that browser inside the
@@ -402,22 +425,27 @@ flags and the service.
   window, a client holding keyboard-shortcuts-inhibit and swaylock, and that its criteria command runs after the nop;
   that the app's frame then comes forward with the keyboard; that the bar's name follows focus as fast as a person
   moves it; and that withdrawing trust closes the trusted connection's windows as they reopen.
-- The owner's favourite extension views on every sandbox's screen stay set aside (2026-11-29). The launcher starts a
+- The owner's favourite extension views on every sandbox's screen stay set aside (2026-11-29). The dock starts a
   sandbox's own programs instead. The app still takes the links those views used
   (`intentic://shell?open=sandbox&id=…&app=…[&view=…]`; setup_link.rs). The editor runs extensions for the open sandbox
   only, so such a view opens in its own sandbox's Space. Drawing it over another needs the extension host to run a view
   for a sandbox other than the open one.
-- The launcher and a sandbox's own browser were checked with fixture desktop entries, a headless Chromium and the demo
-  editor, never on a screen. Unchecked there:
+- The dock (2026-12-08) was checked in the demo editor with the app faked (a mouse drag from the bar docking a sandbox,
+  the roster link naming it, its apps from the demo's fixture, the setup's link to Sandbox windows) and by unit tests in
+  the page, the app's Rust (the roster's `docked`, the Space rule exempting it, the `screen` card) and the app's
+  Sandbox windows card. Never on a screen. Unchecked there:
+  - A docked sandbox's window staying on the Space on screen as sway maps it, and going back to its own Space at the
+    next roster change once undocked.
+  - The setup's link opening This computer at Sandbox windows and scrolling to it.
   - Chromium on the sandbox's security-context socket with `--ozone-platform=wayland`.
-  - Its window joining its Space while the shell moves there.
   - Real apps' icons and Flatpak exports.
   - An X11-only app ending soon enough to be reported.
   - SELinux's view of a profile under the workspace.
   - `browser_connect` driving the owner's window end to end.
 
-  The launcher also has no key of its own (one needs the sway config and the app's bindings), is not in This
-  computer's own window, and shows apps' names untranslated (`Name[pl]=` and the like are read past).
+  This computer's own window draws no dock, since it reaches no sandbox's daemon. The dock has no key of its own (one
+  needs the sway config and the app's bindings), a drag is mouse and pen only (the tile's menu is the keyboard's way),
+  and apps' names show untranslated (`Name[pl]=` and the like are read past).
 - A sign-in the app starts by itself on this screen (a folder's setup, a repair, an `intentic://` link asking for one)
   opens the platform's `/desktop-auth` page on the link card, which cannot tell it is there and still offers Google,
   whose sign-in refuses the card; its emailed-code link is the way through, untried on a real screen.
@@ -462,7 +490,7 @@ flags and the service.
   satellite through a security-context socket on sway 1.11, Xwayland's glamor and DRI3 on the passed render node (the
   headless sway drew on the CPU). The `xwayland` and `vulkan` packs were built as image layers on a plain trixie base
   on z440 (2026-12-07): satellite 0.8.3 compiled and its compilers were purged, and `vulkaninfo` found lavapipe. The
-  launcher starts every app without `--x11`, so an X11-only one still ends at once and is reported.
+  dock starts every app without `--x11`, so an X11-only one still ends at once and is reported.
 - Device grants (2026-12-07) are held by unit tests only: the grants file, the run line's flags, the controller filter,
   the folder plan, the sweep's choices and the refusals. Unchecked on Fedora and real hardware:
   - That container-selinux keeps container_t from mounting devtmpfs and from opening `event_device_t`, which the

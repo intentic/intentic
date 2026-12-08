@@ -1077,9 +1077,9 @@ pub(crate) fn release_folder(app: &AppHandle, folder: &Path) {
  * stale row meets the workspace's notice for an id the account no longer lists. */
 
 /// The roster to keep once the workspace has told `told`, with `held` kept now: the same account listing no sandbox
-/// at all keeps the rows held, under the account as told (a new name or avatar is still news), since an empty list is
-/// no proof anything went (above). A list with rows replaces them, as does a sign-out or another account, whose
-/// sandboxes these never were. Pure.
+/// at all keeps the rows held, under the account and the dock as told (a new name or avatar is still news), since an
+/// empty list is no proof anything went (above). A list with rows replaces them, as does a sign-out or another account,
+/// whose sandboxes these never were. Pure.
 pub(crate) fn roster_to_keep(held: &Roster, told: Roster) -> Roster {
     let same_account = match (&held.account, &told.account) {
         (Some(held), Some(told)) => held.email.eq_ignore_ascii_case(&told.email),
@@ -1089,6 +1089,7 @@ pub(crate) fn roster_to_keep(held: &Roster, told: Roster) -> Roster {
         return Roster {
             account: told.account,
             sandboxes: held.sandboxes.clone(),
+            docked: told.docked,
         };
     }
     told
@@ -2248,6 +2249,7 @@ mod tests {
                     image: None,
                 })
                 .collect(),
+            docked: None,
         }
     }
 
@@ -2322,12 +2324,15 @@ mod tests {
         let mut renamed = empty.clone();
         renamed.account.as_mut().unwrap().name = Some("Me".into());
         renamed.account.as_mut().unwrap().email = "ME@example.com".into();
+        // The dock is the reader's pick, news like the name: taken as told.
+        renamed.docked = Some("cm-b".into());
         let kept = roster_to_keep(&held, renamed.clone());
         assert_eq!(
             kept,
             Roster {
                 account: renamed.account.clone(),
                 sandboxes: held.sandboxes.clone(),
+                docked: Some("cm-b".into()),
             }
         );
         // The rows kept are read as before: nothing went.

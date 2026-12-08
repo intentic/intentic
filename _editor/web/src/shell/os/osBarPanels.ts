@@ -3,9 +3,9 @@ import { computed, type ComputedRef, inject, type InjectionKey, onScopeDispose, 
 
 /* THE BAR'S PANELS, AS ONE (2026-12-07, the owner: with the sound's panel up, the pointer on the network sign drew the
    sign's hint under the panel, and one panel could rise beside another). The bar's right end opens panels of two makes:
-   the launcher and the account's menu, which this page draws (AnchoredOverlay), and a sign's, which the app draws in a
-   window of its own over the page (osShell.ts `openOsPanel`). Together they answer the reader as a desktop's top bar does
-   (GNOME Shell's, a Mac's menu bar):
+   the account's menu, which this page draws (AnchoredOverlay), and a sign's, which the app draws in a window of its own
+   over the page (osShell.ts `openOsPanel`). Together they answer the reader as a desktop's top bar does (GNOME Shell's,
+   a Mac's menu bar):
    - ONE AT A TIME. A panel that comes up puts away whichever was up, however either came (a press, the keyboard).
    - THE POINTER MOVES A PRESSED ONE. While a panel the reader pressed open is up, the pointer arriving on another panel's
      mark opens that one in its place, at once: the mark last pointed at is the panel shown, and nothing stacks. A press

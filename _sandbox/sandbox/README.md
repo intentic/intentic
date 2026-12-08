@@ -1108,9 +1108,10 @@ flowchart LR
   64 MB limit. The app's sound reaches the owner's speakers through the sandbox's own PulseAudio and a FIFO the host
   plays as one stream (the audio-pulse entry above), never through a socket of the owner's sound server, which PipeWire
   1.6 cannot make safe against a hostile client (`docs/architecture/os.md`).
-  (2026-12-07) The owner starts these apps from their screen's launcher too. `system.screenApps`
-  (`GET /system/screen/apps`) lists the graphical apps installed in the sandbox from their freedesktop desktop entries
-  (`desktop/desktop-entries.ts`, `desktop/screen-apps.ts`): the user's own `~/.local/share/applications` first, then
+  (2026-12-07) The owner starts these apps from their screen's dock too (2026-12-08; a launcher in the bar until then).
+  `system.screenApps` (`GET /system/screen/apps`) lists the graphical apps installed in the sandbox from their
+  freedesktop desktop entries (`desktop/desktop-entries.ts`, `desktop/screen-apps.ts`): the user's own
+  `~/.local/share/applications` first, then
   Flatpak's exports, then `XDG_DATA_DIRS`, where the first file of an id decides it, so a user's copy with `Hidden=true`
   takes the system's off. Entries with `NoDisplay`, `Hidden`, `Terminal`, `OnlyShowIn` or a `TryExec` that is not
   installed are left out. Each carries its icon as a data: URL (hicolor at 128 px down to 32 px, scalable SVG, then

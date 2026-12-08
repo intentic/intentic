@@ -114,6 +114,9 @@ export interface LocalAccount {
 export interface LocalRoster {
     readonly account: LocalAccount | null;
     readonly sandboxes: readonly LocalSandbox[];
+    /** The platform id of the sandbox in Intentic OS's dock (the app's setup_link.rs `Roster.docked`); absent when
+     *  nothing is docked, and from an app before the dock. */
+    readonly docked?: string;
 }
 
 /** A view the app adds to the local shell: a rail tile and the route it opens (This device, in the desktop app). */

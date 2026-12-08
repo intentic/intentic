@@ -431,6 +431,8 @@ export interface LocalAccount {
 export interface LocalRoster {
     account: LocalAccount | null;
     sandboxes: LocalSandbox[];
+    // The platform id of the sandbox in Intentic OS's dock; absent when nothing is docked, and from a build before the dock.
+    docked?: string;
 }
 export const localRoster = (): Promise<LocalRoster> => invoke(`local_roster`);
 

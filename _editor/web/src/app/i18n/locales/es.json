@@ -14612,15 +14612,38 @@
             "volume": "Sonido {percent} %",
             "battery": "Batería {percent} %",
             "charging": "Cargando, {percent} %",
-            "apps": "Apps",
-            "appsSearch": "Buscar apps",
-            "appsAsking": "Preguntando a tus sandboxes por sus apps…",
-            "appsNoneMayDraw": "Ningún sandbox de este ordenador puede mostrar ventanas en su pantalla todavía. Permíteselo a uno en Este ordenador, Ventanas de sandbox.",
-            "appsLetDraw": "Abrir Este ordenador",
-            "appsNone": "Los sandboxes que pueden mostrar ventanas aquí no tienen instalada ninguna app con ventana.",
-            "appsNoMatch": "Ninguna app coincide con «{query}».",
-            "appIn": "En {sandbox}",
-            "appDrivable": "su agente puede usar este navegador"
+            "appDrivable": "su agente puede usar este navegador",
+            "dock": {
+                "label": "Dock",
+                "labelOf": "Dock: {name}",
+                "empty": "Arrastra un sandbox aquí para tener sus apps a mano",
+                "dropHere": "Suelta aquí para dejar {name} en el dock",
+                "letGo": "Suelta para dejar {name} en el dock",
+                "keep": "Dejar en el dock",
+                "remove": "Quitar del dock",
+                "where": {
+                    "here": "En este ordenador: sus apps se abren donde estés",
+                    "elsewhere": "En otro ordenador: sus apps se abren en la pantalla de ese",
+                    "notYours": "Compartido contigo: sus apps las inicia su propietario",
+                    "finding": "Averiguando dónde se ejecuta…"
+                },
+                "agentsOf": "Agentes de {name}",
+                "asking": "Pidiendo sus apps…",
+                "noApps": "Aún no tiene apps con ventana instaladas",
+                "notYet": "aún no puede abrir ventanas aquí",
+                "startFailed": "{app} no se ha iniciado",
+                "setUp": "Configurar",
+                "setupTitle": "Haz que {name} se sienta parte de este ordenador",
+                "stepWhere": "Sus apps se abren donde estés, no en su propio espacio",
+                "stepDraw": "Puede abrir ventanas en esta pantalla",
+                "stepTrust": "Sus ventanas se comportan como tus propias apps",
+                "stepTrustNote": "Se abren listas para escribir, pueden ocupar toda la pantalla y no llevan el marco ámbar. Ctrl+Alt+Supr siempre trae de vuelta la barra.",
+                "onlyYou": "Solo tú puedes activarlo, en Este ordenador, Ventanas de sandbox.",
+                "later": "Ahora no",
+                "openSetup": "Abrir Ventanas de sandbox",
+                "done": "Hecho",
+                "toDo": "Pendiente"
+            }
         }
     },
     "terminal": {

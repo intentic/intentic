@@ -136,8 +136,15 @@ export const opensDesktop = (): boolean => desktopApp()?.osDesktop === true;
 /** The desktop's Space: the bar over the wallpaper and nothing else, as Super+D shows it. */
 export const openDesktopSpace = (): void => openDesktopLink(`intentic://shell?open=desktop`);
 
-/** A sandbox's Space, the sandbox open in it, as Super+1–9 does. */
-export const openSandboxSpace = (id: string): void => openDesktopLink(`intentic://shell?${new URLSearchParams({ open: `sandbox`, id }).toString()}`);
+/** A sandbox's Space, the sandbox open in it, as Super+1–9 does; at its agents when `at` says so (the dock's way to a
+ *  sandbox elsewhere, osDock.ts). */
+export const openSandboxSpace = (id: string, at?: `agents`): void => {
+    const query = new URLSearchParams({ open: `sandbox`, id });
+    if (at !== undefined) {
+        query.set(`at`, at);
+    }
+    openDesktopLink(`intentic://shell?${query.toString()}`);
+};
 
 /* A SIGN'S PANEL (2026-12-06, the owner: the network or the sound "should not open a full-screen view", a neat overlay
    instead): what the sign says, changed under it in a small panel the app draws (its windows/os_panel.rs, the desktop
@@ -195,8 +202,9 @@ export function useShownPanel(): Readonly<ShallowRef<IntenticOsPanel | null>> {
     return shown;
 }
 
-/** One of This device's cards a sign opens, by the word the app's link names it with (setup_link.rs `DeviceCard`). */
-export type OsCard = `system` | `network` | `sound`;
+/** One of This device's cards a sign or the dock opens, by the word the app's link names it with (setup_link.rs
+ *  `DeviceCard`): `screen` is Sandbox windows, where the dock's sandbox is let draw and trusted. */
+export type OsCard = `system` | `network` | `sound` | `screen`;
 
 /** The card each sign opens in an app that opens no panel: the update This system, where it is restarted into; the battery
  *  has no card of its own. */
@@ -213,8 +221,14 @@ export const thisComputerLink = (card: OsCard | undefined, opensCards: boolean):
         ? `intentic://shell?open=device`
         : `intentic://shell?${new URLSearchParams({ open: `device`, card }).toString()}`;
 
+/** Whether the app opens This device at `card`: the signs' cards with `osCards`, Sandbox windows only from `osDock` on,
+ *  since an app refuses a card it does not know, link and all. Pure. */
+export const opensCard = (card: OsCard, app: { readonly osCards?: boolean; readonly osDock?: boolean } | undefined): boolean =>
+    app?.osCards === true && (card !== `screen` || app.osDock === true);
+
 /** This computer: its settings, its sandboxes, its drives; at the card for `card` (the sound sign's Sound) when given. */
-export const openThisComputerSpace = (card?: OsCard): void => openDesktopLink(thisComputerLink(card, desktopApp()?.osCards === true));
+export const openThisComputerSpace = (card?: OsCard): void =>
+    openDesktopLink(thisComputerLink(card, card !== undefined && opensCard(card, desktopApp())));
 
 /* WHOSE WINDOW HAS THE KEYBOARD (2026-12-07). A sandbox the owner trusts with their own apps (their everyday browser)
    draws windows with no frame and no title saying whose they are, so the bar says it: the sandbox that owns the window

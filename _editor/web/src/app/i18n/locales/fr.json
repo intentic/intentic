@@ -14612,15 +14612,38 @@
             "volume": "Son {percent} %",
             "battery": "Batterie {percent} %",
             "charging": "En charge, {percent} %",
-            "apps": "Apps",
-            "appsSearch": "Rechercher des apps",
-            "appsAsking": "Vos sandboxes sont interrogés sur leurs apps…",
-            "appsNoneMayDraw": "Aucun sandbox de cet ordinateur ne peut encore afficher de fenêtres sur son écran. Autorisez-en un dans Cet ordinateur, Fenêtres des sandboxes.",
-            "appsLetDraw": "Ouvrir Cet ordinateur",
-            "appsNone": "Les sandboxes autorisés à afficher des fenêtres ici n’ont aucune app avec une fenêtre installée.",
-            "appsNoMatch": "Aucune app ne correspond à « {query} ».",
-            "appIn": "Dans {sandbox}",
-            "appDrivable": "son agent peut utiliser ce navigateur"
+            "appDrivable": "son agent peut utiliser ce navigateur",
+            "dock": {
+                "label": "Dock",
+                "labelOf": "Dock : {name}",
+                "empty": "Faites glisser un sandbox ici pour garder ses apps sous la main",
+                "dropHere": "Déposez ici pour garder {name} dans le dock",
+                "letGo": "Relâchez pour garder {name} dans le dock",
+                "keep": "Garder dans le dock",
+                "remove": "Retirer du dock",
+                "where": {
+                    "here": "Sur cet ordinateur : ses apps s'ouvrent là où vous êtes",
+                    "elsewhere": "Sur un autre ordinateur : ses apps s'ouvrent sur l'écran de celui-ci",
+                    "notYours": "Partagé avec vous : ses apps sont lancées par son propriétaire",
+                    "finding": "Recherche de l'endroit où il tourne…"
+                },
+                "agentsOf": "Agents de {name}",
+                "asking": "Demande de ses apps…",
+                "noApps": "Aucune app avec fenêtre installée pour l'instant",
+                "notYet": "ne peut pas encore ouvrir de fenêtres ici",
+                "startFailed": "{app} n'a pas démarré",
+                "setUp": "Configurer",
+                "setupTitle": "Faire de {name} une partie de cet ordinateur",
+                "stepWhere": "Ses apps s'ouvrent là où vous êtes, pas dans son propre espace",
+                "stepDraw": "Il peut ouvrir des fenêtres sur cet écran",
+                "stepTrust": "Ses fenêtres se comportent comme vos propres apps",
+                "stepTrustNote": "Elles s'ouvrent prêtes à la saisie, peuvent remplir l'écran et n'ont pas de cadre ambre. Ctrl+Alt+Suppr ramène toujours la barre.",
+                "onlyYou": "Vous seul pouvez l'activer, dans Cet ordinateur, Fenêtres des sandboxes.",
+                "later": "Pas maintenant",
+                "openSetup": "Ouvrir Fenêtres des sandboxes",
+                "done": "Fait",
+                "toDo": "Pas encore"
+            }
         }
     },
     "terminal": {

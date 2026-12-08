@@ -58,6 +58,12 @@ interface DesktopWebview {
      * windows/os_panel.rs): the network, the sound, the battery, a staged update, changed where they are read. An older one
      * refuses the link, so the bar then opens This device at the sign's card. */
     osPanels?: boolean;
+    /* THIS BUILD KEEPS THE DOCKED SANDBOX'S WINDOWS WHERE THE READER IS (2026-12-08): it takes the sandbox Intentic OS's
+     * dock holds on the roster (`intentic://roster?…&docked=<id>`) and leaves that sandbox's windows on the Space on screen
+     * instead of moving them to its own (the app's shell/spaces.rs), and opens This device at its Sandbox windows card
+     * (`card=screen`). An older one moves them to its Space, so a start from the dock follows them there, and opens This
+     * device bare. */
+    osDock?: boolean;
 }
 
 declare global {
@@ -138,12 +144,13 @@ export const announceDesktopMode = (scheme: `light` | `dark`, look?: `system` | 
 // The last link handed over, so a switcher re-rendering with the same rows and account sends nothing.
 let rosterSent: string | undefined;
 
-/** Tells the app the account and its sandboxes when either changed since it was last told; nothing after a sign-out. */
-export const announceDesktopRoster = (entries: readonly DesktopRosterEntry[], account?: DesktopRosterAccount): void => {
+/** Tells the app the account, its sandboxes and the one Intentic OS's dock holds, when any changed since it was last told;
+ *  nothing after a sign-out. The docked one only to an app that takes it (`osDock`). */
+export const announceDesktopRoster = (entries: readonly DesktopRosterEntry[], account?: DesktopRosterAccount, docked?: string): void => {
     if (desktopVersion() === undefined) {
         return;
     }
-    const link = desktopRosterLink(entries, account);
+    const link = desktopRosterLink(entries, account, desktopApp()?.osDock === true ? docked : undefined);
     if (link === rosterSent) {
         return;
     }

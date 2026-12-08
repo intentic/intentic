@@ -123,8 +123,8 @@ flowchart LR
   Xwayland: a link out of the app opens in a window of the app's own, and signing in on this screen is by emailed
   code, since Google refuses to sign in inside an embedded webview. Chromium was 440 MB of the 1.5 GB the desktop added. A
   sandbox may still show a browser of its own, from its own image.
-- **The app draws the bar; swaybar is its fallback.** The page draws the sandboxes, the day, a launcher for the apps
-  installed in the sandboxes that may draw, and this computer's state (docs/architecture/os.md, "The screen"), and the app hides swaybar (`bar mode invisible`) once the page
+- **The app draws the bar; swaybar is its fallback.** The page draws the sandboxes, the day, this computer's state, and
+  a dock at the screen's foot with the apps of the sandbox the owner keeps there (docs/architecture/os.md, "The screen"), and the app hides swaybar (`bar mode invisible`) once the page
   drawing the bar says hello. `kiosk-app` runs `swaymsg bar mode dock` whenever the app exits, so a crashed app leaves swaybar on screen. swaybar
   reads `ic os bar`, an i3bar JSON stream: needs-you and working counts (hidden at zero), network, sound, battery, a
   staged update, and the clock. Missing or failing readers quietly lose their block. Both the app and the bar take the

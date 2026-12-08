@@ -469,8 +469,8 @@ pub fn os_panel_close(webview: Webview) {
     close(webview.app_handle());
 }
 
-/// "Settings" on a panel: the panel closes and This computer opens at its card (`system`, `network`, `sound`) or at
-/// none, as the bar's sign did before it had a panel (`ShellTarget::Device`).
+/// "Settings" on a panel: the panel closes and This computer opens at its card (`system`, `network`, `sound`, `screen`)
+/// or at none, as the bar's sign did before it had a panel (`ShellTarget::Device`).
 #[tauri::command]
 pub fn os_panel_settings(webview: Webview, card: Option<String>) -> Result<(), String> {
     if webview.label() != OS_PANEL {

@@ -243,6 +243,7 @@ mod tests {
                     image: None,
                 })
                 .collect(),
+            docked: None,
         }
     }
 

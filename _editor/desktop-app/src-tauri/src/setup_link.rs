@@ -168,6 +168,11 @@ pub struct Roster {
     pub account: Option<RosterAccount>,
     #[serde(default)]
     pub sandboxes: Vec<RosterEntry>,
+    /// The sandbox the reader keeps at hand in Intentic OS's dock, by its platform id (`docked=…`): its windows open on
+    /// the Space on screen rather than its own (shell/spaces.rs), and This computer's Sandbox windows card names it.
+    /// Absent when nothing is docked, and in a `roster.json` written before the dock.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub docked: Option<String>,
 }
 
 /// The most rows a roster carries; more than the switcher would ever draw, and a bound on what a link can make the app
@@ -210,10 +215,12 @@ pub(crate) fn is_roster_image(image: &str) -> bool {
 }
 
 /// `roster`'s `list`, a JSON array of [`RosterEntry`] (empty for an account with none, or none any more: a sign-out),
-/// and its `account`, a [`RosterAccount`] (absent after a sign-out). One malformed row, or an account out of shape,
-/// drops the whole link rather than drawing the rest as if it were all of it. A logo out of shape drops only itself:
-/// the row is whole without it, and a list held back for its decoration would leave the windows on an older one.
-fn roster_of(list: &str, account: Option<&str>) -> Option<Roster> {
+/// its `account`, a [`RosterAccount`] (absent after a sign-out), and `docked`, the platform id of the sandbox in the dock
+/// (absent when the reader took it off, which clears the one before). One malformed row, or an account out of shape,
+/// drops the whole link rather than drawing the rest as if it were all of it. A logo out of shape drops only itself,
+/// and so does a docked id: the list is whole without either, and a list held back for its decoration would leave the
+/// windows on an older one.
+fn roster_of(list: &str, account: Option<&str>, docked: Option<&str>) -> Option<Roster> {
     let mut sandboxes: Vec<RosterEntry> = serde_json::from_str(list).ok()?;
     if sandboxes.len() > ROSTER_MAX || !sandboxes.iter().all(is_roster_entry) {
         return None;
@@ -229,7 +236,12 @@ fn roster_of(list: &str, account: Option<&str>) -> Option<Roster> {
         ),
         None => None,
     };
-    Some(Roster { account, sandboxes })
+    let docked = docked.filter(|id| is_sandbox_id(id)).map(str::to_string);
+    Some(Roster {
+        account,
+        sandboxes,
+        docked,
+    })
 }
 
 /* WHAT THE WORKSPACE'S TAB SAYS ABOUT ITS AGENTS, for the app's own icon (badge.rs). */
@@ -768,6 +780,8 @@ pub enum DeviceCard {
     System,
     Network,
     Sound,
+    /// Sandbox windows: which sandboxes may draw on this screen and how, the docked one first (the dock's way to it).
+    Screen,
 }
 
 impl DeviceCard {
@@ -776,6 +790,7 @@ impl DeviceCard {
             "system" => Some(DeviceCard::System),
             "network" => Some(DeviceCard::Network),
             "sound" => Some(DeviceCard::Sound),
+            "screen" => Some(DeviceCard::Screen),
             _ => None,
         }
     }
@@ -785,6 +800,7 @@ impl DeviceCard {
             DeviceCard::System => "system",
             DeviceCard::Network => "network",
             DeviceCard::Sound => "sound",
+            DeviceCard::Screen => "screen",
         }
     }
 }
@@ -1173,9 +1189,12 @@ pub fn parse_link(url: &str, source: Source) -> Option<Link> {
             sandbox_id: get("sandbox").filter(|id| is_sandbox_id(id))?,
         }),
         "setup-stop" => None,
-        "roster" if source.is_app() => {
-            roster_of(&get("list")?, get("account").as_deref()).map(Link::Roster)
-        }
+        "roster" if source.is_app() => roster_of(
+            &get("list")?,
+            get("account").as_deref(),
+            get("docked").as_deref(),
+        )
+        .map(Link::Roster),
         "roster" => None,
         "badge" if source.is_app() => badge_of(get).map(Link::Badge),
         "badge" => None,
@@ -1450,6 +1469,21 @@ mod tests {
                 card: Some(DeviceCard::Sound)
             }))
         );
+        // The dock's way to the card that says which sandbox is in it.
+        assert_eq!(
+            parse_link("intentic://shell?open=device&card=screen", Source::External),
+            Some(Link::Shell(ShellTarget::Device {
+                card: Some(DeviceCard::Screen)
+            }))
+        );
+        for card in [
+            DeviceCard::System,
+            DeviceCard::Network,
+            DeviceCard::Sound,
+            DeviceCard::Screen,
+        ] {
+            assert_eq!(DeviceCard::of(card.word()), Some(card));
+        }
         assert_eq!(
             parse_link(
                 "intentic://shell?open=sandbox&id=box_2&at=agents",
@@ -2172,6 +2206,7 @@ mod tests {
                         image: None,
                     },
                 ],
+                docked: None,
             }))
         );
         // A sign-out empties it.
@@ -2211,6 +2246,7 @@ mod tests {
                     image: Some("https://lh3.example.com/a.png".into()),
                 }),
                 sandboxes: Vec::new(),
+                docked: None,
             }))
         );
         assert!(matches!(
@@ -2280,6 +2316,45 @@ L"}"#,
         ] {
             assert_eq!(logos(&row(&not_kept)), Some(vec![None, None]), "{not_kept}");
         }
+    }
+
+    /// The sandbox in Intentic OS's dock rides beside the list by its platform id. Absent, nothing is docked: the reader
+    /// took it off, and the roster kept replaces the one that named it. An id out of shape goes alone, the list with it
+    /// staying, like a row's logo.
+    #[test]
+    fn the_docked_sandbox_rides_with_the_list_and_goes_alone_when_out_of_shape() {
+        let json = r#"[{"id":"cm9x_01","name":"Shop","place":"own","shared":false}]"#;
+        let docked = |link: &str| match parse_link(link, APP) {
+            Some(Link::Roster(roster)) => Some((roster.sandboxes.len(), roster.docked)),
+            _ => None,
+        };
+        assert_eq!(
+            docked(&format!("{}&docked=cm9x_01", roster_link(json))),
+            Some((1, Some("cm9x_01".to_string())))
+        );
+        assert_eq!(docked(&roster_link(json)), Some((1, None)));
+        for out_of_shape in ["", "..%2Fbox", "a%20b", "box%3Bexec", &"b".repeat(65)] {
+            assert_eq!(
+                docked(&format!("{}&docked={out_of_shape}", roster_link(json))),
+                Some((1, None)),
+                "{out_of_shape}"
+            );
+        }
+        // Kept in `roster.json` with the rest, and left out of it when nothing is docked.
+        let Some(Link::Roster(roster)) =
+            parse_link(&format!("{}&docked=cm9x_01", roster_link(json)), APP)
+        else {
+            panic!("a roster");
+        };
+        let written = serde_json::to_value(&roster).unwrap();
+        assert_eq!(written["docked"], "cm9x_01");
+        assert_eq!(serde_json::from_value::<Roster>(written).unwrap(), roster);
+        let undocked = serde_json::to_value(Roster::default()).unwrap();
+        assert!(undocked.get("docked").is_none());
+        assert_eq!(
+            serde_json::from_value::<Roster>(undocked).unwrap().docked,
+            None
+        );
     }
 
     /// One row the switcher could not draw honestly drops the list, rather than listing the rest as all of them.

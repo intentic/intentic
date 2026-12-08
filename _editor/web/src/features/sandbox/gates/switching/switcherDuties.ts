@@ -8,6 +8,7 @@ import { rememberedAccount } from "../../../../client/directory/deviceDirectory"
 import { SANDBOX_LIST_KEY, useSandbox } from "../../../../client/sandbox/useSandbox";
 import { hereIn, page } from "../../../../lib/routes/links";
 import { queryClient } from "../../../../lib/queryPersistence";
+import { dockedSandbox } from "../../../../models/home/dockedSandbox";
 import { masterRail } from "../../../../models/home/masterRail";
 import { arrangedSandboxes, sandboxOrder } from "../../../../models/home/sandboxOrder";
 import { restartWaiting } from "../../../../models/sandbox/live/sandboxRestart";
@@ -92,13 +93,15 @@ export function useSwitcherDuties(): SwitcherDuties {
                         return image === undefined ? row : { ...row, image };
                     }),
                     user.value === null ? undefined : { email: user.value.email, name: user.value.name, image: user.value.image },
+                    // The sandbox Intentic OS's dock holds, whose windows the app keeps where the reader is.
+                    dockedSandbox.value,
                 ] as const,
-            ([rows, account]) => {
+            ([rows, account, docked]) => {
                 const listed = queryClient.getQueryState(SANDBOX_LIST_KEY)?.status === `success`;
                 if (rows.length === 0 && account !== undefined && !listed) {
                     return;
                 }
-                announceDesktopRoster(rows, account);
+                announceDesktopRoster(rows, account, docked);
             },
             { immediate: true },
         );

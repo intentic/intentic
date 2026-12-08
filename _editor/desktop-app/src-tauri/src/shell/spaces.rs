@@ -418,7 +418,8 @@ fn last_roster() -> &'static Mutex<Roster> {
 /// A sandbox window joins its sandbox's Space, trusted or not. Its security context is supplied by sway, never inferred
 /// from its title or app_id alone. The rules it is held to (an ordinary sandbox's never fullscreen, closed when its
 /// sandbox may not draw) are the screen service's, which hands its sandbox the socket (`ic os screen serve`); this only
-/// places it.
+/// places it. The sandbox in the dock (`roster.docked`) is the exception: the reader keeps it at hand to start its apps
+/// from whatever Space they are in, so its windows stay on the Space sway opened them on, the one on screen.
 fn sandbox_commands(event: &Value, roster: &Roster, local: &Value) -> Vec<String> {
     let window = &event["container"];
     if intentic_sway_ipc::sandbox_tier(window).is_none() {
@@ -431,7 +432,8 @@ fn sandbox_commands(event: &Value, roster: &Roster, local: &Value) -> Vec<String
     // Sway reports the security context's app_id as sandbox_app_id. The ordinary app_id is client-controlled.
     let platform = window["sandbox_app_id"]
         .as_str()
-        .and_then(|slug| platform_of(slug, local));
+        .and_then(|slug| platform_of(slug, local))
+        .filter(|platform| roster.docked.as_deref() != Some(*platform));
     if matches!(event["change"].as_str(), Some("new" | "app_id")) {
         if let Some(index) =
             platform.and_then(|platform| roster.sandboxes.iter().position(|s| s.id == platform))
@@ -649,6 +651,7 @@ mod tests {
                 shared: false,
                 image: None,
             }],
+            docked: None,
         }
     }
 
@@ -703,6 +706,46 @@ mod tests {
         assert_eq!(
             sandbox_commands(&missing_context, &roster(), &local),
             Vec::<String>::new()
+        );
+    }
+
+    /// The docked sandbox's windows open where the reader is and stay there; every other sandbox's still go home.
+    #[test]
+    fn the_docked_sandboxs_windows_stay_on_the_space_on_screen() {
+        let event = |slug: &str| json!({"change":"new","container":{"id":42,"sandbox_engine":"dev.intentic.sandbox","sandbox_app_id":slug}});
+        let local =
+            json!([{"slug":"work","platformId":"box-a"},{"slug":"lab","platformId":"box-b"}]);
+        let mut docked = roster();
+        docked.sandboxes.push(RosterEntry {
+            id: "box-b".into(),
+            name: "Lab".into(),
+            place: "own".into(),
+            shared: false,
+            image: None,
+        });
+        docked.docked = Some("box-a".into());
+        assert_eq!(
+            sandbox_commands(&event("work"), &docked, &local),
+            Vec::<String>::new()
+        );
+        assert_eq!(
+            sandbox_commands(&event("lab"), &docked, &local),
+            vec!["[con_id=42] move container to workspace \"2:Lab\""]
+        );
+        // Taken off the dock, it goes home again.
+        docked.docked = None;
+        assert_eq!(
+            sandbox_commands(&event("work"), &docked, &local),
+            vec!["[con_id=42] move container to workspace \"1:My work  exec bad\""]
+        );
+        // Only sway's word for whose a window is counts: one that merely names the docked sandbox in its app id goes
+        // nowhere, as before.
+        let mut impostor = event("lab");
+        impostor["container"]["app_id"] = json!("work");
+        docked.docked = Some("box-a".into());
+        assert_eq!(
+            sandbox_commands(&impostor, &docked, &local),
+            vec!["[con_id=42] move container to workspace \"2:Lab\""]
         );
     }
 
@@ -807,6 +850,19 @@ mod tests {
                 "[con_id=42] move container to workspace \"1:My work  exec bad\"",
                 "[con_id=43] move container to workspace \"1:My work  exec bad\""
             ]
+        );
+        // Docked, its windows are left where they are, tiled or floating.
+        let docked = Roster {
+            docked: Some("box-a".into()),
+            ..roster()
+        };
+        assert_eq!(
+            tree_commands(
+                &tree,
+                &docked,
+                &json!([{"slug":"work","platformId":"box-a"}])
+            ),
+            Vec::<String>::new()
         );
     }
 

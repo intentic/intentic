@@ -21,7 +21,14 @@
      under it ran into the bar's foot, a lifted plate with its name and then the rail's picked-tile wash were all a
      background too many.) A press on the sandbox open opens its settings, as its logo at the rail's top does where there
      is one, and a press on This computer while there opens its own page, Devices; a press on another moves the screen to
-     its Space, as Super+N does.
+     its Space, as Super+N does. The way to add one is there in This computer's own window too, where it sets up a folder
+     of this computer the way Home's does (2026-12-08, the owner: no + "when I'm in 'this computer' view").
+     A SANDBOX TILE CARRIES TO THE DOCK (2026-12-08, the owner: "dock one of sandboxes to the MacOS style bottom dock, by
+     dragging and dropping sandbox from top bar"): dragged down, its logo lifts off and follows the pointer, and let go on
+     the dock at the screen's foot it becomes the sandbox kept there (osDock.ts, OsDock.vue). Its tile's menu (a right
+     press, or Shift+F10) keeps it there or takes it off from a keyboard. The tile stays in the bar either way: the bar
+     is where the screen goes, the dock what is kept at hand. This computer's own window draws no dock, so its tiles carry
+     nothing.
      Each carries what waits for its reader there as a small count in its tile's upper right corner, and whether it is
      awake as a dot in its lower right (components/rail/SandboxPresenceDot.vue: green awake, pulsing while its agents work,
      nothing asleep), both never dimmed and inside the tile: the strip scrolls, so it clips whatever stands out of a tile,
@@ -33,27 +40,26 @@
      In the middle the day and the time, and before them, while a sandbox's window has the keyboard, that sandbox's logo
      and name, as the compositor attests it: a sandbox the owner trusts with their own apps draws windows with no frame
      and no title, so the bar says whose window is being typed into (2026-12-07); an ordinary sandbox's in its frame's
-     amber. Ctrl+Alt+Delete brings this bar back over any window. On the right first the apps mark, which opens the
-     launcher under it: the apps every sandbox on this computer may show on its screen, each marked with its sandbox
-     (OsLauncher.vue, 2026-12-07). Then, quiet, what this computer is doing (an update ready, the network,
-     the sound, the battery), each a press of its own, and nothing until the app has said any; then the account. A press
+     amber. Ctrl+Alt+Delete brings this bar back over any window. On the right, quiet, what this computer is doing (an
+     update ready, the network, the sound, the battery), each a press of its own, and nothing until the app has said any; then the account. A press
      opens that sign's small panel right under it, where what it says is changed (the networks to join, the volume and
      the speakers, the battery's level, the restart into the update), lit while it is up and put away by Escape, a press
      elsewhere or the same sign again; the app draws it, since this page can change no setting (osShell.ts
      `openOsPanel`). An app from before opens This computer at the sign's card instead. (2026-12-03, the owner: as one
      press target, the pointer on the network lit the sound beside it too. 2026-12-06: a full-screen view for the
      network or the sound was too much, "a neat overlay" instead; the account keeps its own panel.)
-     The launcher, the signs' panels and the account's menu are one set, as a desktop's top bar's are (osBarPanels.ts):
+     The signs' panels and the account's menu are one set, as a desktop's top bar's are (osBarPanels.ts):
      one up at a time, the pointer moving a pressed one from mark to mark, and no hint anywhere on the page but on the
      panel while one is up. (2026-12-07, the owner: a sign's hint drawn under the open sound panel.) -->
 <script setup lang="ts">
 import { localPath } from "@intentic/sandbox-contract/app-routes";
 import type { TooltipValue } from "@intentic/ui";
-import { SandboxLogo, ui } from "@intentic/ui";
+import { ContextMenu, SandboxLogo, ui } from "@intentic/ui";
 import { formatClock, formatWeekdayDayMonth } from "@intentic/ui/format";
 import Icon from "@intentic/ui/icon";
 import { useT } from "@intentic/ui/i18n";
 import { type IntenticOsPanel, IntenticOsPanelSchema } from "@intentic/sandbox-contract/schemas/intentic-os";
+import type { MenuItem } from "primevue/menuitem";
 import { computed, onBeforeMount, onScopeDispose, onUnmounted, ref, shallowRef, watch } from "vue";
 import { useRouter } from "vue-router";
 import { localFace } from "../../app/environments/local";
@@ -62,7 +68,7 @@ import { useSandbox } from "../../client/sandbox/useSandbox";
 import { fadedPresence, presenceOf, type SandboxPresence } from "../../client/sandbox/wake/sandboxPresence";
 import SandboxPresenceDot from "../../components/rail/SandboxPresenceDot.vue";
 import { presenceNote } from "../../features/sandbox/gates/switcherRows";
-import { recordedUntilListed } from "../../features/sandbox/gates/switcherPlace";
+import { recordedUntilListed, useFolderPlace } from "../../features/sandbox/gates/switcherPlace";
 import { openSandboxSettings, useSwitcherDuties } from "../../features/sandbox/gates/switching/switcherDuties";
 import { useSandboxAttention } from "../../features/sandbox/overview/sandboxAttention";
 import { arrangedSandboxes } from "../../models/home/sandboxOrder";
@@ -70,9 +76,11 @@ import { useHomeAttention } from "../../models/home/useHomeAttention";
 import { onDesktop, useOsHome } from "../../features/home/osDesktop";
 import { ADD_SANDBOX_HOME_PATH, requestAddSandbox, useAddsOnHome, warmAddSandbox } from "../../models/sandbox/addSandbox";
 import ViewBadgeChip from "../../workbench/views/ViewBadgeChip.vue";
+import SortableLift from "../../components/sortable/SortableLift.vue";
+import { dockedSandbox, dockSandbox, undockSandbox } from "../../models/home/dockedSandbox";
 import AccountPanel from "../AccountPanel.vue";
-import OsLauncher from "./OsLauncher.vue";
 import { provideOsBarPanels } from "./osBarPanels";
+import { dockCarry, pressToDock } from "./osDock";
 import {
     OS_SIGN_CARD,
     openDesktopSpace,
@@ -158,6 +166,31 @@ const pressThisComputer = (): void => {
     openThisComputerSpace();
 };
 
+// CARRIED TO THE DOCK (osDock.ts): a tile dragged off the bar lifts and follows the pointer to the screen's foot, where
+// letting go keeps that sandbox at hand. Not in This computer's own window, which draws no dock. The same from the tile's
+// menu, for a keyboard and for taking it off again.
+const docks = !local;
+const lifted = computed(() => (dockCarry.value === undefined ? undefined : boxes.value.find((box) => box.id === dockCarry.value?.id)));
+const tileMenu = ref<{ show: (event: Event) => void }>();
+const menuBox = ref<string>();
+const tileMenuItems = computed<MenuItem[]>(() => {
+    const id = menuBox.value;
+    if (id === undefined) {
+        return [];
+    }
+    return dockedSandbox.value === id
+        ? [{ label: t(`shell.os.dock.remove`), command: undockSandbox }]
+        : [{ label: t(`shell.os.dock.keep`), command: () => dockSandbox(id) }];
+});
+const openTileMenu = (event: Event, id: string): void => {
+    if (!docks) {
+        return;
+    }
+    event.preventDefault();
+    menuBox.value = id;
+    tileMenu.value?.show(event);
+};
+
 const tipOf = (box: BarBox, index: number): TooltipValue => {
     const count = waitingFor(box.id);
     const parts = [
@@ -183,14 +216,23 @@ const press = (box: BarBox): void => {
     openSandboxSpace(box.id);
 };
 
-// Made from the desktop, its dialog stands over the desktop, and putting it away leaves the reader there.
+// Made from the desktop, its dialog stands over the desktop, and putting it away leaves the reader there. In This
+// computer's window, its own (switcherPlace.ts): the new sandbox's page in that window, or the sign-in first while nobody
+// is signed in, as the + on its rail does off this screen. (2026-12-08, the owner: This computer's bar had no + at all.)
+const place = local ? useFolderPlace() : undefined;
 const addsOnHome = useAddsOnHome();
-const add = (): void =>
+const add = (): void => {
+    if (place !== undefined) {
+        place.addSandbox();
+        return;
+    }
     requestAddSandbox(
         user.value !== null,
         addsOnHome(),
         (to) => void router.push(onTheDesktop.value && to === ADD_SANDBOX_HOME_PATH ? onDesktop(to) : to),
     );
+};
+const addLabel = computed(() => (place?.signedOut.value === true ? t(`local.placeSwitcher.putAgentsToWork`) : t(`sandbox.words.addSandbox`)));
 
 const now = useMinuteClock();
 const day = computed(() => formatWeekdayDayMonth(now.value));
@@ -256,8 +298,8 @@ const pressSign = (sign: OsSign, event: MouseEvent): void => {
     askFor(sign.id, event.currentTarget as HTMLElement);
 };
 
-// The bar's panels as one (osBarPanels.ts): each sign's, the app's to draw, beside the launcher and the account's menu,
-// which join from their own components. Always pressed: nothing raises one but a press or the pointer moving a pressed one.
+// The bar's panels as one (osBarPanels.ts): each sign's, the app's to draw, beside the account's menu, which joins from
+// its own component. Always pressed: nothing raises one but a press or the pointer moving a pressed one.
 const barPanels = provideOsBarPanels();
 if (panels) {
     for (const id of IntenticOsPanelSchema.options) {
@@ -322,8 +364,11 @@ if (panels) {
                 class="os-bar-tile group relative flex shrink-0 items-center justify-center rounded-md"
                 :aria-label="labelOf(box)"
                 :aria-current="box.id === current ? `true` : undefined"
-                v-tooltip.bottom="tipOf(box, index)"
+                v-tooltip.bottom="dockCarry === undefined && tipOf(box, index)"
+                @pointerdown="docks && pressToDock($event, box.id)"
                 @click="press(box)"
+                @contextmenu="openTileMenu($event, box.id)"
+                @keydown.shift.f10="openTileMenu($event, box.id)"
             >
                 <!-- The logo alone is dimmed, so the count and the dot beside it keep their full colour. -->
                 <span
@@ -342,11 +387,11 @@ if (panels) {
                 <SandboxPresenceDot :presence="box.presence" class="os-bar-presence" />
             </button>
             <button
-                v-if="!local"
                 type="button"
                 class="icon-rail-tile flex shrink-0 items-center justify-center rounded-md text-muted transition-colors hover:bg-overlay hover:text-content"
-                :aria-label="t(`sandbox.words.addSandbox`)"
-                v-tooltip.bottom="t(`sandbox.words.addSandbox`)"
+                :aria-label="addLabel"
+                v-tooltip.bottom="addLabel"
+                data-os-add-sandbox
                 @pointerenter="warmAddSandbox"
                 @focus="warmAddSandbox"
                 @click="add"
@@ -377,9 +422,6 @@ if (panels) {
             </time>
         </div>
         <div class="flex items-center gap-1 justify-self-end">
-            <!-- The apps every sandbox on this computer may show on its screen, under one mark (OsLauncher.vue). Not in This
-                 computer's own window, which reaches no sandbox's daemon. -->
-            <OsLauncher v-if="!local" :current="current" />
             <!-- This computer's state, a press for each sign, which opens its small panel under it, where it is changed, and
                  is lit while that is up. Nothing until the app has said anything: This computer's own way is on the left. -->
             <div v-if="signs.length > 0" class="flex items-center" role="group" :aria-label="t(`sandbox.sandboxSwitcher.thisComputer`)">
@@ -415,6 +457,15 @@ if (panels) {
                 <AccountPanel place="bar" />
             </span>
         </div>
+        <!-- The tile carried to the dock, held above the screen: the sandbox's logo on the bar's own ground. -->
+        <SortableLift :box="dockCarry?.lift">
+            <span v-if="lifted" class="flex size-full items-center justify-center overflow-hidden rounded-md bg-card shadow-xl ring-1 ring-line-strong">
+                <span class="icon-rail-picture flex items-center justify-center overflow-hidden rounded">
+                    <SandboxLogo :image="lifted.image" :name="lifted.name" />
+                </span>
+            </span>
+        </SortableLift>
+        <ContextMenu ref="tileMenu" :model="tileMenuItems" :min-width="11" />
     </header>
 </template>
 

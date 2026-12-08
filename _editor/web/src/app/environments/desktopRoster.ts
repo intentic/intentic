@@ -92,12 +92,20 @@ const rosterAccount = (account: DesktopRosterAccount): SentAccount | undefined =
     return sent;
 };
 
-export const desktopRosterLink = (entries: readonly DesktopRosterEntry[], account?: DesktopRosterAccount): string => {
+/**
+ * The link, with `docked` the sandbox Intentic OS's dock holds on this screen (shell/os/osDock.ts) when it holds one and
+ * the app takes it (`osDock`): the app leaves that sandbox's windows where the reader is (its shell/spaces.rs). Left out,
+ * nothing is docked; an id out of shape is left out too, since the app would drop it.
+ */
+export const desktopRosterLink = (entries: readonly DesktopRosterEntry[], account?: DesktopRosterAccount, docked?: string): string => {
     const rows = withinImageBudget(entries.map(rosterRow).filter((row): row is DesktopRosterEntry => row !== undefined));
     const params = new URLSearchParams({ list: JSON.stringify(rows) });
     const signedIn = account === undefined ? undefined : rosterAccount(account);
     if (signedIn !== undefined) {
         params.set(`account`, JSON.stringify(signedIn));
+    }
+    if (docked !== undefined && ROSTER_ID.test(docked)) {
+        params.set(`docked`, docked);
     }
     return `intentic://roster?${params.toString()}`;
 };

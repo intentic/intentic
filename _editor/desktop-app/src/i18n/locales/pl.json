@@ -531,6 +531,8 @@
             "switch": "Pozwól {name} pokazywać okna na tym ekranie",
             "ownApps": "Działa jak moje własne aplikacje",
             "ownAppsSwitch": "Pozwól {name} działać jak Twoje własne aplikacje",
+            "docked": "W Twoim docku: jego aplikacje otwierają się tam, gdzie akurat jesteś",
+            "makeNative": "Niech działa jak moje własne aplikacje",
             "controllers": "Kontrolery do gier",
             "controllersSwitch": "Pozwól {name} używać kontrolerów do gier tego komputera",
             "machines": "Uruchamianie maszyn wirtualnych",

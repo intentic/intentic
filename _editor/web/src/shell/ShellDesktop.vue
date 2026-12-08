@@ -64,6 +64,8 @@ import SandboxGate from "../features/sandbox/gates/SandboxGate.vue";
 import SandboxSwitcher from "../features/sandbox/gates/SandboxSwitcher.vue";
 import { useT } from "@intentic/ui/i18n";
 import OsBar from "./os/OsBar.vue";
+import OsDock from "./os/OsDock.vue";
+import { useDockedBox } from "./os/osDock";
 import { osShell } from "./os/osShell";
 import { useOsHome } from "../features/home/osDesktop";
 import { useAuth } from "../client/auth/useAuth";
@@ -92,6 +94,10 @@ const sandboxApps = computed(() => !os || (user.value !== null && activeSandboxI
 const osHome = useOsHome();
 const desktop = computed(() => osHome.value === `desktop`);
 const nothingOpen = computed(() => osHome.value !== undefined);
+// THE DOCK (os/OsDock.vue) floats over the wallpaper; over a page the frame gives it a strip of its own material at the
+// screen's foot, so it never covers what the page ends with, as a Mac's windows stop above its dock.
+const docked = os ? useDockedBox() : undefined;
+const dockRoom = computed(() => docked?.value !== undefined && !nothingOpen.value);
 
 // The hover: the name alone, or the name as a card's headline over what the tile is carrying. A warning or danger badge
 // lends the headline its dot, since that tone marks a standing state rather than a count.
@@ -323,7 +329,7 @@ useGettingStarted();
     <div
         ref="shellEl"
         class="shell grid h-screen overflow-hidden bg-canvas text-content"
-        :class="{ 'shell-os': os, 'shell-os-desktop': desktop, 'shell-os-space': osHome === `space` }"
+        :class="{ 'shell-os': os, 'shell-os-desktop': desktop, 'shell-os-space': osHome === `space`, 'shell-os-docked': dockRoom }"
         :style="railStyle"
     >
         <!-- The one rail. Unrolled, its tiles are the sandboxes and its sections are in the bookmark (rail/MasterRail.vue);
@@ -479,6 +485,9 @@ useGettingStarted();
         <OsBar v-if="os">
             <template #signIn><OsSignIn /></template>
         </OsBar>
+        <!-- The dock at the screen's foot, and over a page the frame's strip it stands on. -->
+        <div v-if="dockRoom" class="os-dock-strip bg-card" style="grid-area: dock" aria-hidden="true"></div>
+        <OsDock v-if="os" />
 
         <!-- The right-hand column: things opened beside the section, and the chat, unless it is in a window of its own. -->
         <SidePanel v-if="sideShown && !nothingOpen" v-show="sideColumnShown" />
@@ -557,6 +566,16 @@ useGettingStarted();
     grid-template-areas:
         "bar"
         "workspace";
+}
+
+/* With a sandbox in the dock, over a page: a strip at the screen's foot for it, the frame's own material (os/OsDock.vue,
+   whose tile, padding and gap make these 4rem). On the wallpaper the dock floats instead. */
+.shell-os-docked {
+    grid-template-rows: auto minmax(0, 1fr) calc(4rem / var(--ui-text-scale));
+    grid-template-areas:
+        "bar bar bar"
+        "rail workspace side"
+        "dock dock dock";
 }
 
 /* The rail's own rules (tiles, glyphs, marks, bands) are the shared stylesheet's, shell/rail/iconRail.css. */

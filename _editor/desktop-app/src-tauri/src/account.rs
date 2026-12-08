@@ -560,8 +560,8 @@ pub fn session_of(status: u16, body: &str) -> Session {
 
 /// The roster once `session` is taken as who is signed in. Someone keeps the sandboxes listed when they are the person
 /// the roster already named, or when it named nobody (a folder's own sandbox listed the moment it was made, before the
-/// workspace said who); a different person starts with none of the last one's. Nobody is an empty roster, as a
-/// sign-out leaves it. Unknown changes nothing. Pure.
+/// workspace said who); a different person starts with none of the last one's, and nothing in their dock. Nobody is an
+/// empty roster, as a sign-out leaves it. Unknown changes nothing. Pure.
 pub fn roster_with(
     roster: crate::setup_link::Roster,
     session: &Session,
@@ -574,9 +574,15 @@ pub fn roster_with(
                 .account
                 .as_ref()
                 .is_none_or(|held| held.email.eq_ignore_ascii_case(&account.email));
+            let (sandboxes, docked) = if same {
+                (roster.sandboxes, roster.docked)
+            } else {
+                (Vec::new(), None)
+            };
             crate::setup_link::Roster {
                 account: Some(account.clone()),
-                sandboxes: if same { roster.sandboxes } else { Vec::new() },
+                sandboxes,
+                docked,
             }
         }
     }
@@ -991,6 +997,7 @@ mod tests {
         let announced = Roster {
             account: Some(ada()),
             sandboxes: vec![listed("shop")],
+            docked: Some("shop".into()),
         };
         // The same person: their sandboxes stay, their name as the platform says it now.
         let renamed = crate::setup_link::RosterAccount {
@@ -1002,21 +1009,24 @@ mod tests {
             Roster {
                 account: Some(renamed),
                 sandboxes: vec![listed("shop")],
+                docked: Some("shop".into()),
             }
         );
         // Nobody named yet, and a folder's own sandbox listed the moment it was made: kept.
         let unnamed = Roster {
             account: None,
             sandboxes: vec![listed("mine")],
+            docked: None,
         };
         assert_eq!(
             roster_with(unnamed, &Session::Someone(ada())),
             Roster {
                 account: Some(ada()),
                 sandboxes: vec![listed("mine")],
+                docked: None,
             }
         );
-        // Someone else: none of the last person's sandboxes.
+        // Someone else: none of the last person's sandboxes, and none in their dock.
         let bo = crate::setup_link::RosterAccount {
             email: "bo@example.com".into(),
             name: None,
@@ -1027,6 +1037,7 @@ mod tests {
             Roster {
                 account: Some(bo),
                 sandboxes: Vec::new(),
+                docked: None,
             }
         );
         assert_eq!(

@@ -14612,15 +14612,38 @@
             "volume": "Ton {percent} %",
             "battery": "Akku {percent} %",
             "charging": "Lädt, {percent} %",
-            "apps": "Apps",
-            "appsSearch": "Apps suchen",
-            "appsAsking": "Deine Sandboxes werden nach ihren Apps gefragt…",
-            "appsNoneMayDraw": "Noch darf keine Sandbox auf diesem Computer Fenster auf seinem Bildschirm zeigen. Erlaube es einer unter Dieser Computer, Sandbox-Fenster.",
-            "appsLetDraw": "Dieser Computer öffnen",
-            "appsNone": "Die Sandboxes, die hier Fenster zeigen dürfen, haben keine Apps mit Fenster installiert.",
-            "appsNoMatch": "Keine App passt zu „{query}“.",
-            "appIn": "In {sandbox}",
-            "appDrivable": "ihr Agent kann diesen Browser bedienen"
+            "appDrivable": "ihr Agent kann diesen Browser bedienen",
+            "dock": {
+                "label": "Dock",
+                "labelOf": "Dock: {name}",
+                "empty": "Zieh eine Sandbox hierher, um ihre Apps griffbereit zu haben",
+                "dropHere": "Hier ablegen, um {name} im Dock zu behalten",
+                "letGo": "Loslassen, um {name} im Dock zu behalten",
+                "keep": "Im Dock behalten",
+                "remove": "Aus dem Dock nehmen",
+                "where": {
+                    "here": "Auf diesem Computer: ihre Apps öffnen sich dort, wo du bist",
+                    "elsewhere": "Auf einem anderen Computer: ihre Apps öffnen sich auf dessen Bildschirm",
+                    "notYours": "Mit dir geteilt: ihre Apps startet ihr Eigentümer",
+                    "finding": "Es wird ermittelt, wo sie läuft…"
+                },
+                "agentsOf": "Agenten von {name}",
+                "asking": "Ihre Apps werden abgefragt…",
+                "noApps": "Noch keine Apps mit Fenster installiert",
+                "notYet": "darf hier noch keine Fenster öffnen",
+                "startFailed": "{app} ist nicht gestartet",
+                "setUp": "Einrichten",
+                "setupTitle": "{name} wie einen Teil dieses Computers wirken lassen",
+                "stepWhere": "Ihre Apps öffnen sich dort, wo du bist, nicht in ihrem eigenen Bereich",
+                "stepDraw": "Sie darf Fenster auf diesem Bildschirm öffnen",
+                "stepTrust": "Ihre Fenster verhalten sich wie deine eigenen Apps",
+                "stepTrustNote": "Sie öffnen sich bereit zur Eingabe, dürfen den Bildschirm füllen und tragen keinen bernsteinfarbenen Rahmen. Strg+Alt+Entf holt die Leiste immer zurück.",
+                "onlyYou": "Nur du kannst das einschalten, unter Dieser Computer, Sandbox-Fenster.",
+                "later": "Nicht jetzt",
+                "openSetup": "Sandbox-Fenster öffnen",
+                "done": "Erledigt",
+                "toDo": "Noch nicht"
+            }
         }
     },
     "terminal": {
