@@ -493,7 +493,7 @@ watch([accessKnown, () => route.query[`provider`]], settleArrival);
                     <template #icon><Icon name="search" /></template>
                 </Button>
             </template>
-            <div role="group" :aria-label="t(`shared.models`)" class="grid grid-cols-[repeat(auto-fill,minmax(6.5rem,1fr))] gap-1">
+            <div role="group" :aria-label="t(`shared.models`)" class="grid grid-cols-[repeat(auto-fill,minmax(5.5rem,1fr))] gap-1">
                 <ProviderTile
                     v-for="tile in tiles"
                     :key="tile"

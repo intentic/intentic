@@ -49,6 +49,8 @@ const corner = computed(() => {
 });
 
 const name = computed(() => (tile === LOCAL_TILE ? t(`connect.providerGrid.local`) : (providerSpec(tile)?.accountLabel ?? tile)));
+const free = computed(() => isFreeTile(tile));
+const label = computed(() => (free.value ? `${name.value} · ${t(`connect.connect.free`)}` : name.value));
 
 // The same four tones a connection row draws, so the tile and the rows behind it agree on what a colour means.
 const DOT = {
@@ -81,24 +83,20 @@ watch(
     <button
         v-tooltip.top="corner?.tip"
         type="button"
-        class="ui-row-select group relative flex aspect-square min-w-0 flex-col items-center justify-center gap-1.5 rounded-xl px-2 py-5"
+        class="ui-row-select group relative flex aspect-square min-w-0 flex-col items-center justify-center gap-1 rounded-xl px-1 py-1.5"
         :class="{ 'ui-row-select-on': selected }"
+        :aria-label="label"
         :aria-pressed="selected"
         :aria-controls="controls"
         :aria-description="corner?.said"
         @click="emit(`select`)"
     >
-        <div v-if="isFreeTile(tile)" class="absolute inset-x-1.5 top-1.5 h-4">
-            <span :class="toneWash(`success`, `absolute left-0 top-0 rounded px-1 text-[0.6rem] font-medium leading-4`)">{{
-                t(`connect.connect.free`)
-            }}</span>
-        </div>
         <span v-if="corner" class="absolute right-1.5 top-1.5 flex size-4 items-center justify-center text-xs text-accent" aria-hidden="true">
             <Icon :name="corner.icon" />
         </span>
         <!-- The mark itself, no plate: the provider's logo is what the tile is recognised by. -->
         <span
-            class="relative flex shrink-0 items-center justify-center px-1.5 py-1 text-3xl"
+            class="relative flex shrink-0 items-center justify-center px-1 py-0.5 text-3xl"
             :class="selected ? `text-content` : `text-muted group-hover:text-content`"
         >
             <Icon v-if="tile === LOCAL_TILE" name="cpu" />
@@ -110,9 +108,14 @@ watch(
                 aria-hidden="true"
             />
         </span>
-        <span class="w-full truncate text-center text-xs font-medium leading-tight" :class="selected ? `text-content` : `text-muted`">{{
-            name
-        }}</span>
+        <span class="flex w-full min-w-0 flex-wrap items-center justify-center gap-x-0.5 gap-y-0.5 text-center">
+            <span class="line-clamp-2 min-w-0 break-words text-xs font-medium leading-tight" :class="selected ? `text-content` : `text-muted`">{{
+                name
+            }}</span>
+            <span v-if="free" :class="toneWash(`success`, `shrink-0 rounded px-0.5 text-[0.6rem] font-medium leading-4`)">{{
+                t(`connect.connect.free`)
+            }}</span>
+        </span>
         <!-- The line sits on the square's bottom edge, out of the flow: a sign-in starting must not grow the tile and shove the
              whole grid and the panel under it down, then up again when it landed. Its words fade in where they will stand. -->
         <span

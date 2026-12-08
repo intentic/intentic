@@ -61,8 +61,8 @@ export type TileTone = `muted` | `live` | `warning` | `danger`;
 
 /**
  * The one line under a tile's name: what is happening with it. A sign-in found on this computer is a corner badge. How many it holds
- * is the tile's top-right corner (tileCount), not this line. Not the price: "Free" is the tile's own corner label
- * (isFreeTile), so it stays said once the tile holds accounts.
+ * is the tile's top-right corner (tileCount), not this line. Not the price: "Free" is the tile's own label beside
+ * its name (isFreeTile), so it stays said once the tile holds accounts.
  */
 export const tileLine = (_key: TileKey, facts: TileFacts): { readonly text: string; readonly tone: TileTone } | undefined => {
     if (facts.signingIn) {
