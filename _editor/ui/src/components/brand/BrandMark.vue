@@ -87,7 +87,12 @@ const palette = computed(() => brand.value?.palette ?? (drawing.value === undefi
             // Stretched to the container and held square, rather than sized here: the height belongs to
             // whatever sits beside it, and that is in rem, so a pixel written here would be right at one
             // browser font size and wrong at every other.
-            ...(flush ? { width: `auto`, height: `auto`, aspectRatio: `1` } : { width: basePx(size), height: basePx(size) }),
+            // The height is written as 100% rather than left to the stretch: WebKit (WebKitGTK is the desktop
+            // app's webview on Linux, and so Intentic OS's whole screen) sizes a flex item's width from its
+            // content before it stretches it, so the ratio never sees the row's height and the band shrinks to its
+            // glyph, or to nothing behind a logo, which is out of flow. Chromium carries the stretched height
+            // through the ratio either way, so only WebKit needs this.
+            ...(flush ? { width: `auto`, height: `100%`, aspectRatio: `1` } : { width: basePx(size), height: basePx(size) }),
             ...(palette === undefined
                 ? {}
                 : {
