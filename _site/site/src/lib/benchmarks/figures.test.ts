@@ -50,16 +50,17 @@ describe("benchmark figures", () => {
     });
 
     test("every orchestrated build passed all five groups, and every run is counted", () => {
-        expect(figures.c1.ours).toHaveLength(5);
-        expect(figures.c1.claudeCode).toHaveLength(5);
+        expect(figures.c1.ours).toHaveLength(3);
+        expect(figures.c1.claudeCode).toHaveLength(8);
         expect([...figures.c1.ours, ...figures.c1.claudeCode].every((run) => run.passed === 5)).toBe(true);
-        expect(figures.c1.oursMedian.minutes).toBeCloseTo(7.22, 2);
-        expect(figures.c1.claudeCodeMedian.minutes).toBeCloseTo(5.62, 2);
+        expect(figures.c1.oursMedian.minutes).toBeCloseTo(3.81, 2);
+        expect(figures.c1.claudeCodeMedian.minutes).toBeCloseTo(5.57, 1);
+        expect(figures.c1.oursMedian.usd).toBeCloseTo(2.01, 2);
     });
 
     test("the build is named, and its experiment settings are read off its manifest", () => {
         expect(figures.build).toMatchObject({ label: "main at 13b1cb5", after: "1.436.0", experiments: true });
-        expect(figures.build.measured).toEqual({ from: "2026-11-30", to: "2026-12-01" });
+        expect(figures.build.measured).toEqual({ from: "2026-11-30", to: "2026-12-08" });
         expect(figures.agentsMd).toEqual({ obeyed: 6, of: 6 });
     });
 
@@ -97,10 +98,12 @@ describe("benchmark figures", () => {
         ]);
     });
 
-    test("a result's page keeps the test intentic is behind on in view", () => {
+    test("a result's page keeps the orchestrated build in view, marked only when intentic is behind on it", () => {
         const page = resultPage(figures, "hello-tax");
         expect(page.more.tiles.map((tile) => tile.eyebrow)).toEqual(["B3 · Real prompt", "B3 · Cost", "C1 · Orchestrated build"]);
-        expect(page.more.tiles.at(-1)).toMatchObject({ behind: true, figure: { value: 28, suffix: "%" }, href: "/benchmarks/#build" });
+        expect(page.more.tiles.at(-1)).toMatchObject({ behind: false, claim: "faster than Claude Code on an orchestrated build.", href: "/benchmarks/#build" });
+        const slower = { ...figures, c1: { ...figures.c1, oursMedian: { ...figures.c1.oursMedian, minutes: figures.c1.claudeCodeMedian.minutes * 1.28 } } };
+        expect(resultPage(slower, "hello-tax").more.tiles.at(-1)).toMatchObject({ behind: true, figure: { value: 28, suffix: "%" } });
     });
 
     test("the social cards carry the page's figures and parse as the card script reads them", () => {

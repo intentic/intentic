@@ -10,15 +10,15 @@ import type { BenchFigures, BuildRun, FieldBar, FieldStanding, Paired } from "@i
 export const BENCH_RUNS = {
     /** The intentic build whose B1 and B3 the pages lead with. */
     tokens: "2026-12-01-tokens-main",
-    /** The same build's orchestrated builds. */
-    build: "2026-12-01-c1-main",
+    /** The orchestrated builds: main once children think as hard as their lead and briefs quote the task (8 December). */
+    build: "2026-12-08-c1-effort",
     /** The run with Claude Code alone at both versions. Its intentic arm ran without the container's volumes, so every chat
      *  missed the prompt cache (results/README.md); the release's own figures come from the run after the fix. */
     paired: "2026-11-30-tokens-1.436.0",
     /** The published release, measured the same way. */
     release: "2026-11-30-tokens-1.436.0-volumes",
-    /** Claude Code alone on C1: every run there is, five in all. */
-    claudeCodeBuilds: ["2026-11-30-c1-claude-code-1-run", "2026-11-30-c1-claude-code-2-runs", "2026-12-01-c1-claude-code-2-runs"],
+    /** Claude Code alone on C1: every run there is, eight in all, three of them interleaved with the build's own. */
+    claudeCodeBuilds: ["2026-11-30-c1-claude-code-1-run", "2026-11-30-c1-claude-code-2-runs", "2026-12-01-c1-claude-code-2-runs", "2026-12-08-c1-claude-code-3-runs"],
 } as const;
 
 /** What a run's manifest cannot say: how a build is named, and the release it follows while it is in none. */
@@ -30,6 +30,7 @@ interface BuildName {
 const BUILDS = new Map<string, BuildName>([
     ["2026-12-01-tokens-main", { label: "main at 13b1cb5", commit: "13b1cb528a", after: "1.436.0" }],
     ["2026-12-01-c1-main", { label: "main at 13b1cb5", commit: "13b1cb528a", after: "1.436.0" }],
+    ["2026-12-08-c1-effort", { label: "main at fbb2650", commit: "fbb2650b83", after: "1.436.0" }],
     ["2026-11-30-tokens-1.436.0-volumes", { label: "1.436.0" }],
 ]);
 
@@ -232,7 +233,13 @@ export const benchFigures = (files: ReceiptFiles): BenchFigures => {
             real: pair(releaseRows, "B3", total),
             realUsd: pair(releaseRows, "B3", usd),
         },
-        c1: { ours, claudeCode: claudeCodeRuns, oursMedian: medianRun(ours), claudeCodeMedian: medianRun(claudeCodeRuns) },
+        c1: {
+            build: BUILDS.get(BENCH_RUNS.build) ?? { label: BENCH_RUNS.build },
+            ours,
+            claudeCode: claudeCodeRuns,
+            oursMedian: medianRun(ours),
+            claudeCodeMedian: medianRun(claudeCodeRuns),
+        },
         field: { run: field.source.run, published: field.source.published, commit: field.source.commit, ades: field.apps.filter((app) => app.id !== CONTROL).length },
     };
 };

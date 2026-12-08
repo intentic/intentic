@@ -78,7 +78,8 @@ export interface BenchFigures {
     agentsMd: { obeyed: number; of: number };
     /** The published release, for the reader who wants what they would download today. */
     release: { label: string; run: string; hello: Paired; real: Paired; realUsd: Paired };
-    c1: { ours: BuildRun[]; claudeCode: BuildRun[]; oursMedian: BuildRun; claudeCodeMedian: BuildRun };
+    /** The orchestrated build, measured on a build of its own: how the page names that build. */
+    c1: { build: { label: string; commit?: string; after?: string }; ours: BuildRun[]; claudeCode: BuildRun[]; oursMedian: BuildRun; claudeCodeMedian: BuildRun };
     field: { run: string; published: string; commit: string; ades: number };
 }
 
@@ -224,13 +225,27 @@ const tokenSections = (f: BenchFigures) => ({
     },
 });
 
+/** Whether intentic's median C1 run was faster than Claude Code's: the C1 words follow it, so a re-run that loses rewrites them. */
+const c1Faster = (f: BenchFigures): boolean => f.c1.oursMedian.minutes < f.c1.claudeCodeMedian.minutes;
+const c1Cheaper = (f: BenchFigures): boolean => f.c1.oursMedian.usd < f.c1.claudeCodeMedian.usd;
+const allPassed = (f: BenchFigures): boolean => f.c1.oursMedian.passed === 5 && f.c1.claudeCodeMedian.passed === 5;
+
 const buildSection = (f: BenchFigures) => ({
     eyebrow: "C1 · Orchestrated build",
-    heading: "Where we are behind: the orchestrated build.",
-    lede: `Both passed every test group in all ${f.c1.ours.length} runs. intentic took longer and cost more.`,
+    heading:
+        c1Faster(f) && c1Cheaper(f)
+            ? "The orchestrated build: faster and cheaper."
+            : c1Faster(f)
+              ? "The orchestrated build: faster, at a higher cost."
+              : "Where we are behind: the orchestrated build.",
+    lede:
+        `${allPassed(f) ? "Both passed every test group. " : ""}At the median: intentic ${minutes(f.c1.oursMedian.minutes)} and ` +
+        `${dollars(f.c1.oursMedian.usd)}, Claude Code alone ${minutes(f.c1.claudeCodeMedian.minutes)} and ${dollars(f.c1.claudeCodeMedian.usd)}.`,
     tip: {
-        title: "Why, so far",
-        body: "A lead splits four work items across workers and merges them. intentic's workers write more tests and take more steps per item. ADEMark's hidden tests are private, so these runs are graded by our own.",
+        title: "Why",
+        body:
+            "The slowest worker sets the time. intentic's workers think as hard as the lead and get the task in the person's own words, so they start sooner. " +
+            "They write less test code than Claude Code's. Our own tests grade it.",
         link: { label: "Read the grading", href: benchLinks.readme },
     },
     minutesTitle: "Minutes, first request to last token",
@@ -255,11 +270,19 @@ const methodRows = (f: BenchFigures, measured: string): { label: string; value: 
         ? [{ label: "Experiments", value: "Tools loaded on demand and guidance read on demand were on for every conversation. In normal use each is on for half." }]
         : []),
     {
+        label: "C1 build",
+        value: `${f.c1.build.label}${f.c1.build.after === undefined ? "" : `, after ${f.c1.build.after}`}: workers think as hard as the lead, and spawns can quote the task. ADEMark's hidden C1 tests are private, so our own grade these runs.`,
+        href: f.c1.build.commit === undefined ? undefined : benchLinks.commit(f.c1.build.commit),
+    },
+    {
         label: "Claude Code",
         value: `${f.claudeCode.version}, the version intentic runs, alone in a terminal on the same machine. Also ${f.claudeCode.controlVersion}, the version of ADEMark's control.`,
     },
     { label: "Machine", value: "A Linux container. ADEMark's field ran on a Mac mini M4, so absolute counts differ and we compare ratios." },
-    { label: "Runs", value: `Three per arm for B1 and B3, ${f.c1.ours.length} per arm for C1. Medians, and every run published.` },
+    {
+        label: "Runs",
+        value: `Three per arm for B1 and B3. For C1, ${f.c1.ours.length} for intentic and ${f.c1.claudeCode.length} for Claude Code alone, three of them interleaved with intentic's on the same day. Medians, and every run published.`,
+    },
     { label: "AGENTS.md", value: `Reached the agent and was obeyed in ${f.agentsMd.obeyed} of ${f.agentsMd.of} token runs (B4).` },
     { label: "Status", value: "Self-run and not verified by ADEMark. intentic is not in its field: v1 admits only macOS desktop apps." },
 ];
@@ -367,13 +390,17 @@ export const shareableResults = (f: BenchFigures): ShareableResult[] => {
     ];
 };
 
-/** The test intentic is behind on, kept beside the wins on every result page. */
-const behind = (f: BenchFigures) => ({
-    eyebrow: "C1 · Orchestrated build",
-    figure: { value: Math.round((f.c1.oursMedian.minutes / f.c1.claudeCodeMedian.minutes - 1) * 100), suffix: "%" },
-    claim: "slower than Claude Code on an orchestrated build.",
-    href: `${BENCHMARKS_PATH}#build`,
-});
+/** The orchestrated build, kept beside the token results on every result page, marked when intentic is behind on it. */
+const buildTile = (f: BenchFigures) => {
+    const ratio = f.c1.oursMedian.minutes / f.c1.claudeCodeMedian.minutes;
+    return {
+        eyebrow: "C1 · Orchestrated build",
+        figure: { value: Math.abs(Math.round((ratio - 1) * 100)), suffix: "%" },
+        claim: ratio < 1 ? "faster than Claude Code on an orchestrated build." : "slower than Claude Code on an orchestrated build.",
+        href: `${BENCHMARKS_PATH}#build`,
+        behind: ratio >= 1,
+    };
+};
 
 /** The signature every exhibit and card carries, so a screenshot cropped to it still says whose, how and when. */
 export const signature = (measured: string) => ({
@@ -466,12 +493,12 @@ export const resultPage = (f: BenchFigures, id: ResultId) => {
         method: { label: "See how it was measured", href: `${BENCHMARKS_PATH}#${result.anchor}` },
         more: {
             eyebrow: "The whole run",
-            heading: "Every test, including the one we lose.",
+            heading: c1Faster(f) ? "Every test, with every run behind it." : "Every test, including the one we lose.",
             lede: "The same build and method on each of ADEMark's tests, with every run and request log published.",
             action: { label: "Check every receipt", href: `${BENCHMARKS_PATH}#receipts` },
             tiles: [
                 ...results.filter((each) => each.id !== id).map((each) => ({ eyebrow: each.eyebrow, figure: each.figure, claim: each.claim, href: each.path, behind: false })),
-                { ...behind(f), behind: true },
+                buildTile(f),
             ],
         },
     };

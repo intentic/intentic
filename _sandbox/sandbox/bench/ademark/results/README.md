@@ -13,6 +13,8 @@ These are our own runs of ADEMark's prompts, arena, capture addon and scoring co
 | `runs/2026-12-01-tokens-main` | B1 and B3 | main, at the change that landed as `13b1cb5` | 3 per test |
 | `runs/2026-12-01-c1-main` | C1, the orchestrated build | main, at `13b1cb5` | 5 |
 | `runs/2026-11-30-c1-claude-code-1-run`, `runs/2026-11-30-c1-claude-code-2-runs`, `runs/2026-12-01-c1-claude-code-2-runs` | C1 for Claude Code alone, 2.1.332 | none | 1, 2 and 2 |
+| `runs/2026-12-08-c1-effort` | C1, the orchestrated build, after children took their lead's effort and spawns could quote the task | main at `fbb2650` (measured from its dists before it landed) | 3 |
+| `runs/2026-12-08-c1-claude-code-3-runs` | C1 for Claude Code alone, 2.1.332, each run interleaved with one of `2026-12-08-c1-effort`'s | none | 3 |
 
 Every repetition each run made is here. The Intentic arm of `2026-11-30-tokens-1.436.0` ran without the fresh volumes the bench now gives its container (`../../README.md`, "The volumes matter"), so every new chat missed the prompt cache: a "hi" cost $0.26 instead of $0.01. Its rows stay as recorded. The site takes Claude Code alone from that run and Intentic 1.436.0 from `2026-11-30-tokens-1.436.0-volumes`, measured after the fix.
 
@@ -20,6 +22,12 @@ Two things about the main build:
 
 - Its `manifest.json` names a local folder under `dev`: the dists of the checkout that landed as `13b1cb5`, copied into the published image's container (`--dev`, see the bench README).
 - It ran with `toolHotSetHoldout` and `guidanceOnDemandHoldout` at 0, which puts every conversation into both experiments: tools loaded when a turn needs them, and guidance read on demand. In normal use each experiment covers half of conversations.
+
+The site quotes C1 from `2026-12-08-c1-effort`, beside all eight Claude Code runs. Until that build, a subagent whose spawn named no effort ran at extra-high while the lead ran at high, ADEMark's pin, which made `2026-12-01-c1-main` slower and dearer than Claude Code alone; it stays here as recorded. The 8 December runs:
+
+- Each repetition ran in a bench invocation of its own, alternating with Claude Code alone, so both arms met the same load. The machine was short of memory that day, and in one intentic run the sandbox held the children about 20 s before they started.
+- Its `manifest.json` lists every repetition's seed and handoff codes under `repetitions`, and names the local folder of dists under `dev`, as `2026-12-01-c1-main` does.
+- Every experiment's holdout was at 0, which the bench now sets for every run.
 
 ## What a run folder holds
 

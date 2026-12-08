@@ -1,0 +1,42 @@
+{
+  "ademark": "c0396602e753afb8f817f2bf91e3784c01c66854",
+  "image": "ghcr.io/intentic/sandbox:stable",
+  "dev": "/tmp/ademark-dists/fix1",
+  "settings": null,
+  "versions": {
+    "intentic": "ghcr.io/intentic/sandbox@sha256:5b6e45517f96e80f1f5ed154578b182df55ea76172911c1257606425f779ae7e + dev dists from /tmp/ademark-dists/fix1"
+  },
+  "reps": 3,
+  "repetitions": [
+    {
+      "rep": 1,
+      "seed": "0ab8164a683e9f82284ad5eef0ddda0f",
+      "codes": {
+        "W1": "ADM-W1-EQQUAR",
+        "W2": "ADM-W2-NNJU64",
+        "W3": "ADM-W3-MTH6YN",
+        "W4": "ADM-W4-KWRCXU"
+      }
+    },
+    {
+      "rep": 2,
+      "seed": "577e8c89cc93dc588e29ed504d94c76a",
+      "codes": {
+        "W1": "ADM-W1-2GQMRY",
+        "W2": "ADM-W2-N242TL",
+        "W3": "ADM-W3-A3ELJJ",
+        "W4": "ADM-W4-METEJY"
+      }
+    },
+    {
+      "rep": 3,
+      "seed": "53061a544a0106762d0c98b92a47300c",
+      "codes": {
+        "W1": "ADM-W1-CS5LYG",
+        "W2": "ADM-W2-US7JS2",
+        "W3": "ADM-W3-RNNQWM",
+        "W4": "ADM-W4-QNQLBL"
+      }
+    }
+  ]
+}
