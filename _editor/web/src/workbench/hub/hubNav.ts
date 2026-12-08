@@ -23,3 +23,24 @@ export const hubRowSections = (row: HubTab): readonly HubTab[] => row.parts ?? [
 /** The row a section is drawn under, if any row holds it. */
 export const hubRowOf = (rows: readonly HubTab[], slug: string): HubTab | undefined =>
     rows.find((row) => hubRowSections(row).some((section) => section.slug === slug));
+
+/** What the rows a narrow pane does not show have to say, folded into the one mark its section switcher carries. */
+type HubElsewhere = { readonly tone: `info` | `warning` | `danger` } | { readonly running: string };
+
+// Most pressing first: the mark wears the worst of what is waiting, so a broken section is never told as a count.
+const PRESSING = [`danger`, `warning`, `info`] as const;
+
+/**
+ * The news behind the rows other than the open one: the most pressing tone among their chips, else the first run in
+ * flight behind one of them, else nothing. A neutral count is an inventory with nothing owed, so it raises no mark.
+ */
+export const hubNewsElsewhere = (rows: readonly HubTab[], openSlug: string | undefined): HubElsewhere | undefined => {
+    const others = rows.filter((row) => row.slug !== openSlug).flatMap((row) => (row.badge === undefined ? [] : [row.badge]));
+    const owed = new Set(others.filter((badge) => (badge.count ?? 0) > 0 || badge.mark !== undefined).map((badge) => badge.tone ?? `info`));
+    const tone = PRESSING.find((each) => owed.has(each));
+    if (tone !== undefined) {
+        return { tone };
+    }
+    const running = others.find((badge) => badge.running !== undefined)?.running;
+    return running === undefined ? undefined : { running };
+};

@@ -14387,6 +14387,7 @@
         },
         "hubLayout": {
             "backTo": "Back to {title}",
+            "elsewhere": "News elsewhere",
             "sections": "Sections"
         },
         "hubWork": {

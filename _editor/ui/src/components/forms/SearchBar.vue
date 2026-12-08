@@ -103,7 +103,7 @@ const onBoxDown = (event: MouseEvent): void => {
 
 // The shortcut reaches the field from anywhere on the page, as `/` does on most sites with one search. Never from a
 // field or an open overlay, which own their keys, and never with a modifier, which is someone's chord.
-// A layout that mounts the same search twice (a hub's rail and its narrow strip) answers once, from the one on screen.
+// A layout that mounts the same search twice (a hub's rail and its narrow pane's row) answers once, from the one on screen.
 const onPageKey = (event: KeyboardEvent): void => {
     if (event.key !== shortcut || event.ctrlKey || event.metaKey || event.altKey || isTypingTarget(event.target) || isOverlayTarget(event.target)) {
         return;

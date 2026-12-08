@@ -14387,6 +14387,7 @@
         },
         "hubLayout": {
             "backTo": "Volver a {title}",
+            "elsewhere": "Hay novedades",
             "sections": "Secciones"
         },
         "hubWork": {

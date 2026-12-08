@@ -14387,6 +14387,7 @@
         },
         "hubLayout": {
             "backTo": "Zurück zu {title}",
+            "elsewhere": "Neues anderswo",
             "sections": "Bereiche"
         },
         "hubWork": {

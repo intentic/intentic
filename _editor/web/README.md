@@ -612,6 +612,12 @@ flowchart LR
   corner (`FloatingAction`): New agent on the board, upload in the file tree. The review's Land button sits under the
   Changes tab instead of in the header. _2026-09-29: an index page, not a strip of section chips wrapping above
   every section. With extensions installed that strip was seventeen chips over every page of the sandbox hub._
+- **A hub in a narrow pane.** On a desktop whose pane is too narrow for the hub's rail beside the page (under 48rem, as
+  beside a docked chat), the rail folds to the row it has picked: one control names the open section, in the rail's
+  raised look with a chevron, and opens the rail's grouped index as a popover, with the search beside it. While another
+  section has news, a dot on the control's corner wears the most pressing tone among them
+  (`workbench/hub/HubSectionSwitcher.vue`, `hubNewsElsewhere` in `hubNav.ts`). _2026-12-08: not every section as a chip
+  wrapping over three or four lines above the page._
 - **The agents board between a phone and a desktop.** The board measures its own width, not the window's, so a docked
   chat counts. Under 48rem the lanes stack; from 48rem to 56rem it is two columns, Attention over Active in the first
   and Finished in the second; from 56rem it is three, and from 66rem three whatever the lanes hold (a 1600px screen

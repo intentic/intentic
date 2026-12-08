@@ -183,7 +183,7 @@ it(`attributes a section's own work to the row it was started from`, async () =>
     const el = await mount(at(`devices`));
     expect(hubWorkRunning(DEVICES)).toBeUndefined();
 
-    // By its words: the compact strip's own pills are buttons too, and they sit above the section's body.
+    // By its words: a narrow pane's section switcher is a button too, and it sits above the section's body.
     [...el.querySelectorAll(`button`)].find((button) => button.textContent === `Start`)!.click();
     await nextTick();
 

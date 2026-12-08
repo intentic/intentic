@@ -1,14 +1,14 @@
 <!-- Shared shell for a hub page — title, section index, and the active section's body — used by the sandbox hub and settings hub. -->
 <script setup lang="ts">
-import { type IconName, type NavGroup, NavRail, providePageBack, Row, SegmentedControl, SplitView, useDevice, usePageBack } from "@intentic/ui";
+import { type IconName, type NavGroup, NavRail, providePageBack, SegmentedControl, SplitView, useDevice, usePageBack } from "@intentic/ui";
 import { sectionIcon } from "@intentic/ui/icons";
 import { computed, useId, watch } from "vue";
 import { useRoute, useRouter } from "vue-router";
-import { badgeSpeaks } from "../views/viewBadge";
 import { hubDrills, hubSectionParam } from "./hubDrill";
 import { type HubTab, hubRowOf, hubRowSections } from "./hubNav";
 import HubIndex from "./HubIndex.vue";
-import HubRowBadge from "./HubRowBadge.vue";
+import HubRailRow from "./HubRailRow.vue";
+import HubSectionSwitcher from "./HubSectionSwitcher.vue";
 import { hubWorkKey, provideHubSection } from "./hubWork";
 import { settingOfHash } from "./hubSearch";
 import HubSearchField from "./HubSearchField.vue";
@@ -156,22 +156,13 @@ providePageBack(
 // lives on. The hub draws the mark; what it says comes back through this hub's own badges.
 provideHubSection(computed(() => hubWorkKey(routeName, activeSlug.value)));
 
-// The strip and the tabs are controls, not links, so they navigate by hand.
+// A row's tabs are controls, not links, so they navigate by hand.
 const select = (slug: string): void => {
     void router.push(linkTo(slug));
 };
-const selectRow = (slug: string): void => {
-    const row = rows.value.find((entry) => entry.slug === slug);
-    if (row !== undefined) {
-        void router.push(rowLink(row));
-    }
-};
 
-// The strip flattens the groups away: it has no headings, which is why it is only the answer for a desktop pane too
-// narrow for the rail: the grouping this component exists to show is exactly what does not survive the trip.
-// A section's own mark keeps the chip; a run takes it only where there is none, turning, and says what it is in the
-// pill's title — the strip has no second corner to put it in.
-// A row with parts is one pill, as it is one row: its tabs are drawn above the section either way.
+// A section's own mark keeps the tab's chip; a run takes it only where there is none, turning, and says what it is in
+// the tab's title — a tab has no second corner to put it in.
 const optionOf = (tab: HubTab) => {
     const running = tab.badge?.running;
     return {
@@ -183,7 +174,6 @@ const optionOf = (tab: HubTab) => {
         ...(running === undefined ? {} : { markTitle: running }),
     };
 };
-const options = computed(() => rows.value.map(optionOf));
 const partOptions = computed(() => parts.value.map(optionOf));
 
 // An address that names a card (`#setting-<id>`, a search answer or a link to one) lands on it once the section has
@@ -225,12 +215,18 @@ watch(
         :mobile="drill ? `swap` : `collapse`"
         :detail-open="!onIndex"
     >
-        <!-- A desktop pane too narrow for the rail keeps the strip. It wraps rather than scrolls: this is the index of everything the hub holds, and a section a reader can't see is a section they won't look for. -->
+        <!-- A desktop pane too narrow for the rail beside the page folds the rail to the row it has picked: the section on
+             screen named on one control that opens the whole index, with the search beside it. Until 2026-12-08 it drew
+             every section as a pill here, wrapped over three or four lines above the page (HubSectionSwitcher.vue). -->
         <template v-if="!drill" #compact>
-            <div class="flex flex-col gap-2 border-b border-line-subtle pb-2">
-                <HubSearchField v-if="search" :search="search" :list-id="searchList" />
+            <div class="flex flex-col gap-2">
+                <!-- One row, never wrapped: a long section name truncates past two thirds of it rather than pushing the search under it, so the page
+                     does not jump as the reader moves between sections. -->
+                <div class="flex items-center gap-2">
+                    <HubSectionSwitcher v-if="rows.length > 1" class="max-w-2/3 shrink-0" :groups="drawn" :active="activeRow" :link-to="rowLink" />
+                    <div v-if="search" class="min-w-0 flex-1"><HubSearchField :search="search" :list-id="searchList" /></div>
+                </div>
                 <HubSearchResults v-if="search && searching" :search="search" :list-id="searchList" look="rail" />
-                <SegmentedControl v-else :model-value="activeRow?.slug ?? activeSlug" :options="options" wrap @update:model-value="selectRow" />
             </div>
         </template>
 
@@ -249,23 +245,7 @@ watch(
                     <HubSearchResults :search="search" :list-id="searchList" look="rail" />
                 </template>
                 <template #row="{ item: tab }">
-                    <!-- Internal navigation wraps the presentational row to provide its href. -->
-                    <RouterLink :key="tab.slug" :to="rowLink(tab)" class="block">
-                        <Row
-                            as="div"
-                            density="dense"
-                            :icon="tab.icon"
-                            :title="tab.label"
-                            :selected="tab.slug === activeRow?.slug"
-                            class="rounded-lg"
-                        >
-                            <!-- A fact about the section, so it rides the row's #meta cluster. -->
-                            <!-- The test stays out here, unlike the corner badges, because `#meta` is a slot Row only draws when it is filled. -->
-                            <template v-if="tab.badge !== undefined && badgeSpeaks(tab.badge)" #meta>
-                                <HubRowBadge :badge="tab.badge" />
-                            </template>
-                        </Row>
-                    </RouterLink>
+                    <HubRailRow :key="tab.slug" :tab="tab" :to="rowLink(tab)" :selected="tab.slug === activeRow?.slug" />
                 </template>
             </NavRail>
         </template>

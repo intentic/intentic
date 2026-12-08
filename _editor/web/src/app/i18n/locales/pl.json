@@ -13666,6 +13666,7 @@
         },
         "hubLayout": {
             "backTo": "Wróć do {title}",
+            "elsewhere": "Są nowości",
             "sections": "Sekcje"
         },
         "mobileMenu": {

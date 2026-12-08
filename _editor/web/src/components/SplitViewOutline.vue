@@ -21,17 +21,19 @@ const { search = false, labelled = true } = defineProps<{
     labelled?: boolean;
 }>();
 
-// Walked in order, so the folded strip's pills are uneven the way real section names are.
-const PILL_WIDTHS = [`w-20`, `w-16`, `w-24`, `w-14`, `w-20`];
-// The groups' headings, uneven for the same reason.
+// The groups' headings, uneven the way real section names are.
 const LABEL_WIDTHS = [`w-16`, `w-24`, `w-14`, `w-20`];
 </script>
 
 <template>
     <SplitView :title="title" :description="description" scroll="page">
-        <template #compact>
-            <div class="flex gap-2 overflow-hidden border-b border-line-subtle pb-2" aria-hidden="true">
-                <span v-for="(width, index) in PILL_WIDTHS" :key="index" class="skeleton block h-6 shrink-0 rounded-full" :class="width" />
+        <!-- A hub's narrow pane, as <HubLayout> draws it: one row of the section switcher and the search beside it. The hubs
+             are the outlines with a search; an index without one (Capabilities') stacks its rows above the page instead,
+             which the #rail below already outlines. -->
+        <template v-if="search" #compact>
+            <div class="flex items-center gap-2" aria-hidden="true">
+                <span class="skeleton block h-8 w-32 shrink-0 rounded-lg max-md:h-10" />
+                <span class="skeleton block h-8 min-w-0 flex-1 rounded-lg max-md:h-10" />
             </div>
         </template>
         <!-- The index as <NavRail> lays it out, so the real one lands on these bars: the pinned field and the rows' column

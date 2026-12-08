@@ -1,6 +1,6 @@
 import { hubDrills, hubSectionParam } from "./hubDrill";
 
-// The two decisions that turn a hub's wrapping strip into a phone's index and pages: whether it drills at all, and
+// The two decisions that turn a hub's rail into a phone's index and pages: whether it drills at all, and
 // what address each row then names.
 
 describe(`hubDrills`, () => {
@@ -8,7 +8,7 @@ describe(`hubDrills`, () => {
         expect(hubDrills(true, false, 2)).toBe(true);
     });
 
-    it(`keeps the desktop's rail and strip everywhere else`, () => {
+    it(`keeps the desktop's rail and section switcher everywhere else`, () => {
         expect(hubDrills(false, false, 12)).toBe(false);
     });
 
