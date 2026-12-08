@@ -302,6 +302,16 @@ const CONTEXT_OVERFLOW_MARKERS = [
 // this one list, since resuming such a session only overflows again.
 export const isContextOverflowText = (text: string): boolean => CONTEXT_OVERFLOW_MARKERS.some((marker) => text.toLowerCase().includes(marker));
 
+/* Google's sentence for an account it stopped serving until its owner confirms it on Google's page (403
+   VALIDATION_REQUIRED), as the translator relays it to the loop: alone, or after Google's reason ("Your current account
+   is not eligible for Antigravity. Verify your account to continue."). Uncoded, it read as a turn that stopped short:
+   the stop ladder re-ran it into the same wall, a child never moved to its fallback, and the record kept no code
+   (Gemini turns of 2026-11-20 to 11-29). */
+// allow(dependency-text): Google's own sentence as the translator relays it; an unmatched wording stays an uncoded failure.
+const ASKS_VERIFICATION = /(?:^|[.!?]\s+)verify your account to continue\.?$/iu;
+
+export const isVerificationAskText = (text: string): boolean => ASKS_VERIFICATION.test(text.trim());
+
 // The Claude CLI's sentence for a response its provider's safety classifier stopped ("Opus 5.5's safeguards flagged this
 // message", "… flagged this session", "… stopped the response above"). The structured `stop_reason: "refusal"` is read
 // first (error-frames.ts); this is the fallback for a CLI that says it only in prose.

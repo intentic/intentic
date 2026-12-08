@@ -2,8 +2,9 @@
 import { resolve } from "node:path";
 import { errorMessage } from "@intentic/base/errors";
 import { changedFiles } from "./changed.js";
-import { checkProject, findTsconfig } from "./checker.js";
+import { checkProject, findTsconfig, type RunLimits } from "./checker.js";
 import { diagnose } from "./client.js";
+import { QUEUED_RUN_TIMEOUT_MS, sandboxQueue } from "./queue.js";
 import { rename } from "./rename.js";
 import type { Diagnostic } from "./report.js";
 import { diagnoseVueGroup, splitByVuePackage } from "./vue-diag.js";
@@ -33,6 +34,10 @@ const DIAG = new Set(["diag", "diagnostics"]);
 
 const say = (text: string): void => void process.stdout.write(text);
 
+// A verdict someone asked for, unlike the post-edit hook's: each compiler run waits its turn in the sandbox's queue,
+// saying so on stderr as every queued command does, and is then given as long as it takes on a machine short of memory.
+const asked = (): RunLimits => ({ timeoutMs: QUEUED_RUN_TIMEOUT_MS, queue: sandboxQueue((text) => void process.stderr.write(text)) });
+
 const runRename = async (args: readonly string[]): Promise<number> => {
     const [file, symbol, newName] = args;
     if (file === undefined || symbol === undefined || newName === undefined) {
@@ -41,7 +46,7 @@ const runRename = async (args: readonly string[]): Promise<number> => {
     }
     const path = resolve(file);
     // A rename on a half-loaded program could silently rename a subset of usages; refuse first, like diag.
-    const report = await checkProject(findTsconfig(path), [path], undefined);
+    const report = await checkProject(findTsconfig(path), [path], undefined, asked());
     const [unavailable] = report.unavailable;
     if (unavailable !== undefined) {
         say(`lsp: rename unavailable, the project cannot be loaded well enough to find every usage: ${unavailable.reason}\n`);
@@ -67,10 +72,11 @@ const printDiagnostics = (diagnostics: readonly Diagnostic[]): number => {
 
 // The native compiler's answer for files outside any Vue package, as `lsp diag` has always given it.
 const diagnosePlain = async (paths: readonly string[]): Promise<number> => {
-    const report = await diagnose({ files: paths });
+    const limits = asked();
+    const report = await diagnose({ files: paths, limits });
     if (report === undefined) {
         // No tsconfig above any of these files: check each alone against the compiler's defaults.
-        const alone = await Promise.all(paths.map((path) => checkProject(undefined, [path], undefined)));
+        const alone = await Promise.all(paths.map((path) => checkProject(undefined, [path], undefined, limits)));
         const [refused] = alone.flatMap((r) => r.unavailable);
         if (refused !== undefined) {
             say(`lsp: diagnostics unavailable: ${refused.reason}\n`);

@@ -2,9 +2,9 @@ import { dirname, join } from "node:path";
 import type { HookCallbackMatcher, HookEvent } from "@anthropic-ai/claude-agent-sdk";
 import { inWorktree, type IsolationPlan, MAIN_MOUNT } from "../../../conversations/worktrees/isolation.js";
 import { claudeCliPath } from "../../../engines/claude-sdk.js";
-import { gateSettingsHooks, HOOKS_HELD_NOTE } from "../../../guard/hook-approvals.js";
-import { claudeModuleReader } from "../../../guard/plugin-modules.js";
-import { hookPlaceOf, type MountedPlugin, settingsHookSet } from "../../../guard/settings-hooks.js";
+import { gateSettingsHooks, HOOKS_HELD_NOTE } from "../../../guard/hooks/hook-approvals.js";
+import { claudeModuleReader } from "../../../guard/hooks/plugin-modules.js";
+import { hookPlaceOf, type MountedPlugin, settingsHookSet } from "../../../guard/hooks/settings-hooks.js";
 import type { TurnPolicy, TurnSpec } from "../../providers/agent-request.js";
 import type { AgentMount } from "./agent-mounts.js";
 

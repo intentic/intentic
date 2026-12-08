@@ -11,14 +11,14 @@ import {
 } from "@intentic/sandbox-contract/schemas/approvals";
 import type { TurnNote } from "@intentic/sandbox-contract/events/transcript";
 import { z } from "zod";
-import { publishRuntimeChange } from "../seams/runtime-feed.js";
-import { at, mapValue } from "../store/evolution/conversions.js";
-import { defineDocument } from "../store/evolution/documents.js";
-import { openApprovalLedger, openDocument } from "../store/open-document.js";
+import { publishRuntimeChange } from "../../seams/runtime-feed.js";
+import { at, mapValue } from "../../store/evolution/conversions.js";
+import { defineDocument } from "../../store/evolution/documents.js";
+import { openApprovalLedger, openDocument } from "../../store/open-document.js";
 import type { ModuleReader } from "./plugin-modules.js";
 import { type HookPlace, type HookSet, settingsHookSet } from "./settings-hooks.js";
 import { GUARDRAILS_APPROVER } from "@intentic/sandbox-contract/schemas/needs";
-import { opt } from "../opt.js";
+import { opt } from "../../opt.js";
 
 /* The owner's yes to a set of Claude Code hooks (settings-hooks.ts), pinned by its digest, and the sets turns found still
  * waiting for one. Both files sit under the history root: an agent writes the hooks, so their approval must live where no

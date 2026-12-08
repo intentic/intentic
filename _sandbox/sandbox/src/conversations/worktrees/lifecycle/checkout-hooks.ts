@@ -10,15 +10,15 @@ import {
 } from "@intentic/sandbox-contract/schemas/checkout-hooks";
 import type { TurnNote } from "@intentic/sandbox-contract/events/transcript";
 import type { Logger } from "pino";
-import { hookSetApproved } from "../../../guard/hook-approvals.js";
-import type { HookSet } from "../../../guard/settings-hooks.js";
+import { hookSetApproved } from "../../../guard/hooks/hook-approvals.js";
+import type { HookSet } from "../../../guard/hooks/settings-hooks.js";
 import { runCheck } from "../../../workload/run-check.js";
 
 /* A REPOSITORY'S CHECKOUT HOOKS (2026-11-24): `setup` once a conversation's checkout of it is created, before the
  * conversation's turn starts, and `archive` before the checkout is removed, as `.intentic/checkout.json` declares them
  * (sandbox-contract schemas/checkout-hooks.ts). A hook is code a branch can edit and the daemon runs unattended, so it
  * runs only once the owner has approved its exact content: the command and the bytes of every file it runs. That set is
- * filed under Approvals beside the Claude Code hook sets and pinned in the same ledger (guard/hook-approvals.ts), so it
+ * filed under Approvals beside the Claude Code hook sets and pinned in the same ledger (guard/hooks/hook-approvals.ts), so it
  * is approved, dismissed and revoked through the same cards; a branch that edits the script is a new digest and asks
  * again. An unapproved hook does not run and holds nothing back, or any branch could stall every reclaim by declaring
  * one. An approved archive hook that fails holds an unattended removal back; revoking its approval is the waiver.

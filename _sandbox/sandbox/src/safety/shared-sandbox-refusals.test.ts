@@ -269,7 +269,7 @@ describe("refusals", () => {
         const outcome = sharedSandboxOutcome("find / -maxdepth 6 -name SKILL.md", WORK);
         expect(outcome?.allow).toBe(false);
         const reason = outcome?.allow === false ? outcome.reason : "";
-        for (const said of ["`find /` walks the whole filesystem", WORKTREES, "every conversation's checkout", `rg --files ${WORKSPACE_ROOT}`, "/root/.claude/skills/<name>/SKILL.md", `${WORKSPACE_ROOT}/.agents/skills/<name>/SKILL.md`, "agents find", "find / -maxdepth 2"]) {
+        for (const said of ["`find /` walks the whole filesystem", WORKTREES, "every conversation's checkout", `rg --files ${WORKSPACE_ROOT}`, "/root/.claude/skills/<name>/SKILL.md`, this workspace's own included", "agents find", "find / -maxdepth 2"]) {
             expect(reason).toContain(said);
         }
     });

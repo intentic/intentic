@@ -323,13 +323,13 @@ const trimTarget = (operand: string): string => operand.replace(/[/\\]\*+$/, "")
 
 const isRootTarget = (operand: string, locus: CommandLocus): boolean => {
     const target = trimTarget(operand);
-    // Home directory/Windows drive are roots only on a device: the sandbox's ~ is scratch, rebuilt with the image.
-    if (HOME_ALIAS.test(target) || WINDOWS_DRIVE.test(target)) {
+    // Home directory, Windows drive and `\` (a drive's root) are roots only on a device: the sandbox's ~ is scratch, and its
+    // shell reads a lone `\` as an escape or a line continuation (2026-12-08: a Dockerfile's `rm -rf /root/x \` carded).
+    if (HOME_ALIAS.test(target) || WINDOWS_DRIVE.test(target) || (target === "" && operand.startsWith("\\"))) {
         return locus === "device";
     }
     // Only an absolute path can be a root; a relative path is relative to a cwd this cannot know or guess.
-    const held = rootsAt(locus).has(target) || (locus === "sandbox" && target.startsWith(`${HISTORY_ROOT}/`));
-    return target === "" ? operand.startsWith("/") || operand.startsWith("\\") : held;
+    return target === "" ? operand.startsWith("/") : rootsAt(locus).has(target) || (locus === "sandbox" && target.startsWith(`${HISTORY_ROOT}/`));
 };
 
 // Node spellings of the same deletes; recursive alone is enough, since a script has no prompt to interrupt it.
@@ -350,15 +350,15 @@ const nodeDeleteTargets = (program: string): { readonly target: string; readonly
         span: { start: match.index, end: match.index + match[0].length },
     }));
 
-// Membership: does anything here bring the state back? A worktree, checkpoint or image restore doesn't count.
-// A block device wiped or overwritten, independent of locus; dd only counts writing to it, not reading one.
+// Membership: does anything here bring the state back? A worktree, checkpoint or image restore doesn't count. A block
+// device wiped or overwritten, independent of locus: dd writing one, not reading it; never /dev/shm/…, /dev/null & co.
+const NOT_A_DISK = String.raw`(?:shm|fd|pts|null|zero|full|random|urandom|stdin|stdout|stderr|tty)(?![\w.-])`;
 const BLOCK_DEVICE = [
     /\bmkfs(?:\.\w+)?\b/,
     /\bwipefs\b/,
     /\bblkdiscard\b/,
     /\bsgdisk\b[^|;&]*\s(?:--zap-all|-Z)\b/,
-    /\bdd\b[^|;&]*\bof=(?:\/dev\/|['"`]\/dev\/)/,
-    /\bshred\b[^|;&]*\s\/dev\//,
+    new RegExp(String.raw`\b(?:dd\b[^|;&]*\bof=|shred\b[^|;&]*\s)['"\x60]?\/dev\/(?!${NOT_A_DISK})`),
     // A redirect straight onto a disk device: the same wipe without the ceremony.
     />\s*\/dev\/(?:[shv]d[a-z]|nvme\d|disk\d|mmcblk\d)/,
 ];

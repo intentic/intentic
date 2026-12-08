@@ -173,6 +173,9 @@ export const HISTORY_FILES_WITHOUT_DOCUMENT: readonly StateFile[] = [
         note: "Account-deletion retirement belongs to the source sandbox; the imported copy starts with fresh browser access.",
     },
     { path: "automation-holds.key", portability: "identity", note: "A held wake that was counting down arrives waiting for your yes instead." },
+    // Each connected computer's uplink token and media key (hosts/remote/remote-keys.ts), kept so its remoted is let back
+    // in after a container restart. Bound to this sandbox's netd: the target mints a pair the first time a screen opens.
+    { path: "remote-keys/", portability: "identity", note: "Open a computer's screen once on the target to start its remote access again." },
     { path: "local-cert/", portability: "identity" },
 
     /* ---- the state engine's own bookkeeping (the daemon's store/evolution/state-journal.ts) ---- */

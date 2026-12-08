@@ -23,7 +23,7 @@ import type { ContactRow } from "../../../s2s/contacts/contacts-store.js";
 import { terminalHelpServer } from "../../../terminal/terminal-help.js";
 import { createDepsServer } from "../../../workspace/deps/deps-tools.js";
 import { uiServer } from "../../pages/ui-server.js";
-import { devicesOnDemand, REACH_SERVER, type SessionHandle } from "../../run/harness/devices-on-demand.js";
+import { devicesOnDemand, REACH_SERVER } from "../../run/harness/devices-on-demand.js";
 import { ContextPruneTurn } from "../../run/harness/prune/context-prune.js";
 import { subagentWaitServer } from "../../subagents/waiting/subagent-wait.js";
 import { workflowTools } from "../../subagents/workflows/script-run-tools.js";
@@ -107,8 +107,7 @@ const BUILT = {
             }),
         ),
     "agent/run/harness/devices-on-demand.ts": async () => {
-        const session = unread<SessionHandle>("session", { conversationId: undefined });
-        const loader = devicesOnDemand({ devices: { type: "http", url: "http://127.0.0.1:1/mcp/devices" } }, session, undefined).servers[REACH_SERVER];
+        const loader = (await devicesOnDemand({ devices: { type: "http", url: "http://127.0.0.1:1/mcp/devices" } }, unread("session"), undefined)).servers[REACH_SERVER];
         return loader?.type === "sdk" && "instance" in loader ? sdkListed(loader) : [];
     },
     "agent/run/harness/prune/context-prune.ts": () =>

@@ -6,7 +6,7 @@ import type { ActionApprovalSummary } from "@intentic/sandbox-contract/schemas/a
 import { createApp } from "../app.js";
 import { workspaceExtensionsRoot } from "../capabilities/extension-dirs.js";
 import type { Services } from "../composition.js";
-import { gateSettingsHooks } from "../guard/hook-approvals.js";
+import { gateSettingsHooks } from "../guard/hooks/hook-approvals.js";
 import { clientFor, proven } from "../harness/route-client.testing.js";
 import { services } from "../harness/route-services.testing.js";
 import { testConfig } from "../env.config.testing.js";

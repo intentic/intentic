@@ -16,6 +16,7 @@ import { handleMcpMessage } from "./mcp.js";
 import { ScopeError } from "./policy.js";
 import { machineRemote } from "./remote/remote.js";
 import { machineRemotedService } from "./remote/remoted-service.js";
+import { forgetAdminReadiness } from "./tools/admin/admin-ready.js";
 import { stageArtifact } from "./tools/programs/artifacts.js";
 import { copyFile } from "./tools/copy/file-copy.js";
 import { dialLoopback } from "./tools/programs/device-tunnel.js";
@@ -324,6 +325,7 @@ const remoteProcedures = (os: DeviceImplementer, runtime: HostRuntime) => ({
             } finally {
                 if (input.action !== "status") {
                     forgetHostSettings();
+                    forgetAdminReadiness();
                 }
             }
         },
@@ -353,7 +355,7 @@ export const createHostRouter = (runtime: HostRuntime) => {
     const keyring = { sandboxUrl: runtime.sandboxUrl, address: runtime.keyringAddress };
     return os.router({
         // The link's log hears a failed read of the power settings (power/host-power.ts), once until one works again.
-        describe: os.describe.handler(async () => await hostFacts(runtime.scopes(), runtime.log)),
+        describe: os.describe.handler(async () => await hostFacts(runtime.scopes(), runtime.log, runtime.sandboxUrl)),
         // Behind "Run commands" like `status`; FORBIDDEN is the one refusal the sandbox reads as that switch.
         report: os.report.handler(async () => {
             if (runtime.scopes().shell !== "on") {

@@ -131,10 +131,13 @@ const UNWATCHED =
     "approval or a held command waits on its card until the owner answers, which can take hours, and the turn " +
     "waits with it.";
 
-// Where a skill's file is, which `walks` says in either form.
+// Where a skill's file is, which `walks` says in either form. One folder (2026-12-08): told two, with no word in the
+// skills list of which skill is which, 19 conversations in two weeks read the first for a workspace skill and got "File
+// does not exist". The image's folder now holds a link to each workspace skill (store/skills/home-skill-links.ts); the
+// workspace's folder is still named, as where its own are edited and a new one goes.
 const SKILL_FILES =
-    `A skill's file is \`${BUILTIN_SKILLS_ROOT}/<name>/SKILL.md\`, or \`${loadedSkillsRoot(WORKSPACE_ROOT)}/<name>/SKILL.md\` for ` +
-    "this workspace's own.";
+    `Every skill's file is \`${BUILTIN_SKILLS_ROOT}/<name>/SKILL.md\`; this workspace's own are links into ` +
+    `\`${loadedSkillsRoot(WORKSPACE_ROOT)}\`.`;
 
 // The asking commands, as `needs` lists them in either form.
 const NEEDS_ASKS =
@@ -361,6 +364,10 @@ const ENTRIES: readonly GuidanceEntry[] = [
         // contents come from the remote when first asked for. `--depth 1` kept 4% but leaves no history to study.
         // 2026-12-04: after this was said, blobless clones went from ~7% of clones to about half. That the shelf is left
         // out of views, default search, dependency setup and sync is the skill's paths reference.
+        // 2026-12-08: the clone this tells a turn to make failed in every isolated checkout until then, which bound the
+        // shelf read-only ("Read-only file system", 9 conversations in two weeks, each cloning under /tmp instead). An
+        // unfenced turn's checkout now binds it writable (mount-table.ts, turn-sandbox.ts jailCheckoutArgs); a fenced
+        // one keeps it read-only, and its own placement note says to clone under $TMPDIR (turn-preamble.ts fencedNote).
         text:
             "The workspace's top-level `refs/` is a reference shelf, NOT part of the project: read it when a task points " +
             "there, never edit it, and clone a codebase you are asked to study into it with `git clone --filter=blob:none` " +

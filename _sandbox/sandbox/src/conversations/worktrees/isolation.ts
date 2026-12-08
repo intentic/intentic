@@ -1,7 +1,6 @@
 import { execFile, spawn } from "node:child_process";
 import { lstat, mkdir, readdir, rm, stat, writeFile } from "node:fs/promises";
 import { randomBytes } from "node:crypto";
-import { statSync } from "node:fs";
 import { basename, dirname, join } from "node:path";
 import { errorMessage, isMissing } from "@intentic/base/errors";
 import { sessionsDir } from "../../sessions/session-store.js";
@@ -78,8 +77,9 @@ export { MAIN_MOUNT, PACKAGE_STORE } from "../../workload/worktree-paths.js";
 // Deps and build output a checkout can't carry (MIRRORED_DIRS); caches excluded, a stale tsbuildinfo would falsely
 // agree with the mirror. Each name is a live overlay's lowerdir: empty it, never replace it.
 
-// Same depth bound as the symlink mirroring this replaces.
-const MAX_LINK_DEPTH = 3;
+// Same depth bound as the symlink mirroring this replaces; the main checkout's orphan sweep looks as deep
+// (build-outputs/orphaned-outputs.ts), since nothing deeper is ever mirrored.
+export const MAX_LINK_DEPTH = 3;
 
 // What a fenced conversation's sandbox needs beyond the shared plan (turn-sandbox.ts builds it). Every piece is derived
 // from the fence itself, never from what the checkout happens to hold: the sparse checkout (worktree-cone.ts) is what
@@ -262,14 +262,34 @@ const carriesNested = async (main: string, worktree: string, rel: string): Promi
     return own !== undefined && own === (await repositoryOf(join(main, rel)));
 };
 
+// Whether the checkout carries the folder at `rel` as its own: it is there and holds something besides mirror points. A
+// mount point is an empty directory made parents and all (prepareMountView), and the symlink form is a link, so a folder
+// holding only those is what an earlier mirror conjured, not a package on the branch. The main checkout keeps the
+// installs and builds of packages since removed (git deletes the tracked files and leaves the ignored ones); mirrored
+// into a checkout without the package, each became a ghost directory there the turn could neither use nor remove.
+export const carries = async (worktree: string, rel: string): Promise<boolean> => {
+    // allow(silent-catch): absent, or unreadable, is not carried: no mirror goes in, the same hands-off as `mirrorable`.
+    const entries = await readdir(join(worktree, rel), { withFileTypes: true }).catch(() => []);
+    for (const entry of entries) {
+        if (!MIRRORED_DIRS.has(entry.name) || !(await mirrorable(join(worktree, rel, entry.name)))) {
+            return true;
+        }
+    }
+    return false;
+};
+
 // One discovery shared by overlays and symlinks, so a dir mirrored by one form and not the other never means different
 // files. `intoNestedRepos` differs: the plan wants the dirs of every repo the worktree carries, the symlink mirror stops
-// at a nested `.git`.
+// at a nested `.git`. Only folders the checkout carries are looked in, fenced or not (`carries`): a mirror is never a
+// reason to conjure a folder the checkout does not have.
 export const mirroredDirs = async (main: string, worktree: string, { intoNestedRepos }: { readonly intoNestedRepos: boolean }): Promise<string[]> => {
     const found: string[] = [];
     await walkDirs(main, { maxDepth: MAX_LINK_DEPTH }, async (dir, entries, subdirs) => {
         const nested = dir.rel !== "" && entries.some((entry) => entry.name === ".git");
         if (nested && !(intoNestedRepos && (await carriesNested(main, worktree, dir.rel)))) {
+            return [];
+        }
+        if (dir.rel !== "" && !(await carries(worktree, dir.rel))) {
             return [];
         }
         await Promise.all(
@@ -440,23 +460,11 @@ const holdMountAnchor = async (
 // built from every sibling the fence leaves out.
 const DEPENDENCY_DIRS = new Set(["node_modules", ".venv"]);
 
-// Whether the main checkout's copy of a mirror may stand in a fenced checkout: decided by the fence, and only where the
-// checkout itself has the parent, since a mirror is never a reason to conjure a folder the checkout does not carry.
-export const mirrorAdmitted = (fence: readonly string[], worktree: string, rel: string): boolean => {
+// Whether the main checkout's copy of a mirror may stand in a fenced checkout, decided by the fence. Where the checkout
+// lacks the parent folder, discovery never offered the mirror (mirroredDirs).
+export const mirrorAdmitted = (fence: readonly string[], rel: string): boolean => {
     const parent = dirname(rel) === "." ? "" : dirname(rel);
-    const admitted = DEPENDENCY_DIRS.has(basename(rel)) ? parent === "" || fenceReaches(fence, parent) : fenceAllows(fence, rel);
-    if (!admitted || parent === "") {
-        return admitted;
-    }
-    try {
-        return statSync(join(worktree, parent)).isDirectory();
-    } catch (error) {
-        // Absent from the checkout is the answer; a parent it cannot read is not one.
-        if (isMissing(error)) {
-            return false;
-        }
-        throw error;
-    }
+    return DEPENDENCY_DIRS.has(basename(rel)) ? parent === "" || fenceReaches(fence, parent) : fenceAllows(fence, rel);
 };
 
 /**
@@ -575,7 +583,7 @@ export const createTurnIsolation = (options: TurnIsolationOptions): TurnIsolatio
             return {
                 worktree,
                 root,
-                mirrors: mirrors.filter((rel) => mirrorAdmitted(folders, worktree, rel)),
+                mirrors: mirrors.filter((rel) => mirrorAdmitted(folders, rel)),
                 overlays,
                 fence: {
                     folders,

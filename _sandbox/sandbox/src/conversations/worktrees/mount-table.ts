@@ -7,8 +7,11 @@ import { OVERLAY_FS_NAME, overlayOptions } from "./layers/overlay-layers.js";
 // An isolated turn's mount table: what the namespace mounts, in order, spelled as fstab(5) reads it, and the mount
 // points it needs on disk first. Pure: isolation.ts prepares the disk and starts the holder that mounts it.
 // Reference repos cloned only to be read against; workspace content, not repo content, so a worktree needs it mounted
-// back in or hits ENOENT. Read-only by contract: a bind ignores `ro`, so the table's `bind,ro` is libmount's bind and then
-// its read-only remount (mountTable).
+// back in or hits ENOENT. Writable, as the main checkout's own: the guidance tells every turn to clone a codebase it
+// studies into the shelf (agent/prompt/guidance.ts `refs`), and an unfenced turn's checkout is the whole workspace, so
+// a clone made here lands on the one shared shelf. Until 2026-12-08 it was bound read-only, and every such clone failed
+// with "Read-only file system" and was improvised under /tmp instead. A fenced turn's sandbox keeps its part of the
+// shelf read-only (turn-sandbox.ts checkoutArgs).
 export const SHELF = "refs";
 
 // One line of the namespace's mount table, as fstab(5) spells it.
@@ -43,8 +46,7 @@ export const mountTable = (plan: IsolationPlan, facts: MountFacts): MountEntry[]
     }
     // Most workspaces have neither; the table carries them only where the main checkout has them (MountFacts).
     if (facts.shelf) {
-        // Read-only by contract: libmount makes `bind,ro` the bind and then the read-only remount a bind alone ignores.
-        entries.push(bind(join(MAIN_MOUNT, SHELF), join(plan.root, SHELF), "bind,ro"));
+        entries.push(bind(join(MAIN_MOUNT, SHELF), join(plan.root, SHELF)));
     }
     if (facts.store) {
         entries.push(bind(join(MAIN_MOUNT, PACKAGE_STORE), join(plan.root, PACKAGE_STORE)));

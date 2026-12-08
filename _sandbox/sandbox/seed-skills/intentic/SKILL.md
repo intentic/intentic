@@ -124,7 +124,7 @@ with no restart (`references/instructions-and-settings.md`).
 | a credential that says it needs approval, an account that looks unconnected, or a secret refused for where it was going | it is gated or host-guarded: `secrets gates`, `secrets hosts NAME`, `secrets request <id> --why "…"` (`references/secrets-and-privacy.md`) |
 | personal data kept from untrusted model providers, or tokens like `⟦PERSON_3⟧` in what you read | the privacy shield: write a token exactly as given and it resolves before anything runs; `privacy` says whether it is on, `privacy learn` teaches it a dataset (`references/secrets-and-privacy.md`) |
 | a file handed over by link | `/work/public/`, and say the link is public |
-| an outside codebase studied | clone it into `/work/refs/` |
+| an outside codebase studied | clone it into `/work/refs/` (`git clone --filter=blob:none`); in a fenced conversation, where the shelf is read-only, under `$TMPDIR` |
 | the version before your change built, tested or run, to compare with yours | `base run <command>` runs it in a shared read-only checkout of where your work started (`--at main` or a commit for another), builds warm, exit code the command's; never `git archive`, a reverted tree or a copied binary (`references/paths.md`) |
 | several pictures seen at once (screenshots, renders, sprites), a before and after compared, a video's frames, part of a picture enlarged | `glance sheet <files\|dir\|glob>`, `glance pair <before> <after> [--diff]` (prints changed-pixel %, max and mean delta and the changed region, so "unchanged" needs no eyeballing), `glance frames <video>`, `glance crop <image> x,y,w,h`. Each prints the path of one labelled image sized for a single Read, under `.intentic/records/artifacts/glance/`; `glance --help`. Not ffmpeg filter chains or PIL scripts by hand |
 | a change to an installed extension (a page under `/ext/…`, its panel, tools or skill) | its source checkout under `/work/extensions/<name>` (`extension list`), then `extension dev <name>`; never the installed copy in `.intentic/local/extensions/`. Pushing it publishes it: ask first (`references/automations-and-extensions.md`) |
@@ -133,11 +133,11 @@ with no restart (`references/instructions-and-settings.md`).
 
 ## Key paths
 
-`/work` is the workspace (your worktree, in an isolated turn); `/work/refs/` the reference shelf (read, never edit);
-`/work/public/` the outbox (public on the internet); `/work/.intentic/config/` the daemon's tracked configuration;
-`/opt/sandbox/package.json` the daemon's version (`0.0.0`: an unreleased build); `/history/logs/` its logs, read
-through the diagnostics tools. Every other path, what each config file holds, where a skill, SDK or dependency's
-source lives, and what a restart or a checkpoint does under a turn: `references/paths.md`.
+`/work` is the workspace (your worktree, in an isolated turn); `/work/refs/` the reference shelf (read and clone
+into, never edit); `/work/public/` the outbox (public on the internet); `/work/.intentic/config/` the daemon's
+tracked configuration; `/opt/sandbox/package.json` the daemon's version (`0.0.0`: an unreleased build);
+`/history/logs/` its logs, read through the diagnostics tools. Every other path, what each config file holds, where a
+skill, SDK or dependency's source lives, and what a restart or a checkpoint does under a turn: `references/paths.md`.
 
 ## The editor
 
@@ -164,7 +164,7 @@ connected computer's `inspect_sandbox`, a conversation's debug bundle) instead o
 - A secret is a reference, never a value: not in a file, not in chat, not in a log.
 - A refused credential is somebody's decision, not an obstacle to route around: carry on without it and say
   plainly what you left undone.
-- `public/` is public; `refs/` is read-only; `/history` is the daemon's record and is not yours to edit.
+- `public/` is public; `refs/` is cloned into, never edited; `/history` is the daemon's record and is not yours to edit.
 - Do not restart the daemon, kill processes you did not start, or edit the daemon under `/opt/sandbox`. A fix
   at that level is the owner's, and the `environment` skill is how the image changes.
 - Nothing about Intentic is answered "no" from memory: check, then say what you checked.

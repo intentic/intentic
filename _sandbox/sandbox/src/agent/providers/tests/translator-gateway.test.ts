@@ -9,6 +9,7 @@ import type { AppEnv } from "../../../app-env.js";
 import { memoryProviderRefusalStore } from "../../../usage/provider-refusals.js";
 import type { ServiceabilityDeps } from "../../../usage/serviceability/serviceability.js";
 import { opt } from "../../../opt.js";
+import { ownerWaitsOnAll } from "../accounts/placement.js";
 import { createTranslatorGateway, pinnedCandidates } from "../translator-gateway.js";
 import { accountPrefix } from "../translator-prefixes.js";
 import { translatorGatewaySessionsFrom } from "../translator-gateway-session.js";
@@ -124,6 +125,7 @@ const harness = (answer: (model: string | undefined) => Response, options: Harne
             verificationWanted.push([account, refusal]);
             return true;
         },
+        awaitingOwner: (provider, model) => ownerWaitsOnAll(deps, provider, model),
         logger: { info: (_fields: object, message?: string) => said.push(message ?? ""), warn: (_fields: object, message?: string) => warned.push(message ?? "") },
         fetch: upstream.fetchFn,
         ...opt("now", options.now),
@@ -535,6 +537,19 @@ test("an account whose row waits on its owner is never asked", async () => {
 
     expect((await send("/v1/chat/completions", { body: chat })).status).toBe(200);
     expect(upstream.seen.map(({ model }) => model)).toStrictEqual([`${accountPrefix(B)}/${MODEL}`]);
+});
+
+// Sent unpinned, the translator picks the credential itself, and its own bench of an account Google wants verified
+// lapses within the hour: the request could land on an account this sandbox has marked.
+test("every account's row waits on its owner: nothing reaches the translator, and the loop gets Google's sentence to name them", async () => {
+    const { upstream, send, said } = harness(() => verifyRefusal(), { unverified: [A, B] });
+
+    const response = await send("/v1/chat/completions", { body: chat });
+
+    expect(response.status).toBe(403);
+    expect(await response.json()).toStrictEqual({ type: "error", error: { type: "permission_error", message: "Verify your account to continue." } });
+    expect(upstream.seen).toStrictEqual([]);
+    expect(said).toContain("translator gateway: every account left waits on its owner's verification; answered with the provider's ask, not sent unpinned");
 });
 
 test("the one account that runs the model resting in the translator: the loop gets its bench, and the line names it", async () => {

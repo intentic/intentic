@@ -349,8 +349,10 @@ flowchart LR
   agent about it), registers the uplink's
   token digest with netd (`netd-uplinks.ts`), asks remoted's control routes on the socket netd serves per device
   (`remoted-control.ts`), and mints castd-format tokens naming `media/<session>` or `terminal/<session>` under a key
-  per device. The uplink token and that key live in `/run/intentic/remote/<device>.json` (0600), so a restarted daemon
-  keeps the uplink netd held across the restart and the tokens it handed out. Every open and close is in the audit log
+  per device. The uplink token and that key live in `remote-keys/<device>.json` on the history volume (0600, 2026-12-08;
+  moved there from `/run/intentic/remote/`, which a container restart empties), so a restarted daemon keeps the uplink
+  netd held across the restart and the tokens it handed out, and after a container restart registers every device's
+  same token with the new netd on its first report, letting remoted's next dial back in without anyone opening a screen. Every open and close is in the audit log
   (`device.remote.*`), a revocation drops every remoted's viewers as it drops castd's, and a computer that goes away
   has its uplink withdrawn within 30 s. The STUN servers a screen's peer connection uses are the setting
   `remoteIceServers` (Cloudflare's public STUN by default). Each connection is served by its own agent's remoted
@@ -597,7 +599,12 @@ flowchart LR
 - What a refusal leaves on record is read as narrowly as it was given (`agent/run/frames/classify-failure.ts`). An
   account its provider refuses outright, like Cursor's `[role_forbidden]` (code `account-not-entitled`), is filed against
   that account as an entitlement refusal, which blocks it for every model for a day. Placement, the spawn gate and a
-  conversation remembering that account all move off it. An answer settles a spent allowance only for the model it came
+  conversation remembering that account all move off it. A routed account Google will not serve until its owner
+  verifies it (403 `VALIDATION_REQUIRED`, "Verify your account to continue.") is kept beside its credentials
+  (`agent/providers/translator-verification.ts`) until Google says it is clear, and the gateway places no request on it,
+  pinned or unpinned. A turn that still meets the sentence, every account left waiting so, is coded
+  `account-not-verified`: nothing re-runs it, a child moves to its fallback, and the frame names the accounts to verify.
+  An answer settles a spent allowance only for the model it came
   on, or a model whose pools that one's cover (`usage/provider-refusals.ts` `settledBy`), and a running turn's later
   fresh answers count as well as its first. An answer settles only what was filed before its request went out, since a request already in flight proves
   nothing about a refusal that came after it (`agent/run/frames/frame-reducers.ts`). The reset is the vendor's own word
@@ -858,15 +865,15 @@ flowchart LR
   belongs to one extension (`extensions/listener/listener-state.ts`: the declarer owning the provider's card, else the first
   installed); a second declaration is refused at load and named on its Extensions row, and the listener routes answer
   the owner alone.
-- Claude Code hooks the owner has not approved in their exact form never run (`guard/settings-hooks.ts`,
-  `guard/hook-approvals.ts`, applied by `agent/run/harness/settings-hook-gate.ts`): a turn hashes the hooks in the
+- Claude Code hooks the owner has not approved in their exact form never run (`guard/hooks/settings-hooks.ts`,
+  `guard/hooks/hook-approvals.ts`, applied by `agent/run/harness/settings-hook-gate.ts`): a turn hashes the hooks in the
   user and project settings, in skill, subagent and command frontmatter, and in every plugin it loads that the image
   does not ship (plugin connections, git-installed and workspace extensions, role kits, plugin folders among the
   skills, plugins the settings enable), with the bytes of every script a hook names and of all of a hooks module's
-  code (`guard/plugin-hooks.ts`); the settings' `enabledPlugins` and `extraKnownMarketplaces` are in the digest too.
+  code (`guard/hooks/plugin-hooks.ts`); the settings' `enabledPlugins` and `extraKnownMarketplaces` are in the digest too.
   A digest not in the approvals ledger runs the turn with `disableAllHooks`, which also keeps every plugin's hooks
   module from loading, and files a request whose card says what each module does, read once per digest by the pinned
-  CLI's `claude plugin validate --json` (`guard/plugin-modules.ts`; a failed read says so on the card and holds
+  CLI's `claude plugin validate --json` (`guard/hooks/plugin-modules.ts`; a failed read says so on the card and holds
   nothing up). A plugin with no hooks and no module adds nothing, and a set with no plugin in it hashes as it did before
   plugins counted. Only image-baked plugins are exempt (2026-10-04: a git-installed extension's or plugin's pinned
   commit says what was cloned, but its checkout sits under `/work/.intentic`, which every turn can write, and an

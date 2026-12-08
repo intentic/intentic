@@ -70,7 +70,7 @@ import { extensionUsageDocument } from "../extensions/extension-usage.js";
 import { listenerOutboxDocument } from "../extensions/listener/listener-outbox.js";
 import { extensionConversationsDocument } from "../extensions/runtime/extension-conversations.js";
 import { memberCommitIdentityDocument } from "../git/attribution/commit-attribution.js";
-import { hookApprovalsDocument, hookRequestsDocument } from "../guard/hook-approvals.js";
+import { hookApprovalsDocument, hookRequestsDocument } from "../guard/hooks/hook-approvals.js";
 import { guardrailsDocument } from "../guardrails/guardrails-store.js";
 import { listeningSessionDocument, transcriptDocument } from "../hosts/audio/listening-store.js";
 import { watchEventsDocument, watchingSessionDocument } from "../hosts/camera/watching-store.js";

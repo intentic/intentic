@@ -31,6 +31,7 @@ import { expireLeftovers, leftoversRelief } from "../system/resources/storage/pr
 import { handedBack, runnerReclaimChore } from "../runners/reclaim/runner-reclaim.js";
 import { CHILD_CHECKOUT_IDLE_GRACE_MS, idleChildCheckoutsRelief, retireIdleChildCheckouts } from "../agent/subagents/checkouts/child-checkout-retirement.js";
 import { mainIncrementalRelief } from "../conversations/worktrees/build-outputs/main-incremental.js";
+import { orphanedOutputsChore } from "../conversations/worktrees/build-outputs/orphaned-outputs.js";
 import { baseCheckoutsOf } from "../conversations/worktrees/bases/base-checkouts.js";
 import { publishRuntimeChange } from "../seams/runtime-feed.js";
 import { diskLow, unlandedWork } from "../push/notifications.js";
@@ -239,6 +240,9 @@ const choresOf = (phase: BootPhase): Chore[] => {
                       logger,
                   }),
                   branchCheckoutsChore({ branchCheckouts: services.branchCheckouts, targeted: () => liveBranchStarts(services.agents), logger }),
+                  // Installs and builds of packages gone from the main checkout, which nothing else removes and which unfenced
+                  // checkouts were once given as ghost mounts.
+                  orphanedOutputsChore({ main: services.workspace.root, worktreesRoot: join(config.historyRoot, "worktrees"), logger }),
                   // Its `when` holds it on any sandbox that is no runner.
                   runnerReclaimChoreOf(phase),
               ]

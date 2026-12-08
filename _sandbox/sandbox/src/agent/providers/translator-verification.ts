@@ -92,8 +92,9 @@ export const createVerificationLedger = (params: { readonly file?: JsonFile<Veri
     };
 };
 
-// Google's own words for the ask, which a row prints as its reason where the proxy's bench has lapsed.
-const VERIFY_REASON = "Verify your account to continue.";
+// Google's own words for the ask, which a row prints as its reason where the proxy's bench has lapsed, and the gateway
+// answers with where it has no other account to send a request to (translator-gateway.ts ownerAsked).
+export const VERIFY_REASON = "Verify your account to continue.";
 
 type Cooling = ReturnType<typeof authFileCooling>;
 

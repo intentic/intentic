@@ -948,6 +948,20 @@ describe("a routed turn Google refused until an account is verified", () => {
         );
     });
 
+    // Uncoded, it was a turn that stopped short: the stop ladder re-ran it into the same wall and its record kept no code
+    // (sub-yard-berw, 2026-11-29). Coded, nothing re-runs it, and the log files it as a refusal under its code.
+    test("is coded, held for nothing and logged as a refusal, whether or not the door coded it", async () => {
+        for (const frame of [verify, { ...verify, code: "account-not-verified" } as const]) {
+            const plan = await classifyFailure(frame, routed, answering({ verifying: ["a@example.com"] }));
+            expect(plan.frame.code).toBe("account-not-verified");
+            expect(plan.held).toBeUndefined();
+            expect(plan.frame.autoResume).toBeUndefined();
+            expect(plan.writes).toStrictEqual([]);
+            expect(plan.log).toMatchObject({ level: "warn", message: "turn refused", fields: { code: "account-not-verified" } });
+        }
+        expect((await classifyFailure(verify, routed, answering())).frame.code).toBe("account-not-verified");
+    });
+
     test("keeps Google's sentence when nothing is benched for it yet, and never asks about a native provider", async () => {
         expect((await classifyFailure(verify, routed, answering())).frame.message).toBe("Verify your account to continue.");
         const native = answering({ verifying: ["a@x"] });

@@ -16,7 +16,7 @@ import { createAgentWorktrees } from "../worktrees.js";
 import { DEFAULT_SCAN_LIMITS, KEPT_MANIFEST, scanAtRiskLocalFiles } from "./local-files.js";
 import { parseIncludeLine } from "./worktree-include.js";
 import { ArchiveHookFailed, checkoutHookSet, takeCheckoutSetupNote } from "./checkout-hooks.js";
-import { approveHookSet, hookRequests, revokeHookSet } from "../../../guard/hook-approvals.js";
+import { approveHookSet, hookRequests, revokeHookSet } from "../../../guard/hooks/hook-approvals.js";
 
 // The checkout lifecycle end to end over a production-shaped workspace: what a retire keeps of the ignored files only
 // the checkout held (local-files.ts), what `.worktreeinclude` copies in (worktree-include.ts), and the repository's

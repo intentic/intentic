@@ -534,3 +534,20 @@ test("a call the peer dropped or never answered is said as that, and may still h
         `"laptop" did not answer the run_command call within 60 s, so the bridge stopped waiting. It may still be running on that device: check its result before running it again.`,
     );
 });
+
+// A dropped read changed nothing: the peer's own listing marks it read-only, and the agent is told it may call again.
+test("a dropped call to a tool the peer lists as read-only is said to be safe to call again", async () => {
+    const app = routeFor({
+        knownTools: { tools: [{ name: "screenshot", annotations: { readOnlyHint: true, destructiveHint: false } }, { name: "run_command" }] },
+        mcp: async () => {
+            throw new Error("[AsyncIdQueue] Queue[17] was closed or aborted while waiting for pulling.");
+        },
+    });
+    const call = (name: string) => post(app, { jsonrpc: "2.0", id: 7, method: "tools/call", params: { name } });
+    expect(await (await call("screenshot")).json()).toMatchObject({
+        error: {
+            message: `"laptop" dropped its connection while the screenshot call was running (the device went to sleep, lost its network, or its agent restarted). It only reads, so nothing changed there: it is safe to call again once "laptop" is back.`,
+        },
+    });
+    expect(await (await call("run_command")).json()).toMatchObject({ error: { message: expect.stringContaining("check before running it again") } });
+});

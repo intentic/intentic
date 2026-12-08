@@ -367,6 +367,11 @@ export const RunnerTurnSchema = z.object({
     // one (shinobi-society, 2026-11-21). A runner older than this field ignores it. A TurnNote (events/transcript.ts),
     // spelled out here: importing that module from this one closes a load cycle through schemas/agent.ts.
     childNote: z.object({ title: z.string(), text: z.string() }).optional(),
+    // The JSON Schema a spawned child's parent asked its result in (the spawn's `schema`), on every turn of such a child,
+    // written by the parent: the runner holds no record of the child to mount its `result` tool from, so the four
+    // children placed on a runner with one before this field went without the tool (2026-12-08). The runner hands the
+    // tool's calls back to the parent, where the record is. A runner older than this field ignores it, as before.
+    resultSchema: z.record(z.string(), z.json()).optional(),
 });
 export type RunnerTurn = z.infer<typeof RunnerTurnSchema>;
 

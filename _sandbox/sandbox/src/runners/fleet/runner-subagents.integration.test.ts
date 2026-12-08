@@ -10,7 +10,7 @@ import type { AppEnv } from "../../app-env.js";
 import { STEER_HEARD } from "../../conversations/actor/conversation-holdings.js";
 import { ROSTER } from "../../conversations/actor/subagent-roster.js";
 import { memoryFleet } from "../../conversations/registry/agents-registry.testing.js";
-import type { ChildSpawnAsk, ChildSupervisor } from "../../agent/subagents/children.js";
+import { type ChildSpawnAsk, type ChildSupervisor, childSupervisor, resetChildrenForTest, spawnChild } from "../../agent/subagents/children.js";
 import { openSpawnedChild, settleSpawnedChild } from "../../agent/subagents/subagents.js";
 import { type ServerTool, subagentTools, subagentWaitServer } from "../../agent/subagents/waiting/subagent-wait.js";
 import { noteJobShell, openBackgroundJob } from "../../agent/tools/jobs/background-jobs.js";
@@ -18,7 +18,17 @@ import { callDeadlineMs, parentSubagentTools } from "../../agent/subagents/waiti
 import { parentSubagentCall } from "./parent-subagents.js";
 import { receiptedSupervisor } from "../../agent/subagents/retries/call-receipts.js";
 import { pino } from "pino";
-import { runnerSubagentsDoor } from "./runner-subagents.routes.js";
+import { parentToolsFor, runnerSubagentsDoor } from "./runner-subagents.routes.js";
+import type { AgentEvent } from "@intentic/sandbox-contract/events/agent-events";
+import type { Services } from "../../composition.js";
+import type { ResultSchema } from "../../agent/subagents/child-result.js";
+import { conversationEntry } from "../../conversations/registry/agents-store.testing.js";
+import { spawnServices } from "../../harness/spawn-services.testing.js";
+import { drivenBy } from "../../seams/turn-starter.testing.js";
+import type { TurnInput } from "../../seams/turn-starter.js";
+import { opt } from "../../opt.js";
+import { WORKSPACE_ROOT } from "@intentic/constants";
+import { dispatchedResultDoor, fileDispatchedChild } from "../held-turns/dispatched-child-notes.js";
 
 /* A turn the parent placed on a runner supervises its subagents at the parent: both halves over real HTTP. The runner's
    `subagents` server (subagent-wait.ts, wrapped by agent/subagents/waiting/parent-forward.ts) hands each children tool to the parent's door
@@ -456,4 +466,108 @@ test("a spawn retried after the link dropped on its answer is answered with the 
     } finally {
         await new Promise<void>((resolve) => flaky.close(() => resolve()));
     }
+});
+
+/* 2026-12-08: every child placed on a runner with a result schema (four over 15 days) went without its `result` tool: the
+   runner holds no record of the child to mount it from. The dispatch now sends the schema with the turn
+   (runner-dispatch.ts), the runner mounts the tool from it (held-turns/dispatched-child-notes.ts), and the tool is one
+   the parent runs: the value is filed on the parent's record of the child, where the end of the child's turn reads it. */
+describe("a child the parent placed on the runner with a result schema", () => {
+    const VERDICT: ResultSchema = {
+        type: "object",
+        properties: { verdict: { type: "string", enum: ["real", "false-positive"] }, line: { type: "integer" } },
+        required: ["verdict", "line"],
+        additionalProperties: false,
+    };
+    const PARENT = { conversationId: "conv-parent", cwd: WORKSPACE_ROOT };
+
+    // The runner's turn of a child dispatched with VERDICT: filed as runner-service.ts files a dispatched turn, its
+    // `subagents` server mounted as harness-servers.ts mounts it there, handing the parent's tools to the parent at `url`.
+    const runnerChildTurn = async (childId: string, url: string, signal: AbortSignal): Promise<(name: string, args: object) => Promise<readonly string[]>> => {
+        const fleet = memoryFleet();
+        fileDispatchedChild(fleet.conversations, { conversationId: childId, resultSchema: VERDICT });
+        const server = subagentWaitServer(
+            { conversationId: childId, conversations: fleet.conversations, signal, logsDir, ...opt("result", dispatchedResultDoor(fleet.conversations, childId)) },
+            parentSubagentTools({
+                conversationId: childId,
+                call: parentSubagentCall({ parentUrl: url, id: "omen", token: "omen-token", enrolledAt: 0 }),
+                conversations: fleet.conversations,
+                signal,
+                logsDir,
+                cwd: logsDir,
+                logger: { warn: () => undefined },
+                toldOld: new Set(),
+                cutOff: new Map(),
+            }),
+        );
+        return connect(server);
+    };
+
+    test("hands its value through the door to the parent's record of it, and the parent's wait returns the value", async () => {
+        const actors = memoryFleet().conversations;
+        resetChildrenForTest(actors);
+        let doorUrl = "";
+        const answers: string[] = [];
+        // The child's turn, standing in for the dispatch: it runs on the runner, calls `result` there, and ends with a
+        // closing message holding no JSON, so the value can only have come through the tool.
+        const body = async function* (input: TurnInput, signal: AbortSignal | undefined): AsyncGenerator<AgentEvent> {
+            const call = await runnerChildTurn(input.conversationId ?? "", doorUrl, signal ?? new AbortController().signal);
+            answers.push(...(await call("result", { value: { verdict: "real", line: 41 } })));
+            yield { kind: "delta", text: "It is real: the bound is off by one." };
+            yield { kind: "text_end" };
+            yield { kind: "done" };
+        };
+        const services = drivenBy(spawnServices({}, [], actors), body);
+        // The parent's door as production mounts it, over the parent's own records; every child it spawns runs on omen.
+        const door = unstubbed<Services>("door services", {
+            ...services,
+            runners: unstubbed<Services["runners"]>("runners", {
+                verify: async (token) => (token === "omen-token" ? { kind: "enrolled", id: "omen", card: "runner-omen" } : { kind: "unknown" }),
+            }),
+            agents: unstubbed<Services["agents"]>("agents", {
+                entry: (id) => conversationEntry({ id, placement: id === PARENT.conversationId ? { kind: "main" } : { kind: "worktree", branch: `agent/${id}`, runner: "omen", repos: [] } }),
+            }),
+            agentWorktrees: unstubbed<Services["agentWorktrees"]>("agentWorktrees", { conversationDir: () => PARENT.cwd }),
+            linkedChildren: unstubbed<Services["linkedChildren"]>("linkedChildren", { owns: () => false }),
+        });
+        const app = new Hono<AppEnv>();
+        app.post("/system/runners/subagents/:tool", runnerSubagentsDoor(door, parentToolsFor(door)));
+        const server = await new Promise<ServerType>((resolve) => {
+            const started = serve({ fetch: app.fetch, port: 0, hostname: "127.0.0.1" }, () => resolve(started));
+        });
+        // SAFETY: a server listening on TCP returns an AddressInfo.
+        doorUrl = `http://127.0.0.1:${(server.address() as AddressInfo).port}`;
+        try {
+            const spawned = await spawnChild(services, PARENT, { prompt: "Verify finding 3", provider: "claude", model: "claude-sonnet-4-6", result: { schema: VERDICT } });
+            if (!spawned.ok) {
+                throw new Error(spawned.message);
+            }
+            const parentTurn = new AbortController();
+            const parentWait = await connect(
+                subagentWaitServer({ conversationId: PARENT.conversationId, conversations: actors, signal: parentTurn.signal, children: childSupervisor(door, PARENT), logsDir }),
+            );
+            const waited = json((await parentWait("wait", { target: spawned.id, timeoutSeconds: 10 }))[0]);
+            expect(json(answers[0])).toMatchObject({ ok: true });
+            expect(waited).toMatchObject({ outcome: "finished", result: { verdict: "real", line: 41 } });
+        } finally {
+            await new Promise<void>((resolve) => server.close(() => resolve()));
+        }
+    });
+
+    test("where the parent takes no result, the runner records nothing and says how to hand the value over instead", async () => {
+        doorless = true;
+        const call = await runnerChildTurn(PLACED, parentUrl, new AbortController().signal);
+        expect(json((await call("result", { value: { verdict: "real", line: 41 } }))[0])).toMatchObject({
+            ok: false,
+            message: expect.stringContaining("as JSON at the end of your closing message"),
+        });
+    });
+
+    test("a later turn dispatched without a schema mounts no result tool", () => {
+        const fleet = memoryFleet();
+        fileDispatchedChild(fleet.conversations, { conversationId: CHILD, resultSchema: VERDICT });
+        expect(dispatchedResultDoor(fleet.conversations, CHILD)?.schema).toEqual(VERDICT);
+        fileDispatchedChild(fleet.conversations, { conversationId: CHILD });
+        expect(dispatchedResultDoor(fleet.conversations, CHILD)).toBeUndefined();
+    });
 });

@@ -16,7 +16,17 @@
         "lsp": "./dist/cli.js"
     },
     "exports": {
-        "./client": "./dist/client.js"
+        "./client": {
+            "types": "./dist/client.d.ts",
+            "import": {
+                "@intentic/src": "./src/client.ts",
+                "default": "./dist/client.js"
+            },
+            "require": {
+                "@intentic/src": "./src/client.ts",
+                "default": "./dist/client.js"
+            }
+        }
     },
     "scripts": {
         "build": "tsc",

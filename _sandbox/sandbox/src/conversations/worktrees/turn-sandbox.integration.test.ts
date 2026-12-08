@@ -171,6 +171,9 @@ test.skipIf(!sandbox.runs)(sandbox.title("the fence, not the checkout, decides w
         // The shelf folder the fence names, and not its sibling.
         expect(inside(anchor, `cat ${join(w.plan.root, "refs", "sdk", "README.md")}`)).toEqual({ code: 0, out: "sdk" });
         expect(inside(anchor, `test -e ${join(w.plan.root, "refs", "private", "notes.md")}`).code).toBe(1);
+        // Read-only, as the fenced note says: nothing the turn writes reaches the shared shelf.
+        expect(inside(anchor, `touch ${join(w.plan.root, "refs", "sdk", "cloned")}`).code).not.toBe(0);
+        expect(existsSync(join(w.plan.root, "refs", "sdk", "cloned"))).toBe(false);
         // A folder of the other area still in the checkout is covered, and the file is untouched on disk.
         expect(inside(anchor, "ls finance").out).toBe("");
         expect(await readFile(join(w.plan.worktree, "finance", "leftover.csv"), "utf8")).toBe("left behind");

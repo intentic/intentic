@@ -5,6 +5,8 @@ import { z } from "zod";
 import type { AppEnv } from "../../app-env.js";
 import type { Services } from "../../composition.js";
 import { childSupervisor } from "../../agent/subagents/children.js";
+import { childResultDoor } from "../../agent/subagents/child-records.js";
+import { opt } from "../../opt.js";
 import { receiptedSupervisor } from "../../agent/subagents/retries/call-receipts.js";
 import { subagentTools, type ServerTool } from "../../agent/subagents/waiting/subagent-wait.js";
 import { workflowTools } from "../../agent/subagents/workflows/script-run-tools.js";
@@ -23,7 +25,9 @@ import { placedOnRunner, type RunnerFleetDeps } from "./runner-fleet.routes.js";
    (land-target.ts: as any conversation lands), on this board, and its report wakes the conversation here, whose next turn
    is dispatched to the runner as every wake is. The trust is the fleet door's (runner-fleet.routes.ts): the runner's own
    bearer, the runner proved the turn is that conversation's, and this sandbox chose to run that conversation there. The
-   runner mounted these tools only where the turn's role may delegate, as it would here. */
+   runner mounted these tools only where the turn's role may delegate, as it would here. A child this sandbox placed on a
+   runner hands its `result` here the same way (2026-12-08): the value is filed on this sandbox's record of the child,
+   where the end of its turn reads it; the runner, holding no record, mounted the tool from the schema the dispatch sent. */
 
 /**
  * The tools a turn of `conversationId` running here would get, over this sandbox's registry; `signal` ends a wait, and
@@ -79,8 +83,8 @@ export const runnerSubagentsDoor =
         return c.json(result, 200, { [RUNNER_SUBAGENTS_DOOR_HEADER]: "1" });
     };
 
-/** The tools a turn of this conversation gets here, on this sandbox's children engine and workflow runs. */
-const parentToolsFor =
+/** The tools a turn of this conversation gets here, on this sandbox's children engine, workflow runs and child records. */
+export const parentToolsFor =
     (services: Services): ParentToolsFor =>
     (conversationId, signal, callId) => {
         // This sandbox's copy of the conversation's checkout, as the parent turn's own tree is named here.
@@ -96,6 +100,8 @@ const parentToolsFor =
                 childSupervisor(services, parent),
             ),
             extraTools: workflowTools(scriptRunDoor(services, parent), signal),
+            // A child placed on the runner hands its result here, to this sandbox's record of it.
+            ...opt("result", childResultDoor(services, conversationId)),
             logsDir: join(services.config.historyRoot, "logs"),
             // Bounded on the runner, where the rest is kept for its turn to retrieve (agent/subagents/waiting/parent-forward.ts).
             wholeReports: true,

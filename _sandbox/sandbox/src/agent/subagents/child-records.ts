@@ -220,11 +220,23 @@ export const resultWords = (result: ReturnType<typeof turnResult>): { readonly j
     return "value" in result ? { json: JSON.stringify(result.value, undefined, 2) } : { missing: result.error };
 };
 
-/** Where a child turn's `result` tool hands its value: the schema it takes, and the door that checks and files it. */
+/**
+ * Where a child turn's `result` tool hands its value: the schema it takes, and the door that checks and files it. `error`
+ * is why a value does not match; `refused`, said whole, is a door that files nothing (a runner's, whose parent did not
+ * take the value: runners/held-turns/dispatched-child-notes.ts).
+ */
 export interface ChildResultDoor {
     readonly schema: ResultSchema;
-    readonly take: (value: ResultValue) => { readonly value: ResultValue } | { readonly error: string };
+    readonly take: (value: ResultValue) => { readonly value: ResultValue } | { readonly error: string } | { readonly refused: string };
 }
+
+/** The `result` tool's answer to what its door made of a value, in the model's words; one for every runtime's tool. */
+export const resultTaken = (taken: ReturnType<ChildResultDoor["take"]>) => {
+    if ("value" in taken) {
+        return { ok: true, note: "Recorded: your parent receives this value with your report. End your turn with a short report." };
+    }
+    return { ok: false, message: "refused" in taken ? taken.refused : `Not recorded, it does not match the schema: ${taken.error}` };
+};
 
 /**
  * The `result` tool's door for a turn of this conversation, where it is a spawned child its parent gave a result schema;

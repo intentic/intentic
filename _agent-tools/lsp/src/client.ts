@@ -1,5 +1,5 @@
 import { resolve } from "node:path";
-import { checkProject, type CheckPlacement, findTsconfig } from "./checker.js";
+import { checkProject, type CheckPlacement, findTsconfig, type RunLimits } from "./checker.js";
 import type { DiagReport } from "./report.js";
 
 // Asking side the sandbox's post-edit hook imports; no resident service, every ask runs the compiler to completion.
@@ -7,13 +7,16 @@ import type { DiagReport } from "./report.js";
 // queued.
 // Pulls in only node builtins; the compiler runs in the spawned process, not this one's heap.
 
-export type { CheckPlacement } from "./checker.js";
+export type { CheckPlacement, RunLimits } from "./checker.js";
 export type { Diagnostic, DiagReport, Unavailable } from "./report.js";
 
 export interface DiagnoseOptions {
     readonly files: readonly string[];
     // Set when `files` name a tree view this process isn't standing in; the compiler is entered into it.
     readonly placement?: CheckPlacement;
+    // How long each compiler run may take and what queue it starts behind; left out, the post-edit hook's 30 s, unqueued. A
+    // burst pooled into one run takes the limits of the ask that started it.
+    readonly limits?: RunLimits;
 }
 
 interface PooledAsk {
@@ -45,24 +48,35 @@ const flightKey = (tsconfig: string, placement: CheckPlacement | undefined): str
     return `${tsconfig}\0${id}`;
 };
 
-const runPooled = async (tsconfig: string, key: string, placement: CheckPlacement | undefined, files: readonly string[]): Promise<DiagReport> => {
-    const report = await checkProject(tsconfig, files, placement);
+const runPooled = async (
+    tsconfig: string,
+    key: string,
+    placement: CheckPlacement | undefined,
+    files: readonly string[],
+    limits: RunLimits | undefined,
+): Promise<DiagReport> => {
+    const report = await checkProject(tsconfig, files, placement, limits);
     const flight = flights.get(key);
     const queued = flight?.queued;
     if (queued === undefined) {
         flights.delete(key);
     } else {
         flight!.queued = undefined;
-        flight!.running = runPooled(tsconfig, key, placement, [...queued.files]).then(queued.resolve);
+        flight!.running = runPooled(tsconfig, key, placement, [...queued.files], limits).then(queued.resolve);
     }
     return report;
 };
 
-const checkCoalesced = (tsconfig: string, files: readonly string[], placement: CheckPlacement | undefined): Promise<DiagReport> => {
+const checkCoalesced = (
+    tsconfig: string,
+    files: readonly string[],
+    placement: CheckPlacement | undefined,
+    limits: RunLimits | undefined,
+): Promise<DiagReport> => {
     const key = flightKey(tsconfig, placement);
     const flight = flights.get(key);
     if (flight === undefined) {
-        const running = runPooled(tsconfig, key, placement, files);
+        const running = runPooled(tsconfig, key, placement, files, limits);
         flights.set(key, { running, queued: undefined });
         return running;
     }
@@ -106,7 +120,7 @@ export const diagnose = async (options: DiagnoseOptions): Promise<DiagReport | u
         return undefined;
     }
     const reports = await Promise.all(
-        [...byProject.entries()].map(([tsconfig, files]) => checkCoalesced(tsconfig, files, options.placement).then((r) => sliceFor(r, files))),
+        [...byProject.entries()].map(([tsconfig, files]) => checkCoalesced(tsconfig, files, options.placement, options.limits).then((r) => sliceFor(r, files))),
     );
     return {
         diagnostics: reports.flatMap((r) => r.diagnostics),

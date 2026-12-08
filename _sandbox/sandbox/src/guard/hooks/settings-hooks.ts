@@ -7,7 +7,7 @@ import { isRecord } from "@intentic/base/escape";
 import type { HookMarketplace, HookPlugin, HookScript, SettingsHook } from "@intentic/sandbox-contract/schemas/approvals";
 import { frontmatterHooks } from "./frontmatter-hooks.js";
 import { enabledPluginsOf, installedPluginDirs, jsonIn, pluginHooks, skillFolderPlugins } from "./plugin-hooks.js";
-import { homeDir } from "../system/home-dir.js";
+import { homeDir } from "../../system/home-dir.js";
 
 /* The hooks Claude Code loads for one turn, folded to one sha256: from the user and project sources
  * (`settingSources: ["user", "project"]`) each settings file's and each skill, subagent or command frontmatter's `hooks`

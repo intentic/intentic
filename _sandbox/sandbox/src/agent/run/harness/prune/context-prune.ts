@@ -270,7 +270,11 @@ export class ContextPruneTurn {
         const resume = leg.kind === "copy" ? leg.copy : leg.session;
         const note = leg.kind === "copy" ? `Your context prune took effect: ${measured(leg.measure)}. This session goes on from the trimmed copy; carry on with the work.` : leg.note;
         const { resumeSessionAt: _cut, title: _title, ...options } = first.options;
-        const resumed: Options = { ...options, resume, permissionMode: first.posture.mode, ...opt("abortController", controller) };
+        // With the servers the session has now, not the ones the turn started with: `devices`, once its loader added it
+        // (devices-on-demand.ts), is listed in the session this leg resumes, and a CLI started without it would tell the
+        // model the computers had disconnected.
+        const mcpServers = first.session?.current()?.servers ?? options.mcpServers;
+        const resumed: Options = { ...options, resume, permissionMode: first.posture.mode, ...opt("mcpServers", mcpServers), ...opt("abortController", controller) };
         const spec = { sessionId: resume, sessionStore: this.deps.sessionStore };
         return {
             ...first,

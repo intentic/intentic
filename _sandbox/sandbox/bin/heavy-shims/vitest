@@ -1,0 +1,97 @@
+#!/bin/sh
+# `vitest` and `jest` (the jest name links here) on an agent command's PATH, ahead of everything else like the other
+# wrappers in this directory (the image copies it to /opt/sandbox/heavy-shims). In the intentic repo agents ran `npx
+# vitest …` 57 times in 56 conversations in two weeks (transcript audit, 2026-12-08), met "sh: vitest: not found", and
+# reported that vitest was not installed and skipped their tests. That repo's tests run on bun through `suites` (the
+# package's own `pnpm test`, or bin/heavy-shims/suites); the vitest-style globals in its test files are bun's.
+#
+# A bare `vitest` lands here, and so does `npx vitest` wherever npx finds vitest in the dependency tree but no
+# node_modules/.bin/vitest above the working directory: it then runs `sh -c vitest` on this PATH. A package with a copy
+# of its own still gets that copy from npx, `pnpm exec` and its scripts, which put node_modules/.bin first.
+#
+# Under a workspace whose tests run through suites this runs nothing: it says the command that runs them, and exits 127.
+# Anywhere else it is the nearest node_modules/.bin copy, or the next one of its name on the PATH, or it says how that
+# package's tests run and exits 127 like a missing command.
+name=${0##*/}
+here=$(cd "$(dirname "$0")" && pwd)
+
+# The nearest package.json's directory above a path, and that package's name.
+package_of() {
+    d=$1
+    while [ -n "$d" ] && [ ! -f "$d/package.json" ]; do
+        d=${d%/*}
+    done
+    printf '%s' "$d"
+}
+name_of() {
+    sed -n 's/^[[:space:]]*"name"[[:space:]]*:[[:space:]]*"\([^"]*\)".*/\1/p' "$1/package.json" 2>/dev/null | head -n 1
+}
+
+# Whether suites runs this tree's tests: a node_modules/.bin/suites at or above the working directory (as
+# bin/heavy-shims/suites finds it), or in a package one or two levels under the pnpm workspace root above it.
+suites_tree() {
+    d=$PWD
+    root=""
+    while :; do
+        [ -x "$d/node_modules/.bin/suites" ] && return 0
+        [ -z "$root" ] && [ -f "$d/pnpm-workspace.yaml" ] && root=$d
+        [ -z "$d" ] && break
+        d=${d%/*}
+    done
+    [ -n "$root" ] || return 1
+    for candidate in "$root"/*/node_modules/.bin/suites "$root"/*/*/node_modules/.bin/suites; do
+        [ -x "$candidate" ] && return 0
+    done
+    return 1
+}
+
+if suites_tree; then
+    # What it was asked to run, as suites' filters: each argument that names a file or directory, relative to its own
+    # package, and that package (else the one the working directory is in).
+    target=""
+    filters=""
+    for arg in "$@"; do
+        case $arg in -* | run | watch | related | bench) continue ;; esac
+        [ -e "$arg" ] || continue
+        case $arg in /*) abs=$arg ;; *) abs=$PWD/${arg#./} ;; esac
+        if [ -d "$abs" ]; then abs=$(cd "$abs" && pwd); else abs=$(cd "$(dirname "$abs")" && pwd)/${abs##*/}; fi
+        owner=$(package_of "$(dirname "$abs")")
+        [ -n "$owner" ] || continue
+        [ -n "$target" ] || target=$owner
+        [ "$owner" = "$target" ] && filters="$filters ${abs#"$target"/}"
+    done
+    [ -n "$target" ] || target=$(package_of "$PWD")
+    package=""
+    [ -n "$target" ] && [ ! -f "$target/pnpm-workspace.yaml" ] && package=$(name_of "$target")
+    {
+        echo "$name: not this workspace's test runner, so nothing ran. Its tests run on bun through suites, never vitest or jest"
+        echo "(the vitest-style globals in its test files are bun's). Run:"
+        echo "    pnpm --filter ${package:-<package>} test${filters:- <path>}"
+    } >&2
+    exit 127
+fi
+
+# Anywhere else: the project's own copy, then the next of this name on the PATH.
+d=$PWD
+while [ -n "$d" ]; do
+    [ -x "$d/node_modules/.bin/$name" ] && exec "$d/node_modules/.bin/$name" "$@"
+    d=${d%/*}
+done
+old_ifs=$IFS
+IFS=:
+for dir in $PATH; do
+    if [ -n "$dir" ] && [ "$(cd "$dir" 2>/dev/null && pwd)" != "$here" ] && [ -x "$dir/$name" ] && ! [ "$dir/$name" -ef "$0" ]; then
+        IFS=$old_ifs
+        exec "$dir/$name" "$@"
+    fi
+done
+IFS=$old_ifs
+pkg=$(package_of "$PWD")
+script=""
+[ -n "$pkg" ] && script=$(sed -n 's/^[[:space:]]*"test"[[:space:]]*:[[:space:]]*"\(.*\)",\{0,1\}[[:space:]]*$/\1/p' "$pkg/package.json" | head -n 1)
+if [ -n "$script" ]; then
+    echo "$name: command not found, so nothing ran. This package's tests run with its \"test\" script ($script): its package manager's \`test\` runs it (\`pnpm test\`, \`npm test\`)." >&2
+else
+    echo "$name: command not found, so nothing ran: no node_modules/.bin/$name in $PWD or above it, nor on the PATH." >&2
+fi
+exit 127

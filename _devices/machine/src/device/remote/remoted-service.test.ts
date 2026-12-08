@@ -1,6 +1,6 @@
 import { ORPCError } from "@orpc/server";
 import type { ElevatedOutcome } from "../../admin/elevated.js";
-import { answerOf, createRemotedService, outcomeFields, readServiceLine, type RemotedServiceSeams, sandboxKeysUrl, serviceArgs } from "./remoted-service.js";
+import { adminServiceOf, answerOf, createRemotedService, outcomeFields, readServiceLine, type RemotedServiceSeams, sandboxKeysUrl, serviceArgs } from "./remoted-service.js";
 
 /* remoted's Windows service for the lock screen and administrator prompts, as the agent reads and changes it: what remoted
    is run with, how its one JSON line is read, when an installed service is older than the agent's remoted, and what one
@@ -50,6 +50,18 @@ describe("remoted's status line", () => {
         });
         expect(readServiceLine(JSON.stringify({ supported: false, reason: "not Windows" }))).toEqual({ supported: false, reason: "not Windows" });
         expect(readServiceLine(JSON.stringify({ error: "needs an administrator" }))).toEqual({ error: "needs an administrator" });
+    });
+
+    // (2026-12-08) What it says of administrator runs feeds the agent's facts (tools/admin/admin-ready.ts).
+    test("says whether the service serves administrator runs and which sandbox keys it pins, as far as its remoted says", () => {
+        const line = readServiceLine(JSON.stringify({ ...JSON.parse(INSTALLED), adminRuns: true, adminKeys: 1, adminKeysPq: 0, pinnedKeys: [SIGN_KEY] }));
+        expect(line !== undefined && !("error" in line) && adminServiceOf(line)).toEqual({ installed: true, adminRuns: true, keys: 1, pinnedKeys: [SIGN_KEY] });
+        const older = readServiceLine(INSTALLED);
+        expect(older !== undefined && !("error" in older) && adminServiceOf(older)).toEqual({ installed: true });
+        const none = readServiceLine(NOT_INSTALLED);
+        expect(none !== undefined && !("error" in none) && adminServiceOf(none)).toEqual({ installed: false });
+        const elsewhere = readServiceLine(JSON.stringify({ supported: false, reason: "not Windows" }));
+        expect(elsewhere !== undefined && !("error" in elsewhere) && adminServiceOf(elsewhere)).toBeUndefined();
     });
 
     test("is nothing when the last line is not one remoted prints", () => {
@@ -170,6 +182,13 @@ describe("the agent's remoteService", () => {
         const service = createRemotedService({ ...seams, platform: "linux" });
         expect(await service.run("install", LINK)).toMatchObject({ supported: false, installed: false, outOfDate: false });
         expect(recorded).toEqual({ ran: [], elevated: [], audited: [] });
+    });
+
+    test("reads what administrator runs need with `service status` alone, and nothing off Windows", async () => {
+        const { recorded, seams } = windows([JSON.stringify({ ...JSON.parse(INSTALLED), adminRuns: true, adminKeys: 0, pinnedKeys: [] })]);
+        expect(await createRemotedService(seams).admin(() => undefined)).toEqual({ installed: true, adminRuns: true, keys: 0, pinnedKeys: [] });
+        expect(recorded.ran).toEqual([["service", "status"]]);
+        expect(await createRemotedService({ ...seams, platform: "linux" }).admin(() => undefined)).toBeUndefined();
     });
 
     test("reads the status unelevated, with no prompt and nothing audited", async () => {

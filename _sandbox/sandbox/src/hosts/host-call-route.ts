@@ -1,4 +1,12 @@
-import { environmentName, HOST_NATIVE_ENVIRONMENT, hostConnectionKey, machinePresence } from "@intentic/sandbox-contract/schemas/hosts";
+import { CI_FLEET_STATUS_COMMAND } from "@intentic/sandbox-contract/schemas/ci-fleet";
+import {
+    type DeviceFacts,
+    environmentName,
+    HOST_NATIVE_ENVIRONMENT,
+    hostConnectionKey,
+    machinePresence,
+    userDistrosOf,
+} from "@intentic/sandbox-contract/schemas/hosts";
 import { z } from "zod";
 import type { RpcMessage } from "../agent/tools/turn-mounts.js";
 import type { Services } from "../composition.js";
@@ -84,12 +92,99 @@ const stampedStop = (message: RpcMessage, conversationId: string | undefined): R
     return { ...message, params: { ...message.params, arguments: { ...parsed.data.params.arguments, by } } };
 };
 
+// A WINDOWS COMPUTER'S CI RUNNERS ARE ITS DISTRO'S (2026-12-08). The runners are systemd units, so they live in a WSL
+// distro and only that distro's agent can read or drive them; the Windows agent lists the ci_runner tools like any
+// other and refused every call with "ask that side of this computer", while a turn mounts the card, whose calls go to
+// the Windows side. Six calls in five conversations in two weeks hit that wall (omen), and none could do what it said:
+// the tools take no `in`, and before this a call only went to a distro while the Windows side was down. So a ci_runner
+// call to a Windows card goes to its connected distro whatever the Windows side is doing: the one there is, or the one
+// its `in` names when there are several. With none connected, the agent is told the card's distros and the command
+// that reads the same fleet through run_command.
+const CI_RUNNER_TOOL = /^ci_runner/u;
+
+/** Whether the card's native side is a Windows computer: it has a distro enrolled, or its agent said so in its facts. */
+const isWindowsCard = (facts: DeviceFacts | undefined, recordedDistros: number): boolean =>
+    recordedDistros > 0 || facts?.wslDistros !== undefined || /^windows/iu.test(facts?.os ?? "");
+
+/** A WSL `in` by its distro name, case-blind as WSL is, with or without its `wsl:` prefix. */
+const distroKey = (named: string): string => named.toLowerCase().replace(/^wsl:/u, "");
+
+/** What the agent reads when a ci_runner call to a Windows card cannot go to one distro. Exported for its test. */
+export const ciRunnerRefusal = (
+    card: string,
+    tool: string,
+    sides: { readonly connected: readonly string[]; readonly distros: readonly string[]; readonly named: string | undefined },
+): string => {
+    const where = `"${card}" is a Windows computer: its CI runners are systemd units inside one of its WSL distros, and only that distro's own agent can answer ${tool}.`;
+    const connected = sides.connected.map(environmentName);
+    if (connected.length > 0) {
+        const choices = sides.connected.map((key) => `in: "${key}"`).join(" or ");
+        const asked =
+            sides.named === undefined
+                ? `More than one of them is connected (${spokenList(connected)})`
+                : `Nothing on "${card}" answers to in: "${sides.named}"; the distros connected are ${spokenList(connected)}`;
+        return `${where} ${asked}: pass ${choices} to ${tool} to say which.`;
+    }
+    const distros = sides.distros;
+    if (distros.length === 0) {
+        return `${where} None of its distros has an agent connected to this sandbox, and it lists no distro of its own (wsl -l -q), so there are no runners on it to reach.`;
+    }
+    const first = distros[0] ?? "";
+    const others = distros.length === 1 ? "" : ` (or another of its distros: ${spokenList(distros.slice(1))})`;
+    return (
+        `${where} None of its distros has an agent connected to this sandbox right now; its distros are ${spokenList(distros)}. ` +
+        `Read the runners through its Windows side instead: run_command with in: "wsl:${first}"${others} and the command \`${CI_FLEET_STATUS_COMMAND}\` ` +
+        `prints what ci_runners would. Starting, stopping or reading a runner's logs needs that distro's agent connected.`
+    );
+};
+
+// Where a ci_runner call to a Windows card goes (above); undefined for any other call, and for a card that is not Windows.
+const ciRunnerRoute =
+    (services: Pick<Services, "hosts" | "hostHub">) =>
+    async (id: string, message: RpcMessage): Promise<PeerCallRoute | undefined> => {
+        const tool = ToolCallSchema.safeParse(message).data?.params.name;
+        if (message.method !== "tools/call" || tool === undefined || !CI_RUNNER_TOOL.test(tool)) {
+            return undefined;
+        }
+        const { card, environment } = await hostConnectionOf(services, id);
+        if (environment !== HOST_NATIVE_ENVIRONMENT) {
+            return undefined;
+        }
+        const recorded = (await services.hosts.list()).filter((entry) => entry.card === card && entry.environment.startsWith("wsl:"));
+        const facts = services.hostHub.state(id).facts;
+        if (!isWindowsCard(facts, recorded.length)) {
+            return undefined;
+        }
+        const connected = recorded
+            .filter((entry) => services.hostHub.online(entry.id))
+            .map((entry) => entry.environment)
+            .toSorted();
+        const crossing = crossingOf(message);
+        const chosen =
+            crossing === undefined
+                ? connected.length === 1
+                    ? connected[0]
+                    : undefined
+                : connected.find((key) => environmentName(key).toLowerCase() === distroKey(crossing.named));
+        if (chosen !== undefined) {
+            return { id: hostConnectionKey(card, chosen), message: crossing?.rest ?? message };
+        }
+        // Nothing of the computer answers: the door's own "not connected" stands, as for any other call.
+        if (connected.length === 0 && !services.hostHub.online(id)) {
+            return undefined;
+        }
+        const listed = userDistrosOf(facts);
+        const distros = [...listed, ...recorded.map((entry) => environmentName(entry.environment)).filter((name) => !listed.includes(name))];
+        return { refusal: ciRunnerRefusal(card, tool, { connected, distros, named: crossing?.named }) };
+    };
+
 /** The hosts door's `route` (peers/peer-routes.ts): where a call to a card's mount actually goes, and as what. */
 export const hostCallRoute = (services: Pick<Services, "hosts" | "hostHub">) => {
+    const runners = ciRunnerRoute(services);
     const crossing = crossingRoute(services);
     return async (id: string, asked: RpcMessage, call: PeerCallOrigin = { conversationId: undefined }): Promise<PeerCallRoute | undefined> => {
         const message = stampedStop(asked, call.conversationId);
-        return (await crossing(id, message)) ?? (message === asked ? undefined : { id, message });
+        return (await runners(id, message)) ?? (await crossing(id, message)) ?? (message === asked ? undefined : { id, message });
     };
 };
 

@@ -124,6 +124,10 @@ export type CiFleet = z.infer<typeof CiFleetSchema>;
 export const CiRunnerOpSchema = z.enum(["start", "stop", "drain", "restart"]);
 export type CiRunnerOp = z.infer<typeof CiRunnerOpSchema>;
 
+// The ci-fleet read a computer's own command line answers with, as `ci_runners` does: what an agent runs through
+// run_command in a WSL distro whose own agent is not connected (the Windows side's refusal, and the sandbox's).
+export const CI_FLEET_STATUS_COMMAND = "intentic-machine ci-fleet status --json";
+
 export const CiRunnerOpResultSchema = z.object({ said: z.string() });
 export type CiRunnerOpResult = z.infer<typeof CiRunnerOpResultSchema>;
 

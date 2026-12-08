@@ -9,6 +9,7 @@ import type { AgentEvent } from "@intentic/sandbox-contract/events/agent-events"
 import { type HarnessRequest, runAgent } from "../claude-code-runner.js";
 import type { QueryFn } from "../claude-code-stream.js";
 import { CONTEXT_SERVER } from "./context-prune.js";
+import { REACH_SERVER } from "../devices-on-demand.js";
 import { PRUNE_TOOL } from "../../../providers/claude/claude-session-prune.js";
 import { sumUsage, type UsageFrame } from "../../turn/turn-usage.js";
 import { opt } from "../../../../opt.js";
@@ -172,22 +173,39 @@ async function* refusedLeg(session: string): AsyncGenerator<unknown> {
     throw new Error(`Claude Code returned an error result: ${said}`);
 }
 
-const runTurn = async (store: string, legs: ((options: Options, index: number) => AsyncGenerator<unknown>)[]) => {
+// What a turn adds to the scripted one: the tools it is granted, and the servers each leg's CLI was asked to add, by leg.
+interface TurnExtras {
+    readonly tools?: Partial<HarnessRequest["tools"]>;
+    readonly added?: (string[] | undefined)[];
+}
+
+const runTurn = async (store: string, legs: ((options: Options, index: number) => AsyncGenerator<unknown>)[], extras: TurnExtras = {}) => {
     const started: Started[] = [];
     const queryFn: QueryFn = ({ prompt, options }) =>
-        (async function* () {
-            const index = started.length;
-            // SAFETY: a steerable turn streams its input on every leg (claude-code-stream.ts promptInput, context-prune.ts).
-            const input = prompt as AsyncIterable<SDKUserMessage>;
-            started.push({ options, opening: (await input[Symbol.asyncIterator]().next()).value });
-            // SAFETY: the scripted legs yield SDK wire frames, each with the fields the stream reads.
-            yield* legs[index]!(options, index) as AsyncGenerator<SDKMessage>;
-        })();
+        Object.assign(
+            (async function* () {
+                const index = started.length;
+                // SAFETY: a steerable turn streams its input on every leg (claude-code-stream.ts promptInput, context-prune.ts).
+                const input = prompt as AsyncIterable<SDKUserMessage>;
+                started.push({ options, opening: (await input[Symbol.asyncIterator]().next()).value });
+                // SAFETY: the scripted legs yield SDK wire frames, each with the fields the stream reads.
+                yield* legs[index]!(options, index) as AsyncGenerator<SDKMessage>;
+            })(),
+            {
+                // Adds a server to this leg's CLI, as Query.setMcpServers does, saying which it was asked for.
+                setMcpServers: async (servers: Record<string, unknown>) => {
+                    const leg = started.length - 1;
+                    const added = extras.added ?? [];
+                    added[leg] = [...(added[leg] ?? []), ...Object.keys(servers).filter((name) => name === "devices")];
+                    return { added: ["devices"], removed: [], errors: {} };
+                },
+            },
+        );
     const request: HarnessRequest = {
         execution: unstubbed("execution", {}),
         spec: { prompt: "fix the failing test", cwd: WORKSPACE_ROOT, sessionStore: store, sessionId: ORIGIN, steering: new SteeringQueue() },
         policy: {},
-        tools: { contextPrune: true },
+        tools: { contextPrune: true, ...extras.tools },
         credential: { kind: "container" },
         hooks: { cards },
         signal: new AbortController().signal,
@@ -289,4 +307,67 @@ test("a trimmed copy the API refuses falls back to the untrimmed session, and th
     expect(events).toContainEqual(expect.objectContaining({ kind: "delta", text: "Carrying on with the whole context." }));
     expect(events.at(-1)?.kind).toBe("done");
     expect(totals(events)?.contextPrune).toEqual({ calls: 1, cleared: 0, fellBack: 1 });
+});
+
+// The `devices` loader on the reach server, over one connection for the whole turn: the server instance outlives each
+// leg's CLI, as it does in a real turn, and an MCP server takes one transport.
+const devicesLoader = () => {
+    let call: (() => Promise<string>) | undefined;
+    return async (server: McpSdkServerConfigWithInstance): Promise<string> => {
+        if (call === undefined) {
+            let answered: (reply: unknown) => void = () => undefined;
+            let id = 0;
+            const transport: Parameters<McpSdkServerConfigWithInstance["instance"]["connect"]>[0] = {
+                start: async () => undefined,
+                close: async () => undefined,
+                send: async (message) => answered(message),
+            };
+            await server.instance.connect(transport);
+            call = async () => {
+                const reply = new Promise<unknown>((resolve) => {
+                    answered = resolve;
+                });
+                id += 1;
+                transport.onmessage?.({ jsonrpc: "2.0", id, method: "tools/call", params: { name: "devices", arguments: {} } });
+                return ReplySchema.parse(await reply).result.content[0]?.text ?? "";
+            };
+        }
+        return call();
+    };
+};
+
+// A turn that loaded the owner's computers and then pruned: the CLI the prune restarts it in must still list them, or
+// Claude Code tells the model the server disconnected, and the loader must not answer "loaded" in a CLI that lacks them.
+test("devices its loader added stay mounted in the CLI a prune restarts the turn in, and the loader there adds nothing again", async () => {
+    const { store, sessionFile } = storeWithSession();
+    const seen: Seen = {};
+    const added: (string[] | undefined)[] = [];
+    const said: string[] = [];
+    const loader = devicesLoader();
+    // SAFETY: a turn granted devices mounts the loader as an in-process server under its name (devices-on-demand.ts).
+    const reachOf = (options: Options) => options.mcpServers?.[REACH_SERVER] as McpSdkServerConfigWithInstance;
+    const { started, events } = await runTurn(
+        store,
+        [
+            async function* (options) {
+                said.push(await loader(reachOf(options)));
+                yield* prunedLeg(options, sessionFile, seen);
+            },
+            async function* (options) {
+                said.push(await loader(reachOf(options)));
+                yield* answeredLeg(String(options.resume), "Still working on rog.");
+            },
+        ],
+        { tools: { remote: [{ name: "devices", url: "http://127.0.0.1:1/mcp/devices", token: "t" }], hostDevices: { ids: ["rog"], self: "rog" } }, added },
+    );
+
+    expect(started).toHaveLength(2);
+    expect(Object.keys(started[0]?.options.mcpServers ?? {})).not.toContain("devices");
+    expect(started[1]?.options.mcpServers?.["devices"]).toEqual({ type: "http", url: "http://127.0.0.1:1/mcp/devices", headers: { Authorization: "Bearer t" } });
+    expect(started[1]?.options.mcpServers?.[CONTEXT_SERVER]).toBe(started[0]?.options.mcpServers?.[CONTEXT_SERVER]);
+    // Loaded once, by the first leg's CLI; the restarted one started with it and was asked for nothing.
+    expect(added).toEqual([["devices"]]);
+    expect(said).toEqual([expect.stringContaining("Connected computers:"), expect.stringContaining("Connected computers:")]);
+    expect(events.filter((event) => event.kind === "error")).toEqual([]);
+    expect(events.at(-1)?.kind).toBe("done");
 });

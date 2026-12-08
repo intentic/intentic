@@ -43,6 +43,8 @@ import { remotedAdvertised } from "../remote/remoted-binary.js";
 import { hostSettingsFacts, ownsReachSettings } from "../../reach/host-reach.js";
 import { wslMemoryFacts } from "../../environments/wsl-memory-watch.js";
 import { describeCuaDriver } from "../../cua-driver/cua-driver-describe.js";
+import { adminReadiness, adminRunsLines } from "./admin/admin-ready.js";
+import { calling } from "../indicator.js";
 
 // What this device IS: without it an agent guesses (apt-get on Fedora, bash on Windows, paths outside its own
 // boundary) and reports the refusal as a bug. Sent unprompted in the hello frame and on the sandbox's
@@ -144,9 +146,14 @@ const remotedFeatures = (): DeviceFeature[] => {
     ];
 };
 
-// `log` hears a failed read of the power settings, once until one works again (power/host-power.ts).
-export const hostFacts = async (scopes: DeviceScopes, log: (message: string) => void = () => undefined): Promise<DeviceFacts> => {
-    const [os, engine, wsl, distros, stamped, features, upkeep, ic, intenticOs, keyring, settings, reachSupported] = await Promise.all([
+// Where administrator runs are advertised (remotedFeatures), what would stop one for the sandbox at `sandboxUrl`.
+const adminRunsFor = async (sandboxUrl: string | undefined, log: (message: string) => void): Promise<DeviceFacts["adminRuns"]> =>
+    platform() === "win32" && remotedAdvertised() ? await adminReadiness(sandboxUrl, log) : undefined;
+
+// `log` hears a failed read of the power settings, once until one works again (power/host-power.ts). `sandboxUrl` is the
+// link's, whose key an administrator run must be signed with (admin/admin-ready.ts).
+export const hostFacts = async (scopes: DeviceScopes, log: (message: string) => void = () => undefined, sandboxUrl?: string): Promise<DeviceFacts> => {
+    const [os, engine, wsl, distros, stamped, features, upkeep, ic, intenticOs, keyring, settings, reachSupported, adminRuns] = await Promise.all([
         osName(),
         engineFacts(),
         wslEnvironment(),
@@ -159,6 +166,7 @@ export const hostFacts = async (scopes: DeviceScopes, log: (message: string) => 
         keyringAdvertised(),
         hostSettingsFacts(log),
         ownsReachSettings(),
+        adminRunsFor(sandboxUrl, log),
     ]);
     const links = linkFacts(stamped);
     // Read after deviceFeatures, which fetched (or failed to fetch) the current ic first.
@@ -226,6 +234,11 @@ export const hostFacts = async (scopes: DeviceScopes, log: (message: string) => 
     // its to manage, through the os_* tools.
     if (intenticOs !== undefined) {
         facts.intenticOs = intenticOs;
+    }
+    // (2026-12-08) Whether an administrator run could happen here for this link's sandbox, which refuses one that cannot
+    // before asking the owner (admin/admin-ready.ts).
+    if (adminRuns !== undefined) {
+        facts.adminRuns = adminRuns;
     }
     return withHostReadings(facts, settings, wslMemoryFacts());
 };
@@ -335,7 +348,7 @@ export const agentLines = (
 // The agent-facing rendering. Includes the session type on Linux (Wayland vs X11 decides clipboard, screenshot
 // and input idioms) and the machine's own name.
 export const describeText = async (scopes: DeviceScopes): Promise<string> => {
-    const [facts, ic, cuaDriver] = await Promise.all([hostFacts(scopes), installedIc(), describeCuaDriver()]);
+    const [facts, ic, cuaDriver] = await Promise.all([hostFacts(scopes, undefined, calling.getStore()?.sandboxUrl), installedIc(), describeCuaDriver()]);
     const session = platform() === "linux" ? `\nGraphical session: ${process.env["XDG_SESSION_TYPE"] ?? "none detected (headless)"}` : "";
     return (
         [
@@ -348,6 +361,7 @@ export const describeText = async (scopes: DeviceScopes): Promise<string> => {
             ...environmentLines(facts),
             ...intenticOsLine(facts),
             `Permissions: run commands ${scopes.shell}, run destructive commands ${scopes.destructive}, write files ${scopes.write}, see the screen ${scopes.screen}, use the mouse and keyboard ${scopes.control}, manage sandboxes ${scopes.sandboxes}, run programs this sandbox sends ${scopes.programs}${platform() === "win32" ? `, run commands as administrator ${scopes.admin}` : ""}`,
+            ...adminRunsLines(facts.adminRuns),
             ...agentLines(ic, icOverrides(process.env), { version: MACHINE_VERSION, startedAt: thisRun()?.startedAt, previous: previousExit() }),
             ...(runningBeforeSignIn() ? [`Session: none yet. ${NO_DESKTOP_YET}`] : []),
             ...cuaDriver,

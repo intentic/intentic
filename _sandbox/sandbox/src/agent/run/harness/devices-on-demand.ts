@@ -1,6 +1,10 @@
+import { access, rm, writeFile } from "node:fs/promises";
+import { join } from "node:path";
 import type { McpServerConfig, McpSdkServerConfigWithInstance, Query } from "@anthropic-ai/claude-agent-sdk";
+import { isConversationId } from "@intentic/sandbox-contract/ids/conversation-ids";
 import { toolAnnotations } from "@intentic/sandbox-contract/peer-mcp-server";
 import { sdk } from "../../../engines/claude-sdk.js";
+import { conversationUnit } from "../../../store/conversation-units.js";
 import { DEVICES_SERVER } from "../../../peers/peer-tools.js";
 import type { HostDeviceReach } from "../../../hosts/self-host.js";
 import { opt } from "../../../opt.js";
@@ -12,9 +16,10 @@ import { recordSdkToolSchemas } from "./sdk-tool-listing.js";
 // about 11k tokens of schemas, which a Claude Code turn without tool search carried from its first request whether or
 // not it ever touched a computer. A Claude turn granted devices instead starts with one small tool, `devices` on the
 // `reach` server: it says which computers are connected and adds the `devices` server to the running session, so its
-// tools are there for the rest of the turn and the conversation's later turns (loadedIn below). The Claude Agent SDK adds a server mid-session with Query.setMcpServers,
-// which is why this lives in the Claude harness only: the other runtimes (Codex, OpenCode, Cursor, ACP agents) are
-// handed their MCP servers when they start and keep mounting `devices` from the first request.
+// tools are there for the rest of the turn and the session's later turns (devicesNoteOf below). The Claude Agent SDK
+// adds a server mid-session with Query.setMcpServers, which is why this lives in the Claude harness only: the other
+// runtimes (Codex, OpenCode, Cursor, ACP agents) are handed their MCP servers when they start and keep mounting
+// `devices` from the first request.
 //
 // THE ONE PLACE A CLAUDE TURN IS TOLD HOW TO WORK ON THEM (2026-12-04). The computers used to be described three times on
 // every request: the guidance paragraph, this tool's description, and each computer's own skill line in the skills list
@@ -29,22 +34,26 @@ export const REACH_SERVER = "reach";
 
 type Running = { readonly setMcpServers?: Query["setMcpServers"] };
 
-// The running session and the servers it started with, told once the SDK's query exists (claude-code-stream.ts
-// streamSdk). Starting is also when what each in-process server's tools cost is recorded (sdk-tool-listing.ts).
+// The running session and the servers it has, told once the SDK's query exists (claude-code-stream.ts streamSdk), again
+// for each CLI a context prune restarts the turn in (prune/context-prune.ts), and as the loader adds `devices`. Starting
+// is also when what each in-process server's tools cost is recorded (sdk-tool-listing.ts).
 export interface SessionHandle {
-    readonly conversationId: string | undefined;
     readonly started: (running: Running, servers: Record<string, McpServerConfig>) => void;
+    // A server added to the running session, so the CLI a prune restarts starts with it rather than lose it mid-turn.
+    readonly mounted: (name: string, config: McpServerConfig) => void;
     readonly current: () => { readonly running: Running; readonly servers: Record<string, McpServerConfig> } | undefined;
 }
 
 export const sessionHandle = (logsDir: string | undefined, conversationId: string | undefined): SessionHandle => {
     let held: { readonly running: Running; readonly servers: Record<string, McpServerConfig> } | undefined;
     return {
-        conversationId,
         started: (running, servers) => {
             held = { running, servers };
             // allow(silent-catch): the record is a measurement (diagnostics tools); failing to write it costs the turn nothing.
             void recordSdkToolSchemas(logsDir, conversationId, servers).catch(() => undefined);
+        },
+        mounted: (name, config) => {
+            held = held === undefined ? undefined : { running: held.running, servers: { ...held.servers, [name]: config } };
         },
         current: () => held,
     };
@@ -74,39 +83,69 @@ export interface DevicesOnDemand {
     readonly servers: Record<string, McpServerConfig>;
 }
 
-// ONCE LOADED, KEPT FOR THE CONVERSATION'S LATER TURNS (2026-12-08). A turn resumes the session the turn before ran in, and
+// ONCE LOADED, KEPT FOR THE SESSION'S LATER TURNS (2026-12-08). A turn resumes the session the turn before ran in, and
 // that session still lists the `devices` tools its loader added. A later turn that started without them read to Claude
 // Code as the server going away: it told the agent "The following MCP servers have disconnected … do not call these
 // tools", and agents repeated that to the owner as the computers dropping out mid-turn and stopped working on them
 // instead of calling the loader again (lamp-sywu, stamp-z6tz, fix-intentic-kji2dh3_24). So a conversation whose turn
-// loaded them starts its next turns with them mounted, the way the other runtimes always do. Held in memory: after a
-// daemon restart the first turn starts without them again, and the loader still works.
-const loadedIn = new Set<string>();
+// loaded them starts the later turns of that session with them mounted, the way the other runtimes always do.
+// Noted in a file in the conversation's unit rather than in memory, which a daemon restart emptied and brought the
+// "disconnected" note back on the next turn. A turn that starts a new session drops it, since that session never listed
+// them. Per conversation rather than per session id: a pruned copy (prune/context-prune.ts) or a limit hand-off's
+// (providers/limit-handoff.ts) goes on under a new id with the same transcript, the tools it listed included.
+
+/** Where a conversation notes that its Claude session loaded `devices`: a file in its unit, beside its transcript. */
+export const devicesNoteOf = (historyRoot: string, conversationId: string | undefined): string | undefined =>
+    conversationId !== undefined && isConversationId(conversationId) ? join(conversationUnit(historyRoot, conversationId), "devices-loaded") : undefined;
+
+// The conversation's note, and whether this turn resumes the session it is about.
+export interface DevicesNote {
+    readonly path: string | undefined;
+    readonly resumed: boolean;
+}
+
+// Whether the turn starts with `devices` mounted: read when it resumes the noted session, dropped when it starts a new one.
+const keptBy = async (note: DevicesNote): Promise<boolean> => {
+    if (note.path === undefined) {
+        return false;
+    }
+    if (!note.resumed) {
+        // allow(silent-catch): a note left standing only mounts them early in a later turn, which every other runtime does.
+        await rm(note.path, { force: true }).catch(() => undefined);
+        return false;
+    }
+    return access(note.path).then(
+        () => true,
+        () => false,
+    );
+};
 
 /**
  * Holds the `devices` server out of a Claude turn's starting servers and mounts the loader in its place; a turn with no
- * devices granted is handed back as it was, and a conversation that loaded them in an earlier turn starts with them.
+ * devices granted is handed back as it was, and a turn resuming a session whose loader added them starts with them.
  */
-export const devicesOnDemand = (
+export const devicesOnDemand = async (
     remote: Record<string, McpServerConfig>,
     session: SessionHandle,
     reach: HostDeviceReach | undefined,
     // Whether this turn's MCP schemas wait behind ToolSearch (TurnPolicy.toolSearch), which the answer's paragraph says.
     deferredTools = true,
-): DevicesOnDemand => {
+    note: DevicesNote = { path: undefined, resumed: false },
+): Promise<DevicesOnDemand> => {
+    // Read or dropped before the grant is looked at: a new session started without them still never listed them.
+    const kept = await keptBy(note);
     const { [DEVICES_SERVER]: devices, ...rest } = remote;
     if (devices === undefined) {
         return { servers: remote };
     }
     const ids = reach?.ids ?? [];
-    const { conversationId } = session;
-    const kept = conversationId !== undefined && loadedIn.has(conversationId);
-    let loaded = kept;
+    // Asked of the session running now rather than kept in a flag: a context prune restarts the turn in a new CLI, which
+    // has only the servers it was started with, and a flag set in the one before answered "loaded" there without them.
     const load = async (): Promise<string | undefined> => {
-        if (loaded) {
+        const current = session.current();
+        if (current?.servers[DEVICES_SERVER] !== undefined) {
             return undefined;
         }
-        const current = session.current();
         const set = current?.running.setMcpServers;
         if (current === undefined || set === undefined) {
             return "The session is not running yet; call devices again.";
@@ -116,9 +155,10 @@ export const devicesOnDemand = (
         if (error !== undefined) {
             return `The devices server did not connect: ${error}`;
         }
-        loaded = true;
-        if (conversationId !== undefined) {
-            loadedIn.add(conversationId);
+        session.mounted(DEVICES_SERVER, devices);
+        if (note.path !== undefined) {
+            // allow(silent-catch): unnoted, the next turn starts without them and its loader adds them again; this load stands.
+            await writeFile(note.path, `${new Date().toISOString()}\n`).catch(() => undefined);
         }
         return undefined;
     };

@@ -18,7 +18,10 @@ import { opt } from "../../../opt.js";
 // A runner's turn hands the tools that touch children to its parent (runners/fleet/parent-subagents.ts has the call, and
 // says why); this wraps the `subagents` server's tools so each of those goes there, and the rest stays on the runner.
 
-/** The tools the parent runs for a conversation it placed here; every other tool of the server runs on the runner. */
+/**
+ * The tools the parent runs for a conversation it placed here; every other tool of the server runs on the runner. `result`
+ * is a spawned child's: the parent files the value on its record of the child, where the end of the turn reads it.
+ */
 export const PARENT_RUN_TOOLS: ReadonlySet<string> = new Set([
     "providers",
     "spawn",
@@ -32,6 +35,7 @@ export const PARENT_RUN_TOOLS: ReadonlySet<string> = new Set([
     "workflow",
     "workflow_status",
     "workflow_stop",
+    "result",
 ]);
 
 // How long past a call's own wait the parent is given to answer before the link is called dropped.

@@ -254,6 +254,26 @@ export const pinOrder = async (
     return [...serving, ...probes];
 };
 
+/* A REQUEST WITH NO ACCOUNT TO PIN MUST NOT LAND ON ONE WAITING ON ITS OWNER. With no candidate, the gateway sends the
+   request unpinned and the translator picks the credential itself, by its own round robin, knowing only its own bench of
+   an account Google wants verified, which lapses within the hour and with every restart of it (translator-verification.ts).
+   So where every account the provider has is out of the pin order and some of them wait on their owner, the gateway
+   answers with the provider's ask instead of sending it. An account that could serve but has no prefix keeps the
+   unpinned send, since the translator may well pick it. */
+
+/**
+ * The accounts of a routed provider waiting on their owner's verification (blocked, `verify`), when none is left that a
+ * request for `model` could land on: ready, unmeasured, or spent and so probed, whether the translator knows it by a
+ * prefix or not. Empty otherwise, and empty where none waits.
+ */
+export const ownerWaitsOnAll = async (services: ServiceabilityDeps, provider: AgentProvider, model: string | undefined): Promise<readonly string[]> => {
+    const rows = await serviceabilities(services, provider, modelRef(model));
+    if (rows.some(({ state }) => state.kind === "ready" || state.kind === "unknown" || state.kind === "spent")) {
+        return [];
+    }
+    return rows.flatMap(({ id, state }) => (state.kind === "blocked" && state.fix === "verify" ? [id] : []));
+};
+
 /**
  * The same order as its two parts (pinOrder), for the gateway, which reorders within each part (an account resting from
  * a throttle goes behind the others there) and never moves a spent probe ahead of an account that can serve.

@@ -13,7 +13,18 @@ import { judgedAccounts } from "../../../usage/serviceability/serviceability.js"
 import { createUsageRoutes, type UsageRoutesDeps } from "../../../usage/usage.routes.js";
 import { claudeReading } from "../claude/claude-usage.testing.js";
 import { beginPulse, endPulse } from "../../run/turn/turn-pulse.js";
-import { claudePickModel, coldTarget, moveDestinationFor, moveTarget, pinOrder, placementFor, type PlacementDeps, unnamedAmong, unnamedPlacement } from "./placement.js";
+import {
+    claudePickModel,
+    coldTarget,
+    moveDestinationFor,
+    moveTarget,
+    ownerWaitsOnAll,
+    pinOrder,
+    placementFor,
+    type PlacementDeps,
+    unnamedAmong,
+    unnamedPlacement,
+} from "./placement.js";
 
 /* EVERY "WHICH ACCOUNT DOES THIS RUN ON" IS ANSWERED BY ONE MODULE (placement.ts), in four variants: a turn naming no
    account, a move off an account that cannot serve, a cold conversation's re-placement, and a routed request's pin
@@ -215,6 +226,34 @@ describe("a routed request's pin order", () => {
         expect(await pinOrder(services, "codex", "gpt-6.1-sol")).toEqual(["roomy.json", "busy.json", "unread.json", "spent-oldest.json", "spent-old.json"]);
         // The gateway's own narrowing (an account the translator knows by a prefix) applies before the probes are counted.
         expect(await pinOrder(services, "codex", "gpt-6.1-sol", (id) => id !== "spent-oldest.json")).toEqual(["roomy.json", "busy.json", "unread.json", "spent-old.json", "spent-new.json"]);
+    });
+
+    // Google refuses such an account every request until its owner acts (translator-verification.ts).
+    describe("an account Google wants its owner to verify", () => {
+        const VERIFY = { reason: "Verify your account to continue.", verify: "https://accounts.google.com/v3/signin/continue?plt=x" };
+        const waiting = (name: string) => ({ name, label: name, cooling: VERIFY });
+
+        it("is never in the pin order, nor the placement a window draws", async () => {
+            const services = deps({ routed: { gemini: [waiting("verify.json"), { name: "free.json", label: "free" }] } });
+            expect(await pinOrder(services, "gemini", "gemini-3-pro")).toEqual(["free.json"]);
+            expect(await placementFor(services, "gemini", "gemini-3-pro")).toBe("free.json");
+            expect(await ownerWaitsOnAll(services, "gemini", "gemini-3-pro")).toEqual([]);
+        });
+
+        it("is named where every account left waits on its owner or cannot serve at all, so nothing is sent unpinned", async () => {
+            const services = deps({
+                routed: { gemini: [waiting("one.json"), waiting("two.json"), { name: "benched.json", label: "benched", cooling: { reason: "no project" } }] },
+            });
+            expect(await pinOrder(services, "gemini", "gemini-3-pro")).toEqual([]);
+            expect(await ownerWaitsOnAll(services, "gemini", "gemini-3-pro")).toEqual(["one.json", "two.json"]);
+        });
+
+        it("names none while a spent account is left to probe, or none waits on its owner", async () => {
+            const spent = { name: "spent.json", label: "spent", usage: weekly(20, 48) };
+            const services = deps({ routed: { gemini: [waiting("one.json"), spent] }, refusals: { gemini: [{ ...limit("spent.json"), resetsAt: NOW_S + 3_600 }] } });
+            expect(await ownerWaitsOnAll(services, "gemini", "gemini-3-pro")).toEqual([]);
+            expect(await ownerWaitsOnAll(deps({ routed: { gemini: [{ name: "benched.json", label: "benched", cooling: { reason: "no project" } }] } }), "gemini", "gemini-3-pro")).toEqual([]);
+        });
     });
 });
 

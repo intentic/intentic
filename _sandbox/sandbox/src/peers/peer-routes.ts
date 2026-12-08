@@ -16,7 +16,7 @@ import type { AppEnv } from "../app-env.js";
 import type { RawRouteTable } from "../http/raw-route-server.js";
 import { createRepeatGate } from "../logs/repeat-gate.js";
 import { opt } from "../opt.js";
-import { type CallDeadline, callFailure } from "./call-failure.js";
+import { type CallDeadline, callFailure, listedReadOnly } from "./call-failure.js";
 import type { PeerDoor, PeerKind, PeerSlug } from "./peer.js";
 import type { PeerClient, PeerHub } from "./peer-hub.js";
 import type { PeerStore } from "./peer-store.js";
@@ -295,14 +295,16 @@ const forwardCall = async (
     services: Pick<Services, "logger">,
     door: Pick<PeerDoor<{ token: string }, unknown, Record<never, never>>, "noun" | "slug" | "hub">,
     deps: Pick<PeerRouteDeps<never, unknown, unknown, unknown, unknown>, "sealAnswer" | "deadline"> & {
-        readonly hub: Pick<PeerHub<never, unknown, unknown, unknown>, "mcp" | "rememberTools">;
+        readonly hub: Pick<PeerHub<never, unknown, unknown, unknown>, "mcp" | "rememberTools" | "knownTools">;
     },
     id: string,
     message: RpcMessage,
 ): Promise<RpcMessage> => {
     const deadline = deps.deadline?.(message);
     const failed = (error: Error, tool: string | undefined): string => {
-        const failure = callFailure(door.noun, id, tool, error, deadline?.ms ?? door.hub.callTimeoutMs, deadline?.passed);
+        // Whether the tool only reads, as the peer that answers this call listed it (a distro's own list, when routed there).
+        const readOnly = listedReadOnly(deps.hub, id, tool);
+        const failure = callFailure(door.noun, id, tool, error, deadline?.ms ?? door.hub.callTimeoutMs, { passed: deadline?.passed, readOnly });
         // The raw words stay in the log, where a transport bug is still diagnosable; the agent reads the sentence.
         if (failure.kind !== "other") {
             services.logger.info({ id, tool, kind: failure.kind, reason: errorMessage(error) }, `${door.slug}: a forwarded call failed in transit (${failure.kind})`);

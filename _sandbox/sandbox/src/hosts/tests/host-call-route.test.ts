@@ -1,7 +1,8 @@
-import { HOST_NATIVE_ENVIRONMENT } from "@intentic/sandbox-contract/schemas/hosts";
+import { CI_FLEET_STATUS_COMMAND } from "@intentic/sandbox-contract/schemas/ci-fleet";
+import { type DeviceFacts, HOST_NATIVE_ENVIRONMENT } from "@intentic/sandbox-contract/schemas/hosts";
 import { unstubbed } from "@intentic/testing";
 import type { Services } from "../../composition.js";
-import { hostCallRoute, partlyConnectedRefusal } from "../host-call-route.js";
+import { ciRunnerRefusal, hostCallRoute, partlyConnectedRefusal } from "../host-call-route.js";
 
 // ONE CARD, ONE COMPUTER, A SOCKET PER SIDE (2026-10-15). rog's Windows agent went away while its WSL agent stayed
 // connected, and every call to rog was refused for two days, `in: "wsl:archlinux"` included. A call naming a side that
@@ -106,4 +107,75 @@ test("an app_stop carries the conversation it comes from, to the side that serve
     });
     expect(await route("rog", stop({ id: "x-123456" }))).toEqual({ id: "rog", message: stop({ id: "x-123456", by: "app_stop from an agent" }) });
     expect(await route("rog", call({ command: "ls" }), { conversationId: "coral-maple-kmq3" })).toBeUndefined();
+});
+
+// A WINDOWS COMPUTER'S CI RUNNERS ARE ITS DISTRO'S (2026-12-08). The runners are systemd units inside a WSL distro, and
+// every ci_runners call to omen was answered by its Windows agent with "ask that side of this computer", which no tool
+// could do: none of them takes an `in`.
+const facts = (os: string): DeviceFacts => ({ os, arch: "x64", shell: "pwsh", home: "/home/a", roots: [] });
+const WINDOWS: DeviceFacts = { ...facts("Windows 11 Pro 24H2"), wslDistros: ["archlinux", "ubuntu", "docker-desktop"] };
+
+const runnerRoute = (online: readonly string[], said: DeviceFacts = WINDOWS) =>
+    hostCallRoute({
+        hosts: unstubbed<Services["hosts"]>("hosts", { list: async () => RECORDS }),
+        hostHub: unstubbed<Services["hostHub"]>("hostHub", {
+            online: (id: string) => online.includes(id),
+            state: () => ({ online: online.includes("rog"), facts: said }),
+        }),
+    });
+
+const runners = (name: string, args: Record<string, unknown> = {}) => ({ jsonrpc: "2.0" as const, id: 7, method: "tools/call", params: { name, arguments: args } });
+
+test("a ci_runner call to a Windows card goes to its one connected distro, whether or not the Windows side is up", async () => {
+    for (const online of [["rog", "rog::wsl:ubuntu"], ["rog::wsl:ubuntu"]]) {
+        const route = runnerRoute(online);
+        expect(await route("rog", runners("ci_runners"))).toEqual({ id: "rog::wsl:ubuntu", message: runners("ci_runners") });
+        expect(await route("rog", runners("ci_runner_logs", { name: "omen-1", tail: 20 }))).toEqual({
+            id: "rog::wsl:ubuntu",
+            message: runners("ci_runner_logs", { name: "omen-1", tail: 20 }),
+        });
+    }
+});
+
+test("with several distros connected, `in` picks one and is dropped on the way; without it the agent is asked which", async () => {
+    const route = runnerRoute(["rog", "rog::wsl:archlinux", "rog::wsl:ubuntu"]);
+    expect(await route("rog", runners("ci_runner_action", { name: "omen-1", op: "drain", in: "wsl:ArchLinux" }))).toEqual({
+        id: "rog::wsl:archlinux",
+        message: runners("ci_runner_action", { name: "omen-1", op: "drain" }),
+    });
+    // The bare distro name is the same distro.
+    expect(await route("rog", runners("ci_runners", { in: "ubuntu" }))).toMatchObject({ id: "rog::wsl:ubuntu" });
+    expect(await route("rog", runners("ci_runners"))).toEqual({
+        refusal:
+            `"rog" is a Windows computer: its CI runners are systemd units inside one of its WSL distros, and only that distro's own agent can answer ci_runners. ` +
+            `More than one of them is connected (archlinux and ubuntu): pass in: "wsl:archlinux" or in: "wsl:ubuntu" to ci_runners to say which.`,
+    });
+    expect(await route("rog", runners("ci_runners", { in: "wsl:debian" }))).toEqual({
+        refusal: ciRunnerRefusal("rog", "ci_runners", { connected: ["wsl:archlinux", "wsl:ubuntu"], distros: [], named: "wsl:debian" }),
+    });
+});
+
+test("with no distro connected, the refusal names the card's distros and the run_command that reads the same fleet", async () => {
+    expect(await runnerRoute(["rog"])("rog", runners("ci_runners"))).toHaveProperty(
+        "refusal",
+        `"rog" is a Windows computer: its CI runners are systemd units inside one of its WSL distros, and only that distro's own agent can answer ci_runners. ` +
+            `None of its distros has an agent connected to this sandbox right now; its distros are archlinux and ubuntu. ` +
+            `Read the runners through its Windows side instead: run_command with in: "wsl:archlinux" (or another of its distros: ubuntu) and the command \`${CI_FLEET_STATUS_COMMAND}\` ` +
+            `prints what ci_runners would. Starting, stopping or reading a runner's logs needs that distro's agent connected.`,
+    );
+    // Engine distros are not the user's; an agent older than wslDistros still has its enrolled distros named.
+    expect(await runnerRoute(["rog"], facts("Windows 11 Pro"))("rog", runners("ci_runners"))).toHaveProperty(
+        "refusal",
+        expect.stringContaining("its distros are archlinux and ubuntu."),
+    );
+    // With nothing of the computer up, the door's own "not connected" stands.
+    expect(await runnerRoute([])("rog", runners("ci_runners"))).toBeUndefined();
+});
+
+test("a ci_runner call to a computer that is not Windows, or to a distro's own connection, is left alone", async () => {
+    // A server with no distro enrolled whose agent says it is Linux answers its own runners.
+    expect(await runnerRoute(["radarsu-server"], facts("Arch Linux"))("radarsu-server", runners("ci_runners"))).toBeUndefined();
+    expect(await runnerRoute(["rog::wsl:ubuntu"])("rog::wsl:ubuntu", runners("ci_runners"))).toBeUndefined();
+    // Any other tool to the Windows side is not touched by it.
+    expect(await runnerRoute(["rog", "rog::wsl:ubuntu"])("rog", runners("screenshot"))).toBeUndefined();
 });

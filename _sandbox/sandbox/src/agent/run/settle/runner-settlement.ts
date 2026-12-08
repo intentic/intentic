@@ -5,6 +5,7 @@ import { withGitCallerPart } from "@intentic/base/git";
 import { createOutboundSniffer, sniffedCommands } from "../../../activity/outbound.js";
 import type { Services } from "../../../composition.js";
 import { liveRunOf } from "../../../conversations/actor/conversation-holdings.js";
+import { noteRunnerLink } from "../../../conversations/actor/subagent-roster.js";
 import { opt } from "../../../opt.js";
 import type { RoutedTurn } from "../../../seams/turn-starter.js";
 import { isSpawnedChild } from "../../subagents/children.js";
@@ -12,6 +13,7 @@ import { composeReach, type ReachFrames } from "../../verification/agent-reach.j
 import { capabilitiesOf } from "@intentic/sandbox-contract/models/agent-catalog";
 import type { ConversationWorktree } from "../../../conversations/worktrees/worktrees.js";
 import { remoteFailuresHere } from "../../../runners/held-turns/remote-failure.js";
+import type { DispatchServices } from "../../../runners/runner-dispatch.js";
 import { dispatchToRunner } from "../placement/runner-child-note.js";
 import { recordFrame, settleAnswered, type TurnActivity, turnActivity } from "../frames/frame-effects.js";
 import { createTurnFrames } from "../frames/frame-reducers.js";
@@ -163,6 +165,13 @@ async function* settledOnParent(
     }
 }
 
+// The services a dispatch runs on, with its port for a dropped runner filled: a spawned child's roster record keeps the
+// loss for its parent's wait to say (wait-progress.ts). Carried through dispatchToRunner, which hands its services on.
+const withRunnerLinks = (services: Services): Services & Required<Pick<DispatchServices, "runnerLink">> => ({
+    ...services,
+    runnerLink: (conversationId, link) => noteRunnerLink(services.conversations, conversationId, link),
+});
+
 /** A runner turn as this sandbox runs it: dispatched (runner-child-note.ts), every failure decided here
  *  (remote-failure.ts), and settled here from what it relayed. The runner's agent sees the namespace's root where its
  *  runtime enters one, else its own checkout, which sits where this sandbox's mirror does; the mirror's repos are where
@@ -176,5 +185,5 @@ export const dispatchSettled = (
 ): AsyncGenerator<AgentEvent> => {
     const root = capabilitiesOf(input.agent, input.harness).isolation === "namespace" ? services.workspace.root : worktree.cwd;
     const repos = worktree.repos.map(({ repo }) => ({ dir: repo === "root" ? "" : repo, checkout: services.agentWorktrees.worktreeDir(input.conversationId, repo) }));
-    return settledOnParent(services, input, root, mirrorEdits(repos, root), remoteFailuresHere(services, input, runner, dispatchToRunner(services, input, runner, worktree, signal)), signal);
+    return settledOnParent(services, input, root, mirrorEdits(repos, root), remoteFailuresHere(services, input, runner, dispatchToRunner(withRunnerLinks(services), input, runner, worktree, signal)), signal);
 };

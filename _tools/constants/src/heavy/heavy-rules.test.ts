@@ -61,6 +61,42 @@ test.each([
     expect(matched(invocation)).toBeUndefined();
 });
 
+// vitest and jest are heavy as the program that runs, by themselves or as the bin a package runner starts.
+test.each([
+    "npx --yes vitest run",
+    "npx --no-install vitest run src/a.test.ts",
+    "npx -p vitest@4 vitest run",
+    "npx vitest@latest run",
+    "pnpm exec vitest run src/a.test.ts",
+    "pnpm --filter web exec vitest run",
+    "pnpm --filter web vitest run",
+    "pnpm dlx vitest run",
+    "npm exec -- vitest run",
+    "bunx jest --ci",
+    "bun x vitest",
+    "yarn vitest run",
+    "yarn exec jest",
+    "node_modules/.bin/vitest run",
+    "/srv/app/node_modules/.bin/jest --ci",
+])("%s runs vitest or jest", (invocation) => {
+    expect(matched(invocation)).toBe("vitest");
+});
+
+// The word in another program's arguments runs neither, so it never waits for a slot or for memory.
+test.each([
+    "rg vitest",
+    "rg -n --glob *.ts vitest src",
+    "npm view vitest version",
+    "pnpm why vitest",
+    "git log --grep jest",
+    "echo vitest jest",
+    "agent-output-filter --command rg vitest",
+    "node scripts/find-vitest.mjs",
+    "jest-junit --help",
+])("%s runs neither vitest nor jest", (invocation) => {
+    expect(matched(invocation)).toBeUndefined();
+});
+
 // A watch, a dev server or a language server outlives its command; queueing one holds a slot until somebody stops it.
 test.each(["vitest --watch", "vitest --watchAll", "pnpm test --watch=true", "vue-tsc --noEmit --watch", "tsgo --lsp --stdio", "pnpm dev", "pnpm run dev:web", "npm start", "nodemon src/index.ts"])(
     "the long-lived program %s is exempt",
@@ -141,7 +177,7 @@ describe("the owner's overrides on top of the shipped table", () => {
 
     test("an edit changes the fields it names on the shipped rule of its id, or removes that rule", () => {
         const edited = mergeHeavyRules({ ruleEdits: [{ id: "vitest", maxHoldSeconds: 7200 }, { id: "cargo", disabled: true }] });
-        expect(edited.rules.find((rule) => rule.id === "vitest")).toEqual({ id: "vitest", pattern: "(?<![-.])\\b(vitest|jest)\\b(?![-.])", maxHoldSeconds: 7200 });
+        expect(edited.rules.find((rule) => rule.id === "vitest")).toEqual({ id: "vitest", pattern: SHIPPED_HEAVY_COMMANDS.rules.find((rule) => rule.id === "vitest")?.pattern, maxHoldSeconds: 7200 });
         expect(edited.rules.map((rule) => rule.id)).not.toContain("cargo");
         expect(matchInvocation("vitest run", edited)?.maxHold).toBe(7200);
     });

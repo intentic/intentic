@@ -1,7 +1,7 @@
 import path from "node:path";
 import { HISTORY_ROOT, WORKSPACE_ROOT } from "@intentic/constants";
 import { tokenize } from "./shell-words.js";
-import { BUILTIN_SKILLS_ROOT, loadedSkillsRoot } from "../store/loaded-skills.js";
+import { BUILTIN_SKILLS_ROOT } from "../store/loaded-skills.js";
 import { AGENT_HOME } from "../workload/domain/agent-domain.js";
 import type { GuardOutcome } from "../guard/command-guard.js";
 
@@ -12,8 +12,9 @@ import type { GuardOutcome } from "../guard/command-guard.js";
 // A walk of `/`, `/history` or a home directory. `/history/worktrees` holds every conversation's checkout, tens of
 // gigabytes: one `find /` read 3.2 GB in two minutes and stalled the machine (2026-10-21), and transcripts since 11-15
 // still show one in about one conversation in twenty, most of them `find / -maxdepth 6 … -name SKILL.md`, an agent
-// hunting a skill's file it was not told the path of, so the refusal names those paths. A shallow look (`ls /`,
-// `find / -maxdepth 2`) lists names, never a tree, and goes through, as does any walk under a named folder.
+// hunting a skill's file it was not told the path of, so the refusal names the one folder every skill reads from
+// (store/skills/home-skill-links.ts). A shallow look (`ls /`, `find / -maxdepth 2`) lists names, never a tree, and
+// goes through, as does any walk under a named folder.
 //
 // A `git stash` that changes the stash. Every checkout of a repository shares one `refs/stash`, so a pop or apply can
 // bring back another conversation's work: in the shinobi-society audit (2026-11-17) one popped 106 files of another
@@ -482,8 +483,6 @@ function commandHazard(command: string, cwd: string | undefined, nesting: number
 /** The first walk of a shared root or change to the shared stash `command` makes, run from `cwd`, else undefined. */
 export const sharedHazardOf = (command: string, cwd?: string): SharedHazard | undefined => commandHazard(command, cwd, 0);
 
-const WORKSPACE_SKILLS = loadedSkillsRoot(WORKSPACE_ROOT);
-
 const WALKED = {
     filesystem: () => "the whole filesystem",
     history: (resolved) => `\`${resolved}\``,
@@ -502,7 +501,7 @@ export const walkRefusal = (hazard: Extract<SharedHazard, { kind: "walk" }>): st
         `Refused: \`${hazard.program} ${hazard.path}\` walks ${WALKED[hazard.root](hazard.resolved)}.`,
         WHY[hazard.root],
         `Look somewhere bounded instead: \`rg --files ${WORKSPACE_ROOT} | rg <name>\` for a file in this workspace;`,
-        `a skill's file is \`${BUILTIN_SKILLS_ROOT}/<name>/SKILL.md\` (the sandbox's own) or \`${WORKSPACE_SKILLS}/<name>/SKILL.md\` (this workspace's);`,
+        `every skill's file is \`${BUILTIN_SKILLS_ROOT}/<name>/SKILL.md\`, this workspace's own included;`,
         `another conversation's work is \`agents find '<text>'\` and \`agents show <handle>\`.`,
         `A shallow look (\`ls /\`, \`find / -maxdepth ${BOUNDED_DEPTH}\`) and a walk under a named folder (${WORKSPACE_ROOT}, /tmp, /usr) are fine.`,
     ].join(" ");

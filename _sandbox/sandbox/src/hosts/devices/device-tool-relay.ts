@@ -3,7 +3,7 @@ import { type DeviceFeature, deviceSupports } from "@intentic/sandbox-contract/s
 import { ORPCError } from "@orpc/server";
 import type { z } from "zod";
 import type { Services } from "../../composition.js";
-import { callFailure } from "../../peers/call-failure.js";
+import { callFailure, listedReadOnly } from "../../peers/call-failure.js";
 import { callTool } from "../device-reports.js";
 import type { HostClient } from "../host-peer.js";
 
@@ -47,7 +47,8 @@ export type ToolArgs = Readonly<Record<string, ToolArg | undefined>>;
  *  words; a call that got no answer is BAD_GATEWAY, said as what it means for the call (it may have run). */
 export const relayTool = async (services: RelayServices, id: string, tool: string, args: ToolArgs, deadlineMs: number): Promise<string> => {
     const answer = await callTool(services, id, tool, args, AbortSignal.timeout(deadlineMs)).catch((error: Error) => {
-        throw new ORPCError("BAD_GATEWAY", { message: callFailure("device", id, tool, error, deadlineMs).text });
+        const readOnly = listedReadOnly(services.hostHub, id, tool);
+        throw new ORPCError("BAD_GATEWAY", { message: callFailure("device", id, tool, error, deadlineMs, { readOnly }).text });
     });
     if (answer.refused) {
         throw new ORPCError("FORBIDDEN", { message: answer.text.trim() === "" ? `"${id}" refused ${tool} without saying why.` : answer.text });

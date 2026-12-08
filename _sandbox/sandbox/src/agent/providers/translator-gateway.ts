@@ -20,11 +20,12 @@ import { namedReset } from "../../usage/reset-sentences.js";
 import type { ServiceabilityDeps } from "../../usage/serviceability/serviceability.js";
 import { opt } from "../../opt.js";
 import { saysSpent } from "../run/frames/limits/limit-cause.js";
-import { pinGroups } from "./accounts/placement.js";
+import { ownerWaitsOnAll, pinGroups } from "./accounts/placement.js";
 import { withoutGoogleBlockedPhrases } from "./google-blocked-phrases.js";
 import { planLacksModel } from "./routed-refusal.js";
 import { usageKey } from "./translator.js";
 import { logPins, PINNED_MODEL_ID } from "./translator-prefixes.js";
+import { VERIFY_REASON } from "./translator-verification.js";
 import { type TranslatorGatewaySessions, translatorGatewaySessions } from "./translator-gateway-session.js";
 
 /* THE DAEMON PLACES EVERY ROUTED REQUEST ON ONE ACCOUNT, so every refusal names the account that gave it.
@@ -47,7 +48,8 @@ import { type TranslatorGatewaySessions, translatorGatewaySessions } from "./tra
    the next one is tried, each at most once per request. An answer streams through untouched and, once it has come
    whole, settles what that account had refused of the model before the request went out. When every account refused,
    the loop gets one of their refusals as it came, a throttle first (roundEnd). A request naming no model, or one with no
-   account to pin, goes through unpinned, as it always did. */
+   account to pin, goes through unpinned, as it always did, unless every account left waits on its owner's verification:
+   that one is answered with the provider's ask (ownerAsked), since the translator's own pick could land on one of them. */
 
 // How much of a refusal's sentence is filed: enough for any provider's, short enough to stay readable in the ledger.
 const MESSAGE_CHARS = 400;
@@ -109,6 +111,10 @@ export interface TranslatorGatewayDeps {
     // The provider refused this account until its owner verifies it (`ownerWanted`), in its own words: kept, so the
     // account leaves every placement until the provider says it is done (translator-verification.ts).
     readonly verificationWanted?: ((provider: KeyedProvider, account: string, refusal: string) => Promise<boolean>) | undefined;
+    // The accounts waiting on their owner when none is left that a request for this model could land on, pinned or not
+    // (placement.ts ownerWaitsOnAll): a request with no candidate is then answered with the provider's ask rather than sent
+    // unpinned. Empty, or not given, sends it unpinned.
+    readonly awaitingOwner?: ((provider: KeyedProvider, model: string) => Promise<readonly string[]>) | undefined;
     readonly logger: Pick<Logger, "info" | "warn">;
     readonly fetch?: typeof fetch;
     readonly now?: () => number;
@@ -523,6 +529,27 @@ const placed = async (g: Gateway, outgoing: Outgoing, asked: Pinnable, candidate
     return roundEnd(g, asked, round);
 };
 
+/* NO ACCOUNT TO PIN, AND EVERY ONE LEFT WAITS ON ITS OWNER. Sent unpinned, the request goes to whichever credential the
+   translator picks, and its own bench of an account Google wants verified lapses within the hour and with its restart:
+   it could land on an account this sandbox has marked, and be refused with "Verify your account to continue.". It is
+   answered here with that same sentence instead, which the turn codes (`account-not-verified`) and names the accounts
+   by (verification-sentence.ts), and nothing reaches the provider. Undefined: send it unpinned. */
+const ownerAsked = async (g: Gateway, asked: Pinnable): Promise<Response | undefined> => {
+    const waiting =
+        (await g.awaitingOwner?.(asked.provider, asked.model).catch((error: Error) => {
+            g.logger.warn({ err: error, provider: asked.provider, model: asked.model }, "translator gateway: the accounts waiting on their owner could not be read, sending unpinned");
+            return [];
+        })) ?? [];
+    if (waiting.length === 0) {
+        return undefined;
+    }
+    g.logger.info(
+        { provider: asked.provider, model: asked.model, unverified: waiting },
+        "translator gateway: every account left waits on its owner's verification; answered with the provider's ask, not sent unpinned",
+    );
+    return failure(403, "permission_error", VERIFY_REASON);
+};
+
 // The pinned answer, or undefined where there is no account to pin the request to.
 const pinnedAnswer = async (g: Gateway, outgoing: Outgoing, asked: Pinnable): Promise<Response | undefined> => {
     let candidates: readonly PinCandidate[];
@@ -532,7 +559,7 @@ const pinnedAnswer = async (g: Gateway, outgoing: Outgoing, asked: Pinnable): Pr
         g.logger.warn({ err: error, provider: asked.provider, model: asked.model }, "translator gateway: the accounts could not be ranked, sending unpinned");
         return undefined;
     }
-    return candidates.length === 0 ? undefined : placed(g, outgoing, asked, restedOrder(g, asked, candidates));
+    return candidates.length === 0 ? ownerAsked(g, asked) : placed(g, outgoing, asked, restedOrder(g, asked, candidates));
 };
 
 // The request as it came, to whichever credential the translator picks.
@@ -615,6 +642,7 @@ export const translatorGatewaySlice = defineSlice<TranslatorGatewaySlice>({
             unrouted: (_provider, account) => whole().cliProxy.recheckModels(account),
             offPlan: (_provider, account, model) => void whole().cliProxy.refuseModel(account, model),
             verificationWanted: (_provider, account, refusal) => whole().cliProxy.verificationWanted(account, refusal),
+            awaitingOwner: (provider, model) => ownerWaitsOnAll(whole(), provider, model),
             logger,
         }),
     }),

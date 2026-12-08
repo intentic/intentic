@@ -44,6 +44,54 @@ describe("outsideSourceOf, what counts as outside", () => {
         expect(outsideSourceOf("mcp__something-nobody-has-written__tool", {})).toBe("something-nobody-has-written");
     });
 
+    // (2026-12-08) Narrowed per tool (contract device-tool-provenance.ts): a read of the computer's own state no longer
+    // marks the turn, a tool that can carry anybody's text still does, and one the table does not name is outside.
+    describe("the devices server, tool by tool", () => {
+        test("a tool answering only the computer's own state is not outside", () => {
+            for (const tool of ["describe", "list_sandboxes", "diagnose_sandbox", "android_devices", "host_stats", "os_status", "app_stop"]) {
+                expect(outsideSourceOf(`mcp__devices__${tool}`, { device: "rog" }), tool).toBeUndefined();
+            }
+        });
+
+        test("a tool that can carry a program's output, a screen, a page or a file is outside", () => {
+            for (const tool of [
+                "run_command",
+                "read_file",
+                "list_dir",
+                "screenshot",
+                "list_windows",
+                "browser_snapshot",
+                "app_logs",
+                "device_logs",
+                "inspect_sandbox",
+            ]) {
+                expect(outsideSourceOf(`mcp__devices__${tool}`, { device: "rog" }), tool).toBe("devices");
+            }
+        });
+
+        test("where the answer depends on the call, only the arguments that keep it the computer's own are control", () => {
+            expect(outsideSourceOf("mcp__devices__app_status", { device: "rog" })).toBeUndefined();
+            expect(outsideSourceOf("mcp__devices__app_status", { device: "rog", id: "run-1" })).toBe("devices");
+            expect(outsideSourceOf("mcp__devices__clipboard", { device: "rog", action: "write", text: "hello" })).toBeUndefined();
+            expect(outsideSourceOf("mcp__devices__clipboard", { device: "rog", action: "read" })).toBe("devices");
+            // Arguments it cannot read count as outside, never as the clean reading.
+            expect(outsideSourceOf("mcp__devices__app_status", { device: "rog", id: 7 })).toBe("devices");
+            expect(outsideSourceOf("mcp__devices__app_status", null)).toBe("devices");
+        });
+
+        test("a tool the table does not name is outside, an Object method's name included", () => {
+            for (const tool of ["a_tool_added_tomorrow", "constructor", "toString", "__proto__"]) {
+                expect(outsideSourceOf(`mcp__devices__${tool}`, {}), tool).toBe("devices");
+            }
+        });
+
+        test("the narrowing is the devices server's alone: the same tool name on another server stays outside", () => {
+            expect(outsideSourceOf("mcp__rog__describe", {})).toBe("rog");
+            expect(outsideSourceOf("mcp__komodo__list_sandboxes", {})).toBe("komodo");
+            expect(outsideSourceOf("mcp__web__describe", {})).toBe("web");
+        });
+    });
+
     describe("Bash, only when the command actually reached out", () => {
         test("a fetch of the open internet is outside", () => {
             for (const command of ["curl https://example.com/api", "wget https://example.com/f.json", "curl -s https://discord.com/api/v10/x"]) {

@@ -2,7 +2,9 @@
 
 ```
 /work                                the workspace (your worktree is mounted here during an isolated turn)
-/work/refs/                          reference shelf: read, cite by path, never edit
+/work/refs/                          reference shelf: read, cite by path, clone a studied codebase into it
+                                     (blobless), never edit what is there. Shared live from an isolated turn;
+                                     read-only in a fenced conversation, which clones under $TMPDIR instead
 /work/public/                        outbox: every file in it is on the public internet
 /work/AGENTS.md                      the owner's standing instructions (memory), composed into every turn
 /work/.intentic/config/settings.json this sandbox's agent settings (systemPromptMode, systemPrompt, modelSetups,
@@ -28,7 +30,8 @@
 /work/.intentic/local/extensions/    installed extensions: clones at their pinned commit, run live. Not source: never
                                      edit them (their source is under /work/extensions/, see `extension list`)
 /work/.agents/skills/                the loaded skills every runtime reads (Claude via the .claude/skills link)
-/root/.claude/skills/                the image-baked skills: the intentic skill and the task skills it routes to
+/root/.claude/skills/                the image-baked skills (the intentic skill and the task skills it routes to), and a
+                                     link to each loaded one: every skill's file reads here
 /root/.claude/skills/intentic/references/  the intentic skill's longer answers, each named in its routing table
 /opt/sandbox/package.json            the daemon's own version ("0.0.0": an unreleased build, e.g. from a checkout)
 /history/logs/                       the daemon's logs (diagnostics.md lists each file)
@@ -40,8 +43,8 @@
 Never walk the filesystem from `/`, `/history` or the home directory: `/history/worktrees` holds every conversation's
 checkout with its own node_modules. What you cannot place has a known home:
 
-- a skill: through your skill tool; its files are in `/root/.claude/skills/<name>/` (built in) or the workspace's
-  `.agents/skills/<name>/`
+- a skill: through your skill tool; its files are in `/root/.claude/skills/<name>/`, a workspace skill's through a
+  link to its `.agents/skills/<name>/`
 - a program: `command -v <name>`
 - SDKs and models baked into the image: `/opt/<name>` (`ls /opt`); agent runtimes: `/history/engines/<name>`
 - a dependency's source: the project's `node_modules/<package>` (pnpm: `node_modules/.pnpm/`),

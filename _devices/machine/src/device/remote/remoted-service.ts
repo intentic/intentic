@@ -71,7 +71,7 @@ export interface SandboxSignKeys {
     readonly signPq?: string;
 }
 
-const fetchSignKeys = async (sandboxUrl: string): Promise<SandboxSignKeys> => {
+export const fetchSignKeys = async (sandboxUrl: string): Promise<SandboxSignKeys> => {
     const response = await fetch(sandboxKeysUrl(sandboxUrl), { signal: AbortSignal.timeout(10_000), redirect: "error", headers: { accept: "application/json" } });
     if (!response.ok) {
         throw new Error(`it answered HTTP ${String(response.status)}`);
@@ -98,6 +98,11 @@ const ServiceLineSchema = z.union([
         version: z.string(),
         helper: HelperSchema.nullable().optional(),
         trustPq: z.boolean().optional(),
+        // (2026-12-08) For the agent's own facts (tools/admin/admin-ready.ts): whether the installed service serves
+        // administrator runs, how many sandbox keys it pins, and which (`pinnedKeys`, said by a remoted from that day on).
+        adminRuns: z.boolean().optional(),
+        adminKeys: z.int().nonnegative().optional(),
+        pinnedKeys: z.array(z.string()).optional(),
     }),
 ]);
 export type ServiceLine = z.infer<typeof ServiceLineSchema>;
@@ -131,6 +136,35 @@ export const answerOf = (line: ServiceStatus, agentVersion: string | undefined):
         answer.agentVersion = agentVersion;
     }
     return answer;
+};
+
+/** What the installed service says of administrator runs; a field its remoted does not say is left out. */
+export interface AdminService {
+    installed: boolean;
+    adminRuns?: boolean;
+    keys?: number;
+    pinnedKeys?: readonly string[];
+}
+
+/** The status line's account of administrator runs; undefined where the service cannot be had at all. Pure. */
+export const adminServiceOf = (line: ServiceStatus): AdminService | undefined => {
+    if (!line.supported) {
+        return undefined;
+    }
+    if (!line.installed) {
+        return { installed: false };
+    }
+    const service: AdminService = { installed: true };
+    if (line.adminRuns !== undefined) {
+        service.adminRuns = line.adminRuns;
+    }
+    if (line.adminKeys !== undefined) {
+        service.keys = line.adminKeys;
+    }
+    if (line.pinnedKeys !== undefined) {
+        service.pinnedKeys = line.pinnedKeys;
+    }
+    return service;
 };
 
 /** What an install's or an uninstall's prompt came to, as the answer's `declined` and `error`, given the status after. Pure. */
@@ -188,6 +222,9 @@ export interface ServiceLink {
 
 export interface RemotedService {
     readonly run: (action: RemoteServiceAction, link: ServiceLink) => Promise<RemoteServiceResult>;
+    // What `service status` alone says of administrator runs, for the agent's own facts (tools/admin/admin-ready.ts);
+    // undefined off Windows and where the status could not be read. Throws where there is no remoted to ask.
+    readonly admin: (log: Log) => Promise<AdminService | undefined>;
 }
 
 const hostOf = (sandboxUrl: string): string => URL.parse(sandboxUrl)?.host ?? sandboxUrl;
@@ -303,6 +340,13 @@ export const createRemotedService = (seams: RemotedServiceSeams): RemotedService
                 return { supported: false, reason: NOT_WINDOWS, installed: false, outOfDate: false };
             }
             return action === "status" ? await statusOf(seams, await binaryOf(seams, link.log)) : await change(action, link);
+        },
+        admin: async (log) => {
+            if (seams.platform !== "win32") {
+                return undefined;
+            }
+            const line = readServiceLine((await seams.run(await seams.binary(log), ["service", "status"])).stdout);
+            return line === undefined || "error" in line ? undefined : adminServiceOf(line);
         },
     };
 };

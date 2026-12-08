@@ -100,6 +100,9 @@ test("the fragment is the browser pack: Chromium, its display and the tools that
     expect(pack.content).toContain("xdotool");
     // No PLAYWRIGHT_BROWSERS_PATH override: it would install a second Chromium beside executablePath()'s.
     expect(pack.content).not.toContain("PLAYWRIGHT_BROWSERS_PATH");
+    // The baked Chromium's `.links` entry is gone after the build, so without this the next `playwright install` of
+    // another version deletes it, and executablePath() with it.
+    expect(pack.content).toContain("ENV PLAYWRIGHT_SKIP_BROWSER_GC=1");
     // No `intentic:runtime` line: --no-sandbox here is app-level, not a container privilege.
     expect(pack.content).not.toContain("intentic:runtime");
     // Handler adds nothing of its own: the browser fragment is exactly the pack.

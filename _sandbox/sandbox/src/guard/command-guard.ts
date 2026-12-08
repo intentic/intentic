@@ -6,14 +6,7 @@ import { outboundCallOf } from "./outbound-guard.js";
 import { mainLineOutcome } from "../git/main-line-guard.js";
 import { errorMessage } from "@intentic/base/errors";
 import type { AgentEvent } from "@intentic/sandbox-contract/events/agent-events";
-import {
-    COMMAND_CLASS_LABELS,
-    type CommandContext,
-    type CommandMatch,
-    type CommandSpan,
-    matchCommand,
-    mergeSpans,
-} from "@intentic/sandbox-contract/policy/command-classes";
+import { COMMAND_CLASS_LABELS, type CommandContext, type CommandMatch, matchCommand } from "@intentic/sandbox-contract/policy/command-classes";
 import type { CommandJudgeMode, SafetyLogEntry, SafetyVerdict } from "@intentic/sandbox-contract/policy/safety-policy";
 import type { ProgramAsk } from "@intentic/sandbox-contract/events/requests";
 import type { CommandJudge, JudgeFacts } from "../agent/tools/command-judge.js";
@@ -28,6 +21,7 @@ import type { TurnTaint } from "./turn-taint.js";
 import type { ParkedCards } from "../conversations/actor/parked-cards.js";
 import type { ClassifiedInstall } from "../environment/runtime-installs.js";
 import type { ProjectInstallGate } from "../agent/providers/project-installs.js";
+import { askHeldCommandCard, type CardBudget, type CommandAsk, type HeldCommandCards, parkedCommandCard, programAsk, reattachCommandCard } from "./command-cards.js";
 
 // Second layer under the admission floor (guard/actions.ts sessionStart): what an already-running session's commands
 // may do. Four tiers run in `consult`: triage, an un-waivable hard rule, a judge, then a person; only the last
@@ -59,6 +53,11 @@ export interface CommandGuardOptions {
     readonly signal: AbortSignal;
     // Where a held command's card is parked, so the owner's answer finds it.
     readonly cards: Pick<ParkedCards, "create">;
+    // Where a card that outlives its call goes up and is held for the turn's close instead (guard/command-cards.ts), and
+    // how long one call waits on it, from its arrival, before answering that it is still up. Without `held` a call waits
+    // until its card settles; without `budgetMs`, a held card's call does too.
+    readonly held?: HeldCommandCards | undefined;
+    readonly budgetMs?: number | undefined;
     // Where the command will run, so a credential-shaped path can be resolved and checked rather than assumed.
     readonly cwd?: string;
     // Whether that cwd is the conversation's OWN copy, which only an isolated turn has. Absent reads as a tree shared
@@ -100,14 +99,6 @@ export type OutwardCheck = (ask: {
     readonly signal: AbortSignal;
 }) => Promise<string | undefined>;
 
-// How much of the command the card shows: long enough to identify a heredoc, short enough to stay a card.
-const SHOWN = 400;
-
-// How the excerpt splits when the flagged fragment sits past a head-only cut: `HEAD` chars identify the program, `LEAD`
-// chars of run-up keep the fragment in context.
-const HEAD = 120;
-const LEAD = 40;
-
 // What's about to run, in the words the card will use. Carried by the caller, since only it knows whether this is a
 // shell line, a script, or a vendor tool call.
 export interface GuardSubject {
@@ -128,46 +119,6 @@ export const JS_SUBJECT: GuardSubject = { toolName: JS_TOOL_NAME, displayName: "
 
 // A vendor runtime's own command tool, whatever it's called; one subject serves all of them.
 export const vendorSubject = (toolName: string): GuardSubject => ({ toolName, displayName: "Run command", noun: "command", language: "bash" });
-
-// Clips spans to one segment and rebases them onto it, so a span straddling the edge stops there too.
-const spansWithin = (spans: readonly CommandSpan[], from: number, to: number, shift: number): CommandSpan[] =>
-    spans
-        .filter((span) => span.start < to && span.end > from)
-        .map((span) => ({ start: Math.max(span.start, from) + shift, end: Math.min(span.end, to) + shift }));
-
-// States the elided character count instead of trailing off; bracketed so it reads as an insertion.
-const elision = (count: number): string => `\n[… ${count} character${count === 1 ? `` : `s`} not shown …]\n`;
-
-// Excerpt for the card: enough of the program to judge, with the matched spans intact. Splits into head + fragment
-// window (eliding the middle) when a flagged fragment would otherwise fall outside a head-only cut.
-const programAsk = (program: string, subject: GuardSubject, matches: readonly CommandMatch[], held: CommandClass | undefined): ProgramAsk => {
-    const spans: readonly CommandSpan[] = mergeSpans(
-        matches.filter((match) => held === undefined || match.commandClass === held).flatMap((match) => match.spans),
-    );
-    const language = subject.language;
-    if (program.length <= SHOWN) {
-        return { text: program, language, truncated: false, spans: [...spans] };
-    }
-    // Mark already fits inside a plain head cut; taking one avoids an elision that would skip nothing.
-    const first = spans[0];
-    if (first === undefined || first.end <= SHOWN) {
-        return { text: program.slice(0, SHOWN), language, truncated: true, spans: spansWithin(spans, 0, SHOWN, 0) };
-    }
-    const from = first.start - LEAD;
-    // Mark starts inside (or near) the head and only its tail runs long: a head cut already reaches it.
-    if (from <= HEAD) {
-        return { text: program.slice(0, SHOWN), language, truncated: true, spans: spansWithin(spans, 0, SHOWN, 0) };
-    }
-    const head = program.slice(0, HEAD);
-    const gap = elision(from - HEAD);
-    const window = program.slice(from, from + (SHOWN - HEAD));
-    return {
-        text: `${head}${gap}${window}`,
-        language,
-        truncated: true,
-        spans: [...spansWithin(spans, 0, HEAD, 0), ...spansWithin(spans, from, from + window.length, head.length + gap.length - from)],
-    };
-};
 
 // Allow, run it, with `context` for the model where the runtime can carry it (Claude Code's additionalContext,
 // Cursor's agent message). Refuse, do not, and hand `reason` back to the model as the refusal.
@@ -293,6 +244,11 @@ const keepLine = async (options: CommandGuardOptions, line: string | undefined, 
     }
 };
 
+// The turn's signal, ended too once a call's budget is spent: an outward card the call stops waiting on stays up for the
+// same call again (guard/outbound-guard.ts).
+const budgetSignal = (options: CommandGuardOptions): AbortSignal =>
+    options.budgetMs === undefined ? options.signal : AbortSignal.any([options.signal, AbortSignal.timeout(options.budgetMs)]);
+
 // The owner's guardrail on one command, asked first in every consult: a refusal for a declared outward send it does not
 // let run now, else undefined.
 const outboundOutcome = async (options: CommandGuardOptions, program: string): Promise<GuardOutcome | undefined> => {
@@ -300,9 +256,13 @@ const outboundOutcome = async (options: CommandGuardOptions, program: string): P
     if (call === undefined || options.outward === undefined) {
         return undefined;
     }
-    const reason = await options.outward({ call, program, canWait: options.canPark !== false, signal: options.signal });
+    const reason = await options.outward({ call, program, canWait: options.canPark !== false, signal: budgetSignal(options) });
     return reason === undefined ? undefined : { allow: false, reason };
 };
+
+const DECLINED = `The user declined this. Do not run it, and do not look for another way to achieve the same thing: wait for them to say how to proceed.`;
+// A held card whose turn ended, or was stopped, with nobody's answer.
+const NOBODY_ANSWERED = `The turn ended before anyone answered the card, so this did not run. Do not retry it unasked.`;
 
 export const createCommandGuard = (options: CommandGuardOptions): CommandGuard => {
     // Programs the user has already said yes to this turn, keyed by exact text so a yes means only this command.
@@ -320,6 +280,14 @@ export const createCommandGuard = (options: CommandGuardOptions): CommandGuard =
 
     // Reuse a verdict only for the same program and facts, including fresh secret metadata and turn taint.
     const askJudge = commandJudgments(options.judge, options.signal);
+
+    // A yes collected from a card stands for the rest of the turn, keyed like any other.
+    const collected = (outcome: GuardOutcome, program: string): GuardOutcome => {
+        if (outcome.allow) {
+            granted.add(program);
+        }
+        return outcome;
+    };
 
     // The first allowed install of the turn says where it writes and what outlasts it; later ones need not repeat it.
     let placementTold = false;
@@ -350,7 +318,13 @@ export const createCommandGuard = (options: CommandGuardOptions): CommandGuard =
         return told.length === 0 ? ALLOWED : { allow: true, context: told.join(" ") };
     }
 
-    async function* safetyTiers(program: string, subject: GuardSubject): AsyncGenerator<AgentEvent, GuardOutcome> {
+    async function* safetyTiers(program: string, subject: GuardSubject, arrivedAt: number): AsyncGenerator<AgentEvent, GuardOutcome> {
+        const budget: CardBudget = { budgetMs: options.budgetMs, arrivedAt, signal: options.signal };
+        // The same command again while its card is up, or answered and not yet collected: no second judge, no second card.
+        const open = options.held === undefined ? undefined : reattachCommandCard(options.held, subject, program, budget);
+        if (open !== undefined) {
+            return collected(await open, program);
+        }
         // Matched, not merely classified, so the fired fragments are in hand if this ends on a card.
         const matches = matchCommand(program, context);
         // Tier 1: nothing matched, nothing to judge; the overwhelming majority of commands stop here for free.
@@ -406,56 +380,51 @@ export const createCommandGuard = (options: CommandGuardOptions): CommandGuard =
             record({ ...entry, outcome: "refused" }, at);
             return unaskable;
         }
-        // A hard rule asks every time: a standing "allow everything" never answers it, as no policy line waives it.
-        const { id, wait } = options.cards.create(
-            "permission",
-            { kind: "permission", requestId: "", decision: "deny", feedback: "The turn ended before you answered." },
-            undefined,
-            { alwaysAsks: hard !== undefined },
-        );
         record({ ...entry, outcome: "asked" }, at);
-        // Title is the judge's own sentence; the hard rule instead titles its named consequence.
-        yield {
-            kind: "permission",
-            requestId: id,
-            toolName: subject.toolName,
-            title: hard === undefined ? verdict.sentence : `This ${subject.noun} would ${COMMAND_CLASS_LABELS[hard]}`,
-            displayName: subject.displayName,
-            program: programAsk(program, subject, matches, hard),
-            ...(hard === undefined ? {} : { explain: verdict.sentence, alwaysAsks: true as const }),
-            // Label is the exact line to add, so nobody accepts a rule unread; shown only when there is one to
-            // remember, and never under the hard rule, which no line can waive: pressing it would only write a
-            // line that changes nothing, and the next such command would ask again.
-            ...(hard === undefined && verdict.policyLine !== undefined && options.remember !== undefined
-                ? { alwaysLabel: `Always: ${verdict.policyLine}` }
-                : {}),
+        // A hard rule asks every time: a standing "allow everything" never answers it, as no policy line waives it.
+        const ask: CommandAsk = {
+            program,
+            subject,
+            alwaysAsks: hard !== undefined,
+            // Title is the judge's own sentence; the hard rule instead titles its named consequence.
+            frame: (requestId) => ({
+                kind: "permission",
+                requestId,
+                toolName: subject.toolName,
+                title: hard === undefined ? verdict.sentence : `This ${subject.noun} would ${COMMAND_CLASS_LABELS[hard]}`,
+                displayName: subject.displayName,
+                program: programAsk(program, subject, matches, hard),
+                ...(hard === undefined ? {} : { explain: verdict.sentence, alwaysAsks: true as const }),
+                // Label is the exact line to add, so nobody accepts a rule unread; shown only when there is one to
+                // remember, and never under the hard rule, which no line can waive: pressing it would only write a
+                // line that changes nothing, and the next such command would ask again.
+                ...(hard === undefined && verdict.policyLine !== undefined && options.remember !== undefined
+                    ? { alwaysLabel: `Always: ${verdict.policyLine}` }
+                    : {}),
+            }),
+            answered: async (settled) => {
+                const unanswered = settled.decision === "unanswered";
+                if (settled.decision !== "approved") {
+                    options.answered?.(at, unanswered ? "unanswered" : "declined", "refused");
+                    // Feedback present means a redirection; a bare denial means the user is stopping this, so say
+                    // that plainly.
+                    return { allow: false, reason: settled.reply.feedback?.trim() || (unanswered ? NOBODY_ANSWERED : DECLINED) };
+                }
+                options.answered?.(at, "allowed", "allowed");
+                if (settled.reply.decision === "always" && hard === undefined) {
+                    await keepLine(options, verdict.policyLine, settled.caller?.email);
+                }
+                return ALLOWED;
+            },
         };
-        const { reply, resolved, caller } = await wait(options.signal);
-        // Every parked card owes the stream its resolution frame, for a replayed transcript and an honest wait
-        // time.
-        yield resolved;
-        if (reply.decision === "deny") {
-            options.answered?.(at, "declined", "refused");
-            // Feedback present means a redirection; a bare denial means the user is stopping this, so say that
-            // plainly.
-            return {
-                allow: false,
-                reason:
-                    reply.feedback?.trim() ||
-                    `The user declined this. Do not run it, and do not look for another way to achieve the same thing: wait for them to say how to proceed.`,
-            };
-        }
-        options.answered?.(at, "allowed", "allowed");
-        granted.add(program);
-        if (reply.decision === "always" && hard === undefined) {
-            await keepLine(options, verdict.policyLine, caller?.email);
-        }
-        return ALLOWED;
+        const held = options.held === undefined ? undefined : askHeldCommandCard(options.held, ask, budget);
+        return collected(held === undefined ? yield* parkedCommandCard(options.cards, options.signal, ask) : await held, program);
     }
 
     return {
         enforcing: true,
         async *consult(program, subject, where) {
+            const arrivedAt = Date.now();
             // A walk of a shared root or a change to the shared stash is refused before anything else is asked: it is no
             // policy's or person's call, since it costs the other conversations here (safety/shared-sandbox-refusals.ts).
             const shared = subject.language === "bash" ? sharedSandboxOutcome(program, where?.cwd ?? options.cwd) : undefined;
@@ -466,7 +435,7 @@ export const createCommandGuard = (options: CommandGuardOptions): CommandGuard =
             if (installed?.allow === false) {
                 return installed;
             }
-            const safety = yield* safetyTiers(program, subject);
+            const safety = yield* safetyTiers(program, subject, arrivedAt);
             // The install's note rides an allowed command; a command the safety tiers refused is refused whatever it
             // installs.
             return safety.allow && installed?.allow === true && installed.context !== undefined ? installed : safety;
@@ -485,12 +454,19 @@ const refuse = (reason: string): { hookSpecificOutput: Record<string, unknown> }
     hookSpecificOutput: { hookEventName: "PreToolUse", permissionDecision: "deny", permissionDecisionReason: reason },
 });
 
+// Claude Code's limit on a PreToolUse hook, set on the matcher rather than left to the CLI's default: past it the CLI
+// drops the call with "PreToolUse hook did not respond before its timeout", which says nothing of a card.
+const HOOK_TIMEOUT_S = 600;
+// How long a call waits on its card before it answers that the card is still up: a minute under that limit, so the agent
+// reads the gate's words rather than the CLI's (guard/command-cards.ts).
+export const HOOK_CARD_BUDGET_MS = (HOOK_TIMEOUT_S - 60) * 1000;
+
 // Claude Code transport over the gate: a hook is a callback, so frames go out via the `push` passed in. Takes options
 // plus push rather than a built gate, so "always" grants are shared across both matchers.
 export const commandGateHooks = (
     options: CommandGuardOptions & { readonly push: (event: AgentEvent) => void },
 ): Partial<Record<HookEvent, HookCallbackMatcher[]>> => {
-    const gate = createCommandGuard(options);
+    const gate = createCommandGuard({ ...options, budgetMs: options.budgetMs ?? HOOK_CARD_BUDGET_MS });
     const gateFor =
         (source: (typeof EXECUTION_SOURCES)[number]) =>
         async (input: { hook_event_name: string; tool_input?: unknown; cwd?: string }): Promise<Record<string, unknown>> => {
@@ -509,6 +485,6 @@ export const commandGateHooks = (
             return outcome.context === undefined ? {} : { hookSpecificOutput: { hookEventName: "PreToolUse", additionalContext: outcome.context } };
         };
     return {
-        PreToolUse: EXECUTION_SOURCES.map((source) => ({ matcher: source.subject.toolName, hooks: [gateFor(source)] })),
+        PreToolUse: EXECUTION_SOURCES.map((source) => ({ matcher: source.subject.toolName, hooks: [gateFor(source)], timeout: HOOK_TIMEOUT_S })),
     };
 };

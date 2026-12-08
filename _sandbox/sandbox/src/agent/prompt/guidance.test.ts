@@ -567,7 +567,7 @@ test("the lean form keeps the facts: what is here and where, what each tool is f
         "`git clone --filter=blob:none`",
         "`$RIPGREP_CONFIG_PATH`",
         `\`${HISTORY_ROOT}/worktrees\` holds every conversation's checkout`,
-        "/<name>/SKILL.md` for this workspace's own",
+        "/<name>/SKILL.md`; this workspace's own are links into",
         "`agents show <handle>`",
         "`agents redirect <sandbox>`",
         '`capabilities request <entry> --why "…"`',

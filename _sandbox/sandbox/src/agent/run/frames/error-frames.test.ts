@@ -27,6 +27,10 @@ const CODED: readonly (readonly [string, AgentErrorCode])[] = [
     // against the model (OpenCode's own rules would read "Model unavailable" in the same body as the model being gone).
     ['Bad Request: {"error":{"message":"Jinja Exception: reasoning_effort must be one of low, medium, high"}}. Model unavailable', "request-refused"],
     ["Unsupported value: 'reasoning_effort' does not support 'xhigh' with this model.", "request-refused"],
+    // Google's 403 VALIDATION_REQUIRED as the translator relays it, alone or after Google's reason (the Gemini turns of
+    // 2026-11-20 to 11-29 were re-run on the stop ladder into the same wall, their record carrying no code).
+    ["Verify your account to continue.", "account-not-verified"],
+    ["Your current account is not eligible for Antigravity. Verify your account to continue.", "account-not-verified"],
 ];
 
 /* A rate limit whose words show nothing spent: a throttle, an outage marked `throttle` with nothing to file (2026-11-19:

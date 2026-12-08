@@ -62,9 +62,11 @@ test("nothing of the daemon's history is bound but the turn's own pieces and the
     // The sandbox's own dir, and the empty file in it every mask reads from.
     expect([...bound].toSorted()).toEqual([`${HISTORY_ROOT}/engines`, plan.fence.sessions, layout.dir, layout.empty, plan.worktree].toSorted());
     expect(pairs("--ro-bind")).toContainEqual([`${HISTORY_ROOT}/engines`, `${HISTORY_ROOT}/engines`]);
-    // The main checkout is never bound whole; only the shelf and the layered mirrors read from it, the shelf read-only.
+    // The main checkout is never bound whole; only the shelf and the layered mirrors read from it, the shelf read-only:
+    // a clone written into that shared folder would carry the fence's data out to every other turn.
     expect([...pairs("--bind"), ...pairs("--ro-bind")].map(([source]) => source)).not.toContain(WORKSPACE_ROOT);
     expect(pairs("--ro-bind")).toContainEqual([`${WORKSPACE_ROOT}/refs/sdk`, `${WORKSPACE_ROOT}/refs/sdk`]);
+    expect(pairs("--bind").map(([source]) => source).filter((source) => source.startsWith(`${WORKSPACE_ROOT}/refs`))).toEqual([]);
 });
 
 // Roles and areas grant shelf folders one by one (`refs/sdk`); the rest of the shelf is not the fence's.
@@ -221,7 +223,7 @@ test("a jailed turn reaches its CLIs' token, the memory room and its own ssh age
     expect(pairsIn(mainArgs, "--dev-bind")).toEqual([["/dev/dri", "/dev/dri"]]);
 });
 
-test("an isolated jail gets the shared state back from the main checkout, the shelf read-only and the store behind a layer", () => {
+test("an isolated jail gets the shared state and the shelf back from the main checkout, both writable, and the store behind a layer", () => {
     expect(pairsIn(isolatedArgs, "--bind")).toEqual(
         expect.arrayContaining([
             [`${WORKSPACE_ROOT}/${STATE_DIR}/local`, `${WORKSPACE_ROOT}/${STATE_DIR}/local`],
@@ -231,7 +233,9 @@ test("an isolated jail gets the shared state back from the main checkout, the sh
     const fromMain = pairsIn(isolatedArgs, "--bind").map(([source]) => source);
     expect(fromMain).not.toContain(`${WORKSPACE_ROOT}/${STATE_DIR}/secrets`);
     expect(fromMain).not.toContain(`${WORKSPACE_ROOT}/${STATE_DIR}/identity`);
-    expect(pairsIn(isolatedArgs, "--ro-bind")).toContainEqual([`${WORKSPACE_ROOT}/refs`, `${WORKSPACE_ROOT}/refs`]);
+    // Its fence is the whole workspace, so a codebase it clones to study lands on the one shared shelf, as the guidance says.
+    expect(pairsIn(isolatedArgs, "--bind")).toContainEqual([`${WORKSPACE_ROOT}/refs`, `${WORKSPACE_ROOT}/refs`]);
+    expect(pairsIn(isolatedArgs, "--ro-bind").map(([source]) => source)).not.toContain(`${WORKSPACE_ROOT}/refs`);
     const overlays = isolatedArgs.flatMap((arg, at) => (arg === "--overlay" ? [isolatedArgs[at - 1]] : []));
     expect(overlays).toEqual([`${WORKSPACE_ROOT}/.pnpm-store`, `${WORKSPACE_ROOT}/node_modules`]);
 });

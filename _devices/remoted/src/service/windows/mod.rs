@@ -117,6 +117,16 @@ pub fn status() -> serde_json::Value {
     })
 }
 
+/// `service status` as the command line answers it: [`status`], with the sandbox keys pinned for administrator runs
+/// (`pinnedKeys`), so the machine agent can tell the sandbox asking, before any run, whether this service trusts it.
+/// Public keys, but other sandboxes' among them: never in `/info`, whose uplink is one sandbox's.
+fn status_with_keys() -> serde_json::Value {
+    crate::service::admin::with_pinned_keys(
+        status(),
+        &Installed::read().unwrap_or_default().admin_keys,
+    )
+}
+
 const USAGE: &str = "\
 usage:
   intentic-remoted service status
@@ -128,7 +138,7 @@ usage:
 
 install needs an administrator; uninstall too, except that the installing user's own remoted may ask the running
 service to remove itself (through its helper, so in a session it serves). Each prints one JSON line: the service's
-status, or {\"error\": …};
+status (status's with the sandbox keys pinned for administrator runs, `pinnedKeys`), or {\"error\": …};
 --result writes the same line to a file too, for a caller whose elevated run's output does not come back (UAC).
 --trust pins a sandbox's key (base64url of its raw Ed25519 public key), added to those pinned before: an administrator
 run must carry a grant one of them signed for exactly its command.
@@ -235,7 +245,7 @@ pub fn cli(args: &[String]) -> i32 {
     };
     let fail = |code: i32, words: String| say(code, serde_json::json!({ "error": words }));
     match args.first().map(String::as_str) {
-        Some("status") => say(0, status()),
+        Some("status") => say(0, status_with_keys()),
         Some("install") => {
             if clients.is_empty() {
                 return fail(2, "install takes --client".into());

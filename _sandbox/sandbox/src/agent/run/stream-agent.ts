@@ -22,6 +22,7 @@ import { retryNote, setupNotes, type SetupRefusal, type SetupSink, withSetupRefu
 import { fencedRefusal } from "./placement/fence-refusal.js";
 import { startDomainAnchor } from "../../conversations/worktrees/domain-anchor.js";
 import { authRootOf } from "../../state-paths.js";
+import { linkSkillsIntoHome } from "../../store/skills/home-skill-links.js";
 import { type PersistedAgent, worktreeOf } from "../../conversations/registry/agents-store.js";
 import { holdAccount } from "../providers/claude/claude-credentials.js";
 import { ensureComposedWorktree } from "../context/conversation-context.js";
@@ -40,7 +41,9 @@ import { applyTrim, trimFrame, type TurnTrimState } from "../prompt/window/conte
 import { promptDisclosure } from "../prompt/prompt-disclosure.js";
 import type { TurnBriefing } from "../prompt/turn-briefing.js";
 import type { RoutedTurn, TurnInput } from "../../seams/turn-starter.js";
-import { type LiveRun, liveRunOf } from "../../conversations/actor/conversation-holdings.js";
+import { type LiveRun, liveRunOf, turnRunOf } from "../../conversations/actor/conversation-holdings.js";
+import { cardDeps } from "../../conversations/actor/card-deps.js";
+import { holdDepsOf } from "../../guard/held-asks.js";
 import { opt } from "../../opt.js";
 import { type PreflightClock, preflightClock } from "./turn/preflight-clock.js";
 import { type ActiveTurn, SteeringQueue } from "../checkpoints/agent-steering.js";
@@ -420,20 +423,21 @@ const isolationOf = async (
     return { plan, anchor: await startAnchor(plan, notes) };
 };
 
-// What a conversation turn's gates ask of its actor as they go: whether a person has steered it, and whether a card
-// restored after a restart already granted a tool.
+// What a conversation turn's gates ask of its actor as they go: whether a person has steered it, whether a card
+// restored after a restart already granted a tool, and where a command card its call stops waiting on is held.
 const actorAsks = (
-    conversations: Pick<Services["conversations"], "state" | "send">,
+    services: Pick<Services, "conversations" | "cards" | "events" | "heldCards">,
     conversationId: string,
-): Pick<TurnHooks, "steered" | "restoredGrant"> => ({
-    steered: () => conversations.state(conversationId)?.steered === true,
-    restoredGrant: (tool) => conversations.send(conversationId, { kind: "grant-taken", tool }).reply,
+): Pick<TurnHooks, "steered" | "restoredGrant" | "commandCards"> => ({
+    steered: () => services.conversations.state(conversationId)?.steered === true,
+    restoredGrant: (tool) => services.conversations.send(conversationId, { kind: "grant-taken", tool }).reply,
+    commandCards: { conversationId, cards: cardDeps(services), hold: holdDepsOf(services.heldCards, (id) => turnRunOf(services.conversations, id)) },
 });
 
 // The request every arm builds on: the words as the model reads them, where it runs, the knobs the turn named, and
 // what its conversation's actor answers live.
 const baseRequestOf = (
-    services: Pick<Services, "conversations" | "cards">,
+    services: Pick<Services, "conversations" | "cards" | "events" | "heldCards">,
     input: RoutedTurn,
     turn: {
         readonly execution: AgentExecutionContext;
@@ -476,7 +480,7 @@ const baseRequestOf = (
         hooks: {
             // A card this turn raises without naming its conversation is still one that conversation's standing yes answers.
             cards: standingOn(services.cards, input.conversationId),
-            ...(input.conversationId === undefined ? {} : actorAsks(services.conversations, input.conversationId)),
+            ...(input.conversationId === undefined ? {} : actorAsks(services, input.conversationId)),
         },
         signal: turn.signal ?? new AbortController().signal,
     };
@@ -533,6 +537,13 @@ const preflight = async (
     const attachments = await attachmentsOf(services.workspace.root, input);
     if ("refused" in attachments) {
         return attachments;
+    }
+    // Before the turn's namespace takes its view of the image's skills: every workspace skill reads there too
+    // (home-skill-links.ts). Best-effort: a turn without the links still has each skill where it lives.
+    try {
+        await linkSkillsIntoHome(services.config.builtInSkillsDir, services.workspace.root);
+    } catch (error) {
+        services.logger.warn({ err: error }, "skills: could not link the workspace's skills into the image's folder");
     }
     // Two paths: `localCwd` is the daemon's tree; `effectiveCwd` is the root as the agent sees it.
     const localCwd = worktree?.cwd ?? services.workspace.root;

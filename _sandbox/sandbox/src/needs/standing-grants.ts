@@ -11,7 +11,7 @@ import {
 import type { SettingsHook } from "@intentic/sandbox-contract/schemas/approvals";
 import { opt } from "../opt.js";
 import { approvedExtensions } from "../capabilities/extension-inventory/extension-approvals.js";
-import { approvedHookSets, revokeHookSet } from "../guard/hook-approvals.js";
+import { approvedHookSets, revokeHookSet } from "../guard/hooks/hook-approvals.js";
 import type { ConversationGrants } from "../roles/conversation-grants.js";
 import type { OwnerGrants } from "../roles/owner-grants.js";
 import type { CredentialGrants } from "../secrets/credential-grants.js";
@@ -25,7 +25,7 @@ import { publishRuntimeChange } from "../seams/runtime-feed.js";
 //
 // Beside them, the yeses that name no conversation (`ownerWide`), each kept off the workspace where no agent writes: a
 // command policy line allowed with Always (roles/owner-grants.ts), a Claude Code hook set the owner approved by its
-// digest (guard/hook-approvals.ts) and a workspace extension they approved for the powers it declared
+// digest (guard/hooks/hook-approvals.ts) and a workspace extension they approved for the powers it declared
 // (capabilities/extension-inventory/extension-approvals.ts). One list reads all three and one door takes any of them back. A policy line goes
 // from the next turn's judge; a hook set is unapproved from the next turn, which asks again; an extension goes back to
 // waiting for a yes, with its processes stopped, its files and settings left where they are. A hook set or an extension

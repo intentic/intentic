@@ -1,5 +1,7 @@
 import { networkCodeOf } from "@intentic/base/errors";
 import { ORPCError } from "@orpc/client";
+import { z } from "zod";
+import type { PeerHub } from "./peer-hub.js";
 
 // A call forwarded to a peer that fails on the way (not one the peer answered with an error) used to reach the agent as
 // the transport's own words: "[AsyncIdQueue] Queue[17] was closed or aborted while waiting for pulling." or "The
@@ -46,6 +48,22 @@ export interface CallDeadline {
     readonly passed: (id: string) => string;
 }
 
+// A CALL THAT ONLY READ IS SAFE TO MAKE AGAIN (2026-12-08). "It may or may not have finished there: check before running
+// it again" is right for a command, and wrong for a screenshot or an app_status: an agent whose read dropped went
+// looking for what it might have changed, or did not retry at all. The peer's own `tools/list` says which tools only
+// read (MCP's readOnlyHint, which a device and a browser set from each tool's declared effect), and the hub keeps that
+// answer per connection, so the word comes from the tool itself rather than a list kept here.
+const ListedToolsSchema = z.object({ tools: z.array(z.unknown()) });
+const ListedToolSchema = z.object({ name: z.string(), annotations: z.object({ readOnlyHint: z.boolean() }).partial().optional() });
+
+/** Whether the `tools/list` answer the hub remembers for `id` marks `tool` read-only; anything it does not say is not. */
+export const listedReadOnly = (hub: Pick<PeerHub<never, unknown, unknown, unknown>, "knownTools">, id: string, tool: string | undefined): boolean =>
+    tool !== undefined &&
+    (ListedToolsSchema.safeParse(hub.knownTools(id)).data?.tools ?? []).some((entry) => {
+        const each = ListedToolSchema.safeParse(entry).data;
+        return each?.name === tool && each.annotations?.readOnlyHint === true;
+    });
+
 export interface CallFailure {
     // What the agent reads in place of the transport's words.
     readonly text: string;
@@ -60,8 +78,12 @@ export const callFailure = (
     tool: string | undefined,
     error: Error,
     deadlineMs: number,
-    // The door's own sentence for its deadline passing (CallDeadline), in place of the generic one.
-    passed?: CallDeadline["passed"],
+    said: {
+        // The door's own sentence for its deadline passing (CallDeadline), in place of the generic one.
+        readonly passed?: CallDeadline["passed"] | undefined;
+        // The tool only reads (listedReadOnly), so a call that dropped changed nothing and may simply be made again.
+        readonly readOnly?: boolean;
+    } = {},
 ): CallFailure => {
     const call = tool === undefined || tool === "" ? "the call" : `the ${tool} call`;
     const kind = kindOf(error);
@@ -69,14 +91,18 @@ export const callFailure = (
         return {
             kind: "timeout",
             text:
-                passed?.(id) ??
+                said.passed?.(id) ??
                 `"${id}" did not answer ${call} within ${seconds(deadlineMs)}, so the bridge stopped waiting. It may still be running on that ${noun}: check its result before running it again.`,
         };
     }
     if (kind === "dropped") {
+        const after =
+            said.readOnly === true
+                ? `It only reads, so nothing changed there: it is safe to call again once "${id}" is back.`
+                : "It may or may not have finished there: check before running it again.";
         return {
             kind: "dropped",
-            text: `"${id}" dropped its connection while ${call} was running (the ${noun} went to sleep, lost its network, or its agent restarted). It may or may not have finished there: check before running it again.`,
+            text: `"${id}" dropped its connection while ${call} was running (the ${noun} went to sleep, lost its network, or its agent restarted). ${after}`,
         };
     }
     return { kind: "other", text: error.message };

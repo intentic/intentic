@@ -1,6 +1,8 @@
 # Headed Chromium/Xvfb plus capture, input and desktop tools; keep display-specific tools out of core.
-# Match the Playwright catalog pin to preserve chromium.executablePath(). Remove only the unused headless shell, never the payload cache.
-# The browser cache must enter the image; mount only npm's install cache. Restore the shell if a future launch selects its channel.
+# Match the Playwright catalog pin to preserve chromium.executablePath(). The browser cache must enter the image; mount
+# only npm's install cache. Remove only the headless shell (282 MB), never the payload cache, and link its path to this
+# Chromium: a bare `chromium.launch()` is headless, headless asks for the shell, and Playwright starts Chromium there with
+# the same flags as `channel: "chromium"`, so a script an agent writes without a channel launches instead of failing.
 # Liberation/emoji fonts keep screenshots faithful; fonts-noto-cjk draws Chinese, Japanese and Korean pages, which showed
 # boxes (2026-11-19: the person's own window is a browser they read the web in, not only a test target; rejected
 # leaving CJK to an owner's overlay, which no owner knew to add).
@@ -17,7 +19,23 @@ RUN --mount=type=cache,target=/var/cache/apt,sharing=locked \
     npx --yes playwright@1.64.1 install --with-deps chromium \
     && apt-get update && apt-get install -y --no-install-recommends xvfb ffmpeg xdotool openbox wmctrl xclip x11-utils libxkbcommon-x11-0 fonts-noto-color-emoji fonts-liberation \
         fonts-noto-cjk libyuv0 libopus0 libpulse0 libx264-164 pulseaudio pulseaudio-utils xsettingsd \
-    && rm -rf /root/.cache/ms-playwright/chromium_headless_shell-*
+    && rm -rf /root/.cache/ms-playwright/chromium_headless_shell-* \
+    && (set -eu; cd /root/.cache/ms-playwright; \
+        for chrome in chromium-*/chrome-linux*/chrome; do \
+            [ -x "$chrome" ] || { echo "no Playwright Chromium under /root/.cache/ms-playwright" >&2; exit 1; }; \
+            revision="${chrome%%/*}"; revision="${revision#chromium-}"; \
+            platform="${chrome#*/chrome-}"; platform="${platform%/chrome}"; \
+            shell="chromium_headless_shell-$revision"; \
+            mkdir -p "$shell/chrome-headless-shell-$platform"; \
+            ln -s "../../$chrome" "$shell/chrome-headless-shell-$platform/chrome-headless-shell"; \
+            touch "$shell/INSTALLATION_COMPLETE" "$shell/DEPENDENCIES_VALIDATED"; \
+        done)
+# The install's `.links` entry names npx's Playwright, inside the npm cache mount and so gone from the image, and the
+# next `playwright install` of another version read the baked Chromium as unused and deleted it: the daemon's browser
+# tools and every repo's Playwright then failed with "Executable doesn't exist" until a recreate (2026-12-08: `docker
+# diff` of the dev sandbox read `D /root/.cache/ms-playwright/chromium-1248`). This keeps it; what agents install beside
+# it lasts only until the container is recreated.
+ENV PLAYWRIGHT_SKIP_BROWSER_GC=1
 # Accessibility for the sandbox desktop (desktop/agent-desktop.ts), its own layer so a bump never re-fetches Chromium
 # above. dbus-daemon runs the desktop's session bus and at-spi2-core its accessibility bus, which GTK, Qt, Chromium and
 # Electron windows join. cua-driver-rs reads them for the desktop tools (desktop-automation's cua.ts): the release named

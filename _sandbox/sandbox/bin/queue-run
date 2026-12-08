@@ -86,6 +86,32 @@ if [ "$seen_separator" = 0 ]; then
 fi
 set -- ${rest[@]+"${rest[@]}"}
 
+# `queue-run --help` (or -h) with no `--` asks how to use it: by the rule above it would be a command named `--help`,
+# queued behind the gate and then not found. Nothing the daemon emits reads so, since every caller cuts at `--`, and a
+# command's own `--help` after the `--` is still its own.
+if [ "$seen_separator" = 0 ] && { [ "${1:-}" = "--help" ] || [ "${1:-}" = "-h" ]; }; then
+    cat <<'EOF'
+usage: queue-run --pool NAME --limit N [options] -- <command> [args...]
+
+Runs <command> once a slot in its pool is free, so at most N commands of a pool run at once across this sandbox.
+Heavy programs take this queue by themselves as they start (the heavy-command table), so a hand call is rarely needed.
+Everything after `--` is the command; an unknown option before it is ignored, and every failure runs the command.
+
+  --pool NAME              the pool its slot comes from (default heavy)
+  --limit N                how many of the pool run at once (default 2)
+  --wait SECONDS           how long it waits for a slot before running anyway (default 900)
+  --memory-gate SECONDS    how long it first waits for memory, through memory-room (default 0: no wait)
+  --max-hold SECONDS       how long it may hold the slot before it is stopped (default 0: no limit)
+  --on-deadline run|skip   when the wait is up: run anyway, or exit 75 without running (default run)
+  --label ID               the name it is listed and logged under (default command)
+  --size NAME              the memory gate's price for it, by name (memory-room SIZE_BYTES)
+  --exclusive              nothing else heavy beside it: holds new heavy commands and waits out the running ones
+  --note TEXT              one line said before it queues
+  --calm-launcher PATH, --calm-idle N, --key K --command C   set by the daemon's own callers
+EOF
+    exit 0
+fi
+
 i=0
 while [ "$i" -lt "${#flags[@]}" ]; do
     case "${flags[$i]}" in

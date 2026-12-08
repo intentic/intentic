@@ -102,7 +102,10 @@ flowchart LR
 - (2026-11-24) **Self-hosted CI runners** ([`src/ci-fleet/`](src/ci-fleet), tools in
   [`tools/ci-runners/`](src/device/tools/ci-runners/ci-runners.ts), contract `schemas/ci-fleet.ts`): the GitHub Actions
   runners on a Linux computer or WSL distro, read and driven from the Pipelines view's Runners section in place of the
-  hand-run scripts in `docs/ops/ci-runner.md`. `ci_runners` reads them as this account, with no root: every
+  hand-run scripts in `docs/ops/ci-runner.md`. (2026-12-08) A Windows side lists the same tools with an `in`
+  (`"wsl:<distro>"`): the sandbox sends a call on a Windows card to its connected distro's own agent, and the Windows side
+  answers one that reaches it with its distros (`wsl -l -q`) and the `run_command` that reads the fleet through one
+  (`intentic-machine ci-fleet status --json`). `ci_runners` reads them as this account, with no root: every
   `actions.runner.*.service` unit file, one `systemctl show` for all of them, each folder's `.runner` and `bin` link, a
   live `Runner.Worker` under the folder as the job (named from the worker log's `jobDisplayName`), and runner folders
   under the janitor's glob whose `.service` names a unit systemd no longer has, as `not-installed` (z440's four on

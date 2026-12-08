@@ -527,7 +527,7 @@ export const OwnerGrantSchema = z.discriminatedUnion("kind", [
         at: z.number().describe("When it was allowed, in milliseconds."),
         by: z.string().optional().describe("Who allowed it, off the verified reply."),
     }),
-    // A set of Claude Code hooks approved by its digest (guard/hook-approvals.ts): turns run its hooks until it is taken back.
+    // A set of Claude Code hooks approved by its digest (guard/hooks/hook-approvals.ts): turns run its hooks until it is taken back.
     z.object({
         kind: z.literal("hook-set"),
         digest: z.string().describe("The set's fingerprint, what taking it back names."),

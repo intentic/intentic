@@ -3,7 +3,7 @@ import { mkdir, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { requires } from "@intentic/testing/requires";
-import { claudeCliPath } from "../engines/claude-sdk.js";
+import { claudeCliPath } from "../../engines/claude-sdk.js";
 import { claudeModuleReader } from "./plugin-modules.js";
 
 // The pinned CLI reading a real mod on disk, without running it. CI's image carries the SDK's binary.

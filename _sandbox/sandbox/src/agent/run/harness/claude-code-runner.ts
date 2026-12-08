@@ -42,7 +42,7 @@ import { installSteeringHooks } from "../../providers/agent-installs.js";
 import { toolResultHooks } from "../../tools/tool-result-hooks.js";
 import { secretCommandHooks } from "../../tools/agent-secrets.js";
 import { commandGateHooks } from "../../../guard/command-guard.js";
-import { createTurnTaint, publishTurnTaint } from "../../../guard/turn-taint.js";
+import { createTurnTaint, publishTurnTaint, type TurnTaint } from "../../../guard/turn-taint.js";
 import { roleScopeHooks } from "../../../roles/role-scope.js";
 import { toolAllowlistHooks } from "../../tools/tool-allowlist.js";
 import { coinedTokenHooks } from "../../../privacy/gateway/coined-calls.js";
@@ -402,6 +402,32 @@ const sessionHooks = (spec: HarnessRequest["spec"], children: HarnessRequest["ho
 // taken in where nothing it moved is this turn's (main-catch-up.ts). Once, as the turn is about to stop: first the land's
 // rebase run early, so a branch that no longer rebases is resolved in this turn; then the repositories' own `turn`
 // checks, whose findings are said back for the model to fix or say why not. Nothing waits on either.
+// The command gate over this turn's own taint bit and event sink (guard/command-guard.ts), judged by the policy the turn
+// was planned with; where the turn has a conversation, a card its call stops waiting on is held for the turn's close.
+const commandGate = (request: HarnessRequest, push: (event: AgentEvent) => void, taint: TurnTaint) =>
+    commandGateHooks({
+        policy: request.policy.safetyPolicy ?? DEFAULT_SAFETY_POLICY,
+        judging: request.policy.judging ?? "on",
+        unattended: request.policy.unattended === true,
+        steered: () => request.hooks.steered?.() === true,
+        push,
+        signal: request.signal,
+        cards: request.hooks.cards,
+        held: request.hooks.commandCards,
+        taint,
+        cwd: request.spec.cwd,
+        ...opt("ownCheckout", request.spec.ownCheckout),
+        judge: request.hooks.judge,
+        log: request.hooks.logSafety,
+        answered: request.hooks.safetyAnswered,
+        remember: request.hooks.rememberSafety,
+        rememberFailed: request.hooks.rememberSafetyFailed,
+        installs: request.hooks.projectInstalls,
+        onImageInstall: request.hooks.onImageInstall,
+        outward: request.hooks.outward,
+        outwardCommands: request.policy.outwardCommands,
+    });
+
 const landableHooks = (request: HarnessRequest, push: (event: AgentEvent) => void, quiet: () => Promise<boolean>) => [
     namedHooks("turn-checks", turnCheckHooks(request.hooks.turnChecks, ownWorktree(request.spec.isolation), push, stopCatchUp(request.hooks.catchUp, push))),
     namedHooks("main-catch-up", catchUpHooks(request.hooks.catchUp, quiet, push)),
@@ -440,7 +466,7 @@ const baseOptions = (
         // Loads the workspace's .claude/ config: skills, subagents, settings, hooks, .mcp.json; else none. Not the
         // owner's standing rules — those are composed for every runtime alike (workspace-memory.ts), so a CLAUDE.md
         // this still picks up is a repo's own file, not this product's memory. Its hooks run only once the owner
-        // approved them (guard/hook-approvals.ts).
+        // approved them (guard/hooks/hook-approvals.ts).
         settingSources: ["user", "project"],
         settings: turnSettings(request),
         env: { ...turnEnv(request), ...profileLoopEnv(loopTurnOf(request)), ...localTimeoutEnv(request.spec.timeouts) },
@@ -452,27 +478,7 @@ const baseOptions = (
                 ...firstHooks(request, approval),
                 // Runs before the tmux wrapper, so the classifier and card see the agent's own command, not wrapper
                 // boilerplate.
-                namedHooks("command-guard", commandGateHooks(({
-	policy: request.policy.safetyPolicy ?? DEFAULT_SAFETY_POLICY,
-	judging: request.policy.judging ?? 'on',
-	unattended: request.policy.unattended === true,
-	steered: () => request.hooks.steered?.() === true,
-	push,
-	signal: request.signal,
-	cards: request.hooks.cards,
-	taint,
-	cwd: request.spec.cwd,
-	...opt('ownCheckout', request.spec.ownCheckout),
-	judge: request.hooks.judge,
-	log: request.hooks.logSafety,
-	answered: request.hooks.safetyAnswered,
-	remember: request.hooks.rememberSafety,
-	rememberFailed: request.hooks.rememberSafetyFailed,
-	installs: request.hooks.projectInstalls,
-	onImageInstall: request.hooks.onImageInstall,
-	outward: request.hooks.outward,
-	outwardCommands: request.policy.outwardCommands
-}))),
+                namedHooks("command-guard", commandGate(request, push, taint)),
                 // tmux wrapper carries the secret exit so the rewrites compose in order; without tmux the exit stands
                 // alone.
                 namedHooks("terminal", tmuxEnabled
@@ -861,7 +867,10 @@ export async function* runAgent(
     const writing = new Map<string, RequestDocument>();
     const stderr = cliStderr();
     const session = sessionHandle(request.tools.outputLogsDir, request.spec.conversationId);
-    const onDemand = devicesOnDemand(mcpServersOf(request.tools.remote ?? []), session, request.tools.hostDevices, request.policy.toolSearch === true);
+    const onDemand = await devicesOnDemand(mcpServersOf(request.tools.remote ?? []), session, request.tools.hostDevices, request.policy.toolSearch === true, {
+        path: request.tools.devicesNote,
+        resumed: request.spec.sessionId !== undefined,
+    });
     const prune = contextPruneOf(conversations, request);
     const options: Options = {
         ...withPruneHooks(prune, request, baseOptions(request, abortController, permissionMode, tmuxEnabled, subagents, push, turnQuiet(conversations, request, shell), posture.approval)),

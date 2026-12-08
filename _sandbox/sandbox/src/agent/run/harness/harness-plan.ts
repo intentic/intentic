@@ -30,6 +30,7 @@ import { opt } from "../../../opt.js";
 import { jobNewsStarter } from "../../subagents/waiting/job-news.js";
 import type { BackgroundJobSeed } from "../../tools/jobs/background-jobs.js";
 import { agentMounts } from "./agent-mounts.js";
+import { devicesNoteOf } from "./devices-on-demand.js";
 import { skillsOutOfReach } from "./withheld-tools.js";
 import { harnessHooks, type HarnessHooksDeps } from "./harness-hooks.js";
 import { harnessAccounts, harnessServers, type HarnessServersDeps, pagesOffered, turnSecretAccess } from "./harness-servers.js";
@@ -290,6 +291,7 @@ export const planHarnessTurn = async (
         ...mountedFlags(sdkServers),
         ...opt("contextPrune", context.contextPrune === true ? true : undefined),
         hostDevices,
+        ...opt("devicesNote", devicesNoteOf(deps.config.historyRoot, input.conversationId)),
         ownBrowsers,
         ownPhones,
         ...opt("fleetPressure", pressure),

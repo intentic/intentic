@@ -9,14 +9,22 @@ import type { RunnerClient, RunnerHub } from "../runner-peer.js";
    stream dies it waits for the runner to dial back in and reads on from the next frame. A turn used to end "stopped" the
    moment its socket did, while the runner kept working on it unseen (2026-11-04, a two-second network drop on omen). */
 
-// How long a turn waits for its runner to come back before giving up on it: as long as the runner keeps the turn's frames
-// (remote-turns.ts, its retention). Stop ends the wait at any time.
+// How long a Stop pressed while the runner is out of reach stays owed to it: as long as the runner keeps the turn's frames
+// (remote-turns.ts, its retention).
 const RUNNER_REATTACH_MS = 24 * 60 * 60 * 1000;
 
-/* A RUNNER AWAY WHILE ITS MACHINE ANSWERS IS DOWN, NOT ASLEEP (2026-11-24). The day's wait is for a machine that slept or
-   lost its network, where the runner carries the turn on unseen. When omen's C: drive filled, Docker Desktop died at 05:12
-   with ten turns on its runner, while omen's own agent kept answering every heartbeat; each turn waited, read as running
-   by the agents that spawned it, until they stopped it themselves an hour and more later. So once the runner has been away
+/* A RUNNER NOTHING SAYS IS DOWN IS GIVEN UP ON WITHIN THE HOUR (2026-12-08). A turn used to wait out the runner's whole
+   retention, a day, whenever the rule below could not decide: the runner's machine is not a connected device, or it
+   stopped answering too (asleep, off its network, or down whole). A spawned child placed there read "running 1h · 0 tool
+   calls" to the parent waiting on it, with nothing saying why, for up to that day. Now the turn stops waiting after this
+   long with the runner away, as it does sooner when the machine answers, and loses nothing by it: whatever the runner
+   still holds of the turn comes home with the conversation's next turn there (collectHeld). Stop ends the wait sooner. */
+const RUNNER_GONE_MS = 60 * 60_000;
+
+/* A RUNNER AWAY WHILE ITS MACHINE ANSWERS IS DOWN, NOT ASLEEP (2026-11-24). The longer wait is for a machine that slept
+   or lost its network, where the runner carries the turn on unseen. When omen's C: drive filled, Docker Desktop died at
+   05:12 with ten turns on its runner, while omen's own agent kept answering every heartbeat; each turn waited, read as
+   running by the agents that spawned it, until they stopped it themselves an hour and more later. So once the runner has been away
    this long and its machine still answers, the turn stops following it. Nothing is lost by it: whatever the runner still
    holds of the turn comes home with the conversation's next turn there (collectHeld). */
 const RUNNER_DOWN_ON_AWAKE_HOST_MS = 10 * 60_000;
@@ -40,11 +48,24 @@ export interface RelayContext {
     readonly runnerId: string;
     readonly conversationId: string;
     readonly signal: AbortSignal | undefined;
-    // Whether the machine the runner runs on answers its heartbeat now (hosts/host-room.ts hostAnswering); absent where
-    // the runner's machine is not a connected device, which waits the whole day as before.
+    // Whether the machine the runner runs on answers its heartbeat now (hosts/host-room.ts hostAnswering); absent, the
+    // turn waits out RUNNER_GONE_MS with nothing asked.
     readonly hostAnswering?: (() => Promise<boolean>) | undefined;
     // RUNNER_DOWN_ON_AWAKE_HOST_MS unless a test says.
     readonly downAfterMs?: number | undefined;
+    // RUNNER_GONE_MS unless a test says.
+    readonly giveUpAfterMs?: number | undefined;
+    // Told as the link drops, and told `undefined` once the runner is back or the turn stops following it: what a spawned
+    // child's roster record keeps, so the parent waiting on it reads why it is quiet (wait-progress.ts).
+    readonly onLink?: ((link: RunnerLinkLost | undefined) => void) | undefined;
+}
+
+/** A runner's link down under a turn: which runner, when it dropped, and when the turn stops waiting for it at the latest
+ *  (sooner if the runner's machine answers while the runner stays away). */
+export interface RunnerLinkLost {
+    readonly runner: string;
+    readonly lostAt: number;
+    readonly givesUpAt: number;
 }
 
 // How a relay ended: the turn said `done` (or the runner holds nothing more of it), Stop was pressed, or the turn is
@@ -70,6 +91,8 @@ const lasted = (ms: number): string => {
     const seconds = Math.max(1, Math.round(ms / 1000));
     return seconds < 120 ? `${seconds} s` : `${Math.round(seconds / 60)} min`;
 };
+
+const utcClock = (at: number): string => `${new Date(at).toISOString().slice(11, 16)} UTC`;
 
 // Every frame the parent has of the turn, and the runner told so every few seconds.
 class RelayCursor {
@@ -134,9 +157,9 @@ const pickUp = async (client: RunnerClient, context: RelayContext, received: num
     }
 };
 
-// The runner's next socket, or why none came: the day ran out or Stop was pressed (`undefined`), or the runner stayed away
-// past the line while its machine answered (`down`). Without a machine to ask, one wait to the deadline; with one, to the
-// line and then a minute at a time, so one that wakes with its runner dead is caught too.
+// The runner's next socket, or why none came: the hour ran out or Stop was pressed (`undefined`), or the runner stayed
+// away past the line while its machine answered (`down`). Without a machine to ask, one wait to the deadline; with one, to
+// the line and then a minute at a time, so one that wakes with its runner dead is caught too.
 const awaitRunner = async (
     context: RelayContext,
     tried: RunnerClient | undefined,
@@ -171,50 +194,72 @@ const runnerDown = (context: RelayContext, lostAt: number): AgentEvent => {
     };
 };
 
+// What a turn whose runner never came back says, and logs, as it stops waiting for it.
+const runnerGone = (context: RelayContext, lostAt: number): AgentEvent => {
+    context.logger.warn(
+        { id: context.conversationId, runner: context.runnerId, awayMs: Date.now() - lostAt },
+        "runner dispatch: the runner never came back, so the turn stops waiting for it",
+    );
+    return {
+        kind: "error",
+        message:
+            `The runner "${context.runnerId}" never came back: it has been out of reach for ${lasted(Date.now() - lostAt)}, so this turn stops waiting for it. ` +
+            "Whatever the runner still holds of this turn comes back with the next turn sent there once it is up; to carry on now, run the task in this sandbox.",
+    };
+};
+
 // The socket under the stream died: wait for the runner (the same socket first, since a stream can die alone), then read
-// on. Says so while it waits, and how long the gap was once it is back.
+// on. Says so while it waits, and how long the gap was once it is back; `onLink` hears of the gap from start to end.
 async function* reattach(
     context: RelayContext,
     previous: RunnerClient,
     received: number,
 ): AsyncGenerator<AgentEvent, { readonly end: RelayEnd } | { readonly client: RunnerClient; readonly stream: AsyncIterable<AgentEvent> }> {
     const lostAt = Date.now();
-    const clock = { downAt: lostAt + (context.downAfterMs ?? RUNNER_DOWN_ON_AWAKE_HOST_MS), deadline: lostAt + RUNNER_REATTACH_MS };
-    yield status(`Lost the link to the runner "${context.runnerId}". The turn carries on there; it is picked back up here when the runner reconnects. Stop ends the wait.`);
-    let candidate: RunnerClient | "down" | undefined = previous;
-    let tried: RunnerClient | undefined;
-    for (;;) {
-        candidate ??= await awaitRunner(context, tried, clock);
-        if (candidate === "down") {
-            yield status(null);
-            yield runnerDown(context, lostAt);
-            return { end: { outcome: "lost", client: undefined } };
-        }
-        if (candidate === undefined) {
-            yield status(null);
-            if (context.signal?.aborted === true) {
-                return { end: { outcome: "stopped", client: undefined } };
+    const clock = { downAt: lostAt + (context.downAfterMs ?? RUNNER_DOWN_ON_AWAKE_HOST_MS), deadline: lostAt + (context.giveUpAfterMs ?? RUNNER_GONE_MS) };
+    context.onLink?.({ runner: context.runnerId, lostAt, givesUpAt: clock.deadline });
+    try {
+        yield status(
+            `Lost the link to the runner "${context.runnerId}". The turn carries on there; it is picked back up here when the runner reconnects, ` +
+                `and this turn stops waiting for it at ${utcClock(clock.deadline)} if it has not. Stop ends the wait.`,
+        );
+        let candidate: RunnerClient | "down" | undefined = previous;
+        let tried: RunnerClient | undefined;
+        for (;;) {
+            candidate ??= await awaitRunner(context, tried, clock);
+            if (candidate === "down") {
+                yield status(null);
+                yield runnerDown(context, lostAt);
+                return { end: { outcome: "lost", client: undefined } };
             }
-            yield { kind: "error", message: `The runner "${context.runnerId}" did not come back within a day, so this turn stops waiting for it.` };
-            return { end: { outcome: "lost", client: undefined } };
+            if (candidate === undefined) {
+                yield status(null);
+                if (context.signal?.aborted === true) {
+                    return { end: { outcome: "stopped", client: undefined } };
+                }
+                yield runnerGone(context, lostAt);
+                return { end: { outcome: "lost", client: undefined } };
+            }
+            const attempt = await pickUp(candidate, context, received);
+            if (attempt.kind === "unreachable") {
+                tried = candidate;
+                candidate = undefined;
+                continue;
+            }
+            yield status(null);
+            if (attempt.kind === "gone") {
+                yield { kind: "error", message: attempt.why };
+                return { end: { outcome: "lost", client: candidate } };
+            }
+            if (attempt.kind === "over") {
+                return { end: { outcome: "done", client: candidate } };
+            }
+            context.logger.info({ id: context.conversationId, runner: context.runnerId, after: received, awayMs: Date.now() - lostAt }, "runner dispatch: picked the turn back up");
+            yield notice(`The link to the runner was down for ${lasted(Date.now() - lostAt)}. The turn carried on there, and everything it did meanwhile is shown above.`);
+            return { client: candidate, stream: attempt.stream };
         }
-        const attempt = await pickUp(candidate, context, received);
-        if (attempt.kind === "unreachable") {
-            tried = candidate;
-            candidate = undefined;
-            continue;
-        }
-        yield status(null);
-        if (attempt.kind === "gone") {
-            yield { kind: "error", message: attempt.why };
-            return { end: { outcome: "lost", client: candidate } };
-        }
-        if (attempt.kind === "over") {
-            return { end: { outcome: "done", client: candidate } };
-        }
-        context.logger.info({ id: context.conversationId, runner: context.runnerId, after: received, awayMs: Date.now() - lostAt }, "runner dispatch: picked the turn back up");
-        yield notice(`The link to the runner was down for ${lasted(Date.now() - lostAt)}. The turn carried on there, and everything it did meanwhile is shown above.`);
-        return { client: candidate, stream: attempt.stream };
+    } finally {
+        context.onLink?.(undefined);
     }
 }
 

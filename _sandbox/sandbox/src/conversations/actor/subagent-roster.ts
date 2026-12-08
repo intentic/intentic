@@ -2,6 +2,7 @@ import type { SubagentSession, SubagentStatus } from "@intentic/sandbox-contract
 import type { ConversationActors } from "./conversation-actors.js";
 import type { Holding } from "./conversation-holdings.js";
 import type { SubagentRecord } from "../../agent/subagents/subagents.js";
+import type { RunnerLinkLost } from "../../runners/held-turns/runner-relay.js";
 
 // The subagent roster's records, by child id (the spawning call's, or a spawned child's own conversation id), held by
 // the conversation whose turn or child it is. Declared apart from subagents.ts so child-verification.ts can file a
@@ -29,4 +30,16 @@ export const childrenAtWorkOf = (actors: Pick<ConversationActors, "holdings">, c
 export const subagentCountsOf = (actors: Pick<ConversationActors, "holdings">, conversationId: string) => {
     const own = actors.holdings(ROSTER).of(conversationId);
     return { running: own.filter(subagentRunning).length, total: own.length };
+};
+
+/**
+ * Files on a spawned child's record that the runner its turn runs on dropped off, or, with `undefined`, that the runner is
+ * back or the turn stopped following it: what the parent's wait says of a child that is quiet for it (wait-progress.ts).
+ * A conversation that is nobody's child has no record here, and nothing is filed.
+ */
+export const noteRunnerLink = (actors: Pick<ConversationActors, "holdings">, childId: string, link: RunnerLinkLost | undefined): void => {
+    const record = actors.holdings(ROSTER).get(childId);
+    if (record?.kind === "spawned") {
+        record.runnerLink = link;
+    }
 };

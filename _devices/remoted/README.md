@@ -630,9 +630,11 @@ desktop: the credential screen of a sign-in or a lock, a UAC prompt, Ctrl+Alt+De
   - It uses its own pipe and protocol rather than cast-win's: a change to cast-win's helper protocol makes every
     installed service refuse remoted until someone sets it up again through a UAC prompt.
 - `service status` needs no administrator: `{supported, installed, state, version, binary, clients, helper: {session,
-  pid, desktop}, adminRuns, adminKeys, adminKeysPq, trustPq}`, `adminKeys` the number of sandbox keys pinned,
-  `adminKeysPq` the number of their hsig/1 keys, `trustPq` that this remoted's install takes `--trust-pq` (also on the
-  answer when nothing is installed).
+  pid, desktop}, adminRuns, adminKeys, adminKeysPq, pinnedKeys, trustPq}`, `adminKeys` the number of sandbox keys
+  pinned, `adminKeysPq` the number of their hsig/1 keys, `pinnedKeys` the pinned keys themselves (2026-12-08: the
+  machine agent compares them with its link's sandbox's key, so the sandbox refuses an administrator run this service
+  would not trust before asking the owner; the command line's alone, never `/info`'s), `trustPq` that this remoted's
+  install takes `--trust-pq` (also on the answer when nothing is installed).
 
 (2026-11-20) The helper is a capture and input backend behind remoted rather than the screen backend itself (remoted
 forwarding whole media sockets to a SYSTEM process). Measured on rog, a frame through the helper costs what one on

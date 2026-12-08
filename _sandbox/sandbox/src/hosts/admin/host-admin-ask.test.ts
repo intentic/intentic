@@ -2,7 +2,7 @@ import { type Capability, DeviceConfigSchema } from "@intentic/sandbox-contract/
 import { DEFAULT_SAFETY_POLICY } from "@intentic/sandbox-contract/policy/safety-policy";
 import { adminGrantHolds, SignedAdminRunGrantSchema } from "@intentic/sandbox-contract/policy/admin/admin-grant";
 import { newSealKeyPair, newSignKeyPair, signPqPublicKey } from "@intentic/sandbox-contract/keyring-seal";
-import type { DeviceFacts, DeviceFeature } from "@intentic/sandbox-contract/schemas/hosts";
+import type { AdminRunsFacts, DeviceFacts, DeviceFeature } from "@intentic/sandbox-contract/schemas/hosts";
 import { ConversationGrantSchema } from "@intentic/sandbox-contract/schemas/needs";
 import { SandboxSettingsSchema } from "@intentic/sandbox-contract/schemas/settings";
 import { unstubbed } from "@intentic/testing";
@@ -65,11 +65,18 @@ const recorded: SafetyLogEntry[] = [];
 
 let adminSwitch: "on" | "off" = "on";
 let features: DeviceFeature[] = ["admin-run"];
+// What the device said of its lock screen and admin prompts service (undefined: an agent too old to say).
+let adminRuns: AdminRunsFacts | undefined;
 const services = unstubbed<Services>("services", {
     conversations: fleet.conversations,
     hosts: unstubbed<Services["hosts"]>("hosts", { cardFor: (id: string) => id }),
     hostHub: unstubbed<Services["hostHub"]>("hostHub", {
-        state: () => unstubbed<ReturnType<Services["hostHub"]["state"]>>("state", { facts: unstubbed<DeviceFacts>("facts", { features }) }),
+        state: () =>
+            unstubbed<ReturnType<Services["hostHub"]["state"]>>("state", {
+                // SAFETY: `adminRuns` stays a key even while undefined, so the stub answers it as absent rather than
+                // throwing; an undefined value is what the daemon reads from an agent too old to say.
+                facts: unstubbed<DeviceFacts>("facts", { features, adminRuns } as Partial<DeviceFacts>),
+            }),
     }),
     capabilities: unstubbed<Services["capabilities"]>("capabilities", {
         list: async (): Promise<Capability[]> => [{ id: MACHINE, kind: "device", config: DeviceConfigSchema.parse({ platform: "windows", admin: adminSwitch }) }],
@@ -139,6 +146,7 @@ beforeEach(async () => {
     stands = "nothing";
     adminSwitch = "on";
     features = ["admin-run"];
+    adminRuns = undefined;
     judged.length = 0;
     liveTurn();
 });
@@ -199,6 +207,30 @@ describe("where no yes could make it run", () => {
         expect(answer?.refusal).toContain('"Run commands as administrator" is switched off for "rog"');
         expect(answer?.refusal).toContain("capabilities request rog --set admin=on");
         expect(permissions()).toEqual([]);
+    });
+
+    // (2026-12-08) Six owners approved a card in two weeks only for the device to refuse the run a minute later.
+    it("refuses with no card where the device says its service cannot run it, in the device's own words", async () => {
+        const step = "Running as administrator here goes through Intentic's lock screen and admin prompts service, which is not set up on this computer.";
+        adminRuns = { available: false, reason: "not-installed", text: step };
+        const answer = await judgeHostCommand(services, guards, ADMIN);
+        expect(answer?.refusal).toBe(`Refused before asking the owner: an administrator run cannot happen on "rog" whatever they answer, so it was not run and no card went up. ${step}`);
+        expect(permissions()).toEqual([]);
+        // With the switch off too, both owner steps at once.
+        adminSwitch = "off";
+        expect((await judgeHostCommand(services, guards, ADMIN))?.refusal).toMatch(/not set up on this computer\. "Run commands as administrator" is switched off for "rog" as well/u);
+        // Comfort, which would run it with no card, refuses it all the same.
+        await setGuardrails({});
+        adminSwitch = "on";
+        expect((await judgeHostCommand(services, guards, ADMIN))?.refusal).toContain(step);
+    });
+
+    it("still asks where the device says the service can run it, or is too old to say", async () => {
+        adminRuns = { available: true };
+        expect(await judgeHostCommand(services, guards, ADMIN, 20)).toMatchObject({ refusal: expect.stringMatching(/^Still waiting/) });
+        adminRuns = undefined;
+        expect(await judgeHostCommand(services, guards, ADMIN, 20)).toMatchObject({ refusal: expect.stringMatching(/^Still waiting/) });
+        expect((await cardUp()).title).toBe("Run this as administrator on rog?");
     });
 
     it("refuses with no card on an agent too old to know admin, which would run it unelevated", async () => {

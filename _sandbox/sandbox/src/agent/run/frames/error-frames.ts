@@ -14,6 +14,7 @@ import {
     isRateLimited,
     isRequestParameterRefusalText,
     isUnsentParameterRefusalText,
+    isVerificationAskText,
     mentionsSpentAllowance,
     versionFloorOf,
     withoutStderrTail,
@@ -337,9 +338,13 @@ const sentenceFrame = (explained: string, category: SDKAssistantMessage["error"]
 // One way a runtime recognises a failure only its own loop words (a model id its server refuses), and the code it carries.
 export type FailureRule = readonly [recognizes: (message: string) => boolean, code: AgentErrorCode];
 
-// What every runtime's words are read for, after its own rules and a rate limit (below): a session past its window. A
-// provider's wording does not depend on the loop in front of it, so neither does this list.
-const SHARED_RULES: readonly FailureRule[] = [[isContextOverflowText, "context-overflow"]];
+// What every runtime's words are read for, after its own rules and a rate limit (below): a session past its window, and
+// a routed account the provider will not serve until its owner verifies it. A provider's wording does not depend on the
+// loop in front of it, so neither does this list.
+const SHARED_RULES: readonly FailureRule[] = [
+    [isContextOverflowText, "context-overflow"],
+    [isVerificationAskText, "account-not-verified"],
+];
 
 /**
  * A provider's or a harness's failure coded by its words where nothing typed it: a parameter this sandbox never sent

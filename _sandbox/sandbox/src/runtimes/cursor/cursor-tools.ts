@@ -11,6 +11,7 @@ import { workWaitAnswer } from "../../agent/subagents/waiting/work-wait.js";
 import { spawnedNote } from "../../agent/subagents/children.js";
 import { type OwnLane, ownLaneOf } from "../../agent/subagents/child-spec.js";
 import { ResultValueSchema } from "../../agent/subagents/child-result.js";
+import { resultTaken } from "../../agent/subagents/child-records.js";
 import { type CommandGuard, consultWith, JS_SUBJECT } from "../../guard/command-guard.js";
 import { outsideSourceOf, sealResult } from "../../guard/outside-results.js";
 import type { TurnTaint } from "../../guard/turn-taint.js";
@@ -434,12 +435,7 @@ const resultTool = (door: NonNullable<TurnHooks["result"]>): SDKCustomTool => ({
         if (!parsed.success) {
             return JSON.stringify({ ok: false, message: "Pass the result as `value`." });
         }
-        const taken = door.take(parsed.data.value);
-        return JSON.stringify(
-            "value" in taken
-                ? { ok: true, note: "Recorded: your parent receives this value with your report. End your turn with a short report." }
-                : { ok: false, message: `Not recorded, it does not match the schema: ${taken.error}` },
-        );
+        return JSON.stringify(resultTaken(door.take(parsed.data.value)));
     },
 });
 

@@ -7,7 +7,7 @@ import { implement, ORPCError } from "@orpc/server";
 import { requireMaintainer } from "../auth/owner-gates.js";
 import type { Services } from "../composition.js";
 import type { OrpcContext } from "../app-env.js";
-import { approveHookSet, dismissHookSet, hookRequests } from "../guard/hook-approvals.js";
+import { approveHookSet, dismissHookSet, hookRequests } from "../guard/hooks/hook-approvals.js";
 import { opt } from "../opt.js";
 import { approvalCosign, approvalPasskeyOptions } from "./approval-cosign.js";
 import { forgetApprovals, recordApproval } from "./approval-decisions.js";

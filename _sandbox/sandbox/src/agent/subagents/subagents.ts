@@ -15,6 +15,7 @@ import { childVerificationNote, forgetChild, resetChildVerification, settledChil
 import { LIVE, ROSTER, subagentRunning } from "../../conversations/actor/subagent-roster.js";
 import { turnRunOf } from "../../conversations/actor/conversation-holdings.js";
 import { opt } from "../../opt.js";
+import type { RunnerLinkLost } from "../../runners/held-turns/runner-relay.js";
 import { isSubagentTask, notifiedStatus, resumedRecord, statusOf, type SubagentTaskMessage, TASKS, taskRecordOf } from "./subagent-tasks.js";
 
 // The registry of subagents the daemon can name, in-process and spawned alike: what the board's trays draw under the card
@@ -73,6 +74,9 @@ export interface SubagentRecord {
     reportedAhead?: true;
     // A `linked` one's far end: the sandbox it was handed to and the conversation it runs in there.
     linked?: SubagentSession["linked"];
+    // A spawned child placed on a runner whose link dropped under its turn, while its turn waits for the runner
+    // (runner-relay.ts); what its parent's wait says of it (wait-progress.ts).
+    runnerLink?: RunnerLinkLost | undefined;
 }
 
 // Where the roster and everything kept beside it is held: each conversation's actor.

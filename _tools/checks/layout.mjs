@@ -98,7 +98,10 @@ for (const dir of ghostCandidates) {
 const topGhosts = ghosts.filter((dir) => !ghosts.some((other) => dir.startsWith(`${other}/`)));
 
 // Ghosts are removed, not reported: no commit can fix an untracked directory. Mirrored ghosts (worktree mounts of the
-// main checkout) are left alone; `--prune` repairs and exits, for callers that run before an install.
+// main checkout) are left alone: a turn cannot remove a mount. They come from a turn planned before the daemon stopped
+// mirroring into folders a checkout does not carry (isolation.ts mirroredDirs): the next turn leaves them unmounted and
+// this sweeps them, and the daemon removes the main checkout's copies (installs and builds of packages gone from the
+// repo) once a day (orphaned-outputs.ts). `--prune` repairs and exits, for callers that run before an install.
 const swept = [];
 for (const dir of topGhosts) {
     rmSync(join(root, dir), { recursive: true, force: true });
@@ -109,7 +112,7 @@ if (swept.length > 0) {
 }
 if (mirroredGhosts.length > 0) {
     console.log(
-        `layout: ${mirroredGhosts.length} ghost director${mirroredGhosts.length === 1 ? "y is" : "ies are"} mirror mounts of a tree this worktree cannot fix; the primary checkout sweeps them`,
+        `layout: ${mirroredGhosts.length} ghost director${mirroredGhosts.length === 1 ? "y holds" : "ies hold"} mounts of the main checkout's leftover installs or builds (${mirroredGhosts.join(", ")}), which this turn cannot remove; nothing to do: the next turn mounts none of them and this check sweeps them then, and the daemon clears the main checkout's leftovers daily`,
     );
 }
 if (prune) {
@@ -348,7 +351,7 @@ finish(
     ],
     [
         `${ghostCandidates.length} directories at part, package and module level: no ghosts${swept.length > 0 ? ` (${swept.length} swept)` : ""}${
-            mirroredGhosts.length > 0 ? ` (${mirroredGhosts.length} unjudgeable here: mirror mounts of a tree this worktree cannot fix)` : ""
+            mirroredGhosts.length > 0 ? ` (${mirroredGhosts.length} unjudgeable here: mounts of the main checkout's leftovers, gone by the next turn)` : ""
         }`,
         `${packages.length} packages: every directory named after its package and by pnpm-workspace.yaml, no new over-full directory, no new colliding basename, no twin siblings outside the wire's own vocabulary`,
         `${INDEX_DIRS.size} index directories exempt from fan-out by name, every one of them present and still over the limit`,

@@ -49,6 +49,7 @@ test("another model clears exactly the refusals about the model, its trial or it
     const cleared = [
         "claude-not-entitled",
         "account-not-allowed",
+        "account-not-verified",
         "context-window-too-small",
         "model-helper-only",
         "endpoint-gone",
@@ -88,6 +89,7 @@ test("every code keeps the kind the board named it by", () => {
         "claude-not-entitled": "access",
         "account-not-entitled": "access",
         "account-not-allowed": "access",
+        "account-not-verified": "access",
         "subscription-required": "access",
         "claude-reauth": "signedOut",
         "codex-reauth": "signedOut",
@@ -133,6 +135,7 @@ test("each wall's own code takes its course, and a turn that stopped at its own 
             "codex-reauth",
             "acp-auth-required",
             "account-not-entitled",
+            "account-not-verified",
             "subscription-required",
             "grok-model-invalid",
             "codex-model-invalid",

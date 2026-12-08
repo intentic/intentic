@@ -474,6 +474,21 @@ const sweep = (held: Held): void => {
     }
 };
 
+// (2026-12-08) Every device this sandbox holds keys for and netd's first report does not name is registered again under
+// the same token: netd restarted with the container and lost its registrations, while remoted on the computer still
+// dials with the token it was started with and would be refused (401) until someone opened its screen. A device netd
+// already names keeps its registration (a daemon that restarted alone), since another digest would close its uplink.
+const restore = (held: Held, devices: readonly string[]): void => {
+    const named = new Set(devices);
+    const lost = held.deps.keys.held().filter((uplinkId) => !named.has(uplinkId));
+    for (const uplinkId of lost) {
+        held.netd?.register(uplinkId, digestOf(held.deps.keys.of(uplinkId).uplinkToken));
+    }
+    if (lost.length > 0) {
+        held.deps.logger.info({ devices: lost }, "remote access: registered again the uplinks netd did not know of");
+    }
+};
+
 // What an earlier daemon left registered and this one holds no keys for is withdrawn.
 const reconcile = (held: Held, devices: readonly string[]): void => {
     for (const uplinkId of devices) {
@@ -514,7 +529,15 @@ export const createRemoteAccess = (deps: RemoteAccessDeps): RemoteAccess => {
             held.netd = uplinks;
             held.running.clear();
             if (uplinks !== undefined) {
-                unreport = uplinks.onReport((devices) => reconcile(held, devices));
+                // Only the first report restores: a later one leaves out what this daemon withdrew (a device gone away).
+                let restored = false;
+                unreport = uplinks.onReport((devices) => {
+                    if (!restored) {
+                        restored = true;
+                        restore(held, devices);
+                    }
+                    reconcile(held, devices);
+                });
                 // allow(product-polling): a device gone away is withdrawn after a lapse (a deadline); only while netd's link is up, and every report reconciles at once.
                 sweeping = setInterval(() => sweep(held), SWEEP_MS);
                 sweeping.unref?.();

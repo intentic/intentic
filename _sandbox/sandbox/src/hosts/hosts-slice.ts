@@ -1,4 +1,5 @@
 import { access } from "node:fs/promises";
+import { join } from "node:path";
 import type { Capability, DeviceScopes } from "@intentic/sandbox-contract/schemas/capabilities";
 import { opusPcmDecoder } from "@intentic/speech/opus";
 import type { DeviceFacts } from "@intentic/sandbox-contract/schemas/hosts";
@@ -19,7 +20,7 @@ import { HOST_PEER, type HostAnnounced, type HostClient, type HostHub, type Host
 import { hostDeviceReach, type HostDeviceReach } from "./self-host.js";
 import { createRemoteAccess, type RemoteAccess } from "./remote/remote-access.js";
 import { hubRemoteLink } from "./remote/remote-device.js";
-import { fileRemoteKeys, uplinkIdOf } from "./remote/remote-keys.js";
+import { fileRemoteKeys, RUN_DIR_REMOTE_KEYS, uplinkIdOf } from "./remote/remote-keys.js";
 import { remotedControl, socketOf } from "./remote/remoted-control.js";
 import { type AudioBroker, createAudioBroker } from "./audio/audio-broker.js";
 import { remotedAudio } from "./audio/remoted-audio.js";
@@ -83,7 +84,8 @@ export const hostsSlice = defineSlice<HostsSlice>({
             runBuilds: createRunBuilds(),
             remoteAccess: createRemoteAccess({
                 link,
-                keys: fileRemoteKeys(),
+                // On the history volume, so a computer's remoted is let back in after a container restart (remote-keys.ts).
+                keys: fileRemoteKeys(join(historyRoot, "remote-keys"), { movedFrom: RUN_DIR_REMOTE_KEYS }),
                 control: (uplinkId) => remotedControl(socketOf(uplinkId)),
                 iceServers: async () => (await whole().sandboxSettings.get()).remoteIceServers,
                 audit: (event) => whole().audit.record(event),

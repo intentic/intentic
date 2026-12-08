@@ -1,6 +1,6 @@
 import { spawnSync } from "node:child_process";
 import { existsSync, mkdirSync, mkdtempSync, readdirSync, rmSync, writeFileSync } from "node:fs";
-import { mkdir, mkdtemp, rm, writeFile } from "node:fs/promises";
+import { mkdir, mkdtemp, rm, symlink, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { basename, join } from "node:path";
 import { HISTORY_ROOT, STATE_DIR, WORKSPACE_ROOT } from "@intentic/constants";
@@ -148,11 +148,38 @@ test("a fenced checkout gets the main tree's mirrors only where it has the paren
         await mkdir(join(main, dir), { recursive: true });
     }
     // The sparse checkout holds `support/web` and not `finance`: finance's build output must not come back as a mirror.
-    await mkdir(join(worktree, "support", "web"), { recursive: true });
+    await carry(worktree, ["support/web"]);
     const scoped = createTurnIsolation({ root: main, historyRoot: HISTORY_ROOT, logger: unstubbed<Logger>("logger", { warn: () => {} }) });
     expect((await scoped.planFor(worktree, ["support/web"])).mirrors).toEqual(["node_modules", "support/web/dist"]);
-    // Unfenced, every mirror goes in as before: the checkout is whole there.
-    expect((await scoped.planFor(worktree, undefined)).mirrors).toEqual(["node_modules", "finance/app/dist", "support/web/dist"]);
+});
+
+// The main checkout keeps the installs and builds of a package since removed: git deletes the tracked files and leaves
+// the ignored ones. Mounted into a checkout cut after the removal, each was a ghost directory the turn could neither use
+// nor remove, and the mount point it left made the folder look carried to every later turn.
+test("an unfenced checkout gets no mirror for a package it does not carry, nor for one an earlier mount point conjured", async () => {
+    const main = await mkdtemp(join(tmpdir(), "unfenced-main-"));
+    const worktree = await mkdtemp(join(tmpdir(), "unfenced-wt-"));
+    tempDirs.push(main, worktree);
+    for (const dir of ["node_modules", "_sandbox/kept/node_modules", "_sandbox/kept/dist", "_sandbox/removed/node_modules", "_sandbox/removed/dist", "_ext/gone/web/node_modules"]) {
+        await mkdir(join(main, dir), { recursive: true });
+    }
+    await carry(worktree, ["_sandbox/kept"]);
+    // What a turn planned before this held left behind: empty mount points, parents and all, and a symlink-form mirror.
+    await mkdir(join(worktree, "_sandbox", "removed", "node_modules"), { recursive: true });
+    await symlink(join(main, "_sandbox", "removed", "dist"), join(worktree, "_sandbox", "removed", "dist"));
+    await mkdir(join(worktree, "_ext", "gone", "web", "node_modules"), { recursive: true });
+    const unfenced = createTurnIsolation({ root: main, historyRoot: HISTORY_ROOT, logger: unstubbed<Logger>("logger", { warn: () => {} }) });
+    expect((await unfenced.planFor(worktree, undefined)).mirrors).toEqual(["node_modules", "_sandbox/kept/dist", "_sandbox/kept/node_modules"]);
+
+    // The branch brings the package back: its mirrors come back with it.
+    await carry(worktree, ["_sandbox/removed"]);
+    expect((await unfenced.planFor(worktree, undefined)).mirrors).toEqual([
+        "node_modules",
+        "_sandbox/kept/dist",
+        "_sandbox/kept/node_modules",
+        "_sandbox/removed/dist",
+        "_sandbox/removed/node_modules",
+    ]);
 });
 
 // The checkout keeps `project` on the way down to `project/support`, and `project/dist` is built from every sibling the
@@ -164,16 +191,17 @@ test("a fenced checkout gets build output only inside its fence, and dependencie
     for (const dir of ["dist", "node_modules", "project/dist", "project/node_modules", "project/support/dist", "project/secret/dist"]) {
         await mkdir(join(main, dir), { recursive: true });
     }
-    await mkdir(join(worktree, "project", "support"), { recursive: true });
+    await carry(worktree, ["project/support"]);
     const scoped = createTurnIsolation({ root: main, historyRoot: HISTORY_ROOT, logger: unstubbed<Logger>("logger", { warn: () => {} }) });
     expect((await scoped.planFor(worktree, ["project/support"])).mirrors).toEqual(["node_modules", "project/node_modules", "project/support/dist"]);
 });
 
-test("the reference shelf comes back into the worktree, read-only, and only when the workspace has one", () => {
-    const shelf = { source: `${MAIN_MOUNT}/refs`, target: `${WORKSPACE_ROOT}/refs`, type: "none", options: "bind,ro" } satisfies MountEntry;
-    // Without this, a turn comparing against a ref finds no /work/refs at all; libmount turns `bind,ro` into the bind
-    // and the read-only remount the bind alone ignores.
+test("the reference shelf comes back into the worktree, writable, and only when the workspace has one", () => {
+    const shelf = { source: `${MAIN_MOUNT}/refs`, target: `${WORKSPACE_ROOT}/refs`, type: "none", options: "bind" } satisfies MountEntry;
+    // Without this, a turn comparing against a ref finds no /work/refs at all. Writable: the guidance tells the turn to
+    // clone a codebase it studies into the shelf, and the clone belongs on the shared one, not in the worktree.
     expect(mountTable(plan, { ...FACTS, shelf: true })).toContainEqual(shelf);
+    expect(mountTable(plan, { ...FACTS, shelf: true }).filter((entry) => entry.target === `${WORKSPACE_ROOT}/refs` && entry.options.split(",").includes("ro"))).toEqual([]);
     // Most workspaces have no shelf, and mounting one that is not there would fail the whole setup.
     expect(mountTable(plan, FACTS)).not.toContainEqual(shelf);
     // A mirror on the shelf is mounted over the main checkout's copy, which exists: nothing is made in the worktree.
@@ -304,13 +332,19 @@ test("the tracked state slice is the worktree's own, so it moves with the root l
     expect(fromWorktree("/history/worktrees/abc/.intentic/config/settings.json", plan)).toBe("/work/.intentic/config/settings.json");
 });
 
-// A worktree of `root`; tracked source only, which is why the mirrored dirs are missing from it.
+// The given packages as a checkout holds them: tracked source only, which is why the mirrored dirs are missing.
+const carry = async (worktree: string, packages: readonly string[]): Promise<void> => {
+    for (const pkg of packages) {
+        await mkdir(join(worktree, pkg), { recursive: true });
+        await writeFile(join(worktree, pkg, "package.json"), "{}\n");
+    }
+};
+
+// A worktree of `root`.
 const checkout = async (): Promise<string> => {
     const worktree = await mkdtemp(join(tmpdir(), "isolation-wt-"));
     tempDirs.push(worktree);
-    for (const pkg of ["_apps/web", "_libs/ui"]) {
-        await mkdir(join(worktree, pkg), { recursive: true });
-    }
+    await carry(worktree, ["_apps/web", "_libs/ui"]);
     return worktree;
 };
 
@@ -508,7 +542,7 @@ test.skipIf(!overlay.runs)(
                 `echo "read: $(cat ${shellQuote(`${main}/node_modules/pkg/index.js`)})"`,
                 `echo "seen: $(ls ${shellQuote(`${main}/node_modules`)} | tr '\\n' ' ')"`,
                 `printf turn > ${shellQuote(`${main}/node_modules/turn.js`)}`,
-                `touch ${shellQuote(`${main}/refs/sdk/x`)} 2>/dev/null && echo "shelf: writable" || echo "shelf: read-only"`,
+                `git init -q ${shellQuote(`${main}/refs/cloned`)} 2>/dev/null && echo "shelf: writable" || echo "shelf: read-only"`,
             ].join("\n");
             try {
                 return spawnSync("unshare", ["--mount", "--propagation", "private", "sh", "-c", isolationScript(view.fstab, trailer)], { encoding: "utf8", timeout: 30_000 });
@@ -524,7 +558,9 @@ test.skipIf(!overlay.runs)(
         const ready = lines.indexOf(ANCHOR_READY);
         expect(lines.slice(0, ready).filter((line) => line.endsWith("successfully mounted")).length).toBeGreaterThan(3);
         expect(first.stdout).toContain("read: from-main");
-        expect(first.stdout).toContain("shelf: read-only");
+        // A clone into the shelf lands on the main checkout's, the one every turn reads.
+        expect(first.stdout).toContain("shelf: writable");
+        expect(existsSync(join(main, "refs", "cloned", ".git", "HEAD"))).toBe(true);
         // The turn's write is the layer's, never the main checkout's.
         expect(existsSync(join(main, "node_modules", "turn.js"))).toBe(false);
         expect(existsSync(join(overlays, "node_modules", "upper", "turn.js"))).toBe(true);

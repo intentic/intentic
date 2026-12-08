@@ -2,7 +2,6 @@ import { execFile } from "node:child_process";
 import { promisify } from "node:util";
 import { RUNNER_CAPABILITIES, runnerIncomingRef } from "@intentic/sandbox-contract/protocol/doors/runner-protocol";
 import type { AgentEvent } from "@intentic/sandbox-contract/events/agent-events";
-import type { TurnNote } from "@intentic/sandbox-contract/events/transcript";
 import type { RunnerTurn,RunnerSyncLine,RunnerFacts } from "@intentic/sandbox-contract/protocol/doors/runner-protocol";
 import type { ConversationWorktree } from "../conversations/worktrees/worktrees.js";
 import type { Services } from "../composition.js";
@@ -14,7 +13,7 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { PAGES_DIR } from "../workspace/files/stored/stored-pages.js";
 import { ARTIFACTS_DIR, sha256Of } from "../workspace/files/stored/stored-artifacts.js";
-import { dispatchRemoteTurn, RUNNER_PREP_FAILED } from "./runner-dispatch.js";
+import { type DispatchedChild, dispatchRemoteTurn, RUNNER_PREP_FAILED,type DispatchServices } from "./runner-dispatch.js";
 import { opt } from "../opt.js";
 
 /* The dispatch's OFFLINE answer, the one path that needs no runner to exist: a machine asleep is a normal state. */
@@ -50,7 +49,12 @@ import pino from "pino";
 import { type OrpcLink, orpcLink } from "../peers/orpc-link.testing.js";
 import { createPeerHub } from "../peers/peer-hub.js";
 import { createRemoteTurns, type RemoteTurns } from "./held-turns/remote-turns.js";
-import type { DispatchServices } from "./runner-dispatch.js";
+import { memoryFleet } from "../conversations/registry/agents-registry.testing.js";
+import { noteRunnerLink, ROSTER } from "../conversations/actor/subagent-roster.js";
+import type { RunnerLinkLost } from "./held-turns/runner-relay.js";
+import { openSpawnedChild } from "../agent/subagents/subagents.js";
+import { progressOf } from "../agent/subagents/waiting/wait-progress.js";
+import { waitFor } from "@intentic/testing/bun";
 import { RUNNER_PEER, type RunnerAnnounced, type RunnerClient } from "./runner-peer.js";
 
 const delta = (text: string): AgentEvent => ({ kind: "delta", text });
@@ -248,7 +252,7 @@ const parent = (workspaceRoot = "/nowhere", historyRoot = "/nowhere", said: Runn
     return { services, dial, leave: () => dial(undefined) };
 };
 
-const dispatched = async (services: DispatchServices, signal?: AbortSignal, childNote?: () => Promise<TurnNote | undefined>): Promise<AgentEvent[]> => {
+const dispatched = async (services: DispatchServices, signal?: AbortSignal, child?: () => Promise<DispatchedChild>): Promise<AgentEvent[]> => {
     const frames: AgentEvent[] = [];
     for await (const event of dispatchRemoteTurn(
         services,
@@ -256,7 +260,7 @@ const dispatched = async (services: DispatchServices, signal?: AbortSignal, chil
         "rog",
         worktree,
         signal,
-        childNote,
+        child,
     )) {
         frames.push(event);
     }
@@ -339,15 +343,22 @@ test("work a pull reports is said in the conversation before the turn runs", asy
 
 // A spawned child placed on a runner: the runner holds no record of it, so the note it opens with is written here and
 // travels with the turn (runner-child-note.ts, runner-service.ts).
-test("a child's opening note travels with its turn, and a turn without one sends none", async () => {
+test("a child's opening note and result schema travel with its turn, and a turn without them sends neither", async () => {
     const { services, dial, leave } = parent();
     const note = { title: "You are a subagent", text: "## You are a subagent\n\nYou are `sub-kid`." };
+    const resultSchema = { type: "object", properties: { verdict: { type: "string" } }, required: ["verdict"] };
     const runner = await runnerAt(createRemoteTurns(), [done]);
     dial(runner.client);
-    await dispatched(services, undefined, async () => note);
+    await dispatched(services, undefined, async () => ({ note, resultSchema }));
+    // A later turn of the same child opens without its brief, so without the note, and still takes its result.
+    await dispatched(services, undefined, async () => ({ resultSchema }));
     await dispatched(services);
     leave();
-    expect(runner.received().map((turn) => turn.childNote)).toEqual([note, undefined]);
+    expect(runner.received().map((turn) => [turn.childNote, turn.resultSchema])).toEqual([
+        [note, resultSchema],
+        [undefined, resultSchema],
+        [undefined, undefined],
+    ]);
 });
 
 test("a runner that restarted while the link was down says the turn was lost, and its branch still comes back", async () => {
@@ -388,7 +399,7 @@ describe("a runner that drops and stays away", () => {
         expect(frames.at(-1)).toEqual(done);
     });
 
-    test("while its machine is quiet too is asleep with it: the turn keeps waiting until Stop", async () => {
+    test("while its machine is quiet too is asleep with it: the turn keeps waiting past the down line, until Stop", async () => {
         const { services, dial, leave } = parent();
         const stop = new AbortController();
         const first = await runnerAt(createRemoteTurns(), endless, { dieAfter: 1, redial: () => leave() });
@@ -402,6 +413,39 @@ describe("a runner that drops and stays away", () => {
         const frames = await running;
         expect(frames.some((frame) => frame.kind === "error" && frame.message.includes("while its machine still answers"))).toBe(false);
         expect(frames.at(-1)).toEqual(done);
+    });
+
+    // 2026-12-08: with no machine to ask, or one that stopped answering too, a child placed on the runner read "running 1h
+    // · 0 tool calls" to the parent waiting on it, for up to a day.
+    test.each([
+        ["no machine of the owner's to ask", (services: DispatchServices) => services],
+        ["a machine that does not answer either", (services: DispatchServices) => onMachine(services, false)],
+    ])("with %s: its child's record says so while it waits, then the turn gives up within the bound", async (_, placed) => {
+        const actors = memoryFleet().conversations;
+        openSpawnedChild({ conversationId: "p1", conversations: actors, subagentsDir: undefined }, { id: "c1", description: "port it" });
+        const { services, dial, leave } = parent();
+        const first = await runnerAt(createRemoteTurns(), endless, { dieAfter: 1, redial: () => leave() });
+        dial(first.client);
+        const runnerLink = (conversationId: string, link: RunnerLinkLost | undefined): void => noteRunnerLink(actors, conversationId, link);
+        const running = dispatched({ ...placed(services), runnerLink, runnerGiveUpAfterMs: 400 });
+        const record = () => actors.holdings(ROSTER).get("c1");
+        const link = await waitFor(
+            () => {
+                const filed = record()?.runnerLink;
+                expect(filed).toMatchObject({ runner: "rog" });
+                return filed;
+            },
+            { timeout: 300, interval: 5 },
+        );
+        expect((link?.givesUpAt ?? 0) - (link?.lostAt ?? 0)).toBe(400);
+        const [progress] = await progressOf(actors, "p1", { jobs: [], children: ["c1"] });
+        expect(progress).toMatch(/· runner rog unreachable \d+s; its turn gives up on it at \d\d:\d\d UTC unless it reconnects ·/u);
+        const frames = await running;
+        expect(work(frames)).toEqual(["a"]);
+        const error = frames.find((frame) => frame.kind === "error");
+        expect(error?.kind === "error" ? error.message : "").toMatch(/The runner "rog" never came back: it has been out of reach for \d+ s/u);
+        expect(frames.at(-1)).toEqual(done);
+        expect(record()?.runnerLink).toBeUndefined();
     });
 });
 

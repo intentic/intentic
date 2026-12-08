@@ -90,6 +90,10 @@ export const FAILURE_CODES = {
     "account-not-entitled": { kind: "access", course: "bare" },
     // The people this conversation works for may not spend the account the turn would run on.
     "account-not-allowed": { kind: "access", course: "door", anotherModelClears: true },
+    // The provider wants a routed account's owner to verify it, and no other account would take the request: the
+    // provider answered, so nothing waits at the door, and a re-run meets the same wall until the owner acts, so none is
+    // booked. Not `repeats`: another model gets past it.
+    "account-not-verified": { kind: "access", course: "bare", anotherModelClears: true },
     "provider-outage": { kind: "outage", course: "outage" },
     "trial-unavailable": { kind: "outage", course: "door", anotherModelClears: true },
     "trial-model-unavailable": { kind: "model", course: "door", anotherModelClears: true },

@@ -78,6 +78,17 @@ export interface FleetDeviceOptions {
     readonly root?: string;
 }
 
+// The runner tools as the machine lists them (tools/ci-runners/ci-runners.ts in _devices/machine): which only read.
+const LISTED = {
+    tools: [
+        { name: "ci_runners", annotations: { readOnlyHint: true, destructiveHint: false } },
+        { name: "ci_runner_action", annotations: { readOnlyHint: false, destructiveHint: false } },
+        { name: "ci_runner_logs", annotations: { readOnlyHint: true, destructiveHint: false } },
+        { name: "ci_runner_register", annotations: { readOnlyHint: false, destructiveHint: false } },
+        { name: "ci_runner_remove", annotations: { readOnlyHint: false, destructiveHint: true } },
+    ],
+};
+
 export const fleetDevice = (over: FleetDeviceOptions = {}) => {
     const tools: ToolCall[] = [];
     const mints: MintRequest[] = [];
@@ -90,6 +101,7 @@ export const fleetDevice = (over: FleetDeviceOptions = {}) => {
             online: (id) => online && id === FLEET_DEVICE,
             offline: (id) => `"${id}" is not connected right now: the device is asleep, offline, or its agent isn't running.`,
             state: () => ({ online, facts: { ...FACTS, features: [...(over.features ?? ["ci-runners"])] } }),
+            knownTools: (id) => (id === FLEET_DEVICE ? LISTED : undefined),
             mcp: async (_device, payload, options) => {
                 const { name, arguments: args } = ToolRequestSchema.parse(payload).params;
                 const call: ToolCall = { tool: name, args, signal: options?.signal };

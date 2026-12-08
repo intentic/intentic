@@ -21,7 +21,7 @@ import type { RunnerClient, RunnerHub } from "./runner-peer.js";
 import { hostAnswering } from "../hosts/host-room.js";
 import { forgetRemoteRequest, forgetRemoteRequestsOf, noteRemoteRequest } from "./runner-requests.js";
 import { openRunnerTurn } from "./ownership/account-holds.js";
-import { collectHeld, payOwedStop, type RelayContext, type RelayFrame, relayTurn, stopRemoteTurn } from "./held-turns/runner-relay.js";
+import { collectHeld, payOwedStop, type RelayContext, type RelayFrame, relayTurn, type RunnerLinkLost, stopRemoteTurn } from "./held-turns/runner-relay.js";
 import { bringPageHome } from "./held-turns/runner-pages.js";
 import { bringPicturesHome } from "./held-turns/runner-pictures.js";
 import { inlineFiles } from "./files/runner-files.js";
@@ -46,11 +46,15 @@ export interface DispatchServices {
     // `state`, for what the runner's hello said it guarantees (RUNNER_CAPABILITIES).
     readonly runnerHub: Pick<RunnerHub, "client" | "reconnected" | "state">;
     // The machine each runner runs on and that machine's heartbeats, so a runner gone quiet on an awake machine is told
-    // from one asleep with it (held-turns/runner-relay.ts); absent, a dropped runner is waited for the whole day.
+    // from one asleep with it (held-turns/runner-relay.ts); absent, a dropped runner is waited for up to the hour.
     readonly runners?: Pick<Services["runners"], "list">;
     readonly hostHub?: Pick<Services["hostHub"], "state">;
-    // How long a dropped runner may stay away while its machine answers; the relay's own line unless a test says.
+    // How long a dropped runner may stay away while its machine answers, and at all; the relay's own lines unless a test says.
     readonly runnerDownAfterMs?: number;
+    readonly runnerGiveUpAfterMs?: number;
+    // Told when the runner drops under the turn and when it is back or given up on: a spawned child's roster record,
+    // which its parent's wait reads (agent/run/settle/runner-settlement.ts fills it).
+    readonly runnerLink?: (conversationId: string, link: RunnerLinkLost | undefined) => void;
     readonly logger: Services["logger"];
     readonly agentWorktrees: Pick<AgentWorktrees, "mainDir" | "worktreeDir">;
     readonly workspace: Pick<Services["workspace"], "root">;
@@ -85,15 +89,20 @@ const hostAnsweringOf = (services: DispatchServices, runnerId: string): RelayCon
     };
 };
 
-const relayContextOf = (services: DispatchServices, runnerId: string, conversationId: string, signal: AbortSignal | undefined): RelayContext => ({
-    hub: services.runnerHub,
-    logger: services.logger,
-    runnerId,
-    conversationId,
-    signal,
-    hostAnswering: hostAnsweringOf(services, runnerId),
-    downAfterMs: services.runnerDownAfterMs,
-});
+const relayContextOf = (services: DispatchServices, runnerId: string, conversationId: string, signal: AbortSignal | undefined): RelayContext => {
+    const { runnerLink } = services;
+    return {
+        hub: services.runnerHub,
+        logger: services.logger,
+        runnerId,
+        conversationId,
+        signal,
+        hostAnswering: hostAnsweringOf(services, runnerId),
+        downAfterMs: services.runnerDownAfterMs,
+        giveUpAfterMs: services.runnerGiveUpAfterMs,
+        onLink: runnerLink === undefined ? undefined : (link) => runnerLink(conversationId, link),
+    };
+};
 
 // Waits for `work` (whose own failures it reports itself) at most `ms`.
 const within = async (work: Promise<void>, ms: number): Promise<void> => {
@@ -249,14 +258,23 @@ export const pushHome = async (
     return pushed;
 };
 
+/**
+ * What the runner is told about a spawned child with its turn, written by the parent where the child's record is: the
+ * note it opens with, on a turn that carries its brief, and the schema its parent asked its result in, on every turn.
+ */
+export interface DispatchedChild {
+    readonly note?: TurnNote;
+    readonly resultSchema?: RunnerTurn["resultSchema"];
+}
+
 // What the runner is handed for this turn: the dispatch's residue, attachments inline.
 const runnerTurnOf = async (
     services: DispatchServices,
     input: RoutedAgentTurn & { conversationId: string },
     branch: string,
-    childNote: (() => Promise<TurnNote | undefined>) | undefined,
+    child: (() => Promise<DispatchedChild>) | undefined,
 ): Promise<RunnerTurn> => {
-    const [attachments, note] = await Promise.all([inlineAttachments(services, input), childNote?.()]);
+    const [attachments, told] = await Promise.all([inlineAttachments(services, input), child?.()]);
     return {
         conversationId: input.conversationId,
         branch,
@@ -273,7 +291,8 @@ const runnerTurnOf = async (
         ...opt("account", input.account),
         ...opt("sessionId", input.sessionId),
         ...opt("attachments", attachments),
-        ...opt("childNote", note),
+        ...opt("childNote", told?.note),
+        ...opt("resultSchema", told?.resultSchema),
     };
 };
 
@@ -346,8 +365,8 @@ export async function* dispatchRemoteTurn(
     runnerId: string,
     worktree: ConversationWorktree,
     signal: AbortSignal | undefined,
-    // A spawned child's opening note, written here where its record is (stream-agent.ts runnerChildNote).
-    childNote?: () => Promise<TurnNote | undefined>,
+    // What a spawned child's turn is sent with, written here where its record is (placement/runner-child-note.ts).
+    child?: () => Promise<DispatchedChild>,
 ): AsyncGenerator<AgentEvent> {
     const client = services.runnerHub.client(runnerId);
     if (client === undefined) {
@@ -403,7 +422,7 @@ export async function* dispatchRemoteTurn(
             return;
         }
         const live = prepared;
-        const turn = await runnerTurnOf(services, input, worktree.branch, childNote);
+        const turn = await runnerTurnOf(services, input, worktree.branch, child);
         const end = yield* relayTurn(
             context,
             { client: live, open: (current) => current.runTurn(turn, signal === undefined ? {} : { signal }) },

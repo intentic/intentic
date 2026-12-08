@@ -4,11 +4,14 @@ import { tmpdir } from "node:os";
 import { dirname, join } from "node:path";
 import { agentHome } from "@intentic/local-agent";
 import { DEVICE_PROGRAM_TOOLS } from "@intentic/sandbox-contract/policy/device-programs";
+import { DEVICE_TOOL_PROVENANCE } from "@intentic/sandbox-contract/policy/devices/device-tool-provenance";
 import { projectedOutsideSubset } from "@intentic/sandbox-contract/protocol/tool-schemas/served-tools";
 import type { DeviceScopes } from "@intentic/sandbox-contract/schemas/capabilities";
 import { auditDetail } from "./audit-detail.js";
 import { handleMcpMessage, machineTools } from "./mcp.js";
 import { grantWith } from "./device-testing.js";
+import { osTools } from "./tools/os/os.js";
+import { osSettingsTools } from "./tools/os/settings.js";
 
 // `text` is the first block, the one a program reading a tool's answer takes; `texts` is every block, in order.
 const call = async (
@@ -66,6 +69,17 @@ test("the tools marked as carrying a program are exactly the contract's table", 
     const destructive = response.result.tools.filter((tool) => tool.annotations.destructiveHint).map((tool) => tool.name);
     expect(destructive.filter((name) => !carried.includes(name) && !carryNone.has(name))).toEqual([]);
     expect([...carryNone.keys()].filter((name) => !destructive.includes(name))).toEqual([]);
+});
+
+// The contract's table of which tools answer only this computer's own state (policy/devices/device-tool-provenance.ts)
+// is what the daemon's outside-content guard reads to leave a turn unmarked. Every tool this machine serves is decided
+// there, the os_* tools Intentic OS alone serves included, and nothing there is a tool it lacks: a new tool fails here
+// until it is decided, rather than falling to "outside" unnoticed.
+test("every tool the machine serves is decided in the contract's provenance table, and nothing else is", () => {
+    // Any file that exists stands in for Intentic OS's release.json, which is all the os_* tools are built on.
+    const release = import.meta.filename;
+    const served = [...machineTools(), ...osTools(release), ...osSettingsTools(release)].map((tool) => tool.name);
+    expect(new Set(served)).toEqual(new Set(DEVICE_TOOL_PROVENANCE.keys()));
 });
 
 test("tools/list is the machine's whole surface, and there is no delete", async () => {

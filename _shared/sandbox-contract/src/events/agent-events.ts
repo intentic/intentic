@@ -48,6 +48,11 @@ export const AgentErrorCodeSchema = z.enum([
     // spend, or on any account of its provider (Access ▸ People, a person's AI accounts), refused before sending; the
     // words wait for an account they may use.
     "account-not-allowed",
+    // The provider stopped serving a routed account until its owner confirms it on the provider's page (Google's 403
+    // VALIDATION_REQUIRED, "Verify your account to continue."), and the gateway had no other account to place the request
+    // on. Nothing here lifts it, so nothing re-runs the turn; the account is kept out of placement until the provider
+    // says it is clear, and another model gets past it.
+    "account-not-verified",
     // The provider failed transiently and in-turn retries did not outlast it; the daemon retries on
     // backoff.
     "provider-outage",

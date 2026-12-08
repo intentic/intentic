@@ -17,7 +17,7 @@ import type { ClassifiedInstall } from "../../environment/runtime-installs.js";
 import type { ProjectInstallGate } from "./project-installs.js";
 import type { JsExecutionPlan } from "../../execution/js-runtime.js";
 import type { CommandGuardOptions } from "../../guard/command-guard.js";
-import type { MountedPlugin } from "../../guard/settings-hooks.js";
+import type { MountedPlugin } from "../../guard/hooks/settings-hooks.js";
 import type { HostDeviceReach } from "../../hosts/self-host.js";
 import type { RoleScope } from "../../roles/role-scope.js";
 import type { TurnShield } from "../../privacy/privacy-shield.js";
@@ -166,7 +166,7 @@ export interface TurnPolicy {
     readonly posture?: GuardrailPosture;
     // Whether the role may install a missing dependency itself, read by the install-steering and deps hooks.
     readonly dependencyInstallAllowed?: boolean;
-    // What the settings-hook gate found (guard/hook-approvals.ts): `held` runs the turn with every hook off; otherwise
+    // What the settings-hook gate found (guard/hooks/hook-approvals.ts): `held` runs the turn with every hook off; otherwise
     // `digest` names the approved set, absent when there is none, and a mid-turn edit may not move it. `plugins` are the
     // mounted plugins the set was read with, so the mid-turn check reads the same ones.
     readonly settingsHooks?: { readonly held: boolean; readonly digest?: string; readonly plugins?: readonly MountedPlugin[] };
@@ -241,6 +241,9 @@ export interface TurnTools {
     // The connected devices this turn carries servers for, and which of them runs this sandbox: what the prompt needs
     // to say "run it there yourself".
     readonly hostDevices?: HostDeviceReach | undefined;
+    // Where the conversation notes that its Claude session loaded the `devices` server, so the session's later turns,
+    // after a daemon restart too, start with it (run/harness/devices-on-demand.ts devicesNoteOf).
+    readonly devicesNote?: string;
     // The owner's own browsers this turn carries servers for, so the prompt can say the one they watch is right here.
     readonly ownBrowsers?: OwnBrowserReach | undefined;
     // The owner's own phones this turn carries servers for, so the prompt can say one is in their pocket.
@@ -371,6 +374,9 @@ export interface TurnHooks {
     readonly safetyAnswered?: CommandGuardOptions["answered"];
     readonly rememberSafety?: CommandGuardOptions["remember"];
     readonly rememberSafetyFailed?: CommandGuardOptions["rememberFailed"];
+    // Where the command gate raises a card its call may stop waiting on, held for the turn's close (guard/command-cards.ts);
+    // absent for a turn with no conversation, whose call waits on its card until it settles.
+    readonly commandCards?: CommandGuardOptions["held"];
     // The owner's guardrail on a declared outward command (guard/outbound-guard.ts), built above the provider split
     // (run/turn/turn-safety.ts) so every runtime's command gate asks the same gate; absent asks nothing.
     readonly outward?: CommandGuardOptions["outward"];

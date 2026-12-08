@@ -38,6 +38,8 @@ const HANDLED_FAILURE_CODES: ReadonlySet<string> = new Set([
     "claude-not-entitled",
     // Filed against the account (provider-refusals.json, refused outright), so placement and the spawn gate skip it.
     "account-not-entitled",
+    // Kept against the account (translator-verification.ts), so placement skips it until the provider says it is clear.
+    "account-not-verified",
     // Filed against the model (model-refusals.json); happens once, since the picker stops offering it after.
     "model-unavailable",
     // The provider's classifier, not this sandbox: held for a person with the vendor's own words.
@@ -583,7 +585,8 @@ export const classifyFailure = async (event: ErrorFrame, context: FailureContext
     // A spent allowance's reopening, asked once: the refusal it files and the hold it books must not disagree.
     const reopening = asked.code === "rate_limit" ? await reopeningOf(asked, context, queries) : undefined;
     const filed = filedWrites(asked, context, reopening, queries.gatewayRefused);
-    const log = logOf(recoded, context);
+    // The provider's own words, under the code the classification settled on.
+    const log = logOf({ ...recoded, ...opt("code", asked.code) }, context);
     const { frame, held } = await dress(asked, context, queries, reopening);
     return { frame, writes: filed, log, held };
 };

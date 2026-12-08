@@ -22,6 +22,7 @@ import type { TurnContext } from "../../providers/adapter.js";
 import type { TurnTools } from "../../providers/agent-request.js";
 import { type SubagentToolsWrap, subagentWaitServer } from "../../subagents/waiting/subagent-wait.js";
 import { childResultDoor } from "../../subagents/child-records.js";
+import { dispatchedResultDoor } from "../../../runners/held-turns/dispatched-child-notes.js";
 import { ownLaneOf, parentLaneOf } from "../../subagents/child-spec.js";
 import { workflowTools } from "../../subagents/workflows/script-run-tools.js";
 import { parentSubagentsWrap } from "../../subagents/waiting/parent-forward.js";
@@ -299,8 +300,9 @@ export const subagentsServerFor = (deps: HarnessServersDeps, { input, context, r
             signal: context.base.signal,
             ...opt("children", context.children !== undefined && mayDelegate(role) ? context.children : undefined),
             ...opt("extraTools", context.workflows !== undefined && mayDelegate(role) && !spawned ? workflowTools(context.workflows, context.base.signal) : undefined),
-            // A spawned child its parent gave a result schema hands its value back here, whatever its role's shelves.
-            ...opt("result", childResultDoor(deps, conversationId)),
+            // A spawned child its parent gave a result schema hands its value back here, whatever its role's shelves. On a
+            // runner, the schema came with the turn and the parent takes the value (parent-forward.ts).
+            ...opt("result", childResultDoor(deps, conversationId) ?? dispatchedResultDoor(deps.conversations, conversationId)),
             loading: toolLoadingOf(context.toolHotSet, context.harnessProfile),
             // What a child naming no provider or model runs on, as the spawn's words name it.
             lane: conversationId === undefined ? ownLaneOf(input) : parentLaneOf(deps.agents, conversationId, ownLaneOf(input)),

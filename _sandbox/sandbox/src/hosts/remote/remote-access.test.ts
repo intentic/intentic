@@ -4,7 +4,7 @@ import { z } from "zod";
 import { netdUplinks } from "./netd-uplinks.js";
 import { createRemoteAccess, iceUrlsOf } from "./remote-access.js";
 import { digestOf } from "./remote-keys.js";
-import { ALL_ON, fakeLink, fakeRemoted, infoWith, memoryKeys, NOW, remoteHarness, SERVICE_NOT_SET_UP } from "./remote-access.testing.js";
+import { ALL_ON, fakeLink, fakeNetd, fakeRemoted, infoWith, memoryKeys, NOW, remoteHarness, SERVICE_NOT_SET_UP } from "./remote-access.testing.js";
 
 const owner = { actor: { kind: "member", email: "owner@example.com", role: "owner" }, full: true } as const;
 const viewer = { actor: { kind: "member", email: "vic@example.com", role: "viewer" }, full: false } as const;
@@ -250,6 +250,30 @@ test("what an earlier daemon left registered without keys here is withdrawn, and
     await remote.dropViewers("a member's access was revoked");
     // rog and the stale uplink are up; omen's is not, and is not asked.
     expect(remoted.drops).toEqual(["a member's access was revoked", "a member's access was revoked"]);
+});
+
+test("netd's first report has held keys it does not name registered again; one it names, and later reports, are left alone", () => {
+    const keys = memoryKeys();
+    const rog = keys.of("rog");
+    keys.of("omen");
+    const netd = fakeNetd();
+    const remote = createRemoteAccess({
+        link: fakeLink(),
+        keys,
+        control: () => fakeRemoted().control,
+        iceServers: async () => [],
+        audit: () => undefined,
+        logger: { info: () => undefined, warn: () => undefined },
+    });
+    remote.useNetd(netd.uplinks);
+    // A daemon that restarted alone: netd still holds omen's registration, whose digest it is not told again.
+    netd.down("omen");
+    expect(netd.told).toEqual([{ kind: "deviceUplink", device: "rog", tokenSha256: digestOf(rog.uplinkToken) }]);
+    // A device gone away is withdrawn (the sweep), and a later report does not bring it back.
+    netd.uplinks.withdraw("rog");
+    netd.down("stale");
+    expect(netd.told.filter((message) => message.kind === "deviceUplink")).toHaveLength(1);
+    remote.stop();
 });
 
 describe("the STUN servers remoted is handed", () => {

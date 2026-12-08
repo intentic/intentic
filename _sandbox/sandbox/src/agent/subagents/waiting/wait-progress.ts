@@ -11,6 +11,7 @@ import { type OutputMark, readOutputOn, shownLine } from "./output-lines.js";
 import { childEditedPaths } from "../child-verification.js";
 import { type LaneReader, laneReaderOf, quietLaneChildWords, quietLaneJobWords, quietLaneNow } from "../quiet-lane-words.js";
 import type { QuietLane } from "../../../system/resources/queue/quiet-lane.js";
+import type { RunnerLinkLost } from "../../../runners/held-turns/runner-relay.js";
 
 /* WHAT A WAIT THAT RAN OUT SAYS (2026-11-19, the shinobi-society audit). Parents hit `wait`'s 1800 s cap 66 times, each a
    model step over 120k-450k tokens of context, and read their children with `agents show` between waits (21 times in one
@@ -33,7 +34,9 @@ const LOOKS: Holding<Look> = { name: "wait looks" };
 type Actors = Pick<ConversationActors, "holdings">;
 
 // A child as a progress line reads it: its roster record, or that record as a wait handed it over.
-type ChildSeen = Pick<SubagentSession, "id" | "conversationId" | "status" | "startedAt" | "description" | "toolUses" | "lastTool" | "summary" | "error" | "kind">;
+type ChildSeen = Pick<SubagentSession, "id" | "conversationId" | "status" | "startedAt" | "description" | "toolUses" | "lastTool" | "summary" | "error" | "kind"> & {
+    readonly runnerLink?: RunnerLinkLost | undefined;
+};
 
 // Targets past this many are counted, not described: a wait on "any" in a wide fan-out.
 const DESCRIBED = 12;
@@ -130,6 +133,20 @@ const waitsOn = (child: ChildSeen): string | undefined => {
     return child.status === "pending" ? `held: ${why}` : why;
 };
 
+const utcClock = (at: number): string => `${new Date(at).toISOString().slice(11, 16)} UTC`;
+
+/* A CHILD QUIET BECAUSE ITS RUNNER IS GONE SAYS SO (2026-12-08). A child placed on a runner that dropped off read
+   "running 1h · 0 tool calls" to the parent waiting on it, the link's loss said only in the child's own conversation.
+   Its turn waits for the runner up to a deadline (runner-relay.ts), and the parent now reads both: how long the runner
+   has been out of reach and when the child's turn gives up on it, which ends the wait with the child failed. */
+const runnerLinkWords = (child: ChildSeen, now: number): string | undefined => {
+    const link = child.runnerLink;
+    if (link === undefined || !subagentRunning(child)) {
+        return undefined;
+    }
+    return `runner ${link.runner} unreachable ${age(now - link.lostAt)}; its turn gives up on it at ${utcClock(link.givesUpAt)} unless it reconnects`;
+};
+
 const filesWords = (paths: readonly string[]): string | undefined => {
     if (paths.length === 0) {
         return undefined;
@@ -147,6 +164,7 @@ const childProgress = (actors: Actors, child: ChildSeen, seen: LaneSeen | undefi
     const parts = [
         `${child.status} ${age(now - child.startedAt)}`,
         waitsOn(child),
+        runnerLinkWords(child, now),
         seen === undefined || child.kind !== "spawned" ? undefined : quietLaneChildWords(seen.lane, child.id, seen.reader),
         `${plural(calls, "tool call")}${before === undefined ? "" : ` (${Math.max(0, calls - before)} since your last look)`}${child.lastTool === undefined ? "" : `, last ${child.lastTool}`}`,
         filesWords(childEditedPaths(actors, child.id)),

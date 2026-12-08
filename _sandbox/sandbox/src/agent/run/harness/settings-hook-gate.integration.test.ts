@@ -4,7 +4,7 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import type { HookCallback, HookInput } from "@anthropic-ai/claude-agent-sdk";
 import type { IsolationPlan } from "../../../conversations/worktrees/isolation.js";
-import { approveHookSet, HOOKS_HELD_NOTE, hookRequests } from "../../../guard/hook-approvals.js";
+import { approveHookSet, HOOKS_HELD_NOTE, hookRequests } from "../../../guard/hooks/hook-approvals.js";
 import type { TurnPolicy, TurnSpec } from "../../providers/agent-request.js";
 import type { AgentMount } from "./agent-mounts.js";
 import { gatedPlugins, settingsHookChangeHooks, withSettingsHookGate } from "./settings-hook-gate.js";

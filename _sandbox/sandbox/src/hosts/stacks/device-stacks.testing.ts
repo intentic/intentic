@@ -71,6 +71,7 @@ export const stackDevice = (over: StackDeviceOptions = {}) => {
             online: (id) => online && id === STACK_DEVICE,
             offline: (id) => `"${id}" is not connected right now: the device is asleep, offline, or its agent isn't running.`,
             state: () => ({ online, facts: { ...FACTS, features: [...(over.features ?? ["stacks", "programs"])] } }),
+            knownTools: () => undefined,
             mcp: async (device, payload, options) => {
                 const { name, arguments: args } = ToolRequestSchema.parse(payload).params;
                 const call: ToolCall = { device, tool: name, args, signal: options?.signal };

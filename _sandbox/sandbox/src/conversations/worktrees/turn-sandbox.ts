@@ -26,7 +26,7 @@ import { currentBoot, prepareLayer } from "./layers/overlay-layers.js";
 
 // Fence turns with unprivileged bubblewrap (no capabilities/user namespaces), private PID/proc and an allowlisted filesystem.
 // System paths are read-only with sensitive files masked; /work is writable but .git and excluded areas are hidden.
-// Admit only fenced dependency/build mirrors and refs; isolate home/config and pnpm hard links while sharing heavy-command locks.
+// Admit only fenced dependency/build mirrors and refs (read-only); isolate home/config and pnpm hard links while sharing heavy-command locks.
 // Keep TMPDIR, tmux and logs at identical paths inside/outside for daemon command files. The container's network, including loopback, is shared.
 
 // The user every fenced turn runs as inside its sandbox. One fixed id rather than one per turn: two sandboxes never
@@ -293,8 +293,9 @@ const jailHomeArgs = (host: HostView, sources: SandboxSources): string[] => [
 ];
 
 // The whole workspace at its root, read-write, with nothing covered and no pointer masked. An isolated turn's checkout
-// gets the shared state back from the main checkout as its mount namespace would (mount-table.ts mountTable), the shelf
-// read-only and the package store and the mirrors behind its own layers, as a fenced turn's; a main-tree turn's checkout
+// gets the shared state and the shelf back from the main checkout as its mount namespace would (mount-table.ts
+// mountTable), the shelf writable so a codebase it clones to study lands on the shared one as the guidance says, and the
+// package store and the mirrors behind its own layers, as a fenced turn's; a main-tree turn's checkout
 // is the main checkout, which holds all of them already. Then the workspace's secrets and identity files are covered,
 // the conversation's own session store stands over the shared one, and the git directories every pointer leads into.
 // `store` is how the session store is laid over the shared one: the conversation's own bound there, or an empty layer.
@@ -313,7 +314,7 @@ const jailCheckoutArgs = (plan: FencedPlan, jail: WholeJail, host: HostView, sto
         ...covered.flatMap((rel) => ["--tmpfs", join(plan.root, rel)]),
         ...store,
         join(plan.root, SESSION_STORE),
-        ...fromMain(SHELF, "--ro-bind"),
+        ...fromMain(SHELF, "--bind"),
         ...(isolated && host.present.has(join(plan.root, PACKAGE_STORE)) ? overlayArgs(plan, PACKAGE_STORE) : []),
         ...plan.mirrors.flatMap((rel) => overlayArgs(plan, rel)),
         ...present(host, [jail.gits], (path) => ["--bind", path, path]),
@@ -322,7 +323,9 @@ const jailCheckoutArgs = (plan: FencedPlan, jail: WholeJail, host: HostView, sto
 
 // The conversation's checkout at the workspace root, what the fence does not reach in it covered, its repository
 // pointers masked, its own session store, and what it shares with the main checkout: the fence's part of the shelf
-// read-only, and the package store and the mirrors behind layers of its own. The covers come right after the checkout,
+// read-only, since a clone written into that shared folder would carry the fence's data out to every other turn (its
+// note says to clone under $TMPDIR instead: agent/prompt/turn-preamble.ts fencedNote), and the package store and the
+// mirrors behind layers of its own. The covers come right after the checkout,
 // so whatever is placed inside one later (a session store under `.intentic`, the store at the root) still shows.
 const checkoutArgs = (plan: FencedPlan, layout: SandboxLayout, host: HostView): string[] => {
     const store = join(plan.root, PACKAGE_STORE);

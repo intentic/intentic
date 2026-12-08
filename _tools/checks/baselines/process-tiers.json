@@ -18,7 +18,7 @@
     "_sandbox/sandbox/src/exit/vpngate.ts": 1,
     "_sandbox/sandbox/src/fences/tmux-fence.ts": 1,
     "_sandbox/sandbox/src/git/changes/blob-reader.ts": 1,
-    "_sandbox/sandbox/src/guard/plugin-modules.ts": 1,
+    "_sandbox/sandbox/src/guard/hooks/plugin-modules.ts": 1,
     "_sandbox/sandbox/src/harness/e2e-harness.ts": 4,
     "_sandbox/sandbox/src/netdisk/smb.ts": 1,
     "_sandbox/sandbox/src/runners/runner-command.ts": 3,

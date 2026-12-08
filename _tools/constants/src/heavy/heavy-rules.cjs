@@ -22,6 +22,13 @@ const MATCH_LIMIT = 4096;
 const VUE_TSC = "(?<![-.])\\bvue-tsc\\b(?![-.])";
 // The two packages whose typecheck compiles the editor's whole source, by package name or by path.
 const EDITOR_PACKAGE = "(@intentic/(web|demo)|_editor/web|_site/demo)(?![-\\w])";
+// `vitest` or `jest` as the program that runs: itself (its bin name, or a path ending in it), or the bin a package
+// runner starts (`npx --yes vitest`, `pnpm --filter web exec vitest`, `pnpm vitest run`, `bunx jest`, `bun x vitest`,
+// `yarn jest`, `npm exec -- vitest`), each runner's flags and their values skipped. Never the word elsewhere in the
+// arguments: `rg vitest`, `npm view vitest` and `git log --grep jest` run neither, and matching the bare word anywhere
+// sent them to wait for the memory room.
+const RUNNER_FLAGS = "(\\s+-\\S+(\\s+[^-\\s]\\S*)?)*";
+const TEST_RUNNER = `^((\\S*/)?|(npx|bunx|pnpx)${RUNNER_FLAGS}\\s+|(pnpm|npm|yarn|bun)${RUNNER_FLAGS}\\s+((exec|x|dlx|run)${RUNNER_FLAGS}\\s+)?)(vitest|jest)(?![-.\\w])`;
 
 // The shipped rules and settings. Every rule is something measured pinning a sandbox, not merely slow.
 const SHIPPED_HEAVY_COMMANDS = Object.freeze({
@@ -114,8 +121,8 @@ const SHIPPED_HEAVY_COMMANDS = Object.freeze({
             nests: true,
             onDeadline: "skip",
         },
+        { id: "vitest", pattern: TEST_RUNNER },
         // A program's name joined to `.` or `-` is another word (`check-tsc`), not the program.
-        { id: "vitest", pattern: "(?<![-.])\\b(vitest|jest)\\b(?![-.])" },
         { id: "typechecker", pattern: "(?<![-.])\\b(tsc|tsgo|vue-tsc)\\b(?![-.])" },
         { id: "turbo-fanout", pattern: "\\bturbo\\b.*\\brun\\b.*\\b(build|test|typecheck|check)\\b" },
         { id: "package-script", pattern: "\\b(pnpm|npm|yarn|bun)\\b.*\\b(test|typecheck|verify|check|build)\\b" },
@@ -140,6 +147,7 @@ const EARLIER_SHIPPED_RULES = Object.freeze([
     { id: "repo-verify", pattern: "\\b(pnpm|npm|yarn|bun)\\s+(run\\s+)?verify(:\\S+)?\\b", limit: 1, onDeadline: "skip" },
     { id: "vitest", pattern: "\\bvitest\\b" },
     { id: "vitest", pattern: "(?<![-.])\\bvitest\\b(?![-.])" },
+    { id: "vitest", pattern: "(?<![-.])\\b(vitest|jest)\\b(?![-.])" },
     { id: "typechecker", pattern: "\\b(tsc|tsgo|vue-tsc)\\b" },
     { id: "typechecker", pattern: "(?<![-.])\\b(tsc|tsgo|vue-tsc)\\b(?![-.])" },
     { id: "turbo-fanout", pattern: "\\bturbo\\b[^&|;]*\\brun\\b[^&|;]*\\b(build|test|typecheck|check)\\b" },

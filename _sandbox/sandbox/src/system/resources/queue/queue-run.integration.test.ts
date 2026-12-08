@@ -420,6 +420,29 @@ test("an empty command line is not an error", async () => {
     expect(run.code).toBe(0);
 });
 
+// The whole argv, with no `--` added: the shape an agent types by hand.
+const queueRunRaw = (queue: string, args: readonly string[]): Promise<Run> =>
+    new Promise((resolve) => {
+        const child = spawn("bash", [QUEUE_RUN, ...args], { env: { ...process.env, INTENTIC_QUEUE_CAPTURE_DIR: "", INTENTIC_QUEUE_GATE: "", INTENTIC_QUEUE_DIR: queue } });
+        let stdout = "";
+        child.stdout.on("data", (chunk: Buffer) => (stdout += chunk.toString()));
+        child.on("close", (code) => resolve({ code, stdout, stderr: "" }));
+    });
+
+test.each(["--help", "-h"])("%s with no `--` prints the usage and queues nothing", async (flag) => {
+    const queue = await dir();
+    const run = await queueRunRaw(queue, [flag]);
+    expect(run.code).toBe(0);
+    expect(run.stdout).toStartWith("usage: queue-run --pool NAME --limit N");
+    expect(await readdir(queue)).toEqual([]);
+});
+
+test("a command's own --help after the `--` is still the command's", async () => {
+    const run = await queueRunRaw(await dir(), ["--pool", "p", "--limit", "1", "--", "printf", "%s\\n", "--help"]);
+    expect(run.stdout).toBe("--help\n");
+    expect(run.code).toBe(0);
+});
+
 // Tests the wiring to memory-room (order, args, failure tolerance), not the policy itself (resource-budget.test.ts,
 // memory-room.test.ts). A stub avoids asserting on this container's real cgroup state and on a live daemon's answer.
 const stubGate = async (script: string): Promise<string> => {

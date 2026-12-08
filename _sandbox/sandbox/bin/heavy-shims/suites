@@ -4,15 +4,40 @@
 # answered "command not found" and agents went looking for vitest or jest instead (transcript audit, 2026-11-15).
 # This runs the nearest package's own copy, from the working directory up; where none is above, it says so and how
 # that tree's tests run instead. A package script finds its real copy first: pnpm puts node_modules/.bin ahead of this.
+# The package that ships the runner (@intentic/testing) has no link to its own bin, so there it runs bin/suites.mjs, as
+# its test script does.
+#
+# It runs with that package's node_modules/.bin and every one above it, the workspace root's among them, first on PATH,
+# the order `pnpm test` gives a package script: the `bun` a suite starts is then the lockfile's, not the image's. Run
+# with PATH as it came, a sandbox image's bun 1.4.3 failed every DOM suite the lockfile's 1.4.5 passes (2026-12).
 dir=$PWD
+runner=
 while :; do
     if [ -x "$dir/node_modules/.bin/suites" ]; then
-        exec "$dir/node_modules/.bin/suites" "$@"
+        runner=$dir/node_modules/.bin/suites
+        break
+    fi
+    if [ -x "$dir/bin/suites.mjs" ] && [ -f "$dir/package.json" ]; then
+        runner=$dir/bin/suites.mjs
+        break
     fi
     if [ -z "$dir" ] || [ "$dir" = / ]; then
         break
     fi
     dir=${dir%/*}
 done
-echo "suites: no node_modules/.bin/suites in $PWD or above it. Run it from a package directory that has one; otherwise this project's tests run some other way (its package.json \"test\" script says how)." >&2
-exit 127
+if [ -z "$runner" ]; then
+    echo "suites: no node_modules/.bin/suites in $PWD or above it. Run it from a package directory that has one; otherwise this project's tests run some other way (its package.json \"test\" script says how)." >&2
+    exit 127
+fi
+bins=
+up=$dir
+while [ -n "$up" ]; do
+    if [ -d "$up/node_modules/.bin" ]; then
+        bins=${bins:+$bins:}$up/node_modules/.bin
+    fi
+    up=${up%/*}
+done
+PATH=${bins:+$bins:}$PATH
+export PATH
+exec "$runner" "$@"

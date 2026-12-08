@@ -1,7 +1,7 @@
-import { mkdtempSync, mkdirSync, rmSync, symlinkSync, writeFileSync } from "node:fs";
+import { existsSync, mkdtempSync, mkdirSync, rmSync, symlinkSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
-import { join } from "node:path";
-import { type CheckPlacement, checkProject, findTsconfig } from "./checker.js";
+import { dirname, join } from "node:path";
+import { type CheckPlacement, checkProject, findTsconfig, type QueuedRun } from "./checker.js";
 
 // Real compiler runs against throwaway fixture projects: the checker's whole job is what it relays and what
 // it refuses, and only the real compiler can vouch for that.
@@ -176,5 +176,47 @@ describe("a checker run that is no verdict is refused, never read as a clean fil
             diagnostics: [],
             unavailable: [{ file, reason: "the checker reported errors in a form this reader does not parse: a.ts:1:14 - error TS2322: not this shape" }],
         });
+    });
+});
+
+// queue.ts's queue-run, stood in by a shell that says what queue-run would and then runs the compiler, or does not.
+const standInQueue = (script: string, said: string[]): QueuedRun => ({ command: "/bin/sh", args: ["-c", script, "queue-run"], say: (text) => void said.push(text) });
+
+describe("a run the caller queues or bounds", () => {
+    const project = (source: string) => {
+        const dir = fixture();
+        writeFileSync(join(dir, "tsconfig.json"), TSCONFIG);
+        const file = join(dir, "a.ts");
+        writeFileSync(file, source);
+        return { tsconfig: join(dir, "tsconfig.json"), file };
+    };
+
+    test("starts behind the queue, which hands the compiler's own verdict back and says on the way what it waited for", async () => {
+        const { tsconfig, file } = project('export const n: number = "nope";\n');
+        const said: string[] = [];
+        const queue = standInQueue('echo "[memory-room] lsp-diag: waited 3s for memory, 4.0 GiB free — starting." >&2; exec "$@"', said);
+        const report = await checkProject(tsconfig, [file], undefined, { queue });
+        expect(report.unavailable).toEqual([]);
+        expect(report.diagnostics).toHaveLength(1);
+        expect(report.diagnostics[0]).toMatchObject({ file, line: 1, code: 2322, category: "error" });
+        expect(said.join("")).toBe("[memory-room] lsp-diag: waited 3s for memory, 4.0 GiB free — starting.\n");
+    });
+
+    test("a queue that did not start the compiler is a refusal in the queue's own words, not a compiler crash", async () => {
+        const { tsconfig, file } = project("export const n: number = 1;\n");
+        const notStarted = "[memory-room] lsp-diag: not started: after 15m the sandbox still had 0.1 GiB free. Run it again once memory is free.";
+        const queue = standInQueue(`echo '[memory-room] lsp-diag: holding it' >&2; echo '${notStarted}' >&2; exit 75`, []);
+        const report = await checkProject(tsconfig, [file], undefined, { queue });
+        expect(report).toEqual({ diagnostics: [], unavailable: [{ file, reason: `the sandbox's queue did not start the checker: ${notStarted}` }] });
+    });
+
+    test("a run past the caller's limit is refused with that limit, though what it started still holds its output", async () => {
+        const { tsconfig, file } = project("export const n: number = 1;\n");
+        // The shell is killed; what it started outlives it with the pipes, as a queue-run's gate would, and marks when it
+        // lets them go: the answer comes first.
+        const released = join(dirname(file), "released");
+        const report = await checkProject(tsconfig, [file], standIn(`(sleep 20; touch '${released}') & wait`), { timeoutMs: 1_000 });
+        expect(existsSync(released)).toBe(false);
+        expect(report).toEqual({ diagnostics: [], unavailable: [{ file, reason: "the checker did not answer within 1s" }] });
     });
 });

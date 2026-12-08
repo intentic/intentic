@@ -56,6 +56,21 @@ export const DeviceUpkeepSchema = z.object({
 });
 export type DeviceUpkeep = z.infer<typeof DeviceUpkeepSchema>;
 
+// (2026-12-08) Whether run_command's `admin` can run on this computer for the sandbox reading the facts, as far as the
+// agent sees without running anything (machine `tools/admin/admin-ready.ts`): the lock screen and admin prompts service it
+// goes through is installed, serves administrator runs and pins this sandbox's key. `available: false` is what the
+// daemon refuses on before any card (`adminBarred`, hosts/admin/host-admin-ask.ts), since no yes could make the run
+// happen: the owner approved six such cards in two weeks only for the device to refuse them. `reason` is remoted's own
+// word (`not-installed`, `outdated`, `untrusted`), `text` the owner step as the agent says it after a refused run.
+// `available: true` is "nothing seen stops it", not a promise. Loose on purpose, so a newer agent's reading never fails
+// an older daemon's facts.
+export const AdminRunsFactsSchema = z.object({
+    available: z.boolean(),
+    reason: z.string().optional(),
+    text: z.string().optional(),
+});
+export type AdminRunsFacts = z.infer<typeof AdminRunsFactsSchema>;
+
 // What a machine reports once at connect (`host.describe`), cached until it reconnects: the skill pack says how to
 // drive Windows, this says which Windows it is.
 export const DeviceFactsSchema = z.object({
@@ -123,6 +138,10 @@ export const DeviceFactsSchema = z.object({
     // host-reach.ts). Said by the environment that owns those settings (Windows' native side, a Linux host), never by a
     // WSL distro. Absent from an agent older than the field, and where the settings could not be read.
     reach: HostReachSchema.optional(),
+    // (2026-12-08) Whether an administrator run could happen here for the sandbox on this link (AdminRunsFactsSchema).
+    // Said by Windows' own side alone, where remoted's service status was read; absent from an agent older than the
+    // field and where it could not be read, which leaves the run to the device to refuse after the card, as before.
+    adminRuns: AdminRunsFactsSchema.optional(),
 });
 export type DeviceFacts = z.infer<typeof DeviceFactsSchema>;
 

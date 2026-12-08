@@ -4,9 +4,9 @@
 // machine's time. Both read the package's own bunfig.toml (preload, ignore patterns) from the working directory.
 // `*.eval.test.*` files spend real model allowance: neither run sees them, and only `suites --manual <filter>` runs them.
 import { execFileSync, spawn } from "node:child_process";
-import { existsSync, globSync, mkdirSync, mkdtempSync, readFileSync, rmSync, symlinkSync, writeFileSync } from "node:fs";
+import { accessSync, constants, existsSync, globSync, mkdirSync, mkdtempSync, readFileSync, rmSync, symlinkSync, writeFileSync } from "node:fs";
 import { homedir, tmpdir } from "node:os";
-import { join } from "node:path";
+import { dirname, join } from "node:path";
 import { timingArgs } from "../src/timings.ts";
 import { INTEGRATION_MARKERS, INTEGRATION_NAME, MANUAL_MARKERS, MANUAL_NAME, STOOD_DOWN_FILE, SUITE_TIMEOUTS } from "../../constants/src/test-suites.mjs";
 import { junitFile, SOURCE_CONDITION } from "../../scripts/verify/failure-units.mjs";
@@ -94,6 +94,30 @@ const gitIgnoredDirs = () => {
         return [];
     }
 };
+
+// The bun the runs use: the nearest node_modules/.bin/bun from the package up, its own pin and then the workspace
+// root's (the lockfile's), the order `pnpm test` puts them first on PATH in. PATH's bun is only for a tree without one.
+// A bare `suites` or `node_modules/.bin/suites` otherwise ran whatever bun the shell had: a sandbox image's 1.4.3, older
+// than the lockfile's 1.4.5, failed every DOM suite in jsdom's EventTarget (2026-12). Windows keeps PATH's: pnpm's
+// extensionless shim there is a shell script, which it cannot start.
+const installedBun = () => {
+    if (process.platform === "win32") {
+        return "bun";
+    }
+    for (let dir = process.cwd(); ; dir = dirname(dir)) {
+        const bin = join(dir, "node_modules", ".bin", "bun");
+        try {
+            accessSync(bin, constants.X_OK);
+            return bin;
+        } catch {
+            // allow(silent-catch): no executable bun installed at this level; the next one up, or PATH's
+        }
+        if (dirname(dir) === dir) {
+            return "bun";
+        }
+    }
+};
+const BUN = installedBun();
 
 const IGNORES = [...new Set([...BUILD_OUTPUT_GLOBS, ...bunfigIgnores(), ...gitIgnoredDirs()])];
 const ignoreArgs = (globs) => globs.flatMap((glob) => ["--path-ignore-patterns", glob]);
@@ -222,7 +246,7 @@ const run = async (extra, selection, files, timeoutMs, kind) => {
     const timings = kind === "watch" ? [] : timingArgs(process.env.TEST_TIMINGS_DIR, packageName, kind);
     try {
         const child = spawn(
-            "bun",
+            BUN,
             ["test", `--conditions=${SOURCE_CONDITION}`, "--isolate", "--pass-with-no-tests", ...timings, ...flags, ...parallel, ...extra, ...selection],
             {
                 stdio: readOutput ? ["inherit", "pipe", "pipe"] : "inherit",

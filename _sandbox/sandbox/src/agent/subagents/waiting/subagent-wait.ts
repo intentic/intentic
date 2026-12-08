@@ -10,7 +10,7 @@ import { isHomeConversationId } from "@intentic/sandbox-contract/ids/conversatio
 import { z } from "zod";
 import { type ChildRehome, type ChildSpawnAsk, type ChildSupervisor, type OwnLane, spawnedNote } from "../children.js";
 import { workspacePaths } from "./workspace-paths.js";
-import type { ChildResultDoor } from "../child-records.js";
+import { type ChildResultDoor, resultTaken } from "../child-records.js";
 import { ResultSchemaSchema, ResultValueSchema, resultValidator } from "../child-result.js";
 import { HALF_A_MOVE } from "../child-words.js";
 import { SETTLE_WORDS } from "../child-held.js";
@@ -183,12 +183,7 @@ const resultTool = (door: ChildResultDoor) =>
             if (!parsed.success) {
                 return answer({ ok: false, message: "The value must be JSON." });
             }
-            const taken = door.take(parsed.data);
-            return answer(
-                "value" in taken
-                    ? { ok: true, note: "Recorded: your parent receives this value with your report. End your turn with a short report." }
-                    : { ok: false, message: `Not recorded, it does not match the schema: ${taken.error}` },
-            );
+            return answer(resultTaken(door.take(parsed.data)));
         },
         { annotations: toolAnnotations("write") },
     );

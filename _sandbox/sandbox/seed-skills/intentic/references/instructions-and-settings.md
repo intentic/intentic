@@ -46,7 +46,8 @@ exactly as a custom sandbox prompt does; empty or missing falls back to the sand
 `/root/.claude/skills/intentic/references/roles-and-models.md`.
 
 **Skills.** The owner's own are stored in `.intentic/config/skills/` and switched on as copies in
-`/work/.agents/skills/` (Claude reads them through `/work/.claude/skills`, one link to that folder), managed on
+`/work/.agents/skills/` (Claude reads them through `/work/.claude/skills`, one link to that folder, and each is linked
+into `/root/.claude/skills/` too, so every skill's file reads at one path), managed on
 Sandbox ▸ Agent ▸ Instructions, **Skills**. That list shows every skill as a name on a labelled shelf: the owner's own
 (and files dropped into the loaded folder) first, then each role's kit, then what connections, extensions and the image
 brought, grouped by where they came from. Pressing one opens its page in the side panel beside Settings (a sheet on a

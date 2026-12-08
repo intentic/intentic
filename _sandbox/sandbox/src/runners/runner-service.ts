@@ -25,7 +25,7 @@ import { machineFacts } from "./machine-facts.js";
 import type { RemoteTurns } from "./held-turns/remote-turns.js";
 import type { RunnerIdentity } from "./runner-identity.js";
 import { keepRunnerPresentation } from "./naming/runner-presentation.js";
-import { DISPATCHED_CHILD_NOTES } from "./held-turns/dispatched-child-notes.js";
+import { fileDispatchedChild } from "./held-turns/dispatched-child-notes.js";
 import { filePresentationStore } from "../system/presentation/presentation-store.js";
 import { runnerFeed } from "./live/runner-live-doors.js";
 import { type RunnerCardStops, runnerLiveDeps } from "./live/runner-live-wiring.js";
@@ -128,10 +128,8 @@ async function* runHeldTurn(services: Services, input: RunnerTurn): AsyncGenerat
     }
     // A path resolving outside the workspace is an attempt, not an attachment; the whole turn is refused.
     await materializeFiles(services.workspace.root, input.attachments);
-    if (input.childNote !== undefined) {
-        // Read as the turn is planned (child-preamble.ts): this runner has no record of the child to write it from.
-        services.conversations.holdings(DISPATCHED_CHILD_NOTES).hold(input.conversationId, input.conversationId, input.childNote);
-    }
+    // Read as the turn is planned (child-preamble.ts, harness-servers.ts): this runner has no record of the child.
+    fileDispatchedChild(services.conversations, input);
     const followed = services.remoteTurns.start(input.conversationId, async function* (signal) {
         // The parent's own `begin` already judged who sent it; this mirror reopens for whatever the parent dispatched.
         await services.agents.clearArchived([input.conversationId]);

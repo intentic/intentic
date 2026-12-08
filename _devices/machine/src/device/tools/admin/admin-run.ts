@@ -55,13 +55,36 @@ const SET_UP_ONCE = `The owner does that once from this device's Remote access s
 // Said wherever the agent might reach for Windows' own prompt instead.
 const NOT_RUNAS = `Raising Windows' own prompt instead (Start-Process -Verb RunAs) waits for someone at this computer to click it and hands no output back.`;
 
+// The reasons this agent can see before a run, from the service's status (admin-ready.ts), as well as after one.
+export type AdminOwnerStepReason = "not-installed" | "outdated" | "untrusted";
+
+/**
+ * Why no administrator run can happen here until the owner sets the service up (again), and how: the same words whether
+ * the run was refused (after "Not run: ") or describe and the sandbox say it before one is asked for. Pure.
+ */
+export const adminOwnerStep = (reason: AdminOwnerStepReason): string => {
+    switch (reason) {
+        case "not-installed":
+            return `Running as administrator here goes through Intentic's lock screen and admin prompts service, which is not set up on this computer. ${SET_UP_ONCE} ${NOT_RUNAS}`;
+        case "outdated":
+            return `The lock screen and admin prompts service on this computer is older than administrator runs, so it must be set up again. ${SET_UP_ONCE}`;
+        default:
+            return `The lock screen and admin prompts service on this computer was set up before administrator runs were signed, or from another sandbox, so it does not know this sandbox's key. ${SET_UP_ONCE}`;
+    }
+};
+
+const notRunBecause = (reason: AdminOwnerStepReason): string => {
+    const step = adminOwnerStep(reason);
+    return `Not run: ${step.charAt(0).toLowerCase()}${step.slice(1)}`;
+};
+
 /** What the agent reads when the command did not run as administrator, by the reason remoted gave. Pure. */
 export const adminRunFailure = (status: Extract<AdminRunStatus, { ran: false }>): string => {
     switch (status.reason) {
         case "not-installed":
-            return `Not run: running as administrator here goes through Intentic's lock screen and admin prompts service, which is not set up on this computer. ${SET_UP_ONCE} ${NOT_RUNAS}`;
         case "outdated":
-            return `Not run: the lock screen and admin prompts service on this computer is older than administrator runs, so it must be set up again. ${SET_UP_ONCE}`;
+        case "untrusted":
+            return notRunBecause(status.reason);
         case "not-running":
             return `Not run: the lock screen and admin prompts service is installed on this computer, but its helper is not running in this session (${status.error}). Ask the owner to check it in this device's Remote access section.`;
         case "nobody-signed-in":
@@ -70,8 +93,6 @@ export const adminRunFailure = (status: Extract<AdminRunStatus, { ran: false }>)
             return `Not run: the account signed in on this computer is not an administrator, so there are no administrator rights to run it with.`;
         case "not-windows":
             return `Not run: running as administrator is for Windows computers only.`;
-        case "untrusted":
-            return `Not run: the lock screen and admin prompts service on this computer was set up before administrator runs were signed, or from another sandbox, so it does not know this sandbox's key. ${SET_UP_ONCE}`;
         case "refused":
             return `Not run: the service on this computer refused it (${status.error}). Do not retry it with a different spelling; tell the owner.`;
         default:

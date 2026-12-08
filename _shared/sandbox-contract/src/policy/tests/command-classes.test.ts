@@ -151,6 +151,73 @@ describe("system.destructive", () => {
         expect(classify("dd if=/dev/sda of=/backup/disk.img bs=4M")).not.toContain("system.destructive");
     });
 
+    test.each([
+        "dd if=/dev/urandom of=/dev/shm/r bs=1M count=64",
+        "dd if=/dev/zero of=/dev/null bs=1M count=100",
+        "dd if=/dev/sda of=/dev/null bs=1M",
+        "dd if=big.bin of=/dev/zero",
+        "dd if=disk.img of=/dev/stdout | gzip > disk.img.gz",
+        "dd if=disk.img of=/dev/stderr",
+        "dd if=disk.img of=/dev/fd/1",
+        "dd if=/dev/zero of=/dev/tty count=1",
+        "dd if=/dev/zero of='/dev/shm/scratch' bs=4k",
+        "shred -u /dev/shm/scratch",
+    ])("writing to a /dev name that is no disk is not wiping one: %s", (command) => {
+        for (const locus of ["sandbox", "device"] as const) {
+            expect(classify(command, { locus })).not.toContain("system.destructive");
+        }
+    });
+
+    test.each([
+        "dd if=/dev/zero of=/dev/sdb bs=1M",
+        "dd if=image.iso of=/dev/nvme0n1 bs=4M status=progress",
+        "dd if=/dev/zero of=/dev/vda",
+        "dd if=sd.img of=/dev/mmcblk0",
+        "dd if=/dev/zero of=/dev/disk/by-id/usb-SanDisk_Ultra-0:0",
+        "dd if=/dev/zero of=/dev/disk2",
+        'dd if=/dev/zero of="/dev/sda"',
+        "dd if=/dev/zero of=/dev/mapper/vg0-root",
+        "shred -n 1 /dev/nvme0n1",
+    ])("writing to a disk is still wiping one: %s", (command) => {
+        for (const locus of ["sandbox", "device"] as const) {
+            expect(classify(command, { locus })).toContain("system.destructive");
+        }
+    });
+
+    // 2026-12-08: a script that only wrote a Dockerfile was carded as deleting a root, its `rm -rf … \` continuation's
+    // backslash read as Windows' drive root.
+    const DEEPER = "rm -rf /root/.cache/ms-playwright/chromium_headless_shell-*";
+    const dockerfileScript = (continuation: string): string =>
+        [
+            "const dockerfile = `FROM mcr.microsoft.com/playwright:v1.49.0-noble",
+            `RUN npx playwright install chromium ${continuation}`,
+            ` && ${DEEPER} ${continuation}`,
+            " && npm cache clean --force`;",
+            'writeFileSync("Dockerfile", dockerfile);',
+        ].join("\n");
+
+    test.each([DEEPER, `${DEEPER} \\\n && echo done`, "rm -rf /tmp/build \\\n  /tmp/other", dockerfileScript("\\"), dockerfileScript("\\\\")])(
+        "a path below a root, or a line continuation after one, deletes no root in the sandbox: %s",
+        (command) => {
+            expect(classify(command, { locus: "sandbox" })).not.toContain("system.destructive");
+        },
+    );
+
+    test("a bare root still is, a continued line's operand and a device's backslash root included", () => {
+        expect(classify(DEEPER, { locus: "device" })).not.toContain("system.destructive");
+        for (const command of ["rm -rf /root", "rm -rf /root/", "rm -rf /root/*"]) {
+            expect(classify(command, { locus: "device" }), command).toContain("system.destructive");
+        }
+        for (const command of ["rm -rf /", "rm -rf /tmp/x \\\n  /", "rm -rf \\\n  /*"]) {
+            for (const locus of ["sandbox", "device"] as const) {
+                expect(classify(command, { locus }), `${locus}: ${command}`).toContain("system.destructive");
+            }
+        }
+        // PowerShell's rm reads a lone backslash as the drive's root; only a device runs it.
+        expect(classify("rm -r -fo \\", { locus: "device" })).toContain("system.destructive");
+        expect(classify("rm -r -fo \\", { locus: "sandbox" })).not.toContain("system.destructive");
+    });
+
     test("a recursive delete aimed at a root is more than files.destructive", () => {
         for (const command of [
             "rm -rf /",

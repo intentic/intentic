@@ -1,5 +1,7 @@
+import { isRecord } from "@intentic/base/escape";
 import type { DeviceScopes } from "@intentic/sandbox-contract/schemas/capabilities";
 import {
+    CI_FLEET_STATUS_COMMAND,
     CI_RUNNER_LOG_TAIL_DEFAULT,
     CI_RUNNER_LOG_TAIL_MAX,
     CiRunnerNameSchema,
@@ -8,15 +10,17 @@ import {
     CiRunnerRemoveArgsSchema,
 } from "@intentic/sandbox-contract/schemas/ci-fleet";
 import { type McpTool, textResult, tool } from "@intentic/sandbox-contract/peer-mcp-server";
-import { z } from "zod";
+import { toJSONSchema, z } from "zod";
 import { askFleet } from "../../../ci-fleet/client.js";
 import { readFleet } from "../../../ci-fleet/fleet.js";
+import { listDistros } from "../../../environments/wsl.js";
 import { assertScope } from "../../policy.js";
 
 /* THE SELF-HOSTED CI RUNNERS ON THIS COMPUTER (schemas/ci-fleet.ts), for the Pipelines view's Runners section and an
    agent fixing a runner the CI fix loop blamed: read here, as this account, and driven through the root fleet service
    (ci-fleet/fleet-service.ts), which alone may start a system unit or register a runner. Linux only: the runners are systemd
-   units. Every tool needs "Run commands", the switch a `systemctl` typed here would need. */
+   units, and a Windows computer's are its WSL distro's (onWindowsSide, below). Every tool needs "Run commands", the switch
+   a `systemctl` typed here would need. */
 
 // What each ask of the service may take: a unit op waits on the runner's own 30-second shutdown, a registration
 // downloads and configures a runner (ci-fleet/register.ts bounds its steps well inside this).
@@ -48,7 +52,7 @@ const said = async (request: Parameters<typeof askFleet>[0], timeoutMs: number, 
 
 const NAME = CiRunnerNameSchema.describe("The runner's name, from ci_runners.");
 
-export const ciRunnerTools = (): McpTool<DeviceScopes>[] => [
+const linuxTools = (): McpTool<DeviceScopes>[] => [
     tool({
         name: "ci_runners",
         description:
@@ -98,3 +102,62 @@ export const ciRunnerTools = (): McpTool<DeviceScopes>[] => [
         run: async (args, scopes) => textResult(await said({ verb: "deregister", args }, OP_MS, scopes)),
     }),
 ];
+
+const spokenList = (items: readonly string[]): string => (items.length <= 1 ? (items[0] ?? "") : `${items.slice(0, -1).join(", ")} and ${items.at(-1) ?? ""}`);
+
+/* ON A WINDOWS COMPUTER THE RUNNERS ARE A DISTRO'S (2026-12-08). Its runners are systemd units inside a WSL distro, and
+   only that distro's own agent reads or drives them. The sandbox sends a ci_runner call to a Windows card's connected
+   distro by itself (hosts/host-call-route.ts in _sandbox/sandbox), so the Windows side lists the tools with an `in` to
+   pick one when several are connected, and answers one itself only when none of them is: with this computer's distros
+   and the run_command that reads the same fleet through it. Before, it said "ask that side of this computer" to an agent
+   none of whose tools could (6 calls in 5 conversations on omen in two weeks). */
+
+const IN = z
+    .string()
+    .min(1)
+    .describe('Which of this computer\'s WSL distros holds the runners, as "wsl:<distro>": needed only when more than one of them has its agent connected.');
+const IN_JSON = (({ $schema: _dialect, ...schema }) => schema)(toJSONSchema(IN, { io: "input" }));
+const InArgsSchema = z.looseObject({ in: IN.optional() });
+
+const WINDOWS_NOTE =
+    "On this Windows computer the runners live in a WSL distro: the sandbox sends the call to that distro's own agent, the one connected or the one `in` names.";
+
+/** What the Windows side answers a ci_runner call that reached it: none of its distros' agents took it. Exported for its test. */
+export const windowsRunnersAnswer = (name: string, distros: readonly string[] | undefined, named: string | undefined): string => {
+    const asked = named === undefined ? "" : ` (in: "${named}")`;
+    const where =
+        `This is the Windows side of this computer, and ${name}${asked} reached it because none of its WSL distros has its agent connected to the sandbox: ` +
+        "the runners are systemd units inside a distro, and only that distro's own agent answers the ci_runner tools.";
+    if (distros === undefined) {
+        return `${where} WSL did not list its distros here (wsl -l -q failed); with run_command and in: "wsl:<distro>", \`${CI_FLEET_STATUS_COMMAND}\` prints what ${name} would.`;
+    }
+    if (distros.length === 0) {
+        return `${where} This computer has no WSL distro of its own (wsl -l -q), so there are no runners on it to read.`;
+    }
+    const first = distros[0] ?? "";
+    const others = distros.length === 1 ? "" : ` (or another of them: ${spokenList(distros.slice(1))})`;
+    return (
+        `${where} This computer's distros are ${spokenList(distros)}. Read the runners through this side instead: run_command with ` +
+        `in: "wsl:${first}"${others} and the command \`${CI_FLEET_STATUS_COMMAND}\` prints what ci_runners would. ` +
+        "Starting, stopping or reading a runner's logs needs that distro's agent connected."
+    );
+};
+
+// One runner tool as the Windows side lists it: the same arguments and an `in`, answered with where the runners are.
+const onWindowsSide = (each: McpTool<DeviceScopes>): McpTool<DeviceScopes> => {
+    const properties = isRecord(each.inputSchema["properties"]) ? each.inputSchema["properties"] : {};
+    return {
+        ...each,
+        description: `${each.description} ${WINDOWS_NOTE}`,
+        inputSchema: { ...each.inputSchema, properties: { ...properties, in: IN_JSON } },
+        call: async (args, scopes) => {
+            assertScope(scopes, "shell");
+            throw new Error(windowsRunnersAnswer(each.name, await listDistros(), InArgsSchema.safeParse(args).data?.in));
+        },
+    };
+};
+
+/** The runner tools this computer lists: driven here on Linux, and on Windows the same ones taking an `in`, which the
+ *  sandbox reads to send each to a distro. */
+export const ciRunnerTools = (platform: NodeJS.Platform = process.platform): McpTool<DeviceScopes>[] =>
+    platform === "win32" ? linuxTools().map(onWindowsSide) : linuxTools();

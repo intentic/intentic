@@ -7,6 +7,7 @@ import { noteChildWork } from "../../child-verification.js";
 import { noteQueuedReport } from "../queued-reports.js";
 import { waitForChildren, waitForWork, workWaitAnswer } from "../work-wait.js";
 import { memoryFleet } from "../../../../conversations/registry/agents-registry.testing.js";
+import { noteRunnerLink } from "../../../../conversations/actor/subagent-roster.js";
 
 // One fleet's actors, which hold every record the registry under test files.
 const actors = memoryFleet().conversations;
@@ -346,6 +347,17 @@ describe("what a wait that ran out says", () => {
         noteSpawnedChild(actors, "sub-t2", { toolUses: 9, lastTool: "Bash" });
         const second = await waitForWork(actors, "conv-t2", { target: "sub-t2", until: ["finished"], timeoutMs: 20 });
         expect(second.progress?.[0]).toContain("9 tool calls (4 since your last look), last Bash");
+    });
+
+    // 2026-12-08: a child whose runner dropped off read "running 1h · 0 tool calls", its runner's loss said nowhere here.
+    it("for a child whose runner dropped off: how long it has been out of reach and when its turn gives up on it", async () => {
+        opened("conv-t4", "sub-t4");
+        noteRunnerLink(actors, "sub-t4", { runner: "omen", lostAt: Date.now() - 14 * 60_000, givesUpAt: Date.UTC(2026, 11, 8, 15, 2) });
+        const lost = await waitForWork(actors, "conv-t4", { target: "sub-t4", until: ["finished"], timeoutMs: 20 });
+        expect(lost.progress?.[0]).toContain("running 0s · runner omen unreachable 14m; its turn gives up on it at 15:02 UTC unless it reconnects · 0 tool calls");
+        noteRunnerLink(actors, "sub-t4", undefined);
+        const back = await waitForWork(actors, "conv-t4", { target: "sub-t4", until: ["finished"], timeoutMs: 20 });
+        expect(back.progress?.[0]).not.toContain("unreachable");
     });
 
     it("for a child held for room: what holds it, read off its row", async () => {

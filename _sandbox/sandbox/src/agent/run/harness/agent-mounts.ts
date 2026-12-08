@@ -15,7 +15,7 @@ export interface AgentMount {
     readonly owner: string;
     readonly pluginDir: string;
     // Baked into the image (webq, a baked extension's plugin): nothing in /work changes it, so its hooks are outside
-    // the approval the settings-hook gate asks for (guard/settings-hooks.ts says why the rest are not).
+    // the approval the settings-hook gate asks for (guard/hooks/settings-hooks.ts says why the rest are not).
     readonly shipped: boolean;
 }
 

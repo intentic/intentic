@@ -88,6 +88,11 @@ test("a link that fails under the call is a bad gateway, said as what it means f
         code: "BAD_GATEWAY",
         message: `"${FLEET_DEVICE}" dropped its connection while the ci_runner_action call was running (the device went to sleep, lost its network, or its agent restarted). It may or may not have finished there: check before running it again.`,
     });
+    // A read the machine lists as read-only changed nothing, and is said to be safe to make again.
+    await expect(deviceCiRunnerLogs(services, { id: FLEET_DEVICE, name: RUNNER.name })).rejects.toMatchObject({
+        code: "BAD_GATEWAY",
+        message: `"${FLEET_DEVICE}" dropped its connection while the ci_runner_logs call was running (the device went to sleep, lost its network, or its agent restarted). It only reads, so nothing changed there: it is safe to call again once "${FLEET_DEVICE}" is back.`,
+    });
 });
 
 test("a removal mints a removal token for the repository the runner is registered to, and hands it to the machine alone", async () => {

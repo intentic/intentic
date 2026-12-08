@@ -1,6 +1,7 @@
 import { cleanMcpResult, type McpOutputOptions } from "./mcp-output.js";
 import type { HookCallback, HookCallbackMatcher, HookEvent, PostToolUseHookInput } from "@anthropic-ai/claude-agent-sdk";
 import { classifyCommand } from "@intentic/sandbox-contract/policy/command-classes";
+import { DeviceToolArgumentsSchema, DEVICES_SERVER, deviceToolProvenance } from "@intentic/sandbox-contract/policy/devices/device-tool-provenance";
 import { CONTROL_MCP_SERVERS } from "@intentic/sandbox-contract/policy/reserved-servers";
 import { JS_TOOL_NAME } from "../seams/js-tool-names.js";
 import { wrapOutsideContent } from "@intentic/base/outside-text";
@@ -14,6 +15,7 @@ import type { InProcessServer } from "../agent/tools/turn-mounts.js";
 // The exceptions to wrap-by-default are the daemon's own control servers (contract reserved-servers.ts, the `control`
 // subset): none carries content from outside this container, browser servers deliberately excluded. Pinned by the
 // conformance test in outside-results.test.ts, which discovers every mounted server and checks it against that list.
+// Within the outside `devices` server, the tools contract device-tool-provenance.ts names control are exceptions too.
 
 // `mcp__<server>__<tool>`, the SDK's naming for an MCP tool; anything else is a native tool.
 const MCP_TOOL = /^mcp__([^_](?:[^_]|_[^_])*)__/;
@@ -48,6 +50,13 @@ export const outsideSourceOf = (toolName: string, toolInput: unknown): string | 
     const server = mcpServerOf(toolName);
     if (server === undefined || CONTROL_MCP_SERVERS.has(server)) {
         return undefined;
+    }
+    // The one outside server narrowed per tool: a devices tool that answers only the computer's own state is not outside.
+    if (server === DEVICES_SERVER) {
+        const args = DeviceToolArgumentsSchema.safeParse(toolInput);
+        return deviceToolProvenance(toolName.slice(`mcp__${server}__`.length), args.success ? args.data : undefined) === "control"
+            ? undefined
+            : server;
     }
     return server;
 };

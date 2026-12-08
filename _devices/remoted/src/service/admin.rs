@@ -160,6 +160,17 @@ pub fn parse_args(args: &[String]) -> Result<RunArgs, (Option<PathBuf>, String)>
     })
 }
 
+/// `service status`'s line with the sandbox keys pinned for administrator runs (`pinnedKeys`), where the service is
+/// installed: what the machine agent reads to tell the sandbox asking, before any run, whether this service trusts it.
+pub fn with_pinned_keys(mut line: serde_json::Value, keys: &[String]) -> serde_json::Value {
+    if line["installed"] == serde_json::Value::Bool(true)
+        && let Some(fields) = line.as_object_mut()
+    {
+        fields.insert("pinnedKeys".into(), keys.into());
+    }
+    line
+}
+
 /// The status line of a command that ran.
 pub fn status_ran(code: u32) -> String {
     serde_json::json!({ "ran": true, "exitCode": code }).to_string()
@@ -1133,6 +1144,23 @@ mod tests {
             .unwrap_err();
         assert_eq!(again.reason, reason::REFUSED);
         assert_eq!(again.why, "the grant was used already");
+    }
+
+    #[test]
+    fn status_lists_the_pinned_keys_only_where_the_service_is_installed() {
+        let keys = vec!["k1".to_owned(), "k2".to_owned()];
+        let installed = serde_json::json!({ "supported": true, "installed": true, "adminKeys": 2 });
+        assert_eq!(
+            with_pinned_keys(installed, &keys),
+            serde_json::json!({ "supported": true, "installed": true, "adminKeys": 2, "pinnedKeys": ["k1", "k2"] })
+        );
+        let none = serde_json::json!({ "supported": true, "installed": true, "adminKeys": 0 });
+        assert_eq!(
+            with_pinned_keys(none, &[])["pinnedKeys"],
+            serde_json::json!([])
+        );
+        let missing = serde_json::json!({ "supported": true, "installed": false, "trustPq": true });
+        assert_eq!(with_pinned_keys(missing.clone(), &keys), missing);
     }
 
     #[test]

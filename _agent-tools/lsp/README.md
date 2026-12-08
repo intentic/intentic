@@ -20,6 +20,7 @@ flowchart LR
 - A file of a Vue package (one whose `typecheck` script runs `vue-tsc`) is checked by that package's own `vue-tsc`, over the files asked about and the package's files that import them directly, found in an import graph of the package (relative imports and the tsconfig's `paths`, static and dynamic, `.vue` script blocks included, followed into sibling libraries; cached by mtime under `<package>/.cache/lsp-changed/`). The run reads a temporary `tsconfig.lsp-changed.<pid>.json` there that extends the package's own and lists only those files and its ambient declarations, removed when it ends; the heavy-command table queues it in a lane of its own by that name. Errors in those files are the answer; errors in the files they import are counted, not listed. A `.d.ts`, a tsconfig, a `package.json`, or a file more than 300 of the package's files import at some depth is refused: only the full check answers for what it reaches, and the message leaves that to CI, naming the full command for whoever is asked to run it. Measured on `_editor/web` (2026-10-27): 5-55 s and 1.0-3.9 GiB on an idle machine, against the full check's 418-571 s and 6.8 GB; queued behind other conversations' checks, short of memory, the scoped run took 10-30 minutes the same day.
 - `lsp diag --changed` checks every file changed since the branch left `main` (its merge base, else HEAD), untracked files included, each package by its own checker. `lsp diag --from <package> <file...>` checks other packages' files through one Vue package's importers of them, for the end-of-turn check's dependents.
 - The daemon's post-edit hook imports `./client`, where concurrent asks for one project pool into a single compiler run. In the sandbox the CLI is on `PATH` and the `lspTools` setting decides whether agents get its skill.
+- The two callers bound a compiler run differently. The post-edit hook holds an edit until the check answers, so a run there that has not answered in 30 s is refused. The CLI was asked for its verdict: in a sandbox it starts each run behind the heavy-command queue (`queue-run`, a lane of its own, two at once, the memory gate first) and gives it 30 minutes, waits included. The native compiler over `_sandbox/sandbox` took 13-16 s and 5.6-6.8 GiB (2026-12-08), and under the old 30 s limit a host short of memory refused it in 9 conversations in two weeks. What the queue says while it waits goes to stderr.
 
 ## Usage
 
@@ -35,6 +36,7 @@ lsp diag --changed
 - [src/rename.ts](src/rename.ts) — symbol anchoring and the language-server rename.
 - [src/checker.ts](src/checker.ts) — one compiler run per project, and when it refuses.
 - [src/client.ts](src/client.ts) — `diagnose`, the pooled entry point the sandbox hook uses.
+- [src/queue.ts](src/queue.ts) — the heavy-command queue the CLI's compiler runs start behind.
 - [src/report.ts](src/report.ts) — parsing compiler output into diagnostics and refusals.
 - [src/vue-check.ts](src/vue-check.ts) — a Vue package's changed-files check: what it covers, when it refuses, the run.
 

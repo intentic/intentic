@@ -34,6 +34,29 @@ export interface CheckPlacement {
     readonly enter: (command: string, args: readonly string[]) => { readonly command: string; readonly args: readonly string[] };
 }
 
+// How one compiler run is bounded, which only its caller can say: the post-edit hook holds an edit until the check
+// answers, while `lsp diag` was asked for its verdict and waits its turn for one.
+export interface RunLimits {
+    // How long the run may take, a queued run's wait included, before it is killed and refused.
+    readonly timeoutMs?: number;
+    // The sandbox's heavy-command queue the run starts behind (queue.ts).
+    readonly queue?: QueuedRun | undefined;
+}
+
+export interface QueuedRun {
+    // What the compiler's own command line follows: queue-run, then its flags and its `--`.
+    readonly command: string;
+    readonly args: readonly string[];
+    // Where what the queue says while the run waits goes, as it says it.
+    readonly say: (text: string) => void;
+}
+
+// What queue-run exits with when it did not start the command at all (memory-room's floor, heavy-rules.cjs
+// QUEUE_SKIPPED_EXIT_CODE): no verdict, and not a compiler crash either.
+const NOT_STARTED = 75;
+
+// The post-edit hook's limit, the default: every edit waits on the run, so one that has not answered by then is refused
+// rather than held.
 const RUN_TIMEOUT_MS = 30_000;
 
 // TS codes for a module-shape error from an unresolved or shimmed .vue import.
@@ -66,8 +89,49 @@ type RunResult = { readonly output: string; readonly code: 0 | 1 } | { readonly 
 // The head of what a process printed, enough to name a fault without relaying a whole stack.
 const headOf = (text: string): string => text.trim().split("\n").slice(0, 5).join("\n");
 
+interface Launch {
+    readonly command: string;
+    readonly args: readonly string[];
+    readonly cwd: string;
+}
+
+// The command line one run starts: the compiler, entered into a turn's namespace when placed, behind the queue when
+// queued, which starts first in the same directory and becomes the compiler once it lets the run in.
+const launchOf = (exe: string, args: readonly string[], cwd: string, placement: CheckPlacement | undefined, queue: QueuedRun | undefined): Launch => {
+    // Paths are relative to the compiler's cwd; an entered run sets it via `env -C`.
+    const entered = placement?.enter("/usr/bin/env", ["-C", cwd, exe, ...args]);
+    const run: Launch = entered === undefined ? { command: exe, args, cwd } : { ...entered, cwd: process.cwd() };
+    return queue === undefined ? run : { command: queue.command, args: [...queue.args, run.command, ...run.args], cwd: run.cwd };
+};
+
+interface Ended {
+    readonly code: number | null;
+    readonly signal: NodeJS.Signals | null;
+    readonly timedOut: boolean;
+    readonly output: string;
+    readonly stderr: string;
+}
+
+// What a run that ended said: the compiler's verdict, or a fault that is none.
+const verdictOf = (ended: Ended, timeoutMs: number, queued: boolean): RunResult => {
+    const { code, signal, output, stderr } = ended;
+    if (signal !== null) {
+        return { failure: ended.timedOut ? `the checker did not answer within ${String(Math.round(timeoutMs / 1000))}s` : `the checker was killed by ${signal}` };
+    }
+    if (code === 0 || code === 1) {
+        return { output, code };
+    }
+    if (queued && code === NOT_STARTED) {
+        const why = stderr.trim().split("\n").at(-1) ?? "";
+        return { failure: `the sandbox's queue did not start the checker${why === "" ? "" : `: ${why}`}` };
+    }
+    // A crash (a Go panic exits 2) may have printed part of the program's diagnostics: none of it is a verdict.
+    const said = headOf(stderr) || headOf(output);
+    return { failure: `the checker exited with code ${String(code)}${said === "" ? "" : `: ${said}`}` };
+};
+
 // Runs the compiler to completion at lowered priority, since a check must lose to the control plane under contention.
-const runCompiler = (args: readonly string[], cwd: string, placement: CheckPlacement | undefined): Promise<RunResult> =>
+const runCompiler = (args: readonly string[], cwd: string, placement: CheckPlacement | undefined, limits: RunLimits): Promise<RunResult> =>
     new Promise((settle) => {
         let exe: string;
         try {
@@ -76,11 +140,10 @@ const runCompiler = (args: readonly string[], cwd: string, placement: CheckPlace
             settle({ failure: errorMessage(error) });
             return;
         }
-        // Paths are relative to the compiler's cwd; an entered run sets it via `env -C`.
-        const direct = { command: exe, args, options: { cwd } };
-        const entered = placement === undefined ? undefined : placement.enter("/usr/bin/env", ["-C", cwd, exe, ...args]);
-        const { command, args: argv, options } = entered === undefined ? direct : { ...entered, options: {} };
-        const child = spawn(command, [...argv], { ...options, stdio: ["ignore", "pipe", "pipe"] });
+        const timeoutMs = limits.timeoutMs ?? RUN_TIMEOUT_MS;
+        const { queue } = limits;
+        const launch = launchOf(exe, args, cwd, placement, queue);
+        const child = spawn(launch.command, [...launch.args], { cwd: launch.cwd, stdio: ["ignore", "pipe", "pipe"] });
         if (child.pid !== undefined) {
             try {
                 os.setPriority(child.pid, 10);
@@ -95,29 +158,24 @@ const runCompiler = (args: readonly string[], cwd: string, placement: CheckPlace
         });
         child.stderr.on("data", (chunk: Buffer) => {
             stderr += String(chunk);
+            queue?.say(String(chunk));
         });
         let timedOut = false;
+        // Its pipes are let go too: something it started (queue-run's gate, a shell's child) would hold them open, and the
+        // run would not end until that did.
         const timer = setTimeout(() => {
             timedOut = true;
             child.kill("SIGKILL");
-        }, RUN_TIMEOUT_MS);
+            child.stdout.destroy();
+            child.stderr.destroy();
+        }, timeoutMs);
         child.on("error", (error) => {
             clearTimeout(timer);
             settle({ failure: error.message });
         });
         child.on("close", (code, signal) => {
             clearTimeout(timer);
-            if (signal !== null) {
-                settle({ failure: timedOut ? `the checker did not answer within ${RUN_TIMEOUT_MS / 1000}s` : `the checker was killed by ${signal}` });
-                return;
-            }
-            if (code === 0 || code === 1) {
-                settle({ output, code });
-                return;
-            }
-            // A crash (a Go panic exits 2) may have printed part of the program's diagnostics: none of it is a verdict.
-            const said = headOf(stderr) || headOf(output);
-            settle({ failure: `the checker exited with code ${String(code)}${said === "" ? "" : `: ${said}`}` });
+            settle(verdictOf({ code, signal, timedOut, output, stderr }, timeoutMs, queue !== undefined));
         });
     });
 
@@ -156,10 +214,11 @@ export const checkProject = async (
     tsconfigPath: string | undefined,
     files: readonly string[],
     placement: CheckPlacement | undefined,
+    limits: RunLimits = {},
 ): Promise<DiagReport> => {
     const projectDir = dirname(tsconfigPath ?? files[0] ?? ".");
     const args = tsconfigPath === undefined ? ["--noEmit", "--pretty", "false", ...files] : ["--noEmit", "--pretty", "false", "-p", tsconfigPath];
-    const run = await runCompiler(args, projectDir, placement);
+    const run = await runCompiler(args, projectDir, placement, limits);
     if ("failure" in run) {
         return refusal(files, run.failure);
     }

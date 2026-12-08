@@ -7,6 +7,7 @@ import { withAttachmentNote } from "../../sessions/vocabulary/attachment-note.js
 import { checkpointNote } from "../checkpoints/checkpoint-worktree.js";
 import {
     composeWirePrompt,
+    fencedNote,
     LITERAL_SLASH_NOTE,
     ownCheckoutNote,
     ownCheckoutReminder,
@@ -137,11 +138,22 @@ test("the own-checkout note says whose checkout the root is and who keeps worktr
     );
 
     // Under the worktree header, so it comes back off a stored prompt as a note and never as the user's words.
-    for (const note of [ownCheckoutNote(WORKSPACE_ROOT, true), brief, sharedTreeNote(WORKSPACE_ROOT)]) {
-        const sent = composeWirePrompt([note], "carry on");
+    for (const placed of [ownCheckoutNote(WORKSPACE_ROOT, true), brief, sharedTreeNote(WORKSPACE_ROOT)]) {
+        const sent = composeWirePrompt([placed], "carry on");
         expect(stripTurnPreamble(sent)).toBe("carry on");
-        expect(preambleNotes(sent)).toEqual([note]);
+        expect(preambleNotes(sent)).toEqual([placed]);
     }
+});
+
+// The guidance tells every turn to clone a codebase it studies into `refs/`, and an unfenced checkout binds the shelf
+// writable for it; a fenced sandbox holds it read-only or not at all (turn-sandbox.ts checkoutArgs), so its note says
+// where the clone goes instead.
+test("the fenced note says the shelf is read-only there and where a studied codebase is cloned instead", () => {
+    const fenced = fencedNote(WORKSPACE_ROOT);
+    expect(fenced.title).toBe(WORKTREE_NOTE_TITLE);
+    expect(fenced.text).toContain(`\`${WORKSPACE_ROOT}/refs/\` is read-only here`);
+    expect(fenced.text).toContain("under `$TMPDIR` instead");
+    expect(preambleNotes(composeWirePrompt([fenced], "carry on"))).toEqual([fenced]);
 });
 
 // Stored prompts keep the header the note had when they were sent; retitling it must not leak them back into history.
