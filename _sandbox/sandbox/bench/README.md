@@ -56,7 +56,7 @@ The arms:
   - The volumes matter. Without them, a turn's checkout can't be mounted at `/work`, and its tools name the conversation's own path. Every new chat then misses the prompt cache, and a "hi" cost $0.26 instead of $0.01.
 - **bare-\<version\>.** Claude Code alone, interactive in tmux, as an ordinary user. ADEMark's control is interactive Claude Code, and `--dangerously-skip-permissions` refuses root. Run it once at the version the image bundles, which isolates Intentic's own layer, and once at ADEMark's 2.1.303.
 
-Every model request either arm sends goes through a mitmproxy sidecar running ADEMark's `bench/capture/addon.py`. The only change is that it reads Linux's monotonic clock instead of macOS's. Both arms run on Opus 5.5 at high effort, which is ADEMark's pin.
+Every model request either arm sends goes through a mitmproxy sidecar running ADEMark's `bench/capture/addon.py`. The only change is that it reads Linux's monotonic clock instead of macOS's. Both arms run on Opus 5.5 at high effort, which is ADEMark's pin. Intentic's children run at it too: a spawn that names no effort takes its parent's. Before 2026-12-08 they ran at extra-high whatever the lead ran at, which is most of why the published C1 run was slower and dearer than Claude Code's.
 
 Comparing results with ADEMark's:
 

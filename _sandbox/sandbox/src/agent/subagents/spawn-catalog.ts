@@ -449,10 +449,12 @@ export const spawnBlocked = (
     return `${asked.provider}/${asked.model} is out of allowance${renews}: the records say every connected ${asked.provider} account is at its cap for this model, so a subagent on it would be refused before doing any work.${room}${others}`;
 };
 
-// THE EFFORT A CHILD RUNS AT WHEN ITS SPAWN NAMES NONE: extra-high, where its model offers that level. Left to the
-// runtime's own default, every child ran at medium: on 2026-11-24 none of 45 spawns named one, while children each
-// edited 40 to 80 files, and the parents' own turns ran at extra-high. A model whose catalog does not list the level,
-// or names no levels at all, keeps its own default rather than being sent one it may refuse.
+// THE EFFORT A CHILD RUNS AT WHEN NEITHER ITS SPAWN NOR ITS PARENT'S TURN NAMES ONE: extra-high, where its model offers
+// that level. Left to the runtime's own default, every child ran at medium: on 2026-11-24 none of 45 spawns named one,
+// while children each edited 40 to 80 files, and the parents' own turns ran at extra-high. A child on its parent's own
+// model takes that turn's level first (child-spec.ts onOwnLane): extra-high over a parent's high made the slowest child
+// of an ADEMark C1 fan-out the build's whole lag behind Claude Code. A model whose catalog does not list the level, or
+// names no levels at all, keeps its own default rather than being sent one it may refuse.
 export const CHILD_EFFORT = "xhigh";
 export const withChildEffort = async <T extends { readonly provider: AgentProvider; readonly model: string; readonly effort?: string }>(
     services: Pick<Services, "providerCatalogs">,

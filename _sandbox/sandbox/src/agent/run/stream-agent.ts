@@ -492,7 +492,7 @@ const baseRequestOf = (
 export const maySpawn = <T extends Pick<RoutedTurn, "conversationId" | "outsideWake">>(actors: Pick<Services["conversations"], "holdings">, input: T, depthLimit: number): input is T & { readonly conversationId: string } =>
     input.conversationId !== undefined && input.outsideWake === undefined && spawnDepthOf(actors, input.conversationId) < depthLimit;
 const childrenOf = (services: Services, input: RoutedTurn, cwd: string, depthLimit: number): ChildSupervisor | undefined =>
-    maySpawn(services.conversations, input, depthLimit) ? childSupervisor(services, { conversationId: input.conversationId, cwd, lane: { provider: input.agent, model: input.model } }) : undefined;
+    maySpawn(services.conversations, input, depthLimit) ? childSupervisor(services, { conversationId: input.conversationId, cwd, lane: { provider: input.agent, model: input.model, ...opt("effort", input.effort) } }) : undefined;
 const workflowsOf = (services: Services, input: RoutedTurn, cwd: string, depthLimit: number): ScriptRunDoor | undefined =>
     maySpawn(services.conversations, input, depthLimit) ? scriptRunDoor(services, { conversationId: input.conversationId, cwd }) : undefined;
 

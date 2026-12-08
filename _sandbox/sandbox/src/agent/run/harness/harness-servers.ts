@@ -306,6 +306,8 @@ export const subagentsServerFor = (deps: HarnessServersDeps, { input, context, r
             loading: toolLoadingOf(context.toolHotSet, context.harnessProfile),
             // What a child naming no provider or model runs on, as the spawn's words name it.
             lane: conversationId === undefined ? ownLaneOf(input) : parentLaneOf(deps.agents, conversationId, ownLaneOf(input)),
+            // The words a spawn's `quoteTask` hands each child as they were written.
+            task: input.prompt,
         },
         spawned ? withoutDelegate(toParent) : toParent,
     );

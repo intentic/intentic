@@ -90,13 +90,21 @@ export const onceOnly = (run: () => void): (() => void) => {
    spawn's words said only "name your own": a lead guessed `anthropic` for this sandbox's `claude`, all four of its
    children were refused, and it loaded `providers`, read it and spawned each again, about 0.8 min lost. A spawn now
    takes what it leaves out from the turn that spawns, as Claude Code's own subagents inherit their parent's model, and
-   the spawn's words name that turn's own ids (subagent-wait.ts). A named provider or model still wins. */
+   the spawn's words name that turn's own ids (subagent-wait.ts). A named provider or model still wins.
+   ITS EFFORT TOO (2026-12-08, ADEMark C1). A spawn naming no effort ran at extra-high whatever its parent ran at
+   (spawn-catalog.ts withChildEffort), so a lead asked for high effort, as ADEMark pins it, fanned out to four children at
+   extra-high: those runs wrote 101K to 117K output tokens against Claude Code's 75K to 88K, whose subagents think as
+   hard as their parent, and the slowest child set the build's time. A child on its parent's own model now thinks as
+   hard as that turn; extra-high is left for a turn that named no level. Measured the same day, interleaved, three runs
+   each: 3.8 min and $2.01 at the median against Claude Code's 5.5 min and $3.27, every group passed. */
 
-/** The provider and model the spawning turn runs on: what a spawn naming neither runs on too. */
+/** The provider, model and effort the spawning turn runs on: what a spawn naming none of them runs on too. */
 export interface OwnLane {
     readonly provider: AgentProvider;
     // Undefined where the turn named none: a spawn on its provider must then name one.
     readonly model?: string | undefined;
+    // How hard the turn thinks, where it named a level: a child on the same model thinks as hard (onOwnLane).
+    readonly effort?: string | undefined;
 }
 
 /** A spawn as a door takes it: `provider` and `model` may be left out, for the spawning turn's own. */
@@ -106,8 +114,18 @@ export type ChildSpawnAsk = Omit<ChildSpawnSpec, "provider" | "model"> & {
 };
 
 /** The spawning turn's own lane, as its routed turn names it; undefined for a turn routed nowhere yet. */
-export const ownLaneOf = (turn: { readonly agent?: AgentProvider | undefined; readonly model?: string | undefined }): OwnLane | undefined =>
-    turn.agent === undefined ? undefined : { provider: canonicalProvider(turn.agent), ...opt("model", turn.model === "" ? undefined : turn.model) };
+export const ownLaneOf = (turn: {
+    readonly agent?: AgentProvider | undefined;
+    readonly model?: string | undefined;
+    readonly effort?: string | undefined;
+}): OwnLane | undefined =>
+    turn.agent === undefined
+        ? undefined
+        : {
+              provider: canonicalProvider(turn.agent),
+              ...opt("model", turn.model === "" ? undefined : turn.model),
+              ...opt("effort", turn.effort === "" ? undefined : turn.effort),
+          };
 
 /** The lane a parent's spawns default to: its live turn's, with the model its record keeps where that turn named none
  *  (the registry keeps a provider's last model, agents-registry.ts settingsOf), or the record's alone with no live turn
@@ -119,11 +137,11 @@ export const parentLaneOf = (
 ): OwnLane | undefined => {
     const profile = agents.entry(conversationId)?.profile;
     const recorded = profile === undefined ? undefined : ownLaneOf({ agent: profile.provider, model: profile.model });
-    const turn = live === undefined ? undefined : ownLaneOf({ agent: live.provider, model: live.model });
+    const turn = live === undefined ? undefined : ownLaneOf({ agent: live.provider, model: live.model, effort: live.effort });
     if (turn === undefined) {
         return recorded;
     }
-    return turn.model === undefined && recorded?.provider === turn.provider ? recorded : turn;
+    return turn.model === undefined && recorded?.provider === turn.provider ? { ...recorded, ...opt("effort", turn.effort) } : turn;
 };
 
 // Why a spawn could not be placed on a lane: what it left out is not known, so the parent names it.
@@ -132,7 +150,8 @@ const laneMissingWords = (provider: AgentProvider | undefined): string =>
         ? "Name a provider and a model: this turn's own are not known here. `providers` lists what is connected."
         : `Name a model of ${provider} too: this turn's own is not one of ${provider}'s, or is not known here. \`providers\` lists ${provider}'s models.`;
 
-/** A spawn with what it left out taken from the spawning turn's lane: its provider, and its model on that provider alone. */
+/** A spawn with what it left out taken from the spawning turn's lane: its provider, its model on that provider alone,
+ *  and its effort on that model alone. */
 export const onOwnLane = (ask: ChildSpawnAsk, own: OwnLane | undefined): ChildSpawnSpec | { readonly refused: string } => {
     const provider = ask.provider === undefined ? own?.provider : canonicalProvider(ask.provider);
     // A model is a provider's own word: the turn's model goes with a child only onto the turn's provider.
@@ -140,7 +159,9 @@ export const onOwnLane = (ask: ChildSpawnAsk, own: OwnLane | undefined): ChildSp
     if (provider === undefined || model === undefined) {
         return { refused: laneMissingWords(provider) };
     }
-    return { ...ask, provider, model };
+    // An effort is a model's own word too: the turn's goes with a child only onto the turn's own model.
+    const effort = ask.effort ?? (provider === own?.provider && model === own.model ? own.effort : undefined);
+    return { ...ask, provider, model, ...opt("effort", effort) };
 };
 
 // `provider` and `model` are filled from the spawning turn where a spawn leaves them out (onOwnLane), and required past

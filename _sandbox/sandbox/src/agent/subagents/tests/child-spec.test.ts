@@ -32,6 +32,20 @@ describe("a spawn on its parent's own lane", () => {
         expect(onOwnLane({ prompt: "p" }, { provider: "claude" })).toEqual({ refused: expect.stringContaining("Name a model of claude") });
     });
 
+    /* A lead at high effort fanned out to children at extra-high (2026-12-08, ADEMark C1), which wrote a third more
+       output than Claude Code's subagents, which think as hard as their parent: a child on the turn's model now does. */
+    test("a spawn naming no effort thinks as hard as its parent's turn, on that turn's own model only", () => {
+        const own = { ...OWN, effort: "high" };
+        expect(onOwnLane({ prompt: "p" }, own)).toEqual({ prompt: "p", provider: "claude", model: "claude-opus-5-5", effort: "high" });
+        expect(onOwnLane({ prompt: "p", model: "claude-opus-5-5" }, own)).toMatchObject({ effort: "high" });
+        // A level the spawn names wins; another model, or another provider, takes none of the turn's.
+        expect(onOwnLane({ prompt: "p", effort: "max" }, own)).toMatchObject({ effort: "max" });
+        expect(onOwnLane({ prompt: "p", model: "claude-sonnet-4-6" }, own)).not.toHaveProperty("effort");
+        expect(onOwnLane({ prompt: "p", provider: "codex", model: "gpt-6" }, own)).not.toHaveProperty("effort");
+        // A turn that named no level lends none: the engine's own default for a child decides (spawn-catalog.ts).
+        expect(onOwnLane({ prompt: "p" }, OWN)).not.toHaveProperty("effort");
+    });
+
     test("the parent's lane is its live turn's, with the model its record keeps where that turn named none", () => {
         const agents = { entry: (id: string) => (id === "lead" ? { profile: { provider: "claude", model: "claude-opus-5-5" } } : undefined) };
         expect(parentLaneOf(agents, "lead", { provider: "claude" })).toEqual(OWN);
@@ -41,6 +55,10 @@ describe("a spawn on its parent's own lane", () => {
         expect(parentLaneOf(agents, "lead", undefined)).toEqual(OWN);
         expect(parentLaneOf(agents, "nobody", undefined)).toBeUndefined();
         expect(ownLaneOf({ agent: "claude", model: "" })).toEqual({ provider: "claude" });
+        // The turn's effort rides along, also where the record lends the model.
+        expect(ownLaneOf({ agent: "claude", model: "claude-opus-5-5", effort: "high" })).toEqual({ ...OWN, effort: "high" });
+        expect(ownLaneOf({ agent: "claude", effort: "" })).toEqual({ provider: "claude" });
+        expect(parentLaneOf(agents, "lead", { provider: "claude", effort: "high" })).toEqual({ ...OWN, effort: "high" });
     });
 });
 

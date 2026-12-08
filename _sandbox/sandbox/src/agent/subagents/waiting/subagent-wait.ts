@@ -8,13 +8,12 @@ import { type AgentHarness, AgentHarnessSchema, type AgentProvider, AgentProvide
 import { toolAnnotations } from "@intentic/sandbox-contract/peer-mcp-server";
 import { isHomeConversationId } from "@intentic/sandbox-contract/ids/conversation-ids";
 import { z } from "zod";
-import { type ChildRehome, type ChildSpawnAsk, type ChildSupervisor, type OwnLane, spawnedNote } from "../children.js";
-import { workspacePaths } from "./workspace-paths.js";
+import { type ChildRehome, type ChildSupervisor, type OwnLane, spawnedNote } from "../children.js";
+import { SPAWN_FIELDS, SPAWN_HARNESS_WORDS, type SpawnArgs, spawnArgsOf, spawnAsked, spawnsAsked } from "./spawn-args.js";
 import { type ChildResultDoor, resultTaken } from "../child-records.js";
-import { ResultSchemaSchema, ResultValueSchema, resultValidator } from "../child-result.js";
+import { ResultValueSchema, resultValidator } from "../child-result.js";
 import { HALF_A_MOVE } from "../child-words.js";
 import { SETTLE_WORDS } from "../child-held.js";
-import { AFTER_WORDS } from "../starting/child-after.js";
 import { CHILD_BRIEF_WORDS } from "../starting/child-preamble.js";
 import type { ChildLookups } from "./work-wait.js";
 import { waitTool } from "./wait-tool.js";
@@ -52,6 +51,9 @@ export interface SubagentWaitDeps {
     // The provider and model this turn runs on (child-spec.ts parentLaneOf), which the spawn's words name as what a child
     // naming neither runs on; absent, they ask for both.
     readonly lane?: OwnLane | undefined;
+    // The words that started this turn, which a spawn's `quoteTask` appends to a child's prompt word for word; absent
+    // where the turn has none to quote (a runner's forwarded call), and such a spawn is refused.
+    readonly task?: string | undefined;
 }
 
 // How much of one report a wait hands over whole: its head and its tail, the rest kept behind a retrieval handle.
@@ -96,9 +98,6 @@ const lookupsOf = (deps: SubagentWaitDeps): ChildLookups => ({
     result: (childId) => deps.children?.result(childId),
 });
 
-// The loop a spawn or a move names: the providers listing says each provider's loops (spawn-catalog.ts loopsText), so
-// they are not spelled again in every request (until 2026-11-30 this listed them, about 300 characters, twice).
-const SPAWN_HARNESS_WORDS = "Which agentic loop runs it; left out, the provider's own. `providers` names each provider's loops.";
 
 const KEEP_ANSWERS = {
     kept: "Kept: it keeps running for the person after your turn ends. Give them its address in your reply.",
@@ -155,20 +154,6 @@ const rehomeOf = (args: {
         ? undefined
         : { provider: args.provider, model: args.model, ...opt("harness", args.harness), ...opt("effort", args.effort) };
 
-// Where a spawned child goes by itself when its provider refuses it outright or its allowance is far from reopening.
-const FALLBACKS_FIELD = z
-    .array(z.object({ provider: AgentProviderSchema, model: z.string().min(1) }))
-    .max(4)
-    .optional()
-    .describe("Models it moves to by itself, in order, when its provider refuses it for good; you are told.");
-
-// A result schema a parent names at spawn: any JSON object here, held to the result subset by the spawn itself
-// (child-result.ts resultSchemaFault), where the refusal can say which keyword is out of bounds.
-const SCHEMA_FIELD = z
-    .looseObject({})
-    .optional()
-    .describe("A JSON Schema for a value you want back: it gets a `result` tool of that shape, and wait hands you the value as `result`.");
-
 // The child's own door for its result: the input is the parent's schema itself, so its runtime shows the model the exact
 // shape and the SDK refuses a value that does not match before the handler runs, said back to the model to fix.
 const resultTool = (door: ChildResultDoor) =>
@@ -214,7 +199,8 @@ const settleTool = (children: ChildSupervisor) =>
 // onOwnLane), since a lead told only to "name your own" guessed `anthropic` for `claude` and lost its whole first fan-out;
 // it asks for the spawn before any survey (a lead spent a minute on four commands exploring the sandbox first), for tests
 // in proportion (children wrote 131K output tokens against Claude Code's 86K, briefed to test "every bullet"), and for
-// merging as each child ends, in the order shared files build.
+// merging as each child ends, in the order shared files build. 2026-12-08: it points at `quoteTask`, since a lead copied
+// the person's four items out again as its briefs, the slowest stretch before any child started.
 const ownLaneWords = (own: OwnLane | undefined): string => {
     if (own === undefined) {
         return "Name its `provider` and `model`; `providers` lists them.";
@@ -222,7 +208,8 @@ const ownLaneWords = (own: OwnLane | undefined): string => {
     if (own.model === undefined) {
         return `Left out, \`provider\` is your own, \`${own.provider}\`; name a \`model\`, which \`providers\` lists.`;
     }
-    return `Left out, \`provider\` and \`model\` are your own, \`${own.provider}\` and \`${own.model}\`: name them only for another model, which \`providers\` lists.`;
+    const effort = own.effort === undefined ? "" : ` On it, a child thinks as hard as you, \`${own.effort}\`, unless you name an \`effort\`.`;
+    return `Left out, \`provider\` and \`model\` are your own, \`${own.provider}\` and \`${own.model}\`: name them only for another model, which \`providers\` lists.${effort}`;
 };
 
 const spawnWords = (own: OwnLane | undefined): string =>
@@ -231,84 +218,14 @@ const spawnWords = (own: OwnLane | undefined): string =>
     "edits. Returns its id at once: `wait` on it; if your turn ends first, its report or question wakes this conversation. " +
     `Write a self-contained prompt: it sees none of this conversation. ${CHILD_BRIEF_WORDS} ${ownLaneWords(own)} ` +
     "When the task already names the items, spawn them first, before surveying the repository or the sandbox: each " +
-    "child reads the code it needs. Merge held work as each child finishes; where items share a file, chain them with " +
+    "child reads the code it needs, and `quoteTask` hands it the task's own words for its item. Merge held work as each child finishes; where items share a file, chain them with " +
     "`after` or merge in the order they build on each other.";
-
-// One more child a spawn starts beside the first: its own task, and its own description, folders, provider and model
-// where it names them; every other field is the call's.
-const MORE_CHILD = z.object({
-    prompt: z.string().min(1).describe("Its whole task, self-contained."),
-    description: z.string().max(200).optional(),
-    paths: workspacePaths,
-    provider: AgentProviderSchema.optional(),
-    model: z.string().min(1).optional(),
-});
-
-// The spawn tool's arguments.
-const SPAWN_FIELDS = {
-    prompt: z.string().min(1).describe("The subagent's whole task, self-contained."),
-    description: z.string().max(200).optional().describe("One line naming the task, for the board."),
-    provider: AgentProviderSchema.optional().describe("Which provider serves it; left out, your own."),
-    model: z.string().min(1).optional().describe("One of that provider's models; left out, your own."),
-    harness: AgentHarnessSchema.optional().describe(SPAWN_HARNESS_WORDS),
-    effort: z.string().optional().describe("How hard it thinks; left out, xhigh where offered."),
-    on: z.string().optional().describe('Leave it out for the fleet to place it. A runner, or "here", only when the task needs that machine.'),
-    fallbacks: FALLBACKS_FIELD,
-    schema: SCHEMA_FIELD,
-    after: z.array(z.string().min(1)).max(16).optional().describe(AFTER_WORDS),
-    retryOf: z.string().min(1).optional().describe("The failed or cancelled subagent of yours this one retries."),
-    paths: workspacePaths.describe("The workspace folders its checkout holds (and repository root files), for a fan-out over a large workspace."),
-    freshOf: z
-        .object({
-            conversationId: z.string().min(1).describe("The child whose work it judges."),
-            kind: z.enum(["review", "test"]),
-        })
-        .optional()
-        .describe("A review or test pass on a finished child's work instead of a task, without that child's messages; its edits go into that work."),
-    more: z
-        .array(MORE_CHILD)
-        .min(1)
-        .max(15)
-        .optional()
-        .describe("More children started at once, each on this call's other fields."),
-};
-type SpawnArgs = z.infer<z.ZodObject<typeof SPAWN_FIELDS>>;
-
-// The spawn the tool's arguments ask for, each knob only where named, or why its result schema is no JSON object.
-const spawnAsked = (args: SpawnArgs): ChildSpawnAsk | { readonly refused: string } => {
-    const schema = args.schema === undefined ? undefined : ResultSchemaSchema.safeParse(args.schema);
-    if (schema !== undefined && !schema.success) {
-        return { refused: "The result schema must be a JSON object: a JSON Schema describing the value you want back." };
-    }
-    return {
-        prompt: args.prompt,
-        ...opt("provider", args.provider),
-        ...opt("model", args.model),
-        ...opt("description", args.description),
-        ...opt("harness", args.harness),
-        ...opt("effort", args.effort),
-        ...opt("on", args.on),
-        ...opt("fallbacks", args.fallbacks),
-        ...opt("result", schema?.data === undefined ? undefined : { schema: schema.data }),
-        ...opt("freshOf", args.freshOf),
-        ...opt("after", args.after),
-        ...opt("retryOf", args.retryOf),
-        ...opt("paths", args.paths),
-    };
-};
-
-// Every child one spawn call asks for: the call's own, then each of `more` on the call's fields with its own over them.
-// A retry and a fresh session each name one child, so neither carries over to the rest.
-const spawnsAsked = ({ more, ...first }: SpawnArgs): readonly Omit<SpawnArgs, "more">[] => {
-    const { retryOf: _retry, freshOf: _fresh, ...shared } = first;
-    return [first, ...(more ?? []).map((child) => ({ ...shared, ...Object.fromEntries(Object.entries(child).filter(([, value]) => value !== undefined)) }))];
-};
 
 // One child started, or why not, as the answer names it.
 type SpawnAnswer = { readonly ok: true; readonly child: string; readonly note: string } | { readonly ok: false; readonly message: string };
 
-const spawnOne = async (children: ChildSupervisor, args: Omit<SpawnArgs, "more">): Promise<SpawnAnswer> => {
-    const asked = spawnAsked(args);
+const spawnOne = async (children: ChildSupervisor, args: Omit<SpawnArgs, "more">, task: string | undefined): Promise<SpawnAnswer> => {
+    const asked = spawnAsked(args, task);
     if ("refused" in asked) {
         return { ok: false, message: asked.refused };
     }
@@ -322,12 +239,13 @@ const spawnOne = async (children: ChildSupervisor, args: Omit<SpawnArgs, "more">
 const spawnAll = async (
     children: ChildSupervisor,
     args: SpawnArgs,
+    task: string | undefined,
 ): Promise<SpawnAnswer | { readonly ok: boolean; readonly children: readonly SpawnAnswer[] }> => {
     const asked = spawnsAsked(args);
     if (asked.length === 1) {
-        return spawnOne(children, args);
+        return spawnOne(children, args, task);
     }
-    const started = await Promise.all(asked.map((each) => spawnOne(children, each)));
+    const started = await Promise.all(asked.map((each) => spawnOne(children, each, task)));
     return { ok: started.some((each) => each.ok), children: started };
 };
 
@@ -412,7 +330,7 @@ const spawningTools = (deps: SubagentWaitDeps): ServerTool[] => [
             if (children === undefined) {
                 return answer({ ok: false, message: "This turn cannot spawn agents." });
             }
-            return answer(await spawnAll(children, args));
+            return answer(await spawnAll(children, spawnArgsOf(args), deps.task));
         },
         // Commits a provider's allowance to a new agent, and nothing later gives it back.
         { annotations: toolAnnotations("destructive") },

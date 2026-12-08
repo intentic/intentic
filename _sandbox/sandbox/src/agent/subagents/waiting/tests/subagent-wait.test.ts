@@ -47,13 +47,14 @@ const connect = async (server: McpSdkServerConfigWithInstance): Promise<(method:
         });
 };
 
-const serverWith = (children: ChildSupervisor | undefined, lane?: OwnLane): McpSdkServerConfigWithInstance =>
+const serverWith = (children: ChildSupervisor | undefined, lane?: OwnLane, task?: string): McpSdkServerConfigWithInstance =>
     subagentWaitServer({
         conversationId: "parent",
         conversations: unstubbed<ConversationActors>("conversations", {}),
         signal: new AbortController().signal,
         ...(children === undefined ? {} : { children }),
         lane,
+        task,
     });
 
 const toolNames = async (server: McpSdkServerConfigWithInstance): Promise<readonly string[] | string> => {
@@ -311,12 +312,66 @@ test("spawn's words name the turn's own provider and model, and a spawn naming n
         return (listed.result?.tools as readonly { name: string; description: string }[] | undefined)?.find((tool) => tool.name === "spawn")?.description;
     };
     expect(await descriptionOf({ provider: "claude", model: "claude-opus-5-5" })).toContain("are your own, `claude` and `claude-opus-5-5`");
+    expect(await descriptionOf({ provider: "claude", model: "claude-opus-5-5" })).not.toContain("thinks as hard as you");
+    expect(await descriptionOf({ provider: "claude", model: "claude-opus-5-5", effort: "high" })).toContain("a child thinks as hard as you, `high`");
     expect(await descriptionOf({ provider: "claude" })).toContain("`provider` is your own, `claude`; name a `model`");
     expect(await descriptionOf()).toContain("Name its `provider` and `model`");
 
     const call = await connect(serverWith(children, { provider: "claude", model: "claude-opus-5-5" }));
     await call("tools/call", { name: "spawn", arguments: { prompt: "Port the API", more: [{ prompt: "Port the CLI", provider: "codex", model: "gpt-6" }] } });
     expect(asked).toEqual([{ prompt: "Port the API" }, { prompt: "Port the CLI", provider: "codex", model: "gpt-6" }]);
+});
+
+const recordingSpawns = () => {
+    const asked: ChildSpawnAsk[] = [];
+    const children = unstubbed<ChildSupervisor>("children", {
+        spawn: async (spec) => {
+            asked.push(spec);
+            return { ok: true, id: `sub-${asked.length}` };
+        },
+    });
+    return { asked, children };
+};
+
+/* A lead wrote `"paths": null` into each `more` child and the input check refused its whole four-child call, which it
+   then wrote out again (2026-12-08, ADEMark C1): null in an optional field is that field left out. */
+test("a spawn whose optional fields are null starts its children as if they were left out", async () => {
+    const { asked, children } = recordingSpawns();
+    const call = await connect(serverWith(children, { provider: "claude", model: "claude-opus-5-5" }));
+    const reply = await call("tools/call", {
+        name: "spawn",
+        arguments: { prompt: "W1", description: "rate limit", paths: null, effort: null, more: [{ prompt: "W2", description: "dates", paths: null, model: null }] },
+    });
+    expect(reply.error).toBeUndefined();
+    expect(asked).toEqual([
+        { prompt: "W1", description: "rate limit" },
+        { prompt: "W2", description: "dates" },
+    ]);
+});
+
+/* A lead copied the person's four items out again as its briefs, about 30 s of output before any child started
+   (2026-12-08, ADEMark C1): `quoteTask` appends the turn's own words to each child's prompt instead. */
+test("quoteTask hands every child the words that started the turn, under its own prompt", async () => {
+    const { asked, children } = recordingSpawns();
+    const task = "Ship W1 and W2.\nW1. Rate limiting: a token bucket per key.\nW2. Timezone drift in src/dates.ts.";
+    const call = await connect(serverWith(children, { provider: "claude", model: "claude-opus-5-5" }, task));
+    await call("tools/call", { name: "spawn", arguments: { prompt: "Do W1.", quoteTask: true, more: [{ prompt: "Do W2." }] } });
+    expect(asked.map((spec) => spec.prompt)).toEqual([expect.stringMatching(/^Do W1\.\n\n---\n/), expect.stringMatching(/^Do W2\.\n\n---\n/)]);
+    for (const spec of asked) {
+        expect(spec.prompt).toContain("Your part of it is only what the lines above name");
+        expect(spec.prompt.endsWith(task)).toBe(true);
+    }
+    // Asked for no quote, a prompt goes as written.
+    await call("tools/call", { name: "spawn", arguments: { prompt: "Do W3.", quoteTask: false } });
+    expect(asked.at(-1)?.prompt).toBe("Do W3.");
+});
+
+test("quoteTask on a turn with no words of its own starts nothing and says to write the task out", async () => {
+    const { asked, children } = recordingSpawns();
+    const call = await connect(serverWith(children, { provider: "claude", model: "claude-opus-5-5" }));
+    const reply = await call("tools/call", { name: "spawn", arguments: { prompt: "Do W1.", quoteTask: true } });
+    expect(asked).toEqual([]);
+    expect(reply.result?.content?.[0]?.text).toContain("Write each child's task into its prompt");
 });
 
 // The single-child form answers exactly as it did before `more`.
