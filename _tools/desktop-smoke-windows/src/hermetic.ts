@@ -48,12 +48,20 @@ export const restore = (key: string, value: string | undefined): void => {
  * at sign-in), opens This device for the engine rather than the workspace (lib.rs `opening`), and the launch's check of
  * the workspace page waited out its 30 seconds for a request that was never coming (run 38301566644, after the run
  * before it lost its runner mid-tier). `undefined` names a file that must not exist. */
+/** A roster listing one sandbox and nobody signed in. Since 2026-12-08 a launch last used through the workspace opens it
+ * only where the workspace last listed a sandbox (desktop-app state.rs `opening`), and otherwise This computer's Agents,
+ * so without one the launch's check of the workspace page, and the setups a deep link hands that window, waited out
+ * their time for a page that was never loaded (run 48151107086). */
+export const ROSTER_WITH_A_SANDBOX = JSON.stringify({ sandboxes: [{ id: `smoke-sandbox`, name: `Smoke sandbox`, place: `cloud`, shared: false }] });
+
 export const launchState = (workspaceUrl: string, platformUrl: string): ReadonlyMap<string, string | undefined> =>
     new Map([
         // Settings come before environment defaults in the app, so a developer setting kept across an uninstall would win.
         [`settings.json`, JSON.stringify({ appUrl: workspaceUrl, platformUrl }, undefined, 2)],
         // The face a bare launch opens (state.rs `Face`): the workspace, which is what the launch section checks.
         [`last-face.json`, JSON.stringify(`workspace`)],
+        // A sandbox the workspace last listed, without which that face gives way to This computer's Agents.
+        [`roster.json`, ROSTER_WITH_A_SANDBOX],
         // No sandbox hosted here, so the launch never waits on this PC's engine.
         [`hosts-sandboxes.json`, JSON.stringify(false)],
         // No setup an earlier run left parked: one outranks every other face at launch.
