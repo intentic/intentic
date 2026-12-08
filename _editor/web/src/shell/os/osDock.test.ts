@@ -32,15 +32,15 @@ describe(`dockViewsOf`, () => {
     const agents = { id: `agents`, to: `/s/box/agents`, label: `Agents`, icon: `robot` as const };
     const tiles = [
         agents,
-        { id: `board`, to: `/s/box/board`, label: `Board` },
+        { id: `devices`, to: `/s/box/devices`, label: `Devices` },
         { id: `komodo`, to: `/s/box/ext/komodo/main`, label: `Komodo`, icon: `server` as const },
-        { id: `board`, to: `/board`, label: `Board again` },
+        { id: `devices`, to: `/devices`, label: `Devices again` },
     ];
 
     it(`draws every tile its rail kept, in order and once each, a press into its page`, () => {
         expect(dockViewsOf(tiles, true, agents)).toEqual([
             { key: `agents`, id: `agents`, label: `Agents`, icon: `robot`, spot: `agents` },
-            { key: `board`, id: `board`, label: `Board`, spot: { page: `board` } },
+            { key: `devices`, id: `devices`, label: `Devices`, spot: { page: `devices` } },
             { key: `ext/komodo/main`, id: `komodo`, label: `Komodo`, icon: `server`, spot: { page: `ext/komodo/main` } },
         ]);
     });

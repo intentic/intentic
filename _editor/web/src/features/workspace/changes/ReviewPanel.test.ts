@@ -116,6 +116,10 @@ const landing = (title: string): AgentSummary => ({
     attention: { plan: false, question: false, permission: false, capability: false, credential: false, conflict: false },
 });
 
+// The same entry once its work is in the tree, which is when its commit message is written (the daemon's
+// agents-registry.ts `messageDrafts`). Mid-land the review parks its rescan, so a chip's staging would never be read back.
+const landed = (title: string): AgentSummary => ({ ...landing(title), status: `landed` });
+
 // One line for a commit however it is known: the daemon's word for it (another tab's, or this one's before its run is
 // read) and the run this tab follows say it in the same words, once, in the same place; the run adds only its Stop, and
 // only once it looks stuck. The press spins for it, so the line never draws a second spinner beside it.
@@ -751,7 +755,7 @@ it(`queues a Commit pressed while the lit chip's message is written, and commits
         originAgents: { a1: { title: TITLE, provider: `claude` } },
     });
     const writing = { startedAt: Date.now(), steps: [] };
-    registry.value = [{ ...landing(TITLE), landedMessageDraft: writing }];
+    registry.value = [{ ...landed(TITLE), landedMessageDraft: writing }];
     await answer(tree(false));
     chip(TITLE)?.click();
     await settle();
@@ -774,7 +778,7 @@ it(`queues a Commit pressed while the lit chip's message is written, and commits
     press()?.click();
     await settle();
 
-    registry.value = [{ ...landing(TITLE), landedMessageDraft: { ...writing, outcome: `written` }, landedMessage: { subject: `fix: turn cleanup` } }];
+    registry.value = [{ ...landed(TITLE), landedMessageDraft: { ...writing, outcome: `written` }, landedMessage: { subject: `fix: turn cleanup` } }];
     await settle();
     expect(indexRunStart).toHaveBeenCalledWith(expect.objectContaining({ repo: `root`, op: `commit`, message: `fix: turn cleanup` }));
 });
@@ -786,7 +790,7 @@ it(`drops a queued Commit when the reader types their own message, and says so w
         originAgents: { a1: { title: TITLE, provider: `claude` } },
     };
     const writing = { startedAt: Date.now(), steps: [] };
-    registry.value = [{ ...landing(TITLE), landedMessageDraft: writing }];
+    registry.value = [{ ...landed(TITLE), landedMessageDraft: writing }];
     await answer(staged);
     chip(TITLE)?.click();
     await settle();
@@ -803,7 +807,7 @@ it(`drops a queued Commit when the reader types their own message, and says so w
     await settle();
     buttonNamed(el, `Commit 1`)?.click();
     await settle();
-    registry.value = [{ ...landing(TITLE), landedMessageDraft: { ...writing, outcome: `failed` } }];
+    registry.value = [{ ...landed(TITLE), landedMessageDraft: { ...writing, outcome: `failed` } }];
     await settle();
     expect(buttonNamed(el, `Queued`)).toBeUndefined();
     expect(el.textContent).toContain(`No message was written, so nothing was committed.`);
