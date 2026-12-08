@@ -8,7 +8,7 @@ import { useT } from "@intentic/ui/i18n";
 import { computed } from "vue";
 import { RouterLink, useRouter } from "vue-router";
 import { localHost } from "../../app/environments/localHost";
-import type { ProcessAction } from "../../app/environments/processes/processReport";
+import type { ProcessAction, ProcessReport } from "../../app/environments/processes/processReport";
 import { useFaceProcesses } from "../../models/processes/faceProcesses";
 import ProcessPage from "../../parts/processes/ProcessPage.vue";
 
@@ -24,9 +24,14 @@ const DEVICE_KINDS = new Set([`sandbox-setup`, `pc-setup`, `docker`, `recreate`,
 const devices = computed(() => host.views.find((view) => view.section === `devices`));
 const onDevices = computed(() => report.value !== undefined && report.value.origin === `app` && DEVICE_KINDS.has(report.value.kind) && devices.value !== undefined);
 
-const answer = (act: ProcessAction, need?: string): void => {
-    const current = report.value;
+// `on`: the report the page drew, which outlives the app's list once a finished run is put away (ProcessPage.vue).
+const answer = (act: ProcessAction, need?: string, on?: ProcessReport): void => {
+    const current = report.value ?? on;
     if (current === undefined) {
+        // A page whose run is gone has only its way back.
+        if (act === `dismiss`) {
+            void router.replace(localPath(`files`));
+        }
         return;
     }
     // The sandbox it made, opened where sandboxes are: the reader's own press, so the window takes the workspace.
@@ -43,7 +48,7 @@ const answer = (act: ProcessAction, need?: string): void => {
 </script>
 
 <template>
-    <ProcessPage :report="report" data-local-process @act="answer">
+    <ProcessPage :id="id" :report="report" data-local-process @act="answer">
         <RouterLink v-if="onDevices && devices" :to="`/${devices.path}`" class="w-fit text-xs text-link hover:underline">{{
             t(`processes.page.devices`)
         }}</RouterLink>

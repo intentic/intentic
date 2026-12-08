@@ -14,6 +14,7 @@ import { useSandbox } from "../client/sandbox/useSandbox";
 import { useAgents } from "../models/fleet/useAgents";
 import SandboxSwitcher from "../features/sandbox/gates/SandboxSwitcher.vue";
 import { heldLocalRoster, localRosterAtStart } from "../features/sandbox/gates/localRoster";
+import { relistFromFolder } from "../features/sandbox/gates/switcherPlace";
 import { localRailUnrolled } from "../models/home/masterRail";
 import OtherSandboxes from "../shell/rail/OtherSandboxes.vue";
 import { useRailMorph } from "../shell/rail/railMorph";
@@ -24,7 +25,8 @@ import { railFrame } from "../shell/rail/railFrame";
 import RailTile from "../shell/rail/RailTile.vue";
 import { useFaceProcesses } from "../models/processes/faceProcesses";
 import { LOCAL_PROCESS_PATH, processOnThisComputer } from "../models/processes/processAddress";
-import { type ProcessTile, processTilesOf } from "../models/processes/processTiles";
+import { type ProcessTile, processTilesOf, sandboxesMade, setupSettled } from "../models/processes/processTiles";
+import { switchableSandboxes } from "../models/sandbox/live/roster";
 import ProcessTiles from "../parts/processes/ProcessTiles.vue";
 import { registerBuiltin } from "../workbench/commands/builtinCommands";
 import { useKeybindings } from "../workbench/commands/useKeybindings";
@@ -49,8 +51,9 @@ import { useLocalProject } from "./useLocalProject";
 // THE SHELL OF A DESKTOP WINDOW ON A FOLDER OF THIS COMPUTER: the sandbox shell's rail and page, holding what needs no
 // sandbox and no account, and behaving as the sandbox shell's rail does (2026-11-10, the owner: This computer is viewed
 // as a sandbox is). At the top, This computer's logo (the workspace's own SandboxSwitcher, a door to This computer's own
-// page, Devices, as a sandbox's logo is a door to its settings) and under it the account's other sandboxes folded into
-// the workspace's own cluster (shell/rail/OtherSandboxes.vue), or the add tile while there are none; then Files, the
+// page, Devices, as a sandbox's logo is a door to its settings) and under it the account's other sandboxes, a tile each
+// while there are at most three, else folded into the workspace's own cluster (shell/rail/OtherSandboxes.vue), with the
+// add tile after the tiles or in place of none; then Files, the
 // folder itself, and every other view the app adds (Passwords, localHost.ts); at the foot, the account, the sandbox
 // shell's own control (AccountPanel: Settings open in this window, Sign out leaves it on its folder), or the sign-in
 // before there is one (LocalAccountTile). Where this computer runs agents, the chat stands at the right of every page,
@@ -66,7 +69,7 @@ const route = useRoute();
 const router = useRouter();
 const { user } = useAccount();
 // The folder this window shows, as the editor knows it: the page is drawn anew for each (folderSwitch.ts).
-const { activeSandboxId } = useSandbox();
+const { activeSandboxId, sandboxes } = useSandbox();
 const gridStyle = computed(() => railFrame());
 // INTENTIC OS'S SCREEN (shell/os/osShell.ts): This computer under the same system bar as every sandbox's Space, its rail
 // holding its own sections alone, since the bar lists the sandboxes and lights This computer.
@@ -194,11 +197,31 @@ const tiles = computed<readonly Tile[]>(() => [
 // (local/process/LocalProcess.vue), and is answered here. This folder's own way to a sandbox and Repair keep the tiles above,
 // whose pages say more than the shared one.
 const processes = useFaceProcesses();
-const processTiles = computed(() =>
-    processTilesOf(processes.list.value, (report) => report.kind === `repair` || (report.kind === `folder-setup` && report.folder === localFace()?.path)),
-);
 const processShown = computed(() =>
     route.path.startsWith(`${LOCAL_PROCESS_PATH}/`) ? decodeURIComponent(route.path.slice(LOCAL_PROCESS_PATH.length + 1)) : undefined,
+);
+// A setup that finished for a sandbox this rail already draws is that sandbox's tile, not a second one with its letters and
+// a check (processTiles.ts `setupSettled`), unless its page is the one on screen, whose tile stays lit under the reader.
+const listed = computed(() => new Set(switchableSandboxes(sandboxes.value).map((box) => box.id)));
+const processTiles = computed(() =>
+    processTilesOf(
+        processes.list.value,
+        (report) =>
+            report.kind === `repair` ||
+            (report.kind === `folder-setup` && report.folder === localFace()?.path) ||
+            (report.id !== processShown.value && setupSettled(report, listed.value)),
+    ),
+);
+// A SANDBOX MADE FROM HERE JOINS THE RAIL AS IT REPORTS IN (2026-12-08): its row was on the account's list from Create, with
+// no `lastSeenAt` yet, so no rail drew it, and this window asked for the list only as its rail mounted; the owner made a
+// sandbox here and had to press F5 to see it. Its setup ending (done, or put away by the app once done) asks again.
+watch(
+    () => processes.list.value,
+    (now, before) => {
+        if (sandboxesMade(before ?? [], now).length > 0) {
+            void relistFromFolder();
+        }
+    },
 );
 const openProcess = (tile: ProcessTile): void => {
     if (processShown.value !== tile.id) {

@@ -130,6 +130,43 @@ export const settledSetups = (reports: readonly ProcessReport[], tiled: Readonly
             (tiled.has(report.sandboxId) || report.sandboxId === active),
     );
 
+/**
+ * Whether a run is a setup that finished for a sandbox already among `listed`, the sandboxes this face's rail draws: its
+ * sandbox's tile is the news, so a second tile with the same letters and a check is not (This computer's rail,
+ * local/LocalShell.vue, as `settledSetups` puts them away on Home's).
+ */
+export const setupSettled = (report: ProcessReport, listed: ReadonlySet<string>): boolean =>
+    report.kind === `sandbox-setup` && report.state === `done` && report.sandboxId !== undefined && listed.has(report.sandboxId);
+
+// The runs whose end is a sandbox that was not there before: a sandbox's setup (on this computer or a machine of ours) and
+// a folder's own.
+const MAKES_A_SANDBOX: ReadonlySet<ProcessKind> = new Set([`sandbox-setup`, `folder-setup`]);
+const madeOne = (report: ProcessReport): report is ProcessReport & { readonly sandboxId: string } =>
+    MAKES_A_SANDBOX.has(report.kind) && report.sandboxId !== undefined && report.state === `done`;
+
+/**
+ * The sandboxes a run has just finished making, between two readings of a face's list: its setup turned `done`, or left
+ * the list while done (the app puts a finished run away by itself, processes.rs `DONE_LINGER`). The face asks the
+ * account's list again for them, since a sandbox joins the switcher's list only once it has reported in, and a window
+ * that never asked again drew none of it until a reload (2026-12-08). Pure.
+ */
+export const sandboxesMade = (before: readonly ProcessReport[], now: readonly ProcessReport[]): readonly string[] => {
+    const was = new Map(before.map((report) => [report.id, report]));
+    const still = new Set(now.map((report) => report.id));
+    const made = new Set<string>();
+    for (const report of now) {
+        if (madeOne(report) && was.get(report.id)?.state !== `done`) {
+            made.add(report.sandboxId);
+        }
+    }
+    for (const report of before) {
+        if (madeOne(report) && !still.has(report.id)) {
+            made.add(report.sandboxId);
+        }
+    }
+    return [...made];
+};
+
 /** The sandbox whose own rail is drawn: its platform id, and the slug `ic` knows it by on its machine. */
 export interface RailSandbox {
     readonly id: string | undefined;

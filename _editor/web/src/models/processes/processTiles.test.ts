@@ -1,5 +1,16 @@
 import type { ProcessReport } from "../../app/environments/processes/processReport";
-import { doneElsewhere, foldedOnSandbox, mergeProcesses, processBadgeOf, processTileOf, processTilesOf, sandboxRunOf, settledSetups } from "./processTiles";
+import {
+    doneElsewhere,
+    foldedOnSandbox,
+    mergeProcesses,
+    processBadgeOf,
+    processTileOf,
+    processTilesOf,
+    sandboxesMade,
+    sandboxRunOf,
+    settledSetups,
+    setupSettled,
+} from "./processTiles";
 
 const run = (over: Partial<ProcessReport> = {}): ProcessReport => ({
     id: `sandbox-setup:sbx_7`,
@@ -116,5 +127,36 @@ describe(`a sandbox's own rail`, () => {
         expect(doneElsewhere(update({ state: `running`, subject: `other` }), here)).toBe(false);
         expect(doneElsewhere(update({ state: `failed`, subject: `other` }), here)).toBe(false);
         expect(doneElsewhere(run({ id: `pc-setup:this`, kind: `pc-setup`, state: `done`, subject: undefined, sandboxId: undefined }), here)).toBe(false);
+    });
+});
+
+describe(`a sandbox a run has just made`, () => {
+    it(`is named once its setup turns done, and not again while it stays done`, () => {
+        expect(sandboxesMade([run()], [run({ state: `done` })])).toEqual([`sbx_7`]);
+        expect(sandboxesMade([run({ state: `done` })], [run({ state: `done` })])).toEqual([]);
+    });
+
+    it(`is named when a finished setup leaves the list, the app putting it away by itself`, () => {
+        expect(sandboxesMade([run({ state: `done` })], [])).toEqual([`sbx_7`]);
+    });
+
+    it(`is named for a setup already done when the face first hears the list`, () => {
+        expect(sandboxesMade([], [run({ state: `done` })])).toEqual([`sbx_7`]);
+    });
+
+    it(`counts a folder's own sandbox, and nothing that made none`, () => {
+        const folder = run({ id: `folder-setup:/home/me/shop`, kind: `folder-setup`, state: `done`, sandboxId: `sbx_9` });
+        const sync = run({ id: `sync:sbx_7`, kind: `sync`, state: `done` });
+        expect(sandboxesMade([], [folder, sync])).toEqual([`sbx_9`]);
+        expect(sandboxesMade([run()], [run({ state: `failed` })])).toEqual([]);
+        expect(sandboxesMade([run()], [])).toEqual([]);
+    });
+});
+
+describe(`a finished setup on This computer's rail`, () => {
+    it(`is settled once its sandbox has a tile there, and stands until then`, () => {
+        expect(setupSettled(run({ state: `done` }), new Set([`sbx_7`]))).toBe(true);
+        expect(setupSettled(run({ state: `done` }), new Set())).toBe(false);
+        expect(setupSettled(run(), new Set([`sbx_7`]))).toBe(false);
     });
 });

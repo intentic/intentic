@@ -3,6 +3,10 @@ import { orderedSandboxes } from "./homeFacts";
 
 // THE SANDBOX RAIL'S DOOR TO HOME (shell/rail/OtherSandboxes.vue): the reader's other sandboxes as a cluster of up to
 // three overlapping circles under the switcher. Pure, so the order and the overflow are pinned without a window.
+// A FEW ARE NOT FOLDED (2026-12-08, the owner): one other sandbox drawn as a cluster of one circle read as an avatar, not
+// a place to go. While there are at most `SPREAD_UP_TO` other places, This computer counted where it is one (the
+// workspace in the desktop app), each is a tile of its own under the switcher, as the unrolled rail draws it, and a press
+// goes there; past that they fold into the circles.
 
 export interface OtherBox {
     readonly id: string;
@@ -42,6 +46,11 @@ export interface ClusterSlot {
 }
 
 export interface Cluster {
+    /**
+     * Every other place drawn a tile each, in the rail's order (the reader's own, the one being made last, as the unrolled
+     * rail ends with it), while they are few enough; undefined once they fold into the circles below.
+     */
+    readonly spread: readonly ClusterSlot[] | undefined;
     readonly slots: readonly ClusterSlot[];
     // Boxes folded into the "+n" circle, which takes the last slot's place.
     readonly more: number;
@@ -53,12 +62,18 @@ export interface Cluster {
 
 const CIRCLES = 3;
 
+/** The most other places drawn as tiles of their own before they fold into the circles. */
+const SPREAD_UP_TO = 3;
+
 /** What the cluster draws besides the account's sandboxes: the one being made, and those made while nobody watched. */
 export interface ClusterExtras {
     readonly making?: MakingBox | undefined;
     readonly ready?: ReadonlySet<string> | undefined;
     // Whether a box cannot be reached now; none known, none faded (a folder window reads no sandbox).
     readonly faded?: ((id: string) => boolean) | undefined;
+    // This computer is one of the other places (a sandbox of the workspace, in the desktop app): it counts toward
+    // `SPREAD_UP_TO`, and the caller draws its tile first.
+    readonly thisComputer?: boolean | undefined;
 }
 
 /** The circle's id for the sandbox being made: its row's, or a stand-in while it has none. */
@@ -77,7 +92,7 @@ export const clusterOf = (
     arranged: readonly string[] = [],
     extras: ClusterExtras = {},
 ): Cluster => {
-    const { making, ready, faded } = extras;
+    const { making, ready, faded, thisComputer = false } = extras;
     const listed = orderedSandboxes(
         // The row being made is drawn once, as the sandbox being made, even once the list has it.
         boxes.filter((box) => box.id !== activeId && (making?.id === undefined || box.id !== making.id)),
@@ -99,7 +114,9 @@ export const clusterOf = (
     const others = [...made, ...listed];
     const ranked = others.toSorted((left, right) => rank(left) - rank(right));
     const room = ranked.length > CIRCLES ? CIRCLES - 1 : CIRCLES;
+    const places = others.length + (thisComputer ? 1 : 0);
     return {
+        spread: places <= SPREAD_UP_TO ? [...listed, ...made] : undefined,
         slots: ranked.slice(0, room),
         more: ranked.length - Math.min(room, ranked.length),
         names: others.map((box) => box.name),

@@ -43,6 +43,61 @@ export const processTitle = (report: ProcessReport): string => {
     }
 };
 
+/** What a run that finished well made of things, as the headline of its page: "shop is ready", "Docker is running". */
+export const processDoneTitle = (report: ProcessReport): string => {
+    const name = report.subject ?? ``;
+    switch (report.kind) {
+        case `sandbox-setup`:
+            return name === `` ? t(`processes.done.title.sandboxSetupUnnamed`) : t(`processes.done.title.sandboxSetup`, { name });
+        case `pc-setup`:
+            return t(`processes.done.title.pcSetup`);
+        case `docker`:
+            return t(`processes.done.title.docker`);
+        case `folder-setup`:
+            return t(`processes.done.title.folderSetup`, { name });
+        case `sign-in`:
+            return t(`processes.done.title.signIn`);
+        case `recreate`:
+            switch (recreateMode(report)) {
+                case `update`:
+                    return t(`processes.done.title.recreateUpdate`, { name });
+                case `rollback`:
+                    return t(`processes.done.title.recreateRollback`, { name });
+                default:
+                    return t(`processes.done.title.recreate`, { name });
+            }
+        case `fix`:
+            return t(`processes.done.title.fix`, { name });
+        case `sync`:
+            return t(`processes.done.title.sync`, { name });
+        case `repair`:
+            return t(`processes.done.title.repair`);
+        case `engine-move`:
+            return t(`processes.done.title.engineMove`);
+        case `first-task`:
+            return t(`processes.done.title.firstTask`, { name });
+        case `agent-install`:
+            return t(`processes.done.title.agentInstall`);
+    }
+};
+
+/**
+ * The line under it: where a sandbox it made runs and the one step left, the first task (the app's own setup runs here,
+ * its machine of ours says `step: hosted`, new_sandbox.rs); for anything else, that nothing more is asked.
+ */
+export const processDoneLine = (report: ProcessReport): string => {
+    if (report.kind === `folder-setup`) {
+        return t(`processes.done.line.sandbox`);
+    }
+    if (report.kind !== `sandbox-setup`) {
+        return t(`processes.done.line.other`);
+    }
+    if (report.step === `hosted`) {
+        return t(`processes.done.line.hosted`);
+    }
+    return report.origin === `app` ? t(`processes.done.line.here`) : t(`processes.done.line.sandbox`);
+};
+
 /** What a waiting run waits for, as one line. */
 const waitLine = (report: ProcessReport): string => {
     switch (report.waitingFor) {

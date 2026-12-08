@@ -16256,6 +16256,31 @@
             "stopped": "Zatrzymane",
             "done": "Gotowe"
         },
+        "done": {
+            "title": {
+                "sandboxSetup": "{name} jest gotowy",
+                "sandboxSetupUnnamed": "Twój sandbox jest gotowy",
+                "pcSetup": "Ten komputer jest gotowy",
+                "docker": "Docker działa",
+                "folderSetup": "{name} ma swój sandbox",
+                "signIn": "Jesteś zalogowany",
+                "recreate": "{name} jest przebudowany",
+                "recreateUpdate": "{name} jest aktualny",
+                "recreateRollback": "{name} został przywrócony",
+                "fix": "{name} jest naprawiony",
+                "sync": "{name} jest zsynchronizowany",
+                "repair": "Naprawa zakończona",
+                "engineMove": "Sandboxy zostały przeniesione",
+                "firstTask": "Pierwsze zadanie dla {name} jest wykonane",
+                "agentInstall": "Agent Intentic jest zainstalowany"
+            },
+            "line": {
+                "here": "Działa na tym komputerze. Otwórz go i daj jego agentom pierwsze zadanie.",
+                "hosted": "Działa na maszynie Intentic, w naszej chmurze. Otwórz go i daj jego agentom pierwsze zadanie.",
+                "sandbox": "Otwórz go i daj jego agentom pierwsze zadanie.",
+                "other": "Gotowe. Nic więcej nie jest od Ciebie potrzebne."
+            }
+        },
         "action": {
             "consent": "Kontynuuj",
             "stop": "Zatrzymaj",
@@ -16279,7 +16304,9 @@
         "page": {
             "needs": "O co prosi",
             "failedBecause": "Dlaczego się zatrzymało",
-            "gone": "To się zakończyło.",
+            "goneTitle": "Nic tu już nie działa",
+            "goneLine": "Zakończyło się albo zostało ukryte. Wszystko, co powstało, jest na pasku.",
+            "later": "Nie teraz",
             "meanwhile": "Działa dalej, gdy robisz coś innego. Jego kafelek na pasku pokazuje postęp.",
             "devices": "Wszystkie kroki i dziennik, w Urządzeniach"
         }

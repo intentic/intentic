@@ -16256,6 +16256,31 @@
             "stopped": "Stopped",
             "done": "Done"
         },
+        "done": {
+            "title": {
+                "sandboxSetup": "{name} is ready",
+                "sandboxSetupUnnamed": "Your sandbox is ready",
+                "pcSetup": "This computer is ready",
+                "docker": "Docker is running",
+                "folderSetup": "{name} has its sandbox",
+                "signIn": "You're signed in",
+                "recreate": "{name} is rebuilt",
+                "recreateUpdate": "{name} is up to date",
+                "recreateRollback": "{name} is rolled back",
+                "fix": "{name} is fixed",
+                "sync": "{name} is in sync",
+                "repair": "Repair is done",
+                "engineMove": "Your sandboxes have moved",
+                "firstTask": "{name}'s first task is done",
+                "agentInstall": "Intentic's agent is installed"
+            },
+            "line": {
+                "here": "It runs on this computer. Open it and give its agents a first task.",
+                "hosted": "It runs on an Intentic machine, in our cloud. Open it and give its agents a first task.",
+                "sandbox": "Open it and give its agents a first task.",
+                "other": "Finished. Nothing more is needed from you."
+            }
+        },
         "action": {
             "consent": "Go ahead",
             "stop": "Stop",
@@ -16279,7 +16304,9 @@
         "page": {
             "needs": "What it asks for",
             "failedBecause": "Why it stopped",
-            "gone": "This has ended.",
+            "goneTitle": "Nothing runs here now",
+            "goneLine": "It finished or was put away. Anything it made is on the rail.",
+            "later": "Not now",
             "meanwhile": "It goes on while you do something else. Its tile on the rail shows how far it is.",
             "devices": "Every step and the log, on Devices"
         }

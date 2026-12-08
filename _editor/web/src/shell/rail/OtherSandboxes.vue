@@ -9,27 +9,36 @@
      sandbox is another: its press unrolls that window's rail (local/LocalMasterRail.vue, models/home/masterRail.ts
      `localRailUnrolled`), in the order the workspace last told the app, and its add tile is that window's own add (the
      sign-in first, while nobody is signed in). It asks no sandbox what waits there: a folder window dials no daemon but
-     its folder's. -->
+     its folder's.
+     A FEW ARE TILES (2026-12-08, the owner): at most three other places (models/home/otherSandboxes.ts `SPREAD_UP_TO`), This
+     computer counted in the desktop app's workspace, are each a tile of their own here, as the unrolled rail draws them, a
+     press going there as Alt+1…9 does, then the add tile, since nothing unrolls to reach it; the circles only past three.
+     A single circle under This computer's logo read as someone's avatar rather than the sandbox just made. -->
 <script setup lang="ts">
+import type { ViewBadge } from "@intentic/extension-api";
 import { SandboxLogo, type Tip, ui } from "@intentic/ui";
 import Icon from "@intentic/ui/icon";
 import { useT } from "@intentic/ui/i18n";
 import { computed } from "vue";
-import { RouterLink, useRoute } from "vue-router";
+import { RouterLink, useRoute, useRouter } from "vue-router";
+import { desktopApp, openThisComputer } from "../../app/environments/desktop";
+import TileMark from "../../components/TileMark.vue";
+import { rowPlacement } from "../../features/sandbox/overview/useSandboxPlacement";
 import { useSandbox } from "../../client/sandbox/useSandbox";
 import { fadedPresence, presenceOf } from "../../client/sandbox/wake/sandboxPresence";
 import { recordedUntilListed, useFolderPlace } from "../../features/sandbox/gates/switcherPlace";
 import type { AttentionReading } from "../../models/home/homeFacts";
 import { localRailUnrolled } from "../../models/home/masterRail";
 import { type ClusterSlot, clusterOf, type MakingBox, type OtherBox } from "../../models/home/otherSandboxes";
-import { newSandbox, readNewSandbox, readySandboxes } from "../../features/home/newSandbox/newSandbox";
+import { newSandbox, readNewSandbox, readySandboxes, seenReady } from "../../features/home/newSandbox/newSandbox";
 import { sandboxOrder } from "../../models/home/sandboxOrder";
 import { useHomeAttention } from "../../models/home/useHomeAttention";
 import { switchableSandboxes } from "../../models/sandbox/live/roster";
-import { useRequestAddSandbox, warmAddSandbox } from "../../models/sandbox/addSandbox";
-import { unrolledPath } from "../../models/sandbox/sandboxScreen";
+import { ADD_SANDBOX_HOME_PATH, useRequestAddSandbox, warmAddSandbox } from "../../models/sandbox/addSandbox";
+import { sandboxEntryPath, unrolledPath } from "../../models/sandbox/sandboxScreen";
 import { commandShortcut } from "../../workbench/commands/useCommands";
-import { badgeClass } from "../../workbench/views/viewBadge";
+import { badgeClass, RUNNING_MARK_CLASS } from "../../workbench/views/viewBadge";
+import ViewBadgeChip from "../../workbench/views/ViewBadgeChip.vue";
 
 const t = useT();
 const sandbox = useSandbox();
@@ -67,13 +76,16 @@ const fadedOf = (id: string): boolean => {
     const box = sandbox.sandboxes.value.find((row) => row.id === id);
     return box !== undefined && fadedPresence(presenceOf(box, readings.value.get(id)));
 };
+// THIS COMPUTER, one of the other places in the desktop app's workspace (a folder window stands on it): counted toward the
+// tiles and drawn first among them, as the unrolled rail draws it (features/home/HomeSandboxes.vue).
+const thisComputerOther = !local && desktopApp() !== undefined;
 const cluster = computed(() =>
     clusterOf(
         others.value,
         sandbox.activeSandboxId.value,
         readings.value,
         local ? place.arranged.value : sandboxOrder.value,
-        { making: making.value, ready: local ? undefined : readySandboxes.value, faded: local ? undefined : fadedOf },
+        { making: making.value, ready: local ? undefined : readySandboxes.value, faded: local ? undefined : fadedOf, thisComputer: thisComputerOther },
     ),
 );
 
@@ -147,6 +159,58 @@ const pointOf = (slot: ClusterSlot): string | undefined => {
     }
     return slot.ready === true ? badgeClass({ tone: `info` }) : undefined;
 };
+// A FEW, A TILE EACH: what the cluster's circles wear, in the corners every rail tile wears them (a count or a mark
+// above, the running mark below), and a press that goes there.
+const router = useRouter();
+const tileBadge = (slot: ClusterSlot): ViewBadge | undefined => {
+    if (slot.making === `failed`) {
+        return { mark: `exclamation-circle`, tone: `danger` };
+    }
+    if (slot.making === `asking`) {
+        return { mark: `exclamation-circle`, tone: `warning` };
+    }
+    if (slot.needsYou > 0) {
+        return { count: slot.needsYou };
+    }
+    return slot.ready === true ? { mark: `check`, tone: `info` } : undefined;
+};
+const tileSpins = (slot: ClusterSlot): boolean => slot.making === `running` || slot.making === `opening`;
+// Under its name: how the one being made stands, that one made meanwhile is ready, what waits there, else where it runs.
+const tileNote = (slot: ClusterSlot): string => {
+    if (slot.making !== undefined) {
+        return makingNote.value ?? ``;
+    }
+    if (slot.ready === true) {
+        return t(`home.otherSandboxes.ready`);
+    }
+    if (slot.needsYou > 0) {
+        return t(`home.otherSandboxes.needing`, { count: slot.needsYou }, slot.needsYou);
+    }
+    const row = sandbox.sandboxes.value.find((box) => box.id === slot.id);
+    return row === undefined ? `` : rowPlacement(row).label;
+};
+const tileTip = (slot: ClusterSlot): Tip => ({ title: slot.name, note: tileNote(slot) || undefined });
+const tileLabel = (slot: ClusterSlot): string => [slot.name, tileNote(slot)].filter((part) => part !== ``).join(` · `);
+// The one being made shows its page on Home; a sandbox opens where it was last left, as its Alt digit opens it; in a
+// folder window, the workspace on it, through the app.
+const openSlot = (slot: ClusterSlot): void => {
+    if (slot.making !== undefined) {
+        void router.push(ADD_SANDBOX_HOME_PATH);
+        return;
+    }
+    if (local) {
+        void place.openFromFolder(slot.id);
+        return;
+    }
+    seenReady(slot.id);
+    void router.push(sandboxEntryPath(slot.id));
+};
+const thisComputerTip = computed<Tip>(() => ({
+    title: t(`sandbox.sandboxSwitcher.thisComputer`),
+    note: t(`sandbox.sandboxSwitcher.thisComputerNote`),
+    keys: commandShortcut(`sandbox.thisComputer`),
+}));
+
 const label = computed(() =>
     [
         t(`home.otherSandboxes.label`, { names: cluster.value.names.join(`, `) }),
@@ -159,10 +223,56 @@ const label = computed(() =>
 </script>
 
 <template>
-    <!-- A link to the page in Home's frame in the workspace; a press that unrolls the rail in place in a folder window. -->
+    <!-- A few other places: a tile each, This computer first where it is one of them, then the add tile. -->
+    <template v-if="cluster.spread !== undefined">
+        <button
+            v-if="thisComputerOther"
+            type="button"
+            class="icon-rail-tile ui-row-select ui-row-select-horizontal flex shrink-0 items-center justify-center rounded-lg text-muted hover:text-content"
+            :aria-label="t(`sandbox.sandboxSwitcher.thisComputer`)"
+            v-tooltip.right="thisComputerTip"
+            @click="openThisComputer(`folded`)"
+        >
+            <Icon name="desktop" class="icon-rail-glyph" aria-hidden="true" />
+        </button>
+        <button
+            v-for="slot in cluster.spread"
+            :key="slot.id"
+            type="button"
+            :data-rail-key="`sandbox:${slot.id}`"
+            data-rail-into="sandboxes"
+            class="icon-rail-tile ui-row-select ui-row-select-horizontal relative flex shrink-0 items-center justify-center rounded-lg"
+            :aria-label="tileLabel(slot)"
+            v-tooltip.right="tileTip(slot)"
+            @click="openSlot(slot)"
+        >
+            <span
+                class="icon-rail-picture pointer-events-none flex items-center justify-center overflow-hidden rounded-md"
+                :class="{ 'opacity-40 grayscale': slot.faded }"
+            >
+                <SandboxLogo :image="slot.image" :name="slot.name" class="pointer-events-none rounded-md" />
+            </span>
+            <ViewBadgeChip :badge="tileBadge(slot)" class="icon-rail-mark absolute right-0.5 top-0.5" />
+            <TileMark v-if="tileSpins(slot)" name="spinner" spin :class="[RUNNING_MARK_CLASS, `icon-rail-mark absolute bottom-0.5 right-0.5`]" />
+        </button>
+        <button
+            v-if="sandbox.sandboxes.value.length > 0"
+            type="button"
+            :class="ui.addTile(`icon-rail-tile shrink-0 rounded-lg hover:bg-overlay`)"
+            data-rail-key="rail:add-sandbox"
+            :aria-label="addLabel"
+            v-tooltip.right="addTip"
+            @click="add"
+            @pointerenter="warmAddSandbox"
+            @focus="warmAddSandbox"
+        >
+            <Icon name="box-plus" class="icon-rail-glyph" aria-hidden="true" />
+        </button>
+    </template>
+    <!-- More: a link to the page in Home's frame in the workspace; a press that unrolls the rail in place in a folder window. -->
     <component
         :is="local ? `button` : RouterLink"
-        v-if="cluster.slots.length > 0"
+        v-else-if="cluster.slots.length > 0"
         v-bind="local ? { type: `button` } : { to: home }"
         class="icon-rail-cluster ui-row-select ui-row-select-horizontal flex items-center justify-center rounded-lg"
         data-rail-holds="sandboxes"

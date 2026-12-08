@@ -444,8 +444,8 @@ flowchart LR
   asking for an update, and a recording plays from its bytes over `/workspace/raw` where no media ticket is minted.
   `local/` holds the window's own parts: its shell (`LocalShell.vue`, the sandbox shell's rail from
   `shell/rail/iconRail.css`, behaving as the sandbox shell's rail does: the workspace's own logo (`features/sandbox/gates/SandboxSwitcher.vue`),
-  standing on This computer and a door to its own page as a sandbox's is to its settings, the workspace's cluster of
-  the other sandboxes under it (`shell/rail/OtherSandboxes.vue`), which unrolls the rail onto every sandbox
+  standing on This computer and a door to its own page as a sandbox's is to its settings, the other sandboxes under it
+  (`shell/rail/OtherSandboxes.vue`), a tile each up to three and the workspace's cluster past that, which unrolls the rail onto every sandbox
   (`LocalMasterRail.vue`, the sections in the bookmark `LocalSectionPicker.vue`), all reading `switcherPlace.ts`: the
   account's sandboxes come through the app, so a tile, or its menu's Settings, opens the workspace on that sandbox or
   on its settings, where it is removed or left), Files with the folder menu on the folder's
@@ -1015,7 +1015,9 @@ the rejected alternative: a sign-in is a trip to another tab and back, which an 
 **One view, the rail folded or unrolled** (2026-11-09). Home's frame is no second screen: it is the same shell with the
 sandboxes unrolled along the rail and one sandbox's sections put away in the bookmark at its foot
 (`shell/rail/MasterRail.vue`, `HomeSectionPicker.vue`); folded, the rail wears that sandbox's sections and the other
-sandboxes sit in the cluster under its switcher (`OtherSandboxes.vue`). The address still says which
+sandboxes sit under its switcher (`OtherSandboxes.vue`): a tile each, with the add tile after them, while there are at
+most three other places (This computer counted, in the desktop app; `models/home/otherSandboxes.ts` `SPREAD_UP_TO`), and
+the cluster of circles past that. The address still says which
 (`/home/<sandbox>/<page>` unrolled, `/s/<sandbox>/<page>` folded; `models/home/masterRail.ts`), so Back, a reload and a
 shared link keep the rail as it was. Three rules hold it together (`models/sandbox/sandboxScreen.ts`):
 - **Unrolling and folding keep the page.** "All sandboxes" (the cluster, `Mod+Alt+H`) goes to the same page in the other
@@ -1085,7 +1087,10 @@ app's window to another face, or sent the workspace to `/setup`.)_
     sandbox's rail. This folder's own way to a sandbox and Repair keep theirs on This computer.
 - **The page.** `parts/processes/ProcessPage.vue` is the same page in both faces, headed as Home's new sandbox is: the
   run's face and name with its percent, and one line under them of where it is (its step of how many, what it does,
-  the time left) or what it waits for, in that state's tone:
+  the time left) or what it waits for, in that state's tone. A run that finished well is drawn as an arrival instead:
+  what it made, large, with a check landing on it, a sentence of fact ("shop is ready", `processDoneTitle`), where it
+  runs and the step left, and its Open first. The app drops a finished run from its list a moment later, so the page
+  keeps the last report it heard of a finished run; one it never saw end says nothing runs there and offers Close:
   - On Home it is `/home?process=<id>` (`features/home/HomeProcess.vue`, in `MasterHomeView`), where "Open" selects the
     sandbox in place.
   - On This computer it is `/process/:id` (`local/process/LocalProcess.vue`), where "Open" is the press that takes the
@@ -1096,7 +1101,9 @@ app's window to another face, or sent the workspace to `/setup`.)_
   (`__INTENTIC_DESKTOP__.processes` unset) hears none of this, and its card on This computer stays the place to answer.
 - **A new sandbox from This computer** (`/sandbox-new`, `local/newSandbox/LocalNewSandbox.vue`): Devices' "Set one up"
   and the switcher's "Add a sandbox" make it in that window (`localHost().newSandbox`), on this computer or a machine of
-  ours, rather than in the workspace.
+  ours, rather than in the workspace. Its row has no `lastSeenAt` until it reports in, so no rail draws it until then:
+  the run's end (done, or put away by the app once done; `processTiles.ts` `sandboxesMade`) asks the account's list again
+  in both faces (`switcherPlace.ts` `relistFromFolder`, `RailProcesses.vue`), and its tile comes without a reload.
 - **Sign-in begun on This computer** is redeemed by the app in the workspace's page, out of sight. That page stays on the
   view it shows and tells the app it is done (`tellSignedInOnThisComputer`); nobody is put back on a folder.
 - **A folder whose sandbox is in, or already has one,** offers "Open" and opens nothing by itself

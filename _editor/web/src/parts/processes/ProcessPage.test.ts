@@ -2,7 +2,7 @@
 // takes, answered here. The run is never the page's, so a page whose run is gone says so rather than drawing a blank.
 import "@intentic/testing/dom";
 import { IconStub } from "@intentic/ui/testing";
-import { type App, createApp, h } from "vue";
+import { type App, createApp, h, nextTick, shallowRef } from "vue";
 import type { ProcessAction, ProcessReport } from "../../app/environments/processes/processReport";
 
 const { default: ProcessPage } = await import("./ProcessPage.vue");
@@ -63,9 +63,79 @@ it(`says why a failed run stopped`, () => {
     expect(el.querySelector(`[data-process-failure]`)?.textContent).toContain(`Docker did not start.`);
 });
 
-it(`says a run that has gone is over, rather than drawing nothing`, () => {
+it(`says a run that has gone is over, rather than drawing nothing, and offers the way back`, () => {
     const el = mountPage(undefined);
-    expect(el.textContent).toContain(`This has ended.`);
+    expect(el.querySelector(`[data-process-gone] h1`)?.textContent).toBe(`Nothing runs here now`);
+    [...el.querySelectorAll(`button`)].find((button) => button.textContent?.trim() === `Close`)?.click();
+    expect(acts).toEqual([[`dismiss`, undefined]]);
+});
+
+const made: ProcessReport = {
+    id: `sandbox-setup:sbx_7`,
+    kind: `sandbox-setup`,
+    state: `done`,
+    origin: `app`,
+    subject: `shop`,
+    sandboxId: `sbx_7`,
+    percent: 100,
+    actions: [`open`, `dismiss`],
+};
+
+it(`greets a sandbox it made as an arrival: ready, where it runs, and Open first`, () => {
+    const el = mountPage(made);
+    expect(el.querySelector(`[data-process-done] h1`)?.textContent).toBe(`shop is ready`);
+    expect(el.querySelector(`[data-process-done]`)?.textContent).toContain(`It runs on this computer.`);
+    const labels = [...el.querySelectorAll(`[data-process-actions] button`)].map((button) => button.textContent?.trim());
+    expect(labels).toEqual([`Open shop`, `Not now`]);
+});
+
+describe(`once the app puts a run away`, () => {
+    const mountLive = (first: ProcessReport, id = first.id) => {
+        const heard = shallowRef<ProcessReport | undefined>(first);
+        const on: (ProcessReport | undefined)[] = [];
+        const el = document.createElement(`div`);
+        document.body.append(el);
+        app = createApp({
+            render: () =>
+                h(ProcessPage, {
+                    report: heard.value,
+                    id,
+                    onAct: (act: ProcessAction, need?: string, report?: ProcessReport) => {
+                        acts.push([act, need]);
+                        on.push(report);
+                    },
+                }),
+        });
+        app.component(`Icon`, IconStub);
+        app.directive(`tooltip`, {});
+        app.mount(el);
+        return { el, heard, on };
+    };
+
+    it(`keeps a finished run's page as it last was, and its Open still carries the run`, async () => {
+        const { el, heard, on } = mountLive(made);
+        heard.value = undefined;
+        await nextTick();
+        expect(el.querySelector(`[data-process-done] h1`)?.textContent).toBe(`shop is ready`);
+        [...el.querySelectorAll(`button`)].find((button) => button.textContent?.trim() === `Open shop`)?.click();
+        expect(acts).toEqual([[`open`, undefined]]);
+        expect(on[0]?.sandboxId).toBe(`sbx_7`);
+    });
+
+    it(`does not claim a run ended well when it left the list still running`, async () => {
+        const { el, heard } = mountLive({ ...made, state: `running`, actions: [`stop`] });
+        heard.value = undefined;
+        await nextTick();
+        expect(el.querySelector(`[data-process-done]`)).toBeNull();
+        expect(el.querySelector(`[data-process-gone]`)).not.toBeNull();
+    });
+
+    it(`never draws one run's ending on another run's page`, async () => {
+        const { el, heard } = mountLive(made, `sandbox-setup:sbx_8`);
+        heard.value = undefined;
+        await nextTick();
+        expect(el.querySelector(`[data-process-gone]`)).not.toBeNull();
+    });
 });
 
 it(`draws no group, divider included, while nothing runs, and a tile per run otherwise`, () => {

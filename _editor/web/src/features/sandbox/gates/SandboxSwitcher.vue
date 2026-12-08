@@ -20,8 +20,8 @@ import { openSandboxSettings, useSwitcherDuties } from "./switching/switcherDuti
 import { useT } from "@intentic/ui/i18n";
 
 // The rail's top tile, shared by the workspace and the desktop app's local windows, and a plain door in both: no panel
-// opens from it. Switching is the cluster under it (OtherSandboxes.vue, which also carries the add tile while there is no
-// other sandbox), which unrolls the rail onto every sandbox, and Alt+1…9.
+// opens from it. Switching is what stands under it (OtherSandboxes.vue): a tile per other place while there are at most
+// three, then the add tile; past three the cluster, which unrolls the rail onto every sandbox; and Alt+1…9.
 // In the workspace its tooltip says which sandbox this is and where it runs, and a press opens that sandbox's settings.
 // In a local window it is This computer, the place that window shows, and a press opens This computer's own page (the
 // view the app marks for it, Devices: the machine, its engine and the sandboxes it runs), lit there and wearing that

@@ -98,6 +98,23 @@ const readRoster = async (): Promise<void> => {
     }
 };
 
+/**
+ * The account's sandboxes asked for again now, past the throttle the parts' own asks keep: a sandbox made from this window
+ * has just reported in (local/LocalShell.vue hears its setup end). Its row was on the list from Create, but with no
+ * `lastSeenAt`, so no rail drew it, and nothing here asked again until a reload (2026-12-08: the owner made one and had to
+ * press F5 to see it).
+ */
+export const relistFromFolder = async (): Promise<void> => {
+    askedAt = Date.now();
+    try {
+        await useSandbox().refresh();
+        accountListed.value = true;
+    } catch (error) {
+        console.warn(`[local] the account's sandboxes could not be read again:`, errorMessage(error));
+    }
+    await readRoster();
+};
+
 /** Forgets when the list was last asked for: a test's window starts with none asked. */
 export const resetFolderPlace = (): void => {
     askedAt = Number.NEGATIVE_INFINITY;

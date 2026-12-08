@@ -16256,6 +16256,31 @@
             "stopped": "Detenido",
             "done": "Listo"
         },
+        "done": {
+            "title": {
+                "sandboxSetup": "{name} está listo",
+                "sandboxSetupUnnamed": "Tu sandbox está listo",
+                "pcSetup": "Este ordenador está listo",
+                "docker": "Docker está en marcha",
+                "folderSetup": "{name} ya tiene su sandbox",
+                "signIn": "Has iniciado sesión",
+                "recreate": "{name} está reconstruido",
+                "recreateUpdate": "{name} está al día",
+                "recreateRollback": "{name} ha vuelto a la versión anterior",
+                "fix": "{name} está reparado",
+                "sync": "{name} está sincronizado",
+                "repair": "Reparación terminada",
+                "engineMove": "Tus sandboxes se han movido",
+                "firstTask": "La primera tarea de {name} está hecha",
+                "agentInstall": "El agente de Intentic está instalado"
+            },
+            "line": {
+                "here": "Funciona en este ordenador. Ábrelo y dale a sus agentes una primera tarea.",
+                "hosted": "Funciona en una máquina de Intentic, en nuestra nube. Ábrelo y dale a sus agentes una primera tarea.",
+                "sandbox": "Ábrelo y dale a sus agentes una primera tarea.",
+                "other": "Terminado. No hace falta nada más de ti."
+            }
+        },
         "action": {
             "consent": "Adelante",
             "stop": "Detener",
@@ -16279,7 +16304,9 @@
         "page": {
             "needs": "Lo que pide",
             "failedBecause": "Por qué se detuvo",
-            "gone": "Esto ha terminado.",
+            "goneTitle": "Aquí ya no hay nada en marcha",
+            "goneLine": "Terminó o se descartó. Lo que haya creado está en la barra.",
+            "later": "Ahora no",
             "meanwhile": "Sigue mientras haces otra cosa. Su icono en la barra muestra cómo va.",
             "devices": "Todos los pasos y el registro, en Dispositivos"
         }

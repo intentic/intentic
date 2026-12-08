@@ -10,7 +10,7 @@ describe(`clusterOf`, () => {
     });
 
     it(`is empty when the active sandbox is the only one`, () => {
-        expect(clusterOf([box(`a`)], `a`, none)).toEqual({ slots: [], more: 0, names: [], needing: 0 });
+        expect(clusterOf([box(`a`)], `a`, none)).toEqual({ spread: [], slots: [], more: 0, names: [], needing: 0 });
     });
 
     it(`draws three circles when there are exactly three others`, () => {
@@ -90,5 +90,30 @@ describe(`clusterOf`, () => {
             [`e`, true],
             [`b`, false],
         ]);
+    });
+});
+
+describe(`a few other places, each a tile of its own`, () => {
+    const ids = (spread: readonly { id: string }[] | undefined) => spread?.map((slot) => slot.id);
+
+    it(`spreads one other sandbox rather than folding it into a cluster of one`, () => {
+        expect(ids(clusterOf([box(`a`), box(`b`)], `a`, none).spread)).toEqual([`b`]);
+    });
+
+    it(`spreads up to three, and folds past three`, () => {
+        expect(ids(clusterOf([box(`a`), box(`b`), box(`c`), box(`d`)], `a`, none).spread)).toEqual([`b`, `c`, `d`]);
+        expect(clusterOf([box(`a`), box(`b`), box(`c`), box(`d`), box(`e`)], `a`, none).spread).toBeUndefined();
+    });
+
+    it(`counts This computer as one of the other places`, () => {
+        expect(ids(clusterOf([box(`a`), box(`b`), box(`c`)], `a`, none, [], { thisComputer: true }).spread)).toEqual([`b`, `c`]);
+        expect(clusterOf([box(`a`), box(`b`), box(`c`), box(`d`)], `a`, none, [], { thisComputer: true }).spread).toBeUndefined();
+    });
+
+    it(`keeps the rail's own order, never moving a tile ahead for what waits there, the one being made last`, () => {
+        const readings = new Map<string, AttentionReading>([[`d`, { needsYou: 2, unreachable: false }]]);
+        const spread = clusterOf([box(`b`), box(`c`)], undefined, readings, [], { making: { id: `n`, name: `New`, state: `running` } }).spread;
+        expect(ids(spread)).toEqual([`b`, `c`, `n`]);
+        expect(ids(clusterOf([box(`b`), box(`d`)], undefined, readings).spread)).toEqual([`b`, `d`]);
     });
 });

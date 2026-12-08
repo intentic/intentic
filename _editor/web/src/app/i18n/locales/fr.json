@@ -16256,6 +16256,31 @@
             "stopped": "Arrêté",
             "done": "Terminé"
         },
+        "done": {
+            "title": {
+                "sandboxSetup": "{name} est prêt",
+                "sandboxSetupUnnamed": "Votre sandbox est prête",
+                "pcSetup": "Cet ordinateur est prêt",
+                "docker": "Docker est démarré",
+                "folderSetup": "{name} a sa sandbox",
+                "signIn": "Vous êtes connecté",
+                "recreate": "{name} est reconstruit",
+                "recreateUpdate": "{name} est à jour",
+                "recreateRollback": "{name} est revenu en arrière",
+                "fix": "{name} est réparé",
+                "sync": "{name} est synchronisé",
+                "repair": "Réparation terminée",
+                "engineMove": "Vos sandboxes ont été déplacées",
+                "firstTask": "La première tâche de {name} est faite",
+                "agentInstall": "L'agent Intentic est installé"
+            },
+            "line": {
+                "here": "Elle tourne sur cet ordinateur. Ouvrez-la et confiez une première tâche à ses agents.",
+                "hosted": "Elle tourne sur une machine Intentic, dans notre cloud. Ouvrez-la et confiez une première tâche à ses agents.",
+                "sandbox": "Ouvrez-la et confiez une première tâche à ses agents.",
+                "other": "Terminé. Rien de plus n'est attendu de vous."
+            }
+        },
         "action": {
             "consent": "C'est parti",
             "stop": "Arrêter",
@@ -16279,7 +16304,9 @@
         "page": {
             "needs": "Ce qu'il demande",
             "failedBecause": "Pourquoi il s'est arrêté",
-            "gone": "C'est terminé.",
+            "goneTitle": "Plus rien ne tourne ici",
+            "goneLine": "C'est terminé ou masqué. Ce qui a été créé est dans la barre.",
+            "later": "Pas maintenant",
             "meanwhile": "Il continue pendant que vous faites autre chose. Sa tuile dans la barre montre où il en est.",
             "devices": "Toutes les étapes et le journal, dans Appareils"
         }

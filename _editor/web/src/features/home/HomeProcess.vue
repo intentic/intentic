@@ -30,9 +30,14 @@ const openMade = async (made: ProcessReport & { readonly sandboxId: string }): P
     await router.replace(HOME_PATH);
 };
 
-const answer = (act: ProcessAction, need?: string): void => {
-    const current = report.value;
+// `on`: the report the page drew, which outlives the app's list once a finished run is put away (ProcessPage.vue).
+const answer = (act: ProcessAction, need?: string, on?: ProcessReport): void => {
+    const current = report.value ?? on;
     if (current === undefined) {
+        // A page whose run is gone has only its way back.
+        if (act === `dismiss`) {
+            void router.replace(HOME_PATH);
+        }
         return;
     }
     if (act === `open` && current.sandboxId !== undefined) {
@@ -52,5 +57,5 @@ const answer = (act: ProcessAction, need?: string): void => {
 </script>
 
 <template>
-    <ProcessPage :report="report" data-home-process @act="answer" />
+    <ProcessPage :id="processAskedBy(route)" :report="report" data-home-process @act="answer" />
 </template>

@@ -16256,6 +16256,31 @@
             "stopped": "Angehalten",
             "done": "Fertig"
         },
+        "done": {
+            "title": {
+                "sandboxSetup": "{name} ist bereit",
+                "sandboxSetupUnnamed": "Deine Sandbox ist bereit",
+                "pcSetup": "Dieser Computer ist bereit",
+                "docker": "Docker läuft",
+                "folderSetup": "{name} hat seine Sandbox",
+                "signIn": "Du bist angemeldet",
+                "recreate": "{name} ist neu aufgebaut",
+                "recreateUpdate": "{name} ist aktuell",
+                "recreateRollback": "{name} ist zurückgesetzt",
+                "fix": "{name} ist repariert",
+                "sync": "{name} ist synchron",
+                "repair": "Reparatur abgeschlossen",
+                "engineMove": "Deine Sandboxes sind umgezogen",
+                "firstTask": "Die erste Aufgabe für {name} ist erledigt",
+                "agentInstall": "Der Intentic-Agent ist installiert"
+            },
+            "line": {
+                "here": "Sie läuft auf diesem Computer. Öffne sie und gib ihren Agenten eine erste Aufgabe.",
+                "hosted": "Sie läuft auf einer Intentic-Maschine in unserer Cloud. Öffne sie und gib ihren Agenten eine erste Aufgabe.",
+                "sandbox": "Öffne sie und gib ihren Agenten eine erste Aufgabe.",
+                "other": "Fertig. Mehr braucht es von dir nicht."
+            }
+        },
         "action": {
             "consent": "Los geht's",
             "stop": "Anhalten",
@@ -16279,7 +16304,9 @@
         "page": {
             "needs": "Worum es bittet",
             "failedBecause": "Warum es angehalten hat",
-            "gone": "Das ist beendet.",
+            "goneTitle": "Hier läuft nichts mehr",
+            "goneLine": "Es ist fertig oder wurde ausgeblendet. Was dabei entstanden ist, findest du in der Leiste.",
+            "later": "Nicht jetzt",
             "meanwhile": "Es läuft weiter, während du etwas anderes tust. Seine Kachel in der Leiste zeigt den Fortschritt.",
             "devices": "Alle Schritte und das Protokoll, unter Geräte"
         }

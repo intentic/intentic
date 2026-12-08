@@ -339,8 +339,9 @@ useGettingStarted();
             <MasterRail v-if="masterRail && !os" />
             <template v-else>
                 <!-- Top of the rail: switch between sandboxes, add one, or manage access. No Home tile above it, by the owner's
-                 decision (it came back once already): the way to every sandbox is the others' cluster under it, which
-                 unrolls them along this rail and which a guest, fenced out of Home, never sees; then the switcher's own
+                 decision (it came back once already): the way to every sandbox is what stands under it, a tile per other
+                 place while there are at most three, else the others' cluster, which unrolls them along this rail; a
+                 guest, fenced out of Home, sees neither; then the switcher's own
                  header mark and Mod+Alt+H. On Intentic OS all three are the bar's (os/OsBar.vue), which keeps the logo's
                  duties too, and the rail starts at the sandbox's own apps. -->
                 <template v-if="!os">

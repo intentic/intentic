@@ -19,7 +19,7 @@ import { useSandbox } from "../../client/sandbox/useSandbox";
 import { ADD_SANDBOX_HOME_PATH } from "../../models/sandbox/addSandbox";
 import { useFaceProcesses } from "../../models/processes/faceProcesses";
 import { processAskedBy, processOnHome } from "../../models/processes/processAddress";
-import { doneElsewhere, foldedOnSandbox, type ProcessTile, processTilesOf, type RailSandbox, settledSetups } from "../../models/processes/processTiles";
+import { doneElsewhere, foldedOnSandbox, type ProcessTile, processTilesOf, type RailSandbox, sandboxesMade, settledSetups } from "../../models/processes/processTiles";
 import { useServingSlug } from "../../models/sandbox/environment/servingSlug";
 import ProcessTiles from "../../parts/processes/ProcessTiles.vue";
 
@@ -45,6 +45,14 @@ const tiles = computed(() =>
             (here.value !== undefined && doneElsewhere(report, here.value)),
     ),
 );
+// A sandbox made on This computer (its own Add sandbox) is on the account's list from Create but drawn nowhere until it
+// reports in, which this page hears only as its setup ends: the list is asked for again then, so its tile comes without a
+// reload (2026-12-08).
+watch(list, (now, before) => {
+    if (sandboxesMade(before, now).length > 0) {
+        void sandbox.refresh();
+    }
+});
 // Each finished setup put away once: the app's list answers the press a moment later, and is not pressed again meanwhile.
 const putAway = new Set<string>();
 watch(
