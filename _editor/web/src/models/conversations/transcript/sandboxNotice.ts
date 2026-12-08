@@ -1,6 +1,7 @@
 import { type ResumeNoticeReason, type SandboxNotice, sandboxNoticeOf } from "@intentic/sandbox-contract/events/sandbox-notice";
 import type { TranscriptRow, WatchOutcome } from "@intentic/sandbox-contract/events/transcript";
 import { HARNESS_PROFILE_SETTINGS, type HarnessProfile } from "@intentic/sandbox-contract/models/harness/harness-profile";
+import { trialSpentCode } from "@intentic/sandbox-contract/policy/failure-codes";
 import { contextTrimWords } from "@intentic/sandbox-contract/schemas/context-trim";
 import { accountsLabel } from "@intentic/sandbox-contract/schemas/providers/switched";
 import { t } from "@intentic/ui/i18n";
@@ -193,6 +194,10 @@ const landLine = (notice: LandNotice, land: LandWords, place: NoticePlace): stri
 // A failure's own line (failureView.ts), then what the sandbox did or will do about it.
 const failureLine = (notice: FailureNotice): string => {
     const message = failureView(notice.params).line;
+    // A spent free trial says that one sentence and nothing more: its press (connect a model) is the whole way on.
+    if (trialSpentCode(notice.params.error)) {
+        return message;
+    }
     switch (notice.code) {
         case `retrying`:
             return t(`chat.sandboxNotice.retrying`, { message, attempt: notice.params.attempt, of: notice.params.of });

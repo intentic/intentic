@@ -1,7 +1,7 @@
 import type { AgentEvent } from "./agent-events.js";
 import { type FailureSaid, type NoticeCode, noticeCode } from "./sandbox-notice.js";
 import type { TranscriptRow } from "./transcript.js";
-import { anotherModelClears, turnedAwayCode } from "../policy/failure-codes.js";
+import { anotherModelClears, trialSpentCode, turnedAwayCode } from "../policy/failure-codes.js";
 
 /* EVERY ROW A FAILURE LEAVES, in one place: the fold's one way from an `error` frame to a notice. Each row is coded,
    whatever the frame carried, so no reader ever has to guess from a row's words whether it is a failure, or what kind:
@@ -36,12 +36,21 @@ const undeliveredRow = (said: FailureSaid, unattended: boolean): FailureRow => (
 // message was read and acted on, so it is neither undelivered nor held (turn-runs keeps only a turn turned away at the
 // door), and saying so invited a resend of something that had already changed files (onboarding review 2026-10-18,
 // F07). What it did stays in the conversation's copy; the press, when another model gets past the refusal, carries on there.
+// A spent free trial says only its own sentence: its press connects a model of the reader's own, and the clause on
+// changes kept only buried that.
+const stoppedPartwayText = (said: FailureSaid, switchModel: boolean): string => {
+    if (trialSpentCode(said.error)) {
+        return said.message;
+    }
+    return switchModel
+        ? `${said.message} Stopped partway, changes kept: continue with another model.`
+        : `${said.message} Stopped partway, changes kept: send a message to go on.`;
+};
+
 const stoppedPartwayRow = (said: FailureSaid, switchModel: boolean): FailureRow => {
     const row: FailureRow = {
         role: "notice",
-        text: switchModel
-            ? `${said.message} Stopped partway, changes kept: continue with another model.`
-            : `${said.message} Stopped partway, changes kept: send a message to go on.`,
+        text: stoppedPartwayText(said, switchModel),
         noticeCode: noticeCode({ code: "stoppedPartway", params: { ...said, switchModel: switchModel || undefined } }),
     };
     if (switchModel) {

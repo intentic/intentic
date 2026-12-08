@@ -3851,6 +3851,7 @@
             "workspaceRepairedLayers": "Copie reconstruite ; {count} couche de dépendances mise de côté, réinstallez si besoin. | Copie reconstruite ; {count} couches de dépendances mises de côté, réinstallez si besoin."
         },
         "failure": {
+            "trialSpent": "Notre utilisation gratuite est épuisée. Connectez votre propre abonnement pour continuer.",
             "access": "Le fournisseur a refusé ce compte : son forfait ou son organisation ne le permet pas.",
             "signedOut": "Le fournisseur n'accepte plus la connexion de ce compte.",
             "outage": "Le fournisseur n'a pas répondu.",

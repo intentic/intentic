@@ -3851,6 +3851,7 @@
             "workspaceRepairedLayers": "Kopię odbudowano; odłożono {count} warstwę zależności, zainstaluj ponownie w razie potrzeby. | Kopię odbudowano; odłożono {count} warstwy zależności, zainstaluj ponownie w razie potrzeby. | Kopię odbudowano; odłożono {count} warstw zależności, zainstaluj ponownie w razie potrzeby."
         },
         "failure": {
+            "trialSpent": "Nasz darmowy limit się wyczerpał. Podłącz własną subskrypcję, żeby kontynuować.",
             "access": "Dostawca odrzucił to konto: jego plan lub organizacja na to nie pozwala.",
             "signedOut": "Dostawca nie akceptuje już logowania tego konta.",
             "outage": "Dostawca nie odpowiedział.",

@@ -42,8 +42,19 @@ describe(`a failure, as one line`, () => {
     });
 
     it(`says the sandbox's own sentence as the line, with nothing behind it`, () => {
-        const own = `Free trial unavailable. Failed agent steps are not counted. Retry, or connect a model of your own.`;
-        expect(failureView({ message: own, error: `trial-unavailable`, own: true })).toEqual({ line: own, ends: true });
+        const own = `This command is not one the agent knows. Reword it and send again.`;
+        expect(failureView({ message: own, error: `unknown-command`, own: true })).toEqual({ line: own, ends: true });
+    });
+
+    // A free trial that cannot answer, busy or spent, says one short sentence pointing at the reader's own subscription.
+    it(`says a busy or spent free trial in one short line`, () => {
+        const said = `Free trial unavailable. Failed agent steps are not counted. Retry, or connect a model of your own.`;
+        for (const error of [`trial-unavailable`, `trial-exhausted`]) {
+            expect(failureView({ message: said, error, own: true })).toEqual({
+                line: `Our free usage is used up. Connect your own subscription to keep going.`,
+                ends: true,
+            });
+        }
     });
 
     // An account its organization turned off is refused in a paragraph: the provider's reason, the re-check schedule and

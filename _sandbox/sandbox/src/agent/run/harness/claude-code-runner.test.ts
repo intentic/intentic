@@ -1459,7 +1459,7 @@ test("a free-trial retry ends immediately with trial-specific recovery instead o
 
     expect(events).toEqual([
         { kind: "session", sessionId: "s" },
-        { kind: "error", code: "trial-unavailable", message: expect.stringMatching(/failed messages|not counted|Free trial unavailable/i), own: true },
+        { kind: "error", code: "trial-unavailable", message: expect.stringMatching(/free usage is used up/i), own: true },
         { kind: "done" },
     ]);
 });
@@ -1481,7 +1481,7 @@ test("a free-trial rate limit names the trial allowance and never Claude", async
 
     expect(events).toEqual([
         { kind: "session", sessionId: "s" },
-        { kind: "error", code: "trial-exhausted", message: expect.stringMatching(/trial.*used|Free trial used up/i), own: true },
+        { kind: "error", code: "trial-exhausted", message: expect.stringMatching(/free usage is used up/i), own: true },
         { kind: "done" },
     ]);
     expect(events.map((event) => JSON.stringify(event)).join(` `)).not.toContain(`Claude`);
@@ -2744,7 +2744,7 @@ test("a thrown error from the SDK is reported as an error event, then done", asy
 test("a thrown error from a free-trial SDK turn uses the refundable trial failure", async () => {
     expect(await collect({ ...request, credential: { kind: "trial", baseUrl: "http://127.0.0.1:8788", authToken: "local" } }, throwing)).toEqual([
         { kind: "session", sessionId: "s" },
-        { kind: "error", code: "trial-unavailable", message: expect.stringMatching(/failed messages|not counted|Free trial unavailable/i), own: true },
+        { kind: "error", code: "trial-unavailable", message: expect.stringMatching(/free usage is used up/i), own: true },
         { kind: "done" },
     ]);
 });

@@ -24,10 +24,14 @@ import { limitCause, limitFrame, throttled } from "./limits/limit-cause.js";
 
 type ErrorEvent = Extract<AgentEvent, { kind: "error" }>;
 
+// One short sentence for every way the free trial cannot answer (busy or spent): the reader's way on is the same, their
+// own model, and a paragraph on retries and uncounted steps only buried it.
+const TRIAL_SPENT = "Our free usage is used up. Connect your own subscription to keep going.";
+
 export const trialUnavailableFrame = (): ErrorEvent => ({
     kind: "error",
     code: "trial-unavailable",
-    message: "Free trial unavailable. Failed agent steps are not counted. Retry, or connect a model of your own.",
+    message: TRIAL_SPENT,
     own: true,
 });
 
@@ -36,7 +40,7 @@ const trialExhaustedFrame = (message?: string): ErrorEvent =>
         ? {
               kind: "error",
               code: "trial-exhausted",
-              message: "Free trial used up for today: every free agent step is spent. Connect a model to keep going.",
+              message: TRIAL_SPENT,
               own: true,
           }
         : { kind: "error", code: "trial-exhausted", message };

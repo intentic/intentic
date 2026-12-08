@@ -1104,13 +1104,14 @@ describe(`a refusal that ran nothing`, () => {
         const SPENT = {
             kind: `error`,
             code: `trial-exhausted`,
-            message: `Free trial used up for today: every free agent step is spent. Connect a model to keep going.`,
+            message: `Our free usage is used up. Connect your own subscription to keep going.`,
+            own: true,
         } as const satisfies AgentEvent;
         const EDITED: readonly AgentEvent[] = [
             { kind: `tool_call`, id: `t1`, name: `Edit`, category: `edit`, status: `completed`, target: `src/page.tsx` },
         ];
 
-        it(`says the run stopped partway with its changes kept, and offers another model rather than a resend`, () => {
+        it(`says only that the free usage is spent, and offers connecting a model rather than a resend`, () => {
             const fold = new TranscriptFold(openingOf(`change the heading`));
             for (const event of EDITED) {
                 fold.apply(event);
@@ -1120,9 +1121,9 @@ describe(`a refusal that ran nothing`, () => {
             expect(fold.rows.map((row) => row.role)).toEqual([`user`, `assistant`, `notice`]);
             expect(fold.rows.at(-1)).toEqual({
                 role: `notice`,
-                text: `${SPENT.message} Stopped partway, changes kept: continue with another model.`,
+                text: SPENT.message,
                 noticeAction: `switchModel`,
-                noticeCode: { code: `stoppedPartway`, params: { message: SPENT.message, error: `trial-exhausted`, switchModel: true } },
+                noticeCode: { code: `stoppedPartway`, params: { message: SPENT.message, error: `trial-exhausted`, own: true, switchModel: true } },
             });
             expect(fold.ranNothing).toBe(false);
         });
@@ -1142,7 +1143,7 @@ describe(`a refusal that ran nothing`, () => {
                 {
                     role: `notice`,
                     text: `${SPENT.message} Not delivered: held for you to send again.`,
-                    noticeCode: { code: `undelivered`, params: { message: SPENT.message, error: `trial-exhausted` } },
+                    noticeCode: { code: `undelivered`, params: { message: SPENT.message, error: `trial-exhausted`, own: true } },
                 },
             ]);
         });

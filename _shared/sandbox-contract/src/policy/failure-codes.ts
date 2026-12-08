@@ -169,6 +169,13 @@ const ANOTHER_MODEL_CLEARS = codesWhere((traits) => traits.anotherModelClears ==
 /** Whether another model would get past a refusal: the trial's, the model's, or the account's on it. */
 export const anotherModelClears = (code: string | undefined): boolean => code !== undefined && ANOTHER_MODEL_CLEARS.has(code);
 
+// The free trial could not answer, busy or spent. Either way the reader is told one short sentence (the free usage is
+// gone, connect your own subscription) and offered that connection, never a paragraph on retries and uncounted steps.
+const TRIAL_SPENT: ReadonlySet<string> = new Set(["trial-unavailable", "trial-exhausted"]);
+
+/** Whether a failure is the free trial unable to answer, whose only way on is a model of the reader's own. */
+export const trialSpentCode = (code: string | undefined): boolean => code !== undefined && TRIAL_SPENT.has(code);
+
 /** Whether a failure code refuses a turn before the model sees any of it. */
 export const turnedAwayCode = (code: string | undefined): boolean => code !== undefined && TURNED_AWAY.has(code);
 

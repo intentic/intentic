@@ -56,7 +56,7 @@ const FOLDED: readonly TranscriptRow[] = [
     // The same door refusals, once the turn had already run a tool: stopped partway, nothing held.
     ...turn([
         { kind: `tool_call`, id: `t1`, name: `Edit`, category: `edit`, status: `completed` },
-        { kind: `error`, code: `trial-exhausted`, message: `Free trial used up for today.` },
+        { kind: `error`, code: `trial-exhausted`, message: `Our free usage is used up. Connect your own subscription to keep going.`, own: true },
     ]),
     ...turn([
         { kind: `tool_call`, id: `t1`, name: `Edit`, category: `edit`, status: `completed` },
@@ -259,7 +259,7 @@ describe(`a sandbox notice, as the chat says it`, () => {
         );
         const partway = FOLDED.filter((row) => row.noticeCode?.code === `stoppedPartway`).map(line);
         expect(partway).toEqual([
-            `Limit użycia tego konta został wyczerpany. Zatrzymano w połowie, zmiany zostały: kontynuuj z innym modelem.`,
+            `Nasz darmowy limit się wyczerpał. Podłącz własną subskrypcję, żeby kontynuować.`,
             `The disk is full. Zatrzymano w połowie, zmiany zostały: wyślij wiadomość, żeby kontynuować.`,
         ]);
         // A failure the sandbox worded itself, and this build knows, is said in Polish whole; one nobody named, as such.

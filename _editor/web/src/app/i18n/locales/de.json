@@ -3851,6 +3851,7 @@
             "workspaceRepairedLayers": "Workspace-Kopie neu aufgebaut; {count} Abhängigkeitsschicht beiseitegelegt, bei Bedarf neu installieren. | Workspace-Kopie neu aufgebaut; {count} Abhängigkeitsschichten beiseitegelegt, bei Bedarf neu installieren."
         },
         "failure": {
+            "trialSpent": "Unser kostenloses Kontingent ist aufgebraucht. Verbinde dein eigenes Abo, um weiterzumachen.",
             "access": "Der Anbieter hat dieses Konto abgelehnt: Sein Tarif oder seine Organisation erlaubt es nicht.",
             "signedOut": "Der Anbieter akzeptiert die Anmeldung dieses Kontos nicht mehr.",
             "outage": "Der Anbieter hat nicht geantwortet.",

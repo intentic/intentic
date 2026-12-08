@@ -2020,9 +2020,9 @@ describe(`a low-memory hold`, () => {
         expect(raise(running)).toBeUndefined();
     });
 
-    // A turn the trial stopped after it had already edited files holds nothing to resend: its press is the model list,
-    // so the same chat carries on elsewhere, and it stands down while a turn runs.
-    it(`offers another model, not a resend, under a turn that stopped partway`, () => {
+    // A turn the trial stopped after it had already edited files holds nothing to resend, and every other pick is the same
+    // spent trial: its one line is that, its press connecting a model of the reader's own, standing down while a turn runs.
+    it(`offers connecting a model, not a resend, under a turn the free trial stopped partway`, () => {
         const row: ChatMessage = {
             id: 23,
             role: `notice`,
@@ -2032,8 +2032,9 @@ describe(`a low-memory hold`, () => {
         };
         pane.messages = [opener, row];
         const idle = mount(row);
-        expect(buttons(idle).map((button) => button.textContent?.trim())).toEqual([`Continue with another model`]);
+        expect(idle.querySelector(`[data-notice-connect-model]`)?.textContent?.trim()).toBe(`Connect a model`);
         expect(idle.textContent).not.toContain(`Send again`);
+        expect(idle.textContent).not.toContain(`Stopped partway`);
 
         pane.streaming = true;
         expect(buttons(remount(row))).toEqual([]);
@@ -2147,7 +2148,7 @@ describe(`a provider's failure`, () => {
         expect([short.textContent?.includes(`Flagged.`), lineOf(short) !== null]).toEqual([false, true]);
         expect(iconsOf(short)).toEqual([`exclamation-triangle`, `chevron-down`]);
         app?.unmount();
-        const own = `Free trial unavailable. Failed agent steps are not counted. Retry, or connect a model of your own.`;
+        const own = `Our free usage is used up. Connect your own subscription to keep going.`;
         const worded = mount({ id: 35, ...foldTurn([], [{ kind: `error`, code: `trial-unavailable`, message: own, own: true }]).at(-1)! });
         expect([worded.textContent?.includes(own), worded.querySelector(`button[aria-expanded]`)]).toEqual([true, null]);
     });

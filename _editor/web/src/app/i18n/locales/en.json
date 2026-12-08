@@ -3851,6 +3851,7 @@
             "workspaceRepairedLayers": "Workspace copy rebuilt; {count} dependency layer set aside, reinstall if needed. | Workspace copy rebuilt; {count} dependency layers set aside, reinstall if needed."
         },
         "failure": {
+            "trialSpent": "Our free usage is used up. Connect your own subscription to keep going.",
             "access": "The provider refused this account: its plan or organization does not allow it.",
             "signedOut": "The provider no longer accepts this account's sign-in.",
             "outage": "The provider failed to answer.",

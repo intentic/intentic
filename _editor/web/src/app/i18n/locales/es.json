@@ -3851,6 +3851,7 @@
             "workspaceRepairedLayers": "Copia reconstruida; se apartó {count} capa de dependencias, reinstala si hace falta. | Copia reconstruida; se apartaron {count} capas de dependencias, reinstala si hace falta."
         },
         "failure": {
+            "trialSpent": "Nuestro uso gratuito se ha agotado. Conecta tu propia suscripción para continuar.",
             "access": "El proveedor rechazó esta cuenta: su plan u organización no lo permite.",
             "signedOut": "El proveedor ya no acepta el inicio de sesión de esta cuenta.",
             "outage": "El proveedor no respondió.",
