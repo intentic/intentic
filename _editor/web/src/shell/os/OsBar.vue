@@ -4,15 +4,13 @@
      between them, over a wallpaper too (shell/rail/iconRail.css, the skins; 2026-12-08, the owner: the bar "should share
      the same background as the icons rail"). The page lies in front of both and casts its shade up onto the bar as it
      does onto the rail. Until then the bar was frosted glass on the wallpaper, or a shade deeper than the rail with none.
-     THIS COMPUTER IS THE SCREEN'S TOP-LEFT CORNER (Super+0), the square where the bar meets the rail, the whole of it a
-     press: the root of what the bar goes into, heading the rail's column, as a system's own menu holds that corner.
-     THE DESKTOP IS THE TOP-RIGHT CORNER (Super+D): a press there shows the bar over the wallpaper and nothing else, not
-     even the rail (features/home/osDesktop.ts). It is the bar's own edge, past the account, drawn as nothing until the
-     pointer is on it, as the sliver at the end of Windows' taskbar is: a pointer thrown into the corner cannot overshoot
-     it. (2026-12-04, the owner: the lotus as the desktop's press made no sense, an app's mark that showed no app. It was
-     the top-left corner until 2026-12-08, when the frame made that corner a square of its own, and an empty square there
-     read as a mark missing.)
-     On the left, the places the screen can go into: This computer in the corner, then the reader's sandboxes, one logo each,
+     THE DESKTOP IS THE SCREEN'S TOP-LEFT CORNER (Super+D), the square where the bar meets the rail: a press there shows
+     the bar over the wallpaper and nothing else, not even the rail (features/home/osDesktop.ts). It is the frame's own
+     corner, drawn as nothing until the pointer is on it, and the whole of it a press, as the sliver at the end of Windows'
+     taskbar is: a pointer thrown into the corner cannot overshoot it. (2026-12-04, the owner: the lotus as the desktop's
+     press made no sense, an app's mark that showed no app. 2026-12-08, the owner: the corner empty looks better than This
+     computer there, which stays first among the places.)
+     On the left, the places the screen can go into: This computer (Super+0), then the reader's sandboxes, one logo each,
      in their own order, which is the order Super+1–9 counts (the roster the app keeps is this order: desktopRoster.ts),
      then the way to add one. Going into one from the desktop or a Space opens nothing in it yet: its rail stands under
      the bar, over the wallpaper, and the reader picks what to open from it (2026-12-04, the owner: "should not
@@ -280,32 +278,43 @@ if (panels) {
 
 <template>
     <header ref="bar" class="os-bar bg-card">
-        <!-- This computer: the screen's top-left corner, the square where the bar meets the rail, the whole of it a press, so
-             a pointer thrown into the corner cannot overshoot it. Its glyph in the link's ink as its logo on the rail is
-             (SandboxSwitcher.vue), on the rail's axis. Out of the grid, over the bar's own padding. In its own window a
-             press opens its own page, Devices, in place: the app's link would go into it again, onto its rail over the
-             wallpaper. -->
+        <!-- The desktop: the screen's top-left corner, the square where the bar meets the rail, the whole of it a press, so a
+             pointer thrown into the corner cannot overshoot it. Empty, as the frame's own corner, until the pointer is on it.
+             Out of the grid, over the bar's own padding. -->
         <button
+            v-if="desktopPress"
             type="button"
-            class="os-bar-corner group absolute inset-y-0 start-0 flex items-center justify-center text-link"
-            :aria-label="t(`sandbox.sandboxSwitcher.thisComputer`)"
-            :aria-current="local ? `true` : undefined"
-            v-tooltip.bottom="thisComputerTip"
-            data-os-this-computer
-            @click="pressThisComputer()"
-        >
-            <span
-                class="icon-rail-picture flex items-center justify-center transition-opacity"
-                :class="local ? `opacity-100` : `opacity-45 group-hover:opacity-100 group-focus-visible:opacity-100`"
-            >
-                <Icon name="desktop" class="icon-rail-glyph" aria-hidden="true" />
-            </span>
-        </button>
+            class="os-bar-corner absolute inset-y-0 start-0 transition-colors hover:bg-overlay"
+            :aria-label="t(`shell.os.desktop`)"
+            :aria-current="onTheDesktop ? `true` : undefined"
+            v-tooltip.bottom="desktopTip"
+            data-os-desktop-press
+            @click="openDesktopSpace()"
+        ></button>
         <!-- The bar's full height, not a tile's, so the corner counts have the room under the tiles: the strip clips. -->
         <nav
             class="scrollbar-none flex min-w-0 items-center gap-0.5 self-stretch justify-self-start overflow-x-auto"
             :aria-label="t(`shared.sandboxes`)"
         >
+            <!-- This computer, the first of the places, its glyph in the link's ink as its logo on the rail is
+                 (SandboxSwitcher.vue), set a little apart from the sandboxes after it. In its own window a press opens its
+                 own page, Devices, in place: the app's link would go into it again, onto its rail over the wallpaper. -->
+            <button
+                type="button"
+                class="os-bar-tile group relative me-1 flex shrink-0 items-center justify-center rounded-md text-link"
+                :aria-label="t(`sandbox.sandboxSwitcher.thisComputer`)"
+                :aria-current="local ? `true` : undefined"
+                v-tooltip.bottom="thisComputerTip"
+                data-os-this-computer
+                @click="pressThisComputer()"
+            >
+                <span
+                    class="icon-rail-picture flex items-center justify-center transition-opacity"
+                    :class="local ? `opacity-100` : `opacity-45 group-hover:opacity-100 group-focus-visible:opacity-100`"
+                >
+                    <Icon name="desktop" class="icon-rail-glyph" aria-hidden="true" />
+                </span>
+            </button>
             <button
                 v-for="(box, index) in boxes"
                 :key="box.id"
@@ -406,25 +415,13 @@ if (panels) {
                 <AccountPanel place="bar" />
             </span>
         </div>
-        <!-- The desktop: the screen's top-right corner, the bar's edge past the account, invisible until the pointer is on
-             it, as the sliver at the end of Windows' taskbar is. Out of the grid, over the bar's own padding. -->
-        <button
-            v-if="desktopPress"
-            type="button"
-            class="os-bar-desktop absolute inset-y-0 end-0 transition-colors hover:bg-overlay"
-            :aria-label="t(`shell.os.desktop`)"
-            :aria-current="onTheDesktop ? `true` : undefined"
-            v-tooltip.bottom="desktopTip"
-            data-os-desktop-press
-            @click="openDesktopSpace()"
-        ></button>
     </header>
 </template>
 
 <style scoped>
 /* The shell's top row, across all three columns (ShellDesktop.vue `.shell-os`, LocalShell.vue `.local-shell-os`). Three
-   groups with the middle one centred on the screen whatever the outer two hold. This computer stands in the corner over
-   the rail, centred on the rail's axis, and the sandboxes start where the page does. Its material is the rail's, with no
+   groups with the middle one centred on the screen whatever the outer two hold. The corner over the rail is the desktop's
+   press, and the places, This computer first, start where the page does. Its material is the rail's, with no
    step between them (iconRail.css, the skins): one frame. */
 .os-bar {
     position: relative;
@@ -441,23 +438,16 @@ if (panels) {
     --icon-rail-glyph-size: calc(1rem / var(--ui-scale));
     --icon-rail-mark-size: calc(0.4375rem / var(--ui-scale));
     height: calc(1.875rem / var(--ui-scale));
-    /* The corner over the rail (`.os-bar-corner`) before the first sandbox, and the desktop's sliver (`.os-bar-desktop`)
-       after the account. */
-    --os-bar-desktop: 0.5rem;
-    padding-inline: var(--icon-rail-width) var(--os-bar-desktop);
+    /* The desktop's corner over the rail (`.os-bar-corner`) before the first place. */
+    padding-inline: var(--icon-rail-width) 0.5rem;
 }
 
-/* This computer's corner: the rail's width, the whole of the bar's height. */
+/* The desktop's corner: the rail's width, the whole of the bar's height. */
 .os-bar-corner {
     width: var(--icon-rail-width);
 }
 
-/* The desktop's sliver: the bar's padding past the account, the whole of its height. */
-.os-bar-desktop {
-    width: var(--os-bar-desktop);
-}
-
-:is(.os-bar-corner, .os-bar-desktop):focus-visible {
+.os-bar-corner:focus-visible {
     outline: 2px solid var(--color-primary-500);
     outline-offset: -2px;
 }

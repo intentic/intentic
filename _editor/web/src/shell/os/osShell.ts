@@ -13,8 +13,8 @@ import { desktopApp, openDesktopLink } from "../../app/environments/desktop";
 
 // INTENTIC OS'S OWN SCREEN, DRAWN BY THE EDITOR (docs/architecture/os.md "The screen"). On a machine running Intentic OS
 // the desktop app is the whole screen, and the page draws what an operating system shows around its windows, in one
-// thin bar across the top of the screen (OsBar.vue): This computer in the corner and the sandboxes on the left, the day in
-// the middle, this computer's state, the account and the desktop's corner on the right; the rail under it, one frame with
+// thin bar across the top of the screen (OsBar.vue): the desktop's corner, This computer and the sandboxes on the left, the
+// day in the middle, this computer's state and the account on the right; the rail under it, one frame with
 // the bar, holds the own apps of the place gone into, and the desktop has none (features/home/osDesktop.ts). The app says so on the window (`osShell`), pushes the
 // machine's state as the `intentic-os-status` event (its shell/status.rs), and takes the presses back as
 // `intentic://shell` links: to the desktop's Space, to a sandbox's, to This computer, and a sign's small panel under it,

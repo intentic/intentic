@@ -13,7 +13,7 @@ import { newSandbox, newSandboxPageShown } from "./newSandbox/newSandbox";
 // rail, no page, no chat (OsDesktop.vue, and the shell hides the rest: shell/ShellDesktop.vue). The rail stands only
 // where something was gone into, This computer or a sandbox (2026-12-04, the owner: "left sidebar only should appear
 // when I go into 'this computer' or some of sandboxes"). Home is the desktop before there is any sandbox to open, and
-// Home marked as the desktop (`?desktop=1`) after: the bar's top-right corner and Super+D move the screen to the desktop's own
+// Home marked as the desktop (`?desktop=1`) after: the bar's top-left corner and Super+D move the screen to the desktop's own
 // Space, where the app shows this address (its shell/spaces.rs `DESKTOP_PATH`).
 // GOING INTO A SANDBOX OPENS NOTHING IN IT YET: its Space shows its rail over the same wallpaper, and the reader picks
 // what to open from the rail (2026-12-04, the owner: a press on a sandbox "should not immediately show us any view").
