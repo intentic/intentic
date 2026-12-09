@@ -3,6 +3,7 @@ import { join } from "node:path";
 import { undefinedIfMissing } from "@intentic/base/errors";
 import { pathExists, readTextIfExists } from "@intentic/base/fs";
 import type { EnvironmentItem, RuntimeInstall } from "@intentic/sandbox-contract/schemas/environment";
+import { statePath } from "../../state-paths.js";
 
 /* THE SANDBOX'S OWN NIX PROFILE, as the daemon reads it (2026-12, prototype). `environment nix` (bin/environment-nix.mjs)
    builds it: packages from nixpkgs in a store at /nix on storage of the sandbox's own, so an image update leaves them
@@ -84,6 +85,9 @@ export const nixProvided = async (
     const inImage = await Promise.all(imageDirs.map((dir) => pathExists(join(dir, installer))));
     return !inImage.includes(true);
 };
+
+/** The workspace's declaration (bin/environment-nix.mjs definitionDir), which `environment nix` writes on the main tree. */
+export const nixPackagesPath = (root: string): string => statePath(root, ".intentic/config/nix/", "packages.nix");
 
 /** The attributes between the markers of a packages.nix (bin/environment-nix.mjs declaredPackages). Pure. */
 export const declaredNixPackages = (text: string): string[] => {

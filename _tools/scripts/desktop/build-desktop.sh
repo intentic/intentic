@@ -89,6 +89,11 @@ if [ "$ASSEMBLE" -eq 1 ]; then
     chmod +x "$ROOT/_editor/desktop-app/dist-bin/$APPIMAGE_NAME"
 fi
 
+# A Nix toolchain cannot build a Linux bundle users can start (appimage-env.sh says why): refused before the fallback
+# below apt-installs a gigabyte of Debian build inputs only for the bundle step to refuse it later.
+if [ "$WINDOWS_ONLY" -eq 0 ] && [ "$ASSEMBLE" -eq 0 ]; then
+    appimage_refuse_nix_toolchain || exit 1
+fi
 # Idempotent root toolchain fallback; CI's _tools/ci-desktop image already provides these tools.
 # xdg-utils and file are AppImage bundle inputs, even when compilation succeeds without them.
 # p7zip-full/rpm make installer inspection unconditional; missing verification tools must not turn an unopened bundle into a pass.

@@ -116,6 +116,10 @@ by its full path then. `nix` itself is on PATH right after it (flakes on), for `
 and the Android and Windows targets), `intentic.flutter` (3.47.7), `intentic.android-sdk` (platforms 36 and 37.0, NDK,
 emulator, API 31's image; licensed, and it sets `ANDROID_HOME` for every shell and turn) and `intentic.tauri` (Tauri 2's
 Linux build environment: add it beside `intentic.rust` and `cargo build` a Tauri app from the profile, no dev shell).
+A Rust toolchain declared here (`intentic.rust`, `rustc`, `cargo`, `rustup`, rust-overlay's `rust-bin.…`, fenix) gets the
+shared compiler cache too, the `rust-cache` pack below, but only from the next rebuild on: the pack lives in the image
+overlay, so the Environment card shows a rebuild pending until then (unless the overlay already installs Rust and
+carries the pack). Tools such as `rust-analyzer` or `cargo-xwin` alone do not count.
 
 **Nix or the overlay?** Nix for CLIs, language toolchains and SDKs (Rust, Go, Node, Python with libraries, JDKs,
 Flutter, the Android SDK through `androidenv`, linters, cloud CLIs): that is most of what the overlay used to carry, and
@@ -211,9 +215,11 @@ RUN --mount=type=cache,target=/root/.cargo/registry \
 ENV PATH="/root/.cargo/bin:${PATH}"
 ```
 
-**Write no compiler-cache lines into a Rust recipe.** Wherever the overlay installs a Rust toolchain, the daemon
-composes the `rust-cache` pack in front of it by itself: sccache, a `rustc-cached` wrapper as `RUSTC_WRAPPER` (through a
-link named `sccache`, so the C and C++ a build script compiles with the cc crate is cached as well), and one cache at `/history/cache/sccache` (30 GB cap) that every checkout's builds read and fill, so a new conversation's first
+**Write no compiler-cache lines into a Rust recipe.** Wherever the overlay installs a Rust toolchain, or the Nix
+profile declares one (`environment nix`, above), the daemon composes the `rust-cache` pack into the overlay, ahead of
+the custom section, by itself: sccache, a `rustc-cached` wrapper as `RUSTC_WRAPPER` (through a link named `sccache`, so
+the C and C++ a build script compiles with the cc crate is cached as well), and one cache at `/history/cache/sccache`
+(30 GB cap) that every checkout's builds read and fill, so a new conversation's first
 build takes the dependencies other checkouts already compiled instead of compiling them again. It outlives a restart,
 and Settings → Storage counts it as a build cache. It caches library crates; proc-macros, build scripts, binaries and
 the workspace's own crates still compile in each checkout. A recipe that sets its own `RUSTC_WRAPPER` keeps it and gets

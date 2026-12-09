@@ -103,7 +103,7 @@ const capabilityCandidates = async (services: Services): Promise<Candidate[]> =>
     }
     // Nobody's decision and nothing to turn off: it comes with a Rust toolchain, the way a staple comes with the image.
     const custom = (await services.files.read(customPath(services))) ?? "";
-    for (const fragment of await rustCachePackFragments([...candidates.map((candidate) => candidate.block.body), custom])) {
+    for (const fragment of await rustCachePackFragments(services, [...candidates.map((candidate) => candidate.block.body), custom])) {
         candidates.push({ block: named(fragment, "rust-cache"), origin: "base", originLabel: "comes with the Rust toolchain" });
     }
     return candidates;

@@ -7,10 +7,12 @@ import { unstubbed } from "@intentic/testing";
 import type { Services } from "../../composition.js";
 import { readPack } from "../../image/packs.js";
 import { readWorkspaceFile } from "../../workspace/files/workspace-files.js";
+import { nixPackagesPath } from "../nix/nix-profile.js";
 import { composedOverlay, customPath } from "../overlay.js";
 import { rustCachePackFragments, rustCacheWanted } from "./rust-cache-pack.js";
 
-/* The Rust compiler cache rides the overlay wherever it installs Rust, and its wrapper shares one cache, never one server. */
+/* The Rust compiler cache rides the overlay wherever the overlay or the Nix profile brings Rust, and its wrapper shares
+   one cache, never one server. */
 
 // No base image bakes any pack here, whatever machine runs the suite.
 process.env["INTENTIC_PACK_STAMPS_DIR"] = mkdtempSync(join(tmpdir(), "rust-cache-stamps-"));
@@ -26,14 +28,19 @@ test("steps that install Rust want the cache; comments, other tools and a recipe
     expect(rustCacheWanted([RUSTUP, "ENV RUSTC_WRAPPER=/usr/local/bin/rustc-cached"])).toBe(false);
 });
 
-test("wanted, the pack's fragment comes back; otherwise nothing", async () => {
-    const pack = (await readPack("rust-cache"))!;
-    expect(pack.overlayable).toBe(true);
-    expect(await rustCachePackFragments([RUSTUP])).toEqual([pack.content]);
-    expect(await rustCachePackFragments(["RUN true"])).toEqual([]);
+test("a Nix-declared Rust toolchain wants the cache; the tools beside one do not", () => {
+    for (const attr of ["intentic.rust", "intentic#rust", "rustc", "pkgs.cargo", "rustup", "rust-bin.stable.latest.default", "fenix.stable.toolchain"]) {
+        expect([attr, rustCacheWanted([], [attr])]).toEqual([attr, true]);
+    }
+    expect(rustCacheWanted([], ["(rust-bin.selectLatestNightlyWith (toolchain: toolchain.default))"])).toBe(true);
+    for (const attr of ["rust-analyzer", "cargo-xwin", "cargo-ndk", "cargo-nextest", "intentic.tauri", "rustfmt", "ripgrep"]) {
+        expect([attr, rustCacheWanted([], [attr])]).toEqual([attr, false]);
+    }
+    // A step's own wrapper still wins over a Nix rustc.
+    expect(rustCacheWanted(["ENV RUSTC_WRAPPER=/usr/bin/sccache"], ["intentic.rust"])).toBe(false);
 });
 
-const services = (custom: string): Services => {
+const services = (custom: string, nixPackages?: readonly string[]): Services => {
     const root = mkdtempSync(join(tmpdir(), "rust-cache-"));
     const files = unstubbed<Services["files"]>("files", { read: readWorkspaceFile });
     const stub: Services = unstubbed<Services>("services", {
@@ -52,8 +59,23 @@ const services = (custom: string): Services => {
     });
     mkdirSync(dirname(customPath(stub)), { recursive: true });
     writeFileSync(customPath(stub), custom);
+    if (nixPackages !== undefined) {
+        // As `environment nix` writes it: one attribute per line between the markers.
+        mkdirSync(dirname(nixPackagesPath(root)), { recursive: true });
+        writeFileSync(
+            nixPackagesPath(root),
+            `{ pkgs }:\nwith pkgs;\n[\n  # intentic:packages:begin\n${nixPackages.map((attr) => `  ${attr}\n`).join("")}  # intentic:packages:end\n]\n`,
+        );
+    }
     return stub;
 };
+
+test("wanted, the pack's fragment comes back; otherwise nothing", async () => {
+    const pack = (await readPack("rust-cache"))!;
+    expect(pack.overlayable).toBe(true);
+    expect(await rustCachePackFragments(services(""), [RUSTUP])).toEqual([pack.content]);
+    expect(await rustCachePackFragments(services(""), ["RUN true"])).toEqual([]);
+});
 
 test("a custom section that installs Rust composes the pack before it, so its own cargo steps run with the wrapper set", async () => {
     const pack = (await readPack("rust-cache"))!;
@@ -61,6 +83,21 @@ test("a custom section that installs Rust composes the pack before it, so its ow
     expect(composed.fragments).toEqual([pack.content]);
     expect(composed.content.indexOf(pack.content)).toBeLessThan(composed.content.indexOf("# ---- rust ----"));
     expect((await composedOverlay(services("# ---- ffmpeg ----\nRUN install ffmpeg\n")))!.fragments).toEqual([]);
+});
+
+// A workspace that moved its Rust to `environment nix add intentic.rust` and took the rustup block out of its overlay.
+test("a Rust toolchain in the Nix declaration composes the pack though no overlay step mentions Rust", async () => {
+    const pack = (await readPack("rust-cache"))!;
+    const ffmpeg = "# ---- ffmpeg ----\nRUN install ffmpeg\n";
+    const composed = (await composedOverlay(services(ffmpeg, ["ripgrep", "intentic.rust"])))!;
+    expect(composed.fragments).toEqual([pack.content]);
+    expect(composed.content.indexOf(pack.content)).toBeLessThan(composed.content.indexOf("# ---- ffmpeg ----"));
+    // With no custom section at all, the pack alone is the overlay.
+    expect((await composedOverlay(services("", ["intentic.rust"])))?.fragments).toEqual([pack.content]);
+    // A tool beside a toolchain is not one.
+    expect((await composedOverlay(services(ffmpeg, ["cargo-xwin"])))!.fragments).toEqual([]);
+    // A step that sets its own wrapper keeps it, over a Nix rustc too.
+    expect((await composedOverlay(services(`${ffmpeg}ENV RUSTC_WRAPPER=/usr/bin/sccache\n`, ["intentic.rust"])))!.fragments).toEqual([]);
 });
 
 // The wrapper exactly as the pack writes it: the single-quoted lines of its printf, one per line of the script.

@@ -3,6 +3,7 @@
 # Require current patchelf on PATH; linuxdeploy's bundled 0.8 can corrupt Bun-compiled intentic-files while still producing a bundle.
 # PATCHELF selects the working tool rather than silently falling back to the broken bundled version.
 appimage_env() {
+    appimage_refuse_nix_toolchain || return 1
     export APPIMAGE_EXTRACT_AND_RUN=1
     export NO_STRIP=true
     local patchelf
@@ -12,6 +13,28 @@ appimage_env() {
         return 1
     fi
     export PATCHELF="$patchelf"
+}
+
+# A Linux bundle has to be built with the host's own toolchain. A sandbox can carry Rust, a C compiler and Tauri's
+# libraries in its Nix profile (`environment nix add intentic.rust intentic.tauri`), and a binary linked there loads its
+# glibc and WebKitGTK by /nix/store path: the AppImage, .deb and .rpm then build and start fine on that machine and on no
+# user's. Refused here, naming the tool, rather than shipped. The ci-desktop image is the release's own toolchain, so a
+# bundle built in it is what users get: run the script inside it through Docker (the error says how).
+appimage_refuse_nix_toolchain() {
+    local tool resolved root
+    for tool in cc rustc pkg-config; do
+        resolved="$(command -v "$tool" || true)"
+        [ -n "$resolved" ] || continue
+        resolved="$(readlink -f "$resolved")"
+        case "$resolved" in
+            /nix/*)
+                root="$(git -C "$(dirname "$0")" rev-parse --show-toplevel 2>/dev/null || pwd)"
+                echo "error: $tool on PATH is Nix's ($resolved). A Linux bundle linked with it needs /nix/store at run time and would not start on a user's machine. Build it in the release's image instead (private on GHCR, so built here once, the way CI builds it):" >&2
+                echo "  docker build -t ghcr.io/intentic/ci-base:latest $root/_tools/ci-base && docker build -t ghcr.io/intentic/ci-desktop:latest $root/_tools/ci-desktop" >&2
+                echo "  docker run --rm -v $root:/src -w /src ghcr.io/intentic/ci-desktop:latest $(realpath --relative-to="$root" "$0") <the same arguments>" >&2
+                return 1 ;;
+        esac
+    done
 }
 
 # LIBRARIES THAT HAVE TO TRAVEL TOGETHER (2026-12-04). linuxdeploy bundles libgcrypt.so.20 (WebKitGTK's crypto) but

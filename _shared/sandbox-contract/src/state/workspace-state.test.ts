@@ -523,9 +523,10 @@ describe(`state groups`, () => {
 describe(`SHARED_STATE_PATHS`, () => {
     const under = (path: string, prefix: string): boolean => path === prefix || path.startsWith(prefix);
 
-    it(`is the four untracked groups whole, plus the one untracked entry inside config`, () => {
+    it(`is the four untracked groups whole, plus the untracked entries inside config`, () => {
         expect(SHARED_STATE_PATHS.toSorted()).toEqual([
             `.intentic/config/docs/`,
+            `.intentic/config/nix/`,
             `.intentic/identity/`,
             `.intentic/local/`,
             `.intentic/records/`,

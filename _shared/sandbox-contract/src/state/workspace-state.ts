@@ -89,6 +89,8 @@ const STATE_FILES = [
     { path: ".intentic/config/environment.custom.Dockerfile", invalidates: ["environment"], portability: "carry", versioned: true },
     { path: ".intentic/config/environment.Dockerfile", invalidates: ["environment"], portability: "carry", versioned: true },
     { path: ".intentic/config/environment.d/", invalidates: ["environment"], portability: "carry", versioned: true },
+    // `environment nix`'s declaration, an untracked `path:` flake that carries; a Rust toolchain in it adds the rust-cache pack.
+    { path: ".intentic/config/nix/", invalidates: ["environment"], portability: "carry", authored: true, outsideWriter: "bin/environment-nix.mjs" },
     {
         path: ".intentic/local/environment.approved.Dockerfile",
         invalidates: ["environment"],
@@ -570,12 +572,11 @@ export type StateGroup =
     // Credentials. Never backed up; carried only when the owner opts in at export.
     | "secrets";
 
-// Directory each group lives in; group name is the folder name, one vocabulary, so the layout guard
-// (workspace-state.test.ts) can check the whole tree with one rule. Two things don't collapse to a folder prefix:
-// the staged-docs tree is searchable but deliberately untracked (publishing already copies it into the repo)
-// despite living in `config/`; and the composed overlay plus rule-firing stamps are `derived`/`local` but still
-// feed a view, so the watcher can't just skip all of `local/`. Both stay derived from the flags rather than the
-// folder name.
+// Directory each group lives in; group name is the folder name, one vocabulary, so the layout guard (workspace-state.test.ts) can check the whole
+// tree with one rule. Two things don't collapse to a folder prefix: the staged-docs tree and the Nix declaration are searchable but deliberately
+// untracked (publishing already copies the docs into the repo; the declaration builds as a `path:` flake) despite living in `config/`; and the
+// composed overlay plus rule-firing stamps are `derived`/`local` but still feed a view, so the watcher can't just skip all of `local/`. Both stay
+// derived from the flags rather than the folder name.
 export const STATE_GROUP_DIR: Readonly<Record<StateGroup, string>> = {
     config: `${STATE_DIR}/config`,
     records: `${STATE_DIR}/records`,
@@ -606,12 +607,11 @@ export const stateGroupOf = (file: WorkspaceStateFile): StateGroup => {
 export const stateGroupPaths = (group: StateGroup): readonly string[] =>
     WORKSPACE_STATE_FILES.filter((file) => stateGroupOf(file) === group).map((file) => file.path);
 
-// What an isolated turn shares live with the main tree vs. keeps as its own worktree checkout, split along the
-// line git already draws: `versioned` entries are the worktree's own checkout (reviewed in its diff, landed like
-// code); everything untracked is bound in from the main tree (agents/isolation.ts), or a transcript, ledger or
-// staged doc written into a per-worktree copy would simply be lost. Whole-group dirs are bound where the whole
-// group is untracked (records, local, identity, secrets); only `config`, which mixes tracked and untracked (the
-// staged-docs tree), is bound entry by entry. Trailing slash kept on every directory entry.
+// What an isolated turn shares live with the main tree vs. keeps as its own worktree checkout, split along the line git already draws: `versioned`
+// entries are the worktree's own checkout (reviewed in its diff, landed like code); everything untracked is bound in from the main tree
+// (agents/isolation.ts), or a transcript, ledger or staged doc written into a per-worktree copy would simply be lost. Whole-group dirs are bound
+// where the whole group is untracked (records, local, identity, secrets); only `config`, which mixes tracked and untracked (the staged-docs tree, the
+// Nix declaration), is bound entry by entry. Trailing slash kept on every directory entry.
 export const SHARED_STATE_PATHS: readonly string[] = STATE_GROUPS.flatMap((group) => {
     const files = WORKSPACE_STATE_FILES.filter((file) => stateGroupOf(file) === group);
     return files.some((file) => file.versioned === true)
@@ -675,10 +675,9 @@ export const isReportedManifest = (relPath: string): boolean => {
     return REPORTED_MANIFEST_PATHS.includes(path) || REPORTED_VOLUME_FILES.includes(path);
 };
 
-// Entries directly under `.intentic/` the file API refuses to read, write, move or delete for anyone, owner
-// included (workspace/workspace-files.ts enforces it). Declared here so the browser can draw the same rule instead
-// of only reacting to a refusal. Naming them gives nothing away the tree doesn't already list; what's protected is
-// the bytes.
+// Entries directly under `.intentic/` the file API refuses to read, write, move or delete for anyone, owner included (workspace/workspace-files.ts
+// enforces it). Declared here so the browser can draw the same rule instead of only reacting to a refusal. Naming them gives nothing away the tree
+// doesn't already list; what's protected is the bytes.
 // Group-relative names, and the one rule that cuts across every group rather than collapsing to a group prefix:
 // what the file API refuses depends on whether the bytes are sensitive, not on what kind of entry it is.
 export const LOCKED_STATE_ENTRIES: ReadonlySet<string> = new Set([

@@ -1748,8 +1748,10 @@ flowchart LR
   sccache cannot cache a crate compiled incrementally. Off, it can cache the workspace's crates too; the cost is that a
   repeated edit and rebuild of one big crate in the same checkout recompiles it whole.
 - Every checkout's Rust builds share one compiler cache (2026-11-17, the shinobi-society audit). Wherever the overlay
-  installs a Rust toolchain and sets no `RUSTC_WRAPPER` of its own, the daemon composes the `rust-cache` pack in front of
-  the custom section (`environment/packs/rust-cache-pack.ts`, `image-packs/rust-cache.Dockerfile`): sccache 0.10.0, a
+  installs a Rust toolchain or the Nix profile's declaration lists one (`intentic.rust`, `rustc`, `cargo`, `rustup`,
+  rust-overlay's `rust-bin.…`, fenix; not tools such as `rust-analyzer` or `cargo-xwin`), and no overlay step sets a
+  `RUSTC_WRAPPER` of its own, the daemon composes the `rust-cache` pack in front of the custom section
+  (`environment/packs/rust-cache-pack.ts`, `image-packs/rust-cache.Dockerfile`): sccache 0.10.0, a
   `rustc-cached` wrapper as `RUSTC_WRAPPER` (named through the link `/usr/local/lib/rust-cache/sccache`, since the cc
   crate reuses the wrapper for a build script's C and C++ only under a cache's own name, so a bundled C++ library such as
   `duckdb`'s is cached too), and `SCCACHE_DIR=/history/cache/sccache` capped at 30 GB, so it reaches
@@ -2027,7 +2029,8 @@ environment, and any change recreates the container. `environment nix add|remove
   `buildEnv` of the packages, with their `dev` outputs for pkg-config), `packages.nix` (`add`/`remove` rewrite only the
   list between its marker lines), `config.nix` (nixpkgs settings: unfree and the Android SDK's license are refused until
   set there) and `flake.lock`, which pins nixpkgs (`nixos-26.11`) through the `intentic` input ("The Intentic flake",
-  below). It is built as a `path:` flake, so git need not track it.
+  below). It is built as a `path:` flake, so git need not track it: a declared state path (`.intentic/config/nix/` in
+  `workspace-state.ts`), untracked and carried, which an isolated turn sees as the main tree's.
 - **Generations**: a switch is `nix build --profile /nix/var/nix/profiles/intentic`, one new generation linked beside the
   others and the profile symlink flipped; a build that fails leaves the profile and the declaration as they were. Each
   generation carries the declaration it was built from (`share/intentic-environment/`), so `rollback`
@@ -2053,7 +2056,9 @@ environment, and any change recreates the container. `environment nix add|remove
   Environment card lists the profile as one row
   (`nixProfileItems`, off the current generation, no probes), and draws itself for the profile alone on a sandbox with no
   overlay (`GET /environment`'s `nixProfile`, `nixProfileState`). No owner card: like a runtime apt install it runs as the
-  container's root and changes nothing outside the sandbox.
+  container's root and changes nothing outside the sandbox. One thing in the profile still reaches the overlay: a Rust
+  toolchain in `packages.nix` composes the `rust-cache` pack there (the compiler cache, above), so a Nix rustc is
+  cached from the next rebuild on.
 - **Nix before the overlay**: `environment propose <tool>` first runs `environment nix suggest <tool>`, which evaluates
   `nixpkgs#<tool>` at the workspace's pinned nixpkgs (`--inputs-from` the declaration). Where it exists, and the name is
   not a container engine or a GPU stack (`OVERLAY_ONLY`), nothing is filed and the answer (exit 4) names

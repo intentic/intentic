@@ -124,8 +124,9 @@ export const composedOverlay = async (services: Services): Promise<{ readonly co
         // The privacy shield's readers, while its policy asks for one.
         ...(await privacyPackFragments(services)),
     ];
-    // The Rust compiler cache, wherever any of the above or the custom section installs Rust (rust-cache-pack.ts).
-    const contributed = [...new Set([...sourced, ...(await rustCachePackFragments([...sourced, custom]))])].toSorted();
+    // The Rust compiler cache, wherever any of the above or the custom section installs Rust, or the Nix declaration lists
+    // it (rust-cache-pack.ts).
+    const contributed = [...new Set([...sourced, ...(await rustCachePackFragments(services, [...sourced, custom]))])].toSorted();
     const fragments = services.config.sandbox.vm ? withoutRuntimeDirectives(contributed) : contributed;
     // The base this container was built from, so a rebuild is version-preserving rather than a silent rollback.
     const base = baseImageOf(services.config.sandbox.baseImage, services.config.sandbox.image);

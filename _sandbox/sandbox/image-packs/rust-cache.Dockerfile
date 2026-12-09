@@ -2,8 +2,9 @@
 # 2026-11-17, the shinobi-society audit: every conversation builds in its own checkout from an empty target/, and
 # without a shared cache each one compiled its few hundred dependencies again, at the build queue's 7 GiB price; about
 # 25 conversations ran another checkout's binaries instead of waiting. The daemon composes this pack whenever the
-# overlay installs a Rust toolchain and sets no RUSTC_WRAPPER of its own (environment/packs/rust-cache-pack.ts), so a Rust
-# recipe needs no cache lines; no published profile bakes it, since only Rust sandboxes use it.
+# overlay installs a Rust toolchain or the Nix profile's declaration lists one, and no overlay step sets a RUSTC_WRAPPER
+# of its own (environment/packs/rust-cache-pack.ts), so a Rust recipe needs no cache lines; no published profile bakes
+# it, since only Rust sandboxes use it.
 # sccache keys a crate by its sources, flags and toolchain, not by the target directory, so every checkout reads and
 # fills the same cache on /history (which outlives a restart, where /tmp does not), capped by SCCACHE_CACHE_SIZE and
 # counted in Settings -> Storage as a build cache. It caches library crates only: proc-macros, build scripts, binaries
