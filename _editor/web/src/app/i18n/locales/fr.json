@@ -12713,7 +12713,12 @@
             "lidSleep": "Sur secteur, fermer le capot met l’ordinateur en veille.",
             "lidHibernate": "Sur secteur, fermer le capot met l’ordinateur en veille prolongée.",
             "lidShutdown": "Sur secteur, fermer le capot éteint l’ordinateur.",
-            "otherRisks": "Autres risques pour l’accès à distance",
+            "otherRisks": "{count} autre risque | {count} autres risques",
+            "outcome": {
+                "offline": "Hors ligne",
+                "locked": "Se verrouille",
+                "screen": "Pas d’écran"
+            },
             "review": "Vérifier les réglages",
             "state": {
                 "ok": "Prêt",

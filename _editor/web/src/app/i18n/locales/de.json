@@ -12713,7 +12713,12 @@
             "lidSleep": "Am Netzstrom wechselt der Computer beim Schließen des Deckels in den Energiesparmodus.",
             "lidHibernate": "Am Netzstrom wechselt der Computer beim Schließen des Deckels in den Ruhezustand.",
             "lidShutdown": "Am Netzstrom fährt der Computer beim Schließen des Deckels herunter.",
-            "otherRisks": "Weitere Risiken für den Fernzugriff",
+            "otherRisks": "{count} weiteres Risiko | {count} weitere Risiken",
+            "outcome": {
+                "offline": "Geht offline",
+                "locked": "Sperrt",
+                "screen": "Kein Bild"
+            },
             "review": "Einstellungen prüfen",
             "state": {
                 "ok": "Bereit",

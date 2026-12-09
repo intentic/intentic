@@ -12713,7 +12713,12 @@
             "lidSleep": "Al cerrar la tapa con el equipo enchufado, este entra en suspensión.",
             "lidHibernate": "Al cerrar la tapa con el equipo enchufado, este entra en hibernación.",
             "lidShutdown": "Al cerrar la tapa con el equipo enchufado, este se apaga.",
-            "otherRisks": "Otros riesgos para el acceso remoto",
+            "otherRisks": "{count} riesgo más | {count} riesgos más",
+            "outcome": {
+                "offline": "Se desconecta",
+                "locked": "Se bloquea",
+                "screen": "Sin pantalla"
+            },
             "review": "Revisar ajustes",
             "state": {
                 "ok": "Listo",

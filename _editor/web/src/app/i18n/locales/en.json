@@ -12713,7 +12713,12 @@
             "lidSleep": "Closing the lid while plugged in puts the computer to sleep.",
             "lidHibernate": "Closing the lid while plugged in hibernates the computer.",
             "lidShutdown": "Closing the lid while plugged in shuts the computer down.",
-            "otherRisks": "Other reachability risks",
+            "otherRisks": "{count} more risk | {count} more risks",
+            "outcome": {
+                "offline": "Goes offline",
+                "locked": "Locks",
+                "screen": "No screen"
+            },
             "review": "Review settings",
             "state": {
                 "ok": "Ready",

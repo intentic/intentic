@@ -12013,7 +12013,12 @@
             "lidSleep": "Zamknięcie pokrywy przy włączonym zasilaniu sieciowym usypia komputer.",
             "lidHibernate": "Zamknięcie pokrywy przy włączonym zasilaniu sieciowym hibernuje komputer.",
             "lidShutdown": "Zamknięcie pokrywy przy włączonym zasilaniu sieciowym wyłącza komputer.",
-            "otherRisks": "Inne zagrożenia dla dostępu zdalnego",
+            "otherRisks": "{count} inne ryzyko | {count} inne ryzyka | {count} innych ryzyk",
+            "outcome": {
+                "offline": "Rozłącza się",
+                "locked": "Blokuje się",
+                "screen": "Brak obrazu"
+            },
             "review": "Sprawdź ustawienia",
             "state": {
                 "ok": "Gotowe",

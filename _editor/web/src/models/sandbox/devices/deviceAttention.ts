@@ -403,8 +403,13 @@ export const deviceAttention = (
                 others.length === 0
                     ? undefined
                     : {
-                          title: t(`sandbox.deviceReach.otherRisks`),
-                          rows: others.map(({ title, text, status }) => ({ label: title, value: text || status })),
+                          // Names and a two-word outcome only: the full sentences live in the section the jump opens.
+                          title: t(`sandbox.deviceReach.otherRisks`, { count: others.length }, others.length),
+                          rows: others.map(({ title, check, status }) => ({
+                              label: title,
+                              value: check.impact === undefined ? status : t(`sandbox.deviceReach.outcome.${check.impact}`),
+                              tone: `warning` as const,
+                          })),
                       },
             jump: { id: REACH_SECTION, label: t(`sandbox.deviceReach.review`) },
         });
