@@ -5585,8 +5585,18 @@
             "reported": "{count} Subagent hat berichtet | {count} Subagents haben berichtet",
             "finishedCount": "{count} fertig",
             "failedCount": "{count} fehlgeschlagen",
-            "showAll": "Alles zeigen",
-            "showLess": "Weniger zeigen",
+            "kind": {
+                "report": "Subagent-Bericht",
+                "reports": "Subagent-Berichte",
+                "review": "Code-Review",
+                "test": "Testdurchlauf",
+                "message": "Nachricht von",
+                "watch": "Beobachtung",
+                "plain": {
+                    "report": "Bericht des Helfers",
+                    "reports": "Berichte der Helfer"
+                }
+            },
             "noReport": "Ohne Abschlussbericht beendet.",
             "verification": {
                 "verified": "Geprüft",

@@ -1,9 +1,9 @@
 <script setup lang="ts">
 import { agentWordsBody } from "@intentic/sandbox-contract/events/agent-words";
-import { Button, Markdown, type Tip, toneInk } from "@intentic/ui";
+import { Markdown, type Tip, toneInk } from "@intentic/ui";
 import { formatClock, formatDateTime } from "@intentic/ui/format";
 import { useT } from "@intentic/ui/i18n";
-import { computed, onMounted, ref, useTemplateRef } from "vue";
+import { computed, ref, useId } from "vue";
 import { useAudience } from "../../../../app/useAudience";
 import { useAgents } from "../../../../models/fleet/useAgents";
 import type { ChatMessage } from "../../../../models/conversations/transcript/transcript";
@@ -12,15 +12,17 @@ import NoticeMark from "./NoticeMark.vue";
 import { noticePartsOf } from "./noticeParts";
 
 /* WHAT ARRIVED FOR THE AGENT, drawn as what it is: words from somebody else, signed by their sender (noticeLayout.ts
-   `arrival`). A subagent's report leads with its title and how it ended, then what it said, a screenful at most; a fleet
-   that reported back to back is one card, its outcomes a ring and one row per sender that opens into that sender's own
-   report; a watch that fired is its note and how long it waited. Things that come IN are surfaces; the agent's own
-   words stay bare, so the two never read as one voice. It replaced a grey sentence ('Subagent "…" finished on …') and a
-   "Show the message" link on a second line (2026-11-25).
-   ONE LINE OF FACTS, THEN THE WORDS (2026-12-03): the outcome word is said only where the mark cannot say it alone (a
-   plain finish is the green tick), the verdict on its work is quiet ink with its reason on hover rather than an amber
-   pill, the title itself opens the sender's chat, and "Show all" sits on the fold's own fade, so a report costs no
-   row of buttons under it. */
+   `arrival`). A subagent's report, another chat's message, a watch that fired: things that come IN are surfaces, the
+   agent's own words stay bare, so the two never read as one voice. It replaced a grey sentence ('Subagent "…" finished
+   on …') and a "Show the message" link on a second line (2026-11-25).
+   ONE LINE, THEN THE WORDS ON A PRESS (2026-12-09): the words are addressed to the agent, and its next bubble answers
+   them, so a report a screenful tall told the owner little and cost a screen each time (2026-12-03 folded it to a
+   screenful with a fade; the owner still found it a wall). An arrival is one line now: what kind of thing it is in a
+   word or two ("Subagent report", "Message from", "Watch"), whose it is, its first line as a preview where the column
+   is wide enough, and when. The whole of it opens in place under that line, ending on one quiet line of the facts
+   only a reader of the report needs (what checked its work, where it ran) and the way into the sender's chat. Only a
+   failing check stays on the folded line: the rest is the common case, which an alarm on every report would bury.
+   A fleet that reported back to back is one card, a row per sender in the same grammar. */
 
 const props = defineProps<{
     // One arrival, or the reports that arrived back to back (ArrivalGroup), oldest first.
@@ -28,7 +30,7 @@ const props = defineProps<{
 }>();
 
 const t = useT();
-const { audience } = useAudience();
+const { audience, maker } = useAudience();
 const { agentById, open: openAgent } = useAgents();
 
 // SAFETY of `[0]!`: a group or an arrival is never empty (noticeLayout.ts draws a group at its first row).
@@ -36,6 +38,24 @@ const head = computed(() => props.rows[0]!);
 const grouped = computed(() => props.rows.length > 1);
 const partsOf = (row: ChatMessage) => noticePartsOf(row, audience.value);
 const clockOf = (row: ChatMessage): string | undefined => (row.openedAt === undefined ? undefined : formatClock(row.openedAt));
+
+// What kind of thing arrived, said before whose it is: the one fact a reader cannot get from a sender's title.
+const kindOf = (row: ChatMessage): string => {
+    const words = row.agentWords;
+    if (words === undefined) {
+        return t(`chat.noticeArrival.kind.watch`);
+    }
+    if (words.kind === `peer`) {
+        return t(`chat.noticeArrival.kind.message`);
+    }
+    if (words.review === `review`) {
+        return t(`chat.noticeArrival.kind.review`);
+    }
+    if (words.review === `test`) {
+        return t(`chat.noticeArrival.kind.test`);
+    }
+    return maker.value ? t(`chat.noticeArrival.kind.plain.report`) : t(`chat.noticeArrival.kind.report`);
+};
 
 // What the other agent said, without the lines the sandbox wraps it in.
 const bodyOf = (row: ChatMessage) => (row.agentWords === undefined ? undefined : agentWordsBody(row.agentWords.sent));
@@ -54,21 +74,31 @@ const verificationOf = (row: ChatMessage) => {
     }
     const { ink, label, why } = VERIFICATION[state];
     const tip: Tip = { title: label(), note: why() };
-    return { label: label(), tip, ink };
+    return { label: label(), tip, ink, failing: state === `failing` };
 };
-// A plain finish is the green tick already; the word is said where the mark alone cannot say it (failed, fired, a message).
+// The outcome word, where the mark alone cannot say it: a plain finish is the green tick, and a peer's "sent a message"
+// is what its kind already says.
 const outcomeSaid = (row: ChatMessage): boolean => partsOf(row).tone !== `success`;
+const outcomeShown = (row: ChatMessage): boolean => row.agentWords?.kind !== `peer`;
 const whenOf = (row: ChatMessage): string | undefined => (row.openedAt === undefined ? undefined : formatDateTime(row.openedAt));
-// A report's first line, plain, for its row in a fleet's card.
+// A report's first line, plain, as its preview on the folded line; one that said nothing says so.
 const gistOf = (row: ChatMessage): string => {
-    const said = bodyOf(row)?.said ?? ``;
-    const first = said.split(`\n`).find((line) => line.trim() !== ``) ?? ``;
-    return first.replace(/^[\s#>*-]+/u, ``).replaceAll(/[*_`]/gu, ``);
+    const body = bodyOf(row);
+    if (body === undefined) {
+        return ``;
+    }
+    const first = body.said.split(`\n`).find((line) => line.trim() !== ``);
+    if (first === undefined) {
+        return t(`chat.noticeArrival.noReport`);
+    }
+    return first
+        .replace(/^[\s#>*-]+/u, ``)
+        .replaceAll(/\[([^\]]*)\]\([^)]*\)/gu, `$1`)
+        .replaceAll(/[*_`]/gu, ``);
 };
 
 // The sender's chat, where it is still on the board.
 const senderOf = (row: ChatMessage) => (row.agentWords === undefined ? undefined : agentById(row.agentWords.from));
-const openTip = computed<Tip>(() => ({ title: t(`chat.noticeCard.openChat`) }));
 const openSender = (row: ChatMessage): void => {
     const card = senderOf(row);
     if (card !== undefined) {
@@ -93,15 +123,11 @@ const span = computed(() => {
 const nameOf = (row: ChatMessage): string => partsOf(row).subject.slice(lead.value.length);
 const openRow = ref<number>();
 
-// A long report is folded to a screenful with a fade; "Show all" opens the rest.
-const body = useTemplateRef<HTMLElement>(`body`);
-const overflowing = ref(false);
-const whole = ref(false);
-onMounted(() => {
-    overflowing.value = body.value !== null && body.value.scrollHeight > body.value.clientHeight + 1;
-});
-// A watch's card keeps what the agent was told one press away: its check's own output, the only evidence it fired.
-const told = ref(false);
+// One arrival opens in place: its words whole (the press was the ask for all of them), or a watch's check output, the
+// only evidence it fired.
+const open = ref(false);
+const bodyId = useId();
+const opens = computed(() => bodyOf(head.value) !== undefined || head.value.watchWake !== undefined);
 </script>
 
 <template>
@@ -127,7 +153,11 @@ const told = ref(false);
                     </svg>
                 </span>
                 <span class="flex min-w-0 items-center gap-2">
-                    <span class="min-w-0 truncate font-semibold text-content">{{ heading }}</span>
+                    <!-- The kind, where the heading is the name the senders share rather than "5 subagents reported". -->
+                    <span v-if="lead" class="shrink-0 text-muted" data-notice-kind>{{
+                        maker ? t(`chat.noticeArrival.kind.plain.reports`) : t(`chat.noticeArrival.kind.reports`)
+                    }}</span>
+                    <span class="min-w-0 truncate font-medium text-content">{{ heading }}</span>
                     <span class="shrink-0 text-2xs font-medium" :class="toneInk(`success`)">{{ t(`chat.noticeArrival.finishedCount`, { count: finished }) }}</span>
                     <span v-if="failed > 0" class="shrink-0 text-2xs font-medium" :class="toneInk(`danger`)">{{
                         t(`chat.noticeArrival.failedCount`, { count: failed })
@@ -150,9 +180,6 @@ const told = ref(false);
                         <span class="min-w-0 flex-1 truncate" :class="row.agentWords?.failed === true ? toneInk(`danger`) : `text-subtle`">{{
                             openRow === row.id ? `` : gistOf(row)
                         }}</span>
-                        <span v-if="partsOf(row).context" class="hidden shrink-0 items-center gap-1 text-subtle @md:flex"
-                            ><Icon name="desktop" class="text-2xs" />{{ partsOf(row).context }}</span
-                        >
                         <span class="shrink-0 text-subtle tabular-nums">{{ clockOf(row) }}</span>
                         <Icon
                             name="chevron-down"
@@ -161,12 +188,13 @@ const told = ref(false);
                             aria-hidden="true"
                         />
                     </button>
-                    <!-- Its words, then one quiet line: the verdict on its work and the way into its chat. -->
+                    <!-- Its words, then one quiet line: the verdict on its work, where it ran and the way into its chat. -->
                     <div v-if="openRow === row.id" class="flex flex-col gap-1 pt-0.5 pb-2 pl-7">
                         <Markdown v-if="bodyOf(row)?.said" :source="bodyOf(row)!.said" class="chat-markdown chat-markdown-compact" />
                         <p v-else class="text-2xs text-subtle">{{ t(`chat.noticeArrival.noReport`) }}</p>
-                        <div v-if="verificationOf(row) || senderOf(row)" class="chat-arrival-meta flex items-center text-2xs">
+                        <div v-if="verificationOf(row) || partsOf(row).context || senderOf(row)" class="chat-arrival-meta flex flex-wrap items-center text-2xs">
                             <span v-if="verificationOf(row)" v-tooltip.top="verificationOf(row)!.tip" :class="verificationOf(row)!.ink">{{ verificationOf(row)!.label }}</span>
+                            <span v-if="partsOf(row).context" class="text-subtle">{{ partsOf(row).context }}</span>
                             <button
                                 v-if="senderOf(row)"
                                 type="button"
@@ -182,64 +210,68 @@ const told = ref(false);
             </ul>
         </template>
 
-        <!-- One arrival: its sender (the press into its chat), how it ended where the mark cannot say it, the verdict on its
-             work, where, when; then what it said. -->
+        <!-- One arrival: ONE LINE saying what kind of thing came in, whose it is, its first line where the column has room,
+             and when; the whole line is the press that opens the rest in place. -->
         <template v-else>
-            <header class="chat-card-header items-center text-xs">
+            <component
+                :is="opens ? `button` : `div`"
+                :type="opens ? `button` : undefined"
+                class="chat-card-header chat-arrival-line group/line w-full items-center text-left text-xs"
+                :aria-expanded="opens ? open : undefined"
+                :aria-controls="opens ? bodyId : undefined"
+                data-notice-arrival-line
+                @click="opens && (open = !open)"
+            >
                 <span class="chat-mark"><NoticeMark :tone="partsOf(head).tone" :icon="partsOf(head).icon" /></span>
                 <span class="flex min-w-0 items-center gap-2">
-                    <button
-                        v-if="senderOf(head)"
-                        v-tooltip.top="openTip"
-                        type="button"
-                        class="chat-arrival-title group/title inline-flex min-w-0 items-center gap-1"
-                        data-notice-open-chat
-                        @click="openSender(head)"
+                    <span class="shrink-0 text-muted" data-notice-kind>{{ kindOf(head) }}</span>
+                    <span class="max-w-[60%] min-w-0 truncate font-medium text-content" data-notice-words>{{ partsOf(head).subject }}</span>
+                    <span v-if="partsOf(head).outcome && outcomeShown(head)" class="shrink-0 font-medium" :class="[toneInk(partsOf(head).tone), !outcomeSaid(head) && `sr-only`]">{{
+                        partsOf(head).outcome
+                    }}</span>
+                    <!-- How long a watch waited: on a narrow column the name it watched needs the room more. -->
+                    <span v-if="head.watchWake && partsOf(head).context" class="hidden shrink-0 text-subtle @md:inline">{{ partsOf(head).context }}</span>
+                    <!-- Its first line, a preview to decide on: hidden while open, where the words under it start with it. -->
+                    <span
+                        class="hidden min-w-0 flex-1 truncate @md:inline"
+                        :class="head.agentWords?.failed === true ? toneInk(`danger`) : `text-subtle`"
+                        data-notice-gist
+                        >{{ open ? `` : gistOf(head) }}</span
                     >
-                        <span class="min-w-0 truncate font-semibold" data-notice-words>{{ partsOf(head).subject }}</span>
-                        <Icon name="arrow-up-right" class="shrink-0 text-3xs text-subtle group-hover/title:text-content" aria-hidden="true" />
-                    </button>
-                    <span v-else class="min-w-0 truncate font-semibold text-content" data-notice-words>{{ partsOf(head).subject }}</span>
-                    <span class="chat-arrival-meta flex min-w-0 shrink-[1000] items-center text-2xs">
-                        <span
-                            v-if="partsOf(head).outcome"
-                            class="shrink-0 font-medium"
-                            :class="[toneInk(partsOf(head).tone), !outcomeSaid(head) && `sr-only`]"
-                            >{{ partsOf(head).outcome }}</span
-                        >
-                        <span v-if="verificationOf(head)" v-tooltip.top="verificationOf(head)!.tip" class="shrink-0" :class="verificationOf(head)!.ink">{{
-                            verificationOf(head)!.label
-                        }}</span>
-                        <span v-if="partsOf(head).context" class="min-w-0 truncate text-subtle">{{ partsOf(head).context }}</span>
+                    <span class="ml-auto flex shrink-0 items-center gap-2">
+                        <span v-if="verificationOf(head)?.failing" class="text-2xs" :class="verificationOf(head)!.ink">{{ verificationOf(head)!.label }}</span>
+                        <time v-if="clockOf(head)" class="text-2xs text-subtle tabular-nums" :title="whenOf(head)">{{ clockOf(head) }}</time>
+                        <span class="flex w-3 justify-center">
+                            <Icon
+                                v-if="opens"
+                                name="chevron-down"
+                                class="text-2xs text-subtle opacity-0 transition group-hover/line:opacity-100 group-focus-visible/line:opacity-100 max-md:opacity-100"
+                                :class="open && `rotate-180 opacity-100`"
+                                aria-hidden="true"
+                            />
+                        </span>
                     </span>
-                    <span class="min-w-1 flex-1" />
-                    <time v-if="clockOf(head)" class="shrink-0 text-2xs text-subtle tabular-nums" :title="whenOf(head)">{{ clockOf(head) }}</time>
                 </span>
-            </header>
-            <div v-if="bodyOf(head) !== undefined" class="chat-card-body pt-0">
-                <div ref="body" class="relative overflow-hidden" :class="!whole && `max-h-36`">
+            </component>
+            <!-- Opened: the words whole, then one quiet line of what only a reader of them needs and the way into the sender's chat. -->
+            <div v-if="open" :id="bodyId" class="chat-card-body flex flex-col gap-2 pt-0">
+                <template v-if="bodyOf(head) !== undefined">
                     <Markdown v-if="bodyOf(head)!.said" :source="bodyOf(head)!.said" class="chat-markdown chat-markdown-compact" />
                     <p v-else class="text-2xs text-subtle">{{ t(`chat.noticeArrival.noReport`) }}</p>
-                    <!-- The fold's own fade carries the press for the rest: no row of buttons under every long report. -->
-                    <div v-if="overflowing && !whole" class="chat-arrival-fade pointer-events-none absolute inset-x-0 bottom-0 flex h-14 items-end">
-                        <button type="button" class="chat-arrival-link pointer-events-auto inline-flex items-center gap-1 text-2xs" :aria-expanded="false" @click="whole = true">
-                            {{ t(`chat.noticeArrival.showAll`) }}<Icon name="chevron-down" class="text-3xs" aria-hidden="true" />
-                        </button>
-                    </div>
+                </template>
+                <pre
+                    v-else-if="head.watchWake"
+                    class="chat-inset max-h-48 overflow-auto rounded-md px-2.5 py-1.5 text-2xs leading-relaxed whitespace-pre-wrap select-text"
+                    data-notice-watch-sent
+                    >{{ head.watchWake.sent }}</pre
+                >
+                <div v-if="verificationOf(head) || (head.agentWords && partsOf(head).context) || senderOf(head)" class="chat-arrival-meta flex flex-wrap items-center text-2xs" data-notice-arrival-foot>
+                    <span v-if="verificationOf(head)" v-tooltip.top="verificationOf(head)!.tip" :class="verificationOf(head)!.ink">{{ verificationOf(head)!.label }}</span>
+                    <span v-if="head.agentWords && partsOf(head).context" class="text-subtle">{{ partsOf(head).context }}</span>
+                    <button v-if="senderOf(head)" type="button" class="chat-arrival-link inline-flex items-center gap-1" data-notice-open-chat @click="openSender(head)">
+                        {{ t(`chat.noticeCard.openChat`) }}<Icon name="arrow-up-right" class="text-3xs" aria-hidden="true" />
+                    </button>
                 </div>
-                <button v-if="overflowing && whole" type="button" class="chat-arrival-link mt-1 inline-flex items-center gap-1 text-2xs" :aria-expanded="true" @click="whole = false">
-                    {{ t(`chat.noticeArrival.showLess`) }}<Icon name="chevron-up" class="text-3xs" aria-hidden="true" />
-                </button>
-            </div>
-            <pre
-                v-if="told && head.watchWake"
-                class="chat-card-body chat-inset mx-3 mb-2 max-h-48 overflow-auto py-1.5 text-2xs leading-relaxed whitespace-pre-wrap select-text"
-                >{{ head.watchWake.sent }}</pre
-            >
-            <div v-if="head.watchWake" class="chat-arrival-actions -mt-1 flex flex-wrap items-center gap-1 pb-2">
-                <Button size="small" tier="quiet" :aria-expanded="told" @click="told = !told">
-                    {{ t(`chat.noticeCard.sentCheck`) }}
-                </Button>
             </div>
         </template>
     </article>

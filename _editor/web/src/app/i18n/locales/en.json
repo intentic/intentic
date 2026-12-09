@@ -5585,8 +5585,18 @@
             "reported": "{count} subagent reported | {count} subagents reported",
             "finishedCount": "{count} finished",
             "failedCount": "{count} failed",
-            "showAll": "Show all",
-            "showLess": "Show less",
+            "kind": {
+                "report": "Subagent report",
+                "reports": "Subagent reports",
+                "review": "Code review",
+                "test": "Test pass",
+                "message": "Message from",
+                "watch": "Watch",
+                "plain": {
+                    "report": "Helper's report",
+                    "reports": "Helpers' reports"
+                }
+            },
             "noReport": "It ended without a report.",
             "verification": {
                 "verified": "Verified",

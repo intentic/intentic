@@ -1474,67 +1474,105 @@ describe(`another agent's words`, () => {
     // Built by the daemon's own reader, rather than transcribed.
     const rowOf = (prompt: string): ChatMessage => ({ id: 12, ...agentWordsRow(prompt)! });
 
-    const headOf = (element: HTMLElement): string => spaced(element.querySelector(`[data-notice-arrival] header`));
+    // One arrival's folded line, or a fleet's header.
+    const headOf = (element: HTMLElement): string => spaced(element.querySelector(`[data-notice-arrival-line], [data-notice-arrival] header`));
+    const openLine = async (element: HTMLElement): Promise<HTMLElement> => {
+        element.querySelector<HTMLButtonElement>(`[data-notice-arrival-line]`)!.click();
+        await nextTick();
+        return element;
+    };
 
-    it(`draws a peer's message as a card signed by its sender, never as a prompt the user could edit`, () => {
+    it(`draws a peer's message as one line saying what it is and whose, never as a prompt the user could edit`, () => {
         const element = mount(rowOf(PEER));
         expect(element.querySelector(`.chat-prompt`)).toBeNull();
         expect(element.querySelector(`button[aria-label="Edit this message"]`)).toBeNull();
         expect(element.querySelector(`[data-notice-arrival]`)?.getAttribute(`data-notice-arrival`)).toBe(`single`);
-        expect(headOf(element)).toContain(`Bun migration sent a message`);
+        expect(headOf(element)).toContain(`Message from Bun migration`);
+        // The kind says it once: no "sent a message" after it.
+        expect(headOf(element)).not.toContain(`sent a message`);
         expect([...element.querySelectorAll(`i`)].map((icon) => icon.getAttribute(`data-icon`))).toContain(`comments`);
     });
 
-    // The card is the sender's words; the lines the sandbox wraps them in for the model stay out of the column.
-    it(`shows what the other agent said, without the sandbox's own wrapping`, () => {
+    // 2026-12-09: the words are the agent's to read, and its next bubble answers them; folded, the line keeps their first
+    // line as a preview and the whole opens in place.
+    it(`keeps what the other agent said folded to its first line, the whole a press away`, async () => {
         const element = mount(rowOf(PEER));
+        expect(element.querySelector(`[data-markdown]`)).toBeNull();
+        expect(element.querySelector(`[data-notice-gist]`)?.textContent).toBe(`the sweep is done`);
+        const line = element.querySelector(`[data-notice-arrival-line]`)!;
+        expect(line.tagName).toBe(`BUTTON`);
+        expect(line.getAttribute(`aria-expanded`)).toBe(`false`);
+
+        await openLine(element);
+        expect(line.getAttribute(`aria-expanded`)).toBe(`true`);
         expect(element.querySelector(`[data-markdown]`)?.textContent).toBe(`the sweep is done`);
+        // Open, the words under the line start with the same line: said once.
+        expect(element.querySelector(`[data-notice-gist]`)?.textContent).toBe(``);
+    });
+
+    it(`shows what the other agent said without the sandbox's own wrapping`, async () => {
+        const element = await openLine(mount(rowOf(PEER)));
         expect(element.textContent).not.toContain(`Message from another conversation in this workspace`);
         expect(element.textContent).not.toContain(`Those are a peer agent's words`);
     });
 
-    it(`weights a subagent that failed like a watch that gave up`, () => {
+    it(`weights a subagent that failed like a watch that gave up`, async () => {
         const element = mount(rowOf(REPORT));
-        expect(headOf(element)).toContain(`Port the parser failed`);
-        expect(element.querySelector(`[data-markdown]`)?.textContent).toBe(`tests fail`);
+        expect(headOf(element)).toContain(`Subagent report Port the parser failed`);
         expect(element.querySelector(`.text-danger`)).not.toBeNull();
         expect(mount(rowOf(PEER)).querySelector(`.text-danger`)).toBeNull();
+        await openLine(element);
+        expect(element.querySelector(`[data-markdown]`)?.textContent).toBe(`tests fail`);
     });
 
-    it(`names the machine a child ran on, and its id only when it has no title`, () => {
-        const report = (fields: { title?: string; failed: boolean; machine?: string }): string =>
-            headOf(mount(rowOf(childReportPrompt({ child: `sub-x7`, title: fields.title, failed: fields.failed, machine: fields.machine, report: `done`, verification: undefined }))));
-        expect(report({ title: `Port the parser`, failed: false, machine: `omen` })).toContain(`Port the parser finished omen`);
-        expect(report({ title: `Port the parser`, failed: true, machine: `omen` })).toContain(`Port the parser failed omen`);
-        expect(report({ title: `Port the parser`, failed: false })).toContain(`Port the parser finished`);
-        expect(report({ failed: false })).toContain(`sub-x7 finished`);
-        expect(report({ failed: true, machine: `omen` })).toContain(`sub-x7 failed omen`);
+    it(`names a code review's report as a review, not a subagent's`, () => {
+        const review = childReportPrompt({ child: `sub-r1`, title: `Review: parser port`, failed: false, report: `two findings`, verification: undefined, review: `review` });
+        expect(headOf(mount(rowOf(review)))).toContain(`Code review Review: parser port`);
     });
 
-    // 2026-12-03: the title is the press into the sender's chat, so a report costs no row of buttons under its words.
-    it(`opens the sender's chat from its title, with no row of buttons under the report`, () => {
+    it(`says a report that ended with no words on its line, rather than an empty preview`, () => {
+        const silent = childReportPrompt({ child: `sub-x7`, title: `Port the parser`, failed: true, report: ``, verification: undefined });
+        expect(mount(rowOf(silent)).querySelector(`[data-notice-gist]`)?.textContent).toBe(`It ended without a report.`);
+    });
+
+    it(`keeps the machine a child ran on to the opened report, and names it by id only when it has no title`, async () => {
+        const report = (fields: { title?: string; failed: boolean; machine?: string }): HTMLElement =>
+            mount(rowOf(childReportPrompt({ child: `sub-x7`, title: fields.title, failed: fields.failed, machine: fields.machine, report: `done`, verification: undefined })));
+        const onOmen = report({ title: `Port the parser`, failed: false, machine: `omen` });
+        expect(headOf(onOmen)).toContain(`Port the parser`);
+        expect(headOf(onOmen)).not.toContain(`omen`);
+        await openLine(onOmen);
+        expect(spaced(onOmen.querySelector(`[data-notice-arrival-foot]`))).toContain(`omen`);
+        expect(headOf(report({ failed: false }))).toContain(`sub-x7`);
+        expect(headOf(report({ failed: true, machine: `omen` }))).toContain(`sub-x7 failed`);
+    });
+
+    it(`opens the sender's chat from the opened report's foot, with no row of buttons under a folded one`, async () => {
         const element = mount(rowOf(REPORT));
-        const open = element.querySelector(`[data-notice-arrival] header [data-notice-open-chat]`);
+        expect(element.querySelector(`[data-notice-open-chat]`)).toBeNull();
+        await openLine(element);
+        const open = element.querySelector(`[data-notice-arrival-foot] [data-notice-open-chat]`);
         expect(open?.tagName).toBe(`BUTTON`);
-        expect(open?.textContent).toContain(`Port the parser`);
+        expect(open?.textContent).toContain(`Open its chat`);
         expect(open?.querySelector(`[data-icon="arrow-up-right"]`)).not.toBeNull();
-        expect(element.querySelector(`.chat-arrival-actions`)).toBeNull();
     });
 
-    it(`says what checked a child's work beside how it ended, as words rather than a pill`, () => {
+    // A failing check is the one verdict worth the folded line; the common "not verified" waits in the opened foot.
+    it(`says a failing check on the folded line, and every verdict in words once opened, never as a pill`, async () => {
         const checked = childReportPrompt({ child: `sub-x7`, title: `Port the parser`, failed: false, report: `done`, verification: { state: `failing`, check: `pnpm test` } });
-        const element = mount(rowOf(checked));
-        expect(headOf(element)).toContain(`Check failing`);
-        expect(element.querySelector(`.ui-status-pill`)).toBeNull();
-        const unproven = childReportPrompt({ child: `sub-x7`, title: `Port the parser`, failed: false, report: `done`, verification: { state: `unproven` } });
-        expect(headOf(mount(rowOf(unproven)))).toContain(`Not verified`);
+        expect(headOf(mount(rowOf(checked)))).toContain(`Check failing`);
+        const unproven = mount(rowOf(childReportPrompt({ child: `sub-x7`, title: `Port the parser`, failed: false, report: `done`, verification: { state: `unproven` } })));
+        expect(headOf(unproven)).not.toContain(`Not verified`);
+        await openLine(unproven);
+        expect(spaced(unproven.querySelector(`[data-notice-arrival-foot]`))).toContain(`Not verified`);
+        expect(unproven.querySelector(`.ui-status-pill`)).toBeNull();
     });
 
     // A plain finish is the green tick; the word stays for a screen reader, and a failure still says it out loud.
     it(`says "finished" only to a screen reader, and "failed" to everyone`, () => {
         const finished = childReportPrompt({ child: `sub-x7`, title: `Port the parser`, failed: false, report: `done`, verification: undefined });
         const said = (prompt: string): Element | undefined =>
-            [...mount(rowOf(prompt)).querySelectorAll(`[data-notice-arrival] header .chat-arrival-meta > span`)].find((span) => /^(finished|failed)$/u.test(span.textContent?.trim() ?? ``));
+            [...mount(rowOf(prompt)).querySelectorAll(`[data-notice-arrival-line] span`)].find((span) => /^(finished|failed)$/u.test(span.textContent?.trim() ?? ``));
         expect(said(finished)?.classList.contains(`sr-only`)).toBe(true);
         expect(said(REPORT)?.classList.contains(`sr-only`)).toBe(false);
     });
@@ -1543,18 +1581,21 @@ describe(`another agent's words`, () => {
     it(`draws reports that arrived back to back as one card, one row per sender`, async () => {
         const slice = (id: number, title: string, failed: boolean): ChatMessage => ({
             id,
-            ...agentWordsRow(childReportPrompt({ child: `sub-${id}`, title, failed, report: failed ? `2 tests fail` : `Keep: 2x faster`, verification: undefined }))!,
+            ...agentWordsRow(childReportPrompt({ child: `sub-${id}`, title, failed, machine: `omen`, report: failed ? `2 tests fail` : `Keep: 2x faster`, verification: undefined }))!,
         });
         const rows = [slice(60, `Optimizations slice: A`, false), slice(61, `Optimizations slice: B`, true), slice(62, `Optimizations slice: C`, false)];
         const element = mount(rows[0]!, { noticeTier: `arrival`, arrivals: rows });
         expect(element.querySelector(`[data-notice-arrival]`)?.getAttribute(`data-notice-arrival`)).toBe(`group`);
-        expect(headOf(element)).toContain(`Optimizations slice 2 finished 1 failed`);
-        const named = [...element.querySelectorAll(`[data-notice-arrival-row] button`)].map((row) => spaced(row));
+        expect(headOf(element)).toContain(`Subagent reports Optimizations slice 2 finished 1 failed`);
+        const named = [...element.querySelectorAll(`[data-notice-arrival-row] > button`)].map((row) => spaced(row));
         expect(named[0]).toContain(`A Keep: 2x faster`);
         expect(named[1]).toContain(`B 2 tests fail`);
-        element.querySelectorAll<HTMLButtonElement>(`[data-notice-arrival-row] button`)[1]!.click();
+        // Where each ran is for a reader of its report, not for every row.
+        expect(named[0]).not.toContain(`omen`);
+        element.querySelectorAll<HTMLButtonElement>(`[data-notice-arrival-row] > button`)[1]!.click();
         await nextTick();
         expect(element.querySelector(`[data-notice-arrival-row] [data-markdown]`)?.textContent).toBe(`2 tests fail`);
+        expect(spaced(element.querySelector(`[data-notice-arrival-row] .chat-arrival-meta`))).toContain(`omen`);
     });
 });
 
@@ -1731,7 +1772,7 @@ describe(`condition watches`, () => {
         const element = mount(wakeRow());
         expect(element.querySelector(`.chat-prompt`)).toBeNull();
         expect(element.querySelector(`button[aria-label="Edit this message"]`)).toBeNull();
-        expect(spaced(element.querySelector(`[data-notice-arrival] header`))).toContain(`CI run 316 on intentic/intentic fired after 43m`);
+        expect(spaced(element.querySelector(`[data-notice-arrival-line]`))).toContain(`Watch CI run 316 on intentic/intentic fired after 43m`);
     });
 
     // The board marks a watch with `eye` (AgentsView's Stop watching command); one conversation's watch reading as two
@@ -1746,7 +1787,8 @@ describe(`condition watches`, () => {
         const element = mount(wakeRow());
         expect(element.querySelector(`pre`)).toBeNull();
 
-        [...element.querySelectorAll(`button`)].find((button) => button.textContent?.trim() === `What the check sent`)!.click();
+        // The line itself is the press: no button row under it.
+        element.querySelector<HTMLButtonElement>(`[data-notice-arrival-line]`)!.click();
         await nextTick();
 
         // Verbatim, not a summary: the exit code and the check's own tail are the evidence for a line nobody typed.

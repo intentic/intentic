@@ -5585,8 +5585,18 @@
             "reported": "{count} subagente informó | {count} subagentes informaron",
             "finishedCount": "{count} terminaron",
             "failedCount": "{count} fallaron",
-            "showAll": "Mostrar todo",
-            "showLess": "Mostrar menos",
+            "kind": {
+                "report": "Informe de subagente",
+                "reports": "Informes de subagentes",
+                "review": "Revisión de código",
+                "test": "Pase de pruebas",
+                "message": "Mensaje de",
+                "watch": "Vigilancia",
+                "plain": {
+                    "report": "Informe del ayudante",
+                    "reports": "Informes de ayudantes"
+                }
+            },
             "noReport": "Terminó sin informe.",
             "verification": {
                 "verified": "Comprobado",

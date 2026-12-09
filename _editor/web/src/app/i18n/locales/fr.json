@@ -5585,8 +5585,18 @@
             "reported": "{count} sous-agent a rendu compte | {count} sous-agents ont rendu compte",
             "finishedCount": "{count} terminés",
             "failedCount": "{count} en échec",
-            "showAll": "Tout afficher",
-            "showLess": "Afficher moins",
+            "kind": {
+                "report": "Rapport de sous-agent",
+                "reports": "Rapports de sous-agents",
+                "review": "Revue de code",
+                "test": "Passe de tests",
+                "message": "Message de",
+                "watch": "Surveillance",
+                "plain": {
+                    "report": "Rapport d'assistant",
+                    "reports": "Rapports d'assistants"
+                }
+            },
             "noReport": "Terminé sans rapport.",
             "verification": {
                 "verified": "Vérifié",

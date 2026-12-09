@@ -5585,8 +5585,18 @@
             "reported": "{count} subagent zgłosił wynik | {count} subagenty zgłosiły wyniki | {count} subagentów zgłosiło wyniki",
             "finishedCount": "gotowe: {count}",
             "failedCount": "nieudane: {count}",
-            "showAll": "Pokaż wszystko",
-            "showLess": "Pokaż mniej",
+            "kind": {
+                "report": "Raport subagenta",
+                "reports": "Raporty subagentów",
+                "review": "Przegląd kodu",
+                "test": "Przebieg testów",
+                "message": "Wiadomość od",
+                "watch": "Obserwacja",
+                "plain": {
+                    "report": "Raport pomocnika",
+                    "reports": "Raporty pomocników"
+                }
+            },
             "noReport": "Zakończył bez raportu.",
             "verification": {
                 "verified": "Sprawdzone",
