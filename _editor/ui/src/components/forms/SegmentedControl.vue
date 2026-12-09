@@ -1,4 +1,4 @@
-<!-- SegmentedControl: one of a few exclusive options. Pills pick a mode, filter or value (Preview/Source, All/Mine, Linux/Windows); `variant="underline"` is tabs, which switch between the parts of a page or pane (Jobs/Instructions/Tools); `variant="title"` is a column's name in the top bar that switches (Files/Changes). -->
+<!-- SegmentedControl: one of a few exclusive options. Pills pick how a surface is shown, a filter or a short value whose words say it all (Preview/Source, Simple/Advanced, All/Mine, Linux/Windows); an answer that changes how something behaves and needs a line of what it means (Comfort/Secure, Full control/Observe) is <ChoiceRows>, never pills, or it looks the same as the view switch beside it. `variant="underline"` is tabs, which switch between the parts of a page or pane (Jobs/Instructions/Tools); `variant="title"` is a column's name in the top bar that switches (Files/Changes). -->
 <script setup lang="ts" generic="T extends string">
 import type { IconName } from "../../icons/iconSets.js";
 import { useDevice } from "../../composables/useDevice.js";

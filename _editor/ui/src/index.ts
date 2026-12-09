@@ -89,6 +89,9 @@ export { default as DiffStat } from "./components/charts/DiffStat.vue";
 export { default as Code } from "./components/primitives/Code.vue";
 // Editable counterpart to <Code>: same styling, with a caret.
 export { default as CodeField } from "./components/forms/CodeField.vue";
+// One answer of a few that changes how something behaves, each with a line of what it means; pills are for how a surface is shown.
+export { default as ChoiceRows } from "./components/forms/ChoiceRows.vue";
+export { type ChoiceRow } from "./components/forms/choiceRows.js";
 export { default as ConfirmDialog } from "./components/overlays/ConfirmDialog.vue";
 export { default as ContextMenu } from "./components/overlays/ContextMenu.vue";
 // A row's or card's own presses: icon buttons with a pointer, one ⋯ and a sheet of them on a phone. <ActionSheet> is

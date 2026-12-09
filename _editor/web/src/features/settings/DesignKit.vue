@@ -11,6 +11,7 @@ import {
     type ButtonLook,
     Card,
     ChangeStatusMark,
+    ChoiceRows,
     CoachMark,
     Code,
     CodeField,
@@ -142,6 +143,8 @@ const SEGMENTS = [{ label: `All`, value: `all`, badge: 12 }, { label: `Mine`, va
 // A badge of 0 draws no chip, so only Tools wears one.
 const PARTS = [`Jobs`, `Instructions`, `Tools`, `Finishing`].map((label) => ({ label, value: label, badge: label === `Tools` ? 3 : 0 }));
 const part = ref(`Jobs`);
+const posture = ref(`comfort`);
+const POSTURES = [{ value: `comfort`, title: `Comfort`, note: `Nothing waits.` }, { value: `secure`, title: `Secure`, note: `Each use case asks.` }];
 const picked = ref<string | undefined>(`sonnet`);
 const query = ref(``);
 const denseQuery = ref(`needle`);
@@ -497,12 +500,7 @@ const pickedTier = ref(`collaborator`);
                 <!-- compact is <RowGroup>'s default; dense is the navigator rail, comfortable a card's masthead. -->
                 <SectionHeader label="Tiers, and the lines that are not rows" density="dense" :heading="3" />
                 <div class="grid gap-4 md:grid-cols-3">
-                    <RowGroup
-                        v-for="tier in [`comfortable`, `compact`, `dense`] as const"
-                        :key="tier"
-                        :density="tier"
-                        :label="tier"
-                    >
+                    <RowGroup v-for="tier in [`comfortable`, `compact`, `dense`] as const" :key="tier" :density="tier" :label="tier">
                         <!-- Mark size comes from the `#lead` slot's `mark`, not a literal number, so the columns can't drift apart. -->
                         <Row title="A record" description="Its mark is the tier's">
                             <template #lead="{ mark }"><BrandMark :size="mark" name="GitHub" icon="github" /></template>
@@ -857,10 +855,12 @@ const pickedTier = ref(`collaborator`);
                     </div>
                     <!-- What the options ARE picks the variant: a filter is pills; the parts of a page are tabs, and in a bar, xs ones whose line is its foot. -->
                     <div class="flex flex-col gap-2">
-                        <span class="ui-field-label">SegmentedControl · pills: a mode, filter or value · underline: a page's parts</span>
+                        <span class="ui-field-label">SegmentedControl · pills: a view, filter or short value · underline: a page's parts</span>
                         <SegmentedControl v-model="segment" :options="SEGMENTS" />
                         <SegmentedControl v-model="part" variant="underline" :options="PARTS" />
                         <SegmentedControl v-model="part" size="xs" variant="underline" class="min-h-8 rounded-t-md bg-card px-3" :options="PARTS" />
+                        <span class="ui-field-label">ChoiceRows · the answer a surface is about, each with its line of meaning: never pills</span>
+                        <ChoiceRows v-model="posture" :options="POSTURES" label="Guardrails" />
                     </div>
                     <div class="flex flex-col gap-1">
                         <span class="ui-field-label">ui.emptyState</span>
@@ -989,9 +989,7 @@ const pickedTier = ref(`collaborator`);
             @cancel="confirmOpen = false"
             @confirm="confirmOpen = false"
         >
-            <template #item="{ item }"
-                ><span class="truncate font-mono text-xs">{{ item }}</span></template
-            >
+            <template #item="{ item }"><span class="truncate font-mono text-xs">{{ item }}</span></template>
         </ConfirmDialog>
 
         <!-- Same fixture the Share line above reads from, so the two views can't drift apart. -->

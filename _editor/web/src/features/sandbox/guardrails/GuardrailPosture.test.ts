@@ -19,7 +19,7 @@ const mount = () => {
     app.component(`Icon`, IconStub);
     app.mount(el);
     const radio = (posture: string): HTMLButtonElement => {
-        const found = el.querySelector<HTMLButtonElement>(`[role="radio"][data-posture="${posture}"]`);
+        const found = el.querySelector<HTMLButtonElement>(`[role="radio"][data-choice="${posture}"]`);
         if (found === null) {
             throw new Error(`no ${posture} choice`);
         }

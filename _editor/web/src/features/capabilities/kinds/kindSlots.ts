@@ -102,7 +102,7 @@ export interface KindSlots {
     readonly addLead?: FormPart;
     /** After the name, before the fields. */
     readonly formExtra?: FormPart;
-    /** Draws the main fields itself, in place of the form's plain list of them (a computer's switches, in groups). */
+    /** Draws the main fields itself, in place of the form's plain list of them (a computer's access, as its three answers). */
     readonly formFields?: FormPart;
     /** After the main fields: what is set for the connection apart from its own answers, saved on its own. */
     readonly formTail?: FormPart;
@@ -208,8 +208,8 @@ export const KIND_SLOTS = {
             stillPaired: machineAway,
             access: hostAccess,
         },
-        // Its switches in groups, with the presets that set a posture and the guardrails' answers for this computer
-        // (connect/hosts/HostAccessFields.vue).
+        // Its access as three answers, the agents' one a posture, each with what it grants as chips, every switch under
+        // Advanced with the guardrails' answers for this computer (connect/hosts/HostAccessFields.vue).
         formFields: ({ entry, form, editing }) => ({ is: HostAccessFields, props: { entry, form, editing } }),
     },
     webext: {

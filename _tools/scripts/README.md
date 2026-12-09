@@ -30,7 +30,11 @@ flowchart LR
   hand also the manifest/lockfile lockstep and rustfmt on the crates it touched; it exits non-zero on a finding. CI
   passes `--report`: only a check in `CI_BLOCKING` (`_tools/checks/ci-gates.mjs`) fails it, and the rest are annotations and a
   step-summary block (`verify/report-step.mjs` does the same for the crate jobs' fmt and clippy). `fixers.mjs --only
-  format` is the formatters alone, which ci.yml's `autofix` job runs and commits on main.
+  format` is the formatters alone, which ci.yml's `autofix` job runs and commits on main. Prettier is not one of
+  them: `.prettierrc.json` and `pnpm format` remain, but nothing runs or checks them, and 1592 of the 4100 files under
+  `_editor/web/src` are not prettier-clean (2026-12-09). `prettier --write` on a folder therefore rewrites dozens of
+  files a change never touched. Run it on a file you changed only when `prettier --check` passes on that file's HEAD
+  version, and leave the rest to `oxlint --fix`.
   `verify/verify-turn.mjs` is the turn check, this repository's `turn` entry in `.intentic/checks.json`: the sandbox runs
   it once as an isolated turn is about to stop and says what it printed back to the model. It runs every check the
   manifest lists on the working tree, files nobody has added to git yet included, and prints only what the change added
