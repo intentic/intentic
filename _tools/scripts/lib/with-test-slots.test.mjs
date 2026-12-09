@@ -10,9 +10,9 @@ import { test } from "node:test";
 const WRAPPER = join(import.meta.dirname, "with-test-slots.mjs");
 
 const run = (args, env = {}) => {
-    const base = { ...process.env };
-    delete base.TEST_SLOTS_DIR;
-    delete base.TEST_SLOTS;
+    // The job's own pool settings (CI sets TEST_SLOTS_WAIT, _RESERVED, _CAP, _PRIORITY) stay out: with them a run
+    // here waits on the job's pool rules for slots it can never get, past the timeout.
+    const base = Object.fromEntries(Object.entries(process.env).filter(([name]) => !name.startsWith("TEST_SLOTS")));
     return spawnSync(process.execPath, [WRAPPER, ...args], { env: { ...base, ...env }, encoding: "utf8", timeout: 20_000 });
 };
 
