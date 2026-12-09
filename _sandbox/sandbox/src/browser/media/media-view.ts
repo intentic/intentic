@@ -2,7 +2,7 @@ import type { BrowserContext, CDPSession, Page } from "playwright";
 import type { BrowserViewServerMessage, PictureRect, PictureSize } from "@intentic/sandbox-contract/browser-wire";
 import { type CastFraming, castdMediaKey } from "./castd.js";
 import { castWindow, type CastWindow } from "./cast-window.js";
-import type { Display } from "../cast/display.js";
+import { type Display, isCastScreen, screenNow } from "../cast/display.js";
 import { phoneFor, putPhoneOn, takePhoneOff, type Device, type Phone } from "../cast/emulation.js";
 import { captureRegion, type LiveView, type LiveViewOptions, type Sink, type Still } from "../cast/live-view.js";
 import { mintMediaToken } from "./media-token.js";
@@ -39,8 +39,15 @@ export const mediaMessage = (
 };
 
 // How the picture is cut from the display: a kiosk the daemon launched is the screen (castd sizes it); any other
-// window is a rectangle of a larger screen. Read off Chromium, so a window adopted after a restart is told apart too.
-const framingOf = async (context: BrowserContext, page: Page | undefined): Promise<"screen" | "crop"> => {
+// window is a rectangle of a larger screen. On a display started for castd every window is a kiosk the daemon launched,
+// so one found out of fullscreen (Esc held, a view of the old video path that sized it) is still the screen, and is put
+// back (screenFramer): cut from the screen instead, it replaced the castd serving it with one cropping a screen RandR had
+// shrunk under the window, which exited at once and was started again for good. Elsewhere it is read off Chromium, so a
+// window adopted after a restart is told apart too.
+const framingOf = async (context: BrowserContext, page: Page | undefined, display: Display): Promise<"screen" | "crop"> => {
+    if (isCastScreen(display)) {
+        return "screen";
+    }
     if (page === undefined) {
         return "crop";
     }
@@ -89,8 +96,26 @@ const screenFramer = (window: CastWindow, shown: () => Shown | undefined): Frame
         // allow(silent-catch): a page that closed while dressed has nothing left to take off.
         await (worn === undefined ? undefined : takePhoneOff(worn.session, worn.page).catch(() => undefined));
     };
+    // A window someone took out of fullscreen (Esc held, the menu's "Exit full screen", a view of the old video path
+    // that sized it) would show its toolbar in the picture, wherever it was left: it is put back, and fitted to the screen
+    // again. On every look at the picture, its page's arrival included, since a window left so before the view opened
+    // moves nothing that would set off a look.
+    const fullscreen = async (): Promise<void> => {
+        const at = shown();
+        // allow(silent-catch): a page gone mid-read has no window to put back; the next tick asks again.
+        const target = await at?.session.send("Browser.getWindowForTarget").catch(() => undefined);
+        if (at === undefined || target === undefined || target.bounds.windowState === "fullscreen") {
+            return;
+        }
+        // allow(silent-catch): as above, a window closed between the read and the change.
+        await at.session.send("Browser.setWindowBounds", { windowId: target.windowId, bounds: { windowState: "fullscreen" } }).catch(() => undefined);
+        await window.fit();
+    };
     return {
-        arrived: dress,
+        arrived: async () => {
+            await fullscreen();
+            await dress();
+        },
         leaving: async (left) => {
             if (wearer?.page === left.page) {
                 await undress();
@@ -104,19 +129,7 @@ const screenFramer = (window: CastWindow, shown: () => Shown | undefined): Frame
             await window.phone(device === undefined ? undefined : { width: device.width, height: device.height });
             await dress();
         },
-        // A window someone took out of fullscreen (Esc held, the menu's "Exit full screen") would show its toolbar in
-        // the picture: it is put back, and fitted to the screen again.
-        follow: async () => {
-            const at = shown();
-            // allow(silent-catch): a page gone mid-read has no window to put back; the next tick asks again.
-            const target = await at?.session.send("Browser.getWindowForTarget").catch(() => undefined);
-            if (at === undefined || target === undefined || target.bounds.windowState === "fullscreen") {
-                return;
-            }
-            // allow(silent-catch): as above, a window closed between the read and the change.
-            await at.session.send("Browser.setWindowBounds", { windowId: target.windowId, bounds: { windowState: "fullscreen" } }).catch(() => undefined);
-            await window.fit();
-        },
+        follow: fullscreen,
         stop: async () => {
             if (phone !== undefined) {
                 phone = undefined;
@@ -135,7 +148,7 @@ const cropFramer = (window: CastWindow, display: Display, shown: () => Shown | u
             await window.castd.moveCrop({ x: region.x, y: region.y, width: region.width, height: region.height });
         }
     };
-    const sizing: VideoWindow = videoWindow({ screen: { width: display.width, height: display.height }, shown, refit: move });
+    const sizing: VideoWindow = videoWindow({ screen: () => screenNow(display), shown, refit: move });
     return {
         arrived: async () => {
             if (!(await sizing.arrived())) {
@@ -159,7 +172,7 @@ const firstCrop = async (front: Page | undefined, display: Display): Promise<Cas
 };
 
 const startCast = async (context: BrowserContext, key: string, display: Display, front: Page | undefined): Promise<CastWindow | undefined> => {
-    const framing: CastFraming = (await framingOf(context, front)) === "screen" ? { kind: "screen" } : await firstCrop(front, display);
+    const framing: CastFraming = (await framingOf(context, front, display)) === "screen" ? { kind: "screen" } : await firstCrop(front, display);
     const window = castWindow(key, display, framing);
     return window !== undefined && (await window.ready()) ? window : undefined;
 };
@@ -208,7 +221,7 @@ const handOut = (window: CastWindow, sink: Sink, readOnly: boolean): Tokens => {
 // A still of part of castd's picture, which is the shown page's viewport on this display, measured afresh: castd may
 // have moved its crop since.
 const captureShown = async (page: Page | undefined, display: Display, rect: PictureRect, picture: PictureSize): Promise<Still | undefined> => {
-    const read = page === undefined ? undefined : await readRegion(page, { width: display.width, height: display.height });
+    const read = page === undefined ? undefined : await readRegion(page, await screenNow(display));
     return read === undefined ? undefined : captureRegion(display, read.region, rect, picture);
 };
 

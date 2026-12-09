@@ -1,7 +1,7 @@
 import { spawn } from "node:child_process";
 import { existsSync, mkdirSync, rmSync } from "node:fs";
 import { createServer, type Server } from "node:net";
-import { displayAnswers, ensureDisplay, holdDisplay, presenceOf, releaseDisplay } from "./display.js";
+import { CAST_SCREEN_HEIGHT, CAST_SCREEN_WIDTH, displayAnswers, ensureDisplay, holdDisplay, presenceOf, releaseDisplay, screenNow } from "./display.js";
 
 // Which display numbers the allocator may claim. Getting this wrong is silent: claiming a number a live server still
 // owns unlinks that server's socket, and every respawn then dies on "server already running" with the number gone for
@@ -123,5 +123,25 @@ describe("a held display", () => {
         expect(await ensureDisplay(KEY)).toEqual(display);
         hold();
         expect(await displayAnswers(display)).toBe(true);
+    });
+});
+
+describe("screenNow", () => {
+    const KEY = `display-screen-test-${process.pid}`;
+
+    afterEach(() => releaseDisplay(KEY));
+
+    test("a cast screen is read off its server, which castd's RandR may have shrunk; any other display is the size it started at", async () => {
+        if (!existsSync("/usr/bin/Xvfb") || !existsSync("/usr/bin/xdotool")) {
+            return;
+        }
+        // A server smaller than the cast screen its display says it was started at: what castd leaves once it has sized
+        // the screen to a viewer's box.
+        const shrunk = await ensureDisplay(KEY, { width: 1538, height: 782 });
+        expect(await screenNow({ ...shrunk, width: CAST_SCREEN_WIDTH, height: CAST_SCREEN_HEIGHT })).toEqual({ width: 1538, height: 782 });
+        // Nothing resizes any other display: it is not asked.
+        expect(await screenNow({ ...shrunk, width: 2560, height: 1600 })).toEqual({ width: 2560, height: 1600 });
+        // A cast screen whose server cannot be asked is taken at the size it started at.
+        expect(await screenNow({ name: `:${NOBODY}`, width: CAST_SCREEN_WIDTH, height: CAST_SCREEN_HEIGHT })).toEqual({ width: CAST_SCREEN_WIDTH, height: CAST_SCREEN_HEIGHT });
     });
 });

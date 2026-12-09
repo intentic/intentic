@@ -1,10 +1,10 @@
 import { errorMessage } from "@intentic/base/errors";
 import type { PictureRect, PictureSize } from "@intentic/sandbox-contract/browser-wire";
 import type { BrowserContext, CDPSession, Page } from "playwright";
-import { type Display, displayOf } from "./display.js";
+import { type Display, displayOf, screenNow } from "./display.js";
 import { type Device, PHONE_BOX, type Phone, phoneFor, putPhoneOn, takePhoneOff } from "./emulation.js";
 import { frontTab, knownTargetId } from "../state/front-tab.js";
-import { regionsEqual, type Region, type Screen } from "./region.js";
+import { regionsEqual, type Region } from "./region.js";
 import {
     applySelect,
     cursorReporter,
@@ -123,7 +123,6 @@ const startVideoView = (context: BrowserContext, display: Display, sink: Sink, o
     const { endpoint } = options;
     const log = options.log ?? ((): void => undefined);
     const input: XInput = startXInput(display);
-    const screen: Screen = { width: display.width, height: display.height };
     let paused = false;
     let stopped = false;
     // The page the cursor, keys and stills address; the picture is whatever Chromium has in front, which this follows.
@@ -212,7 +211,7 @@ const startVideoView = (context: BrowserContext, display: Display, sink: Sink, o
     };
 
     // The window's size and the phone, if the owner asked for one.
-    const sizing = videoWindow({ screen, shown: () => (current === undefined || session === undefined ? undefined : { page: current, session }), refit });
+    const sizing = videoWindow({ screen: () => screenNow(display), shown: () => (current === undefined || session === undefined ? undefined : { page: current, session }), refit });
 
     const attach = async (page: Page, reason: FollowReason): Promise<void> => {
         if (stopped || current === page) {

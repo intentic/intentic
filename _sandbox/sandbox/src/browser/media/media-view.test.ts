@@ -1,11 +1,11 @@
 import { createHmac } from "node:crypto";
 import { pollUntil } from "@intentic/base/async";
 import { unstubbed } from "@intentic/testing";
-import type { BrowserContext } from "playwright";
+import type { BrowserContext, CDPSession, Page } from "playwright";
 import { z } from "zod";
-import { configureCastd, stopCastd } from "./castd.js";
+import { configureCastd, ensureCastd, stopCastd } from "./castd.js";
 import { answering, FAKE_KEY, fakeCastd, GEOMETRY_SCREEN } from "./castd.testing.js";
-import type { Display } from "../cast/display.js";
+import { CAST_SCREEN_HEIGHT, CAST_SCREEN_WIDTH, type Display } from "../cast/display.js";
 import { mediaMessage, startMediaView, TOKEN_TTL_MS } from "./media-view.js";
 
 // The handoff: a window castd serves gets `media {path, token, expiresAt}` on its browser view socket and no picture
@@ -21,6 +21,28 @@ const noPages = (): BrowserContext => {
 };
 
 const noFront = { page: () => undefined, watch: () => () => undefined };
+
+// A display started for castd to serve as a screen, whose castd says it publishes its scale itself (no xsettingsd here).
+const CAST_DISPLAY: Display = { name: ":122", width: CAST_SCREEN_WIDTH, height: CAST_SCREEN_HEIGHT };
+const CAST_GEOMETRY = { ...GEOMETRY_SCREEN, xsettings: true };
+
+// One page in a window Chromium reports as `state`, and what was sent to its DevTools session.
+const onePageIn = (state: "normal" | "fullscreen") => {
+    const sent: { method: string; params?: unknown }[] = [];
+    const session: CDPSession = unstubbed<CDPSession>("session", {
+        // SAFETY: the view asks only these three of the session, each answered as CDP answers it.
+        send: (async (method: string, params?: unknown) => {
+            sent.push({ method, params });
+            return method === "Browser.getWindowForTarget" ? { windowId: 7, bounds: { left: 2300, top: 1618, width: 1540, height: 782, windowState: state } } : {};
+        }) as CDPSession["send"],
+        on: () => session,
+        off: () => session,
+        detach: async () => undefined,
+    });
+    const page = unstubbed<Page>("page", { isClosed: () => false });
+    const context: BrowserContext = unstubbed<BrowserContext>("context", { pages: () => [page], on: () => context, off: () => context, newCDPSession: async () => session });
+    return { context, page, sent };
+};
 
 interface Claims {
     readonly s: string;
@@ -125,6 +147,47 @@ describe("startMediaView", () => {
         expect(fake.children.filter((child) => fake.live.has(child.pid))).toHaveLength(1);
         await second?.stop();
         stopCastd("moved@example.com");
+    });
+
+    test("a window on a display started for castd is served as its screen, never cut from it, even with no page to read", async () => {
+        const fake = fakeCastd();
+        answering(fake, CAST_GEOMETRY);
+        configureCastd(fake.deps);
+        const view = await startMediaView(noPages(), "kiosk@example.com", CAST_DISPLAY, sinkOf(), { front: noFront });
+        expect(view).not.toBeUndefined();
+        expect(fake.children[0]?.args).not.toContain("--crop");
+        await view?.stop();
+        stopCastd("kiosk@example.com");
+    });
+
+    test("a castd left cropping a cast screen is replaced by one serving the screen, not kept exiting on a crop off it", async () => {
+        const fake = fakeCastd();
+        answering(fake, CAST_GEOMETRY);
+        configureCastd(fake.deps);
+        // What a window sized by the old video path left behind (2026-12-09): a crop of where the window sat on the screen
+        // the display started at, past the edge of the screen castd's RandR had shrunk it to.
+        ensureCastd({ key: "wedged@example.com", display: CAST_DISPLAY.name, framing: { kind: "crop", rect: { x: 2300, y: 1618, width: 1540, height: 782 } } });
+        const view = await startMediaView(noPages(), "wedged@example.com", CAST_DISPLAY, sinkOf(), { front: noFront });
+        expect(view).not.toBeUndefined();
+        expect(fake.children[0]?.args).toContain("--crop");
+        expect(fake.children.at(-1)?.args).not.toContain("--crop");
+        expect(fake.children.filter((child) => fake.live.has(child.pid))).toHaveLength(1);
+        expect(fake.live.has(fake.children.at(-1)?.pid ?? -1)).toBe(true);
+        await view?.stop();
+        stopCastd("wedged@example.com");
+    });
+
+    test("a kiosk found out of fullscreen when its view opens is put back, whatever left it so", async () => {
+        const fake = fakeCastd();
+        answering(fake, CAST_GEOMETRY);
+        configureCastd(fake.deps);
+        const { context, page, sent } = onePageIn("normal");
+        const view = await startMediaView(context, "unfull@example.com", CAST_DISPLAY, sinkOf(), { front: { page: () => page, watch: () => () => undefined } });
+        expect(fake.children[0]?.args).not.toContain("--crop");
+        expect(await pollUntil(() => sent.some((call) => call.method === "Browser.setWindowBounds"), { intervalMs: 10, timeoutMs: 5_000 })).toBe(true);
+        expect(sent.find((call) => call.method === "Browser.setWindowBounds")?.params).toEqual({ windowId: 7, bounds: { windowState: "fullscreen" } });
+        await view?.stop();
+        stopCastd("unfull@example.com");
     });
 
     test("no castd binary, or one that never answers, leaves the window to the old path with nothing sent", async () => {

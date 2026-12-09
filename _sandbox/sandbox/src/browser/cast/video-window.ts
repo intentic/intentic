@@ -81,6 +81,16 @@ const windowOf = async (session: CDPSession): Promise<{ readonly windowId: numbe
     return { windowId: window.windowId, bounds: { left, top, width, height } };
 };
 
+// The box a phone is fitted into: bounded by what the screen leaves beside the chrome, so on a smaller display a phone
+// shrinks further. The whole phone box while the window's chrome is not known yet.
+const phoneRoom = (base: WindowGeometry | undefined, screen: Screen): Size =>
+    base === undefined
+        ? PHONE_BOX
+        : {
+              width: Math.min(PHONE_BOX.width, Math.floor(screen.width / Math.max(1, base.dpr)) - Math.max(0, base.outerWidth - base.innerWidth)),
+              height: Math.min(PHONE_BOX.height, Math.floor(screen.height / Math.max(1, base.dpr)) - Math.max(0, base.outerHeight - base.innerHeight)),
+          };
+
 // The page the picture follows, with its session.
 export interface Shown {
     readonly page: Page;
@@ -88,7 +98,9 @@ export interface Shown {
 }
 
 export interface WindowHost {
-    readonly screen: Screen;
+    // The screen the window is placed on and its picture cut from, as it is now (display.ts screenNow): castd's RandR
+    // may have resized it since the view opened.
+    readonly screen: () => Promise<Screen>;
     // Undefined between pages: while one is being attached, or once the last has closed.
     readonly shown: () => Shown | undefined;
     // Re-reads where the picture is and restarts it there; `fresh` restarts it even where it did not move, for a picture
@@ -112,7 +124,6 @@ export interface VideoWindow {
 }
 
 export const videoWindow = (host: WindowHost): VideoWindow => {
-    const { screen } = host;
     // What the page reported about its window when last it reported its own: the chrome's size and the scale.
     let geometry: WindowGeometry | undefined;
     // The phone the owner asked for, while they ask.
@@ -130,7 +141,7 @@ export const videoWindow = (host: WindowHost): VideoWindow => {
     const measure = async (page: Page): Promise<Region | undefined> => {
         const worn = phone;
         if (worn === undefined) {
-            const read = await readRegion(page, screen);
+            const read = await readRegion(page, await host.screen());
             // Kept only while it still describes the page shown without a phone: a read begun before a phone went on
             // may have caught the phone's report.
             if (read !== undefined && phone === undefined && host.shown()?.page === page) {
@@ -144,7 +155,7 @@ export const videoWindow = (host: WindowHost): VideoWindow => {
             return undefined;
         }
         const window = await windowOf(at);
-        return window === undefined ? undefined : phoneRegionOf(window.bounds, base, worn.size, screen);
+        return window === undefined ? undefined : phoneRegionOf(window.bounds, base, worn.size, await host.screen());
     };
 
     const resize = async (size: Size): Promise<void> => {
@@ -154,7 +165,7 @@ export const videoWindow = (host: WindowHost): VideoWindow => {
         box = { width: size.width, height: size.height };
         const ask = ++boxes;
         const shown = host.shown();
-        if (shown !== undefined && geometry !== undefined && phone === undefined && (await sizeWindowTo(shown, box, geometry, screen, () => ask === boxes))) {
+        if (shown !== undefined && geometry !== undefined && phone === undefined && (await sizeWindowTo(shown, box, geometry, await host.screen(), () => ask === boxes))) {
             await host.refit();
         }
     };
@@ -179,6 +190,7 @@ export const videoWindow = (host: WindowHost): VideoWindow => {
             geometry = (await readGeometry(shown.page)) ?? geometry;
             unphoned ??= await windowOf(shown.session);
         }
+        const screen = await host.screen();
         const base = geometry;
         if (base === undefined || host.shown()?.session !== shown.session || phone !== worn || stopping) {
             return;
@@ -209,6 +221,7 @@ export const videoWindow = (host: WindowHost): VideoWindow => {
         if (box !== undefined && geometry !== undefined && (!stopping || before === undefined)) {
             const size = box;
             const around = geometry;
+            const screen = await host.screen();
             // allow(silent-catch): a window gone mid-resize leaves nothing to size.
             await settleWindow(at, () => resizeWindow(at, windowBoundsFor(size, around, screen)).catch(() => undefined));
         } else if (before !== undefined) {
@@ -234,16 +247,7 @@ export const videoWindow = (host: WindowHost): VideoWindow => {
                 }
                 return;
             }
-            const base = geometry;
-            // The box, bounded by what the screen leaves beside the chrome: on a smaller display a phone shrinks further.
-            const room =
-                base === undefined
-                    ? PHONE_BOX
-                    : {
-                          width: Math.min(PHONE_BOX.width, Math.floor(screen.width / Math.max(1, base.dpr)) - Math.max(0, base.outerWidth - base.innerWidth)),
-                          height: Math.min(PHONE_BOX.height, Math.floor(screen.height / Math.max(1, base.dpr)) - Math.max(0, base.outerHeight - base.innerHeight)),
-                      };
-            phone = phoneFor(asked, room);
+            phone = phoneFor(asked, phoneRoom(geometry, await host.screen()));
             await dress();
         },
         leaving: async (session) => {

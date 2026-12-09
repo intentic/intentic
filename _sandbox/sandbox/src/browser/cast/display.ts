@@ -4,6 +4,7 @@ import { connect } from "node:net";
 import { SingleFlight } from "@intentic/base/async";
 import { spawnAs } from "../../workload/workload-class.js";
 import { castdAvailable } from "../media/castd.js";
+import { probe } from "../media/display-command.js";
 
 // A virtual X display per browser, not shared, since the picture now comes from the display itself (videocast.ts,
 // xinput.ts): sharing would overlap windows and share one cursor across browsers. Cheap (Xvfb, ~16 MB), bounded by
@@ -43,9 +44,30 @@ const LAST = 160;
 export interface Display {
     // The DISPLAY value, ":99". What Chromium is launched with and what x11grab and xdotool are pointed at.
     readonly name: string;
+    // The size the X server was started at (or, adopted, the size its claim says it was): the most the screen can be.
     readonly width: number;
     readonly height: number;
 }
+
+// A display started for castd to serve (browserSize below): every window the daemon launches on it is fullscreen
+// (chromiumWindowArgs), and castd's RandR resizes its screen under that window.
+export const isCastScreen = (display: Display): boolean => display.width === CAST_SCREEN_WIDTH && display.height === CAST_SCREEN_HEIGHT;
+
+const XDOTOOL = "/usr/bin/xdotool";
+
+// The screen as it is now. castd shrinks a cast screen to its driving viewer's box and leaves it so once it ends, so a
+// window placed or grabbed against the size the display started at lands off the screen: on 2026-12-09 a legacy view
+// sized a window to 2300,1618 of a 1538×782 screen, and every picture of it failed until the display was recycled. Read
+// off the X server on a cast screen; any other display is never resized, and is the size it started at, as is a cast
+// screen whose server cannot be asked.
+export const screenNow = async (display: Display): Promise<{ readonly width: number; readonly height: number }> => {
+    const started = { width: display.width, height: display.height };
+    if (!isCastScreen(display)) {
+        return started;
+    }
+    const [width = 0, height = 0] = ((await probe([XDOTOOL, "getdisplaygeometry"], { ...process.env, DISPLAY: display.name })) ?? "").trim().split(/\s+/u).map(Number);
+    return Number.isInteger(width) && Number.isInteger(height) && width > 0 && height > 0 ? { width, height } : started;
+};
 
 interface Server {
     readonly display: Display;
