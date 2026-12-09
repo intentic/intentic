@@ -120,16 +120,29 @@ impl Write for Stream {
 mod tests {
     use super::*;
 
+    // The capture is the process's (see the top), so under `cargo test` it also keeps what tests running beside this
+    // one print through these streams (contract.rs's device-check notes, say): only this test's own lines are judged.
+    fn ours(bytes: &[u8]) -> Vec<u8> {
+        String::from_utf8_lossy(bytes)
+            .split_inclusive('\n')
+            .filter(|line| line.contains("answer-test"))
+            .collect::<String>()
+            .into_bytes()
+    }
+
     #[test]
     fn a_capture_keeps_both_streams_and_their_order_and_ends_with_its_body() {
         let ((), kept) = capture(|| {
-            let _ = writeln!(stdout(), "[1]");
-            let _ = writeln!(stderr(), "intentic: careful");
-            let _ = writeln!(stdout(), "[2]");
+            let _ = writeln!(stdout(), "[1 answer-test]");
+            let _ = writeln!(stderr(), "intentic: careful answer-test");
+            let _ = writeln!(stdout(), "[2 answer-test]");
         });
-        assert_eq!(kept.stdout, b"[1]\n[2]\n");
-        assert_eq!(kept.stderr, b"intentic: careful\n");
-        assert_eq!(kept.output, b"[1]\nintentic: careful\n[2]\n");
+        assert_eq!(ours(&kept.stdout), b"[1 answer-test]\n[2 answer-test]\n");
+        assert_eq!(ours(&kept.stderr), b"intentic: careful answer-test\n");
+        assert_eq!(
+            ours(&kept.output),
+            b"[1 answer-test]\nintentic: careful answer-test\n[2 answer-test]\n"
+        );
         assert!(captured().is_none());
     }
 }
