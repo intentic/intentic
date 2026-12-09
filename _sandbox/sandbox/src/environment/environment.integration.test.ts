@@ -1,4 +1,4 @@
-import { mkdtempSync,writeFileSync } from "node:fs";
+import { mkdirSync, mkdtempSync, symlinkSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { repoRoot } from "@intentic/constants/node";
@@ -10,6 +10,7 @@ import { environmentSourcesFake } from "../seams/environment-sources.testing.js"
 import { unstubbed } from "@intentic/testing";
 import { readWorkspaceFile, removeWorkspacePath, writeWorkspaceFile } from "../workspace/files/workspace-files.js";
 import { AUTO_MARKER } from "./auto-drafts.js";
+import { readEnvironmentContents } from "./contents.js";
 import { fileRuntimeInstallsStore } from "./runtime-installs.js";
 import { DEFAULT_PRIVACY_SHIELD } from "@intentic/sandbox-contract/schemas/privacy";
 import { rebuildPending } from "@intentic/sandbox-contract/state/sandbox-build";
@@ -22,6 +23,9 @@ import { PROVIDER_MODULES } from "../runtimes/runtime-table.js";
 // Pins PACK_STAMPS_DIR to an empty directory so every compose here means "no base image bakes this pack," regardless of
 // whether the machine running the suite has /opt/packs (CI does not, a sandbox does).
 process.env["INTENTIC_PACK_STAMPS_DIR"] = mkdtempSync(join(tmpdir(), "environment-stamps-"));
+// And the Nix profile to a root that holds none, so no row or answer comes from the /nix of whatever machine runs it; the
+// one test about the profile points it at a fake of its own.
+process.env["INTENTIC_NIX_ROOT"] = mkdtempSync(join(tmpdir(), "environment-no-nix-"));
 
 // A proposal is custom-section content only: the daemon owns the FROM.
 const CUSTOM = "RUN apt-get update && apt-get install -y cowsay\n";
@@ -498,6 +502,41 @@ test("the payload carries recurring runtime installs, and drops the ones the cus
     expect(recurring?.[0]).toMatchObject({ kind: "cargo", sessions: 2 });
     // The evidence travels with the count, so the card can say who installed it and how.
     expect(recurring?.[0]).toMatchObject({ sessionIds: ["s1", "s2"], commands: ["cargo install --locked cargo-xwin"] });
+});
+
+// The sandbox's Nix profile (nix/nix-profile.ts) is a row of its own on the card, and a runtime install it already answers
+// asks for nothing: every rebuild keeps the profile, so a step baking the tool would only repeat it.
+test("a Nix profile is listed as its generation, and a recurring install it provides drops off the card", async () => {
+    const empty = process.env["INTENTIC_NIX_ROOT"];
+    const root = mkdtempSync(join(tmpdir(), "environment-nix-"));
+    const profiles = join(root, "var/nix/profiles");
+    const generation = join(profiles, "intentic-4-link");
+    mkdirSync(join(generation, "bin"), { recursive: true });
+    writeFileSync(join(generation, "bin/cargo-xwin"), "#!/bin/sh\n");
+    symlinkSync("intentic-4-link", join(profiles, "intentic"));
+    const services = stubServices();
+    for (const session of ["s1", "s2"]) {
+        await services.runtimeInstalls.record([{ kind: "cargo", tool: "cargo-xwin" }], "cargo install --locked cargo-xwin", session, 1_000);
+        await services.runtimeInstalls.record([{ kind: "cargo", tool: "cargo-zigbuild" }], "cargo install --locked cargo-zigbuild", session, 1_000);
+    }
+    try {
+        process.env["INTENTIC_NIX_ROOT"] = root;
+        const { recurring } = await readEnvironment(services);
+        expect(recurring?.map((entry) => entry.tool)).toEqual(["cargo-zigbuild"]);
+        const { items } = await readEnvironmentContents(services);
+        expect(items.find((item) => item.id === "nix:profile")).toMatchObject({
+            name: "Nix profile",
+            origin: "custom",
+            originLabel: "environment nix, generation 4",
+            state: "active",
+            tools: [{ name: "cargo-xwin" }],
+        });
+    } finally {
+        process.env["INTENTIC_NIX_ROOT"] = empty;
+    }
+    // Without the profile both tools recur again and the row is gone.
+    expect((await readEnvironment(services)).recurring?.map((entry) => entry.tool).toSorted()).toEqual(["cargo-xwin", "cargo-zigbuild"]);
+    expect((await readEnvironmentContents(services)).items.some((item) => item.id === "nix:profile")).toBe(false);
 });
 
 test("each unanswered row carries its advice, the titles of the sessions behind it, and its batch", async () => {

@@ -197,3 +197,35 @@ test("a live apply whose stream just stops is a lost device at once: nothing res
     await tick();
     expect(apply.state()).toMatchObject({ phase: "failed", live: true, message: expect.stringContaining("during the apply") });
 });
+
+// (2026-12-09) A rebuild the relay would refuse whenever it ran (the device's ic would start this sandbox without its Nix
+// volume: flows/nix-volume-gate.ts) shows on the card at once, not after waiting out every agent mid-turn.
+test("a rebuild the relay would refuse is failed at once with the refusal, nothing relayed and nothing asked of the next boot", async () => {
+    busy = ["LEDGERLY"];
+    const refusal = 'This sandbox\'s Nix store is on its own volume (intentic-nix-work), and the ic on "rog" (1.444.0) starts a sandbox without that volume.';
+    const asked: DeviceSandboxFlow[] = [];
+    waiter = createRebuildWhenIdle({
+        working: () => busy,
+        async *relay(host, flow) {
+            relayed.push({ host, flow });
+            yield* answer;
+        },
+        refusal: async (_host, flow) => {
+            asked.push(flow);
+            return refusal;
+        },
+        restartResume,
+        slug: () => "work",
+        logger: { info: () => undefined, warn: () => undefined },
+        pollMs: 5,
+        now: () => 1_000,
+    });
+    expect(await waiter.ask({ host: "rog", hash: "approved" })).toBeUndefined();
+    expect(asked).toEqual([{ op: "rebuild", slug: "work", hash: "approved" }]);
+    expect(waiter.state()).toEqual({ host: "rog", hash: "approved", requestedAt: 1_000, phase: "failed", message: refusal, waitingOn: [] });
+    busy = [];
+    await tick();
+    expect(relayed).toEqual([]);
+    expect(asks).toEqual([]);
+    expect(waiter.state()?.phase).toBe("failed");
+});

@@ -11,22 +11,24 @@
 // WHERE THE STORE LIVES. /nix must be a real directory: Nix refuses a symlinked store. ic mounts the sandbox's own volume
 // there (intentic-nix-<slug>, _hosts/ic src/sandbox/nix_store.rs) from its next recreate; until then a container allowed
 // to mount (privileged, or a hosted VM) bind-mounts /history/nix onto /nix, here and again at every boot (`boot`, called
-// by docker-entrypoint.sh). One store per sandbox, never one shared between sandboxes: root in one could otherwise
-// rewrite store paths another one runs.
+// by docker-entrypoint.sh). Once the volume has been seen, /history remembers it, and a container started without it is
+// told the store is detached rather than given a second one (environment-nix-store.mjs, "THE STORE'S VOLUME,
+// REMEMBERED"). One store per sandbox, never one shared between sandboxes: root in one could otherwise rewrite store
+// paths another one runs.
 //
 // No owner card: like a runtime `apt-get install`, this runs as the container's own root and changes nothing outside the
 // container and its own volumes.
 
 import { spawn, spawnSync } from "node:child_process";
-import { closeSync, copyFileSync, existsSync, mkdirSync, openSync, readdirSync, readFileSync, readlinkSync, writeFileSync } from "node:fs";
+import { closeSync, copyFileSync, existsSync, mkdirSync, openSync, readFileSync, readlinkSync, writeFileSync } from "node:fs";
 import { dirname, join } from "node:path";
 import {
     boot,
+    detachedStore,
     ensureNix,
     ensureStore,
     FALLBACK,
     foreignStore,
-    mountAt,
     nixError,
     NIX_BIN,
     PROFILE,
@@ -35,8 +37,10 @@ import {
     run,
     runOrDie,
     storeKind,
+    storePlace,
     wipeStore,
 } from "./environment-nix-store.mjs";
+import { profileCommands, shadowNote } from "./environment-nix-shadow.mjs";
 import { die as dieAs } from "./needs-cli.mjs";
 import { followImage, INTENTIC_FLAKE, keepingLock, upgradeFlake } from "./environment-nix-intentic.mjs";
 
@@ -126,7 +130,8 @@ toolchains; GPU drivers, system services and vendor .debs stay in the overlay (t
 
 The store is a cache of the declaration: when the sandbox starts with packages declared and no profile to run them
 (it moved to another computer, its store was lost, or the store was built for another kind of processor), the profile
-is rebuilt from the declaration in the background, and ${RESTORE_LOG} follows it.`;
+is rebuilt from the declaration in the background, and ${RESTORE_LOG} follows it. A store whose volume this container
+was started without is not rebuilt: every command says so, and what brings the volume back.`;
 
 // ---- the declaration -------------------------------------------------------------------------------------------------
 
@@ -289,38 +294,6 @@ const change = async (config, inputs, verb) => {
     );
 };
 
-const profileCommands = () => {
-    try {
-        return readdirSync(join(PROFILE, "bin"));
-    } catch {
-        // allow(silent-catch): no profile yet has no commands, which is what the empty list says.
-        return [];
-    }
-};
-
-// The commands a switch added that shells and turns still find somewhere else first. Intentic's own dirs and
-// /usr/local/bin go before the profile on PATH (src/environment/nix/nix-profile.ts), so a package whose command the image
-// also ships there (jq, rg: measured on rog, `environment nix add jq` left `jq` the image's 1.8.2) is installed but is not
-// what that name runs. Empty when nothing is shadowed.
-const DEBIAN_DIRS = new Set(["/usr/sbin", "/usr/bin", "/sbin", "/bin"]);
-const shadowNote = (before) => {
-    const bin = join(PROFILE, "bin");
-    const dirs = (process.env.PATH ?? "").split(":").filter((entry) => entry !== "");
-    const cut = dirs.findIndex((entry) => DEBIAN_DIRS.has(entry) || entry === bin);
-    const ahead = cut === -1 ? dirs : dirs.slice(0, cut);
-    const hits = profileCommands()
-        .filter((name) => !before.includes(name))
-        .flatMap((name) =>
-            ahead
-                .filter((entry) => existsSync(join(entry, name)))
-                .slice(0, 1)
-                .map((entry) => join(entry, name)),
-        );
-    return hits.length === 0
-        ? ""
-        : `\nStill found first on PATH: ${hits.join(", ")}. That name runs the image's copy; call the profile's as ${bin}/<name>.`;
-};
-
 const switchCommand = async (config) => {
     const dir = await prepared(config);
     const switched = await switchProfile(dir);
@@ -345,8 +318,15 @@ export const declaresSomething = (text) => {
 };
 
 // Whether this sandbox has a store to put a profile in, without making one: the volume ic mounts, a store kept on
-// /history, or a root a suite gave.
-const storeAvailable = () => (ROOT === "/nix" ? mountAt("/nix") !== undefined || existsSync(join(FALLBACK, "store")) : existsSync(ROOT));
+// /history, or a root a suite gave. Never a store whose volume this container lacks.
+const storeAvailable = (place = storePlace()) =>
+    place.kind === "volume" ||
+    place.kind === "bound" ||
+    (place.kind === "none" && existsSync(join(FALLBACK, "store"))) ||
+    (place.kind === "given" && existsSync(ROOT));
+
+// A command that would build or read the store stops here while its volume is not mounted (environment-nix-store.mjs).
+const refuseDetached = (place = storePlace()) => (place.kind === "detached" ? die(detachedStore(place.volume)) : place);
 
 // Why the profile must be built again from the declaration, undefined when it need not: the store is a cache of the
 // workspace's declaration, so a store that arrived empty (a move that left it behind, a volume made again) or holding
@@ -368,9 +348,19 @@ const restoreReason = (config) => {
 
 // At every start (docker-entrypoint.sh): the store bound and configured (`boot`), then, when the profile must be built
 // again, the rebuild started in the background so the daemon does not wait minutes of downloads for it. It takes the same
-// lock as `add`, so an agent's change made meanwhile waits for it rather than racing it.
+// lock as `add`, so an agent's change made meanwhile waits for it rather than racing it. A store whose volume this
+// container lacks is never rebuilt: the restore log, where a person looking for the rebuild is sent, says why.
 const bootCommand = (config) => {
-    boot();
+    const place = boot();
+    if (place.kind === "detached") {
+        try {
+            mkdirSync(dirname(RESTORE_LOG), { recursive: true });
+            writeFileSync(RESTORE_LOG, `${new Date().toISOString()} environment nix boot\nNot rebuilding: ${detachedStore(place.volume)}\n`, { flag: "a" });
+        } catch {
+            // allow(silent-catch): the boot's own stderr line (environment-nix-store.mjs boot) already said it.
+        }
+        return;
+    }
     const reason = restoreReason(config);
     if (reason === undefined) {
         return;
@@ -387,6 +377,7 @@ const bootCommand = (config) => {
 
 const restore = async (config) => {
     process.stdout.write(`${new Date().toISOString()} environment nix restore\n`);
+    refuseDetached();
     // Asked again under the lock: an agent's `add` that ran first may have built the profile already.
     const reason = restoreReason(config);
     if (reason === undefined) {
@@ -430,20 +421,30 @@ const rollback = async (config) => {
     process.stdout.write(`Rolled back from generation ${before} to ${now ?? "?"}; ${put}.\n`);
 };
 
+// A store whose volume this container lacks is listed as that, never as packages waiting for a switch: a switch there
+// would build a second store.
 const list = (config) => {
     const { attrs } = readDeclared(definitionDir(config));
-    const store = storeKind();
-    const generation = currentGeneration();
+    const place = storePlace();
+    const detached = place.kind === "detached";
+    const generation = detached ? undefined : currentGeneration();
     const live = generation === undefined ? undefined : carriedPackages(PROFILE);
+    const profile = detached ? "in that volume" : generation === undefined ? "none yet" : `${PROFILE}, generation ${generation}`;
     process.stdout.write(
-        `Store: ${store ?? "not mounted here"}. Profile: ${generation === undefined ? "none yet" : `${PROFILE}, generation ${generation}`}. Declared in ${join(definitionDir(config), "packages.nix")}:\n`,
+        detached
+            ? `Store: not mounted here. ${detachedStore(place.volume).replace(/^t/, "T")}\nProfile: ${profile}. Declared in ${join(definitionDir(config), "packages.nix")}:\n`
+            : `Store: ${storeKind(place) ?? "not mounted here"}. Profile: ${profile}. Declared in ${join(definitionDir(config), "packages.nix")}:\n`,
     );
     if (attrs.length === 0) {
         process.stdout.write("  nothing yet: `environment nix add <attr>` declares a package and builds the profile.\n");
     }
     const width = Math.max(0, ...attrs.map((attr) => attr.length));
     for (const attr of attrs) {
-        const state = live?.includes(attr) === true ? "in the profile" : "declared, not built yet: `environment nix switch`";
+        const state = detached
+            ? "declared; built in the store volume, which this container does not mount"
+            : live?.includes(attr) === true
+              ? "in the profile"
+              : "declared, not built yet: `environment nix switch`";
         process.stdout.write(`  ${attr.padEnd(width)}  ${state}\n`);
     }
     for (const attr of (live ?? []).filter((built) => !attrs.includes(built))) {
@@ -452,6 +453,7 @@ const list = (config) => {
 };
 
 const generations = async () => {
+    refuseDetached();
     if (currentGeneration() === undefined) {
         process.stdout.write("No generation yet: `environment nix add <attr>` builds the first.\n");
         return;
@@ -472,7 +474,10 @@ const MUTATING = new Set(["add", "remove", "switch", "rollback", "suggest", "res
 // the tool, at the workspace's pinned nixpkgs, as "<attr>\t<version>\t<description>" on stdout and exit 0; exit 1 where
 // nixpkgs has none, the name is one only the image can carry, or this sandbox has no store to put it in (a container
 // from before ic mounted the Nix volume), and the overlay is then the way, as before. It may install Nix into the store
-// the first time (as `add` would) and fetch nixpkgs once; both stay for the `add` that follows.
+// the first time (as `add` would) and fetch nixpkgs once; both stay for the `add` that follows. A name nixpkgs lacks is
+// the answer asked for, not an error, so Nix's own words for it are kept back (on 2026-12-09 its "does not provide
+// attribute … Did you mean nix-run?" reached the terminal ahead of propose's answer); an evaluation that fails any other
+// way ends in one line on stdout and exit 2, which propose shows before going on to the overlay.
 // Names whose nixpkgs package is not what a sandbox asking for them needs: a container engine or a GPU stack needs the
 // image (its daemon, its privileges, the host driver), not a CLI on PATH.
 const OVERLAY_ONLY = /^(docker|podman|containerd|nvidia|cuda|rocm|systemd|vulkan)/i;
@@ -485,10 +490,20 @@ const suggest = async (config, tool) => {
     const apply = 'p: { version = p.version or ""; description = p.meta.description or ""; }';
     const found = await run(join(NIX_BIN, "nix"), ["eval", "--json", "--inputs-from", `path:${dir}`, `nixpkgs#${attr}`, "--apply", apply], {
         capture: true,
+        quiet: true,
     });
+    if (found.code !== 0) {
+        if (/does not provide attribute/.test(found.tail)) {
+            process.exit(1);
+        }
+        // Nix's last `error:` line is the cause; without one (no nix to start), the last thing said.
+        const said = found.tail.trim().split("\n");
+        const cause = said.findLast((line) => /^\s*error: \S/.test(line)) ?? said.at(-1);
+        return die(`nixpkgs#${attr}: ${cause?.trim() || `nix eval ended with exit ${found.code}`}`);
+    }
     let answer;
     try {
-        answer = found.code === 0 ? JSON.parse(found.out) : undefined;
+        answer = JSON.parse(found.out);
     } catch {
         // allow(silent-catch): an answer that is not the JSON asked for is no package to offer; the overlay stays the way.
         answer = undefined;

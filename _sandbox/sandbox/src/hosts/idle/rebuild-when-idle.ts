@@ -32,6 +32,9 @@ export interface RebuildWhenIdleDeps {
     readonly working: () => readonly string[];
     // The swap relayed to the device, as the Rebuild button relays it (device-reports.ts manageDeviceSandbox).
     readonly relay: (host: string, flow: DeviceSandboxFlow) => AsyncIterable<DeviceFlowLine>;
+    // Why the relay would refuse the rebuild whenever it ran (flows/nix-volume-gate.ts: that device's ic would start this
+    // sandbox without its Nix volume), asked as it is asked for, so the card says so at once rather than after the wait.
+    readonly refusal?: (host: string, flow: DeviceSandboxFlow) => Promise<string | undefined>;
     readonly restartResume: RestartResume;
     // This sandbox's own name on its device; undefined for one no device runs by name.
     readonly slug: () => string | undefined;
@@ -90,6 +93,13 @@ const applyLive = async (deps: RebuildWhenIdleDeps, request: Held, slug: string)
     }
     deps.logger.warn({ host: request.host, failure: said }, "apply now: the device did not apply the environment to this sandbox");
     return { ...request, phase: "failed", message: said };
+};
+
+// The wait an ask starts as: failed at once when the relay would refuse the rebuild whenever it ran (`refusal`), so the
+// card says why instead of first waiting for the agents; waiting otherwise.
+const firstHeld = async (deps: RebuildWhenIdleDeps, request: Omit<Held, "phase">, slug: string): Promise<Held> => {
+    const message = await deps.refusal?.(request.host, { op: "rebuild", slug, hash: request.hash });
+    return message === undefined ? { ...request, phase: "waiting" } : { ...request, phase: "failed", message };
 };
 
 export const createRebuildWhenIdle = (deps: RebuildWhenIdleDeps): RebuildWhenIdle => {
@@ -169,11 +179,11 @@ export const createRebuildWhenIdle = (deps: RebuildWhenIdleDeps): RebuildWhenIdl
                 void startLive({ host, hash, requestedAt: now(), phase: "rebuilding", live: true }, slug);
                 return undefined;
             }
-            held = told({ host, hash, requestedAt: now(), phase: "waiting" });
+            held = told(await firstHeld(deps, { host, hash, requestedAt: now() }, slug));
             stopPolling();
             // allow(product-polling): only while a rebuild waits: workflows and extension holds announce no end, and the check reads memory only.
-            timer = setInterval(check, deps.pollMs ?? POLL_MS);
-            timer.unref?.();
+            timer = held.phase === "waiting" ? setInterval(check, deps.pollMs ?? POLL_MS) : undefined;
+            timer?.unref?.();
             check();
             return undefined;
         },

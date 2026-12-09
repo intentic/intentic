@@ -15,6 +15,10 @@ const NIX_ROOT = "/nix";
 // bin/environment-nix.mjs PROFILE, and bin/environment-nix-path.sh says the same path to the shells.
 const NIX_PROFILE = "/nix/var/nix/profiles/intentic";
 export const NIX_PROFILE_BIN = `${NIX_PROFILE}/bin`;
+// Where the profile is READ from (the card's row, its generation, what it already provides): under INTENTIC_NIX_ROOT
+// where one is set, as bin/environment-nix-store.mjs ROOT has it, so a suite reads a folder of its own whatever /nix the
+// machine running it holds. The image sets none, so it is NIX_PROFILE. PATH keeps naming /nix: the shells' snippet does.
+const nixProfilePath = (): string => join(process.env["INTENTIC_NIX_ROOT"] ?? NIX_ROOT, "var/nix/profiles/intentic");
 // Nix itself (`nix develop`, `nix shell`), in a profile of its own; after the packages' bin, so a nix the owner pinned in
 // packages.nix wins.
 const NIX_TOOL_BIN = "/nix/var/nix/profiles/intentic-nix/bin";
@@ -69,7 +73,7 @@ const IMAGE_DIRS = ["/usr/local/cargo/bin", "/usr/local/sbin", "/usr/local/bin",
  */
 export const nixProvided = async (
     entry: Pick<RuntimeInstall, "tool" | "kind">,
-    profileBin: string = NIX_PROFILE_BIN,
+    profileBin: string = join(nixProfilePath(), "bin"),
     imageDirs: readonly string[] = IMAGE_DIRS,
 ): Promise<boolean> => {
     if (!(await pathExists(profileBin))) {
@@ -111,7 +115,7 @@ export const declaredNixPackages = (text: string): string[] => {
 const TOOLS_SHOWN = 40;
 
 /** The profile's current generation, for GET /environment: undefined while there is no profile. A readlink, no probe. */
-export const nixProfileState = async (profile: string = NIX_PROFILE): Promise<{ generation?: number } | undefined> => {
+export const nixProfileState = async (profile: string = nixProfilePath()): Promise<{ generation?: number } | undefined> => {
     const link = await readlink(profile).catch(undefinedIfMissing);
     if (link === undefined) {
         return undefined;
@@ -125,7 +129,7 @@ export const nixProfileState = async (profile: string = NIX_PROFILE): Promise<{ 
  * of commands costs a directory listing. None while there is no profile. Its origin is `custom` (an agent asked
  * for it for this workspace) with no `block`, so no overlay Remove is offered: `environment nix remove` is how.
  */
-export const nixProfileItems = async (profile: string = NIX_PROFILE): Promise<EnvironmentItem[]> => {
+export const nixProfileItems = async (profile: string = nixProfilePath()): Promise<EnvironmentItem[]> => {
     const link = await readlink(profile).catch(undefinedIfMissing);
     if (link === undefined) {
         return [];

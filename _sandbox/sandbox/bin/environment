@@ -100,9 +100,9 @@ const stepsFrom = (tool, file) => {
     return readFileSync(path, "utf8");
 };
 
-// Exit 4: nixpkgs has the tool, so nothing was filed (`environment nix suggest`, environment-nix.mjs). Its own progress
-// (installing Nix the first time, fetching nixpkgs) goes to stderr; a check that fails or outlasts its deadline leaves the
-// overlay the way, as it was before Nix.
+// Exit 4: nixpkgs has the tool, so nothing was filed (`environment nix suggest`, environment-nix.mjs). Installing Nix
+// the first time shows its progress on stderr; a name nixpkgs lacks (the check's exit 1) says nothing; a check that fails
+// any other way or outlasts its deadline says so in one line on stderr. Either way the overlay is the way, as before Nix.
 const NIX_FIRST = 4;
 // An opt-in pack's tools from nixpkgs, offered before its overlay steps: only a pack whose tools were proved to work
 // from a Nix profile is here. office: measured 2026-12-09 on a real sandbox, 104 s to add, and \`soffice --headless
@@ -117,6 +117,16 @@ const nixFirst = (tool, attrs = [tool]) => {
         return;
     }
     const asked = spawnSync(process.execPath, [process.argv[1], "nix", "suggest", attrs[0]], { encoding: "utf8", stdio: ["ignore", "pipe", "inherit"], timeout: 300_000 });
+    if (asked.status !== 0 && asked.status !== 1) {
+        const said = (asked.stdout ?? "")
+            .trim()
+            .split("\n")[0]
+            .replace(/^environment nix: /, "");
+        const why =
+            asked.error?.code === "ETIMEDOUT" ? "no answer within 5 minutes" : said || `it ended with ${asked.signal ?? `exit ${asked.status}`}`;
+        process.stderr.write(`environment: could not check nixpkgs for ${attrs[0]} (${why}); going on to the overlay.\n`);
+        return;
+    }
     const [attr, version, description] = asked.status === 0 ? asked.stdout.trim().split("\t") : [];
     if (attr === undefined || attr === "") {
         return;

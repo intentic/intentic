@@ -144,7 +144,11 @@ What to know first:
 - **Where the store lives**: on the sandbox's own Nix volume, which ic mounts from the sandbox's first update or restart
   through ic after this arrived. Before that, a privileged container binds `/history/nix` onto `/nix` instead, at once
   and at every boot. An unprivileged container without the volume says Nix is unavailable: use the overlay meanwhile.
-  `environment nix list` says which one this is.
+  `environment nix list` says which one this is. Once the store has been on its volume, a container started without it
+  (by an ic of 1.444.0 or older) has its store detached, not lost: `list` says so, and `add`, `switch` and the rest stop
+  rather than build a second store. Nothing to fix from inside: the packages come back with a restart or rebuild through
+  an ic newer than 1.444.0, which means updating the Intentic agent on the computer that runs the sandbox (tell the
+  owner). The sandbox refuses to ask an older ic for a rebuild, update or rollback in the first place.
 - **After a move or a lost store**: when the sandbox starts with packages declared but no profile for them, or with a
   store built for another kind of processor (moved between an x86 and an ARM computer), it rebuilds the profile from the
   declaration in the background; `/history/logs/environment-nix-restore.log` follows it, and a tool from the profile is

@@ -32,6 +32,11 @@ export const ROOT = process.env.INTENTIC_NIX_ROOT ?? "/nix";
 export const FALLBACK = process.env.INTENTIC_NIX_FALLBACK ?? "/history/nix";
 // Where a rebuild started at boot writes what it did (environment-nix.mjs `restore`): no shell watches it.
 export const RESTORE_LOG = process.env.INTENTIC_NIX_RESTORE_LOG ?? "/history/logs/environment-nix-restore.log";
+// Where the history volume remembers that the store lives on a volume of its own (THE STORE'S VOLUME, below). A given
+// root reads and writes none unless a suite names one too, so a suite never touches the machine's own.
+export const VOLUME_MARK = process.env.INTENTIC_NIX_VOLUME_MARK ?? (ROOT === "/nix" ? "/history/environment-nix-store.json" : undefined);
+// What is mounted where. Overridable so a suite can stage a volume at its root, or take it away.
+const MOUNTINFO = process.env.INTENTIC_NIX_MOUNTINFO ?? "/proc/self/mountinfo";
 const CONF = process.env.INTENTIC_NIX_CONF ?? "/etc/nix/nix.conf";
 // The profile the packages are in: the one every shell and turn has on PATH.
 export const PROFILE = join(ROOT, "var/nix/profiles/intentic");
@@ -99,7 +104,7 @@ const buildSandboxWorks = () => {
 export const mountAt = (target) => {
     let found;
     try {
-        for (const line of readFileSync("/proc/self/mountinfo", "utf8").split("\n")) {
+        for (const line of readFileSync(MOUNTINFO, "utf8").split("\n")) {
             const fields = line.split(" ");
             if (fields[4] === target) {
                 const dash = fields.indexOf("-");
@@ -113,18 +118,95 @@ export const mountAt = (target) => {
     return found;
 };
 
-// How the store is there, for `list`: undefined when it is not.
-export const storeKind = () => {
-    if (ROOT !== "/nix") {
-        return existsSync(ROOT) ? `${ROOT} (given)` : undefined;
-    }
-    const mount = mountAt("/nix");
-    if (mount === undefined) {
+/* THE STORE'S VOLUME, REMEMBERED (2026-12-09). Once a container has the sandbox's own volume at /nix, the history volume
+(which every recreate keeps) says so, and from then on that volume is the only store. A container started without it
+(an ic from before it, which runs the container with no such mount: on rog an ic 1.444.0 rebuild left a 23 GB store
+detached in its volume, every Nix tool gone) is told apart from a sandbox that never had one: nothing falls back to
+FALLBACK or rebuilds, which would only make a second store while the first waits intact in the volume. Every command
+and the boot say what happened and what brings it back. A sandbox that never had the volume keeps the bind, and a
+volume that arrives empty (a move between processors, a volume made again) is still the store, rebuilt into. The daemon
+refuses to hand a recreate to an ic that would drop the volume (src/hosts/flows/nix-volume-gate.ts reads this mark). */
+
+// The newest ic release that runs a sandbox without its store volume (_hosts/ic nix_store.rs came after it).
+export const LAST_IC_WITHOUT_STORE = "1.444.0";
+
+// The bind ensureStore and boot make from FALLBACK: its root, the folder of its own filesystem the mount shows, is a nix
+// folder; a volume's is the volume's own data folder. Pure.
+const boundFromFallback = (mount) => mount.root !== "/" && mount.root.endsWith("/nix");
+
+// The volume's name off its root as Docker lays it out (…/volumes/<name>/_data), else the one ic names the sandbox's
+// (nix_store.rs `volume`), else undefined. Pure.
+const volumeOf = (mount, container = process.env.SANDBOX_NAME ?? "") =>
+    /\/volumes\/([^/]+)\/_data$/.exec(mount?.root ?? "")?.[1] ??
+    (container.startsWith("intentic-sandbox-") && container.length > "intentic-sandbox-".length
+        ? `intentic-nix-${container.slice("intentic-sandbox-".length)}`
+        : undefined);
+
+// A Docker volume name, as the engine accepts one.
+const VOLUME_NAME = /^[A-Za-z0-9][A-Za-z0-9_.-]*$/;
+
+// The mark as a volume name (undefined when it names none fit to show); undefined when there is no mark.
+const readMark = () => {
+    if (VOLUME_MARK === undefined || !existsSync(VOLUME_MARK)) {
         return undefined;
     }
-    return mount.root.endsWith("/nix") && mount.root !== "/"
-        ? `/nix, bound from ${FALLBACK} (this container mounted it)`
-        : "/nix, the sandbox's own volume";
+    let named = "";
+    try {
+        named = String(JSON.parse(readFileSync(VOLUME_MARK, "utf8"))?.volume ?? "");
+    } catch {
+        // allow(silent-catch): a mark that does not parse still says a volume was seen; only its name is lost.
+    }
+    return { volume: VOLUME_NAME.test(named) ? named : undefined };
+};
+
+// Where the store is, from the mount at the root and what the history volume remembers: `volume` (the sandbox's own,
+// mounted), `detached` (not mounted, or something else is, while the mark says it was), `bound` (FALLBACK, in a sandbox
+// that never had the volume), `given` (a suite's root) or `none`. Pure.
+export const placeOf = ({ mount, mark, given }) => {
+    if (mount !== undefined && !boundFromFallback(mount)) {
+        return { kind: "volume", volume: volumeOf(mount) ?? mark?.volume };
+    }
+    if (mark !== undefined) {
+        return { kind: "detached", volume: mark.volume ?? volumeOf(undefined) };
+    }
+    if (mount !== undefined) {
+        return { kind: "bound" };
+    }
+    return { kind: given ? "given" : "none" };
+};
+
+// This container's store, the mark written the first time it is seen on its volume (and again if the volume's name
+// changed, a restore into another sandbox).
+export const storePlace = () => {
+    const mark = readMark();
+    const place = placeOf({ mount: mountAt(ROOT), mark, given: ROOT !== "/nix" });
+    if (place.kind === "volume" && VOLUME_MARK !== undefined && (mark === undefined || (place.volume !== undefined && mark.volume !== place.volume))) {
+        try {
+            mkdirSync(dirname(VOLUME_MARK), { recursive: true });
+            writeFileSync(VOLUME_MARK, `${JSON.stringify({ volume: place.volume, seenAt: new Date().toISOString() })}\n`);
+        } catch {
+            // allow(silent-catch): a history volume that cannot be written loses only the warning a detached store would get.
+        }
+    }
+    return place;
+};
+
+// What every command and the boot say about a detached store, so an agent reads one account of it.
+export const detachedStore = (volume) =>
+    `this sandbox's Nix store is the volume ${volume ?? "intentic-nix-<slug>"}, and this container does not mount it: it was started by an ic that does not (${LAST_IC_WITHOUT_STORE} or older). The packages are still in that volume, untouched. Restart or rebuild the sandbox through an ic newer than ${LAST_IC_WITHOUT_STORE} (update the Intentic agent on the computer that runs it) and they are back as they were. Nothing is built or bound in its place meanwhile: that would be a second store, and the first would stay out of reach.`;
+
+// How the store is there, for `list`: undefined when it is not.
+export const storeKind = (place = storePlace()) => {
+    switch (place.kind) {
+        case "given":
+            return existsSync(ROOT) ? `${ROOT} (given)` : undefined;
+        case "volume":
+            return `${ROOT}, the sandbox's own volume${place.volume === undefined ? "" : ` (${place.volume})`}`;
+        case "bound":
+            return `${ROOT}, bound from ${FALLBACK} (this container mounted it)`;
+        default:
+            return undefined;
+    }
 };
 
 export const emptyDir = (path) => {
@@ -138,7 +220,11 @@ export const emptyDir = (path) => {
 
 // Makes /nix the sandbox's own storage, or says why it cannot be. Quiet when it already is.
 export const ensureStore = () => {
-    if (ROOT !== "/nix" || mountAt("/nix") !== undefined) {
+    const place = storePlace();
+    if (place.kind === "detached") {
+        return die(detachedStore(place.volume));
+    }
+    if (place.kind !== "none") {
         return;
     }
     if (existsSync("/nix") && !emptyDir("/nix")) {
@@ -179,8 +265,9 @@ const nixEnv = () => {
 };
 
 // One program, its output streamed to stderr for a person watching and its tail kept for the error an agent reads (on
-// stdout, which agents keep). stdout is collected apart when `capture` asks for it.
-export const run = (program, args, { input, capture = false } = {}) =>
+// stdout, which agents keep). stdout is collected apart when `capture` asks for it; `quiet` keeps stderr back too, for
+// a caller whose program fails as an expected answer.
+export const run = (program, args, { input, capture = false, quiet = false } = {}) =>
     new Promise((resolve) => {
         const fd = input === undefined ? undefined : openSync(input, "r");
         const child = spawn(program, args, { env: nixEnv(), stdio: [fd ?? "ignore", "pipe", "pipe"] });
@@ -190,7 +277,9 @@ export const run = (program, args, { input, capture = false } = {}) =>
         let tail = "";
         let out = "";
         const keep = (chunk) => {
-            process.stderr.write(chunk);
+            if (!quiet) {
+                process.stderr.write(chunk);
+            }
             tail = `${tail}${chunk.toString()}`.slice(-6000);
         };
         child.stdout.on("data", (chunk) => (capture ? (out += chunk.toString()) : keep(chunk)));
@@ -284,9 +373,15 @@ export const ensureNix = async () => {
 
 // At every boot (docker-entrypoint.sh), quiet unless something is wrong: a store kept on /history is bound onto /nix again
 // (a container's mounts do not outlive it), and Nix's config is written again (/etc is the container's own layer). Does
-// nothing in a sandbox that never used Nix.
+// nothing in a sandbox that never used Nix. A store whose volume this container lacks is never replaced by the bind; it
+// is said, and the place handed back for the rest of the boot to say it too.
 export const boot = () => {
-    if (ROOT === "/nix" && mountAt("/nix") === undefined && existsSync(join(FALLBACK, "store")) && (!existsSync("/nix") || emptyDir("/nix"))) {
+    const place = storePlace();
+    if (place.kind === "detached") {
+        process.stderr.write(`intentic: ${detachedStore(place.volume)}\n`);
+        return place;
+    }
+    if (place.kind === "none" && existsSync(join(FALLBACK, "store")) && (!existsSync("/nix") || emptyDir("/nix"))) {
         mkdirSync("/nix", { recursive: true });
         const bound = spawnSync("mount", ["--bind", FALLBACK, "/nix"], { encoding: "utf8" });
         if (bound.status !== 0) {
@@ -303,6 +398,7 @@ export const boot = () => {
     if (existsSync(join(NIX_BIN, "nix"))) {
         writeConf();
     }
+    return place;
 };
 
 // THE STORE'S ARCHITECTURE. A store is a volume, and a volume moves with its sandbox: one copied from an x86 computer to an

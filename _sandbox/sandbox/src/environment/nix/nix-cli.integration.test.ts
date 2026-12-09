@@ -12,7 +12,8 @@ import { waitFor } from "@intentic/testing/bun";
 const CLI = join(packageRoot(import.meta.url), "bin", "environment");
 
 // nix build --no-link --print-out-paths --profile <profile> path:<dir>#default, nix-env -p <profile> --rollback and
-// --list-generations, enough of each for the command. A declared attribute named `broken` fails the build as Nix would.
+// --list-generations, enough of each for the command. A declared attribute named `broken` fails the build as Nix would,
+// and evaluating it fails too; any other name not in NIX_STUB_PACKAGES is one nixpkgs lacks, in Nix's words for that.
 // `nix flake update intentic --flake path:<dir>` writes a lock naming the image, as relocking the intentic input would.
 const STUB_NIX = `#!/bin/sh
 set -eu
@@ -20,7 +21,11 @@ if [ "$1" = eval ]; then
   attr=
   for arg in "$@"; do case "$arg" in nixpkgs#*) attr="\${arg#nixpkgs#}" ;; esac; done
   case " \${NIX_STUB_PACKAGES:-} " in *" $attr "*) printf '{"description":"stand-in %s","version":"1.0"}' "$attr"; exit 0 ;; esac
-  echo "error: flake 'nixpkgs' does not provide attribute '$attr'" >&2; exit 1
+  if [ "$attr" = broken ]; then
+    printf "error:\\n       … while evaluating the attribute 'broken'\\n\\n       error: undefined variable 'broken'\\n" >&2; exit 1
+  fi
+  echo "error: flake 'flake:nixpkgs' does not provide attribute 'packages.x86_64-linux.$attr', 'legacyPackages.x86_64-linux.$attr' or '$attr'" >&2
+  echo "       Did you mean nix-run?" >&2; exit 1
 fi
 if [ "$1" = flake ]; then
   echo "$*" >> "$NIX_STUB_STORE/../flake-calls"
@@ -102,13 +107,16 @@ describe("environment nix", () => {
     const packages = (): string => readFileSync(join(config(), "nix/packages.nix"), "utf8");
     // The machine `environment nix` takes itself for, so a store "built elsewhere" can be staged.
     let here = process.arch;
+    // PATH as the command finds it; a case staging what is found ahead of the profile sets its own.
+    let path = "";
     const environment = (...args: string[]): { status: number | null; stdout: string; stderr: string } =>
         spawnSync(process.execPath, [CLI, ...args], {
             encoding: "utf8",
             env: {
                 INTENTIC_NIX_ARCH: here,
                 INTENTIC_NIX_RESTORE_LOG: join(root, "logs/restore.log"),
-                PATH: process.env["PATH"] ?? "",
+                PATH: path,
+                INTENTIC_HEAVY_SHIMS_DIR: join(root, "heavy-shims"),
                 INTENTIC_NIX_ROOT: join(root, "nix"),
                 INTENTIC_NIX_BIN: join(root, "stub"),
                 INTENTIC_NIX_CONF: join(root, "etc/nix.conf"),
@@ -142,6 +150,7 @@ describe("environment nix", () => {
 
     beforeEach(() => {
         here = process.arch;
+        path = process.env["PATH"] ?? "";
         root = mkdtempSync(join(tmpdir(), "nix-cli-"));
         mkdirSync(join(root, "stub"));
         mkdirSync(join(root, "nix/store"), { recursive: true });
@@ -296,6 +305,54 @@ describe("environment nix", () => {
         const overlay = environment("propose", "ffmpeg", "--file", draft, "--overlay");
         expect(overlay.stdout).not.toContain("nixpkgs has");
         expect(overlay.status).not.toBe(4);
+    });
+
+    it("keeps a name nixpkgs lacks quiet, and says in one line when the check itself fails", () => {
+        const draft = join(root, "nix-rust.Dockerfile");
+        writeFileSync(draft, "RUN cargo install nix-rust\n");
+        const missing = environment("propose", "nix-rust", "--file", draft);
+        expect(missing.stdout).not.toContain("nixpkgs has");
+        expect(missing.stderr).toBe("");
+        const missed = nix("suggest", "nix-rust");
+        expect(missed.status).toBe(1);
+        expect(missed.stdout + missed.stderr).toBe("");
+        const broken = environment("propose", "broken", "--file", draft);
+        expect(broken.status).not.toBe(4);
+        expect(broken.stderr).toBe(
+            "environment: could not check nixpkgs for broken (nixpkgs#broken: error: undefined variable 'broken'); going on to the overlay.\n",
+        );
+        expect(nix("suggest", "broken")).toMatchObject({
+            status: 2,
+            stdout: "environment nix: nixpkgs#broken: error: undefined variable 'broken'\n",
+            stderr: "",
+        });
+    });
+
+    it("names only the copies a shell would run instead of the profile's: past the heavy wrappers, never a directory", () => {
+        const executable = (file: string): void => {
+            mkdirSync(join(file, ".."), { recursive: true });
+            writeFileSync(file, "#!/bin/sh\n");
+            chmodSync(file, 0o755);
+        };
+        executable(join(root, "heavy-shims/cargo"));
+        executable(join(root, "heavy-shims/interpreters/python3"));
+        mkdirSync(join(root, "flutter/bin/cache"), { recursive: true });
+        executable(join(root, "cargo/bin/rustc"));
+        path = [
+            join(root, "heavy-shims/interpreters"),
+            join(root, "heavy-shims"),
+            join(root, "flutter/bin"),
+            join(root, "cargo/bin"),
+            join(root, "nix/var/nix/profiles/intentic/bin"),
+            "/usr/bin",
+            "/bin",
+        ].join(":");
+        const quiet = nix("add", "cargo", "python3", "cache");
+        expect(quiet.status).toBe(0);
+        expect(quiet.stdout).not.toContain("Still found first on PATH");
+        const shadowed = nix("add", "rustc");
+        expect(shadowed.status).toBe(0);
+        expect(shadowed.stdout).toContain(`\nStill found first on PATH: ${join(root, "cargo/bin/rustc")}. That name runs the image's copy;`);
     });
 
     it("offers the office pack's tools from nixpkgs before the pack, and leaves a pack with no Nix twin to the image", () => {

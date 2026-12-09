@@ -2020,6 +2020,22 @@ environment, and any change recreates the container. `environment nix add|remove
   (`environment nix boot` in `docker-entrypoint.sh`, skipped without node in a sandbox that never used Nix). An
   unprivileged container without the volume says Nix is unavailable and points at the overlay. Never one store shared
   between sandboxes: root in one could rewrite store paths another runs.
+- **A detached store**: only ic releases after 1.444.0 mount the volume. An older one's recreate starts the container
+  without `/nix`, and the store is left whole in its volume but out of reach (rog, 2026-12-09: a rebuild relayed to the
+  device's released ic 1.444.0 detached a 23 GB store, and every Nix tool vanished without a word). So the first time
+  `environment nix` sees `/nix` as the volume it writes `/history/environment-nix-store.json`, and from then on that
+  volume is the only store (`storePlace` in `bin/environment-nix-store.mjs`). A container without it, or with
+  `/history/nix` bound there by an older image, is not given a second store: `list` says the volume is not mounted, its
+  packages are still in it, and a restart or rebuild through an ic newer than 1.444.0 brings it back; `add`, `remove`,
+  `switch`, `rollback`, `generations` and `restore` stop with the same words, and the boot binds and rebuilds nothing,
+  saying so on stderr and in the restore log. The daemon keeps it from happening in the first place: a relay that would
+  have the device's ic make this sandbox's container again (update, rebuild, rollback, a shape applied now, a start or
+  restart applying a saved shape, reconnect, a move onto that computer) is refused before it is sent while the store is
+  on its volume (mounted, or remembered) and the device describes an ic of 1.444.0 or older
+  (`src/hosts/flows/nix-volume-gate.ts`, in `manageDeviceSandbox`). The refusal names the device and its ic and says to
+  update that computer's Intentic agent; the Environment card's Rebuild shows it at once instead of first waiting for the
+  agents. A working-tree ic (`0.0.0`) counts as one that mounts it; a device that does not say which ic it runs is let
+  through, and logged.
 - **Nix itself** is bootstrapped into the store on first use (`bin/environment-nix-store.mjs`), not into the image: the release tarball pinned by version
   and SHA-256, its store paths copied in and registered the way its own single-user installer does, and set as the
   profile `/nix/var/nix/profiles/intentic-nix`, so no GC takes it. Single-user as the container's root, no daemon, no
@@ -2039,9 +2055,10 @@ environment, and any change recreates the container. `environment nix add|remove
 - **The store is a cache of the declaration**: a start that finds packages declared and either no profile for them (a
   new volume, a store left behind by a move) or a store whose Nix is another processor's (read off its ELF header) runs
   `environment nix restore` in the background, logged to `/history/logs/environment-nix-restore.log`: it empties a
-  foreign store, then switches. A move to a computer whose engine reports another architecture leaves the
-  `intentic-nix-<slug>` volume out of the stream and makes it empty there (`_hosts/ic` `device_move/mod.rs`); a move
-  between computers of one architecture carries it, so the tools are there on arrival.
+  foreign store, then switches. A volume that arrives empty is still the store and is rebuilt into; a remembered volume
+  that is not mounted at all is not (a detached store, above). A move to a computer whose engine reports another
+  architecture leaves the `intentic-nix-<slug>` volume out of the stream and makes it empty there (`_hosts/ic`
+  `device_move/mod.rs`); a move between computers of one architecture carries it, so the tools are there on arrival.
 - **PATH**: the profile's `bin/` (and Nix's own after it) go after Intentic's dirs and before Debian's, so a Nix toolchain
   wins over the image's Debian one but never shadows an Intentic CLI in `/usr/local/bin`. A turn's PATH gets them there
   (`src/agent/run/harness/turn-env.ts` through `src/environment/nix/nix-profile.ts`, read per turn, while `/nix` exists);

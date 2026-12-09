@@ -22,6 +22,10 @@ import { PROVIDER_MODULES } from "../runtimes/runtime-table.js";
 
 const EXTENSIONS_DIR = join(repoRoot(import.meta.url), "_extensions");
 
+// A Nix profile root that holds none, so the card lists no profile row from the /nix of whatever machine runs the suite
+// (environment.integration.test.ts has the test with a profile).
+process.env["INTENTIC_NIX_ROOT"] = mkdtempSync(join(tmpdir(), "contents-no-nix-"));
+
 const execFileAsync = promisify(execFile);
 
 // The expected version is whatever the `node` on PATH answers, which is the binary the probe reads, not the runner's own.

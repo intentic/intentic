@@ -18,6 +18,7 @@ import {
 import { sandboxSlugOf } from "@intentic/sandbox-run";
 import { ORPCError } from "@orpc/server";
 import { flowTimeoutMs, refuseUnsupported } from "./flows/device-feature-gates.js";
+import { nixVolumeRefusalFor } from "./flows/nix-volume-gate.js";
 import { commandingCards, withHostShell } from "./egress/host-shell.js";
 import { withEgressOwnerKeys } from "./egress/owner-keys.js";
 import { runnerUpFlow } from "./flows/runner-up-flow.js";
@@ -502,9 +503,12 @@ const mintingPlatform = (services: Services): string => {
     return url;
 };
 
+// What the device last listed, held: whether a start applies a saved shape (flows/nix-volume-gate.ts) without asking it.
+export const heldSandboxes = (id: string): readonly DeviceSandbox[] | undefined => pulled.get(id)?.result?.sandboxes;
+
 // One management action relayed to the machine and streamed back verbatim (some flows take minutes); the daemon adds no
-// judgement of its own, only drops the cached pull so the next poll reflects the result. `origin` is the browser's,
-// which names the passkeys a `set-egress` carries.
+// judgement of its own beyond refusing what the device cannot do, only drops the cached pull so the next poll reflects
+// the result. `origin` is the browser's, which names the passkeys a `set-egress` carries.
 type FlowOrigin = { readonly origin?: string | undefined };
 export async function* manageDeviceSandbox(services: Services, id: string, input: DeviceSandboxFlow, { origin }: FlowOrigin = {}): AsyncGenerator<DeviceFlowLine> {
     const client = services.hostHub.client(id);
@@ -512,6 +516,10 @@ export async function* manageDeviceSandbox(services: Services, id: string, input
         throw new ORPCError("CONFLICT", { message: services.hostHub.offline(id) });
     }
     refuseUnsupported(id, services.hostHub.state(id).facts, input);
+    const dropsNixVolume = await nixVolumeRefusalFor(services, id, input, heldSandboxes(id));
+    if (dropsNixVolume !== undefined) {
+        throw new ORPCError("CONFLICT", { message: dropsNixVolume });
+    }
     if (input.op === "set-shape" && (input.shape === undefined || input.when === undefined)) {
         throw new ORPCError("BAD_REQUEST", { message: "A shape is set whole, with when it takes effect: `shape` and `when` are both required." });
     }

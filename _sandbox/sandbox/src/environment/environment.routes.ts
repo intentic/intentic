@@ -20,7 +20,8 @@ import { clearVersionCache } from "./version-probe.js";
 import { defineRawRoutes } from "../http/raw-route-server.js";
 import { sandboxSlugOf } from "@intentic/sandbox-run";
 import { workingNames } from "../bootstrap/working-now.js";
-import { manageDeviceSandbox } from "../hosts/device-reports.js";
+import { heldSandboxes, manageDeviceSandbox } from "../hosts/device-reports.js";
+import { nixVolumeRefusalFor } from "../hosts/flows/nix-volume-gate.js";
 import { createRebuildWhenIdle } from "../hosts/idle/rebuild-when-idle.js";
 import { fileRestartResume } from "../system/restart-resume.js";
 import { sharedRebuildWaiter } from "./rebuild-waiter.js";
@@ -220,6 +221,7 @@ export const environmentRawRoutes = defineRawRoutes((services: Services) => {
         createRebuildWhenIdle({
             working: () => workingNames(services, "restart"),
             relay: (host, flow) => manageDeviceSandbox(services, host, flow),
+            refusal: async (host, flow) => await nixVolumeRefusalFor(services, host, flow, heldSandboxes(host)),
             restartResume: fileRestartResume(services.config.historyRoot),
             slug: () => sandboxSlugOf(services.config.sandbox.name),
             logger: services.logger,

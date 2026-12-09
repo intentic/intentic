@@ -7,6 +7,9 @@ import { readWorkspaceFile, writeWorkspaceFile } from "../workspace/files/worksp
 import { AUTO_MARKER, autoDraftedTools, draftFileName, named, stepFor, synthesizeAutoDrafts } from "./auto-drafts.js";
 import { fileRuntimeInstallsStore } from "./runtime-installs.js";
 
+// No Nix profile provides a tool here, whatever /nix the machine running the suite holds (nix/nix-profile.ts).
+process.env["INTENTIC_NIX_ROOT"] = mkdtempSync(join(tmpdir(), "auto-drafts-no-nix-"));
+
 const workspace = () => {
     const root = mkdtempSync(join(tmpdir(), "auto-drafts-"));
     return { workspace: { root }, files: { read: readWorkspaceFile, write: writeWorkspaceFile } };

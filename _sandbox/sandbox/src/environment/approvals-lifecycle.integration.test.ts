@@ -34,6 +34,8 @@ import { fileRuntimeInstallsStore } from "./runtime-installs.js";
 
 // No base image bakes any pack here, whatever machine runs the suite.
 process.env["INTENTIC_PACK_STAMPS_DIR"] = mkdtempSync(join(tmpdir(), "lifecycle-stamps-"));
+// Nor does a Nix profile provide any tool: its root here holds none (nix/nix-profile.ts).
+process.env["INTENTIC_NIX_ROOT"] = mkdtempSync(join(tmpdir(), "lifecycle-no-nix-"));
 
 const EXTENSIONS_DIR = join(repoRoot(import.meta.url), "_extensions");
 
