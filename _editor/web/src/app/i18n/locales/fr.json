@@ -7445,7 +7445,6 @@
             "keepWarmReserve": "Laisser ce quota libre",
             "keepWarmReserveNote": "Le rafraîchissement s'arrête dès qu'une limite consommée par le modèle du compte est plus remplie que 100 % moins cette valeur.",
             "keepWarmReserveLabel": "Quota laissé libre, en pourcentage",
-            "memoryPolicyNote": "Un message retenu faute de mémoire n'a jamais tourné ; l'envoyer une fois la mémoire libérée ne dépense rien deux fois.",
             "memoryKillPolicyNote": "Un tour tué parce que le sandbox a manqué de mémoire, y compris après un redémarrage causé par la mémoire. Le tour dont le propre processus a épuisé la mémoire vous attend toujours.",
             "handoff": "Relais après une limite d'utilisation",
             "handoffNote": "Comment une attente due à une limite d'utilisation reprend une fois le cache froid ; la carte du chat présélectionne ceci (réinitialisation ici ou autre compte).",

@@ -6743,7 +6743,6 @@
             "keepWarmReserve": "Zostaw tyle limitu wolnego",
             "keepWarmReserveNote": "Odświeżanie ustaje, gdy którykolwiek limit zużywany przez model konta jest pełniejszy niż 100% minus ta wartość.",
             "keepWarmReserveLabel": "Wolny limit, w procentach",
-            "memoryPolicyNote": "Wstrzymana z braku pamięci wiadomość nic nie uruchomiła; jedno wysłanie po zwolnieniu pamięci nie kosztuje dwa razy.",
             "memoryKillPolicyNote": "Tura przerwana, bo w sandboxie zabrakło pamięci, także po restarcie z tego powodu. Tura, której własny proces zużył pamięć, zawsze czeka na Ciebie.",
             "handoff": "Przekazanie po wyczerpaniu limitu",
             "handoffNote": "Jak wstrzymana tura po limicie idzie dalej po wystygnięciu cache; karta w czacie to ustawia (tu po resecie albo na innym koncie).",

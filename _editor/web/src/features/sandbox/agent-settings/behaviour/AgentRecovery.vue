@@ -1,7 +1,7 @@
 <script setup lang="ts">
 import { HANDOFF_MODES, type LimitHandoff } from "@intentic/sandbox-contract/schemas/providers/handoff";
 import { type KeepWarmSettings, KeepWarmSettingsSchema, SandboxSettingsSchema } from "@intentic/sandbox-contract/schemas/settings";
-import type { LimitPolicy, MemoryKillPolicy, RetryPolicy, RoomPolicy, TurnBreak, TurnBreakPolicy } from "@intentic/sandbox-contract/schemas/turn-break";
+import type { LimitPolicy, MemoryKillPolicy, RetryPolicy, TurnBreak, TurnBreakPolicy } from "@intentic/sandbox-contract/schemas/turn-break";
 import { Notice, Row, RowGroup, RowNote, SegmentedControl } from "@intentic/ui";
 import ToggleSwitch from "primevue/toggleswitch";
 import { computed } from "vue";
@@ -17,13 +17,17 @@ import { useDetailLevel } from "../../../../parts/sandbox/detailLevel";
 // One answer per row, never a set of switches over the same wall: two independent booleans over a spent allowance
 // spelled a fourth posture ("move, else hold") nobody would choose, and left every surface guessing which of them was
 // the one in force. Every ending that ran something starts at `wait`: a re-run spends the owner's allowance on a turn
-// already sent once. Low memory starts at `resend`: nothing ran, so sending it once there is room spends nothing twice.
-// Simple is those questions and the restart switch, one answer each, which is what a reader comes here to set; Advanced
-// adds the tuning behind them (how a held turn is carried and the token lines that suggest it, the turn cap for loops the
-// sandbox drives) and the two automation ceilings. A search answer naming one of those rows opens Advanced (detailLevel.ts).
+// already sent once. The memory endings are the sandbox's own housekeeping rather than a question the owner comes here
+// to answer: a message held for low memory (memoryPolicy) has no row at all, since nothing ran and sending it once there
+// is room is what Send meant; a turn killed for memory is Advanced, kept only because it re-runs work that ran, the
+// trade-off the restart switch offers, and a restart memory caused goes by it instead of that switch.
+// Simple is the remaining questions and the restart switch, one answer each, which is what a reader comes here to set;
+// Advanced adds the tuning behind them (how a held turn is carried and the token lines that suggest it, the turn cap for
+// loops the sandbox drives, the memory-kill answer) and the two automation ceilings. A search answer naming one of those
+// rows opens Advanced (detailLevel.ts).
 
 const t = useT();
-const level = useDetailLevel(`turn-breaks`, [`agent-turn-handoff`, `agent-turn-cap`, `agent-failing-automation`, `agent-automation-threads`]);
+const level = useDetailLevel(`turn-breaks`, [`agent-turn-handoff`, `agent-turn-cap`, `agent-memory-kill`, `agent-failing-automation`, `agent-automation-threads`]);
 const advanced = computed(() => level.value === `advanced`);
 
 const { settings, patch, refusal } = useSandboxSettings();
@@ -38,7 +42,6 @@ const rowsFor = (ending: TurnBreak) =>
 const limitRows = rowsFor(`limit`);
 const outageRows = rowsFor(`outage`);
 const stoppedRows = rowsFor(`stopped`);
-const memoryRows = rowsFor(`memory`);
 const memoryKillRows = rowsFor(`memoryKill`);
 
 const limitPolicy = computed<TurnBreakPolicy>({
@@ -52,10 +55,6 @@ const outagePolicy = computed<TurnBreakPolicy>({
 const stopPolicy = computed<TurnBreakPolicy>({
     get: () => settings.value?.stopPolicy ?? `wait`,
     set: (value) => patch({ stopPolicy: value as RetryPolicy }),
-});
-const memoryPolicy = computed<TurnBreakPolicy>({
-    get: () => settings.value?.memoryPolicy ?? `resend`,
-    set: (value) => patch({ memoryPolicy: value as RoomPolicy }),
 });
 const memoryKillPolicy = computed<TurnBreakPolicy>({
     get: () => settings.value?.memoryKillPolicy ?? `resume`,
@@ -283,23 +282,16 @@ const setAutomationThreadsAtOnce = (event: Event): void => {
                 </template>
             </Row>
 
-            <!-- The door, not an ending: a message the sandbox held because memory was short, which nothing ran. -->
-            <Row icon="cpu" :title="breakLabel(`memory`)" :description="t(`sandbox.agentRecovery.memoryPolicyNote`)">
-                <template #control>
-                    <SegmentedControl
-                        v-model="memoryPolicy"
-                        :options="memoryRows"
-                        size="xs"
-                        :wrap="true"
-                        :class="{ 'pointer-events-none opacity-60': settings === undefined }"
-                    />
-                </template>
-            </Row>
-
             <!-- A turn the sandbox killed because memory ran out, under a running daemon or by a restart memory caused: it
                  ran, so it is the memory wall's twin rather than the door's, and on by default where the restart switch
                  below is off, since the sandbox knows the cause and never sends back the turn that caused it. -->
-            <Row icon="cpu" :title="breakLabel(`memoryKill`)" :description="t(`sandbox.agentRecovery.memoryKillPolicyNote`)">
+            <Row
+                v-if="advanced"
+                data-setting="agent-memory-kill"
+                icon="cpu"
+                :title="breakLabel(`memoryKill`)"
+                :description="t(`sandbox.agentRecovery.memoryKillPolicyNote`)"
+            >
                 <template #control>
                     <SegmentedControl
                         v-model="memoryKillPolicy"

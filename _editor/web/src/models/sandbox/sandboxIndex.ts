@@ -33,6 +33,9 @@ export const sandboxPageTerms = () =>
         audit: t(`sandbox.search.pages.audit`),
     }) satisfies Readonly<Record<string, string>>;
 
+// The Agent page's Finishing part, which a dozen cards below share.
+const FINISHING = { slug: `agent`, part: `finishing`, partLabel: () => t(`sandbox.sandboxAgent.finishing`) } as const;
+
 // The words are read by the entries' own functions, when a search asks, since at import time no catalog is registered
 // to read them from. In the index's own order: the box, its configuration, who it reaches, then how it handles what
 // passes through it.
@@ -241,9 +244,7 @@ export const SANDBOX_CARDS: readonly SettingEntry[] = [
     // then the two settings about time: idle chats and the clock schedules run by.
     {
         id: `agent-finished-work`,
-        slug: `agent`,
-        part: `finishing`,
-        partLabel: () => t(`sandbox.sandboxAgent.finishing`),
+        ...FINISHING,
         title: () => t(`sandbox.agentFinishedWork.finishedWork`),
         terms: () => [
             t(`sandbox.words.landFinishedWorkAutomatically`),
@@ -255,82 +256,68 @@ export const SANDBOX_CARDS: readonly SettingEntry[] = [
     },
     {
         id: `agent-commit-author`,
-        slug: `agent`,
-        part: `finishing`,
-        partLabel: () => t(`sandbox.sandboxAgent.finishing`),
+        ...FINISHING,
         title: () => t(`sandbox.agentCommitAuthor.group`),
         terms: () => [t(`sandbox.agentCommitAuthor.attribution`), t(`sandbox.agentCommitAuthor.yours`), t(`sandbox.search.agentCommitAuthor`)],
     },
     {
         id: `agent-changelog`,
-        slug: `agent`,
-        part: `finishing`,
-        partLabel: () => t(`sandbox.sandboxAgent.finishing`),
+        ...FINISHING,
         title: () => t(`sandbox.agentChangelog.changelog`),
         terms: () => [t(`sandbox.search.agentChangelog`)],
     },
     {
         id: `agent-turn-breaks`,
-        slug: `agent`,
-        part: `finishing`,
-        partLabel: () => t(`sandbox.sandboxAgent.finishing`),
+        ...FINISHING,
         title: () => t(`sandbox.agentRecovery.turnBreaks`),
         terms: () => [t(`sandbox.agentRecovery.resumeTurnsAfterRestart`), t(`sandbox.search.agentTurnBreaks`)],
     },
     // The group's Advanced rows, each its own answer: landing on one opens Advanced, so the row named is there.
     {
         id: `agent-turn-handoff`,
-        slug: `agent`,
-        part: `finishing`,
-        partLabel: () => t(`sandbox.sandboxAgent.finishing`),
+        ...FINISHING,
         title: () => t(`sandbox.agentRecovery.handoff`),
         terms: () => [t(`sandbox.agentRecovery.carryUnder`), t(`sandbox.agentRecovery.summaryOver`)],
     },
     {
         id: `agent-turn-cap`,
-        slug: `agent`,
-        part: `finishing`,
-        partLabel: () => t(`sandbox.sandboxAgent.finishing`),
+        ...FINISHING,
         title: () => t(`sandbox.agentRecovery.turnCap`),
         terms: () => [t(`sandbox.agentRecovery.turnCapLabel`)],
     },
     {
+        id: `agent-memory-kill`,
+        ...FINISHING,
+        title: () => t(`chat.turnBreak.memoryKillEnding`),
+        terms: () => [t(`sandbox.agentRecovery.memoryKillPolicyNote`)],
+    },
+    {
         id: `agent-failing-automation`,
-        slug: `agent`,
-        part: `finishing`,
-        partLabel: () => t(`sandbox.sandboxAgent.finishing`),
+        ...FINISHING,
         title: () => t(`sandbox.agentRecovery.stopFailingAutomation`),
         terms: () => [t(`sandbox.agentRecovery.consecutiveFailuresBeforeAutomation`)],
     },
     {
         id: `agent-automation-threads`,
-        slug: `agent`,
-        part: `finishing`,
-        partLabel: () => t(`sandbox.sandboxAgent.finishing`),
+        ...FINISHING,
         title: () => t(`sandbox.agentRecovery.threadsAtOnce`),
         terms: () => [t(`sandbox.agentRecovery.threadsAtOnceLabel`)],
     },
     {
         id: `agent-idle-chats`,
-        slug: `agent`,
-        part: `finishing`,
-        partLabel: () => t(`sandbox.sandboxAgent.finishing`),
+        ...FINISHING,
         title: () => t(`sandbox.agentRecovery.keepWarmGroup`),
         terms: () => [t(`sandbox.agentRecovery.keepWarm`), t(`sandbox.agentRecovery.keepWarmReserve`), t(`sandbox.search.agentIdleChats`)],
     },
     {
         id: `agent-clock`,
-        slug: `agent`,
-        part: `finishing`,
-        partLabel: () => t(`sandbox.sandboxAgent.finishing`),
+        ...FINISHING,
         title: () => t(`sandbox.agentClock.clock`),
         terms: () => [t(`sandbox.agentClock.scheduleTimesAreIn`), t(`sandbox.search.agentClock`)],
     },
     {
         id: `agent-night-hours`,
-        slug: `agent`,
-        part: `finishing`,
-        partLabel: () => t(`sandbox.sandboxAgent.finishing`),
+        ...FINISHING,
         title: () => t(`sandbox.agentNightHours.group`),
         terms: () => [t(`sandbox.agentNightHours.keep`), t(`sandbox.agentNightHours.questions`), t(`sandbox.search.agentNightHours`)],
     },

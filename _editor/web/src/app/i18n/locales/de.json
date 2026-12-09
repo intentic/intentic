@@ -7445,7 +7445,6 @@
             "keepWarmReserve": "So viel Kontingent frei lassen",
             "keepWarmReserveNote": "Das Auffrischen endet, sobald ein Limit, das das Modell des Kontos verbraucht, voller ist als 100 % minus diesen Wert.",
             "keepWarmReserveLabel": "Frei gelassenes Kontingent, in Prozent",
-            "memoryPolicyNote": "Eine wegen knappen Speichers zurückgehaltene Nachricht ist nie gelaufen; sie zu senden, sobald Speicher frei wird, verbraucht nichts doppelt.",
             "memoryKillPolicyNote": "Ein Zug, der beendet wurde, weil der Sandbox der Speicher ausging, auch nach einem Neustart aus diesem Grund. Der Zug, dessen eigener Prozess den Speicher verbraucht hat, wartet immer auf Sie.",
             "handoff": "Übergabe nach einem Nutzungslimit",
             "handoffNote": "Wie es nach einem Halt wegen Nutzungslimit weitergeht, sobald der Cache kalt ist; die Chat-Karte wählt dies vor (Zurücksetzung hier oder ein anderes Konto).",

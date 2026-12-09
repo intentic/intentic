@@ -117,20 +117,21 @@ test("the large-context row opens at 0 and writes how many fresh sessions in a r
     expect(box.value).toBe(`10`);
 });
 
-// Simple keeps the one answer per ending and the restart switch; Advanced adds the hand-off, the turn cap and the
-// automation ceilings, and the choice is kept for this section alone.
+// Simple keeps the one answer per ending and the restart switch; Advanced adds the hand-off, the turn cap, the
+// memory-kill answer and the automation ceilings; the low-memory hold has no row at all, and the choice is kept for this section alone.
 test("Simple keeps each ending's answer, and Advanced adds the tuning and the automation ceilings", async () => {
     const host = mount();
     const pick = (label: string): void =>
         [...host.querySelectorAll<HTMLElement>(`button`)].find((button) => button.textContent?.trim() === label)?.click();
     const marked = (id: string): boolean => host.querySelector(`[data-setting="${id}"]`) !== null;
-    const advancedRows = [`agent-turn-handoff`, `agent-turn-cap`, `agent-failing-automation`, `agent-automation-threads`];
+    const advancedRows = [`agent-turn-handoff`, `agent-turn-cap`, `agent-memory-kill`, `agent-failing-automation`, `agent-automation-threads`];
 
     pick(`Simple`);
     await nextTick();
     expect(advancedRows.filter(marked)).toEqual([]);
     expect(threadsBox(host)).toBeNull();
     expect(host.textContent).toContain(`Resume turns after a restart`);
+    expect(host.textContent).not.toContain(`Sandbox memory low`);
 
     pick(`Advanced`);
     await nextTick();
