@@ -6541,7 +6541,7 @@
             "heldCheckoutNote": "Praca zostaje; pliki wrócą po wznowieniu.",
             "held14Days": "14 dni",
             "archiveFinishedAgents": "Archiwizuj skończone agenty",
-            "archiveQuietAgentsReclaim": "Archiwizuj ciche agenty i odzyskuj ich worktree (diffy i historia zostają).",
+            "archiveKeepsHistory": "Zwalnia ich worktree; historię usuwa dopiero {retention}.",
             "commitWhatEachLanded": "Commituj to, co zmienił każdy scalony agent, pod tematem napisanym dla niego, oraz Twoje własne zmiany, zanim ruszy następny agent.",
             "finishedWork": "Skończona praca",
             "followOrigin": "Nadążaj za zdalnym repozytorium",
@@ -6555,19 +6555,33 @@
         "agentCommitAuthor": {
             "group": "Autor commitów",
             "attribution": "Podpisuj osoby w commitach",
-            "attributionNote": "Czyje imię noszą commity agenta: osoby, dla której pracował, jako autora (commituje intentic), w linii Co-authored-by, albo niczyje. Zawsze tylko z nazwą i adresem, które ta osoba podała niżej; wypchnięte commity publikują ten adres.",
+            "namesYouAuthor": "Commity Twoich agentów podają Cię jako autora.",
+            "namesYouCoAuthor": "Commity Twoich agentów podają Cię jako współautora.",
+            "namesNobody": "Commity Twoich agentów podają tylko intentic.",
             "asAuthor": "Autor",
             "asCoAuthor": "Współautor",
             "nobody": "Nikt",
             "yours": "Twoja nazwa i adres do commitów",
-            "yoursNote": "Używane do pracy, którą tu wykonujesz i zlecasz, nigdy Twój adres logowania; dopóki ich nie ustawisz, Twoje commity nikogo nie wymieniają. Adres noreply dostawcy zachowuje Twój adres w tajemnicy.",
+            "notSet": "Nie ustawiono, więc Twoje commity nikogo nie wymieniają.",
+            "unused": "Nieużywane, dopóki commity nikogo nie wymieniają.",
+            "set": "Ustaw",
+            "change": "Zmień nazwę i adres do commitów",
             "name": "Nazwa",
             "email": "Adres e-mail",
+            "emailNote": "Wypchnięte commity go publikują. Adres noreply dostawcy zachowuje Twój w tajemnicy.",
             "forget": "Zapomnij",
             "suggested": "Twoje połączone konto git commituje jako {name}, {email}.",
+            "typeAnother": "Wpisz inne",
             "useSuggested": "Użyj tych",
             "couldntSave": "Nie udało się zapisać Twojej nazwy i adresu do commitów.",
-            "couldntRead": "Nie udało się odczytać Twojej nazwy i adresu do commitów."
+            "couldntRead": "Nie udało się odczytać Twojej nazwy i adresu do commitów.",
+            "hint": {
+                "title": "Commity wymieniają każdą osobę tylko z nazwą i adresem, które sama tu ustawi.",
+                "author": "Ty jesteś autorem, intentic commituje.",
+                "coAuthor": "Autorem jest intentic, a linia Co-authored-by wymienia Ciebie.",
+                "nobody": "Commity podają tylko intentic, ktokolwiek prosił.",
+                "signIn": "Nigdy z adresem logowania."
+            }
         },
         "agentInstructions": {
             "builtInPromptTo": "Który wbudowany prompt jest czytany",
@@ -8879,8 +8893,7 @@
             "jobsFromModels": "Każde zadanie wybiera spośród modeli podłączonych w tym sandboxie.",
             "manageModels": "Modele",
             "sandboxOfflineSettingsCant": "Twój sandbox jest offline, jego ustawień nie da się stąd odczytać ani zmienić.",
-            "tools": "Narzędzia",
-            "deletingIsRetention": "Archiwizacja niczego nie usuwa. Jak długo przechowywane są rozmowy i punkty przywracania:"
+            "tools": "Narzędzia"
         },
         "sandboxAreas": {
             "toggleArea": "Pokaż lub ukryj szczegóły obszaru {name}",

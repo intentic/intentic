@@ -7243,7 +7243,7 @@
             "heldCheckoutNote": "Travail gardé ; fichiers remis à la reprise.",
             "held14Days": "14 jours",
             "archiveFinishedAgents": "Archiver les agents terminés",
-            "archiveQuietAgentsReclaim": "Archiver les agents silencieux et récupérer leurs worktrees (les diffs et l'historique sont conservés).",
+            "archiveKeepsHistory": "Libère leurs worktrees ; l'historique reste jusqu'à sa suppression dans {retention}.",
             "commitWhatEachLanded": "Committer ce que chaque agent intégré a changé, sous un sujet écrit pour lui, et vos propres modifications avant que l'agent suivant ne démarre.",
             "finishedWork": "Travail terminé",
             "followOrigin": "Suivre le dépôt distant",
@@ -7257,19 +7257,33 @@
         "agentCommitAuthor": {
             "group": "Auteur des commits",
             "attribution": "Nommer les personnes dans les commits",
-            "attributionNote": "Le nom que portent les commits d'un agent : la personne pour qui il a travaillé, comme auteur (intentic fait le commit), dans une ligne Co-authored-by, ou personne. Toujours avec le nom et l'adresse que cette personne a indiqués ci-dessous ; les commits poussés publient l'adresse.",
+            "namesYouAuthor": "Les commits de vos agents vous nomment comme auteur.",
+            "namesYouCoAuthor": "Les commits de vos agents vous nomment comme coauteur.",
+            "namesNobody": "Les commits de vos agents ne nomment qu'intentic.",
             "asAuthor": "Auteur",
             "asCoAuthor": "Coauteur",
             "nobody": "Personne",
             "yours": "Votre nom et adresse de commit",
-            "yoursNote": "Utilisés pour le travail que vous faites et demandez ici, jamais votre adresse de connexion ; tant que vous n'en indiquez pas, vos commits ne nomment personne. L'adresse noreply d'un fournisseur garde la vôtre privée.",
+            "notSet": "Non défini, donc vos commits ne nomment personne.",
+            "unused": "Inutilisé tant que les commits ne nomment personne.",
+            "set": "Définir",
+            "change": "Modifier votre nom et adresse de commit",
             "name": "Nom",
             "email": "Adresse e-mail",
+            "emailNote": "Les commits poussés la publient. L'adresse noreply d'un fournisseur garde la vôtre privée.",
             "forget": "Oublier",
             "suggested": "Votre compte git connecté committe sous le nom {name}, {email}.",
+            "typeAnother": "En saisir d'autres",
             "useSuggested": "Utiliser",
             "couldntSave": "Impossible d'enregistrer votre nom et adresse de commit.",
-            "couldntRead": "Impossible de lire votre nom et adresse de commit."
+            "couldntRead": "Impossible de lire votre nom et adresse de commit.",
+            "hint": {
+                "title": "Les commits nomment chaque personne uniquement avec le nom et l'adresse qu'elle indique ici.",
+                "author": "Vous êtes l'auteur ; intentic fait le commit.",
+                "coAuthor": "intentic est l'auteur ; une ligne Co-authored-by vous nomme.",
+                "nobody": "Les commits ne nomment qu'intentic, quel que soit le demandeur.",
+                "signIn": "Jamais avec votre adresse de connexion."
+            }
         },
         "agentInstructions": {
             "builtInPromptTo": "Quelle consigne intégrée est lue",
@@ -9547,8 +9561,7 @@
             "jobsFromModels": "Chaque tâche choisit parmi les modèles connectés à ce sandbox.",
             "manageModels": "Modèles",
             "sandboxOfflineSettingsCant": "Votre sandbox est hors ligne, ses paramètres ne peuvent être ni lus ni modifiés d'ici.",
-            "tools": "Outils",
-            "deletingIsRetention": "Archiver ne supprime rien. Combien de temps les conversations et les points de restauration sont conservés :"
+            "tools": "Outils"
         },
         "sandboxAttention": {
             "gpuPaused": "Le travail GPU est en pause : ton ordinateur a signalé une réinitialisation du GPU",

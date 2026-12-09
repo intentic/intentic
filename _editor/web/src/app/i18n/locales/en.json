@@ -7243,7 +7243,7 @@
             "heldCheckoutNote": "Work stays saved; files return on resume.",
             "held14Days": "14 days",
             "archiveFinishedAgents": "Archive finished agents",
-            "archiveQuietAgentsReclaim": "Archive quiet agents and reclaim worktrees (diffs and history are kept).",
+            "archiveKeepsHistory": "Frees their checkouts; history stays until {retention} deletes it.",
             "commitWhatEachLanded": "Commit what each landed agent changed, under a subject written for it, and your own edits before the next agent starts.",
             "finishedWork": "Finished work",
             "followOrigin": "Keep up with the remote",
@@ -7257,19 +7257,33 @@
         "agentCommitAuthor": {
             "group": "Commit author",
             "attribution": "Name people in commits",
-            "attributionNote": "Whose name an agent's commits carry: the person it worked for as the author (intentic commits it), in a Co-authored-by line, or nobody. Only ever by the name and address that person set below; pushed commits publish the address.",
+            "namesYouAuthor": "Your agents' commits name you as their author.",
+            "namesYouCoAuthor": "Your agents' commits name you as a co-author.",
+            "namesNobody": "Your agents' commits name only intentic.",
             "asAuthor": "Author",
             "asCoAuthor": "Co-author",
             "nobody": "Nobody",
             "yours": "Your commit name and address",
-            "yoursNote": "Used for the work you do and ask for here, never your sign-in address; until you set one, your commits name nobody. A provider's noreply address keeps yours private.",
+            "notSet": "Not set, so your commits name nobody.",
+            "unused": "Unused while commits name nobody.",
+            "set": "Set",
+            "change": "Change your commit name and address",
             "name": "Name",
             "email": "Email address",
+            "emailNote": "Pushed commits publish it. A provider's noreply address keeps yours private.",
             "forget": "Forget",
             "suggested": "Your connected git account commits as {name}, {email}.",
+            "typeAnother": "Type another",
             "useSuggested": "Use these",
             "couldntSave": "Couldn't save your commit name and address.",
-            "couldntRead": "Couldn't read your commit name and address."
+            "couldntRead": "Couldn't read your commit name and address.",
+            "hint": {
+                "title": "Commits name each person only by the name and address they set here.",
+                "author": "You are the author; intentic is the committer.",
+                "coAuthor": "intentic is the author; a Co-authored-by line names you.",
+                "nobody": "Commits name only intentic, whoever asked.",
+                "signIn": "Never by the address you sign in with."
+            }
         },
         "agentInstructions": {
             "builtInPromptTo": "Which built-in prompt to read",
@@ -9547,8 +9561,7 @@
             "jobsFromModels": "Each job picks from the models this sandbox has connected.",
             "manageModels": "Models",
             "sandboxOfflineSettingsCant": "Your sandbox is offline, its settings can't be read or changed from here.",
-            "tools": "Tools",
-            "deletingIsRetention": "Archiving deletes nothing. How long conversations and restore points are kept:"
+            "tools": "Tools"
         },
         "sandboxAttention": {
             "gpuPaused": "GPU work is paused after your computer reported a GPU reset",

@@ -3,10 +3,12 @@
 import "@intentic/testing/dom";
 import { type Rule, type SandboxSettings, SandboxSettingsSchema } from "@intentic/sandbox-contract/schemas/settings";
 import { stubGlobal, waitFor } from "@intentic/testing/bun";
+import { installI18n } from "@intentic/ui/i18n";
 import { IconStub } from "@intentic/ui/testing";
 import { VueQueryPlugin } from "@tanstack/vue-query";
 import PrimeVue from "primevue/config";
 import { type App, createApp, ref } from "vue";
+import { createMemoryHistory, createRouter } from "vue-router";
 import { fakeSandboxRpc } from "../../../../testing/sandboxRpcFake";
 import type { SandboxRpc } from "../../../../client/sandbox/sandboxRpc";
 
@@ -20,6 +22,7 @@ jest.mock(`../../../../client/sandbox/useTier`, () => ({ useTier: () => ({ canSh
 jest.mock(`../../../../client/sandbox/audienceSync`, () => ({ refreshSandboxWords: async () => undefined }));
 
 const { queryClient } = await import(`../../../../lib/queryPersistence`);
+const { activeSandboxId } = await import(`../../../../app/storage/activeSandbox`);
 const { default: AgentFinishedWork } = await import(`./AgentFinishedWork.vue`);
 const { autoPushRule, autoVersionRule } = await import(`../../../../models/sandbox/environment/rules`);
 
@@ -32,6 +35,9 @@ const mount = (): HTMLElement => {
     app = createApp(AgentFinishedWork);
     app.use(PrimeVue);
     app.use(VueQueryPlugin, { queryClient });
+    // The archive row names Retention in a sentence (an <i18n-t>) with a link to it.
+    app.use(createRouter({ history: createMemoryHistory(), routes: [{ path: `/:rest(.*)*`, component: { render: () => null } }] }));
+    installI18n(app);
     app.component(`Icon`, IconStub);
     app.directive(`tooltip`, {});
     app.mount(el);
@@ -122,4 +128,17 @@ test(`a hands-off sandbox's rows say what it does, and taking them over is the s
     await waitFor(() => expect(set).toHaveBeenCalledTimes(1));
     expect(set.mock.calls[0]?.[0]?.mode).toBe(`hands-on`);
     expect(ruleIds(0)).toEqual(managed.filter((id) => id !== `auto-land`));
+});
+
+// Archiving puts a card away and frees its checkout; what a reader fears is losing the work, so the row says it stays and
+// names the page that does delete, with the way there. It was a line of its own between two groups until 2026-12-09.
+test(`the archive row says history stays, and links to Retention, which deletes it`, async () => {
+    activeSandboxId.value = `sbx-1`;
+    daemonHolding([]);
+    const el = mount();
+    await waitFor(() => expect(el.querySelector(`[data-retention-link]`)).not.toBeNull());
+    const link = el.querySelector<HTMLAnchorElement>(`[data-retention-link]`)!;
+    expect(link.getAttribute(`href`)).toBe(`/s/sbx-1/settings/retention`);
+    expect(link.closest(`[data-row]`)?.textContent).toContain(`Archive finished agents`);
+    expect(link.parentElement?.textContent?.replace(/\s+/g, ` `).trim()).toBe(`Frees their checkouts; history stays until Retention deletes it.`);
 });

@@ -3,8 +3,6 @@
 import { Button, Icon, RowGroup, Section, SkeletonRows } from "@intentic/ui";
 import { useT } from "@intentic/ui/i18n";
 import ShelfSkeleton from "../agent-settings/skills/ShelfSkeleton.vue";
-import SectionLink from "../SectionLink.vue";
-import { here, page } from "../../../lib/routes/links";
 
 // SandboxAgent's <Await> draws this until a category has been seen once; afterwards its remembered look stands instead.
 // Each category promises its first screen: the groups' titles, captions and fixed buttons drawn for real (disabled, as
@@ -90,7 +88,6 @@ const SETUP_JOBS = [`w-32`, `w-28`, `w-36`];
 
         <template v-else>
             <RowGroup :label="t(`sandbox.agentFinishedWork.finishedWork`)"><SkeletonRows :rows="6" description control /></RowGroup>
-            <SectionLink :text="t(`sandbox.sandboxAgent.deletingIsRetention`)" :to="here(page.sandboxSettings(`retention`))" :label="t(`sandbox.sandboxNav.retention`)" />
             <RowGroup :label="t(`sandbox.agentCommitAuthor.group`)"><SkeletonRows :rows="2" description control /></RowGroup>
         </template>
     </div>

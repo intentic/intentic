@@ -4,7 +4,7 @@ import type { NoticeModel } from "@intentic/ui";
 import { noticeFrom } from "@intentic/ui/async";
 import { t } from "@intentic/ui/i18n";
 import { useMutation } from "@tanstack/vue-query";
-import { computed } from "vue";
+import { computed, type ComputedRef, type InjectionKey } from "vue";
 import { rpcQuery } from "../../client/sandbox/rpcQuery";
 import { sandboxRpc } from "../../client/sandbox/sandboxRpc";
 import { queryClient } from "../../lib/queryPersistence";
@@ -38,6 +38,15 @@ const droppedFieldsReason = (sent: SandboxSettings, stored: SandboxSettings): st
         : t(`sandbox.useSandboxSettings.updateToNewerImage`);
     return t(`sandbox.useSandboxSettings.daemonDidntKeep`, { fields: droppedKeys.join(`, `), remedy });
 };
+
+// What a settings group reads and writes, as a seam a group injects with this composable as its default, so its suite hands
+// it a fake through provide instead of replacing the daemon client by path.
+export interface SandboxSettingsSeam {
+    readonly settings: ComputedRef<SandboxSettings | undefined>;
+    readonly patch: (fields: Partial<SandboxSettings>) => void;
+    readonly refusal: ComputedRef<NoticeModel | undefined>;
+}
+export const SANDBOX_SETTINGS_KEY: InjectionKey<SandboxSettingsSeam> = Symbol(`sandboxSettings`);
 
 export function useSandboxSettings() {
     const { query, error, loaded } = useSandboxQuery(rpcQuery(`settings.get`));

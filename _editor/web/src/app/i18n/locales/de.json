@@ -7243,7 +7243,7 @@
             "heldCheckoutNote": "Arbeit bleibt; Fortsetzen lädt Dateien.",
             "held14Days": "14 Tage",
             "archiveFinishedAgents": "Fertige Agenten archivieren",
-            "archiveQuietAgentsReclaim": "Stille Agenten archivieren und Worktrees zurückgewinnen (Diffs und Historie bleiben erhalten).",
+            "archiveKeepsHistory": "Gibt ihre Worktrees frei; die Historie bleibt, bis sie unter {retention} gelöscht wird.",
             "commitWhatEachLanded": "Committen, was jeder gelandete Agent geändert hat, unter einem für ihn geschriebenen Betreff, und Ihre eigenen Änderungen, bevor der nächste Agent startet.",
             "finishedWork": "Fertige Arbeit",
             "followOrigin": "Mit dem Remote Schritt halten",
@@ -7257,19 +7257,33 @@
         "agentCommitAuthor": {
             "group": "Commit-Autor",
             "attribution": "Personen in Commits nennen",
-            "attributionNote": "Wessen Namen die Commits eines Agenten tragen: die Person, für die er gearbeitet hat, als Autor (intentic committet), in einer Co-authored-by-Zeile, oder niemanden. Immer nur mit dem Namen und der Adresse, die diese Person unten angegeben hat; gepushte Commits veröffentlichen die Adresse.",
+            "namesYouAuthor": "Die Commits Ihrer Agenten nennen Sie als Autor.",
+            "namesYouCoAuthor": "Die Commits Ihrer Agenten nennen Sie als Co-Autor.",
+            "namesNobody": "Die Commits Ihrer Agenten nennen nur intentic.",
             "asAuthor": "Autor",
             "asCoAuthor": "Co-Autor",
             "nobody": "Niemand",
             "yours": "Ihr Commit-Name und Ihre Adresse",
-            "yoursNote": "Gilt für die Arbeit, die Sie hier erledigen und anfordern, nie Ihre Anmeldeadresse; solange Sie keine angeben, nennen Ihre Commits niemanden. Die noreply-Adresse eines Anbieters hält Ihre eigene privat.",
+            "notSet": "Nicht festgelegt, daher nennen Ihre Commits niemanden.",
+            "unused": "Ungenutzt, solange Commits niemanden nennen.",
+            "set": "Festlegen",
+            "change": "Commit-Name und Adresse ändern",
             "name": "Name",
             "email": "E-Mail-Adresse",
+            "emailNote": "Gepushte Commits veröffentlichen sie. Die noreply-Adresse eines Anbieters hält Ihre eigene privat.",
             "forget": "Vergessen",
             "suggested": "Ihr verbundenes Git-Konto committet als {name}, {email}.",
+            "typeAnother": "Andere eingeben",
             "useSuggested": "Übernehmen",
             "couldntSave": "Ihr Commit-Name und Ihre Adresse konnten nicht gespeichert werden.",
-            "couldntRead": "Ihr Commit-Name und Ihre Adresse konnten nicht gelesen werden."
+            "couldntRead": "Ihr Commit-Name und Ihre Adresse konnten nicht gelesen werden.",
+            "hint": {
+                "title": "Commits nennen jede Person nur mit dem Namen und der Adresse, die sie hier festlegt.",
+                "author": "Sie sind der Autor, intentic der Committer.",
+                "coAuthor": "intentic ist der Autor, eine Co-authored-by-Zeile nennt Sie.",
+                "nobody": "Commits nennen nur intentic, egal wer gefragt hat.",
+                "signIn": "Nie mit Ihrer Anmeldeadresse."
+            }
         },
         "agentInstructions": {
             "builtInPromptTo": "Welcher eingebaute Prompt gelesen wird",
@@ -9547,8 +9561,7 @@
             "jobsFromModels": "Jede Aufgabe wählt aus den Modellen, die diese Sandbox verbunden hat.",
             "manageModels": "Modelle",
             "sandboxOfflineSettingsCant": "Ihre Sandbox ist offline, ihre Einstellungen lassen sich von hier aus nicht lesen oder ändern.",
-            "tools": "Werkzeuge",
-            "deletingIsRetention": "Archivieren löscht nichts. Wie lange Unterhaltungen und Wiederherstellungspunkte aufbewahrt werden:"
+            "tools": "Werkzeuge"
         },
         "sandboxAttention": {
             "gpuPaused": "GPU-Arbeit ist pausiert, nachdem dein Computer einen GPU-Reset gemeldet hat",

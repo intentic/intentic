@@ -26,7 +26,6 @@ import AgentSubagents from "../agent-settings/behaviour/AgentSubagents.vue";
 import AgentVoice from "../agent-settings/behaviour/AgentVoice.vue";
 import AgentOffload from "../agent-settings/behaviour/offload/AgentOffload.vue";
 import { useT } from "@intentic/ui/i18n";
-import SectionLink from "../SectionLink.vue";
 import SandboxAgentFallback from "./SandboxAgentFallback.vue";
 import { here, page } from "../../../lib/routes/links";
 
@@ -173,10 +172,9 @@ const settingsOffline = computed<NoticeModel | undefined>(() =>
             <!-- Delivery, and last the recovery path for a turn that broke instead. (2026-11-26) Whether main's failing CI gets a
                  fix agent is the Pipelines extension's own setting, on its page. -->
             <template v-else>
+                <!-- Its archive row names Retention, the page that does delete, so nothing stands between it and the next group. -->
                 <AgentFinishedWork />
-                <!-- Under the archive row: archiving puts a card away, Retention is what deletes, and the two read as a pair. -->
-                <SectionLink :text="t(`sandbox.sandboxAgent.deletingIsRetention`)" :to="here(page.sandboxSettings(`retention`))" :label="t(`sandbox.sandboxNav.retention`)" />
-                <!-- After the work that is committed, whose name those commits carry; below the link, which belongs to the archive row. -->
+                <!-- After the work that is committed, whose name those commits carry. -->
                 <AgentCommitAuthor />
                 <AgentChangelog />
                 <AgentRecovery />

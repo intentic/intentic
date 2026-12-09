@@ -177,13 +177,12 @@ it(`holds delegation under tools`, async () => {
     ]);
 });
 
-it(`says under finished work that deleting is Retention's`, async () => {
+// Nothing stands between the groups: the archive row names Retention itself (agentFinishedWork.test.ts).
+it(`puts no line of its own between finished work and the commit author`, async () => {
     const { el } = await mount({ section: `finishing` });
-    const link = el.querySelector(`a[href="/s/sbx-1/settings/retention"]`);
-    expect(link?.textContent?.trim()).toBe(`Retention`);
-    expect(link?.parentElement?.textContent?.replace(/\s+/g, ` `).trim()).toBe(
-        `Archiving deletes nothing. How long conversations and restore points are kept: Retention`,
-    );
+    const finished = el.querySelector(`[data-group="Finished work"]`);
+    expect(finished?.nextElementSibling?.getAttribute(`data-group`)).toBe(`Commit author`);
+    expect(el.querySelector(`a[href="/s/sbx-1/settings/retention"]`)).toBeNull();
 });
 
 // `?connect=` opened a provider's accounts here when they lived on this tab; a link from then lands on them now.

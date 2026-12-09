@@ -4,7 +4,7 @@ import type { NoticeModel } from "@intentic/ui";
 import { noticeFrom } from "@intentic/ui/async";
 import { t } from "@intentic/ui/i18n";
 import { useMutation } from "@tanstack/vue-query";
-import { computed } from "vue";
+import { computed, type InjectionKey, type Ref } from "vue";
 import { rpcQuery } from "../../client/sandbox/rpcQuery";
 import { sandboxRpc } from "../../client/sandbox/sandboxRpc";
 import { supportsRoute } from "../../client/sandbox/useDaemonRoutes";
@@ -23,7 +23,21 @@ const QUERY_KEY = rpcKey(`settings.commitIdentity`);
 // compat(daemon<1.395.0): the settings.commitIdentity and settings.setCommitIdentity routes
 const daemonKeeps = (): boolean => supportsRoute(`settings.commitIdentity`) && supportsRoute(`settings.setCommitIdentity`);
 
-export function useCommitIdentity() {
+// The reader's commit identity as a component reads it, and the seam it is injected through with useCommitIdentity as the
+// default, so a suite hands the row a fake through provide instead of replacing the daemon client by path.
+export interface CommitIdentityModel {
+    readonly supported: Readonly<Ref<boolean>>;
+    readonly state: Readonly<Ref<CommitIdentityState | undefined>>;
+    /** Whether it was kept, so an editor can close on a save and stay open, with its words, on a refusal (said by `saveRefusal`). */
+    readonly setIdentity: (identity: GitPerson | null) => Promise<boolean>;
+    readonly saving: Readonly<Ref<boolean>>;
+    /** The last write's refusal alone, for the editor it was typed in; `refusal` also says a failed read. */
+    readonly saveRefusal: Readonly<Ref<NoticeModel | undefined>>;
+    readonly refusal: Readonly<Ref<NoticeModel | undefined>>;
+}
+export const COMMIT_IDENTITY_KEY: InjectionKey<CommitIdentityModel> = Symbol(`commitIdentity`);
+
+export function useCommitIdentity(): CommitIdentityModel {
     const supported = computed(daemonKeeps);
     const { query, error } = useSandboxQuery({ ...rpcQuery(`settings.commitIdentity`), enabled: supported });
 
@@ -47,9 +61,12 @@ export function useCommitIdentity() {
     // The last write as the daemon refused it, in its own words, gone once the next one starts: the fields still hold what
     // was typed, so without this a press that changed nothing reads as one that worked. Else a read that failed, which
     // would otherwise leave the fields disabled with no reason given.
+    const saveRefusal = computed<NoticeModel | undefined>(() =>
+        save.error.value === null ? undefined : noticeFrom(save.error.value, t(`sandbox.agentCommitAuthor.couldntSave`)),
+    );
     const refusal = computed<NoticeModel | undefined>(() => {
-        if (save.error.value !== null) {
-            return noticeFrom(save.error.value, t(`sandbox.agentCommitAuthor.couldntSave`));
+        if (saveRefusal.value !== undefined) {
+            return saveRefusal.value;
         }
         return error.value === undefined ? undefined : { tone: `danger`, title: t(`sandbox.agentCommitAuthor.couldntRead`), detail: error.value };
     });
@@ -57,8 +74,12 @@ export function useCommitIdentity() {
     return {
         supported,
         state: computed<CommitIdentityState | undefined>(() => query.data.value),
-        setIdentity: (identity: GitPerson | null): void => save.mutate(identity),
+        setIdentity: (identity: GitPerson | null): Promise<boolean> => save.mutateAsync(identity).then(
+            () => true,
+            () => false,
+        ),
         saving: save.isPending,
+        saveRefusal,
         refusal,
     };
 }

@@ -7243,7 +7243,7 @@
             "heldCheckoutNote": "Trabajo guardado; archivos al continuar.",
             "held14Days": "14 días",
             "archiveFinishedAgents": "Archivar los agentes terminados",
-            "archiveQuietAgentsReclaim": "Archivar los agentes en silencio y recuperar sus worktrees (los diffs y el historial se conservan).",
+            "archiveKeepsHistory": "Libera sus worktrees; el historial se guarda hasta que se borre en {retention}.",
             "commitWhatEachLanded": "Hacer commit de lo que cambió cada agente integrado, con un asunto escrito para él, y de tus propias ediciones antes de que empiece el siguiente agente.",
             "finishedWork": "Trabajo terminado",
             "followOrigin": "Mantenerse al día con el remoto",
@@ -7257,19 +7257,33 @@
         "agentCommitAuthor": {
             "group": "Autor de los commits",
             "attribution": "Nombrar a personas en los commits",
-            "attributionNote": "Qué nombre llevan los commits de un agente: la persona para la que trabajó como autora (intentic hace el commit), en una línea Co-authored-by, o ninguno. Siempre con el nombre y la dirección que esa persona puso abajo; los commits subidos publican la dirección.",
+            "namesYouAuthor": "Los commits de tus agentes te nombran como autor.",
+            "namesYouCoAuthor": "Los commits de tus agentes te nombran como coautor.",
+            "namesNobody": "Los commits de tus agentes solo nombran a intentic.",
             "asAuthor": "Autor",
             "asCoAuthor": "Coautor",
             "nobody": "Nadie",
             "yours": "Tu nombre y dirección de commit",
-            "yoursNote": "Se usan para el trabajo que haces y pides aquí, nunca tu dirección de inicio de sesión; hasta que pongas uno, tus commits no nombran a nadie. La dirección noreply de un proveedor mantiene la tuya en privado.",
+            "notSet": "Sin definir, así que tus commits no nombran a nadie.",
+            "unused": "Sin uso mientras los commits no nombren a nadie.",
+            "set": "Definir",
+            "change": "Cambiar tu nombre y dirección de commit",
             "name": "Nombre",
             "email": "Correo electrónico",
+            "emailNote": "Los commits subidos la publican. La dirección noreply de un proveedor mantiene la tuya en privado.",
             "forget": "Olvidar",
             "suggested": "Tu cuenta de git conectada hace commits como {name}, {email}.",
+            "typeAnother": "Escribir otros",
             "useSuggested": "Usar estos",
             "couldntSave": "No se pudieron guardar tu nombre y dirección de commit.",
-            "couldntRead": "No se pudieron leer tu nombre y dirección de commit."
+            "couldntRead": "No se pudieron leer tu nombre y dirección de commit.",
+            "hint": {
+                "title": "Los commits nombran a cada persona solo con el nombre y la dirección que pone aquí.",
+                "author": "Tú eres el autor; intentic hace el commit.",
+                "coAuthor": "intentic es el autor; una línea Co-authored-by te nombra.",
+                "nobody": "Los commits solo nombran a intentic, lo pida quien lo pida.",
+                "signIn": "Nunca con tu dirección de inicio de sesión."
+            }
         },
         "agentInstructions": {
             "builtInPromptTo": "Qué indicación integrada se lee",
@@ -9547,8 +9561,7 @@
             "jobsFromModels": "Cada tarea elige entre los modelos que este sandbox tiene conectados.",
             "manageModels": "Modelos",
             "sandboxOfflineSettingsCant": "Tu sandbox está desconectado; sus ajustes no se pueden leer ni cambiar desde aquí.",
-            "tools": "Herramientas",
-            "deletingIsRetention": "Archivar no borra nada. Cuánto se guardan las conversaciones y los puntos de restauración:"
+            "tools": "Herramientas"
         },
         "sandboxAttention": {
             "gpuPaused": "El trabajo con la GPU está en pausa porque tu ordenador informó de un reinicio de la GPU",

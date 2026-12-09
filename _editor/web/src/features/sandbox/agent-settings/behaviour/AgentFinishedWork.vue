@@ -8,6 +8,8 @@ import { autoLandRule, autoPushRule, autoVersionRule, NAMED_RULES } from "../../
 import { useRules } from "../../../../models/sandbox/environment/useRules";
 import { useT } from "@intentic/ui/i18n";
 import { computed } from "vue";
+import { RouterLink } from "vue-router";
+import { here, page } from "../../../../lib/routes/links";
 
 // What happens after an agent stops: whether finished work reaches the user by itself, whether it is committed and kept
 // up with what others pushed, and how long the agent that produced it keeps its card and checkout.
@@ -140,12 +142,19 @@ const HELD_RETENTION_OPTIONS = computed(() => [
             </template>
         </Row>
 
-        <!-- The Finished lane has no other exit, so without a sweep the board and its worktrees grow indefinitely. -->
-        <Row
-            icon="box"
-            :title="t(`sandbox.agentFinishedWork.archiveFinishedAgents`)"
-            :description="t(`sandbox.agentFinishedWork.archiveQuietAgentsReclaim`)"
-        >
+        <!-- The Finished lane has no other exit, so without a sweep the board and its worktrees grow indefinitely. What a reader
+             fears here is losing the work, so the row says it stays and names the page that does delete, with the way there;
+             it was a line of its own under the group until 2026-12-09, read as one more setting. -->
+        <Row icon="box" :title="t(`sandbox.agentFinishedWork.archiveFinishedAgents`)">
+            <template #description>
+                <i18n-t keypath="sandbox.agentFinishedWork.archiveKeepsHistory" scope="global">
+                    <template #retention>
+                        <RouterLink :to="here(page.sandboxSettings(`retention`))" class="text-link hover:underline" data-retention-link>{{
+                            t(`sandbox.sandboxNav.retention`)
+                        }}</RouterLink>
+                    </template>
+                </i18n-t>
+            </template>
             <template #control>
                 <SegmentedControl
                     :model-value="String(settings?.agentRetentionDays ?? 3)"
