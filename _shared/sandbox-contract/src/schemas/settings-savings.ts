@@ -65,6 +65,8 @@ export const SavingsArmSchema = z.object({ turns: z.number(), mean: z.number() }
 // failedCalls: tool calls that ended in error (the price tool search, the stable prompt and cold trim could charge).
 // openingPrompt: tokens a turn's first request sent (cache reads plus cache writes), which is what every later call of
 // the turn reads again (tool search, which moves the tool schemas out of it).
+// firstPrompt: the same, on a conversation's opening turn alone, where little but the instructions and the tools is in it
+// yet (the on-demand guidance, which moves a part of the instructions too small to show through a long history).
 // openingWrite: tokens a follow-up turn's first request wrote to the cache instead of reading them (the stable prompt).
 // toolLookups: ToolSearch calls the turn made to load a deferred tool, the price of keeping it out of the prompt (the
 // hot set).
@@ -73,7 +75,8 @@ export const SavingsArmSchema = z.object({ turns: z.number(), mean: z.number() }
 // browser, their sound, their cameras) did with it, summed over its turns: calls that failed, ToolSearch queries before
 // the first call that worked, and calls. Read over those conversations alone, so their `turns` count only them (the
 // on-demand guidance).
-// Every reading is the main agent's own: a subagent's calls are counted toward the turn and read for nothing.
+// Every reading is the main agent's own: a subagent's calls are counted toward the turn and read for nothing. Where a
+// spawned child takes its root's arm, `turns` counts roots: the root and its children are one sample.
 // Never cost: each mechanism moves one small part of a turn's work, inside the noise of the rest. The prompt's size is
 // the exception that proves it: it is the part every call pays again, so it is read directly rather than through cost.
 export const TurnMetricReadingSchema = z.object({
@@ -82,6 +85,7 @@ export const TurnMetricReadingSchema = z.object({
         "callsBeforeTarget",
         "failedCalls",
         "openingPrompt",
+        "firstPrompt",
         "openingWrite",
         "toolLookups",
         "capabilityFailedCalls",

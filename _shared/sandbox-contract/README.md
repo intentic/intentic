@@ -236,8 +236,10 @@ loaded; `SavingsReport.toolHotSet` holds that reading. The on-demand guidance se
 `guidanceOnDemandHoldout`) and the usage stamps `guidanceOnDemandArm` and `guidanceOnDemandCohort` (the treatment's
 revision) do the same for whether the guidance says a rarely needed capability in full or in one line pointing at the
 intentic skill. `capabilityUse` says which of those capabilities a turn reached for, with its calls, failed calls and
-lookups before the first call that worked; `SavingsReport.guidanceOnDemand` holds the reading, judged over the
-conversations that used one. The lean guidance settings (`guidanceLean`, `guidanceLeanHoldout`) and the usage stamps
+lookups before the first call that worked; `SavingsReport.guidanceOnDemand` holds the reading: its saving on a
+conversation's first request (`firstPrompt`), and its price judged over the conversations that used one. Usage rows
+carry `actor`, which names a spawned child's parent, so the experiments whose arm a child takes from its root count the
+root and its children as one sample. The lean guidance settings (`guidanceLean`, `guidanceLeanHoldout`) and the usage stamps
 `guidanceLeanArm` and `guidanceChars` (the guidance block's length as composed, on both arms) compare the block that
 describes the sandbox without rules on how to work against the full one, on turns nobody reads along whose model
 `src/models/model-order.ts` lists as its vendor's frontier; no `SavingsReport` reading exists for it yet. The context prune settings (`contextPrune`, `contextPruneHoldout`) decide which Claude

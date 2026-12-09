@@ -274,11 +274,12 @@ test("the hot set compares its arms on opening prompt, tool lookups and failed c
     expect(toolHotSet?.metrics[1]).toMatchObject({ on: { turns: 40, mean: 1 }, off: { turns: 40, mean: 0 } });
 });
 
-// The on-demand guidance judged on what it takes out of every request, and on what a conversation that used one of the
-// capabilities it says in a line did with it: a coding conversation that used none is no sample of that.
+// The on-demand guidance judged on what it takes out of a conversation's first request, and on what a conversation that
+// used one of the capabilities it says in a line did with it: a coding conversation that used none is no sample of that.
 const onDemandTurn = (conversationId: string, arm: boolean, over: Partial<UsageTurn> = {}): UsageTurn =>
     turn({
         conversationId,
+        turnIndex: 0,
         guidanceOnDemandArm: arm,
         guidanceOnDemandCohort: GUIDANCE_ON_DEMAND_REVISION,
         openingCacheReadTokens: arm ? 30_000 : 31_000,
@@ -288,18 +289,21 @@ const onDemandTurn = (conversationId: string, arm: boolean, over: Partial<UsageT
         ...over,
     });
 
-test("the on-demand guidance compares opening prompt, and capability use over the conversations that used one", async () => {
+test("the on-demand guidance compares the first request, and capability use over the conversations that used one", async () => {
     const rows = [
         ...Array.from({ length: 40 }, (_, i) =>
             i < 10
                 ? [
                       onDemandTurn(`on-${i}`, true, { capabilityUse: { devices: { calls: 3, failedCalls: 1, lookups: 2 } } }),
-                      // A second turn's use adds to the conversation's, across families.
+                      // A second turn's use adds to the conversation's, across families; its prompt, history and all, is no
+                      // reading of the first request.
                       onDemandTurn(`on-${i}`, true, {
+                          turnIndex: 1,
+                          openingCacheReadTokens: 400_000,
                           capabilityUse: { webBrowser: { calls: 2, failedCalls: 0, lookups: 1 }, audio: { calls: 1, failedCalls: 1, lookups: 0 } },
                       }),
                   ]
-                : [onDemandTurn(`on-${i}`, true), onDemandTurn(`on-${i}`, true)],
+                : [onDemandTurn(`on-${i}`, true), onDemandTurn(`on-${i}`, true, { turnIndex: 1, openingCacheReadTokens: 400_000 })],
         ).flat(),
         ...Array.from({ length: 40 }, (_, i) =>
             onDemandTurn(`off-${i}`, false, i < 12 ? { capabilityUse: { devices: { calls: 4, failedCalls: 0, lookups: 0 } } } : {}),
@@ -311,7 +315,7 @@ test("the on-demand guidance compares opening prompt, and capability use over th
     expect(guidanceOnDemand?.sampleUnit).toBe("conversations");
     expect(guidanceOnDemand?.cohort).toBe(GUIDANCE_ON_DEMAND_REVISION);
     // Not calls before the edited file, nor failed calls across the turn: these paragraphs could not move them.
-    expect(guidanceOnDemand?.metrics.map(({ metric }) => metric)).toEqual(["openingPrompt", "capabilityFailedCalls", "capabilityLookups", "capabilityCalls"]);
+    expect(guidanceOnDemand?.metrics.map(({ metric }) => metric)).toEqual(["firstPrompt", "capabilityFailedCalls", "capabilityLookups", "capabilityCalls"]);
     expect(guidanceOnDemand?.metrics[0]).toMatchObject({ on: { turns: 40, mean: 30_000 }, off: { turns: 40, mean: 31_000 } });
     expect(guidanceOnDemand?.metrics[1]).toMatchObject({ on: { turns: 10, mean: 2 }, off: { turns: 12, mean: 0 } });
     expect(guidanceOnDemand?.metrics[2]).toMatchObject({ on: { turns: 10, mean: 3 }, off: { turns: 12, mean: 0 } });
@@ -331,7 +335,47 @@ test("the on-demand guidance reads its current revision apart from the shorter o
     const { guidanceOnDemand } = await readTurnExperiments(storeOf(rows), {});
     expect(guidanceOnDemand?.cohort).toBe(GUIDANCE_ON_DEMAND_REVISION);
     expect(guidanceOnDemand?.metrics[0]).toMatchObject({ on: { turns: 5, mean: 30_000 }, off: { turns: 5, mean: 31_000 } });
-    // The old rows carry no capability use, so only their opening prompt answered.
-    expect(guidanceOnDemand?.previous).toMatchObject({ from: 1000, to: 1000, metrics: [{ metric: "openingPrompt", on: { mean: 20_000 }, off: { mean: 30_000 } }] });
+    // The old rows carry no capability use, so only their first request answered.
+    expect(guidanceOnDemand?.previous).toMatchObject({ from: 1000, to: 1000, metrics: [{ metric: "firstPrompt", on: { mean: 20_000 }, off: { mean: 30_000 } }] });
     expect(guidanceOnDemand?.previous?.metrics).toHaveLength(1);
+});
+
+// A spawned child draws its root's arm (decide/turn-premise.ts armKeyOf), so a root and its children are one draw: counted
+// apart, a root that fans out to twenty children would put twenty-one samples in its arm.
+test("a spawned child is counted in its root's sample where it takes its root's arm", async () => {
+    const child = (id: string, parent: string, arm: boolean): UsageTurn =>
+        onDemandTurn(id, arm, { actor: `agent:${parent}`, openingCacheReadTokens: arm ? 10_000 : 11_000 });
+    const rows = [
+        ...Array.from({ length: 40 }, (_, i) => onDemandTurn(`on-${i}`, true, { actor: "owner@example.com" })),
+        ...Array.from({ length: 40 }, (_, i) => onDemandTurn(`off-${i}`, false, { actor: "owner@example.com" })),
+        // Ten children of one root, and a grandchild under one of them, all on the root's arm.
+        ...Array.from({ length: 10 }, (_, i) => child(`kid-${i}`, "on-0", true)),
+        child("grandkid", "kid-0", true),
+    ];
+    const { guidanceOnDemand } = await readTurnExperiments(storeOf(rows), {});
+    expect(guidanceOnDemand?.metrics[0].on.turns).toBe(40);
+    expect(guidanceOnDemand?.metrics[0].off.turns).toBe(40);
+    // The root's sample is the mean of its tree's first requests: (30k + 11 × 10k) / 12, against 30k for the other 39.
+    expect(guidanceOnDemand?.metrics[0].on.mean).toBe(Math.round((39 * 30_000 + (30_000 + 11 * 10_000) / 12) / 40));
+});
+
+// Before 2026-12-03 a child drew for itself: a tree whose conversations drew apart is a sample per arm, never none.
+test("a tree whose conversations drew different arms makes one sample on each side", async () => {
+    const rows = [
+        onDemandTurn("root", true, { actor: "owner@example.com" }),
+        onDemandTurn("kid-same", true, { actor: "agent:root" }),
+        onDemandTurn("kid-other", false, { actor: "agent:root" }),
+    ];
+    const { guidanceOnDemand } = await readTurnExperiments(storeOf(rows), {});
+    expect(guidanceOnDemand?.metrics[0]).toMatchObject({ on: { turns: 1 }, off: { turns: 1 } });
+});
+
+// The map and cold trim draw each conversation for itself: a child there stays its own sample.
+test("an experiment drawn per conversation keeps a child as its own sample", async () => {
+    const rows = [
+        turn({ conversationId: "root", actor: "owner@example.com", coldTrimArm: true, openingCacheReadTokens: 0, openingCacheCreationTokens: 50_000 }),
+        turn({ conversationId: "kid", actor: "agent:root", coldTrimArm: true, openingCacheReadTokens: 0, openingCacheCreationTokens: 50_000 }),
+    ];
+    const { coldTrim } = await readTurnExperiments(storeOf(rows), {});
+    expect(coldTrim?.metrics[0].on.turns).toBe(2);
 });

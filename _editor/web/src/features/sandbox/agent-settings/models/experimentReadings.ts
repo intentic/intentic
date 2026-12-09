@@ -87,7 +87,7 @@ export const outcomeOf = (reading: TurnMetricReading, minimum?: number): Outcome
 // The readings whose averages are shares of turns rather than counts per turn.
 const SHARE_ROWS: ReadonlySet<RowKey> = new Set([`openedWithListing`]);
 // The readings whose averages are thousands of tokens, where a tenth means nothing.
-const TOKEN_ROWS: ReadonlySet<RowKey> = new Set([`openingPrompt`, `openingWrite`]);
+const TOKEN_ROWS: ReadonlySet<RowKey> = new Set([`openingPrompt`, `firstPrompt`, `openingWrite`]);
 
 const rowOf = (reading: TurnMetricReading, minimum: number | undefined): ResultRow => ({
     key: reading.metric,

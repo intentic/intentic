@@ -4,7 +4,8 @@ import type { CapabilityTally, CapabilityUse } from "./capability-use.js";
 // guidance) off rows of turns rather than asserting their value: each mechanism holds a share of conversations out as a
 // control, and this compares the two arms. A mechanism that applies every turn averages a conversation's turns into one
 // sample; the map applies once, so its sample is the opening turn alone; what a conversation did with a capability it
-// used is summed over its turns. A delta is shown only once both arms reach MIN_ARM_TURNS and the margin excludes zero;
+// used is summed over its turns. Where a spawned child takes its root's arm, the root and its children are one sample,
+// since one draw decided them all. A delta is shown only once both arms reach MIN_ARM_TURNS and the margin excludes zero;
 // otherwise the reading reports arm sizes with no claim. The sandbox daemon reads its usage ledger through this.
 
 // Turns per arm before a delta is reported; where the normal approximation behind the margin starts to hold.
@@ -18,6 +19,8 @@ const Z_95 = 1.96;
 // callsBeforeTarget: how far a turn walked before touching a file it went on to edit.
 // failedCalls: tool calls that ended in error (the price tool search, the stable prompt and cold trim could charge).
 // openingPrompt: tokens the turn's first request sent, which every later call of the turn reads again (tool search).
+// firstPrompt: the same, on a conversation's opening turn alone, where little but the instructions and the tools is in
+// it yet: a part of the instructions too small to show through a long conversation's history (the on-demand guidance).
 // openingWrite: tokens a follow-up turn's first request wrote to the cache rather than read from it (the stable prompt).
 // toolLookups: ToolSearch calls that loaded a deferred tool, the price of keeping it out of the prompt (the hot set).
 // capabilityFailedCalls, capabilityLookups, capabilityCalls: what a conversation that used a rarely used capability did
@@ -28,6 +31,7 @@ export type MetricName =
     | "callsBeforeTarget"
     | "failedCalls"
     | "openingPrompt"
+    | "firstPrompt"
     | "openingWrite"
     | "toolLookups"
     | "capabilityFailedCalls"
@@ -138,6 +142,15 @@ const OPENING_PROMPT: Metric = {
             : turn.openingCacheReadTokens + turn.openingCacheCreationTokens,
     round: Math.round,
 };
+// The on-demand guidance's saving, read where the history does not drown it. Its arm moves a few thousand tokens of the
+// instructions, the same in every request; averaged over every turn's opening prompt, which mostly measures how long the
+// conversation had run, that read -10.5% ±22.7% on 121 against 78 conversations (2026-12-09), and on their first
+// requests -8.1% ±4.1% on 53 against 50, a root and its children counted once. A turn after the opening one is no reading.
+const FIRST_PROMPT: Metric = {
+    name: "firstPrompt",
+    of: (turn) => (turn.turnIndex === 0 ? OPENING_PROMPT.of(turn) : undefined),
+    round: Math.round,
+};
 // The on-demand guidance's price: its arm tells a rarely used capability in one line, so what it could cost is paid by a
 // conversation that uses one, never by the rest. Undefined on a turn that reached for none, so a conversation that used
 // none is no sample, and summed over its turns and every capability it reached for.
@@ -154,7 +167,12 @@ const CAPABILITY_LOOKUPS: Metric = { name: "capabilityLookups", of: overCapabili
 // How much of it the conversation needed, which a model left to guess may take more of.
 const CAPABILITY_CALLS: Metric = { name: "capabilityCalls", of: overCapabilities((tally) => tally.calls), round: round1, summed: true };
 // The stable prompt's headline: a follow-up whose prefix still matched reads it back, one whose prefix moved writes all
-// of it again. Opening turns are left out, since they write their whole prompt whatever either arm does.
+// of it again. Opening turns are left out, since they write their whole prompt whatever either arm does. Since Claude
+// Code records a session's system prompt on its first request and sends that record on every later one (the SDK's
+// `systemPromptSnapshot`, on by default; every session file here carried one by 2026-12), the held-out arm's moving
+// paragraphs no longer reach a follow-up's request either, so the two arms differ only where the record is off: warm
+// follow-ups rewrote their prefix 3.8% of the time with the switch and 5.5% without (2026-10-20 to 12-09), and the mean
+// is carried by follow-ups after the cache expired, which write about 150k tokens in either arm.
 const OPENING_WRITE: Metric = {
     name: "openingWrite",
     of: (turn) => (turn.turnIndex === undefined || turn.turnIndex === 0 ? undefined : turn.openingCacheCreationTokens),
@@ -275,8 +293,9 @@ export const MECHANISMS = {
     // arm) they read the task mix instead (median calls before the file 33 one-line against 29 in full, cost $3.7 against
     // $2.5, overlapping intervals). The lean form that once lost on calls before the file had dropped the two entries aimed at them
     // (guidance.ts), which this arm leaves whole.
+    // Its saving is read on a conversation's first request (FIRST_PROMPT), where the rest of the prompt is small.
     guidanceOnDemand: {
-        metrics: [OPENING_PROMPT, CAPABILITY_FAILED_CALLS, CAPABILITY_LOOKUPS, CAPABILITY_CALLS],
+        metrics: [FIRST_PROMPT, CAPABILITY_FAILED_CALLS, CAPABILITY_LOOKUPS, CAPABILITY_CALLS],
         sampleUnit: "conversations",
         sample: sumOrMeanOfTurns,
     },
@@ -294,6 +313,39 @@ export interface Design<Row extends MeasuredTurn> extends Mechanism {
     // Whether an earlier cohort compared the same two things, so its answers can stand in for the current one's while
     // that is still early; absent means every cohort did.
     readonly comparable?: (cohort: string | undefined) => boolean;
+    // The conversation that spawned a row's, for an experiment whose arm a spawned child takes from its root: the root and
+    // every conversation under it then make one sample per arm. Absent, each conversation is its own draw.
+    readonly parent?: (turn: Row) => string | undefined;
+}
+
+// Deeper than any spawn tree a sandbox allows; a guard against a cycle in the rows, never a limit a real tree reaches.
+const MAX_HOPS = 32;
+
+// The sample a conversation belongs to: its own id, or under Design.parent the root its rows name. Where a row up the
+// chain is missing, the last id named stands, as the draw itself does.
+const unitsOf = <Row extends MeasuredTurn>(turns: readonly Row[], design: Design<Row>): ((conversationId: string) => string) => {
+    const { parent } = design;
+    if (parent === undefined) {
+        return (conversationId) => conversationId;
+    }
+    const parents = new Map<string, string>();
+    for (const turn of turns) {
+        const up = parent(turn);
+        if (turn.conversationId !== undefined && up !== undefined && up !== turn.conversationId) {
+            parents.set(turn.conversationId, up);
+        }
+    }
+    return (conversationId) => {
+        let key = conversationId;
+        for (let hop = 0; hop < MAX_HOPS; hop += 1) {
+            const up = parents.get(key);
+            if (up === undefined) {
+                break;
+            }
+            key = up;
+        }
+        return key;
+    };
 }
 
 interface ConversationSample<Row> {
@@ -301,8 +353,14 @@ interface ConversationSample<Row> {
     readonly turns: readonly Row[];
 }
 
-// One cohort's readings, from its conversations: undefined when none of them carries an arm.
-const readCohort = <Row extends MeasuredTurn>(cohortTurns: readonly Row[], design: Design<Row>): [TurnMetricReading, ...TurnMetricReading[]] | undefined => {
+// One cohort's readings, from its conversations: undefined when none of them carries an arm. `unitOf` says which sample a
+// conversation's turns join (unitsOf); a tree whose conversations drew apart, as children did before they took their
+// root's arm (2026-12-03), makes one sample per arm rather than none.
+const readCohort = <Row extends MeasuredTurn>(
+    cohortTurns: readonly Row[],
+    design: Design<Row>,
+    unitOf: (conversationId: string) => string,
+): [TurnMetricReading, ...TurnMetricReading[]] | undefined => {
     const grouped = new Map<string, { arm: boolean; valid: boolean; turns: Row[] }>();
     for (const turn of cohortTurns) {
         const arm = design.arm(turn);
@@ -318,9 +376,20 @@ const readCohort = <Row extends MeasuredTurn>(cohortTurns: readonly Row[], desig
             current.turns.push(turn);
         }
     }
-    const samples: ConversationSample<Row>[] = [...grouped.values()]
-        .filter((entry) => entry.valid)
-        .map((entry) => ({ arm: entry.arm, turns: entry.turns }));
+    const units = new Map<string, { arm: boolean; turns: Row[] }>();
+    for (const [conversationId, entry] of grouped) {
+        if (!entry.valid) {
+            continue;
+        }
+        const key = JSON.stringify([unitOf(conversationId), entry.arm]);
+        const unit = units.get(key);
+        if (unit === undefined) {
+            units.set(key, { arm: entry.arm, turns: [...entry.turns] });
+        } else {
+            unit.turns.push(...entry.turns);
+        }
+    }
+    const samples: ConversationSample<Row>[] = [...units.values()];
     if (samples.length === 0) {
         return undefined;
     }
@@ -341,7 +410,12 @@ const answered = (reading: TurnMetricReading): boolean => reading.marginPct !== 
 
 // Earlier cohorts newest first by their last measured turn; the first one with an answered reading, unless the design
 // says it compared something else.
-const previousOf = <Row extends MeasuredTurn>(turns: readonly Row[], design: Design<Row>, current: string | undefined): EarlierExperiment | undefined => {
+const previousOf = <Row extends MeasuredTurn>(
+    turns: readonly Row[],
+    design: Design<Row>,
+    current: string | undefined,
+    unitOf: (conversationId: string) => string,
+): EarlierExperiment | undefined => {
     const spans = new Map<string | undefined, { from: number; to: number }>();
     for (const turn of turns) {
         const cohort = design.cohort(turn);
@@ -355,6 +429,7 @@ const previousOf = <Row extends MeasuredTurn>(turns: readonly Row[], design: Des
         const metrics = readCohort(
             turns.filter((turn) => design.cohort(turn) === cohort),
             design,
+            unitOf,
         )?.filter(answered);
         if (metrics !== undefined && metrics.length > 0) {
             return cohort === undefined ? { ...span, metrics } : { ...span, cohort, metrics };
@@ -369,9 +444,12 @@ export const measureExperiment = <Row extends MeasuredTurn>(turns: readonly Row[
         .filter((turn) => design.arm(turn) !== undefined && design.cohort(turn) !== undefined)
         .toSorted((left, right) => right.at - left.at)[0];
     const cohort = latest === undefined ? undefined : design.cohort(latest);
+    // From every row, not the cohort's alone: a child's root may have run under an earlier revision.
+    const unitOf = unitsOf(turns, design);
     const metrics = readCohort(
         turns.filter((turn) => design.cohort(turn) === cohort),
         design,
+        unitOf,
     );
     if (metrics === undefined) {
         return undefined;
@@ -380,7 +458,7 @@ export const measureExperiment = <Row extends MeasuredTurn>(turns: readonly Row[
     if (cohort !== undefined) {
         experiment = { ...experiment, cohort };
     }
-    const previous = previousOf(turns, design, cohort);
+    const previous = previousOf(turns, design, cohort, unitOf);
     if (previous !== undefined) {
         experiment = { ...experiment, previous };
     }

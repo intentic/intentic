@@ -97,8 +97,10 @@ shows the prompt size per request on both sides. Held-out conversations open at 
 whose condition moves between turns (whether anyone is watching, which of the owner's computers, browsers and phones
 are connected) ride the turn's message under "Connected right now" instead, and only on a turn where they changed, or
 the first one after a restart or a compaction. In the instructions, every such change rewrote the whole conversation to
-the provider's cache. `stableSystemPromptHoldout` (half by default) keeps them in the instructions for that share of
-conversations; the same Tools page shows how much prompt each side wrote again per follow-up turn.
+the provider's cache; since Claude Code records a session's instructions on its first request and resends that record,
+such a change no longer reaches the agent at all, and the cache holds in either case. `stableSystemPromptHoldout` (half
+by default) keeps them in the instructions for that share of conversations; the same Tools page shows how much prompt
+each side wrote again per follow-up turn, which reads no clear difference wherever Claude Code records the instructions.
 
 `coldTrim` (on by default) applies to native Claude Code follow-ups above `coldTrimMinTokens` (100,000 measured
 context tokens): once the known cache deadline has passed by 30 seconds, the turn resumes a copy with older tool output
@@ -117,8 +119,8 @@ through them, the sandbox's desktop, the daemon's own records, handing the owner
 2026-12-04 the owner's computers, their own browser, sound and cameras) in one line each in the instructions, naming
 the tools and pointing at the reference of this skill that holds the rest (`sandbox-tools.md`, `diagnostics.md`). It
 applies to the Claude Code loop. `guidanceOnDemandHoldout` (half by default) tells them in full for that share of
-conversations; the Tools page compares prompt size per request and, over conversations that used one of those
-capabilities, its calls, failed calls and tool lookups on both sides.
+conversations; the Tools page compares the prompt size of a conversation's first request and, over conversations that
+used one of those capabilities, its calls, failed calls and tool lookups on both sides.
 
 `guidanceLean` (on by default) gives a turn nobody reads along (an automation, a scheduled run, a subagent) whose model
 is its vendor's frontier (Claude Opus 4 and later, Fable, GPT-5 and later with its Codex and Pro lines, GPT Sol before

@@ -61,6 +61,14 @@ export const UsageTurnSchema = z.object({
     provider: z.string().describe("Which model provider served it."),
     // Absent on an env-token turn, which has no account to attribute to.
     account: z.string().optional().describe("Which account paid. Absent for a turn run on a plain key, which belongs to no account."),
+    // Written on every row since the ledger began (the turn's attribution, as activity.jsonl's `actor`) and read since
+    // 2026-12-09, when the experiments began counting a spawned child in its root's sample (usage/turn-experiments.ts).
+    actor: z
+        .string()
+        .optional()
+        .describe(
+            "Who asked for the turn, as the sandbox verified it: a member's email, token:<label> for a program's control token, or agent:<conversation id> for a parent conversation's child. Absent for a wake nothing asked for.",
+        ),
     // The model that actually ran, past the pick and every default; absent only when an unnamed default served it.
     model: z
         .string()

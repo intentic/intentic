@@ -3,6 +3,7 @@ import { capabilitiesOf } from "@intentic/sandbox-contract/models/agent-catalog"
 import { AgentHarnessSchema } from "@intentic/sandbox-contract/schemas/agent";
 import type { DayWindowQuery, UsageTurn } from "@intentic/sandbox-contract/schemas/providers/usage";
 import type { SavingsReport } from "@intentic/sandbox-contract/schemas/settings";
+import { parentOfActor } from "../auth/principal.js";
 import { opt } from "../opt.js";
 import type { UsageStore } from "./usage-store.js";
 
@@ -23,23 +24,35 @@ const MAP_DESIGN: Design<UsageTurn> = {
     comparable: (cohort) => !OTHER_MAP_COMPARISONS.has(cohort),
 };
 
+// The conversation that spawned a row's, which a child's actor names (`agent:<parent>`). The prompt and tool-loading
+// arms are drawn for a spawned child's root (decide/turn-premise.ts armKeyOf), so the root and its children are one
+// draw and one sample: counted apart, 44% of the on-demand guidance's conversations on 2026-12-09 were children, 64
+// against 21 by arm where their roots split 50 against 50. The map and cold trim draw each conversation for itself.
+const spawnedBy = (turn: UsageTurn): string | undefined => parentOfActor(turn.actor);
+
 // No revisions to keep apart: the switch is the CLI's own, and the tool set it defers is whatever the turn mounted.
-const TOOL_SEARCH_DESIGN: Design<UsageTurn> = { ...MECHANISMS.toolSearch, arm: (turn) => turn.toolSearchArm, cohort: () => undefined };
-const STABLE_PROMPT_DESIGN: Design<UsageTurn> = { ...MECHANISMS.stablePrompt, arm: (turn) => turn.stablePromptArm, cohort: () => undefined };
+const TOOL_SEARCH_DESIGN: Design<UsageTurn> = { ...MECHANISMS.toolSearch, arm: (turn) => turn.toolSearchArm, cohort: () => undefined, parent: spawnedBy };
+const STABLE_PROMPT_DESIGN: Design<UsageTurn> = {
+    ...MECHANISMS.stablePrompt,
+    arm: (turn) => turn.stablePromptArm,
+    cohort: () => undefined,
+    parent: spawnedBy,
+};
 
 const COLD_TRIM_DESIGN: Design<UsageTurn> = { ...MECHANISMS.coldTrim, arm: (turn) => turn.coldTrimArm, cohort: () => undefined };
 // No revisions yet: the hot set is one table (engines/tool-loading.ts), and a change to it starts a cohort here.
-const HOT_SET_DESIGN: Design<UsageTurn> = { ...MECHANISMS.hotSet, arm: (turn) => turn.toolHotSetArm, cohort: () => undefined };
+const HOT_SET_DESIGN: Design<UsageTurn> = { ...MECHANISMS.hotSet, arm: (turn) => turn.toolHotSetArm, cohort: () => undefined, parent: spawnedBy };
 // Cohorted by revision of the moved paragraphs (decide/experiments.ts GUIDANCE_ON_DEMAND_REVISION): the current list is
 // read apart from the shorter one before it, whose answers stand in while it is early.
 const ON_DEMAND_DESIGN: Design<UsageTurn> = {
     ...MECHANISMS.guidanceOnDemand,
     arm: (turn) => turn.guidanceOnDemandArm,
     cohort: (turn) => turn.guidanceOnDemandCohort,
+    parent: spawnedBy,
 };
 
 // No revisions yet: the line's wording is one function (run/spend/meter-line.ts meterText).
-const METER_LINE_DESIGN: Design<UsageTurn> = { ...MECHANISMS.meterLine, arm: (turn) => turn.meterLineArm, cohort: () => undefined };
+const METER_LINE_DESIGN: Design<UsageTurn> = { ...MECHANISMS.meterLine, arm: (turn) => turn.meterLineArm, cohort: () => undefined, parent: spawnedBy };
 
 const measurable = (turn: UsageTurn): boolean => turn.outcome !== "error" && turn.outcome !== "cancelled";
 

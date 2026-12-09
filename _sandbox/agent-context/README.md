@@ -39,14 +39,18 @@ flowchart LR
   (searches, orientation listings, calls before the edited file, failures) off the main agent's calls, counting a
   subagent's toward the turn and reading nothing off them, and `arm-stats` compares the two arms of each mechanism with
   a Welch margin that withholds a delta until it is real. Beside the current cohort it carries the latest earlier one
-  that reached an answer, so a restarted comparison does not wipe a finding off the screen while it is early.
+  that reached an answer, so a restarted comparison does not wipe a finding off the screen while it is early. Where a
+  spawned child takes its root's arm, the root and its children are one sample (2026-12-09: counted apart, 44% of the
+  on-demand guidance's conversations were children, 64 against 21 by arm under roots split 50 against 50).
   Cold session trimming compares opening prompt tokens and failed calls on eligible follow-ups, grouped by conversation.
 - `capability-use` says which rarely used capabilities a turn reached for (the browsers, the desktop, an attached app,
   the daemon's records, the terminal hand-off, the owner's computers, their own browser, their sound, their cameras),
   by MCP server, a command's head and the ToolSearch queries naming their tools, with each one's calls, failed calls and
   lookups before its first call that worked. The on-demand guidance is read on it over the conversations that used one
   (2026-12-04): calls before the edited file, its first reading, measured the task mix, since those paragraphs are about
-  capabilities a coding turn never touches.
+  capabilities a coding turn never touches. Its saving is read on a conversation's first request (2026-12-09): averaged
+  over every turn's opening prompt it read -10.5% ±22.7%, mostly how long each conversation ran, and on the first
+  request -8.1% ±4.1%.
 - `claude-transcript` reads a Claude Code session, subagents included, into the same turns and calls, so the
   sandbox's benches and its live readings count identically. Which user line a person wrote (a prompt, a slash
   command, or a compaction summary, an interruption, a harness line) is `transcript-lines`' `promptOf`; a turn starts
