@@ -12,9 +12,8 @@ import { sdk } from "./claude-sdk.js";
 // sentence being matched came from whatever CLI version actually ran.
 export const isUsageLimitText = (text: string): boolean => sdk().USAGE_LIMIT_ERROR_PREFIXES.some((prefix) => text.startsWith(prefix));
 
-// A credential the CLI has given up on: an expired token gets re-minted mid-turn (getOAuthToken), but one revoked or
-// superseded by rotation still looks valid by the clock, so the CLI never reaches its refresh branch and prints this
-// terminal prefix instead. Matched on the CLI's own prefix, not "401" or "revoked", since that's exactly when it has
+// A credential the CLI has given up on: it holds one token for the whole turn and has no refresh branch to reach, so a
+// refusal the gateway could not cure (privacy/gateway/current-credential.ts) prints this terminal prefix. Matched on the CLI's own prefix, not "401" or "revoked", since that's exactly when it has
 // stopped retrying, not merely failed once. The SDK's `authentication_failed` category is read first (error-frames.ts);
 // this prefix is the fallback for a message that carries no category.
 const AUTH_FAILURE_PREFIX = "Failed to authenticate";

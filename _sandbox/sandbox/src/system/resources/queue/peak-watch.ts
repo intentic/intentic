@@ -7,8 +7,11 @@ import { type ParsedProcStat, parseProcStat } from "../proc-stat.js";
    memory gate gives its next run (command-peaks.ts, @intentic/constants memory-room `learnedCostBytes`). The process
    memory-room names with `--pid` is queue-run itself, which becomes the command at its exec, so everything the command
    starts descends from it: cargo, the rustc and linkers it runs, and the test binary it runs, which is what grew to 13.5
-   GB there. The peak is the resident memory of that tree, summed every SAMPLE_MS from the exec until the root exits. A
-   process stays in the tree once seen there (by pid and start), so one reparented when its parent exits still counts.
+   GB there. The peak is the memory of that tree, resident and swapped, summed every SAMPLE_MS from the exec until the
+   root exits. Swapped too (2026-12-08): that test binary was killed at 13.5 GB resident and 3.8 GB swapped, and a peak of
+   its resident pages alone priced the next run below what it had already outgrown, exactly in the runs that hit the wall
+   (unqueued-peaks.ts counts both for the same reason). A process stays in the tree once seen there (by pid and start), so
+   one reparented when its parent exits still counts.
    Not offload/session-memory.ts's session: here an agent's whole command line (its shell, a second command after `;`)
    shares the queued command's session. Pages shared between members count once per member, so the figure errs high.
 
@@ -33,6 +36,9 @@ export interface PeakWatch {
     // same pid when the two agree, the process with that start whose innermost pid is `pid` for a turn in a namespace of
     // its own, undefined when neither is found.
     readonly resolve: (pid: number, startTicks: number) => Promise<number | undefined>;
+    // The processes `pid` runs under, nearest first, up to (not including) init: a command queued under another one admitted
+    // (a `pnpm -r typecheck` whose `vue-tsc` queues again) must not wait for its own parent to end.
+    readonly ancestors: (pid: number) => Promise<readonly number[]>;
     // Measures the tree `pid` leads from now on, once it has exec'd into the command, and records its peak under `key`
     // when it exits. Once per process: a second admission of the same one (a wait asked again) adds nothing.
     readonly watch: (pid: number, key: string, command: string) => Promise<void>;
@@ -70,6 +76,10 @@ const treeOf = (one: Watched, stats: ReadonlyMap<number, ParsedProcStat>, childr
     return members;
 };
 
+// A process's swapped-out memory, from its status; 0 where it cannot be read.
+const swapOf = async (proc: PeakProc, pid: number): Promise<number> =>
+    Number(/^VmSwap:\s+(\d+)\s+kB$/mu.exec((await proc.readText(`/proc/${pid}/status`)) ?? "")?.[1] ?? 0) * 1024;
+
 const statOf = async (proc: PeakProc, pid: number): Promise<ParsedProcStat | undefined> => {
     const text = await proc.readText(`/proc/${pid}/stat`);
     return text === undefined ? undefined : parseProcStat(text);
@@ -86,7 +96,7 @@ const everyStat = async (proc: PeakProc): Promise<Map<number, ParsedProcStat>> =
     return stats;
 };
 
-// Each tree's resident memory now, from one scan of every process shared by all of them, raising its peak.
+// Each tree's memory now, resident and swapped, from one scan of every process shared by all of them, raising its peak.
 const sampleTrees = async (proc: PeakProc, sampling: readonly Watched[]): Promise<void> => {
     const stats = await everyStat(proc);
     const children = new Map<number, number[]>();
@@ -101,8 +111,13 @@ const sampleTrees = async (proc: PeakProc, sampling: readonly Watched[]): Promis
     const pageBytes = await proc.pageBytes();
     for (const one of sampling) {
         one.members = treeOf(one, stats, children);
-        const pages = [...one.members.keys()].reduce((sum, pid) => sum + (stats.get(pid)?.rssPages ?? 0), 0);
-        one.peakBytes = Math.max(one.peakBytes, pages * pageBytes);
+        const members = [...one.members.keys()];
+        const pages = members.reduce((sum, pid) => sum + (stats.get(pid)?.rssPages ?? 0), 0);
+        let swapped = 0;
+        await mapPool(members, READ_CONCURRENCY, async (pid) => {
+            swapped += await swapOf(proc, pid);
+        });
+        one.peakBytes = Math.max(one.peakBytes, pages * pageBytes + swapped);
     }
 };
 
@@ -117,6 +132,23 @@ const rootState = async (proc: PeakProc, one: Watched): Promise<"ended" | "queue
         one.started = argv !== undefined && argv !== one.queuedAs;
     }
     return one.started ? "running" : "queued";
+};
+
+// Deeper than this, a chain of parents is not one a command line builds.
+const MAX_ANCESTORS = 64;
+
+// PeakWatch["ancestors"].
+const ancestorsOf = async (proc: PeakProc, pid: number): Promise<readonly number[]> => {
+    const found: number[] = [];
+    for (let at = pid; found.length < MAX_ANCESTORS; ) {
+        const parent = (await statOf(proc, at))?.ppid;
+        if (parent === undefined || parent <= 1 || found.includes(parent)) {
+            return found;
+        }
+        found.push(parent);
+        at = parent;
+    }
+    return found;
 };
 
 // PeakWatch["resolve"].
@@ -184,6 +216,7 @@ export const createPeakWatch = ({
 
     return {
         resolve: (pid, startTicks) => resolvePid(proc, pid, startTicks),
+        ancestors: (pid) => ancestorsOf(proc, pid),
         watch: async (pid, key, command) => {
             if (watched.has(pid)) {
                 return;

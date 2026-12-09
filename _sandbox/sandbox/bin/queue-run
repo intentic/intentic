@@ -36,8 +36,9 @@
 # degrades to running the command plainly. This wrapper sits between an agent and its shell, and the one thing
 # it must never become is the reason a command did not run. The wait running out is not a failure: it is the one
 # outcome a rule may answer with `--on-deadline skip`, for a command whose overlap with a holder IS the incident. The
-# other is a sandbox still short of even a person's turn's room at the ceiling (memory-room exits 75, below): a command
-# started into that is killed anyway, and takes others with it.
+# other is a command memory-room will not start (it exits 75, below): the sandbox still short of even a person's turn's
+# room at the ceiling, or the command measured to need more than is free once waiting cannot help. A command started into
+# that is killed anyway, and takes others with it.
 set -u
 
 pool="heavy"
@@ -214,9 +215,11 @@ fi
 # --max-hold): the budget hands the reservation back when it exits, not 90 seconds later.
 #
 # THE ONE OUTCOME THAT DOES NOT RUN THE COMMAND (2026-11-19): memory-room exits 75 when it held the command to its
-# ceiling (the slot's own wait) with less free than a person's turn needs, under which a heavy command was started only
-# to be killed by the memory guard, taking others with it (@intentic/constants src/heavy/memory-floor.mjs). It has said why; this
-# leaves with the same code a skipped deadline does. `--admitted` prints what its admission holds for the command, which
+# ceiling (the slot's own wait) with less free than a person's turn needs, or (2026-12-08) when the command was measured
+# to take more than is free and waiting for room can no longer help: started, such a command was only killed by the memory
+# guard, taking others with it (@intentic/constants src/heavy/memory-floor.mjs `shortDecision`). Short of room, it holds
+# the command while waiting helps (heavy work it admitted is still running), up to that ceiling. It has said why, and how
+# to make the command fit; this leaves with the same code a skipped deadline does. `--admitted` prints what its admission holds for the command, which
 # its launcher adds to the free memory it sizes cargo's jobs to (INTENTIC_ROOM_ADMITTED).
 if [ "$memory_gate" -gt 0 ] && gate="$(command -v memory-room 2>/dev/null)" && [ -n "$gate" ]; then
     gate_args=(--class toolchain --wait "$memory_gate" --ceiling "$wait_seconds" --label "$label" --pid "$$" --admitted)

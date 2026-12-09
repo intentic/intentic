@@ -1311,7 +1311,7 @@ const message = async (argv) => {
         return die(`agents: --timeout takes seconds, more than 0 and at most ${MESSAGE_WAIT_MAX_S}`);
     }
     const wait = flags.wait === true || seconds !== undefined;
-    const body = { to: handle, message: words, ...(wait ? { wait: true } : {}), ...(seconds === undefined ? {} : { timeoutSeconds: seconds }) };
+    const body = { to: handleOf(handle), message: words, ...(wait ? { wait: true } : {}), ...(seconds === undefined ? {} : { timeoutSeconds: seconds }) };
     const { status, text } = await call("POST", "/fleet/message", JSON.stringify(body));
     if (status !== 200) {
         return dieWithCandidates(text);
@@ -1415,7 +1415,7 @@ const resume = async (argv) => {
     if (flags.model !== undefined && flags.provider === undefined) {
         return die("agents: --model needs --provider: a model name only means anything to the provider that serves it");
     }
-    const body = { to: handle };
+    const body = { to: handleOf(handle) };
     for (const key of ["provider", "model", "account", "harness", "effort"]) {
         if (flags[key] !== undefined) body[key] = flags[key];
     }

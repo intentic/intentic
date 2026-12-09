@@ -618,6 +618,28 @@ describe("a refused credential", () => {
         expect(plan.held).toBeUndefined();
     });
 
+    // 2026-12-05 (a0816aa3): another turn's refresh retired the token a running turn held, and its refusal read the
+    // account "blocked (reconnect)" while the account held a newer token that served.
+    test("of a token the account has since replaced files nothing against the account, and is still held for its re-mint", async () => {
+        const remint = { account: "acct", refusedToken: "tok-1" };
+        const asked: string[] = [];
+        const replaced = {
+            ...answering(),
+            tokenReplaced: async (account: string, refusedToken: string) => {
+                asked.push(`${account}:${refusedToken}`);
+                return true;
+            },
+        };
+        const plan = await classifyFailure(token, context({ remint }), replaced);
+        expect(asked).toStrictEqual(["acct:tok-1"]);
+        expect(plan.writes).toStrictEqual([]);
+        expect(plan.held).toMatchObject({ reason: "auth", remint });
+        expect(plan.log.fields).toMatchObject({ tokenReplaced: true });
+        // The token the account holds now, refused, is the account's refusal as ever.
+        const current = await classifyFailure(token, context({ remint }), { ...answering(), tokenReplaced: async () => false });
+        expect(current.writes).toStrictEqual(refused("auth", "401 invalid bearer token"));
+    });
+
     // 2026-11-24, ferret-c2eb: an auth re-run that worked for 8 hours was cut by the next rotation and never re-run.
     test("on a re-mint's own re-run that ran first is a later rotation, held for another re-mint", async () => {
         const remint = { account: "acct", refusedToken: "tok-2" };

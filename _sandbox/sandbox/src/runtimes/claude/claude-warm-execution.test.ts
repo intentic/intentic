@@ -9,9 +9,12 @@ import {
 import { forgetNamespaceEntry, registerMountEntry, type NamespaceEntryReference } from "../../workload/namespace-entry.js";
 import type { HarnessRequest } from "../../agent/run/harness/claude-code-runner.js";
 import { claudeKeepable, type ClaudeWarmDeps } from "./claude-warm.js";
+import { tokenDigest } from "../../privacy/gateway/current-credential.js";
 
 // Pure refresh ownership. Anchors are issued registry references with fake PIDs; no namespace/process/file API runs.
 const VIEW = "/pure-cache-view";
+// The gateway a stored account's refresh goes through with the shield off, for its current token to stand in.
+const RELAY = "http://127.0.0.1:8787/privacy/gateway/relay-session.sig";
 const references: NamespaceEntryReference[] = [];
 afterEach(() => { for (const reference of references.splice(0)) { forgetNamespaceEntry(reference); } });
 const fixture = async (options: {
@@ -53,7 +56,7 @@ const fixture = async (options: {
     const deps = unstubbed<ClaudeWarmDeps>("warm", {
         agentExecution: service, agent,
         // The shield off unless a test says otherwise: the refresh goes to the provider as it is.
-        privacyShield: unstubbed<ClaudeWarmDeps["privacyShield"]>("privacyShield", { baseUrlFor: options.shield ?? (async () => undefined) }),
+        privacyShield: unstubbed<ClaudeWarmDeps["privacyShield"]>("privacyShield", { baseUrlFor: options.shield ?? (async () => undefined), gatewayUrl: async () => RELAY }),
         claudeStore: unstubbed<ClaudeWarmDeps["claudeStore"]>("claudeStore", { read }),
     });
     const dispose = jest.fn();
@@ -187,14 +190,21 @@ describe("a refresh and the privacy shield", () => {
         const asked: unknown[] = [];
         const { seen } = await sentWith({ shield: async (session) => { asked.push(session); return GATEWAY; } });
         expect(seen.map((refresh) => refresh.credential)).toEqual([{ kind: "claude-oauth", token: "synthetic-fresh-token", gateway: GATEWAY }]);
-        expect(asked).toEqual([{ provider: "claude", upstream: "https://api.anthropic.com", conversationId: "synthetic-conversation" }]);
+        expect(asked).toEqual([
+            {
+                provider: "claude",
+                upstream: "https://api.anthropic.com",
+                conversationId: "synthetic-conversation",
+                relay: { account: "synthetic-account", held: tokenDigest("synthetic-fresh-token") },
+            },
+        ]);
         // Attached to no conversation all the same: only the shield is told whose session it is.
         expect(seen[0]?.spec.conversationId).toBeUndefined();
     });
 
-    test("the shield turned off since the turn sends the refresh as it is, though the turn went through the gateway", async () => {
+    test("the shield turned off since the turn sends the refresh past it, on the gateway that keeps its token current", async () => {
         const { seen } = await sentWith({ credential: { kind: "claude-oauth", token: "synthetic-old-token", gateway: "http://127.0.0.1:8787/privacy/gateway/turn-session.sig" } });
-        expect(seen.map((refresh) => refresh.credential)).toEqual([{ kind: "claude-oauth", token: "synthetic-fresh-token" }]);
+        expect(seen.map((refresh) => refresh.credential)).toEqual([{ kind: "claude-oauth", token: "synthetic-fresh-token", relay: RELAY }]);
     });
 
     test("a policy that cannot be read refuses the refresh rather than sending it unshielded", async () => {

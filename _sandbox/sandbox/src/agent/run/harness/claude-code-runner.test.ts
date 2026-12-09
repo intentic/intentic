@@ -9,7 +9,7 @@ import { type PermissionMode, PermissionModeSchema } from "@intentic/sandbox-con
 import { stubEnv, unstubAllEnvs, advanceTimersByTimeAsync } from "@intentic/testing/bun";
 import { existsSync, readFileSync, rmSync, statSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
-import { mcpConfigOffArgv, type OauthRecoveryOptions, type HarnessRequest, runAgent } from "./claude-code-runner.js";
+import { mcpConfigOffArgv, type HarnessRequest, runAgent } from "./claude-code-runner.js";
 import { pinnedRouting } from "./pinned-env.js";
 import { mergeHooks } from "../hook-timing.js";
 import type { AgentQuery, QueryFn } from "./claude-code-stream.js";
@@ -505,26 +505,34 @@ test("every turn pins the checklist tools on, and says so in the prompt it pins 
     expect(captured.at(-1)?.systemPrompt as string).toContain("select:TaskCreate,TaskUpdate,TaskList");
 });
 
-// The env token is a snapshot at spawn; getOAuthToken lets the SDK request a fresh one if the turn outlives it or the
-// account is revoked mid-turn.
-test("a native Claude turn hands the SDK a way to re-mint its token mid-turn", async () => {
-    const captured: OauthRecoveryOptions[] = [];
+// The CLI keeps the token it started with; a stored account's turn sends through the gateway, which spends the
+// account's current one (privacy/gateway/current-credential.ts). The CLI must still read that address as Anthropic's API,
+// or it holds back the betas and defaults it offers only there; the shield's gateway is left as it always read.
+test("a stored account's turn sends through the gateway as Anthropic's API, and is pinned there", async () => {
+    const captured: Options[] = [];
     const capture: QueryFn = async function* (args) {
         captured.push(args.options);
+        // SAFETY: a result frame is all this test's turns are asked to stream.
         yield { type: "result", subtype: "success" } as SDKMessage;
     };
+    stubEnv("ANTHROPIC_BASE_URL", undefined);
+    const relay = "http://127.0.0.1:8790/privacy/gateway/relay.sig";
 
-    const refreshOauthToken = async (): Promise<string> => "tok-2";
-    await collect({ ...request, credential: { kind: "claude-oauth", token: "tok-1", refresh: refreshOauthToken } }, capture);
-    expect(await captured.at(-1)?.getOAuthToken?.({ signal: new AbortController().signal })).toBe("tok-2");
+    await collect({ ...request, credential: { kind: "claude-oauth", token: "tok-1", relay } }, capture);
+    expect(captured.at(-1)?.env).toMatchObject({ CLAUDE_CODE_OAUTH_TOKEN: "tok-1", ANTHROPIC_BASE_URL: relay, _CLAUDE_CODE_ASSUME_FIRST_PARTY_BASE_URL: "1" });
+    expect(captured.at(-1)?.settings).toMatchObject({ env: { ANTHROPIC_BASE_URL: relay, _CLAUDE_CODE_ASSUME_FIRST_PARTY_BASE_URL: "1" } });
 
-    // A routed turn and the container-env fallback have no refresh token to re-mint, so neither gets a getOAuthToken
-    // callback.
-    await collect({ ...request, credential: { kind: "routed", baseUrl: "http://127.0.0.1:8788", authToken: "router-key" } }, capture);
-    expect(captured.at(-1)?.getOAuthToken).toBeUndefined();
+    const gateway = "http://127.0.0.1:8790/privacy/gateway/shield.sig";
+    await collect({ ...request, credential: { kind: "claude-oauth", token: "tok-1", relay, gateway } }, capture);
+    expect(captured.at(-1)?.env?.["ANTHROPIC_BASE_URL"]).toBe(gateway);
+    expect(captured.at(-1)?.env?.["_CLAUDE_CODE_ASSUME_FIRST_PARTY_BASE_URL"]).toBeUndefined();
+    expect(captured.at(-1)?.settings).toMatchObject({ env: { _CLAUDE_CODE_ASSUME_FIRST_PARTY_BASE_URL: "" } });
 
-    await collect(request, capture);
-    expect(captured.at(-1)?.getOAuthToken).toBeUndefined();
+    // A container whose own base URL is not Anthropic's: the CLI read it as a custom endpoint before, and still does.
+    stubEnv("ANTHROPIC_BASE_URL", "https://llm-proxy.internal");
+    await collect({ ...request, credential: { kind: "claude-oauth", token: "tok-1", relay } }, capture);
+    expect(captured.at(-1)?.env?.["ANTHROPIC_BASE_URL"]).toBe(relay);
+    expect(captured.at(-1)?.env?.["_CLAUDE_CODE_ASSUME_FIRST_PARTY_BASE_URL"]).toBeUndefined();
 });
 
 test("a custom endpoint points the SDK at ANTHROPIC_BASE_URL and withholds the subscription OAuth token", async () => {

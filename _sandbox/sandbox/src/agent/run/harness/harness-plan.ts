@@ -39,6 +39,7 @@ import { claudeCodeRuntime } from "../../prompt/guidance.js";
 import type { TurnNote } from "@intentic/sandbox-contract/events/transcript";
 import { pageMediaKeyPath } from "../../../workspace/files/stored/stored-page-media.js";
 import { profileSettings } from "../decide/harness-profile.js";
+import { turnResultCharsOf } from "../decide/profile-loop.js";
 
 // The Claude Code loop's own arm: the request no single provider owns, built for native Claude and every provider routed
 // through the harness. Everything it reads of the daemon is named in HarnessPlanDeps; the planner never imports it.
@@ -71,7 +72,7 @@ const harnessReads = (deps: HarnessPlanDeps, input: RoutedAgentTurn, context: Tu
 
 // The last planning I/O, run together rather than chained: the plugin dirs the Skills list also derives from, and the
 // turn's MCP mounts (the browsers filtered to this role's accounts, each call bound to its account's persisted profile).
-const harnessMounts = (deps: HarnessPlanDeps, input: RoutedAgentTurn, granted: readonly Capability[], role: TurnRole) =>
+const harnessMounts = (deps: HarnessPlanDeps, input: RoutedAgentTurn, granted: readonly Capability[], role: TurnRole, resultChars: number | undefined) =>
     Promise.all([
         deps.perf.track("turn.plan.extensions", {}, () =>
             agentMounts(deps, {
@@ -84,6 +85,7 @@ const harnessMounts = (deps: HarnessPlanDeps, input: RoutedAgentTurn, granted: r
             turnToolsOf(deps, granted, {
                 conversationId: input.conversationId,
                 cleanOutput: false,
+                ...opt("resultChars", resultChars),
                 anonymousBrowser: role.powers.browser,
                 shell: role.powers.shell,
                 extensions: role.powers.extensions,
@@ -251,13 +253,15 @@ export const planHarnessTurn = async (
     if (!resolved.ok) {
         return { ok: false, ...opt("code", resolved.code), message: resolved.message, ...opt("account", resolved.account) };
     }
-    // Behind the privacy shield's gateway while it is on or watching; a policy that can't be read refuses the turn
-    // rather than letting it run unshielded.
+    // Behind the privacy shield's gateway while it is on or watching, and a stored Claude account's turn always, for the
+    // account's current token to go in place of this one; a policy that can't be read refuses the turn rather than
+    // letting it run unshielded.
     let credential: HarnessCredential;
     try {
         credential = await shieldHarnessCredential(deps.privacyShield, harnessCredentialOf(resolved.credentials), {
             provider: input.agent ?? "claude",
             conversationId: input.conversationId,
+            account: resolved.credentials.account,
         });
     } catch (error) {
         return { ok: false, message: error instanceof Error ? error.message : "the privacy shield's policy could not be read" };
@@ -277,7 +281,7 @@ export const planHarnessTurn = async (
     const pressure = await fleetPressure(deps).catch(() => undefined);
     // Resolved by planTurn and already applied to `granted`; the open, attended fallback is only for the bench.
     const role = context.role ?? turnRole({ roles: [], actsAs: undefined, unattended: false });
-    const [mounts, mounted] = await harnessMounts(deps, input, granted, role);
+    const [mounts, mounted] = await harnessMounts(deps, input, granted, role, turnResultCharsOf(context.base.spec));
     const { browser, tools: remote } = mounted;
     const plugins = mounts.map((mount) => mount.pluginDir);
     const secrets = turnSecretAccess(deps, input, context.base.signal);

@@ -10,11 +10,11 @@ import { request } from "node:http";
 import { pathToFileURL } from "node:url";
 import { namedSignature, queuedSignature } from "./heavy/command-peaks.mjs";
 import { hostShortOf } from "./heavy/host-short.mjs";
-import { holdAtFloor, notStartedWords, waitWords } from "./heavy/memory-floor.mjs";
+import { holdShort, notStartedWords, STUCK_MS, stuckWait, waitWords } from "./heavy/memory-floor.mjs";
 
 // The price a measured peak sets, and the line a held command is told (beside the floor's own), both part of this formula.
 export { LEARNED_MIN_BYTES, LEARNED_RULE, learnedCostBytes, lineSignature, PEAK_MARGIN, peakWords } from "./heavy/command-peaks.mjs";
-export { waitWords } from "./heavy/memory-floor.mjs";
+export { EASED_BYTES, shortDecision, STUCK_MS, stuckWait, waitWords } from "./heavy/memory-floor.mjs";
 
 const GIB = 1024 ** 3;
 const MIB = 1024 ** 2;
@@ -400,9 +400,13 @@ const getJson = (socketPath, path, timeoutMs) =>
         asked.end();
     });
 
-// `start` is the pid's start, by which the daemon finds that process in its own pid namespace to measure it.
-const askSocket = (workload, waitSeconds, label, socketPath, size, pid, signature) => {
+// `start` is the pid's start, by which the daemon finds that process in its own pid namespace to measure it; `last` says no
+// ask follows this one, so a command still short at its end is started or given up (`shortDecision`), never held.
+const askSocket = (workload, waitSeconds, label, socketPath, size, pid, signature, last) => {
     const query = new URLSearchParams({ class: workload, wait: String(waitSeconds), label });
+    if (last) {
+        query.set("last", "1");
+    }
     if (size !== undefined) {
         query.set("size", size);
     }
@@ -446,41 +450,13 @@ export const askFreeSync = ({ socketPath = ROOM_SOCKET } = {}) => {
 
 const sleep = (ms) => new Promise((resolve) => setTimeout(resolve, ms));
 
-// (2026-11-17, the shinobi-society audit) A held command that starts anyway at its deadline gains nothing from the wait
-// when waiting cannot help: in three days that sandbox's heavy commands waited ~50 hours for room (p50 27 s, p90 129 s),
-// and most then printed "still short of memory after 120s — starting anyway". Waiting helps while admitted work holds a
-// reservation (it ends within RESERVATION_MS, or as its process grows into the reading) or while the shortage eases; a
-// wait that has seen neither for STUCK_MS is given up, and the command starts now rather than at the deadline.
-export const STUCK_MS = 30_000;
-// What counts as easing over that window: free memory up by at least this much.
-export const EASED_BYTES = 512 * MIB;
-
-/**
- * Whether a wait for room has stopped helping: `observe(judged, at)` with each look's verdict and its time answers true
- * once STUCK_MS of looks have passed with nothing reserved and free memory not up by EASED_BYTES.
- */
-export const stuckWait = ({ stuckMs = STUCK_MS, easedBytes = EASED_BYTES } = {}) => {
-    let since;
-    let base = 0;
-    return {
-        observe: (judged, at) => {
-            const free = judged.freeBytes ?? 0;
-            if (since === undefined || judged.reservedBytes > 0 || free - base >= easedBytes) {
-                since = at;
-                base = free;
-                return false;
-            }
-            return at - since >= stuckMs;
-        },
-    };
-};
-
 /**
  * The daemon's verdict for one more of `workload`, waiting up to `waitSeconds` for room; where no daemon answers, the
  * same formula over the same files, polled every `intervalMs`. Never throws: every failure is an answer of `run`.
  * `size` prices a toolchain command by its named shape (SIZE_BYTES: `targeted` for one aimed at named files); `pid` is the process the
  * admitted work runs as, whose exit hands its reservation back at once instead of after RESERVATION_MS. `signature` names the
- * command it runs (queuedSignature), which the daemon prices by its measured peak; the formula alone learns nothing.
+ * command it runs (queuedSignature), which the daemon prices by its measured peak; the formula alone learns nothing. `last`
+ * says no ask follows this one: the daemon then decides a command still short `start` or `stop` (`decision`), never `hold`.
  */
 export const askRoom = async ({
     workload = "toolchain",
@@ -493,8 +469,9 @@ export const askRoom = async ({
     pid,
     signature,
     stuckMs = STUCK_MS,
+    last = false,
 } = {}) => {
-    const answered = await askSocket(workload, waitSeconds, label, socketPath, size, pid, signature);
+    const answered = await askSocket(workload, waitSeconds, label, socketPath, size, pid, signature, last);
     if (answered !== undefined) {
         return { ...answered, source: "daemon" };
     }
@@ -536,16 +513,25 @@ const askedOf = (option) => {
     };
 };
 
-// What the daemon holds for an admitted command: its rule's price, or what it took last time where that is more; 0 for none.
-const admittedBytes = (answer, asked) =>
-    answer.verdict === "run" && answer.source === "daemon" ? (answer.costBytes ?? costBytesOf(asked.workload, asked.size)) : 0;
+// What the daemon holds for an admitted command: its rule's price, or what it took last time where that is more; for one it
+// started short (`decision: start`), only the room it starts into, which is all of the price it has; 0 for none.
+const admittedBytes = (answer, asked) => {
+    if (answer.source !== "daemon") {
+        return 0;
+    }
+    const cost = answer.costBytes ?? costBytesOf(asked.workload, asked.size);
+    if (answer.verdict === "run") {
+        return cost;
+    }
+    return answer.decision === "start" && answer.notStarted !== true ? Math.min(cost, answer.freeBytes ?? 0) : 0;
+};
 
 // `memory-room --class toolchain --wait 120 [--ceiling 900] --label NAME [--size targeted|cargo-build|6144m|…] [--pid PID]
 // [--key K --command C] [--admitted]` holds a command until there is room, saying why it waited (`--key`/`--command` name
-// what queue-run's argv cannot: an agent's queued line). Short of room at `--wait` it starts anyway, unless less than the
-// floor is free: then it waits up to `--ceiling` and, still below it, exits 75 so the command is not started
-// (heavy/memory-floor.mjs). Every other outcome exits 0: a gate that cannot read the sandbox must not be the reason a
-// command did not run. `--admitted` prints what the daemon holds for the command (0 for none), for its launcher to size
+// what queue-run's argv cannot: an agent's queued line). Short of room when `--wait` ends, it goes on holding while waiting
+// can still help, up to `--ceiling`; then it starts with what there is, or, below the floor or known to be killed if it
+// starts (heavy/memory-floor.mjs `shortDecision`), exits 75 so the command is not started. Every other outcome exits 0: a
+// gate that cannot read the sandbox must not be the reason a command did not run. `--admitted` prints what the daemon holds for the command (0 for none), for its launcher to size
 // its jobs to; `--json` prints the answer instead; `--free` prints the free memory as the daemon counts it.
 const main = async (args) => {
     const option = (name, fallback) => {
@@ -560,11 +546,11 @@ const main = async (args) => {
     const startedAt = Date.now();
     const asked = askedOf(option);
     const label = asked.label;
-    let answer = await askRoom({ ...asked, waitSeconds });
+    const ceilingSeconds = Math.max(waitSeconds, Number(option("ceiling", "0")) || 0);
+    let answer = await askRoom({ ...asked, waitSeconds, last: ceilingSeconds <= waitSeconds });
     if (answer.verdict !== "run") {
-        const ceilingSeconds = Math.max(waitSeconds, Number(option("ceiling", "0")) || 0);
         const say = (line) => process.stderr.write(`${line}\n`);
-        answer = await holdAtFloor({ answer, ask: (seconds) => askRoom({ ...asked, waitSeconds: seconds }), label, ceilingSeconds, say, startedAt });
+        answer = await holdShort({ answer, ask: (seconds, last) => askRoom({ ...asked, waitSeconds: seconds, last }), label, ceilingSeconds, say, startedAt });
         if (answer.notStarted === true && !args.includes("--json")) {
             say(notStartedWords(label, answer, answer.waitedMs));
         }

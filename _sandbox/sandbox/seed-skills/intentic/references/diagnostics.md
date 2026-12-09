@@ -39,8 +39,8 @@ log lines around a moment you already know, which a window reaching back from no
   prefix of it), `expired` (intact, but past the lifetime it was written with), `mutated` (something inside the prefix
   changed, named by the first block that differs: the tools, a system block, `tool_choice`/`thinking`, or a message with
   its role and kinds of content) or `new`, per conversation with the mutation sites that cost the most cache writes. It
-  sees only traffic through the gateway, which runs while the privacy shield masks or watches. Only the shell command
-  answers it.
+  sees only traffic through the gateway, which carries every turn on a stored Claude account, and every other one while
+  the privacy shield masks or watches. Only the shell command answers it.
 - Something errored in the daemon (an automation, a sync, a land, a refused provider) → `mcp__diagnostics__errors`
   (`sinceMinutes`; `contains` a conversation id, route or code; `level`). Many matches come back grouped by message
   with a count and first/last time; `group: false` lists every line, `stacks: true` adds the stacks.

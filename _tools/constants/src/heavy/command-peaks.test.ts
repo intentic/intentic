@@ -25,12 +25,12 @@ test.each([
     expect(wordsOf(line)).toBe(words);
 });
 
-test("filters, -j, env, timeout, redirections and pipes never make a cargo line another command", () => {
+test("filters, env, timeout, redirections and pipes never make a cargo line another command", () => {
     const one = wordsOf("cargo test -p integra-render --lib -- vfx_slots");
     expect(one).toBe("cargo test --lib -p integra-render");
     for (const line of [
         "cargo test -p integra-render --lib -- vfx_render --nocapture",
-        "cargo test -j 4 --lib -p integra-render vfx_slots",
+        "cargo test --lib -p integra-render vfx_slots",
         "RUST_BACKTRACE=1 timeout --kill-after=10 600 cargo test --package=integra-render --lib 2>&1 | tail -40",
         "env RUSTFLAGS=-Cdebuginfo=0 nice -n 10 cargo +nightly test -pintegra-render --lib > /tmp/out.log; echo done",
     ]) {
@@ -44,6 +44,16 @@ test("what decides a cargo command's size makes it another command", () => {
     expect(wordsOf("cargo clippy --all --target x86_64-unknown-linux-gnu --features gpu")).toBe(
         "cargo clippy --features gpu --target x86_64-unknown-linux-gnu --workspace",
     );
+});
+
+// (2026-12-08) A command refused for memory is told to run with fewer jobs or test threads: that run must be priced by what
+// it takes, not refused again at the peak of the wider ones.
+test("the jobs and test threads a line gives cargo make it another command, however they are spelled", () => {
+    expect(wordsOf("cargo test -p integra-render --lib -j 2")).toBe("cargo test --lib -j 2 -p integra-render");
+    expect(wordsOf("cargo test --jobs=2 -p integra-render --lib")).toBe("cargo test --lib -j 2 -p integra-render");
+    expect(wordsOf("cargo test -j2 -p integra-render --lib")).toBe("cargo test --lib -j 2 -p integra-render");
+    expect(wordsOf("cargo test -p integra-render --lib -- vfx_slots --test-threads=2")).toBe("cargo test --lib --test-threads 2 -p integra-render");
+    expect(wordsOf("cargo test -p integra-render --lib -- --test-threads 2 vfx_slots")).toBe("cargo test --lib --test-threads 2 -p integra-render");
 });
 
 test("the queue's own wrappers come off: queue-run as bash runs it, then heavy-launch.cjs", () => {

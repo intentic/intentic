@@ -4,14 +4,17 @@ import { logsRoot } from "../../seams/logs-root.js";
 import { promptCacheLineOf, recordPromptCache } from "../../logs/prompt-cache-log.js";
 import { createCacheBreakTracker } from "./cache-breaks.js";
 import { createGatewayRoute } from "./gateway-route.js";
+import { relayCredentials } from "../../agent/providers/claude/claude-relay.js";
 import { createMcpRoute } from "./mcp-route.js";
 
-export const gatewayRawRoutes = defineRawRoutes((services: Pick<Services, "privacyShield" | "logger" | "config">) => ({
+export const gatewayRawRoutes = defineRawRoutes((services: Pick<Services, "privacyShield" | "logger" | "config" | "claudeStore" | "runnerParent">) => ({
     // The privacy shield's gateway, which masks personal data on its way to an untrusted provider and restores it on
-    // the way back; a runtime is pointed here only while the shield is on or watching.
+    // the way back; a runtime is pointed here while the shield is on or watching, and a stored Claude account's turn
+    // always, for the account's current token to go in place of the one it started with (current-credential.ts).
     "ALL /privacy/gateway/{session}/*": createGatewayRoute({
         shield: services.privacyShield,
         warn: (message, error) => services.logger.warn({ err: error }, message),
+        credentials: relayCredentials(services),
         // Where each model request's prompt cache broke, if it did, for `diagnostics cache` (cache-breaks.ts).
         cacheBreaks: {
             tracker: createCacheBreakTracker(),

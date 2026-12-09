@@ -97,10 +97,14 @@ export const messageTaint = (deps: MessageTaintDeps, from: string | undefined, t
     return live?.source === undefined ? undefined : relayedTaintSource(live.source, from);
 };
 
-// The sender's live turn as messageTaint reads it. A clean bit with no run behind it belongs to a turn that ended
-// without dropping it: unreadable, not clean, so a stranger's message from there still taints (turn-taint.ts `live`).
-const senderTaintOf =
-    (services: Services) =>
+/** A sender's live turn as messageTaint reads it, undefined for none to read. */
+export type SenderTurnRead = (id: string) => LiveTaint | undefined;
+
+// The sender's live turn as messageTaint reads it, where it runs on this daemon. A clean bit with no run behind it belongs
+// to a turn that ended without dropping it: unreadable, not clean, so a stranger's message from there still taints
+// (turn-taint.ts `live`).
+export const senderTaintOf =
+    (services: Pick<Services, "conversations">): SenderTurnRead =>
     (id: string): LiveTaint | undefined => {
         const reading = conversationLiveTaint(id);
         return reading === undefined || (reading.source === undefined && liveRunOf(services.conversations, id) === undefined) ? undefined : reading;
@@ -220,9 +224,17 @@ const deliveredAs = (services: Services, to: string, from: string | undefined, s
 // the composer typed takes (turn-admission.ts `say`): a turn of its own on the conversation's own routing, or queued
 // behind a turn that takes no words or a hold the conversation is under. Queued rather than refused: a turn in flight
 // that would not take words was a 409 to try again later until 2026-10-28, and nothing told the sender when later was.
-const deliver = async (services: Services, entry: PersistedAgent, from: string | undefined, message: string, starts: StartWindow, waiting: boolean): Promise<MessageOutcome> => {
+const deliver = async (
+    services: Services,
+    entry: PersistedAgent,
+    from: string | undefined,
+    said: { readonly message: string; readonly senderTurn: SenderTurnRead },
+    starts: StartWindow,
+    waiting: boolean,
+): Promise<MessageOutcome> => {
+    const { message } = said;
     const sender = from ?? UNSTAMPED;
-    const outside = messageTaint({ entry: (id) => services.agents.entry(id), liveTaintOf: senderTaintOf(services) }, from, entry.id);
+    const outside = messageTaint({ entry: (id) => services.agents.entry(id), liveTaintOf: said.senderTurn }, from, entry.id);
     // The sender's own title, not the target's: `entry` is who it is said to, and its title read as the sender's until
     // 2026-12-01, so each side of an exchange saw the other's words under its own task.
     const title = from === undefined ? undefined : services.agents.entry(from)?.social.title?.text;
@@ -257,7 +269,10 @@ const deliver = async (services: Services, entry: PersistedAgent, from: string |
     return deliveredAs(services, entry.id, from, { messageId, receipt, waiting });
 };
 
-/** `from` is absent for an agent shell with no turn stamp; `wait` parks until the turn the message reached settles. */
+/**
+ * `from` is absent for an agent shell with no turn stamp; `wait` parks until the turn the message reached settles.
+ * `senderTurn` reads the sender's live turn where it runs elsewhere (a runner's, as its runner read it); left out, here.
+ */
 export const messageConversation = async (
     services: Services,
     from: string | undefined,
@@ -265,6 +280,7 @@ export const messageConversation = async (
     message: string,
     starts: StartWindow = startWindowOf(services),
     wait?: WaitAsk,
+    senderTurn: SenderTurnRead = senderTaintOf(services),
 ): Promise<MessageOutcome> => {
     const entry = targetOf(services, from, handle);
     if ("ok" in entry) {
@@ -273,7 +289,7 @@ export const messageConversation = async (
     // Listening before the message goes, so a turn that ends before the wait parks is still heard.
     const follow = wait === undefined ? undefined : followTurns(services, entry.id);
     try {
-        const outcome = await deliver(services, entry, from, message, starts, wait !== undefined);
+        const outcome = await deliver(services, entry, from, { message, senderTurn }, starts, wait !== undefined);
         if (!outcome.ok || follow === undefined || wait === undefined) {
             return outcome;
         }

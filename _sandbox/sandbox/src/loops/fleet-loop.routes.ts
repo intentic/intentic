@@ -7,7 +7,8 @@ import type { Services } from "../composition.js";
 import { closingOf } from "../agent/run/turn/turn-closing.js";
 import { resolveFleetHandle } from "../conversations/recall/fleet-handles.js";
 import { candidateOf } from "../conversations/recall/fleet-recall.js";
-import { readableHandle } from "../conversations/recall/fleet-reads.js";
+import { type FleetReaderOf, readableHandle } from "../conversations/recall/fleet-reads.js";
+import { doneWhere } from "../conversations/recall/fleet.routes.js";
 import { isIsolated, type PersistedAgent, worktreeOf } from "../conversations/registry/agents-store.js";
 import { defineRawRoutes } from "../http/raw-route-server.js";
 import { contextContinueDeps, continueFresh } from "./context-continue.js";
@@ -18,13 +19,14 @@ import { loopRunning, runLoop, stopLoop } from "./loop-runner.js";
 // writes: what a person does with a conversation's card, never more. `loop` starts repeating a prompt on a conversation
 // (fleet-loop.ts), `loop/stop` makes the round in flight the last, and `continue` carries a conversation on in a fresh
 // session, opened with what its last turn said was left (context-continue.ts). Each names its conversation by any handle
-// `agents show` takes, and reaches only one the calling turn may read.
+// `agents show` takes, and reaches only one the calling turn may read. A turn a runner runs for a conversation this
+// sandbox placed there has them done here, as that conversation's (runners/fleet/runner-fleet.routes.ts).
 
 const TargetBodySchema = z.object({ to: z.string().min(1) });
 
 // A conversation the caller may act on, or the refusal it is answered with.
-const targetOf = async (services: Services, c: Context<AppEnv>, handle: string): Promise<PersistedAgent | Response> => {
-    const resolved = readableHandle(await resolveFleetHandle(services, handle), await turnReader(services, c));
+const targetOf = async (services: Services, c: Context<AppEnv>, readerOf: FleetReaderOf, handle: string): Promise<PersistedAgent | Response> => {
+    const resolved = readableHandle(await resolveFleetHandle(services, handle), await readerOf(c));
     if (resolved.kind === "ambiguous") {
         return c.json(
             { ok: false, message: `\`${handle}\` matches ${resolved.candidates.length} conversations; name one of them.`, candidates: resolved.candidates.map(candidateOf) },
@@ -66,13 +68,13 @@ const once = (services: Pick<Services, "conversations" | "events">, conversation
 
 /** POST /fleet/loop: start repeating a prompt on a conversation, a new one where the ask names none. */
 const startLoop =
-    (services: Services) =>
+    (services: Services, readerOf: FleetReaderOf) =>
     async (c: Context<AppEnv>): Promise<Response> => {
         const ask = await bodyOf(c, LoopAskSchema, `{"prompt": "…", "until": "<command>", "on": "<handle>"}`);
         if (ask instanceof Response) {
             return ask;
         }
-        const entry = ask.on === undefined ? undefined : await targetOf(services, c, ask.on);
+        const entry = ask.on === undefined ? undefined : await targetOf(services, c, readerOf, ask.on);
         if (entry instanceof Response) {
             return entry;
         }
@@ -91,13 +93,13 @@ const startLoop =
 
 /** POST /fleet/loop/stop: make the round in flight the conversation's last. */
 const stopLoopRoute =
-    (services: Services) =>
+    (services: Services, readerOf: FleetReaderOf) =>
     async (c: Context<AppEnv>): Promise<Response> => {
         const body = await bodyOf(c, TargetBodySchema, `{"to": "<handle>"}`);
         if (body instanceof Response) {
             return body;
         }
-        const entry = await targetOf(services, c, body.to);
+        const entry = await targetOf(services, c, readerOf, body.to);
         if (entry instanceof Response) {
             return entry;
         }
@@ -108,13 +110,13 @@ const stopLoopRoute =
 
 /** POST /fleet/continue: carry a conversation on in a fresh session, opened with what its last turn said was left. */
 const continueRoute =
-    (services: Services) =>
+    (services: Services, readerOf: FleetReaderOf) =>
     async (c: Context<AppEnv>): Promise<Response> => {
         const body = await bodyOf(c, TargetBodySchema, `{"to": "<handle>"}`);
         if (body instanceof Response) {
             return body;
         }
-        const entry = await targetOf(services, c, body.to);
+        const entry = await targetOf(services, c, readerOf, body.to);
         if (entry instanceof Response) {
             return entry;
         }
@@ -126,8 +128,18 @@ const continueRoute =
             : c.json({ ok: true, conversationId: entry.id, run: started.id });
     };
 
-export const fleetLoopRawRoutes = defineRawRoutes((services: Services) => ({
-    "POST /fleet/loop": startLoop(services),
-    "POST /fleet/loop/stop": stopLoopRoute(services),
-    "POST /fleet/continue": continueRoute(services),
-}));
+/** The three doors over what `readerOf` lets the caller reach: a turn's own here, or a runner turn's conversation's. */
+export const createFleetLoopWrites = (services: Services, readerOf: FleetReaderOf) => ({
+    loop: startLoop(services, readerOf),
+    stop: stopLoopRoute(services, readerOf),
+    continue: continueRoute(services, readerOf),
+});
+
+export const fleetLoopRawRoutes = defineRawRoutes((services: Services) => {
+    const writes = createFleetLoopWrites(services, (c) => turnReader(services, c));
+    return {
+        "POST /fleet/loop": doneWhere(services, "/loop", writes.loop),
+        "POST /fleet/loop/stop": doneWhere(services, "/loop/stop", writes.stop),
+        "POST /fleet/continue": doneWhere(services, "/continue", writes.continue),
+    };
+});

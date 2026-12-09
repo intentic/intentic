@@ -484,7 +484,7 @@ class TurnFold {
     }
 
     // One SDK message onto its frames; returns true when the message ends the whole stream (a terminal rate_limit
-    // mid-retry). Any message type with no mapping is dropped silently.
+    // mid-retry, a refused credential). Any message type with no mapping is dropped silently.
     async *onMessage(message: SDKMessage): AsyncGenerator<AgentEvent, boolean> {
         const sessionId = (message as { session_id?: string }).session_id;
         if (!this.sessionSent && typeof sessionId === "string" && sessionId !== "") {
@@ -502,8 +502,7 @@ class TurnFold {
                 yield* this.onStreamEvent(message, parent);
                 return false;
             case "assistant":
-                yield* this.onAssistant(message, sessionId, parent);
-                return false;
+                return yield* this.onAssistant(message, sessionId, parent);
             case "user":
                 yield* this.onToolResults(message);
                 return false;
@@ -604,13 +603,18 @@ class TurnFold {
     }
 
     // Tool calls surface here (text and thinking streamed as deltas); a subagent's failure is its Agent call's result, not the turn's.
-    private async *onAssistant(message: SDKAssistantMessage, sessionId: unknown, parent: string | undefined): AsyncGenerator<AgentEvent> {
+    // Returns true when the message ends the whole stream (a refused credential, onFailure).
+    private async *onAssistant(message: SDKAssistantMessage, sessionId: unknown, parent: string | undefined): AsyncGenerator<AgentEvent, boolean> {
         this.tally.take(message.message.id, message.message.usage);
         if (message.error !== undefined) {
-            if (parent === undefined) {
-                yield* isSafeguardRefusal(message) ? this.onFlagged(message) : this.onFailure(message);
+            if (parent !== undefined) {
+                return false;
             }
-            return;
+            if (isSafeguardRefusal(message)) {
+                yield* this.onFlagged(message);
+                return false;
+            }
+            return yield* this.onFailure(message);
         }
         yield* this.showInheritedChecklist();
         const content = message.message.content as ReadonlyArray<{ type: string; id?: string; name?: string; input?: unknown }>;
@@ -620,9 +624,16 @@ class TurnFold {
                 yield* this.onToolUse(call, sessionId, parent);
             }
         }
+        return false;
     }
 
-    private async *onFailure(message: SDKAssistantMessage): AsyncGenerator<AgentEvent> {
+    /* A REFUSED CREDENTIAL ENDS THE STREAM WHERE IT IS SAID (returns true): the CLI is interrupted and closed
+     * (drainSdkMessages), since every request it sends on that token is refused too, and what fixes it is the daemon's
+     * re-mint and re-run (classify-failure.ts, turn/holds/auth-hold.ts), which only a turn that ended can have. Left alone, a CLI
+     * with a background task still alive kept its process open after the refusal, silent, until the stall guard's
+     * fifteen minutes ended the turn as a provider outage, which replaced the refusal's hold and was re-run by nothing:
+     * five hours of work ended failed for a press (2026-12-05, owl-mf86; 2026-12-03 and 2026-12-01 the same). */
+    private async *onFailure(message: SDKAssistantMessage): AsyncGenerator<AgentEvent, boolean> {
         const read = await errorFrame(message, this.args.allowance, this.args.trial);
         // A routed turn sent with no key has no Claude sign-in behind it to renew or reconnect: the key is what is missing.
         const keyless = this.args.routed !== undefined && this.args.routed.authToken.trim() === "" && read.code === "claude-token-refused";
@@ -631,6 +642,7 @@ class TurnFold {
         // The provider's own sentence, which the SDK repeats on exit: a frame may reword it (a rate limit, a trial turn).
         this.failures.report(apiErrorMessage(message));
         yield failure;
+        return read.code === "claude-token-refused";
     }
 
     // The safety classifier stopped the turn: said once, held for a person (classify-failure.ts), and the CLI interrupted, since

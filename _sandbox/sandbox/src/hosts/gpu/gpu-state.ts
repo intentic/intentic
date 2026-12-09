@@ -67,6 +67,9 @@ export const gpuStateText = (gpu: GpuSettings): string =>
 // synchronously and per command.
 let shellsAll = false;
 
+/** Whether the owner gave every agent command the GPU (settings `gpu.shells: "all"`), as last read: a turn is told so. */
+export const gpuShellsAll = (): boolean => shellsAll;
+
 /**
  * What goes in front of an agent's command so that it gets the GPU: nothing, unless the owner chose `gpu.shells: "all"`
  * and this sandbox has a GPU. gpu-run's `--if-available` runs the command either way, without the GPU while GPU work is

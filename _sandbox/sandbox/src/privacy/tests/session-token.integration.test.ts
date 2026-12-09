@@ -20,6 +20,13 @@ test("a signed session reads back exactly, and across a restart of the signer", 
     expect(await sessionTokens(key).verify(token)).toEqual({ provider: "claude", upstream: "https://api.anthropic.com", conversationId: "c-1" });
 });
 
+// A stored Claude account's turn: the account whose current token stands in, and the digest of the token it was given.
+test("a session bound to an account and its turn's token reads back with the binding", async () => {
+    const key = join(dir, "key");
+    const session = { provider: "claude", upstream: "https://api.anthropic.com", conversationId: "c-1", relay: { account: "acct", held: "digest" } };
+    expect(await sessionTokens(key).verify(await sessionTokens(key).sign(session))).toEqual(session);
+});
+
 test("an edited payload, a foreign key and a malformed token are all refused", async () => {
     const signer = sessionTokens(join(dir, "key"));
     const token = await signer.sign({ provider: "claude", upstream: "https://api.anthropic.com" });

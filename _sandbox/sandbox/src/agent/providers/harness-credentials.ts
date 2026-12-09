@@ -2,13 +2,14 @@ import type { AgentProvider } from "@intentic/sandbox-contract/schemas/agent";
 import { endpointIdOf, loopsOf } from "@intentic/sandbox-contract/models/agent-catalog";
 import type { FleetCapacity } from "@intentic/sandbox-contract/models/plan-pools";
 import { providerSpec } from "@intentic/sandbox-contract/models/provider-specs";
-import { ensureFreshToken, replaceRejectedToken } from "./claude/claude-credentials.js";
+import { ensureFreshToken } from "./claude/claude-credentials.js";
 import type { Services } from "../../composition.js";
 import { opt } from "../../opt.js";
 import { claudePickModel, unnamedPlacement } from "./accounts/placement.js";
 import { goneAccountMessage, resolveRoute, type RouteResult } from "./routes/model-routes.js";
 import type { HarnessCredential } from "./agent-request.js";
 import { containerKeyEnv } from "../../seams/sealed-env.js";
+import { anthropicUpstream, isAnthropicApi } from "../../privacy/harness-route.js";
 
 // What authenticates a Claude Code harness turn, per provider. Two mutually exclusive shapes: `claude` carries the
 // account's Anthropic OAuth; other providers carry a translator endpoint, bearer and explicit model. A refusal is a
@@ -31,8 +32,6 @@ export interface TurnAllowance {
 
 export interface HarnessCredentials {
     readonly oauthToken?: string;
-    // Re-mints `oauthToken` mid-turn on refusal; present only alongside a stored account's token.
-    readonly refreshOauthToken?: (context: { readonly signal: AbortSignal }) => Promise<string | undefined>;
     readonly endpoint?: HarnessEndpoint;
     // Which stored account answered; undefined for the container-env or translator-subscription credential.
     readonly account?: string;
@@ -53,6 +52,21 @@ const routedModelEnv = (model: string): Record<string, string> => ({
     CLAUDE_CODE_SUBAGENT_MODEL: model,
 });
 
+// Where a native Claude turn sends: the shield's gateway, else the gateway standing the account's current token in for
+// this one (`relay`), else Anthropic itself. Sent to the relay in Anthropic's place, the CLI is told it still talks to
+// Anthropic's API, since it holds back what it offers only there for any other base URL: measured on CLI 0.3.337, four
+// of its betas (prompt-caching-scope, tool-provenance, thinking-binding-controls, cache-diagnosis) and every
+// first-party-only default. The shield's gateway is left as the CLI reads it, which is how shielded turns have run.
+const claudeBaseEnv = (credential: Extract<HarnessCredential, { readonly kind: "claude-oauth" }>) => {
+    if (credential.gateway !== undefined) {
+        return { ANTHROPIC_BASE_URL: credential.gateway };
+    }
+    if (credential.relay !== undefined) {
+        return { ANTHROPIC_BASE_URL: credential.relay, ...opt("_CLAUDE_CODE_ASSUME_FIRST_PARTY_BASE_URL", isAnthropicApi(anthropicUpstream()) ? "1" : undefined) };
+    }
+    return {};
+};
+
 // What each credential puts in the harness's env. A custom endpoint gets its own bearer and never the subscription OAuth,
 // so it can't leave for a foreign endpoint; `model` only takes effect alongside a custom endpoint.
 const credentialEnv = (credential: HarnessCredential, model: string | undefined): Record<string, string> => {
@@ -65,7 +79,7 @@ const credentialEnv = (credential: HarnessCredential, model: string | undefined)
                 ...(model !== undefined ? routedModelEnv(model) : {}),
             };
         case "claude-oauth":
-            return { CLAUDE_CODE_OAUTH_TOKEN: credential.token, ...(credential.gateway !== undefined ? { ANTHROPIC_BASE_URL: credential.gateway } : {}) };
+            return { CLAUDE_CODE_OAUTH_TOKEN: credential.token, ...claudeBaseEnv(credential) };
         // The container's own key, handed over by name: the daemon's environment no longer holds it (sealed-env.ts).
         case "container":
             return { ...containerKeyEnv("claude"), ...(credential.gateway !== undefined ? { ANTHROPIC_BASE_URL: credential.gateway } : {}) };
@@ -122,9 +136,9 @@ export const harnessEnv = (
 });
 
 // The resolver's answer as the credential a harness request carries: a routed endpoint (the trial is its own kind), a
-// stored account's token with its refresher, or nothing, which leaves the container's own env to authenticate.
+// stored account's token, or nothing, which leaves the container's own env to authenticate.
 export const harnessCredentialOf = (credentials: HarnessCredentials): HarnessCredential => {
-    const { endpoint, oauthToken, refreshOauthToken, allowance, trial } = credentials;
+    const { endpoint, oauthToken, allowance, trial } = credentials;
     if (endpoint !== undefined) {
         return trial === true
             ? { kind: "trial", baseUrl: endpoint.baseUrl, authToken: endpoint.authToken }
@@ -133,7 +147,7 @@ export const harnessCredentialOf = (credentials: HarnessCredentials): HarnessCre
     if (oauthToken === undefined) {
         return { kind: "container" };
     }
-    return { kind: "claude-oauth", token: oauthToken, ...(refreshOauthToken !== undefined ? { refresh: refreshOauthToken } : {}) };
+    return { kind: "claude-oauth", token: oauthToken };
 };
 
 export type HarnessCredentialsResult =
@@ -277,19 +291,7 @@ export const resolveHarnessCredentials = async (
     if (oauthToken === undefined) {
         return { ok: true, credentials: {} };
     }
-    // Lets the CLI re-mint the token on a 401, once it asks (it does not today: claude-code-runner.ts OauthRecoveryOptions);
-    // `current` tracks it so another turn's rotation is adopted.
-    let current: string | undefined = oauthToken;
-    const refreshOauthToken = async (): Promise<string | undefined> => {
-        if (current === undefined || accountId === undefined) {
-            return undefined;
-        }
-        const replacement = await replaceRejectedToken(services.claudeStore, accountId, current).catch((error: unknown) => {
-            services.logger.warn({ err: error, account: accountId }, "claude mid-turn token refresh failed");
-            return undefined;
-        });
-        current = replacement;
-        return replacement;
-    };
-    return { ok: true, credentials: { oauthToken, refreshOauthToken, ...(accountId !== undefined ? { account: accountId } : {}) } };
+    // A rotation mid-turn never refuses it: the gateway sends the account's current token in place of this one
+    // (privacy/harness-route.ts), and asks for a replacement once the API refuses it.
+    return { ok: true, credentials: { oauthToken, ...(accountId !== undefined ? { account: accountId } : {}) } };
 };

@@ -7,7 +7,8 @@ flowchart LR
     machine["intentic-machine<br/>screenshot, device, apps tools"] --> desktop(["desktop()"])
     sandbox["sandbox daemon<br/>its own virtual desktop"] --> desktop
     smoke["desktop-smoke-windows"] --> desktop
-    desktop -->|"Windows"| ps["PowerShell calling user32"]
+    desktop -->|"Windows screen"| launch["intentic-launch.exe<br/>shipped beside the agent"]
+    desktop -->|"Windows input, windows, controls"| ps["PowerShell calling user32"]
     desktop -->|"Linux X11"| x11["xdotool, wmctrl, xclip"]
     desktop -->|"Linux Wayland"| wl["Remote Desktop portal over D-Bus,<br/>wtype, ydotool, sway IPC"]
     desktop -->|"macOS; Linux elements; opt-in anywhere"| cua["cua-driver over MCP stdio"]
@@ -31,6 +32,13 @@ flowchart LR
   150% reads as 2560×1440 and only its top-left part is ever captured. Only per-monitor v2, no older fallback: the
   system-wide `SetProcessDPIAware` reads a mixed-DPI desk wrong in a new way, and Defender rejected the script that
   carried both beside a screen copy (2026-10-05, on a 4K-at-150% monitor beside a 1920×1200 one).
+- A Windows screenshot runs no script (`windows/native-capture.ts`). Defender's script scanner refuses the PowerShell
+  capture (Add-Type beside `CopyFromScreen`) as malware ("This script contains malicious content"), and still did on
+  2026-12-08. So the screen, the virtual desktop's size and the monitor list are read by `intentic-launch.exe`
+  ([win-launcher](../win-launcher)), which ships signed beside the agent and makes the same GDI calls itself. Without
+  a launcher that can capture (none beside the agent, or one older than it), a screenshot fails saying so and how to
+  get one; since 2026-12-08 it no longer falls back to the script, which on a stock Windows 11 only ever ended in that
+  refusal. The size and monitor scripts, which the scanner lets through, remain the fallback for an older launcher.
 - `elements()` reads a window's controls through UI Automation (`windows/elements-windows.ts`, Windows only): one cache request
   over the whole subtree, from a C# helper PowerShell compiles, under a second for a VS Code window of 1330 controls.
   Chromium and Electron windows build their tree only once asked, so a bare first read is read again. An element is
@@ -171,6 +179,7 @@ flowchart LR
 - [src/types.ts](src/types.ts) — the `Desktop` interface and the coordinate model.
 - [src/windows/input-windows.ts](src/windows/input-windows.ts) — pointer and keyboard through user32 from PowerShell.
 - [src/frames.ts](src/frames.ts) — screenshots as frames: fitting, ids, and mapping points back to the desktop.
+- [src/windows/native-capture.ts](src/windows/native-capture.ts) — the Windows screen, its size and monitors through `intentic-launch.exe`.
 - [src/windows/elements-windows.ts](src/windows/elements-windows.ts) — a window's controls through UI Automation.
 - [src/windows/notice-windows.ts](src/windows/notice-windows.ts) — the on-screen notice and its hotkey.
 - [src/linux/input-linux.ts](src/linux/input-linux.ts) — Linux input: xdotool on X11; the portal, wtype or ydotool on Wayland.

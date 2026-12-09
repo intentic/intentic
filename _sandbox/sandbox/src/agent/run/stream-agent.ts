@@ -24,7 +24,7 @@ import { startDomainAnchor } from "../../conversations/worktrees/domain-anchor.j
 import { authRootOf } from "../../state-paths.js";
 import { linkSkillsIntoHome } from "../../store/skills/home-skill-links.js";
 import { type PersistedAgent, worktreeOf } from "../../conversations/registry/agents-store.js";
-import { holdAccount } from "../providers/claude/claude-credentials.js";
+import { holdToken, servedFor } from "../providers/claude/claude-relay.js";
 import { ensureComposedWorktree } from "../context/conversation-context.js";
 import { childRerunHorizonMs } from "../subagents/child-records.js";
 import { settleLandingInBackground, versionMainTree } from "../../conversations/land/version-landed.js";
@@ -58,6 +58,7 @@ import { keepableOf, keptWarmOf, noteKeepable } from "./turn/cache-keepwarm.js";
 import { beginPulse, endPulse, pulseFrame } from "./turn/turn-pulse.js";
 import { dispatchSettled } from "./settle/runner-settlement.js";
 import { unbooked } from "../../runners/held-turns/remote-failure.js";
+import { mirrorOpensOnParent } from "./placement/runner-child-note.js";
 import { editorContextNote } from "./turn/turn-interactions.js";
 import { withRuntimeHistory } from "../../sessions/vocabulary/runtime-history.js";
 import { handoffStateNote } from "../prompt/handoff-state.js";
@@ -207,7 +208,10 @@ const placementOf = (
             services,
             { conversationId: id, snapshot, runner, signal },
             {
-                compose: () => ensureComposedWorktree(services, input, id, input.worktreeBase, entersNamespace(input), { mirror: true }),
+                // A spawned child opens on its parent's current work, as a local one does, only on a runner that pins
+                // its turn there; any other runner would rebase it onto its own main line (runner-child-note.ts).
+                compose: () =>
+                    ensureComposedWorktree(services, input, id, input.worktreeBase, entersNamespace(input), { mirror: true, fromParent: mirrorOpensOnParent(services, id, runner) }),
                 // A failed turn is carried on by this sandbox, never the runner, and the turn is settled here too (runner-settlement.ts).
                 dispatch: (worktree) => dispatchSettled(services, { ...input, conversationId: id }, runner, worktree, signal),
             },
@@ -835,7 +839,9 @@ const classified = async (services: Services, raw: ErrorFrame, turn: TurnState):
             carriedOff: turn.carriedOff,
             keptHandoff: turn.keptHandoff,
             door: turn.door,
-            remint: turn.remint,
+            // The token the turn's requests last went with, not the one it started on: the gateway sends the account's
+            // current token in its place (claude-relay.ts), so a refusal after a rotation refused that one.
+            remint: turn.remint === undefined ? undefined : { ...turn.remint, refusedToken: servedFor(turn.remint.refusedToken) },
             limitReset: readings.limitReset,
             outage,
             standing: frames.verification.standing(),
@@ -892,9 +898,10 @@ const announceRuntime = (services: Services, turn: TurnState, run: LiveRun | und
     );
 };
 
-// Account refresh waits for this runtime's gap. Execution ownership lives in the outer preparation scope, not here:
-// that scope also closes on preflight/planning failure and generator return before a runtime ever starts.
-const holdTurn = (account: string | undefined): (() => void) => (account !== undefined ? holdAccount(account) : () => {});
+// A stored Claude account's token is stood in for by the account's current one while the turn runs
+// (privacy/gateway/current-credential.ts). Execution ownership lives in the outer preparation scope, not here: that
+// scope also closes on preflight/planning failure and generator return before a runtime ever starts.
+const holdTurn = (credential: AgentRequest["credential"]): (() => void) => (credential.kind === "claude-oauth" ? holdToken(credential.token) : () => {});
 
 // One agent turn's body, on the main tree or inside an isolated worktree; the cwd override is the one binding point
 // every adapter and session store follows. Prepared and planned, then every frame through the pipeline (suppressed if
@@ -969,7 +976,7 @@ async function* runPreparedTurn(
     record({ type: "turn.started", content: input.prompt.slice(0, 2_000) });
     const startedAt = Date.now();
     announceRuntime(services, state, run, startedAt);
-    const release = holdTurn(account);
+    const release = holdTurn(request.credential);
     // The prefix this turn's requests were built from, as the CLI announced it; what a cache refresh must match.
     let fingerprint: PromptFingerprint | undefined;
     try {

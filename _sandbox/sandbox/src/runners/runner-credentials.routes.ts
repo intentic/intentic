@@ -6,7 +6,7 @@ import {
     runnerTranslatorPath,
 } from "@intentic/sandbox-contract/protocol/doors/runner-protocol";
 import type { Context } from "hono";
-import { holdAccount, replaceRejectedToken } from "../agent/providers/claude/claude-credentials.js";
+import { replaceRejectedToken } from "../agent/providers/claude/claude-credentials.js";
 import type { Services } from "../composition.js";
 import type { HarnessCredentialsResult } from "../agent/providers/harness-credentials.js";
 import { bearerPeer } from "../peers/peer-store.js";
@@ -22,7 +22,8 @@ export { toRunnerCredential } from "../sandboxes/credential-lending.js";
 
 // A runner's turns spend this sandbox's model providers through three bearer-authenticated routes:
 // POST /system/runners/credentials: resolves one turn's credential, stripped to what may travel.
-// POST /system/runners/credentials/refresh: re-mints a rejected access token against the local store.
+// POST /system/runners/credentials/refresh: answers a rejected access token with its successor (adopting a rotation that
+// already happened, else re-minting), which the runner's gateway then sends in its place.
 // ALL /system/runners/translator/*: proxies the loopback translator so its local bearer never leaves.
 // POST /system/runners/wake: says a runner's own wake (a watch, a job) here, so the turn it starts is this sandbox's.
 // Never travels: refresh tokens, the translator's local bearer, or the per-model allowance (reads parent-local state).
@@ -60,9 +61,9 @@ const createRunnerCredentialsRoute =
             "runner: credential resolved for a remote turn",
         );
         const answer = toRunnerCredential(resolved, services.config.translator.url, services.config.claudeCodeOauthToken);
-        // A stored account's token is held here while the runner's turn holds it there (runners/ownership/account-holds.ts).
+        // What a turn refused there was holding, for the auth re-run to supersede (runners/ownership/account-holds.ts).
         if (answer.ok && answer.kind === "oauth" && answer.account !== undefined) {
-            lentToRunner(runner, answer.account, answer.accessToken, holdAccount);
+            lentToRunner(runner, answer.account, answer.accessToken);
         }
         return c.json(answer);
     };
@@ -83,7 +84,7 @@ const createRunnerCredentialRefreshRoute =
             return undefined;
         });
         if (accessToken !== undefined) {
-            lentToRunner(runner, body.data.account, accessToken, holdAccount);
+            lentToRunner(runner, body.data.account, accessToken);
         }
         return c.json(accessToken !== undefined ? { accessToken } : {});
     };

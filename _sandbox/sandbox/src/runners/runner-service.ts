@@ -70,7 +70,7 @@ async function* narrated(run: (say: SyncSay) => Promise<void>): AsyncGenerator<R
 
 // Translates a dispatched turn into this daemon's AgentTurn; an unknown provider/harness or an escaping attachment path
 // is refused, not thrown.
-const turnOf = (input: RunnerTurn): { turn?: AgentTurn; refusal?: string } => {
+export const turnOf = (input: RunnerTurn): { turn?: AgentTurn; refusal?: string } => {
     const provider = AgentProviderSchema.safeParse(input.provider);
     const harness = AgentHarnessSchema.safeParse(input.harness);
     if (!provider.success || !harness.success) {
@@ -94,6 +94,10 @@ const turnOf = (input: RunnerTurn): { turn?: AgentTurn; refusal?: string } => {
             ...(input.account !== undefined ? { account: input.account } : {}),
             ...(input.sessionId !== undefined ? { sessionId: input.sessionId } : {}),
             ...(input.attachments !== undefined && input.attachments.length > 0 ? { attachments: input.attachments.map((file) => file.path) } : {}),
+            // A spawned child's branch, kept by the parent on its own parent's newest work: opened as it came and pinned
+            // there (worktree-placement.ts), never rebased onto this runner's main line, which that work may not stand on
+            // yet (`pinned-turns`).
+            ...opt("worktreeBase", input.worktreeBase?.length === 0 ? undefined : input.worktreeBase),
         },
     };
 };

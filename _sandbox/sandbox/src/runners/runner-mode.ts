@@ -6,7 +6,7 @@ import { startRunnerLink } from "./runner-link.js";
 import type { RunnerCardStops } from "./live/runner-live-wiring.js";
 import { parentUplink } from "./uplink/parent-uplink.js";
 import { parentWake } from "./ownership/wake.js";
-import { parentFleetRead } from "./fleet/parent-fleet.js";
+import { parentFleetCall } from "./fleet/parent-fleet.js";
 import { parentSubagentCall } from "./fleet/parent-subagents.js";
 import { seedRunnerPresentation } from "./naming/runner-presentation.js";
 import { filePresentationStore } from "../system/presentation/presentation-store.js";
@@ -50,11 +50,11 @@ export const startRunnerMode = async (services: Services, env: RunnerModeEnv | u
     );
     // Before the link, so the very first dispatched turn already resolves against the origin's providers.
     // And the owner of every conversation it runs: its own wakes go there (runners/ownership/wake.ts).
-    // Its turns' fleet reads go there too: the parent holds every conversation's record (runners/fleet/parent-fleet.ts).
+    // Its turns' fleet reads and writes go there too: the parent holds every conversation's record (runners/fleet/parent-fleet.ts).
     services.runnerParent.current = {
         ...parentCredentialSource(identity, services.logger),
         wake: parentWake(identity, services.logger),
-        fleet: parentFleetRead(identity),
+        fleet: parentFleetCall(identity),
         // And the subagents its turns supervise are the parent's: spawned, placed, supervised and landed there.
         subagents: parentSubagentCall(identity),
     };

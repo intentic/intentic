@@ -705,6 +705,10 @@ flowchart LR
 - A Claude SDK exit that repeats an already reported refusal keeps that refusal's classification and recovery hold
   (`agent/run/harness/sdk-failure-stream.ts`). A rotated OAuth token is renewed and the interrupted turn resumes
   automatically; a different failure still surfaces, and a credential that cannot be renewed asks for reconnection.
+  Rotation itself no longer interrupts a turn (2026-12-08): the CLI keeps the access token it started with, so every
+  turn on a stored Claude account, the shield on or off and on a runner too, sends through the privacy gateway, which
+  sends the account's current token in its place and asks once for a successor when the provider refuses it
+  (`privacy/gateway/current-credential.ts`). Rotation runs half an hour before expiry and waits for no turn.
 - What a runtime's in-process extensions put on screen reaches the chat through the contract's agent UI lane (a
   status entry, a notice). Pi's extension UI (`runtimes/pi/pi-extension-ui.ts`): `notify` is a notice, `setStatus` and
   `setWidget` are status entries, and `select`, `confirm` and `input` park on the same question card Codex's questions
@@ -1294,9 +1298,16 @@ flowchart LR
   `system/resources/queue/quiet-lane.ts` reads the gate's holder and waiters off /proc when that answer is written, and
   `agent/subagents/quiet-lane-words.ts` words them. Cargo starts through `heavy-launch.cjs`, which picks its jobs and test
   threads from the room it was given. `memory-room` never starts a command below a person's turn's room: it holds it to
-  its ceiling and then exits 75. (2026-11-22) The room socket prices a queued command at least at what the same command
-  (`@intentic/constants` `heavy/command-peaks.mjs`) took at its peak lately, plus 15%, capped at the sandbox's limit:
-  `system/resources/queue/peak-watch.ts` measures the process tree queue-run's pid leads from its exec to its exit, and
+  its ceiling and then exits 75. (2026-12-08) Above it, short of its price, one rule decides (`heavy/memory-floor.mjs`
+  `shortDecision`, applied by the room socket, which answers `decision`): it holds while waiting helps, that is while
+  heavy work the budget admitted is still running (`room-wait-queue.ts` `runningWork`, by pid, kept past its
+  reservation), reserved, or the shortage eases, up to its ceiling; it starts short only a command priced by its rule,
+  and that start's price is claimed in the ledger; a command measured to take more than is free is not started (exit
+  75) and is told to run with fewer jobs or threads, narrower, or elsewhere. (2026-11-22) The room socket prices a
+  queued command at least at what the same command (`@intentic/constants` `heavy/command-peaks.mjs`, whose cargo words
+  keep an explicit `-j` and `--test-threads`) took at its peak lately, plus 15%, capped at the sandbox's limit:
+  `system/resources/queue/peak-watch.ts` measures the process tree queue-run's pid leads from its exec to its exit
+  (resident and swapped), and
   `system/resources/queue/command-peaks.ts` keeps each command's last five peaks within two weeks, 300 commands at most,
   in `/history/command-peaks.json`. `memory-room` names the price and the peak behind it on its wait line. (2026-11-25)
   An agent's line that grew heavy WITHOUT the queue (a script, a binary run by path, which no rule or shim names) is
@@ -1640,8 +1651,11 @@ flowchart LR
   (`INTENTIC_GPU_LIBRARY_PATH`), the entrypoint and `bootstrap/daemon-env.ts` take them off any path an older engine
   still sets, and a command gets the GPU through `gpu-run <command…>` (`bin/gpu-run`): the same device and libraries,
   unthrottled, with no wall limit unless `--timeout` or settings `gpu.timeoutMinutes` sets one. Settings `gpu.shells:
-  "all"` gives it to every agent command instead (`gpu-run --if-available` in front of each line,
-  `agent/tools/agent-terminals.ts`; Claude Code turns only). The first fresh GPU reset the host reports pauses GPU work
+  "all"` gives it to every agent command instead (`gpu-run --if-available` in front of each line the terminal panel
+  runs, `agent/tools/agent-terminals.ts`, whichever loop sent it), so on WSL each carries the driver's libraries on its
+  `LD_LIBRARY_PATH` while the owner's own terminal does not; a turn there is told so, and `gpu-run --cpu -- <command>`
+  runs one command off the GPU again (2026-12-08: shinobi-society's agents, under "all", typed `env -u
+  LD_LIBRARY_PATH` before the tests that must render on the CPU). The first fresh GPU reset the host reports pauses GPU work
   (`gpu.pausedFor`, written by `hosts/gpu/host-crashes.ts`): gpu-run refuses with the event's words, the Overview's Host
   GPU row and the attention list say so, and only the owner's resume clears it. gpu-run reads what it needs from
   `/run/intentic/gpu-state` (`hosts/gpu/gpu-state.ts`, rewritten on every settings write), and refuses browser flags
@@ -1860,7 +1874,9 @@ flowchart LR
   sandbox from before has an off policy written down at boot, `settings/earlier-defaults-step.ts`) keeps
   personal data from model providers the owner does not trust. Every runtime whose model requests go to a base URL the daemon names (the Claude Code loop for
   every provider, Codex, OpenCode's Grok and Gemini) is pointed at one gateway route, `ALL /privacy/gateway/<session>/*`,
-  whose signed session names the provider and the only upstream it forwards to (`privacy/gateway/`). For an untrusted
+  whose signed session names the provider and the only upstream it forwards to (`privacy/gateway/`). A stored Claude
+  account's turn is pointed there with the shield off too, its session bound to the account and its token's digest,
+  for the account's current token to go in place of the one the CLI started with while that turn runs. For an untrusted
   provider it replaces what the detectors ([`@intentic/privacy-detect`](../privacy-detect)), the vault of known values and, with the `privacy` image
   pack, a local name model find with tokens like `⟦PERSON_3⟧`, and restores them in the answer as it streams back, so
   the agent's tools run on real values while the provider reads tokens. What the model wrote itself (its replies and
@@ -2050,9 +2066,16 @@ nothing.
 New MCP text is cleaned before entering model history, using
 [output-cleaners](../output-cleaners/README.md). Claude composes masking, cleaning and outside-content
 wrapping in its PostToolUse callback. Other runtimes use the MCP door; browser and device bridges use
-the same rule. Claude's bridges defer cleaning to its callback so a result is measured once.
+the same rule. Claude's bridges defer cleaning to its callback so a result is measured once, except a
+result over 48,000 characters (`MCP_RESULT_CHARS`): the CLI saves such a result to a file of its own
+before any hook runs, so the bridge cuts it and the callback leaves a cut result alone.
 Earlier history is never rewritten. The `outputCleaners` off switch and `outputHoldout` control apply,
-and the Savings view reads the `mcp` stage from the existing filter ledger.
+and the Savings view reads the `mcp` stage from the existing filter ledger. No arm and no cleaner set,
+`off` included, hands over more than 48,000 characters of one result's text: past that, its head and
+tail are kept with the `retrieve-output` command for the whole. A turn whose profile lowers the CLI's
+`MAX_MCP_OUTPUT_TOKENS` for a small window gets a ceiling of 1.92 characters per token of it instead
+(9,436 for a lean turn on 32,768 tokens; `profile-loop.ts turnResultCharsOf`), which its bridge and
+`wait` cut to.
 
 Text above 16,384 characters gets deduplication and a head/tail cap. Snapshots use a higher
 49,152-character trigger, preserve refs at both ends and point to `browser_find` for omitted nodes.
@@ -2062,9 +2085,13 @@ command. The normal raw-output retention applies. Images, non-text blocks, Bash 
 own HTTP transport are passed through; their stream is not rewritten. Direct external MCP URLs in
 other runtimes also bypass the daemon door. Claude’s callback still covers these tools.
 
-Subagent `wait` bounds each child's report separately at 12,000 characters before serializing its
-answer, with a file handle for the full report. Its status, verification and landing fields stay
-structured. It accepts Claude's `agentId` as well as the spawning call's id. A helper resumed with `SendMessage` runs
+Subagent `wait` bounds each child's report separately at 12,000 characters, with a file handle for the
+full report, and all of them together so the whole answer stays under 48,000 characters (or the turn's
+smaller ceiling, above): the room the
+other fields leave is shared among the reports, the short ones kept whole
+(`agent/subagents/waiting/report-bound.ts`). Its status, verification, landing and result fields stay
+structured and are never cut; an answer too long even without its reports keeps its short fields and
+names the rest, and the file holding the whole answer, in `cut`. It accepts Claude's `agentId` as well as the spawning call's id. A helper resumed with `SendMessage` runs
 again under the same record, so `wait` blocks until the resumed run ends and returns its report. Explicit `targets` may mix
 child ids and background command ids; the answer includes children in `agents` and commands in `jobs`, returning early
 for trouble. Waits shorter than five seconds are clamped to five seconds. On one command, `until` may be a regular

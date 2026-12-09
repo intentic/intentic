@@ -4,7 +4,7 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { packageRoot } from "@intentic/constants/node";
 import { GpuSettingsSchema } from "@intentic/sandbox-contract/schemas/settings";
-import { GPU_RUN_BIN, gpuShellPrefix, writeGpuState } from "./gpu-state.js";
+import { forgetGpuLibraryPath, GPU_RUN_BIN, gpuShellPrefix, WSL_GPU_LIBRARY_PATH, writeGpuState } from "./gpu-state.js";
 
 // bin/gpu-run as the image installs it, run against a stand-in for the GPU: a file where its device node would be and a
 // folder where WSL mounts the driver libraries. Nothing here touches a real GPU.
@@ -26,22 +26,22 @@ const machine = (withGpu: boolean, manifests: readonly string[] = []) => {
         writeFileSync(dxg, "");
     }
     const state = join(root, "gpu-state");
-    const run = (args: readonly string[], env: Record<string, string> = {}) => {
-        const result = spawnSync("bash", [GPU_RUN, ...args], {
-            encoding: "utf8",
-            env: {
-                PATH: process.env["PATH"] ?? "",
-                INTENTIC_GPU_DEVICES: dxg,
-                INTENTIC_GPU_LIBRARY_PATH: libs,
-                INTENTIC_GPU_STATE: state,
-                INTENTIC_VULKAN_ICD_DIRS: icds,
-                ...env,
-            },
-        });
+    const base = {
+        PATH: process.env["PATH"] ?? "",
+        INTENTIC_GPU_DEVICES: dxg,
+        INTENTIC_GPU_LIBRARY_PATH: libs,
+        INTENTIC_GPU_STATE: state,
+        INTENTIC_VULKAN_ICD_DIRS: icds,
+    };
+    const spawn = (argv: readonly string[], env: Record<string, string | undefined>) => {
+        const result = spawnSync(argv[0] ?? "bash", argv.slice(1), { encoding: "utf8", env: { ...base, ...env } });
         return { code: result.status, stdout: result.stdout, stderr: result.stderr };
     };
+    const run = (args: readonly string[], env: Record<string, string> = {}) => spawn(["bash", GPU_RUN, ...args], env);
+    // A whole shell line, as a terminal pane runs an agent's: the environment given whole, the stand-in's paths added.
+    const line = (text: string, env: Record<string, string | undefined>) => spawn(["bash", "-c", text], env);
     const settle = (over: Partial<typeof gpu>): void => writeGpuState({ ...gpu, ...over }, (message) => expect(message).toBe(""), state);
-    return { run, settle, libs, icds };
+    return { run, line, settle, libs, icds };
 };
 
 const printLibraryPath = ["sh", "-c", 'printf "%s|%s" "${LD_LIBRARY_PATH:-}" "${INTENTIC_GPU_RUN:-}"'];
@@ -104,6 +104,35 @@ test("the daemon puts gpu-run in front of every agent command only in `all` mode
     expect(gpuShellPrefix(() => true)).toBe("");
 });
 
+// rog, 2026-12-08: shinobi-society's agents saw /usr/lib/wsl/lib on every command while its owner's terminal had no
+// LD_LIBRARY_PATH at all. The container's environment as an older engine hands it over (the WSL libraries on the path),
+// cleaned the way the entrypoint and the daemon clean it, then an agent's line built as agent-terminals.ts builds it.
+test("on a WSL GPU sandbox an agent's command gets the driver libraries only through gpu-run, or with gpu.shells all", () => {
+    const { run, line, settle, libs } = machine(true);
+    const daemon: NodeJS.ProcessEnv = { LD_LIBRARY_PATH: `${WSL_GPU_LIBRARY_PATH}:/opt/own`, INTENTIC_GPU_LIBRARY_PATH: libs };
+    expect(forgetGpuLibraryPath(daemon)).toBe(true);
+    const env = { LD_LIBRARY_PATH: daemon["LD_LIBRARY_PATH"], INTENTIC_GPU_LIBRARY_PATH: daemon["INTENTIC_GPU_LIBRARY_PATH"] };
+    const print = `sh -c 'printf "%s|%s" "\${LD_LIBRARY_PATH:-}" "\${INTENTIC_GPU_RUN:-}"'`;
+    const agentLine = (command: string): string => `${gpuShellPrefix(() => true).replace(GPU_RUN_BIN, `bash ${GPU_RUN}`)}${command}`;
+    const gpuRun = `bash ${GPU_RUN}`;
+
+    // on-request, the default: nothing in front, so no GPU, unless the command itself asks through gpu-run.
+    settle({ shells: "on-request" });
+    expect(line(agentLine(print), env)).toEqual({ code: 0, stdout: "/opt/own|", stderr: "" });
+    expect(line(agentLine(`${gpuRun} -- ${print}`), env).stdout).toBe(`${libs}:/opt/own|1`);
+    expect(run(["--status"]).stdout).toContain("agent commands: on-request (only what runs through gpu-run;");
+    // all: every agent command has it, and `gpu-run --cpu` takes it back for one.
+    settle({ shells: "all" });
+    expect(line(agentLine(print), env).stdout).toBe(`${libs}:/opt/own|1`);
+    expect(line(agentLine(`${gpuRun} --cpu -- ${print}`), env).stdout).toBe("/opt/own|");
+    expect(run(["--status"]).stdout).toContain("agent commands: all, so every command an agent runs gets this GPU as if through gpu-run");
+    // A pause holds in both modes: an agent command runs without the GPU, and asking for it is refused.
+    settle({ shells: "all", pausedFor: "rog reported a GPU reset" });
+    expect(line(agentLine(print), env).stdout).toBe("/opt/own|");
+    expect(line(agentLine(`${gpuRun} -- ${print}`), env).code).toBe(75);
+    settle({ shells: "on-request" });
+});
+
 // The entrypoint evaluates `gpu-run --software-env` for the whole container (docker-entrypoint.sh): the variables as
 // they reach a process outside gpu-run, then inside it.
 const printRendering = ["sh", "-c", 'printf "%s|%s|%s|%s" "${LIBGL_ALWAYS_SOFTWARE:-}" "${GALLIUM_DRIVER:-}" "${VK_DRIVER_FILES:-}" "${VK_ICD_FILENAMES:-}"'];
@@ -131,6 +160,25 @@ test("every other command is pinned to software rendering, and gpu-run takes bac
     // With the GPU paused, --if-available runs the command as it is: pinned.
     settle({ pausedFor: "a GPU reset" });
     expect(run(["--if-available", "--", ...printRendering], pins).stdout).toBe(`1|llvmpipe|${lavapipe}|${lavapipe}`);
+});
+
+// Settings gpu.shells "all": what --if-available took for every agent command, --cpu gives back for one.
+test("--cpu takes the driver libraries off the path and puts back each pin nothing else set, with or without a GPU", () => {
+    const { run, icds, libs } = machine(true, ["lvp_icd.x86_64.json", "dzn_icd.x86_64.json"]);
+    const lavapipe = join(icds, "lvp_icd.x86_64.json");
+    const pins = exportsOf(run(["--software-env"]).stdout);
+    const both = ["sh", "-c", 'printf "%s|%s|%s|%s|%s|%s" "${LD_LIBRARY_PATH:-}" "${INTENTIC_GPU_RUN:-}" "${LIBGL_ALWAYS_SOFTWARE:-}" "${GALLIUM_DRIVER:-}" "${VK_DRIVER_FILES:-}" "${INTENTIC_SOFTWARE_RENDERING:-}"'];
+    // Inside an --if-available run: the libraries first on the path, the mark set, the pins gone.
+    expect(run(["--if-available", "--", "bash", GPU_RUN, "--cpu", "--", ...both], { ...pins, LD_LIBRARY_PATH: "/opt/own" }).stdout).toBe(
+        `/opt/own||1|llvmpipe|${lavapipe}|LIBGL_ALWAYS_SOFTWARE GALLIUM_DRIVER VK_DRIVER_FILES VK_ICD_FILENAMES`,
+    );
+    // WSL's own place, trailing slash and all, comes off too; a pin someone set stays theirs.
+    expect(run(["--cpu", "--", ...both], { LD_LIBRARY_PATH: `${libs}/:/usr/lib/wsl/lib`, GALLIUM_DRIVER: "softpipe", INTENTIC_GPU_RUN: "1" }).stdout).toBe(
+        `||1|softpipe|${lavapipe}|LIBGL_ALWAYS_SOFTWARE VK_DRIVER_FILES VK_ICD_FILENAMES`,
+    );
+    // Outside gpu-run there is nothing to undo, and no GPU or a pause never refuses it.
+    expect(run(["--cpu", "--", ...both], pins).stdout).toBe(`||1|llvmpipe|${lavapipe}|${pins["INTENTIC_SOFTWARE_RENDERING"] ?? ""}`);
+    expect(machine(false).run(["--cpu", "--", "true"]).code).toBe(0);
 });
 
 test("a value the image or the project already sets is left out of the pins, and with no lavapipe Vulkan is left unpinned", () => {

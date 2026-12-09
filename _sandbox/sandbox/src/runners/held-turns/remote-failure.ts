@@ -4,6 +4,7 @@ import type { ConversationActors } from "../../conversations/actor/conversation-
 import { remintEarned, type RoutedTurn } from "../../seams/turn-starter.js";
 import { opt } from "../../opt.js";
 import { lastLentToRunner } from "../ownership/account-holds.js";
+import type { RunnerClient } from "../runner-peer.js";
 
 /* WHO CARRIES A RUNNER'S FAILED TURN ON: this sandbox, never the runner. A failure frame says `autoResume: "scheduled"`
    when the daemon that classified it booked a re-run in its own resume pass. A runner's frame said so of the runner's own
@@ -14,16 +15,28 @@ import { lastLentToRunner } from "../ownership/account-holds.js";
 
    Now a runner books nothing for a dispatched turn (stream-agent.ts, runner mode), and this sandbox decides here, where
    the frame arrives. A Claude token the runner was refused on is this sandbox's to renew: the turn is held for the same
-   re-mint and re-run a local one gets (turn-resume.ts, the `auth` rung), and the re-run is dispatched to the runner again
+   re-mint and re-run a local one gets (agent/run/turn/holds/auth-hold.ts), and the re-run is dispatched to the runner again
    with a freshly resolved credential. Any other booking a runner claims (an older runner still books its own) is
-   offered for a press instead, since nothing here holds it. */
+   offered for a press instead, since nothing here holds it.
+
+   The refused run is ended on the runner as the refusal arrives: it can do nothing more on that token, and the re-run
+   waits for it to be over. Left to end by itself, a runner whose CLI held itself open for its background work after the
+   refusal kept the conversation busy for fifteen silent minutes, until its stall guard ended it (2026-12-08,
+   sub-noodle-tkpu on omen). */
 
 type ErrorFrame = Extract<AgentEvent, { kind: "error" }>;
 
 export interface RemoteFailureDeps {
     readonly conversations: Pick<ConversationActors, "send">;
     readonly logger: Pick<Logger, "info">;
+    readonly runnerHub: { readonly client: (id: string) => Pick<RunnerClient, "interrupt"> | undefined };
 }
+
+// Over a link that is up only: a stop owed for later (runner-relay.ts stopRemoteTurn) could land on the re-run itself.
+const endRefusedRun = (deps: RemoteFailureDeps, runnerId: string, conversationId: string): void => {
+    // allow(silent-catch): a runner that cannot take it still ends the turn by itself, only later, and the re-run waits.
+    void deps.runnerHub.client(runnerId)?.interrupt({ conversationId }).catch(() => undefined);
+};
 
 // The frames that mean the provider answered, so a re-run knows its session holds the turn's own words.
 const ANSWERS: ReadonlySet<AgentEvent["kind"]> = new Set(["delta", "thinking", "tool_call"]);
@@ -62,6 +75,7 @@ const failureHere = (
             },
         });
         deps.logger.info({ conversationId, runner: runnerId, account }, "runner turn refused its borrowed Claude token: held here for a re-mint and a re-run on the runner");
+        endRefusedRun(deps, runnerId, conversationId);
         const { nextAt: _nextAt, ...rest } = frame;
         return { ...rest, autoResume: "scheduled" };
     }

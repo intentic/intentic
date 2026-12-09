@@ -274,7 +274,8 @@ describe("tending a hold", () => {
         });
         // Only the card seam the permission gate needs: nothing the turn did (a rebase, its notes) runs again.
         expect(request?.hooks).toEqual({ cards: CARDS });
-        expect(request?.credential).toEqual({ kind: "claude-oauth", token: "fresh-acct" });
+        // Through the gateway, which sends the account's current token in place of this one (current-credential.ts).
+        expect(request?.credential).toEqual({ kind: "claude-oauth", token: "fresh-acct", relay: expect.stringContaining("/privacy/gateway/") });
         expect(() => assertAgentExecution(request!.execution, request!.spec)).toThrow("Agent execution context is not registered or has been released.");
         expect(hold(deps)).toEqual({ since: T0 + MINUTE, until: T0 + 4 * HOUR, refreshes: 1, readTokens: 198_000 });
         expect(deps.conversations.state(ID)?.turn.promptCache).toEqual({ at: T0 + 51 * MINUTE, ttlMs: HOUR });

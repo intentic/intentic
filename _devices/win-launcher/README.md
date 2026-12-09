@@ -43,12 +43,15 @@ flowchart LR
   [desktop-automation](../desktop-automation) (2026-10-27). Its PowerShell capture script was refused by Defender's
   script scanner as malware on both Windows test machines, 54 times in two weeks; the same GDI calls made from this
   signed binary leave no script to scan. `--capture` writes `IRAW`, width, height and BGRX rows, which the agent turns
-  into a PNG; `--frame` prints `<width> <height> <left> <top>` of the virtual desktop. Both are per-monitor DPI aware.
+  into a PNG; `--frame` prints `<width> <height> <left> <top>` of the virtual desktop. `--displays` (2026-12-08)
+  prints a line a monitor, `<x> <y> <width> <height> <primary 0|1> <name>`, from the virtual desktop's top-left: the
+  monitor list every whole-desktop screenshot asks for, which was the last PowerShell script on that path. All three
+  are per-monitor DPI aware.
 
 ## Key files
 
 - [src/main.rs](src/main.rs) — argument parsing, the windowless spawn, log rotation, the `--wait` job and the tests.
-- [src/capture.rs](src/capture.rs) — `--capture` and `--frame`: the screen through GDI, and their tests.
+- [src/capture.rs](src/capture.rs) — `--capture`, `--frame` and `--displays`: the screen through GDI, and their tests.
 - [src/ctrl_break.rs](src/ctrl_break.rs) — `--ctrl-break`: a console program asked to stop, and its tests.
 - [Cargo.toml](Cargo.toml) — no dependencies, and a release profile tuned for size.
 - [../../_tools/scripts/build/build-win-launcher.sh](../../_tools/scripts/build/build-win-launcher.sh) — cross-compiles, checks the PE subsystem and signs.

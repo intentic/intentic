@@ -5,8 +5,11 @@
 //
 // "The same command" is the rule that queued it, the repository and the folder in it it ran from, the program, and the
 // words that decide how big it is. For cargo that is its subcommand and its package and target selectors (`-p`, `--lib`,
-// `--test T`, `--workspace`, `--all-targets`, `--target`, the profile and the features), never a test filter, `-j`, or a
-// path; for any other program it is all its words up to `--`. Never part of it: environment assignments, a `timeout`,
+// `--test T`, `--workspace`, `--all-targets`, `--target`, the profile and the features), and the jobs and test threads it
+// is given on its line (`-j N`, `-- --test-threads=N`), never a test filter or a path; for any other program it is all its
+// words up to `--`. (2026-12-08) The jobs and threads count since a command known not to fit is told to run with fewer
+// (memory-floor.mjs): a run at fewer is priced by what it takes, not refused again at the peak of the wider runs. The
+// queue's own choice (heavy-launch.cjs, through the environment) is no word of the line, so it never splits a record. Never part of it: environment assignments, a `timeout`,
 // `env`, `nice` or `time` in front, the queue's own wrappers (queue-run, heavy-launch.cjs, offload-run), redirections,
 // and anything after a pipe or `;`. The repository is named by its git directory, never by the checkout's path, so every
 // worktree of one repository shares a record. Plain JavaScript like memory-room, which runs it before any install.
@@ -114,6 +117,8 @@ const unwrapOnce = (words) => {
 // Cargo's flags that decide what it builds, with the one spelling each is kept under; and the global options before the
 // subcommand that take a value (`cargo --config k=v test`).
 const CARGO_VALUED = new Map([
+    ["-j", "-j"],
+    ["--jobs", "-j"],
     ["-p", "-p"],
     ["--package", "-p"],
     ["--exclude", "--exclude"],
@@ -152,7 +157,7 @@ const cargoSelector = (word, next) => {
     if (CARGO_VALUED.has(flag)) {
         return inline === undefined ? { words: `${CARGO_VALUED.get(flag)} ${next ?? ""}`.trim(), used: 2 } : { words: `${CARGO_VALUED.get(flag)} ${inline}`, used: 1 };
     }
-    const glued = /^-([pF])(.+)$/u.exec(word);
+    const glued = /^-([pFj])(.+)$/u.exec(word);
     return glued === null ? undefined : { words: `${CARGO_VALUED.get(`-${glued[1]}`)} ${glued[2]}`, used: 1 };
 };
 
@@ -174,6 +179,13 @@ const cargoWords = (args) => {
         }
         selectors.add(selector.words);
         at += selector.used;
+    }
+    // Past `--`, the test binary's own words: its filters are no part of it, its thread count is.
+    for (at += 1; at < args.length; at += 1) {
+        const threads = /^--test-threads(?:=(.*))?$/u.exec(args[at]);
+        if (threads !== null) {
+            selectors.add(`--test-threads ${threads[1] ?? args[at + 1] ?? ""}`.trim());
+        }
     }
     return ["cargo", subcommand, ...[...selectors].toSorted()].join(" ");
 };

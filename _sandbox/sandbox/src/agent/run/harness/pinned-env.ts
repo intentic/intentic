@@ -65,8 +65,11 @@ export const unwatchedEnv = (spawnDepth: number | undefined, unattended: boolean
 // A settings file's `env` overrides the process env the daemon hands the CLI, and the user's and the project's
 // settings files are both writable from a turn, so one line there would send the next turn around the privacy
 // shield's gateway, with the turn's credential (2026-10-06, measured on CLI 0.3.289). The flag layer outranks both.
+// `_CLAUDE_CODE_ASSUME_FIRST_PARTY_BASE_URL` goes with the base URL: whether the CLI reads it as Anthropic's own API
+// (harness-credentials.ts), set only for the gateway that stands in a stored account's current token.
 const ROUTING_ENV = [
     "ANTHROPIC_BASE_URL",
+    "_CLAUDE_CODE_ASSUME_FIRST_PARTY_BASE_URL",
     "ANTHROPIC_UNIX_SOCKET",
     "CLAUDE_CODE_API_BASE_URL",
     "CLAUDE_CODE_USE_BEDROCK",

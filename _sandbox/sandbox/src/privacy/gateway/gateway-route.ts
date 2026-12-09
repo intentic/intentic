@@ -13,19 +13,26 @@ import { noteCoinedCall } from "./coined-calls.js";
 import { type CacheBreakWatch, cacheWatchOf, watchedSend } from "./cache-watch.js";
 import { emptyTally, maskingShield, watchingShield } from "./request-shield.js";
 import { sentScope } from "./sent-forms.js";
+import { type RelayCredentials, standInFor, standingIn } from "./current-credential.js";
 import type { GatewaySession } from "./session-token.js";
 import type { RestoreText, ShieldTally } from "./shield-types.js";
 
-// `ALL /privacy/gateway/<session>/*`: where every shielded runtime sends its model requests. The session names the
-// provider and the upstream the runtime would otherwise have called; the request goes there with its own headers
-// untouched (the runtime's credential travels as it would have), and only its body changes, as the shield's verdict
-// (privacy-shield.ts `decide`) says: masked, watched (read and recorded, sent as it came), or relayed as it is. A request that cannot be masked is refused, never sent as it came. Every mode drops one thing from
-// an Anthropic request, the dialect line of each tool's schema (protocols/anthropic-tools.ts), which no model reads.
+// `ALL /privacy/gateway/<session>/*`: where every shielded runtime sends its model requests, and every turn on a stored
+// Claude account whether the shield is on or not. The session names the provider and the upstream the runtime would
+// otherwise have called; the request goes there with its own headers untouched (the runtime's credential travels as it
+// would have), except that a stored Claude account's turn goes with the account's current token in place of the one it
+// was started with (current-credential.ts), and only its body changes, as the shield's verdict (privacy-shield.ts
+// `decide`) says: masked, watched (read and recorded, sent as it came), or relayed as it is. A request that cannot be
+// masked is refused, never sent as it came. Every mode drops one thing from an Anthropic request, the dialect line of
+// each tool's schema (protocols/anthropic-tools.ts), which no model reads.
 
 export interface GatewayRouteDeps {
     readonly shield: PrivacyShield;
     readonly warn: (message: string, error?: unknown) => void;
     readonly fetch?: typeof fetch;
+    // The stored Claude accounts' current tokens, for a session minted for one (current-credential.ts); without it every
+    // request goes with the credential it came with.
+    readonly credentials?: RelayCredentials;
     // Where each Messages request's prompt-cache reading goes (cache-breaks.ts); unwatched without one.
     readonly cacheBreaks?: CacheBreakWatch;
     readonly now?: () => number;
@@ -157,7 +164,7 @@ const restOf = (c: Context<AppEnv>, token: string): string => {
     return `${path === "" ? "/" : path}${url.search}`;
 };
 
-export const createGatewayRoute = ({ shield, warn, fetch: send = fetch, cacheBreaks, now = Date.now }: GatewayRouteDeps) => {
+export const createGatewayRoute = ({ shield, warn, fetch: send = fetch, credentials, cacheBreaks, now = Date.now }: GatewayRouteDeps) => {
     const statefulGiven = new BoundedMap<string, Set<string>>(STATEFUL_CONVERSATIONS);
     const record = (
         session: GatewaySession,
@@ -260,10 +267,11 @@ export const createGatewayRoute = ({ shield, warn, fetch: send = fetch, cacheBre
         const upstreamUrl = `${session.upstream.replace(/\/$/u, "")}${rest}`;
         const headers = forwardHeaders(c.req.raw.headers, REQUEST_REFRAMED);
         headers.set("accept-encoding", "identity");
+        const relay = standInFor(session.relay, headers, credentials);
         let upstream: Response;
         try {
             upstream = await watchedSend(
-                send,
+                relay === undefined || credentials === undefined ? send : standingIn(send, credentials, relay, warn),
                 upstreamUrl,
                 { method: c.req.method, headers, ...(body !== undefined ? { body } : {}), signal: c.req.raw.signal },
                 cacheWatchOf(cacheBreaks, { protocol, method: c.req.method, rest, body, headers: c.req.raw.headers, conversationId: session.conversationId, at: now() }),

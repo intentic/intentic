@@ -48,8 +48,14 @@ export type RunnerHello = z.infer<typeof RunnerHelloSchema>;
      carries it onto the parent's branch, or keeps the runner's own branch), a push commits what a turn left
      uncommitted, and any snapshot an older build set aside on the runner is sent home (runner-sync.ts). 2026-11-24:
      ginger-v2nz on a runner built 11-21 lost its edits to 176 files twice, each time a resume's pull reset them away,
-     and only its 18 new files reached the parent. */
-export const RUNNER_CAPABILITIES = ["sync-keeps-work"] as const;
+     and only its 18 new files reached the parent.
+   - `pinned-turns`: a turn dispatched with `worktreeBase` (RunnerTurn) opens on the conversation's branch as the parent
+     sent it and is never rebased onto the runner's own main line, mid-turn either (runner-service.ts). A parent places
+     a spawned child that starts on its parent's work only on a runner that has it: one rebasing the child's branch onto
+     a main line its parent's checkout does not stand on yet would hand back the main line's newer commits as the
+     child's own work, into the parent's checkout. 2026-12-08: children on omen-runner kept starting on the bare main
+     line, without the work their parent had uncommitted, which a runner without this still gets. */
+export const RUNNER_CAPABILITIES = ["sync-keeps-work", "pinned-turns"] as const;
 export type RunnerCapability = (typeof RUNNER_CAPABILITIES)[number];
 // What a parent needs of a runner before it places a turn there.
 export const RUNNER_REQUIRED_CAPABILITIES: readonly RunnerCapability[] = ["sync-keeps-work"];
@@ -149,6 +155,18 @@ export const RUNNER_FLEET_DOOR_HEADER = "x-intentic-runner-fleet";
 // The door's refusal of a conversation the parent did not place on that runner: the runner reads its own record instead.
 export const RunnerFleetNotPlacedSchema = z.object({ ok: z.literal(false), placed: z.literal(false), message: z.string() });
 export type RunnerFleetNotPlaced = z.infer<typeof RunnerFleetNotPlacedSchema>;
+// The fleet's writes behind the same door (2026-12-08): `agents message|resume|loop|continue` from a runner's turn are
+// POSTed to `/system/runners/fleet/<write>` with the body the shell sent, and done at the parent as that conversation's
+// own, the sender being the conversation the request names. A parent without them answers no door header: the runner
+// does the write itself, as before.
+export const RUNNER_FLEET_WRITES = ["/message", "/resume", "/loop", "/loop/stop", "/continue"] as const;
+export type RunnerFleetWrite = (typeof RUNNER_FLEET_WRITES)[number];
+// What the sender's own turn had taken in, as the runner running it read it, on a message: URI-encoded JSON of
+// RunnerSenderTurnSchema (`source` absent for a clean turn); left off when the runner has no live turn of it to read,
+// which the parent takes as a turn it cannot see.
+export const RUNNER_FLEET_SENDER_TURN_HEADER = "x-intentic-runner-sender-turn";
+export const RunnerSenderTurnSchema = z.object({ source: z.string().optional() });
+export type RunnerSenderTurn = z.infer<typeof RunnerSenderTurnSchema>;
 
 // The subagents door (2026-11-23): a runner's turn calling one of its `subagents` tools (spawn, wait, send, cancel, …)
 // for a conversation the parent placed there has it run by the parent, whose registry owns the child. POST the tool's
@@ -372,6 +390,12 @@ export const RunnerTurnSchema = z.object({
     // children placed on a runner with one before this field went without the tool (2026-12-08). The runner hands the
     // tool's calls back to the parent, where the record is. A runner older than this field ignores it, as before.
     resultSchema: z.record(z.string(), z.json()).optional(),
+    // Where the turn opens, per repo, pinned: the commit of the parent's checkout a spawned child's branch sits on,
+    // written by the parent, which keeps that branch on its parent's newest work before each turn. The runner opens the
+    // turn on the branch as it came and rebases nothing (`pinned-turns`). A runner older than this field ignores it and
+    // rebases onto its main line, so the parent sends it only to a runner that names `pinned-turns`. A RepoBase
+    // (schemas/agent.ts), spelled out for the same load cycle as `childNote`.
+    worktreeBase: z.array(z.object({ repo: z.string(), base: z.string().min(1) })).optional(),
 });
 export type RunnerTurn = z.infer<typeof RunnerTurnSchema>;
 

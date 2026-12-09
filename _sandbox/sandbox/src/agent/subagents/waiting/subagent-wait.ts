@@ -1,12 +1,10 @@
 import { HISTORY_ROOT } from "@intentic/constants";
 import { join } from "node:path";
-import { retainToolText, type McpOutputOptions } from "../../../guard/mcp-output.js";
 import { spawnCatalogText } from "../spawn-catalog.js";
 import type { McpSdkServerConfigWithInstance } from "@anthropic-ai/claude-agent-sdk";
 import { sdk } from "../../../engines/claude-sdk.js";
 import { type AgentHarness, AgentHarnessSchema, type AgentProvider, AgentProviderSchema } from "@intentic/sandbox-contract/schemas/agent";
 import { toolAnnotations } from "@intentic/sandbox-contract/peer-mcp-server";
-import { isHomeConversationId } from "@intentic/sandbox-contract/ids/conversation-ids";
 import { z } from "zod";
 import { type ChildRehome, type ChildSupervisor, type OwnLane, spawnedNote } from "../children.js";
 import { SPAWN_FIELDS, SPAWN_HARNESS_WORDS, type SpawnArgs, spawnArgsOf, spawnAsked, spawnsAsked } from "./spawn-args.js";
@@ -17,6 +15,7 @@ import { SETTLE_WORDS } from "../child-held.js";
 import { CHILD_BRIEF_WORDS } from "../starting/child-preamble.js";
 import type { ChildLookups } from "./work-wait.js";
 import { waitTool } from "./wait-tool.js";
+import { fitWaitAnswer, reportBoundOf } from "./report-bound.js";
 import { opt } from "../../../opt.js";
 import type { ConversationActors } from "../../../conversations/actor/conversation-actors.js";
 import { backgroundJobOf, jobFinished, keepBackgroundJob, type KeepOutcome, stopBackgroundJob } from "../../tools/jobs/background-jobs.js";
@@ -46,6 +45,9 @@ export interface SubagentWaitDeps {
     // Hands each report over whole, for a caller that bounds it where its reader can retrieve the rest: the parent answering
     // a runner's turn (runners/fleet/runner-subagents.routes.ts), whose retained file would be on the wrong machine.
     readonly wholeReports?: boolean;
+    // The most characters of one answer the turn's CLI hands over, where its profile lowers its cap
+    // (run/decide/profile-loop.ts turnResultCharsOf); absent, guard/mcp-output.ts MCP_RESULT_CHARS.
+    readonly resultChars?: number;
     // Which of the server's tools ride every request (engines/tool-loading.ts); absent loads them all.
     readonly loading?: ToolLoading;
     // The provider and model this turn runs on (child-spec.ts parentLaneOf), which the spawn's words name as what a child
@@ -56,43 +58,18 @@ export interface SubagentWaitDeps {
     readonly task?: string | undefined;
 }
 
-// How much of one report a wait hands over whole: its head and its tail, the rest kept behind a retrieval handle.
-export interface ReportBound {
-    readonly whole: number;
-    readonly head: number;
-    readonly tail: number;
-}
-const REPORT_BOUND: ReportBound = { whole: 12_000, head: 4_000, tail: 7_000 };
-// A home conversation keeps every report it reads in a session it means to keep small (home/home-rollover.ts), and its
-// policy reads the report and its verification to judge, not to rewrite it: the shape and the verdict fit in this.
-export const HOME_REPORT_BOUND: ReportBound = { whole: 4_000, head: 1_500, tail: 2_000 };
-
-// Bound each report before JSON serialization, preserving the surrounding wait status and verification fields.
-export const boundChildReport = (report: string | undefined, options: McpOutputOptions, bound: ReportBound = REPORT_BOUND): string | undefined => {
-    if (report === undefined || report.length <= bound.whole) {
-        return report;
-    }
-    const path = retainToolText(report, options);
-    if (path === undefined) {
-        return report;
-    }
-    const kept = bound.head + bound.tail;
-    return `${report.slice(0, bound.head)}\n… report middle omitted …\n${report.slice(-bound.tail)}\n--- ${report.length - kept} chars cut · full: retrieve-output ${path} [pattern]`;
-};
-
-/** How much of a report a turn of this conversation is handed whole. */
-export const reportBoundOf = (conversationId: string | undefined): ReportBound =>
-    conversationId !== undefined && isHomeConversationId(conversationId) ? HOME_REPORT_BOUND : REPORT_BOUND;
-
-const reportOf = (deps: SubagentWaitDeps, childId: string): string | undefined =>
+// The text a wait's answer is handed over in: bounded here, or whole for a caller that bounds it where its reader can
+// retrieve the rest (wholeReports).
+const answerTextOf = (deps: SubagentWaitDeps): ((json: string) => string) | undefined =>
     deps.wholeReports === true
-        ? deps.children?.report(childId)
-        : boundChildReport(deps.children?.report(childId), { logsDir: deps.logsDir ?? join(HISTORY_ROOT, "logs") }, reportBoundOf(deps.conversationId));
+        ? undefined
+        : (json) => fitWaitAnswer(json, { logsDir: deps.logsDir ?? join(HISTORY_ROOT, "logs") }, reportBoundOf(deps.conversationId), deps.resultChars);
 
 // What a wait reads of a spawned child beyond its row, from the child engine where this turn has one.
 const lookupsOf = (deps: SubagentWaitDeps): ChildLookups => ({
     pendingQuestion: (childId) => deps.children?.pendingQuestion(childId),
-    report: (childId) => reportOf(deps, childId),
+    // Whole: the wait's answer bounds every report it carries together (report-bound.ts fitWaitAnswer).
+    report: (childId) => deps.children?.report(childId),
     landing: (childId) => deps.children?.landing(childId),
     machine: (childId) => deps.children?.machine?.(childId),
     result: (childId) => deps.children?.result(childId),
@@ -444,7 +421,13 @@ const steeringTools = (children: ChildSupervisor): ServerTool[] => [
 
 /** The `wait` tool over this turn's children and commands, on the signal `deps` names. */
 const subagentWaitTool = (deps: SubagentWaitDeps): ServerTool =>
-    waitTool({ conversationId: deps.conversationId, conversations: deps.conversations, signal: deps.signal, lookups: lookupsOf(deps) });
+    waitTool({
+        conversationId: deps.conversationId,
+        conversations: deps.conversations,
+        signal: deps.signal,
+        lookups: lookupsOf(deps),
+        ...opt("answerText", answerTextOf(deps)),
+    });
 
 // What the mount may do with the server's tools: hand some elsewhere, given a `wait` of this turn's on a signal of its own.
 export type SubagentToolsWrap = (tools: ServerTool[], waitOn: (signal: AbortSignal) => ServerTool) => ServerTool[];

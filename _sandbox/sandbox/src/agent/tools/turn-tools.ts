@@ -60,6 +60,8 @@ export const turnToolsOf = async (
         readonly cleanOutput?: boolean;
         // The longest the runtime's MCP client waits on one call, where nothing can tell it longer (LeaseOptions).
         readonly clientCeilingMs?: number;
+        // The most characters of one result's text the turn's CLI hands over, where its profile lowers its cap (LeaseOptions).
+        readonly resultChars?: number;
     },
 ): Promise<TurnRemoteTools> => {
     const lease = services.turnMounts.lease(turn.conversationId, {
@@ -68,6 +70,7 @@ export const turnToolsOf = async (
         granted: granted.map((capability) => capability.id),
         ...opt("cleanOutput", turn.cleanOutput),
         ...opt("clientCeilingMs", turn.clientCeilingMs),
+        ...opt("resultChars", turn.resultChars),
     });
     try {
         // The sites the turn's signed-in accounts are on, so the credential-free browser can name the right door when

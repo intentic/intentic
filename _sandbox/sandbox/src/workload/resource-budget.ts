@@ -20,7 +20,7 @@ import {
 } from "@intentic/constants/memory-room";
 import { type Activity, activityCell, anyActive, whileActive } from "../seams/gates/activity.js";
 import { type AgentRoom, type Lease, type LeaseSource, agentRoomOf, leasedTurn, leaseFor, leaseWords, steadyHostOf } from "./leases/agent-leases.js";
-import { createHolds, holdFor, type Holds, type Taken } from "./room-wait-queue.js";
+import { createHolds, heldOff, holdFor, type HoldLedger, type Holds, runningWork, type ShortEnding, type Taken } from "./room-wait-queue.js";
 import type { WorkloadClass } from "./workload-class.js";
 
 // The one place this daemon decides whether there is room for more work. One sampler reads the sandbox's memory by the
@@ -131,6 +131,9 @@ export interface AdmitRequest {
     // The process the admitted work runs as: its reservation is handed back the moment it exits, rather than held for
     // RESERVATION_MS by a one-second test that has long finished (measured: 5 GiB held that way on a quiet sandbox).
     readonly pid?: number | undefined;
+    // The processes it runs under, nearest first: admitted work among them is never what it waits on, since it cannot end
+    // before this work does (a `pnpm -r typecheck` whose `vue-tsc` queues for room again).
+    readonly under?: readonly number[] | undefined;
     // Whether it leaves a person's turn (PERSON_RESERVE_BYTES) free beside its own cost; by default, unless attended. False
     // for a child of a turn a person is watching (child-room.ts): it is held, never refused, but serves that person already.
     readonly reserve?: boolean | undefined;
@@ -142,8 +145,13 @@ export interface AdmitRequest {
         // Told once, on the first short reading, with what is short and the verdict's figures (free, needed).
         readonly onShort?: (diagnosis: string, judged: RoomJudgement) => void;
         // Give the wait up before its deadline once waiting cannot help (memory-room.mjs `stuckWait`): for a caller that
-        // starts its work anyway when the wait ends (the room socket's heavy commands), not one that would not start.
+        // decides what its work does when the wait ends short (the room socket's heavy commands), not one that would not start.
         readonly giveUpWhenStuck?: boolean;
+        // Asked once the hold ends short of room: whether the caller starts its work anyway, with what there is. True holds
+        // the work's price in the ledger as an admission would (and its process counts as running admitted work), so the
+        // next request, or several ending at once, does not start into the same room (2026-12-08, the shinobi-society
+        // sandbox: commands started "anyway" held nothing, and the ones after them were admitted on top).
+        readonly startsShort?: (ending: ShortEnding) => boolean;
     };
     // The door will be asked again for this owner (a child admitted before its turn is started): the admission is kept
     // for it, and the door's own admission takes it instead of judging a second time.
@@ -161,11 +169,16 @@ export type Admission =
           readonly message: string;
           readonly memory?: ShortMemory;
           readonly waitedMs: number;
-          // Held work only: what was still short when its hold ended, without the sentence around it, and whether the hold
-          // was given up early because waiting could not help (`giveUpWhenStuck`).
+          // Held work only: what was still short when its hold ended, without the sentence around it, whether waiting had
+          // stopped helping by then (memory-room.mjs `stuckWait`), and whether its caller starts it anyway, its price held
+          // for it (`startsShort`).
           readonly diagnosis?: string;
           readonly stuck?: boolean;
+          readonly startedShort?: boolean;
       };
+
+export { heldOff } from "./room-wait-queue.js";
+export type { ShortEnding } from "./room-wait-queue.js";
 
 export interface ResourceBudget {
     // The shared reading, no older than `maxAgeMs` (a second by default); 0 for a reading taken now.
@@ -221,24 +234,6 @@ export const readMemoryReading = async (
 ): Promise<MemoryReading> => {
     const texts = new Map(await Promise.all(READING_FILES.map(async (path) => [path, await readText(path)] as const)));
     return readingFrom((path) => texts.get(path));
-};
-
-// What `held` reservations still hold off a reading that counts `counted` against the limit: their bytes, less what the
-// reading has grown by since the oldest of them was admitted.
-// 2026-11-17, the shinobi-society audit: a reservation was held whole for RESERVATION_MS while the work it was for already
-// showed in the reading, so a cargo build counted twice and a second one within 90 s needed ~15 GiB free, not 8. The
-// reading's growth is the sandbox's, not one process's, so it may be some other work's: that is still counted in the
-// reading, so free memory stays what is really there. Growth from the oldest admission's reading is the most any of them
-// can have grown; a reading that fell since (something else let go) shrinks nothing.
-export const heldOff = (held: readonly Pick<Reservation, "bytes" | "countedAt">[], counted: number | undefined): number => {
-    const whole = held.reduce((sum, reserved) => sum + reserved.bytes, 0);
-    const bases = held.flatMap((reserved) => (reserved.countedAt === undefined ? [] : [reserved.countedAt]));
-    if (counted === undefined || bases.length === 0) {
-        return whole;
-    }
-    const grown = Math.max(0, counted - Math.min(...bases));
-    const shrinkable = held.reduce((sum, reserved) => sum + (reserved.countedAt === undefined ? 0 : reserved.bytes), 0);
-    return whole - shrinkable + Math.max(0, shrinkable - grown);
 };
 
 // An agent turn's reservation is done once its lease stands for it: the scan has seen the turn, so the reading shows what
@@ -407,6 +402,7 @@ export const createResourceBudget = ({
     readonly holderCheckMs?: number;
 } = {}): ResourceBudget => {
     const reservations = new Map<string, Reservation>();
+    const running = runningWork(alive);
     let nextId = 0;
     // Readings the sampler kept, newest last.
     const recent: { readonly at: number; readonly reading: MemoryReading }[] = [];
@@ -465,17 +461,22 @@ export const createResourceBudget = ({
     const claim = (request: AdmitRequest, taken: Taken | { readonly at: number; readonly reading?: undefined }, costBytes?: number): void => {
         const { at } = taken;
         nextId += 1;
+        // A pid this daemon cannot see (another pid namespace) would read as exited at once: the timed hold stands.
+        const pid = request.pid !== undefined && alive(request.pid) ? request.pid : undefined;
+        const place = request.where ?? "local";
         reservations.set(String(nextId), {
             owner: request.owner,
             workload: request.workload,
-            place: request.where ?? "local",
+            place,
             bytes: costBytes ?? (request.size === undefined ? WORKLOAD_COST_BYTES[request.workload] : costBytesOf(request.workload, request.size)),
             at,
-            // A pid this daemon cannot see (another pid namespace) would read as exited at once: the timed hold stands.
-            pid: request.pid !== undefined && alive(request.pid) ? request.pid : undefined,
+            pid,
             countedAt: taken.reading === undefined ? undefined : countedBytesOf(taken.reading),
             ticket: request.forTurn === true && request.owner !== undefined,
         });
+        if (pid !== undefined && place === "local") {
+            running.add(pid);
+        }
     };
 
     // A kept admission for this owner, taken once: the door's answer for a child admitted before its turn began.
@@ -516,6 +517,13 @@ export const createResourceBudget = ({
     const personHasRoom = (taken: { readonly at: number; readonly reading: MemoryReading }, reservedBytes = localHeld(taken)): boolean =>
         judge(taken.reading, { workload: "agentRuntime", attended: true, reservedBytes }).verdict === "run";
 
+    // What held work reads of the ledger: the admitted work still running besides it and what it runs under, and the claim
+    // of a short start, on the newest reading at once, with no await between the decision and the claim.
+    const ledgerFor = (request: AdmitRequest, taken: Taken): HoldLedger => ({
+        running: () => running.count([request.pid, ...(request.under ?? [])]),
+        claimShort: () => claim(request, { at: now(), reading: (recent.at(-1) ?? taken).reading }),
+    });
+
     const admit = async (request: AdmitRequest): Promise<Admission> => {
         const startedAt = now();
         // Work that runs on a runner takes nothing from this sandbox, so this sandbox has no say in it.
@@ -552,7 +560,7 @@ export const createResourceBudget = ({
         if (request.wait === undefined) {
             return { verdict: "wait", message: diagnosis, waitedMs: 0 };
         }
-        return holdFor(holds, request, { judged, diagnosis }, { startedAt, now, deadlineMs: waitDeadlineMs, intervalMs: waitIntervalMs });
+        return holdFor(holds, request, { judged, diagnosis }, { startedAt, now, deadlineMs: waitDeadlineMs, intervalMs: waitIntervalMs, ...ledgerFor(request, taken) });
     };
 
     return {

@@ -703,6 +703,64 @@ test("an abandon lost to a turn still unwinding is made good on the next pass", 
     expect(prompts).toHaveLength(0);
 });
 
+// 2026-12-08 (sub-noodle-tkpu): a runner's turn is held the moment its frame says the token was refused, while that run
+// still holds the conversation; every re-run was refused busy until the minute ran out, fifteen minutes before it ended.
+test("a refusal held while its run still holds the conversation waits that run out, its minute counted from the end", async () => {
+    const abandoned: string[] = [];
+    const services = authServices(mkdtempSync(join(tmpdir(), "turn-resume-")), fakeStore({ accessToken: "tok-2" }), abandoned);
+    const prompts: string[] = [];
+    const scheduler = createTurnResumeScheduler(drivenBy(services, fakeWake(prompts)));
+    await beginTurn(services.conversations, { conversationId: "auth-7", isolated: true, prompt: "finish the report", profile: {} }, 1_000);
+    recordHeldTurn(services, authHold("auth-7"), 1_000);
+    await scheduler.tick(1_000);
+    await scheduler.tick(16 * 60_000);
+    expect([prompts, abandoned, heldTurn(services, "auth-7")?.reason]).toEqual([[], [], "auth"]);
+    // The refused run is over: the first pass to find it so re-mints and sends the turn again.
+    await services.conversations.send("auth-7", { kind: "settle" }, 16 * 60_000).settled;
+    await scheduler.tick(16 * 60_000 + 1);
+    await settle(services, "auth-7");
+    expect(prompts).toHaveLength(1);
+    expect(prompts[0]).toContain("finish the report");
+    expect(abandoned).toEqual([]);
+});
+
+test("a sign-in that renewed, its re-run refused by a conversation still busy, is given up without a word of reconnecting", async () => {
+    const reasons: string[] = [];
+    const base = authServices(mkdtempSync(join(tmpdir(), "turn-resume-")), fakeStore({ accessToken: "tok-2" }));
+    const services: Services = {
+        ...base,
+        conversations: {
+            ...base.conversations,
+            send: (id, event, now) => {
+                if (event.kind === "resume-abandoned") {
+                    reasons.push(event.reason);
+                }
+                return base.conversations.send(id, event, now);
+            },
+        },
+    };
+    const driven = drivenBy(services, fakeWake([]));
+    // Whatever took the conversation between the pass finding it free and the re-run's start still holds it.
+    const refused: string[] = [];
+    const scheduler = createTurnResumeScheduler({
+        ...driven,
+        turns: {
+            ...driven.turns,
+            start: async (turn) => {
+                refused.push(turn.prompt);
+                return "busy";
+            },
+        },
+    });
+    recordHeldTurn(services, authHold("auth-8"), 1_000);
+    await scheduler.tick(1_000);
+    await scheduler.tick(61_002);
+    expect(refused).toHaveLength(1);
+    expect(reasons).toHaveLength(1);
+    expect(reasons[0]).toMatch(/renewed/);
+    expect(reasons[0]).not.toMatch(/reconnect/);
+});
+
 // The breaker's wait lives in provider-health.ts; this module only picks which stranded turn spends it. Each test uses
 // its own provider name since the breaker is process-wide.
 

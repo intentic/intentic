@@ -1,5 +1,5 @@
 import { z } from "zod";
-import type { ToolOutput } from "../../guard/mcp-output.js";
+import { overHookReach, type ToolOutput } from "../../guard/mcp-output.js";
 import type { Context } from "hono";
 import type { AppEnv } from "../../app-env.js";
 import { bearerFrom } from "../../auth/auth.js";
@@ -102,6 +102,12 @@ const answerRpc = async (c: Context<AppEnv>, handle: (message: RpcMessage) => Pr
 
 const ToolCallSchema = z.object({ name: z.string() });
 
+// Whether this door cleans a call's result. Daemon servers already pass through sealedDoor's cleaning. A Claude turn
+// cleans in its PostToolUse hook, which a result over the CLI's own cap never reaches whole (mcp-output.ts
+// MCP_RESULT_CHARS): that one is cut here, and the hook leaves what this cut alone.
+const cleansHere = (target: MountTarget, reach: { readonly cleanOutput?: false; readonly resultChars?: number }, result: ToolOutput): boolean =>
+    target.kind !== "daemon" && (reach.cleanOutput !== false || overHookReach(result, reach.resultChars));
+
 // A forwarded tools/call holds the turn's watchdog while it runs: the turn is waiting on the daemon and what it reaches
 // (a device's command, a browser's nine-minute wait_for), not on its vendor, and a loop's 120 s silence limit
 // (runtimes/decorators/turn-watchdog.ts) ended such turns mid-call. The turn's hard cap still bounds them. A daemon server
@@ -143,7 +149,8 @@ export const createTurnMountRoute =
     (
         mounts: Pick<TurnMounts, "resolve">,
         endpoints: MountEndpoints,
-        clean?: (tool: string, result: ToolOutput, conversationId: string | undefined) => Promise<ToolOutput>,
+        // `resultChars`: the turn's own ceiling on one result, where its lease names one (LeaseOptions).
+        clean?: (tool: string, result: ToolOutput, conversationId: string | undefined, resultChars: number | undefined) => Promise<ToolOutput>,
         // Every stored secret's value masked to its reference in what a tool answered, for every target and every
         // runtime: the one place every mounted call's result passes. Claude's PostToolUse hook also masks; masking twice
         // finds nothing the second time. Until 2026-10-25 only Claude, Pi and Cursor masked, so a script the code server
@@ -189,11 +196,10 @@ export const createTurnMountRoute =
             }
             const masked = mask === undefined ? answered.result : await mask(answered.result);
             const answer = masked === answered.result ? answered : { ...answered, result: masked };
-            // Daemon servers already pass through sealedDoor's cleaning.
-            if (reach.cleanOutput === false || target.kind === "daemon" || clean === undefined) {
+            if (clean === undefined || !cleansHere(target, reach, masked)) {
                 return answer;
             }
-            const result = await clean(`mcp__${name}__${toolCall.data.name}`, masked, call.conversationId);
+            const result = await clean(`mcp__${name}__${toolCall.data.name}`, masked, call.conversationId, reach.resultChars);
             return result === masked ? answer : { ...answer, result };
         });
     };

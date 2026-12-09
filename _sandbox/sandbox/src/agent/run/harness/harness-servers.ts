@@ -32,6 +32,7 @@ import { toolLoadingOf } from "../../../engines/tool-loading.js";
 import type { WatchPlacement } from "../../verification/watchers.js";
 import { opt } from "../../../opt.js";
 import { profileSettings } from "../decide/harness-profile.js";
+import { turnResultCharsOf } from "../decide/profile-loop.js";
 
 // The daemon's own servers a harness turn mounts in-process, the secret seam behind them, and the accounts tools. Each is
 // withheld where the role's powers or the turn's own facts say it would reach past them.
@@ -304,6 +305,8 @@ export const subagentsServerFor = (deps: HarnessServersDeps, { input, context, r
             // runner, the schema came with the turn and the parent takes the value (parent-forward.ts).
             ...opt("result", childResultDoor(deps, conversationId) ?? dispatchedResultDoor(deps.conversations, conversationId)),
             loading: toolLoadingOf(context.toolHotSet, context.harnessProfile),
+            // A small window's CLI saves off a smaller answer than the default one (profile-loop.ts turnResultCharsOf).
+            ...opt("resultChars", turnResultCharsOf(context.base.spec)),
             // What a child naming no provider or model runs on, as the spawn's words name it.
             lane: conversationId === undefined ? ownLaneOf(input) : parentLaneOf(deps.agents, conversationId, ownLaneOf(input)),
             // The words a spawn's `quoteTask` hands each child as they were written.

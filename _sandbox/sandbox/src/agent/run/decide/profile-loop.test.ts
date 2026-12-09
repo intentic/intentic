@@ -1,5 +1,5 @@
 import { CORE_BUILTINS } from "./harness-profile.js";
-import { loopToolLists, loopTurnOf, profileBuiltins, profileLoopEnv, profileLoopSettings } from "./profile-loop.js";
+import { loopToolLists, loopTurnOf, profileBuiltins, profileLoopEnv, profileLoopSettings, turnResultCharsOf } from "./profile-loop.js";
 
 // What a harness profile changes about the Claude Code loop itself (contract models/harness/harness-profile.ts): the built-ins
 // its CLI lists, the env it starts with and the settings on its flag layer. The names are the CLI's own, read out of
@@ -86,6 +86,16 @@ test("an undeclared window scales nothing, and a large one leaves the CLI's caps
         CLAUDE_CODE_MAX_CONTEXT_TOKENS: "200000",
         CLAUDE_AUTOCOMPACT_PCT_OVERRIDE: "85",
     });
+});
+
+// What cuts a result for the turn (the bridge's door, `wait`) follows the MCP cap above: under half of it at 4 characters
+// a token, which the CLI hands over uncounted. A turn that keeps the CLI's own cap is left to the default ceiling.
+test("a lowered MCP cap lowers the characters one result may carry, and only a lowered one", () => {
+    expect(turnResultCharsOf({ harnessProfile: "lean", declaredWindow: 32_768 })).toBe(9_436);
+    expect(turnResultCharsOf({ harnessProfile: "standard", declaredWindow: 64_000 })).toBe(36_864);
+    expect(turnResultCharsOf({ harnessProfile: "standard", declaredWindow: 200_000 })).toBeUndefined();
+    expect(turnResultCharsOf({ harnessProfile: "lean" })).toBeUndefined();
+    expect(turnResultCharsOf({ harnessProfile: "strong", declaredWindow: 32_768 })).toBeUndefined();
 });
 
 // A role card can put a first-party turn on a smaller profile; the vendor's own service keeps the CLI's reporting.

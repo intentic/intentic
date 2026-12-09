@@ -29,50 +29,11 @@ export const CLAUDE_CLI_USER_AGENT = "claude-cli/2.1.257 (external, cli)";
 
 // A replayed refresh token revokes the whole family; a refresh runs at most once per rotation.
 
-// How far ahead of expiry to refresh; a turn's token is snapshotted into its subprocess env and can't be renewed.
+// How far ahead of expiry to refresh: a turn starting then gets a token with life in it, and a refresh that fails has
+// room to be retried before the old one expires. A running turn never holds the token being superseded: its requests
+// go through the gateway, which sends the account's current token in place of the one the turn started with
+// (privacy/gateway/current-credential.ts), so a rotation waits for nobody.
 const REFRESH_AHEAD_MS = 30 * 60_000;
-
-// Age at which rotation proceeds despite held turns; waiting longer risks failing the next turn too.
-const ROTATE_REGARDLESS_MS = 2 * 60_000;
-
-// How early rotation starts hunting a quiet gap; release-triggered, since a timer alone misses short gaps.
-const OPPORTUNISTIC_AHEAD_MS = 4 * 60 * 60_000;
-
-// Count of turns holding each account's token; only whether rotating would break one matters, not which turns.
-const holders = new Map<string, number>();
-
-// Set by startClaudeRefresh (claude-refresh.ts, onQuietMoment); module-scoped since only the release closure, not each turn, learns of a gap.
-let releaseQuiet: ((id: string) => void) | undefined;
-
-/** What the last turn's release on an account calls, undefined to call nothing: the proactive refresh's quiet moment. */
-export const onQuietMoment = (heard: ((id: string) => void) | undefined): void => {
-    releaseQuiet = heard;
-};
-
-// Claims the account for a turn's lifetime; the release must run in that turn's finally. Called only for a turn on a
-// stored credential, the container-env fallback has no rotation to defer.
-export const holdAccount = (id: string): (() => void) => {
-    holders.set(id, (holders.get(id) ?? 0) + 1);
-    let released = false;
-    return () => {
-        if (released) {
-            return;
-        }
-        released = true;
-        const remaining = (holders.get(id) ?? 1) - 1;
-        if (remaining > 0) {
-            holders.set(id, remaining);
-            return;
-        }
-        holders.delete(id);
-        // Fires the rotation now, not on the next timer tick, since inter-turn gaps are often shorter than it.
-        releaseQuiet?.(id);
-    };
-};
-
-// Whether to postpone rotation: someone holds the token, and it has enough life left that waiting is safe.
-const deferrable = (account: StoredAccount, now: number): boolean =>
-    (holders.get(account.id) ?? 0) > 0 && account.expiresAt !== undefined && account.expiresAt - now > ROTATE_REGARDLESS_MS;
 
 // A refresh is one HTTPS round-trip; a lock older than this belongs to a process that died holding it.
 const LOCK_STALE_MS = 30_000;
@@ -492,7 +453,7 @@ const rotate = async (store: ClaudeStore, id: string, spent: string | undefined,
 // Returns a usable access token, refreshing and persisting first if expired or close to it. undefined when unconnected
 // or revoked; callers then fall back to the container's ANTHROPIC_API_KEY/CLAUDE_CODE_OAUTH_TOKEN env.
 export const ensureFreshToken = async (store: ClaudeStore, id: string, refresh: RefreshFn = refreshTokens): Promise<string | undefined> => {
-    // Waits for any in-flight rotation first, so a new turn never snapshots the token that rotation is superseding.
+    // Waits for any in-flight rotation first, so a new turn never starts on the token that rotation is superseding.
     await refreshes.joined(id)?.catch(() => undefined);
     const account = await store.read(id);
     if (account === undefined || account.revokedAt !== undefined) {
@@ -501,25 +462,24 @@ export const ensureFreshToken = async (store: ClaudeStore, id: string, refresh: 
     if (usable(account) || account.refreshToken === undefined) {
         return account.accessToken;
     }
-    // Live turns hold this exact token (ROTATE_REGARDLESS_MS); a starting turn resolves through this same path too.
-    if (deferrable(account, Date.now())) {
-        store.logger.debug({ account: id }, "claude token rotation deferred, turns are holding it");
-        return account.accessToken;
-    }
-    // Past the floor with turns holding it: they 401 and are resumed; logged so the collision is visible.
-    const breaking = holders.get(id) ?? 0;
-    if (breaking > 0) {
-        store.logger.warn(
-            { account: id, turns: breaking, expiresAt: account.expiresAt },
-            "claude token rotating with turns still holding it: they will be refused and resumed",
-        );
-    }
     return rotate(store, id, account.accessToken, refresh);
 };
 
-// Mints a replacement for a token the API just rejected, regardless of its recorded expiry: the auth re-run's re-mint
-// (turn-resume.ts), a runner's borrowed token, and the CLI's mid-turn ask, which the CLI does not make today
-// (claude-code-runner.ts OauthRecoveryOptions). Returning the same token back tells the CLI the credential is genuinely dead.
+// The account's token as stored, once any rotation in flight has landed; never refreshes, so a model request the
+// gateway sends on it (privacy/gateway/current-credential.ts) never waits on the token endpoint. Rotation is the
+// timer's (claude-refresh.ts) and each turn's start's; a refusal asks replaceRejectedToken. undefined when unconnected
+// or revoked.
+export const currentToken = async (store: ClaudeStore, id: string): Promise<string | undefined> => {
+    // allow(silent-catch): only waited on; a rotation that failed has logged itself, and the stored token is read below.
+    await refreshes.joined(id)?.catch(() => undefined);
+    const account = await store.read(id);
+    return account === undefined || account.revokedAt !== undefined ? undefined : account.accessToken;
+};
+
+// Mints a replacement for a token the API just rejected, regardless of its recorded expiry: the gateway's ask when a
+// turn's request is refused (privacy/gateway/current-credential.ts), the auth re-run's re-mint (turn-resume.ts), and a
+// runner's borrowed token. A token already superseded is answered with its successor, not refreshed again. Returning the
+// same token back says the credential is genuinely dead.
 export const replaceRejectedToken = (
     store: ClaudeStore,
     id: string,
@@ -527,37 +487,13 @@ export const replaceRejectedToken = (
     refresh: RefreshFn = refreshTokens,
 ): Promise<string | undefined> => rotate(store, id, rejected, refresh);
 
-// Rotates when nobody holds the token and it is within OPPORTUNISTIC_AHEAD_MS of expiry. Failure is logged and left;
-// the token is still valid for hours, and the next gap tries again.
-export const rotateWhileQuiet = async (store: ClaudeStore, id: string, refresh: RefreshFn): Promise<void> => {
-    if ((holders.get(id) ?? 0) > 0) {
-        return;
-    }
-    const account = await store.read(id);
-    if (account === undefined || account.revokedAt !== undefined || account.refreshToken === undefined) {
-        return;
-    }
-    if (account.expiresAt === undefined || account.expiresAt - Date.now() > OPPORTUNISTIC_AHEAD_MS) {
-        return;
-    }
-    await rotate(store, id, account.accessToken, refresh).catch((error: unknown) =>
-        store.logger.warn({ err: error, account: id }, "claude quiet-moment refresh failed, the next gap retries"),
-    );
-};
-
-// When an account next wants a look, `now` being just after one: the start of the window its rotation hunts a quiet gap
-// in; inside the window, the lazy refresh's moment and then the moment rotation goes ahead past held turns, or `retryMs`
-// on where no turn holds it, since the look just made then rotated nothing (its refresh failed). A turn holding it
-// rotates it as the last one lets go (holdAccount). Undefined where nothing will need refreshing: no expiry, no refresh
-// token, revoked.
+// When an account next wants a look, `now` being just after one: the moment its token comes within REFRESH_AHEAD_MS of
+// expiry, or `retryMs` on once it has, since the look just made then rotated nothing (its refresh failed). Undefined
+// where nothing will need refreshing: no expiry, no refresh token, revoked.
 export const refreshDueAt = (account: StoredAccount, now: number, retryMs: number): number | undefined => {
     if (account.revokedAt !== undefined || account.refreshToken === undefined || account.expiresAt === undefined) {
         return undefined;
     }
-    const quietFrom = account.expiresAt - OPPORTUNISTIC_AHEAD_MS;
-    if (quietFrom > now) {
-        return quietFrom;
-    }
-    const next = [account.expiresAt - REFRESH_AHEAD_MS, account.expiresAt - ROTATE_REGARDLESS_MS].find((at) => at > now) ?? now + retryMs;
-    return (holders.get(account.id) ?? 0) > 0 ? next : Math.min(next, now + retryMs);
+    const due = account.expiresAt - REFRESH_AHEAD_MS;
+    return due > now ? due : now + retryMs;
 };

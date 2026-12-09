@@ -420,6 +420,16 @@ test("a wait with nothing reserved and no easing for STUCK_MS is given up; a res
     expect(stuck.observe(short(2.1 * GIB), 3 * STUCK_MS + 1)).toBe(true);
 });
 
+// 2026-12-08, the shinobi-society sandbox: a second build started "since waiting would not help" beside a first whose
+// reservation its own growth had absorbed, and was killed; the first's memory was about to come back.
+test("admitted work still running keeps a wait helping, after its reservation is gone", () => {
+    const stuck = stuckWait();
+    expect(stuck.observe({ freeBytes: 2 * GIB, reservedBytes: 0, running: 1 }, 0)).toBe(false);
+    expect(stuck.observe({ freeBytes: 2 * GIB, reservedBytes: 0, running: 1 }, 10 * STUCK_MS)).toBe(false);
+    expect(stuck.observe({ freeBytes: 2 * GIB, reservedBytes: 0, running: 0 }, 11 * STUCK_MS - 1)).toBe(false);
+    expect(stuck.observe({ freeBytes: 2 * GIB, reservedBytes: 0, running: 0 }, 11 * STUCK_MS)).toBe(true);
+});
+
 test("the formula's own wait gives up once waiting cannot help, and says so", async () => {
     const short = { limitBytes: 10 * GIB, usedBytes: 9.9 * GIB, swapBytes: 0, stallPercent: 0, oomKills: undefined };
     const startedAt = Date.now();

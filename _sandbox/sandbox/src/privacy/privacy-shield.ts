@@ -106,8 +106,12 @@ export interface PrivacyShield {
     // there is nothing to read for: the runtime is not a hooked one, or the verdict passes the provider.
     readonly forTurn: (provider: string, harness: AgentHarness, conversationId?: string) => Promise<TurnShield | undefined>;
     // The base URL a runtime should send its model requests to instead of `upstream`; undefined while the shield is off,
-    // so a sandbox that never turned it on sends nothing through the daemon.
+    // so a sandbox that never turned it on sends nothing through the daemon for it.
     readonly baseUrlFor: (session: GatewaySession) => Promise<string | undefined>;
+    // The gateway's address for a session whatever the policy says: a stored Claude account's turn sends there with the
+    // shield off too, for its account's current token to go in place of the one it started with
+    // (gateway/current-credential.ts). Masks or watches only as the policy says, request by request.
+    readonly gatewayUrl: (session: GatewaySession) => Promise<string>;
     // A masker for the policy in force; cheap, since its memo and vault are shared.
     readonly masker: (policy: PrivacyShieldPolicy) => Promise<Masker>;
     // The log's one writer (privacy-ledger.ts), for the seams that act on a verdict.
@@ -223,6 +227,7 @@ export const createPrivacyShield = (deps: PrivacyShieldDeps): PrivacyShield => {
     const masker = async (policy: PrivacyShieldPolicy): Promise<Masker> =>
         createMasker({ vault: deps.vault, policy, memo, recognizer: policy.names === "model" ? await deps.recognizer() : undefined, warn });
     // The one verdict, read fresh: a grant or a trust made between two requests holds from the next one.
+    const gatewayUrl = async (session: GatewaySession): Promise<string> => `${deps.loopbackBase()}${GATEWAY_PATH}/${await deps.tokens.sign(session)}`;
     const decide = async (egress: EgressAsk): Promise<ShieldDecision> => {
         const policy = await deps.policyStore.get();
         const local = policy.mode !== "off" && isLocalProvider(egress.provider, await deps.capabilities());
@@ -393,13 +398,8 @@ export const createPrivacyShield = (deps: PrivacyShieldDeps): PrivacyShield => {
             await deps.vault.load();
             return turnShield(provider, conversationId);
         },
-        baseUrlFor: async (session) => {
-            const policy = await deps.policyStore.get();
-            if (policy.mode === "off") {
-                return undefined;
-            }
-            return `${deps.loopbackBase()}${GATEWAY_PATH}/${await deps.tokens.sign(session)}`;
-        },
+        baseUrlFor: async (session) => ((await deps.policyStore.get()).mode === "off" ? undefined : gatewayUrl(session)),
+        gatewayUrl,
         masker,
         note,
         redactForDisplay: async (text) => {

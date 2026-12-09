@@ -8,7 +8,8 @@ import type { ConversationActors } from "../../../conversations/actor/conversati
 import { parseBody, type ParentSubagentCall, type ToolArgs } from "../../../runners/fleet/parent-subagents.js";
 import { ROSTER, subagentRunning } from "../../../conversations/actor/subagent-roster.js";
 import { backgroundJobOf, runningJobsOf } from "../../tools/jobs/background-jobs.js";
-import { boundChildReport, reportBoundOf, type ServerTool, type SubagentToolsWrap } from "./subagent-wait.js";
+import type { ServerTool, SubagentToolsWrap } from "./subagent-wait.js";
+import { fitWaitAnswer, reportBoundOf } from "./report-bound.js";
 import { childNamed } from "./wait-targets.js";
 import { RECEIPTED_TOOLS } from "../retries/call-receipts.js";
 import { payloadHash, toJson } from "../retries/mutation-receipts.js";
@@ -144,14 +145,8 @@ const noteCutOff = (deps: ParentSubagentsDeps, call: ForwardedCall, cut: boolean
 
 const WaitArgsSchema = z.object({ target: z.string().optional(), targets: z.array(z.string()).optional() });
 
-const ReportRowSchema = z.looseObject({ report: z.string().optional() });
-type ReportRow = z.infer<typeof ReportRowSchema>;
-// A wait's answer: one child's report at the top (work-wait.ts workWaitAnswer), several children's each in its row.
-const ReportedSchema = z.looseObject({
-    outcome: z.string().optional(),
-    report: z.string().optional(),
-    agents: z.array(ReportRowSchema).optional(),
-});
+// A wait's answer, for the outcome it names; its reports are bounded on its text (report-bound.ts fitWaitAnswer).
+const ReportedSchema = z.looseObject({ outcome: z.string().optional() });
 const TextBlockSchema = z.object({ type: z.literal("text"), text: z.string() });
 
 // The wait's answer as relayed, with the outcome it names (undefined where it names none).
@@ -165,19 +160,13 @@ const boundedHere = (deps: ParentSubagentsDeps, result: RunnerSubagentResult): B
     // SAFETY: the door relays the parent's tool result, content blocks the SDK's own tools produced.
     const relayed = result as ToolResult;
     const first = TextBlockSchema.safeParse(result.content[0]);
-    const said = first.success ? parseBody(ReportedSchema, first.data.text) : undefined;
-    if (said === undefined) {
+    const json = first.success ? first.data.text : undefined;
+    const said = json === undefined ? undefined : parseBody(ReportedSchema, json);
+    if (json === undefined || said === undefined) {
         return { result: relayed, outcome: undefined };
     }
-    const bound = reportBoundOf(deps.conversationId);
-    const options = { logsDir: deps.logsDir };
-    const of = (row: ReportRow): ReportRow => (row.report === undefined ? row : { ...row, report: boundChildReport(row.report, options, bound) });
-    const payload = of(said);
-    const rows = said.agents;
-    if (rows !== undefined) {
-        payload["agents"] = rows.map(of);
-    }
-    return { result: { ...relayed, content: [{ type: "text", text: JSON.stringify(payload) }, ...relayed.content.slice(1)] }, outcome: said.outcome };
+    const fitted = fitWaitAnswer(json, { logsDir: deps.logsDir }, reportBoundOf(deps.conversationId));
+    return { result: { ...relayed, content: [{ type: "text", text: fitted }, ...relayed.content.slice(1)] }, outcome: said.outcome };
 };
 
 const ScriptArgsSchema = z.looseObject({ script: z.string().optional(), scriptPath: z.string().optional() });

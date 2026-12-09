@@ -75,7 +75,8 @@ describe("toRunnerCredential", () => {
     });
 });
 
-/* The runner side against a stub parent: what each answer kind becomes, that the refresh hook re-mints at the parent with the superseded token named. */
+/* The runner side against a stub parent: what each answer kind becomes, and that a borrowed Claude token's successor is
+   asked of the parent with the refused token named, then served from there on (privacy/gateway/current-credential.ts). */
 describe("parentCredentialSource", () => {
     let server: ServerType;
     let identity: RunnerIdentity;
@@ -100,18 +101,21 @@ describe("parentCredentialSource", () => {
         server.close();
     });
 
-    it("an oauth answer carries the token, the account, and a refresh hook that re-mints at the parent", async () => {
+    it("an oauth answer carries the token and the account, lent until the parent's re-mint door answers its successor", async () => {
         nextAnswer = { ok: true, kind: "oauth", accessToken: "at-1", account: "a@b" };
-        const resolved = await parentCredentialSource(identity, quiet).resolve({ agent: "claude" });
+        const source = parentCredentialSource(identity, quiet);
+        const resolved = await source.resolve({ agent: "claude" });
         expect(seen.auth).toBe(`Bearer ${TOKEN}`);
         if (!resolved.ok) {
             throw new Error(resolved.message);
         }
         expect(resolved.credentials.oauthToken).toBe("at-1");
         expect(resolved.credentials.account).toBe("a@b");
-        const minted = await resolved.credentials.refreshOauthToken?.({ signal: new AbortController().signal });
-        expect(minted).toBe("at-2");
+        expect(source.claude?.lent("a@b")).toBe("at-1");
+        expect(source.claude?.lent("someone-else")).toBeUndefined();
+        expect(await source.claude?.remint("a@b", "at-1")).toBe("at-2");
         expect(seen.refreshBody).toEqual({ account: "a@b", rejected: "at-1" });
+        expect(source.claude?.lent("a@b")).toBe("at-2");
     });
 
     it("a parent-translator answer becomes the proxy URL with the runner's OWN token as the bearer", async () => {

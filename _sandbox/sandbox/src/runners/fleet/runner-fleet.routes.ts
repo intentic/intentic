@@ -1,7 +1,9 @@
 import {
     RUNNER_FLEET_CONVERSATION_HEADER,
     RUNNER_FLEET_DOOR_HEADER,
+    RUNNER_FLEET_SENDER_TURN_HEADER,
     type RunnerFleetNotPlaced,
+    RunnerSenderTurnSchema,
 } from "@intentic/sandbox-contract/protocol/doors/runner-protocol";
 import type { Context } from "hono";
 import type { AppEnv } from "../../app-env.js";
@@ -9,6 +11,9 @@ import { conversationTurnReader } from "../../auth/scope/turn-reader.js";
 import type { Services } from "../../composition.js";
 import { recordedPromptReader } from "../../agent/prompt/prompt-disclosure.js";
 import { createFleetReads } from "../../conversations/recall/fleet-reads.js";
+import { createFleetWrites, type FleetWriter } from "../../conversations/recall/fleet-writes.js";
+import type { SenderTurnRead } from "../../conversations/recall/fleet-message.js";
+import { createFleetLoopWrites } from "../../loops/fleet-loop.routes.js";
 import { worktreeOf } from "../../conversations/registry/agents-store.js";
 import { defineRawRoutes } from "../../http/raw-route-server.js";
 import { bearerPeer } from "../../peers/peer-store.js";
@@ -19,7 +24,10 @@ import { bearerPeer } from "../../peers/peer-store.js";
    answered exactly as `GET /fleet…` answers a turn of that conversation running here: what its people may read, its own
    conversation always. On the runner's own bearer, and only for a conversation placed on that runner, the trust the wake
    door already rests on (ownership/wake.routes.ts): the runner proved the turn is that conversation's, and this sandbox
-   chose to run that conversation there. Reads only; nothing here can change anything. */
+   chose to run that conversation there.
+   AND ITS WRITES (2026-12-08): `agents message|resume|loop|continue` from such a turn, done exactly as `POST /fleet/…`
+   does them for a turn of that conversation running here: sent as that conversation, reaching what its people may. A
+   message carries what the sending turn had taken in as the runner read it, where the turn is; nothing here can see it. */
 
 export type RunnerFleetDeps = Pick<Services, "runners" | "agents">;
 
@@ -59,17 +67,42 @@ export const runnerFleetDoor =
         return answer;
     };
 
+// The sending turn as its runner read it: what it had taken in, `source` absent for nothing; left off, or unreadable, a
+// turn nobody can see, which a message from outside its family is judged as a stranger's (fleet-message.ts messageTaint).
+const senderTurnOf = (c: Context<AppEnv>): SenderTurnRead => {
+    const carried = c.req.header(RUNNER_FLEET_SENDER_TURN_HEADER);
+    let turn: { readonly source: string | undefined } | undefined;
+    try {
+        const parsed = carried === undefined ? undefined : RunnerSenderTurnSchema.safeParse(JSON.parse(decodeURIComponent(carried)));
+        turn = parsed?.success === true ? { source: parsed.data.source } : undefined;
+    } catch {
+        // allow(silent-catch): a header that does not read is a turn not seen, which fails closed
+        turn = undefined;
+    }
+    return () => turn;
+};
+
+/** Who writes through the door: the conversation the runner names, which the door has already found placed on it. */
+export const runnerFleetWriter = (services: Pick<Services, "agents" | "members" | "ownerEmail">): FleetWriter => {
+    const placed = (c: Context<AppEnv>): string => c.req.header(RUNNER_FLEET_CONVERSATION_HEADER) ?? "";
+    return { callerOf: (c) => ({ from: placed(c) }), readerOf: async (c) => await conversationTurnReader(services, placed(c)), senderTurnOf };
+};
+
 export const runnerFleetRawRoutes = defineRawRoutes((services: Services) => {
     // Called only once the door has let the request through, so the header names a conversation placed on that runner.
-    const reads = createFleetReads(
-        services,
-        async (c) => await conversationTurnReader(services, c.req.header(RUNNER_FLEET_CONVERSATION_HEADER) ?? ""),
-        recordedPromptReader(services.promptRecord, services.workspace.root),
-    );
+    const writer = runnerFleetWriter(services);
+    const reads = createFleetReads(services, writer.readerOf, recordedPromptReader(services.promptRecord, services.workspace.root));
+    const writes = createFleetWrites(services, writer);
+    const loops = createFleetLoopWrites(services, writer.readerOf);
     const behind = (read: (c: Context<AppEnv>) => Promise<Response>) => runnerFleetDoor(services, read);
     return {
         "GET /system/runners/fleet": behind(reads.list),
         "GET /system/runners/fleet/{handle}": behind(reads.show),
         "GET /system/runners/fleet/{handle}/bundle": behind(reads.bundle),
+        "POST /system/runners/fleet/message": behind(writes.message),
+        "POST /system/runners/fleet/resume": behind(writes.resume),
+        "POST /system/runners/fleet/loop": behind(loops.loop),
+        "POST /system/runners/fleet/loop/stop": behind(loops.stop),
+        "POST /system/runners/fleet/continue": behind(loops.continue),
     };
 });

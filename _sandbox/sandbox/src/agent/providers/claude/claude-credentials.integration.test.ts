@@ -8,10 +8,11 @@ import {
     buildAuthorizeUrl,
     type ClaudeStore,
     displayLabel,
+    currentToken,
     ensureFreshToken,
     exchangeCode,
-    holdAccount,
     fileClaudeStore,
+    replaceRejectedToken,
     newAccount,
     renameAccount,
     type StoredAccount,
@@ -20,6 +21,7 @@ import {
     type TokenSet,
 } from "./claude-credentials.js";
 import { startClaudeRefresh } from "./claude-refresh.js";
+import { holdToken } from "./claude-relay.js";
 
 const silent = pino({ level: "silent" });
 
@@ -287,62 +289,48 @@ test("withRefreshLock steals a lock left behind by a dead holder", async () => {
     expect(await store.withRefreshLock("acct-1", async () => "ran")).toBe("ran");
 });
 
-test("a rotation waits while turns are holding the token", async () => {
+// A running turn spends the account's current token through the gateway (privacy/gateway/current-credential.ts), so
+// nothing a turn holds defers a rotation any more (2026-12-08).
+test("a token inside its refresh window rotates while a turn holds it", async () => {
     const store = memoryStore(stored({ accessToken: "held", refreshToken: "r", expiresAt: Date.now() + 10 * 60_000 }));
-    const release = holdAccount("a");
-    // Inside REFRESH_AHEAD_MS, so this would rotate if nothing were holding the account.
-    expect(await ensureFreshToken(store, "a", async () => ({ accessToken: "rotated" }))).toBe("held");
-    expect(store.current()?.accessToken).toBe("held");
-    release();
+    const release = holdToken("held");
     expect(await ensureFreshToken(store, "a", async () => ({ accessToken: "rotated" }))).toBe("rotated");
-});
-
-test("the wait is bounded: a token about to genuinely expire rotates even under a live turn", async () => {
-    const store = memoryStore(stored({ accessToken: "dying", refreshToken: "r", expiresAt: Date.now() + 30_000 }));
-    const release = holdAccount("a");
-    // Past ROTATE_REGARDLESS_MS: waiting would let the token lapse, so it rotates despite the held turn.
-    expect(await ensureFreshToken(store, "a", async () => ({ accessToken: "rotated" }))).toBe("rotated");
+    expect(store.current()?.accessToken).toBe("rotated");
     release();
 });
 
-test("holds nest and release once: two turns on one account, and the second release is a no-op", async () => {
-    const store = memoryStore(stored({ accessToken: "held", refreshToken: "r", expiresAt: Date.now() + 10 * 60_000 }));
-    const first = holdAccount("a");
-    const second = holdAccount("a");
-    first();
-    first();
-    expect(await ensureFreshToken(store, "a", async () => ({ accessToken: "rotated" }))).toBe("held");
-    second();
-    expect(await ensureFreshToken(store, "a", async () => ({ accessToken: "rotated" }))).toBe("rotated");
+test("the gateway's read of the current token never refreshes, and waits for a rotation in flight", async () => {
+    const store = memoryStore(stored({ accessToken: "stored", refreshToken: "r", expiresAt: Date.now() + 10 * 60_000 }));
+    // Inside REFRESH_AHEAD_MS, which a turn's start would rotate; a model request must not wait on the token endpoint.
+    expect(await currentToken(store, "a")).toBe("stored");
+    expect(store.current()?.accessToken).toBe("stored");
+    let mint = (): void => {};
+    const minted = new Promise<void>((resolve) => {
+        mint = resolve;
+    });
+    const rotating = replaceRejectedToken(store, "a", "stored", async () => {
+        await minted;
+        return { accessToken: "rotated" };
+    });
+    const reading = currentToken(store, "a");
+    mint();
+    expect(await reading).toBe("rotated");
+    expect(await rotating).toBe("rotated");
+    expect(await currentToken(memoryStore(), "a")).toBeUndefined();
 });
 
-test("the last turn's release rotates the token there and then", async () => {
-    const store = memoryStore(stored({ accessToken: "held", refreshToken: "r", expiresAt: Date.now() + 3 * 60 * 60_000 }));
-    const stop = startClaudeRefresh(store, 60 * 60_000, async () => ({ accessToken: "rotated" }));
-    // The boot tick runs immediately; with nothing holding the account, it rotates right away.
-    await waitFor(() => expect(store.current()?.accessToken).toBe("rotated"), SETTLES);
-    // With a turn now in flight, nothing rotates until the release lands.
-    await store.write(stored({ accessToken: "second", refreshToken: "r", expiresAt: Date.now() + 3 * 60 * 60_000 }));
-    const release = holdAccount("a");
-    await new Promise((resolve) => setTimeout(resolve, 10));
-    expect(store.current()?.accessToken).toBe("second");
-    release();
-    await waitFor(() => expect(store.current()?.accessToken).toBe("rotated"), SETTLES);
-    stop();
-});
-
-test("a quiet moment does not rotate a token that is nowhere near expiry", async () => {
-    const store = memoryStore(stored({ accessToken: "fresh", refreshToken: "r", expiresAt: Date.now() + 7 * 60 * 60_000 }));
-    const stop = startClaudeRefresh(store, 60 * 60_000, async () => ({ accessToken: "rotated" }));
-    const release = holdAccount("a");
-    release();
-    await new Promise((resolve) => setTimeout(resolve, 10));
-    expect(store.current()?.accessToken).toBe("fresh");
-    stop();
+test("a refused token already superseded is answered with its successor, not refreshed again", async () => {
+    const store = memoryStore(stored({ accessToken: "second", refreshToken: "r2", expiresAt: Date.now() + LONG }));
+    const refresh = jest.fn(async () => ({ accessToken: "third" }));
+    expect(await replaceRejectedToken(store, "a", "first", refresh)).toBe("second");
+    expect(refresh).not.toHaveBeenCalled();
+    expect(await replaceRejectedToken(store, "a", "second", refresh)).toBe("third");
+    expect(refresh).toHaveBeenCalledTimes(1);
 });
 
 test("a turn starting during a rotation gets the new token, not the one being superseded", async () => {
-    const store = memoryStore(stored({ accessToken: "doomed", refreshToken: "r", expiresAt: Date.now() + 3 * 60 * 60_000 }));
+    // Inside REFRESH_AHEAD_MS, so the refresh loop's first look rotates it.
+    const store = memoryStore(stored({ accessToken: "doomed", refreshToken: "r", expiresAt: Date.now() + 10 * 60_000 }));
     let began = (): void => {};
     let mint = (): void => {};
     const started = new Promise<void>((resolve) => {
@@ -354,7 +342,7 @@ test("a turn starting during a rotation gets the new token, not the one being su
     const stop = startClaudeRefresh(store, 60 * 60_000, async () => {
         began();
         await held;
-        return { accessToken: "rotated" };
+        return { accessToken: "rotated", expiresAt: Date.now() + LONG };
     });
     // Rotation has reached the provider and is waiting; the store still holds the token about to be superseded.
     await started;
@@ -365,24 +353,25 @@ test("a turn starting during a rotation gets the new token, not the one being su
     stop();
 });
 
-test("stopping the refresh loop unhooks the release trigger", async () => {
-    const store = memoryStore(stored({ accessToken: "held", refreshToken: "r", expiresAt: Date.now() + 3 * 60 * 60_000 }));
-    // Held before the loop starts, so stopping it is proven genuine rather than a rotation that already happened.
-    const release = holdAccount("a");
-    const stop = startClaudeRefresh(store, 60 * 60_000, async () => ({ accessToken: "rotated" }));
-    await new Promise((resolve) => setTimeout(resolve, 10));
-    expect(store.current()?.accessToken).toBe("held");
+test("stopping the refresh loop stops it hearing the store", async () => {
+    const dir = storeDir();
+    const store = fileClaudeStore(dir, silent);
+    let refreshed = 0;
+    const stop = startClaudeRefresh(store, 60 * 60_000, async () => {
+        refreshed += 1;
+        return { accessToken: "rotated" };
+    });
     stop();
-    release();
-    await new Promise((resolve) => setTimeout(resolve, 10));
-    expect(store.current()?.accessToken).toBe("held");
+    await store.write({ id: "acct-late", connectedAt: 1, accessToken: "signed-in", refreshToken: "r", expiresAt: Date.now() + 10 * 60_000 });
+    await new Promise((resolve) => setTimeout(resolve, 20));
+    expect(refreshed).toBe(0);
 });
 
 // The look is timed to when a token next wants one, never a clock ticking past it (2026-12-07).
-test("the next look waits for the token's quiet-gap window: nothing before it, a rotation once it opens, then quiet", async () => {
+test("the next look waits for the token's refresh window: nothing before it, a rotation once it opens, then quiet", async () => {
     jest.useFakeTimers();
     try {
-        const store = memoryStore(stored({ accessToken: "early", refreshToken: "r", expiresAt: Date.now() + 4 * 60 * 60_000 + 60_000 }));
+        const store = memoryStore(stored({ accessToken: "early", refreshToken: "r", expiresAt: Date.now() + 30 * 60_000 + 60_000 }));
         let refreshed = 0;
         const stop = startClaudeRefresh(store, 5 * 60_000, async () => {
             refreshed += 1;
@@ -392,8 +381,8 @@ test("the next look waits for the token's quiet-gap window: nothing before it, a
         expect(refreshed).toBe(0);
         await advanceTimersByTimeAsync(20_000);
         expect(store.current()?.accessToken).toBe("rotated");
-        // The new token's window opens four hours on; nothing is read or refreshed before then.
-        await advanceTimersByTimeAsync(3 * 60 * 60_000);
+        // The new token's window opens seven and a half hours on; nothing is read or refreshed before then.
+        await advanceTimersByTimeAsync(7 * 60 * 60_000);
         expect(refreshed).toBe(1);
         stop();
     } finally {
@@ -410,8 +399,8 @@ test("a sign-in written while the refresh runs is planned for at once", async ()
         return { accessToken: "rotated", expiresAt: Date.now() + 8 * 60 * 60_000 };
     });
     try {
-        // Already inside its quiet-gap window when it lands: the write itself brings the look that rotates it.
-        await store.write({ id: "acct-new", connectedAt: 1, accessToken: "signed-in", refreshToken: "r", expiresAt: Date.now() + 60 * 60_000 });
+        // Already inside its refresh window when it lands: the write itself brings the look that rotates it.
+        await store.write({ id: "acct-new", connectedAt: 1, accessToken: "signed-in", refreshToken: "r", expiresAt: Date.now() + 20 * 60_000 });
         await waitFor(() => expect(refreshed).toBe(1), SETTLES);
     } finally {
         stop();

@@ -11,11 +11,13 @@ import {
     ROOM_SOCKET,
     type RoomSize,
     type RoomWorkload,
+    type ShortDecision,
+    shortDecision,
 } from "@intentic/constants/memory-room";
 import type { Logger } from "pino";
 import type { PerfTracker } from "../system/resources/perf.js";
 import { LOCAL_SOCKET_SERVER } from "../http/local-socket-server.js";
-import type { Admission, BudgetSnapshot, ResourceBudget } from "./resource-budget.js";
+import type { Admission, BudgetSnapshot, ResourceBudget, ShortEnding } from "./resource-budget.js";
 
 // The budget's verdict for the scripts that start heavy work outside a turn (bin/queue-run, through `memory-room`;
 // _tools/scripts/verify/test-workers.mjs), on a Unix socket of its own: never the daemon's socket, which netd
@@ -27,7 +29,9 @@ import type { Admission, BudgetSnapshot, ResourceBudget } from "./resource-budge
 // sizes itself to the free memory without asking to start anything. (2026-11-22) `key=…&command=…&start=N` name the
 // command a queued process runs and that process's start (@intentic/constants heavy/command-peaks.mjs): a toolchain
 // command is then priced at least at what it took at its peak lately, with a margin (memory-room `learnedCostBytes`), the
-// answer says so (`priced`), and this run is measured for the next.
+// answer says so (`priced`), and this run is measured for the next. (2026-12-08) A command still short as its wait ends is
+// decided here, by memory-room's own rule (`shortDecision`), and answered `decision`: `start` with what there is, its price
+// held in the ledger for it; `hold`, to be asked again (`last=1` says no ask follows, so it is never `hold`); or `stop`.
 
 const MAX_WAIT_SECONDS = 30 * 60;
 const MIB = 1024 ** 2;
@@ -40,6 +44,8 @@ export interface CommandPeaks {
     // The pid this daemon sees for the process memory-room named from its own pid namespace, by its start.
     readonly resolve: (pid: number, startTicks: number) => Promise<number | undefined>;
     readonly watch: (pid: number, key: string, command: string) => Promise<void>;
+    // The processes `pid` runs under, nearest first: admitted work among them is never what a held command waits on.
+    readonly ancestors?: (pid: number) => Promise<readonly number[]>;
     // Ends every measurement, as the socket closes.
     readonly stop: () => void;
 }
@@ -94,6 +100,7 @@ const seenPid = async (peaks: CommandPeaks | undefined, pid: number | undefined,
 
 const isWorkload = (value: string | null): value is RoomWorkload => value !== null && Object.hasOwn(COST_BYTES, value);
 
+
 export interface RoomSocket {
     readonly close: () => Promise<void>;
 }
@@ -110,15 +117,20 @@ interface RoomReply {
     priced?: LearnedPrice;
     diagnosis?: string;
     waitedFor?: string;
-    stuck?: true;
+    // On a command held short: whether waiting had stopped helping, how many heavy commands admitted here still run
+    // besides it, and what it does now.
+    stuck?: boolean;
+    running?: number;
+    decision?: ShortDecision;
 }
 
 // What one `/room` request asks for: the size it is priced at (and why, where that is a measured peak), the process it
-// runs as (as this daemon sees it, where found), and the run to measure, where its process is found.
+// runs as (as this daemon sees it, where found) and the ones it runs under, and the run to measure, where its process is found.
 interface Asked {
     readonly size: RoomSize | undefined;
     readonly priced: LearnedPrice | undefined;
     readonly pid: number | undefined;
+    readonly under: readonly number[];
     readonly measure: (Signature & { readonly pid: number }) | undefined;
 }
 
@@ -130,16 +142,26 @@ const askedOf = async (budget: ResourceBudget, workload: RoomWorkload, params: U
     const pid = Number.isInteger(number) && number > 1 ? number : undefined;
     // Found by its start, the reservation is handed back when that very process exits, even from a pid namespace of its own.
     const seen = await seenPid(peaks, pid, signature);
-    return { size, priced, pid: seen ?? pid, measure: seen === undefined || signature === undefined ? undefined : { ...signature, pid: seen } };
+    const runsAs = seen ?? pid;
+    // allow(silent-catch): parents that cannot be read exclude nothing from what the command waits on
+    const under = runsAs === undefined || peaks?.ancestors === undefined ? [] : await peaks.ancestors(runsAs).catch(() => []);
+    return { size, priced, pid: runsAs, under, measure: seen === undefined || signature === undefined ? undefined : { ...signature, pid: seen } };
 };
 
-// What one admission is answered: the verdict, the room after it, the price, and why it waited or is still short.
-const replyOf = (admission: Admission, workload: RoomWorkload, asked: Asked, snapshot: BudgetSnapshot, waitedFor: string | undefined): RoomReply => {
+// How a held command's wait ended short, and what it does now: decided where the hold ended (`startsShort`).
+interface ShortEnd {
+    readonly ending: ShortEnding;
+    readonly decision: ShortDecision;
+}
+
+// What one admission is answered: the verdict, the room after it (for one started short, the room it starts into, before
+// its own price was held), the price, and why it waited or is still short.
+const replyOf = (admission: Admission, workload: RoomWorkload, asked: Asked, snapshot: BudgetSnapshot, waitedFor: string | undefined, short: ShortEnd | undefined): RoomReply => {
     const reply: RoomReply = {
         verdict: admission.verdict,
         waitedMs: admission.waitedMs,
         needBytes: needBytes(workload, false, asked.size),
-        freeBytes: snapshot.freeBytes,
+        freeBytes: short?.decision === "start" ? short.ending.freeBytes : snapshot.freeBytes,
         reservedBytes: snapshot.reservedBytes,
         costBytes: costBytesOf(workload, asked.size),
     };
@@ -156,19 +178,22 @@ const replyOf = (admission: Admission, workload: RoomWorkload, asked: Asked, sna
     if (waitedFor !== undefined) {
         reply.waitedFor = waitedFor;
     }
-    if (admission.verdict === "refuse" && admission.stuck === true) {
-        reply.stuck = true;
+    if (short !== undefined) {
+        reply.stuck = short.ending.stuck;
+        reply.running = short.ending.running;
+        reply.decision = short.decision;
     }
     return reply;
 };
 
 // One `/room` request admitted. Why it waited, from its first short reading, is said with the answer however the wait
 // ends (2026-11-17, the shinobi-society audit: a wait that ended in room said nothing of why it was held, one that ended
-// short said only how much was free). Every caller here starts its command when the answer comes, so a wait that cannot
-// help is given up rather than sat out to its deadline (`giveUpWhenStuck`): except for a command priced by what it was
+// short said only how much was free). A wait that cannot help is given up rather than sat out to its deadline
+// (`giveUpWhenStuck`), and the command is then decided (`shortDecision`): except for a command priced by what it was
 // measured to take, which is known to be killed if it starts short. 2026-11-20, shinobi-society: `cargo test -p
 // integra-render` was started 30 s into its wait, "waiting longer would not help", and its 8.8–10.8 GiB test binary was
-// killed by the memory guard three times in eighteen minutes; it waits out its deadline for room instead.
+// killed by the memory guard three times in eighteen minutes; it waits out its deadline for room instead, and is then
+// held on while waiting helps, or not started (2026-12-08: at its deadline it used to start short anyway, and was killed).
 const admitAsked = async (
     budget: ResourceBudget,
     workload: RoomWorkload,
@@ -178,13 +203,20 @@ const admitAsked = async (
 ): Promise<RoomReply> => {
     const waitSeconds = Math.min(MAX_WAIT_SECONDS, Math.max(0, Number(params.get("wait")) || 0));
     const asked = await askedOf(budget, workload, params, peaks);
+    const last = params.get("last") === "1";
     let waitedFor: string | undefined;
+    let short: ShortEnd | undefined;
     const wait = {
         deadlineMs: waitSeconds * 1000,
         signal,
         giveUpWhenStuck: asked.priced === undefined,
         onShort: (diagnosis: string) => {
             waitedFor = diagnosis;
+        },
+        startsShort: (ending: ShortEnding): boolean => {
+            const decision = shortDecision({ verdict: "refuse", freeBytes: ending.freeBytes, stuck: ending.stuck, priced: asked.priced }, { last });
+            short = { ending, decision };
+            return decision === "start";
         },
     };
     const admission = await budget.admit({
@@ -193,6 +225,7 @@ const admitAsked = async (
         where: "local",
         size: asked.size,
         pid: asked.pid,
+        under: asked.under,
         ...(waitSeconds > 0 ? { wait } : {}),
     });
     if (asked.measure !== undefined) {
@@ -206,13 +239,15 @@ const admitAsked = async (
         size: asked.size,
         verdict: admission.verdict,
         stuck: admission.verdict === "refuse" && admission.stuck === true,
+        decision: short?.decision,
+        running: short?.ending.running,
         waitedFor,
         label: params.get("label") ?? undefined,
         freeBytes: snapshot.freeBytes,
         reservedBytes: snapshot.reservedBytes,
         pricedBytes: asked.priced?.bytes,
     });
-    return replyOf(admission, workload, asked, snapshot, waitedFor);
+    return replyOf(admission, workload, asked, snapshot, waitedFor, short);
 };
 
 // What the room socket answers with besides the budget: where slow admissions are logged, and the measured peaks.

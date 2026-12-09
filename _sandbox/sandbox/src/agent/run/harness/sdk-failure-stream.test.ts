@@ -16,6 +16,17 @@ const assistant = {
 const failure: AgentEvent = { kind: "error", code: "claude-token-refused", message: refused };
 const opening: AgentEvent[] = [{ kind: "session", sessionId: "session" }, failure];
 
+// A failure the CLI goes on past, unlike a refused credential, which ends the stream where it is said: what the stream
+// reads after a failure is tried on this one.
+const overloaded = "API Error: 529 Overloaded. This is a server-side issue, usually temporary.";
+const repeatedOutage = new Error(`Claude Code returned an error result: ${overloaded}`);
+// SAFETY: The refusal fixture with another category and sentence; still every assistant field the fold reads.
+const outage = { ...assistant, error: "overloaded", message: { content: [{ type: "text", text: overloaded }] } } as SDKMessage;
+const outageOpening: AgentEvent[] = [
+    { kind: "session", sessionId: "session" },
+    { kind: "error", code: "provider-outage", message: overloaded },
+];
+
 // A real Query can throw while reading or closing after it already reported the provider's refusal.
 const query = (messages: readonly SDKMessage[], exit?: Error): QueryFn =>
     () => {
@@ -108,24 +119,24 @@ test("a later successful result retires the earlier failure", async () => {
     // SAFETY: No accounting or context was reported; these are the only result fields the fold reads.
     const success = { type: "result", subtype: "success", is_error: false } as SDKMessage;
     const frames: AgentEvent[] = [];
-    await expect(collect(query([assistant, success], repeated), frames)).rejects.toThrow(repeated);
-    expect(frames).toEqual(opening);
+    await expect(collect(query([outage, success], repeatedOutage), frames)).rejects.toThrow(repeatedOutage);
+    expect(frames).toEqual(outageOpening);
 });
 
 test("a new main-thread response retires the earlier failure", async () => {
     // SAFETY: A message_start without usage resets the response without emitting any usage frames.
     const next = { type: "stream_event", parent_tool_use_id: null, event: { type: "message_start" } } as SDKMessage;
     const frames: AgentEvent[] = [];
-    await expect(collect(query([assistant, next], repeated), frames)).rejects.toThrow(repeated);
-    expect(frames).toEqual(opening);
+    await expect(collect(query([outage, next], repeatedOutage), frames)).rejects.toThrow(repeatedOutage);
+    expect(frames).toEqual(outageOpening);
 });
 
 test("a child's response leaves the main-thread refusal standing", async () => {
-    const child = { ...assistant, parent_tool_use_id: "child" };
+    const child = { ...outage, parent_tool_use_id: "child" };
     if (child.type === "assistant") {
         delete child.error;
     }
-    expect(await collect(query([assistant, child], repeated))).toEqual(opening);
+    expect(await collect(query([outage, child], repeatedOutage))).toEqual(outageOpening);
 });
 
 test("a child's refusal cannot suppress the main thread's exit", async () => {
@@ -138,8 +149,47 @@ test("a child's refusal cannot suppress the main thread's exit", async () => {
 
 test("a result reporting a different failure still ends as a harness failure", async () => {
     const frames: AgentEvent[] = [];
-    await expect(collect(query([assistant, result("error_during_execution", "different failure")], repeated), frames)).rejects.toThrow(repeated);
-    expect(frames).toEqual([...opening, { kind: "error", code: "harness-incomplete", message: "agent did not complete (error_during_execution)" }]);
+    await expect(collect(query([outage, result("error_during_execution", "different failure")], repeatedOutage), frames)).rejects.toThrow(
+        repeatedOutage,
+    );
+    expect(frames).toEqual([
+        ...outageOpening,
+        { kind: "error", code: "harness-incomplete", message: "agent did not complete (error_during_execution)" },
+    ]);
+});
+
+// 2026-12-05 (owl-mf86): the CLI said the token was refused, ended its run, and stayed up, silent, for a background task,
+// until the stall guard's fifteen minutes ended the turn as an outage that no re-mint followed. Now the refusal ends it.
+test("a refused credential ends the stream where it is said, the CLI interrupted and closed rather than waited on", async () => {
+    const calls: string[] = [];
+    // SAFETY: Partial SDK wire fixtures: the level signal's task list and an error result, every field the boundary reads.
+    const tasks = {
+        type: "system",
+        subtype: "background_tasks_changed",
+        session_id: "session",
+        tasks: [{ task_id: "t1", task_type: "local_agent" }],
+    } as SDKMessage;
+    const queryFn: QueryFn = () => {
+        const stream = (async function* () {
+            yield tasks;
+            yield assistant;
+            yield result("success");
+            // The CLI holds itself open for the task still alive, and says nothing more.
+            await new Promise<never>(() => undefined);
+        })();
+        stream.return = async () => {
+            calls.push("closed");
+            return { done: true, value: undefined };
+        };
+        return Object.assign(stream, {
+            interrupt: async () => {
+                calls.push("interrupt");
+                return undefined;
+            },
+        });
+    };
+    expect(await collect(queryFn)).toEqual(opening);
+    expect(calls).toEqual(["interrupt", "closed"]);
 });
 
 test("suppressing a repeated exit still accounts for the last requests", async () => {

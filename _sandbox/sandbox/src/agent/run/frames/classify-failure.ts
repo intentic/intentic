@@ -120,6 +120,8 @@ export interface FailureQueries {
     // filed, since no account's allowance was in question; `benched`, the translator's own bench handed back, every account
     // asked resting there, which each account's row carries already; undefined, it saw none of them.
     readonly gatewayRefused?: (provider: AgentProvider, model: string) => "spent" | "throttled" | "benched" | undefined;
+    // Whether a stored Claude account now holds another token than `token`, minted since by this sandbox's own rotation.
+    readonly tokenReplaced?: (account: string, token: string) => Promise<boolean>;
 }
 
 // A record a classification files; the turn performs each fire-and-forget, with its own named failure line.
@@ -578,15 +580,21 @@ export const remintFor = (input: RoutedTurn, account: string | undefined, reques
         ? { account, refusedToken: request.credential.token }
         : undefined;
 
+/* A token this sandbox's own rotation retired under a turn says nothing of its account: filed, it read "blocked (reconnect)"
+   while the account held a newer token that served (2026-12-05). The turn is still held for its re-mint, which adopts it. */
+const replacedToken = async (event: ErrorFrame, { remint }: FailureContext, queries: FailureQueries): Promise<boolean> =>
+    event.code === "claude-token-refused" && remint !== undefined && (await queries.tokenReplaced?.(remint.account, remint.refusedToken)) === true;
+
 export const classifyFailure = async (event: ErrorFrame, context: FailureContext, queries: FailureQueries): Promise<FailurePlan> => {
     // A caller that counts outages re-codes first (stream-agent.ts); doing it again here is a no-op, and it covers every other.
     const recoded = throttleAsOutage(event, context, queries.gatewayRefused);
     const asked = await namedVerification(recoded, context, queries);
     // A spent allowance's reopening, asked once: the refusal it files and the hold it books must not disagree.
     const reopening = asked.code === "rate_limit" ? await reopeningOf(asked, context, queries) : undefined;
-    const filed = filedWrites(asked, context, reopening, queries.gatewayRefused);
+    const replaced = await replacedToken(asked, context, queries);
+    const filed = replaced ? [] : filedWrites(asked, context, reopening, queries.gatewayRefused);
     // The provider's own words, under the code the classification settled on.
     const log = logOf({ ...recoded, ...opt("code", asked.code) }, context);
     const { frame, held } = await dress(asked, context, queries, reopening);
-    return { frame, writes: filed, log, held };
+    return { frame, writes: filed, log: replaced ? { ...log, fields: { ...log.fields, tokenReplaced: true } } : log, held };
 };

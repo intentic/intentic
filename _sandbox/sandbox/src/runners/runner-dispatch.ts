@@ -20,7 +20,6 @@ import type { Services } from "../composition.js";
 import type { RunnerClient, RunnerHub } from "./runner-peer.js";
 import { hostAnswering } from "../hosts/host-room.js";
 import { forgetRemoteRequest, forgetRemoteRequestsOf, noteRemoteRequest } from "./runner-requests.js";
-import { openRunnerTurn } from "./ownership/account-holds.js";
 import { collectHeld, payOwedStop, type RelayContext, type RelayFrame, relayTurn, type RunnerLinkLost, stopRemoteTurn } from "./held-turns/runner-relay.js";
 import { bringPageHome } from "./held-turns/runner-pages.js";
 import { bringPicturesHome } from "./held-turns/runner-pictures.js";
@@ -30,7 +29,9 @@ import { workNotice } from "./held-turns/runner-work-notices.js";
 
 // One turn executed on a runner, the parent's side of the dispatch: mirrors the
 // isolated arm's local shape, station for station.
-// sync pull: the runner brings its mirror of each repo and the conversation's branch up to date.
+// sync pull: the runner brings its mirror of each repo and the conversation's branch up to date. A spawned child cut from
+// its parent's checkout has its branch moved onto the parent's newest work here first, and the runner pins its turn
+// there (FollowedLine).
 // runTurn: re-yields the frames a local turn would have produced, persisted and published the same way.
 // sync push: delivers to refs/runner-incoming/<id> as the turn's `done` arrives, before it is relayed, and again in a
 // finally, so an aborted turn still delivers what was pushed. A dropped link mid-turn is read through (runner-relay.ts): the runner finishes the turn either way, and the
@@ -160,6 +161,27 @@ export const outdatedRunner = (services: { readonly runnerHub: Pick<RunnerHub, "
     );
 };
 
+/** Whether a runner opens a turn sent with `worktreeBase` on the branch as sent and rebases nothing (`pinned-turns`): the
+ *  one kind a spawned child cut from its parent's checkout is placed on (agent/run/placement/runner-child-note.ts). */
+export const runnerPinsTurns = (services: { readonly runnerHub: Pick<RunnerHub, "state"> }, runnerId: string): boolean =>
+    services.runnerHub.state(runnerId).announced?.capabilities?.includes("pinned-turns") === true;
+
+/** Why a runner cannot take a turn of a spawned child that follows its parent's checkout: its build would rebase the
+ *  child's branch onto its own main line and hand back the main line's newer commits as the child's work, into the
+ *  parent's checkout. Undefined when it pins turns. Prefixed like a failed preparation, so a child the sandbox placed
+ *  there goes on here by itself (children.ts). */
+const unpinningRunner = (services: { readonly runnerHub: Pick<RunnerHub, "state"> }, runnerId: string): string | undefined => {
+    if (runnerPinsTurns(services, runnerId)) {
+        return undefined;
+    }
+    const version = services.runnerHub.state(runnerId).announced?.version ?? "unknown";
+    return (
+        `${RUNNER_PREP_FAILED}: the runner "${runnerId}" runs an older build (${version}), which would rebase this subagent's branch onto its own main line ` +
+        "and hand the main line's newer commits back as the subagent's work, so nothing was sent there. " +
+        "Update it (Devices, its Update button), or move this conversation here to go on in this sandbox."
+    );
+};
+
 // Repo id, workspace-relative dir ("" for the root), and each repo's own main branch, read from the parent's checkout
 // since the parent is the origin.
 export const syncRepos = async (services: Pick<DispatchServices, "agentWorktrees">, worktree: Pick<ConversationWorktree, "repos">): Promise<RunnerSync["repos"]> => {
@@ -265,6 +287,19 @@ export const pushHome = async (
 export interface DispatchedChild {
     readonly note?: TurnNote;
     readonly resultSchema?: RunnerTurn["resultSchema"];
+    // Where a child cut from its parent's checkout sits on it, per repo, once `FollowedLine.follow` moved it: the runner
+    // pins the turn there instead of rebasing it onto its main line.
+    readonly worktreeBase?: RunnerTurn["worktreeBase"];
+}
+
+/**
+ * A spawned child cut from its parent's checkout follows that checkout, as a local child's does as its turn opens. Run
+ * after whatever the runner held came home and before the pull, so the runner takes the parent's newest work (a sibling
+ * landed into it, edits the parent made since) and nothing delivered afterwards resets it away; answers the frames that
+ * say where the branch moved. Only a runner that pins turns takes such a turn (runnerPinsTurns).
+ */
+export interface FollowedLine {
+    readonly follow: () => Promise<readonly AgentEvent[]>;
 }
 
 // What the runner is handed for this turn: the dispatch's residue, attachments inline.
@@ -293,6 +328,7 @@ const runnerTurnOf = async (
         ...opt("attachments", attachments),
         ...opt("childNote", told?.note),
         ...opt("resultSchema", told?.resultSchema),
+        ...opt("worktreeBase", told?.worktreeBase),
     };
 };
 
@@ -322,8 +358,9 @@ async function* prepareRunner(at: {
     readonly worktree: ConversationWorktree;
     readonly home: Parameters<typeof sweepArtifactsHome>[0];
     readonly sync: (op: "pull" | "push") => RunnerSync;
+    readonly line: FollowedLine | undefined;
 }): AsyncGenerator<AgentEvent, RunnerClient | undefined> {
-    const { services, runnerId, client, context, relayed, applied, worktree, home, sync } = at;
+    const { services, runnerId, client, context, relayed, applied, worktree, home, sync, line } = at;
     await payOwedStop(context, client);
     // A turn the runner still holds from before (one this sandbox lost) comes home first: a pull would reset it.
     const earlier = yield* collectHeld(context, client, relayed);
@@ -338,10 +375,13 @@ async function* prepareRunner(at: {
     }
     // Checked here, after what the runner held came home and before the pull that would put this turn's work in its
     // hands: a runner without the guarantees its sync needs is refused, not used (RUNNER_CAPABILITIES).
-    const outdated = outdatedRunner(services, runnerId);
+    const outdated = outdatedRunner(services, runnerId) ?? (line === undefined ? undefined : unpinningRunner(services, runnerId));
     if (outdated !== undefined) {
         yield { kind: "error", message: outdated };
         return undefined;
+    }
+    if (line !== undefined) {
+        yield* await line.follow();
     }
     const live = services.runnerHub.client(runnerId) ?? client;
     const pulled = await drainSync(services, await live.syncWorkspace(sync("pull")));
@@ -367,6 +407,8 @@ export async function* dispatchRemoteTurn(
     signal: AbortSignal | undefined,
     // What a spawned child's turn is sent with, written here where its record is (placement/runner-child-note.ts).
     child?: () => Promise<DispatchedChild>,
+    // The parent's checkout such a child follows, where it was cut from one (FollowedLine).
+    line?: FollowedLine,
 ): AsyncGenerator<AgentEvent> {
     const client = services.runnerHub.client(runnerId);
     if (client === undefined) {
@@ -412,11 +454,8 @@ export async function* dispatchRemoteTurn(
     // Stop must reach the runner explicitly: closing the stream alone races the provider, still spending unseen. A
     // Stop during the sync round trip lands on an already-aborted signal a bare listener misses.
     const unwatchAbort = whenAborted(signal, () => stopRemoteTurn(context));
-    // Every Claude account the runner borrows while this turn is open is held here, so no rotation revokes it under the
-    // turn (runners/ownership/account-holds.ts).
-    const closeHolds = openRunnerTurn(runnerId);
     try {
-        const prepared = yield* prepareRunner({ services, runnerId, client, context, relayed, applied, worktree, home, sync });
+        const prepared = yield* prepareRunner({ services, runnerId, client, context, relayed, applied, worktree, home, sync, line });
         if (prepared === undefined) {
             yield { kind: "done" };
             return;
@@ -434,7 +473,6 @@ export async function* dispatchRemoteTurn(
         }
     } finally {
         unwatchAbort();
-        closeHolds();
         // The turn is over: nothing it raised can still be answered, so a stale id must not outlive it.
         forgetRemoteRequestsOf(conversationId);
         await atDone;

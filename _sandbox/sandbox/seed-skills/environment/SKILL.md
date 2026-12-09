@@ -295,7 +295,8 @@ needs no `soft.sh` of its own and nothing to unset. `gpu-run --status` says whet
 work is paused, and what renders where (a Vulkan program still lands on lavapipe through gpu-run when the image has
 no Dozen driver for a WSL GPU). For a real GPU this sandbox cannot give, `gpu-run --on <device> -- <command>` builds
 and runs this checkout on one of the owner's computers (`devices exec`, below its own `--help`). The owner
-can give it to every agent command instead (settings `gpu.shells: "all"`, the Overview's Host GPU switch). After
+can give it to every agent command instead (settings `gpu.shells: "all"`, the Overview's Host GPU switch); then
+`gpu-run --cpu -- <command>` runs one command on the CPU again (a snapshot test), with no `env -u LD_LIBRARY_PATH`. After
 the computer reports a GPU reset (LiveKernelEvent 141/117/116, Display 4101) the sandbox pauses GPU work and
 gpu-run refuses until the owner resumes it from the Overview: do not route around it by setting
 `LD_LIBRARY_PATH=/usr/lib/wsl/lib` yourself. Never start a browser here with GPU flags (`--ignore-gpu-blocklist`,

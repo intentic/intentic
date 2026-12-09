@@ -3,6 +3,8 @@
 # gpu-run --status                                         say whether the GPU is here, and whether GPU work is paused
 # gpu-run --if-available [--] <command> [args...]          (the daemon's, for settings gpu.shells = "all") the GPU when
 #                                                          it is here and not paused, else the command runs without it
+# gpu-run --cpu [--] <command> [args...]                   run one command OFF the GPU: for settings gpu.shells = "all",
+#                                                          where every agent command already runs through here
 # gpu-run --on <device> [devices exec options] [--] <command>
 #                                                          run it on one of the owner's computers, on its own GPU, in a
 #                                                          mirror of this checkout kept there (`devices exec`)
@@ -35,6 +37,13 @@
 # alone, and a command run through here gets back whatever the sandbox set, so this is still the one way onto the GPU,
 # but for an app on the owner's own screen on Intentic OS, which bin/on-screen hands the host's render node the same
 # way, Vulkan included. CUDA is untouched: on WSL it needs the libraries, which only this hands out.
+#
+# ONE COMMAND OFF THE GPU, WHERE EVERY COMMAND HAS IT (2026-12-08). Settings gpu.shells = "all" puts
+# `gpu-run --if-available` in front of every agent command (agent/tools/agent-terminals.ts), so each one gets the WSL
+# libraries on its LD_LIBRARY_PATH and loses the software pins, and the owner's own terminal gets neither. On rog
+# shinobi-society's owner chose that on 2026-11-20, and its agents went on typing `env -u LD_LIBRARY_PATH cargo test`
+# for the snapshot tests that must render on the CPU, which drops the libraries but leaves the pins off. `--cpu` undoes
+# what this script did for one command: the driver libraries off the path, each pin nothing else set back on.
 set -u
 
 STATE_FILE="${INTENTIC_GPU_STATE:-/run/intentic/gpu-state}"
@@ -51,7 +60,7 @@ BIN_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
 say() { printf 'gpu-run: %s\n' "$*" >&2; }
 
 usage() {
-    say "usage: gpu-run [--timeout DURATION] [--] <command> [args...]   (or gpu-run --status, or gpu-run --on <device> -- <command>)"
+    say "usage: gpu-run [--timeout DURATION] [--] <command> [args...]   (or gpu-run --status, gpu-run --cpu -- <command>, or gpu-run --on <device> -- <command>)"
     exit 2
 }
 
@@ -155,6 +164,27 @@ gpu_env() {
     export INTENTIC_GPU_RUN=1
 }
 
+# The environment off the GPU (--cpu): the WSL driver libraries off the library path, each software pin nothing else
+# set put back, and the gpu-run mark gone. Outside gpu-run there is nothing of this to undo, so it changes nothing.
+cpu_env() {
+    local entry kept="" line name names="${INTENTIC_SOFTWARE_RENDERING:-}"
+    local -a entries=()
+    IFS=':' read -r -a entries <<<"${LD_LIBRARY_PATH:-}"
+    for entry in "${entries[@]}"; do
+        case "${entry%/}" in "" | "${WSL_LIBS%/}" | /usr/lib/wsl/lib) continue ;; esac
+        kept="$kept${kept:+:}$entry"
+    done
+    if [ -n "$kept" ]; then export LD_LIBRARY_PATH="$kept"; else unset LD_LIBRARY_PATH; fi
+    while IFS= read -r line; do
+        name="${line%%=*}"
+        [ -n "${!name+x}" ] && continue
+        export "$name=${line#*=}"
+        names="$names${names:+ }$name"
+    done < <(software_pins)
+    export INTENTIC_SOFTWARE_RENDERING="$names"
+    unset INTENTIC_GPU_RUN
+}
+
 # A browser flag that switches off the browser's own judgement of the GPU.
 unsafe_flag() {
     case "$1" in
@@ -208,7 +238,10 @@ status() {
     fi
     local shells minutes
     shells="$(state shells)"
-    echo "agent commands: ${shells:-on-request} (on-request: only what runs through gpu-run; all: every command)"
+    case "$shells" in
+        all) echo "agent commands: all, so every command an agent runs gets this GPU as if through gpu-run (\"outside gpu-run\" below is the owner's terminal and the sandbox's own processes); gpu-run --cpu -- <command> keeps one on the CPU" ;;
+        *) echo "agent commands: on-request (only what runs through gpu-run; the owner's gpu.shells = all gives it to every command)" ;;
+    esac
     minutes="$(state timeout_minutes)"
     case "$minutes" in '' | 0) echo "wall limit: none" ;; *) echo "wall limit: ${minutes}m" ;; esac
     rendering "$device"
@@ -232,6 +265,7 @@ on_device() {
 
 timeout=""
 optional=""
+cpu=""
 while [ $# -gt 0 ]; do
     case "$1" in
         --status) status ;;
@@ -239,6 +273,7 @@ while [ $# -gt 0 ]; do
         --on) [ $# -ge 2 ] || usage; on_device "$2" "$2" "${@:3}" ;;
         --on=*) on_device "${1#--on=}" "${1#--on=}" "${@:2}" ;;
         --if-available) optional=1; shift ;;
+        --cpu) cpu=1; shift ;;
         --timeout) [ $# -ge 2 ] || usage; timeout="$2"; shift 2 ;;
         --timeout=*) timeout="${1#--timeout=}"; shift ;;
         -h | --help) usage ;;
@@ -248,6 +283,12 @@ while [ $# -gt 0 ]; do
     esac
 done
 [ $# -gt 0 ] || usage
+
+if [ -n "$cpu" ]; then
+    # Never refused: it only takes the GPU away, so it holds with no GPU, while paused, and inside --if-available.
+    cpu_env
+    exec "$@"
+fi
 
 if [ -n "$optional" ]; then
     # Every command an agent runs, by the owner's choice: the GPU when it may be had, the command itself either way.

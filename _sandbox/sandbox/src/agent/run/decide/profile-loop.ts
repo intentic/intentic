@@ -3,6 +3,7 @@ import type { PermissionMode } from "@intentic/sandbox-contract/schemas/agent";
 import type { HarnessCredential, TurnPolicy, TurnSpec } from "../../providers/agent-request.js";
 import { QUIET_CLI_ENV } from "../../providers/harness-credentials.js";
 import { opt } from "../../../opt.js";
+import { resultCharsFor } from "../../../guard/mcp-output.js";
 import { CORE_BUILTINS, profileSettings } from "./harness-profile.js";
 
 // What a turn's harness profile (contract models/harness/harness-profile.ts) changes about the Claude Code loop itself, beside
@@ -56,6 +57,23 @@ const resultCaps = (window: number, share: number) => {
     };
 };
 
+// The three caps a profile scales to a turn's window, where it scales them at all.
+const capsOf = (profile: HarnessProfile | undefined, window: number | undefined) => {
+    const share = profileSettings(profile).toolResultShare;
+    return window === undefined || share === undefined ? undefined : resultCaps(window, share);
+};
+
+/**
+ * The most characters of one MCP result's text a turn hands over, where its profile lowers the CLI's cap
+ * (MAX_MCP_OUTPUT_TOKENS, under the CLI's own 25,000 for a small declared window); undefined for the default. What cuts
+ * a result for that turn (the bridge's door, `wait`) cuts to it, or the CLI saves a result its default would have
+ * handed over to a file of its own.
+ */
+export const turnResultCharsOf = (spec: Pick<TurnSpec, "harnessProfile" | "declaredWindow">): number | undefined => {
+    const tokens = capsOf(spec.harnessProfile, spec.declaredWindow)?.MAX_MCP_OUTPUT_TOKENS;
+    return tokens === undefined ? undefined : resultCharsFor(Number(tokens));
+};
+
 // The requests the CLI makes beside the turn's own: a suggested next prompt, a summary for a person who stepped away,
 // the memory it keeps by itself. On a server with one slot each of them queues ahead of the answer the person waits
 // for. The checklist reminder goes with them: the tools it names are not listed on such a turn.
@@ -95,7 +113,7 @@ export const profileLoopEnv = ({ profile, window, endpoint }: ProfileLoopTurn) =
     // The full profile's row asks for none of it, so its turn's env comes back empty.
     const row = profileSettings(profile);
     const full = row.basePrompt === "preset";
-    const caps = window === undefined || row.toolResultShare === undefined ? undefined : resultCaps(window, row.toolResultShare);
+    const caps = capsOf(profile, window);
     return {
         ...(endpoint && !full ? QUIET_CLI_ENV : undefined),
         ...opt("ENABLE_TOOL_SEARCH", row.toolSearch === "off" ? "false" : undefined),

@@ -23,18 +23,27 @@ cannot see.
 - `[memory-room] <rule>: holding it: 0.1 GiB free …` means the sandbox has less free than a person's turn needs, under
   which a heavy command is only started to be killed by the memory guard. It names the processes holding the most
   memory. Stop something of yours (a background job, a dev server) or wait; it starts by itself once there is room.
-  At its ceiling it ends with `not started` and exit code 75: nothing ran, run it again later. Short of what it asks
-  for but above that floor, it starts with what there is, and cargo sizes its jobs to it.
+  At its ceiling it ends with `not started` and exit code 75: nothing ran, run it again later.
+- `[memory-room] <rule>: holding it: 8.3 GiB free …, short of the 15.5 GiB it asks for. 1 heavy command admitted here
+  is still running …` means it waits for heavy work already running to finish and let its memory go, up to the
+  slot's wait (15 minutes). Short of what it asks for, above that floor, it starts with what there is (cargo sizes its
+  jobs to it) only once waiting cannot help or at that ceiling, and only when its price is a rule's guess.
+- `` [memory-room] <rule>: not started: `cargo test …` peaked at 12.6 GiB …, and … only 8.3 GiB is free `` (exit code 75)
+  means the same command took more than is free on its last runs, and waiting would not free more: started, it would
+  be killed for memory and take other work with it. Run it with fewer jobs or test threads (`-j 2`,
+  `-- --test-threads=2`), narrow it (`-p <crate>`, `--lib`, `--test <name>`), stop something of yours that holds
+  memory, or send it elsewhere with `remote-run -- <command>`. A run with its own `-j`, `--test-threads` or selectors
+  is a command of its own, priced by what it takes.
 - `` … Priced at 11.2 GiB: `cargo test --lib -p integra-render` peaked at 9.7 GiB on its last run. `` at the end of a
   `[memory-room]` line means the command waited for more memory than its rule's price because the same command took
-  that much before. The queue measures every command it starts (the whole tree of processes, so the test binary cargo
-  runs counts) and prices the next run of the same command at its largest peak of the last five runs within two weeks,
-  plus 15%, never more than the sandbox's memory. The same command means the same rule, repository, folder, program,
-  subcommand and package or target selectors (`-p`, `--lib`, `--test`, `--workspace`, `--all-targets`, `--target`,
-  `--release`, features). A test filter, `-j`, an environment variable, `timeout`, a redirection or a pipe does not
-  make it a different command. There is nothing to do: the wait keeps other heavy commands from starting beside it,
-  and such a command waits out its whole wait for room rather than starting short after 30 seconds, since it is known
-  to be stopped by the memory guard when it does.
+  that much before. The queue measures every command it starts (the whole tree of processes, resident and swapped, so
+  the test binary cargo runs counts) and prices the next run of the same command at its largest peak of the last five
+  runs within two weeks, plus 15%, never more than the sandbox's memory. The same command means the same rule,
+  repository, folder, program, subcommand and package or target selectors (`-p`, `--lib`, `--test`, `--workspace`,
+  `--all-targets`, `--target`, `--release`, features), and the `-j` and `--test-threads` its line gives. A test filter,
+  an environment variable, `timeout`, a redirection or a pipe does not make it a different command. There is nothing
+  to do: the wait keeps other heavy commands from starting beside it, and such a command is never started short of
+  its peak, since it is known to be stopped by the memory guard when it is.
   If you made the command lighter, the old peak keeps pricing it until five newer runs or two weeks pass. Narrowing
   the command (`-p one-crate`, `--lib`) makes it a different command with a record of its own.
 - `` [queue-run] learned: `python3 tools/gen.py` peaked at 3.5 GiB on its last run, so it takes its turn with this

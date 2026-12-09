@@ -28,3 +28,21 @@ test("a device node with no driver libraries beside it is no GPU, and a Linux ho
     expect(hostGpu(machine("/dev/nvidiactl"))).toBe(true);
     expect(hostGpuGuidance(machine("/dev/nvidiactl"))).toMatch(/^This sandbox has the NVIDIA GPU of the computer it runs on\. /u);
 });
+
+// shinobi-society, gpu.shells "all" since 2026-11-20: every agent command carried /usr/lib/wsl/lib while the turn was told
+// there was nothing to unset, and agents typed `env -u LD_LIBRARY_PATH` before the tests that must render on the CPU.
+test("where the owner gave every command the GPU, the turn is told its commands have it and how one runs on the CPU", () => {
+    const wsl = machine("/dev/dxg", "/usr/lib/wsl/lib");
+    const all = hostGpuGuidance(wsl, true);
+    expect(all).toContain('The owner gave every command you run this GPU (settings `gpu.shells: "all"`)');
+    expect(all).toContain("with the driver's libraries on its `LD_LIBRARY_PATH`");
+    expect(all).toContain("`gpu-run --cpu -- <command…>`");
+    expect(all).not.toContain("Nothing here uses it unless asked");
+    expect(all).not.toContain("there is nothing to unset");
+    // The pause and the browser flags hold the same in either mode.
+    expect(all).toContain("When gpu-run says GPU work is paused");
+    expect(all).toContain("`--ignore-gpu-blocklist`");
+    // A Linux host's NVIDIA GPU puts nothing on the library path.
+    expect(hostGpuGuidance(machine("/dev/nvidiactl"), true)).not.toContain("the driver's libraries on its");
+    expect(hostGpuGuidance(wsl, false)).toContain("there is nothing to unset");
+});

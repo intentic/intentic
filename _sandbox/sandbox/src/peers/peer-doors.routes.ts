@@ -89,7 +89,7 @@ export const peerDoorRawRoutes = defineRawRoutes((services: Services) => {
                     mask: async (message) => maskJson(message, maskTargets(await services.secretRegistry())),
                 }),
             },
-            async (tool, result, conversationId) => {
+            async (tool, result, conversationId, resultChars) => {
                 // allow(silent-catch): an unavailable settings store costs cleaning, never an already completed tool call.
                 const settings = await services.sandboxSettings.get().catch(() => undefined);
                 if (settings === undefined) {
@@ -100,6 +100,7 @@ export const peerDoorRawRoutes = defineRawRoutes((services: Services) => {
                     spec: settings.outputCleaners,
                     holdout: settings.outputHoldout,
                     conversationId,
+                    resultChars,
                 });
             },
             mask,

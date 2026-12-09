@@ -95,6 +95,30 @@ const rebaser =
         return synced;
     };
 
+/**
+ * A runner's mirror of a spawned child cut from its parent's checkout, moved onto that checkout's newest work as a local
+ * child's checkout is as its turn opens, under the same leases: the parent's remainder committed, the child's own
+ * commits replayed. The runner then takes the branch as it is and pins its turn there (runner-dispatch.ts FollowedLine).
+ * A child whose parent can no longer take its work stays where it stands, as a local one does. Answers what moved and
+ * where each moved repo now sits.
+ */
+export const followParentCheckout = async (
+    deps: Pick<Services, "agents" | "perf" | "agentWorktrees" | "branchCheckouts" | "conversations">,
+    conversationId: string,
+    worktree: ConversationWorktree,
+): Promise<{ readonly synced: readonly RepoSync[]; readonly onto: ReadonlyMap<string, string> }> => {
+    const onto = new Map<string, string>();
+    const upstream = await upstreamNow(deps, conversationId);
+    if (upstream.kind !== "parent") {
+        return { synced: [], onto };
+    }
+    // No span to restart: the turn's own books are the runner's, and this sandbox measures the mirror after it.
+    const books: LandBooks = { span: [], branch: worktree.branch, outcome: undefined, reconciled: false };
+    const rebase = rebaser(deps, conversationId, worktree, onto, books);
+    const synced = await underLeases(deps.conversations, conversationId, upstream.parent, () => rebase(upstream));
+    return { synced, onto };
+};
+
 // Where a repo stood before this turn, as a commit its branch descends from: where a rebase this turn moved it, else
 // its last land's tip while the branch still descends from it, else where the branch sits on main (checkpointOf, the
 // anchor the review measures from too). A last tip a rebase by hand orphaned is no such commit: measuring from one

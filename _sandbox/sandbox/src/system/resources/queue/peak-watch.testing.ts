@@ -13,6 +13,8 @@ export interface FakeProcess {
     cmdline: string;
     // Its pid in each namespace it is in, outermost first (/proc/<pid>/status NSpid); absent is none but this one.
     nspid?: readonly number[];
+    // What it has swapped out, in KiB (/proc/<pid>/status VmSwap); absent is none.
+    swapKib?: number;
 }
 
 // One /proc/<pid>/stat line: parent, start (field 22) and resident pages (field 24) where the parser reads them.
@@ -40,7 +42,9 @@ export const fakePeakProc = (processes = new Map<number, FakeProcess>()): FakePe
             if (file === "stat") {
                 return statLine(Number(pid), process);
             }
-            return file === "cmdline" ? process.cmdline : `Name:\tfake\nNSpid:\t${(process.nspid ?? [Number(pid)]).join("\t")}\n`;
+            return file === "cmdline"
+                ? process.cmdline
+                : `Name:\tfake\nNSpid:\t${(process.nspid ?? [Number(pid)]).join("\t")}\nVmSwap:\t${process.swapKib ?? 0} kB\n`;
         },
         pageBytes: async () => PAGE_BYTES,
     },

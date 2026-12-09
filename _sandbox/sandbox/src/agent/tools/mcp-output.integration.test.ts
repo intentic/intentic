@@ -6,10 +6,11 @@ import { mkdtempSync, readFileSync, readdirSync, rmSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import type { HookInput } from "@anthropic-ai/claude-agent-sdk";
-import { cleanMcpResult, mcpHeldOut, type McpOutputOptions } from "../../guard/mcp-output.js";
+import { cleanMcpResult, MCP_RESULT_CHARS, mcpHeldOut, type McpOutputOptions } from "../../guard/mcp-output.js";
 import { outsideResultHooks, sealedDoor } from "../../guard/outside-results.js";
-import { boundChildReport } from "../subagents/waiting/subagent-wait.js";
+import { boundChildReport } from "../subagents/waiting/report-bound.js";
 import { redactionHooks } from "./agent-redaction.js";
+import { turnResultCharsOf } from "../run/decide/profile-loop.js";
 
 const dirs: string[] = [];
 const options = (): McpOutputOptions => {
@@ -172,4 +173,98 @@ test("MCP retention saves a complete original beyond the shell per-file ceiling"
     const output = cleanMcpResult("mcp__diagnostics__logs", result(original), opts);
     expect(textOf(output)).toContain("retrieve-output");
     expect(readFileSync(join(opts.logsDir, "raw-output", "mcp-test.log"), "utf8")).toBe(original);
+});
+
+/* WHAT THE CLI WOULD NOT HAND ITS HOOK. Claude Code sizes an MCP result inside the call, before PostToolUse: one over its
+   cap it saves to a file of its own, so the hook's cleaning never saw a device's 94,032-character run_command output
+   (2026-12-08), and the agent was told only "exceeds maximum allowed tokens". */
+const deviceOutput = `Exit code 0 (success).\n--- stdout ---\n${Array.from({ length: 668 }, (_, i) => `${String(i).padStart(4, "0")} ${"build step output ".repeat(7)}and its timing`).join("\n")}`;
+
+// Both arms: the cleaned one's cut is under the hook's own threshold, the held-out one's only under the ceiling.
+test.each([{ arm: "cleaned", holdout: 0 }, { arm: "held out", holdout: 1 }])(
+    "a run_command past what the CLI hands its hook is cut at the door even for Claude ($arm), and its hook cuts nothing again",
+    async ({ holdout }) => {
+        const opts = { ...options(), holdout };
+        expect(deviceOutput.length).toBeGreaterThan(90_000);
+        const mounts = createTurnMounts({ baseUrl: () => "http://localhost/mcp" });
+        const lease = mounts.lease("conversation", { cleanOutput: false });
+        const mounted = lease.open({ name: "devices", target: { kind: "device", id: "machine" } });
+        const app = new Hono().all(
+            "/mcp/:mount",
+            createTurnMountRoute(
+                mounts,
+                unstubbed<MountEndpoints>("endpoints", { device: async () => ({ result: result(deviceOutput) }) }),
+                async (tool, value) => cleanMcpResult(tool, value, opts),
+            ),
+        );
+        const response = await app.request("http://localhost/mcp/devices", {
+            method: "POST",
+            headers: { authorization: `Bearer ${mounted.token}`, "content-type": "application/json" },
+            body: JSON.stringify({ method: "tools/call", params: { name: "run_command" } }),
+        });
+        // SAFETY: the fixture endpoint above returns a JSON-RPC result containing the text fixture.
+        const payload = (await response.json()) as { result: unknown };
+        lease.release();
+        const shown = textOf(payload.result);
+        expect(shown.length).toBeLessThanOrEqual(MCP_RESULT_CHARS);
+        expect(shown).toContain("Exit code 0 (success).");
+        expect(shown).toContain("0667 build step output");
+        const path = /retrieve-output (\S+)/u.exec(shown)?.[1] ?? "";
+        expect(readFileSync(path, "utf8")).toBe(deviceOutput);
+        const hook = outsideResultHooks(() => {}, opts).PostToolUse![0]!.hooks[0]!;
+        // SAFETY: the fixture supplies the PostToolUse fields this hook reads; SDK-only session metadata is unused.
+        const hooked = await hook(
+            { hook_event_name: "PostToolUse", tool_name: "mcp__devices__run_command", tool_input: {}, tool_response: payload.result, tool_use_id: "t" } as HookInput,
+            "t",
+            { signal: new AbortController().signal },
+        );
+        // It may seal the result as outside content, but cuts nothing again: no second copy kept, no second row counted.
+        expect(JSON.stringify(hooked)).toContain(`chars cut · full: retrieve-output ${path} [pattern]`);
+        expect(readdirSync(join(opts.logsDir, "raw-output"))).toEqual(["mcp-test.log"]);
+        expect(readFileSync(join(opts.logsDir, "filter-stats.jsonl"), "utf8").trim().split("\n")).toHaveLength(1);
+    },
+);
+
+// A lean turn on a 32,768-token window: its CLI caps one MCP result at 4,915 tokens, so 20,000 characters it would hand
+// over by default it saves off. The lease names the turn's own ceiling, and the door cuts to it.
+test("a small-window turn's door cuts a result under the default ceiling but over its own", async () => {
+    const opts = options();
+    const resultChars = turnResultCharsOf({ harnessProfile: "lean", declaredWindow: 32_768 }) ?? 0;
+    const output = deviceOutput.slice(0, 20_000);
+    expect(output.length).toBeLessThan(MCP_RESULT_CHARS);
+    const mounts = createTurnMounts({ baseUrl: () => "http://localhost/mcp" });
+    const lease = mounts.lease("conversation", { cleanOutput: false, resultChars });
+    const mounted = lease.open({ name: "devices", target: { kind: "device", id: "machine" } });
+    const app = new Hono().all(
+        "/mcp/:mount",
+        createTurnMountRoute(
+            mounts,
+            unstubbed<MountEndpoints>("endpoints", { device: async () => ({ result: result(output) }) }),
+            async (tool, value, _conversation, chars) => cleanMcpResult(tool, value, { ...opts, resultChars: chars }),
+        ),
+    );
+    const response = await app.request("http://localhost/mcp/devices", {
+        method: "POST",
+        headers: { authorization: `Bearer ${mounted.token}`, "content-type": "application/json" },
+        body: JSON.stringify({ method: "tools/call", params: { name: "run_command" } }),
+    });
+    // SAFETY: the fixture endpoint above returns a JSON-RPC result containing the text fixture.
+    const payload = (await response.json()) as { result: unknown };
+    lease.release();
+    const shown = textOf(payload.result);
+    expect(shown.length).toBeLessThanOrEqual(resultChars);
+    expect(shown).toContain("Exit code 0 (success).");
+    expect(readFileSync(/retrieve-output (\S+)/u.exec(shown)?.[1] ?? "", "utf8")).toBe(output);
+});
+
+test("the held-out arm, a cleaner set without the cap and cleaners off still come back under the limit, with the handle", () => {
+    for (const arm of [{ holdout: 1 }, { spec: "dedup,wide" }, { spec: "off" }]) {
+        const opts = { ...options(), ...arm };
+        const shown = textOf(cleanMcpResult("mcp__devices__run_command", result(deviceOutput), opts));
+        expect(shown.length).toBeLessThanOrEqual(MCP_RESULT_CHARS);
+        expect(shown).toContain("Exit code 0 (success).");
+        expect(shown).toContain("0667 build step output");
+        expect(shown).toContain(`full: retrieve-output ${join(opts.logsDir, "raw-output", "mcp-test.log")} [pattern]`);
+        expect(readFileSync(join(opts.logsDir, "raw-output", "mcp-test.log"), "utf8")).toBe(deviceOutput);
+    }
 });

@@ -75,6 +75,9 @@ export interface WaitToolDeps {
     readonly signal: AbortSignal;
     // What a wait reads of a spawned child beyond its row: its question, whole report, landing, machine and result.
     readonly lookups: ChildLookups;
+    // The text an answer is handed over in, from its JSON: its reports bounded to fit one tool result
+    // (report-bound.ts fitWaitAnswer); absent, the JSON as it is.
+    readonly answerText?: (json: string) => string;
 }
 
 // A wait on several children as one (work-wait.ts waitForChildren): `targets`, or every live child for "all".
@@ -170,6 +173,7 @@ export const waitTool = (deps: WaitToolDeps) =>
             timeoutSeconds: z.number().optional().describe(`Default ${DEFAULT_TIMEOUT_S}; clamped to 5..${MAX_TIMEOUT_S} seconds`),
         },
         async (args) => {
+            const told = (json: string) => asText(deps.answerText?.(json) ?? json);
             if (deps.conversationId === undefined) {
                 return asText(JSON.stringify({ outcome: "unknown-target", note: "This turn has no conversation, so it has no children to wait on." }));
             }
@@ -179,13 +183,13 @@ export const waitTool = (deps: WaitToolDeps) =>
             }
             const timeoutMs = Math.round(Math.min(Math.max(5, args.timeoutSeconds ?? DEFAULT_TIMEOUT_S), MAX_TIMEOUT_S) * 1000);
             if (args.targets === undefined && args.target !== "all") {
-                return asText(JSON.stringify(await waitOnOne(deps, deps.conversationId, args.target, asked, timeoutMs)));
+                return told(JSON.stringify(await waitOnOne(deps, deps.conversationId, args.target, asked, timeoutMs)));
             }
             if (asked.pattern !== undefined) {
                 return asText(JSON.stringify({ outcome: "refused", note: PATTERN_ON_ONE_COMMAND }));
             }
             const targets = await waitTargetsOf(deps.conversations, deps.conversationId, args.targets, deps.signal);
-            return asText(JSON.stringify({ ...(await waitOnMany(deps, deps.conversationId, targets, timeoutMs)) }));
+            return told(JSON.stringify(await waitOnMany(deps, deps.conversationId, targets, timeoutMs)));
         },
         // Moves only which endings this conversation was told, marked as a wait settles, so parallel waits never share one.
         { annotations: toolAnnotations("read") },

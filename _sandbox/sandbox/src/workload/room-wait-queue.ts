@@ -3,8 +3,8 @@ import { type MemoryReading, type RoomJudgement, stuckWait } from "@intentic/con
 import type { Admission, AdmitRequest } from "./resource-budget.js";
 
 // The queue of work the resource budget (resource-budget.ts) holds for room: each waiter naps, every look judges the
-// whole queue on one reading, and a hold ends once a look admits it, its deadline passes, or (for a caller that starts
-// anyway) waiting has stopped helping.
+// whole queue on one reading, and a hold ends once a look admits it, its deadline passes, or (for a caller that may start
+// its work short) waiting has stopped helping.
 
 // Work held for room, in the order it asked. Every look judges the whole queue on one reading, oldest first within its
 // group (fairOrder), so a waiter whose timer happens to fire first cannot take room from one that has waited longer
@@ -18,6 +18,18 @@ interface Waiter {
 }
 
 export type Taken = { readonly at: number; readonly reading: MemoryReading };
+
+// Where a hold ended short of room, for a caller deciding whether its work starts anyway (AdmitRequest.wait.startsShort).
+export interface ShortEnding {
+    readonly freeBytes: number | undefined;
+    readonly needBytes: number;
+    readonly reservedBytes: number;
+    // Waiting had stopped helping (memory-room.mjs `stuckWait`): nothing admitted running or reserved, no easing.
+    readonly stuck: boolean;
+    // Admitted work still running here besides this request: work whose memory comes back when it ends.
+    readonly running: number;
+    readonly waitedMs: number;
+}
 
 export interface Holds {
     // Holds `request`, judged short once already (`first`), until a look admits it, `expired()` says its time is up, or
@@ -34,6 +46,69 @@ export interface Holds {
     readonly stop: () => void;
 }
 
+/* ADMITTED WORK STILL RUNNING HERE (2026-12-08, the shinobi-society sandbox), by the process each admission named, kept
+   past its reservation until that process exits: a heavy command over the room socket, whose memory, long since in the
+   reading, comes back when it ends. Its reservation does not say so: it is absorbed into the reading as the command
+   grows (resource-budget.ts heldOff) and gone after RESERVATION_MS, and a second build held "with nothing admitted about
+   to let memory go" started beside a first still running, into a kill. What held work waits on (`holdFor`), but never
+   work it runs under (a `pnpm -r typecheck` whose `vue-tsc` queues again): that cannot end before it does. */
+export interface RunningWork {
+    readonly add: (pid: number) => void;
+    // How many still run, besides the processes `except` names.
+    readonly count: (except: readonly (number | undefined)[]) => number;
+}
+export const runningWork = (alive: (pid: number) => boolean): RunningWork => {
+    const pids = new Set<number>();
+    return {
+        add: (pid) => pids.add(pid),
+        count: (except) => {
+            for (const pid of pids) {
+                if (!alive(pid)) {
+                    pids.delete(pid);
+                }
+            }
+            return [...pids].filter((pid) => !except.includes(pid)).length;
+        },
+    };
+};
+
+export interface HeldBytes {
+    readonly bytes: number;
+    // What counted against the limit in the reading it was admitted on; undefined where no reading measured it.
+    readonly countedAt: number | undefined;
+}
+
+// What `held` reservations still hold off a reading that counts `counted` against the limit: their bytes, less what the
+// reading has grown by since they were admitted.
+// 2026-11-17, the shinobi-society audit: a reservation was held whole for RESERVATION_MS while the work it was for already
+// showed in the reading, so a cargo build counted twice and a second one within 90 s needed ~15 GiB free, not 8. The
+// reading's growth is the sandbox's, not one process's, so it may be some other work's: that is still counted in the
+// reading, so free memory stays what is really there. A reading that fell since (something else let go) shrinks nothing.
+// (2026-12-08) The growth since a reservation's own reading is the most it and every later one can have grown, so those
+// hold at least their bytes less that growth, whatever older ones hold: a build admitted beside one that had already grown
+// into the reading was shrunk by the older build's growth, measured from the older admission, and other work was let
+// into the room it was about to take.
+export const heldOff = (held: readonly HeldBytes[], counted: number | undefined): number => {
+    const whole = held.reduce((sum, reserved) => sum + reserved.bytes, 0);
+    if (counted === undefined) {
+        return whole;
+    }
+    const measured = held
+        .flatMap((reserved) => (reserved.countedAt === undefined ? [] : [{ bytes: reserved.bytes, at: reserved.countedAt }]))
+        .toSorted((left, right) => left.at - right.at);
+    const unmeasured = whole - measured.reduce((sum, reserved) => sum + reserved.bytes, 0);
+    let since = 0;
+    let still = 0;
+    for (let index = measured.length - 1; index >= 0; index -= 1) {
+        const from = measured[index];
+        if (from !== undefined) {
+            since += from.bytes;
+            still = Math.max(still, since - Math.max(0, counted - from.at));
+        }
+    }
+    return unmeasured + still;
+};
+
 // A held waiter's sleep until its next look: `ms`, cut short by an abort or by a look that admitted it.
 const nap = async (waiter: Waiter, ms: number, signal: AbortSignal | undefined): Promise<void> => {
     const woken = new AbortController();
@@ -42,7 +117,7 @@ const nap = async (waiter: Waiter, ms: number, signal: AbortSignal | undefined):
     waiter.wake = undefined;
 };
 
-// What held work is answered once its hold ends; `stuck` when it was given up early, waiting being no help.
+// What held work is answered once its hold ends; `stuck` when waiting had stopped helping by then.
 const heldAdmission = (judged: RoomJudgement, diagnosis: string, waitedMs: number, stuck: boolean): Admission => {
     if (judged.verdict === "run") {
         return { verdict: "run", waitedMs };
@@ -54,31 +129,50 @@ const heldAdmission = (judged: RoomJudgement, diagnosis: string, waitedMs: numbe
     return judged.memory === undefined ? refused : { ...refused, memory: judged.memory };
 };
 
-// Holds work nobody waits on, told once what is short, until a look admits it or its deadline passes.
+// What a hold reads of the budget's ledger: how much admitted work still runs besides the held request (and what it runs
+// under), and the claim of its price when its caller starts it short.
+export interface HoldLedger {
+    readonly running: () => number;
+    readonly claimShort: () => void;
+}
+
+// Holds work nobody waits on, told once what is short, until a look admits it or its deadline passes. Every look also asks
+// whether waiting still helps (memory-room.mjs `stuckWait`): admitted work still running here (`running`, the requests
+// besides this one whose process has not exited) counts as help coming, since its memory comes back when it ends. A
+// caller that may start its work short (`startsShort`) is asked, once the hold ends short, whether it does: then
+// `claimShort` holds its price in the ledger, so the next request does not start into the same room.
 export const holdFor = async (
     holds: Holds,
     request: AdmitRequest,
     { judged, diagnosis }: { readonly judged: RoomJudgement; readonly diagnosis: string },
-    defaults: { readonly startedAt: number; readonly now: () => number; readonly deadlineMs: number; readonly intervalMs: number },
+    defaults: HoldLedger & { readonly startedAt: number; readonly now: () => number; readonly deadlineMs: number; readonly intervalMs: number },
 ): Promise<Admission> => {
     const { startedAt, now } = defaults;
     const wait = request.wait ?? {};
     wait.onShort?.(diagnosis, judged);
     const deadlineMs = wait.deadlineMs ?? defaults.deadlineMs;
     const stuck = stuckWait();
-    let gaveUp = false;
+    let stopped = false;
+    let running = 0;
     const last = await holds.hold(request, judged, {
         expired: (latest) => {
-            if (now() - startedAt >= deadlineMs) {
-                return true;
-            }
-            gaveUp = wait.giveUpWhenStuck === true && stuck.observe(latest, now());
-            return gaveUp;
+            running = defaults.running();
+            stopped = stuck.observe({ ...latest, running }, now());
+            return now() - startedAt >= deadlineMs || (wait.giveUpWhenStuck === true && stopped);
         },
         intervalMs: wait.intervalMs ?? defaults.intervalMs,
         signal: wait.signal,
     });
-    return heldAdmission(last, diagnosis, now() - startedAt, gaveUp);
+    const admission = heldAdmission(last, diagnosis, now() - startedAt, stopped);
+    if (admission.verdict !== "refuse" || wait.startsShort === undefined) {
+        return admission;
+    }
+    const ending = { freeBytes: last.freeBytes, needBytes: last.needBytes, reservedBytes: last.reservedBytes, stuck: stopped, running, waitedMs: admission.waitedMs };
+    if (!wait.startsShort(ending)) {
+        return admission;
+    }
+    defaults.claimShort();
+    return { ...admission, startedShort: true };
 };
 
 /* HELD WORK OF DIFFERENT FAN-OUTS TAKES TURNS FOR ROOM (2026-11-25, the shinobi-society audit). Held work was judged

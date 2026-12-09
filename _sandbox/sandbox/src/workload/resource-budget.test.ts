@@ -271,7 +271,15 @@ test("the reading's growth is counted from the oldest admission, and only agains
     expect(heldOff([{ bytes: GIB, countedAt: undefined }, { bytes: 7 * GIB, countedAt: 2 * GIB }], 20 * GIB)).toBe(GIB);
 });
 
-test("held work asked to give up once waiting cannot help ends early and says so; other held work waits out its deadline", async () => {
+// 2026-12-08, the shinobi-society sandbox: a second build admitted after the first had grown by 9 GiB was held at 5 GiB,
+// the first's growth taken off it too, and other work was let into the room it was about to take.
+test("a reservation made after the reading grew is not shrunk by growth from before it", () => {
+    expect(heldOff([{ bytes: 7 * GIB, countedAt: 2 * GIB }, { bytes: 7 * GIB, countedAt: 11 * GIB }], 11 * GIB)).toBe(7 * GIB);
+    expect(heldOff([{ bytes: 7 * GIB, countedAt: 2 * GIB }, { bytes: 7 * GIB, countedAt: 11 * GIB }], 15 * GIB)).toBe(3 * GIB);
+    expect(heldOff([{ bytes: 7 * GIB, countedAt: 2 * GIB }, { bytes: 7 * GIB, countedAt: 11 * GIB }], 25 * GIB)).toBe(0);
+});
+
+test("held work asked to give up once waiting cannot help ends early and says so; other held work waits out its deadline, and says so too", async () => {
     const short = (): MemoryReading => box(10, 9.9);
     const asked = (giveUpWhenStuck: boolean) =>
         createResourceBudget({ read: async () => short(), now: ticking(), sampleMs: 0, waitIntervalMs: 1 }).admit({
@@ -283,7 +291,7 @@ test("held work asked to give up once waiting cannot help ends early and says so
     expect(gaveUp.waitedMs).toBeGreaterThanOrEqual(30_000);
     expect(gaveUp.waitedMs).toBeLessThan(60_000);
     const waited = await asked(false);
-    expect(waited).toMatchObject({ verdict: "refuse", stuck: false });
+    expect(waited).toMatchObject({ verdict: "refuse", stuck: true });
     expect(waited.waitedMs).toBeGreaterThanOrEqual(600_000);
 });
 

@@ -127,10 +127,11 @@ const warmNewCheckout = (
 };
 
 // Brings the checkout to what the conversation carries, for both the local turn and the runner's mirror. The opening
-// turn decides and records the composition; later turns reconcile the checkout to it. A local spawned child with no base
-// of its own opens on its parent's current work (`fromParent`); a runner's child opens on the main line, since the runner
-// rebases the branch onto its own copy of it. A runner's mirror (`mirror`) builds nothing here, so only its files are
-// priced against this sandbox's disk; the runner prices its own checkout, builds and all, against its own.
+// turn decides and records the composition; later turns reconcile the checkout to it. A spawned child with no base of its
+// own opens on its parent's current work (`fromParent`): locally, and on a runner that pins its turns, which the runner
+// then fetches as the child's branch; a runner without that opens it on the main line, since it rebases the branch onto
+// its own copy of it (stream-agent.ts, runner-child-note.ts). A runner's mirror (`mirror`) builds nothing here, so only
+// its files are priced against this sandbox's disk; the runner prices its own checkout, builds and all, against its own.
 export const ensureComposedWorktree = async (
     services: Services,
     input: AgentTurn,

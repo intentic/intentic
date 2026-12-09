@@ -372,6 +372,12 @@ export const RAW_ROUTES = {
     "GET /system/runners/fleet": { auth: "door", control: "never" },
     "GET /system/runners/fleet/{handle}": { auth: "door", control: "never" },
     "GET /system/runners/fleet/{handle}/bundle": { auth: "door", control: "never" },
+    // Its writes (runner-protocol.ts RUNNER_FLEET_WRITES), as `POST /fleet/…` does them; a message's `--wait` parks 31 minutes.
+    "POST /system/runners/fleet/message": { auth: "door", control: "never", stream: true },
+    "POST /system/runners/fleet/resume": { auth: "door", control: "never" },
+    "POST /system/runners/fleet/loop": { auth: "door", control: "never" },
+    "POST /system/runners/fleet/loop/stop": { auth: "door", control: "never" },
+    "POST /system/runners/fleet/continue": { auth: "door", control: "never" },
     // A runner's turn calling one of its `subagents` tools for the conversation it was placed there for (runner-protocol.ts
     // runnerSubagentsPath), run here as that conversation's turn running here runs it. A `wait` parks for up to 31 minutes.
     "POST /system/runners/subagents/{tool}": { auth: "door", control: "never", stream: true },

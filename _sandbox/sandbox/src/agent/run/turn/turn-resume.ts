@@ -7,7 +7,6 @@ import type { TranscriptRow } from "@intentic/sandbox-contract/events/transcript
 import { CONTINUATION_NOTE, RESTART_LOSSES, RESUME_NOTES, type ResumeReason, resumeNoteWith, withoutResumeNote, withResumeNote } from "@intentic/sandbox-contract/events/resume";
 import type { HandoffMode } from "@intentic/sandbox-contract/schemas/providers/handoff";
 import { errorMessage } from "@intentic/base/errors";
-import { replaceRejectedToken } from "../../providers/claude/claude-credentials.js";
 import { planApproval, planRevision } from "../../prompt/plan-revision.js";
 import type { Services } from "../../../composition.js";
 import { openingRows, openTurnTranscript, recordInterruptedTurn, recordTurnTranscript, recordUnrecordedRuns, runLogFor } from "../../../sessions/turn-transcript.js";
@@ -49,6 +48,7 @@ import { releaseBooked } from "./booked-release.js";
 import { holdsAnything } from "./holds/resume-nudges.js";
 import { type DueAt, nudgedPass } from "../../../workload/nudged-pass.js";
 import { droppedForHalt } from "./holds/halted-holds.js";
+import { type AuthWatches, runAuthHold } from "./holds/auth-hold.js";
 
 // Re-runs a turn once its blocker clears. Two kinds live here and should not be confused: the daemon's own bookkeeping
 // (a rotated token, a restart, a session past its window), which needs nobody's permission, and the three walls the
@@ -289,17 +289,6 @@ export interface TurnResumeScheduler {
 // The attempt budget spends in under an hour; past this a resume is worse than staying dead.
 const OUTAGE_STALE_AFTER_MS = 60 * 60_000;
 
-// How long a request may promise a re-mint before the pass says none is coming.
-const AUTH_RESUME_DEADLINE_MS = 60_000;
-
-// How soon a re-mint the pass could not finish (a throw, a turn still unwinding) is tried again: nothing announces that
-// it may now succeed, so it is asked on this beat, the pass's old one, until the deadline above gives it up.
-const AUTH_RETRY_MS = 5_000;
-
-// Both name the fix (reconnect) rather than the mechanism.
-const AUTH_GAVE_UP = "The Claude sign-in this turn ran on could not be renewed in time: reconnect the account, then send again.";
-const AUTH_DEAD = "The Claude sign-in this turn ran on could not be renewed: reconnect the account, then send again.";
-
 // A ladder that stops without a word reads as one still climbing, so it says so and names the count it spent.
 const STOP_LADDER_GAVE_UP = `This turn was picked back up ${RETRY_LADDER_TRIES} times and got nowhere each time, so nothing more is sent automatically. Send again to carry on.`;
 
@@ -376,53 +365,10 @@ const dispatch =
 const stillHeld = (services: Pick<Services, "conversations">, conversationId: string, held: HeldRecord): boolean =>
     services.conversations.state(conversationId)?.resume.held === held;
 
-// `retry` keeps the hold: a throw never asked the question, and a turn still unwinding cannot yet be told the answer.
-const remintAndRerun = async (services: Services, held: HeldTurn): Promise<"done" | "retry"> => {
-    const { remint } = held;
-    if (remint === undefined) {
-        return "done";
-    }
-    let replacement: string | undefined;
-    try {
-        replacement = await replaceRejectedToken(services.claudeStore, remint.account, remint.refusedToken);
-    } catch (error) {
-        services.logger.warn({ err: error, account: remint.account }, "auth auto-resume could not re-mint the refused token");
-        return "retry";
-    }
-    // Nothing new to run: the credential is revoked, or re-mint handed back the very token that was just refused.
-    if (replacement === undefined || replacement === remint.refusedToken) {
-        const settled = await services.conversations.send(held.input.conversationId, { kind: "resume-abandoned", reason: AUTH_DEAD }).settled;
-        return settled ? "done" : "retry";
-    }
-    return (await rerun(services, held)) === "busy" ? "retry" : "done";
-};
-
-// One re-mint in flight per conversation, so a slow one isn't refired by the next pass underneath itself.
-const fireAuthResume: Rung["fire"] = async (services, held) => {
-    const { conversationId } = held.input;
-    if (services.conversations.state(conversationId)?.resume.authFiring === true || !stillHeld(services, conversationId, held)) {
-        return;
-    }
-    services.conversations.send(conversationId, { kind: "auth-firing", firing: true });
-    try {
-        if ((await remintAndRerun(services, held)) !== "retry") {
-            services.conversations.send(conversationId, { kind: "resume-dropped" });
-        }
-    } finally {
-        services.conversations.send(conversationId, { kind: "auth-firing", firing: false });
-    }
-};
-
 // A door hold has no rung: whether a turn goes past the wall that stopped it is a person's call, not a clock's. The one
 // door a moment's wait clears by itself, low memory, is let go on its own answer once there is room (releaseRoomHolds).
+// A refused credential's goes its own way, its minute counted from when its run is over (holds/auth-hold.ts).
 const RUNGS: { readonly [R in HeldReason]?: Rung } = {
-    // On no policy; the deadline comes before the in-flight gate, since a wedged attempt is exactly what it must catch.
-    auth: {
-        verdict: (held, now) => (now - held.recordedAt > AUTH_RESUME_DEADLINE_MS ? { gaveUp: AUTH_GAVE_UP } : {}),
-        nextAt: (held, now) => Math.min(now + AUTH_RETRY_MS, held.recordedAt + AUTH_RESUME_DEADLINE_MS + 1),
-        spent: "resume-dropped",
-        fire: fireAuthResume,
-    },
     // Offered to the shared breaker oldest first: firing moves its clock, so the rest on the same provider wait.
     outage: {
         verdict: (held, now) => {
@@ -517,10 +463,11 @@ const runLimitHold = async (services: Services, conversationId: string, held: He
     pass.due(booking.at);
 };
 
-// What one pass carries from hold to hold: the holds already said to wait behind a wall, and where it reports the
-// instants it knows something falls due, which arm its next run.
+// What one pass carries from hold to hold: the holds already said to wait behind a wall, what it learned of each refused
+// credential's (runAuthHold), and where it reports the instants it knows something falls due, which arm its next run.
 interface PassNotes {
     readonly told: WeakSet<HeldRecord>;
+    readonly auth: AuthWatches;
     readonly due: DueAt;
 }
 
@@ -532,12 +479,38 @@ const wallAhead = (services: Services, held: HeldRecord, routing: ResumeRouting 
 };
 
 // A given-up hold tells the card first; what it leaves waits until that lands, for a turn still unwinding.
+const giveUp = async (
+    services: Services,
+    conversationId: string,
+    held: HeldRecord,
+    { reason, spent }: { readonly reason: string; readonly spent: Rung["spent"] },
+    now: number,
+): Promise<void> => {
+    if (!stillHeld(services, conversationId, held)) {
+        return;
+    }
+    if (await services.conversations.send(conversationId, { kind: "resume-abandoned", reason }, now).settled) {
+        if (!stillHeld(services, conversationId, held)) {
+            return;
+        }
+        services.conversations.send(conversationId, { kind: spent });
+        services.logger.warn({ conversationId, reason: held.reason }, "resume pass gave up the held turn, the request is settled as failed");
+    }
+};
+
 const runRung = async (services: Services, conversationId: string, held: HeldRecord, now: number, pass: PassNotes): Promise<void> => {
     if (droppedForHalt(services, conversationId, held)) {
         return;
     }
     if (held.reason === "limit") {
         await runLimitHold(services, conversationId, held, now, pass);
+        return;
+    }
+    if (held.reason === "auth") {
+        await runAuthHold(services, conversationId, held, now, pass, {
+            rerun: (judged) => rerun(services, judged),
+            giveUp: (reason) => giveUp(services, conversationId, held, { reason, spent: "resume-dropped" }, now),
+        });
         return;
     }
     const rung = RUNGS[held.reason];
@@ -556,7 +529,7 @@ const runRung = async (services: Services, conversationId: string, held: HeldRec
         return;
     }
     if (verdict.gaveUp === undefined) {
-        const until = held.reason === "auth" ? undefined : await wallAhead(services, held, verdict.routing, now);
+        const until = await wallAhead(services, held, verdict.routing, now);
         if (until !== undefined) {
             heldBehind(services, pass.told, conversationId, held, until);
             pass.due(until);
@@ -565,16 +538,7 @@ const runRung = async (services: Services, conversationId: string, held: HeldRec
         await rung.fire(services, held, verdict.routing, now);
         return;
     }
-    if (!stillHeld(services, conversationId, held)) {
-        return;
-    }
-    if (await services.conversations.send(conversationId, { kind: "resume-abandoned", reason: verdict.gaveUp }, now).settled) {
-        if (!stillHeld(services, conversationId, held)) {
-            return;
-        }
-        services.conversations.send(conversationId, { kind: rung.spent });
-        services.logger.warn({ conversationId, reason: held.reason }, "resume pass gave up the held turn, the request is settled as failed");
-    }
+    await giveUp(services, conversationId, held, { reason: verdict.gaveUp, spent: rung.spent }, now);
 };
 
 // Whether the sandbox's own words wait on a window that has now reopened: admission held them while it was shut
@@ -604,9 +568,11 @@ const RESUME_BACKSTOP_MS = 30_000;
 export const createTurnResumeScheduler = (services: Services, backstopMs = RESUME_BACKSTOP_MS): TurnResumeScheduler => {
     // The holds already said to be waiting behind a spent allowance (heldBehind), each said once.
     const toldBehind = new WeakSet<HeldRecord>();
+    // What the pass learned of each refused credential's hold (runAuthHold), kept while that very record is held.
+    const authWatches: AuthWatches = new WeakMap();
 
     const pass = async (now: number, due: DueAt): Promise<void> => {
-        const notes: PassNotes = { told: toldBehind, due };
+        const notes: PassNotes = { told: toldBehind, auth: authWatches, due };
         for (const { conversationId, record } of services.conversations.stranded()) {
             // Per conversation, so one record that throws leaves the rest of the pass to run.
             try {

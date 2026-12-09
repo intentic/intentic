@@ -6,13 +6,14 @@ import { join } from "node:path";
 import { parseDisplaysJson, parseSwayOutputs, parseXrandrMonitors } from "./parse.js";
 import { environment, has, run } from "./run.js";
 import { DesktopError, type DisplayInfo, type Rect, type ScreenFrame } from "./types.js";
-import { PS_UTF8_OUTPUT, psText } from "./windows/powershell.js";
+import { PS_UTF8_OUTPUT } from "./windows/powershell.js";
 import { WINDOWS_DPI_AWARE } from "./windows/windows-dpi.js";
-import { nativeCapture, nativeFrame } from "./windows/native-capture.js";
+import { nativeCapture, nativeDisplays, nativeFrame } from "./windows/native-capture.js";
 
-// Screen capture and geometry across platforms. Capture tries a list of candidate tools in order, since each
-// platform's screenshot program varies; a total failure names what to install. PNG goes to a temp file rather than
-// a pipe, since several tools only write to a path.
+// Screen capture and geometry across platforms. Windows captures through the launcher shipped beside the agent
+// (windows/native-capture.ts), never a script; Linux tries a list of candidate tools in order, since each desktop's
+// screenshot program varies, and a total failure names what to install. PNG goes to a temp file rather than a pipe,
+// since several tools only write to a path.
 
 // Unique per call: parallel captures in one millisecond would otherwise share a file that the first to finish deletes.
 export const pngPath = (): string => join(tmpdir(), `intentic-desktop-${process.pid}-${Date.now()}-${randomUUID()}.png`);
@@ -23,30 +24,9 @@ interface Grabber {
     readonly install: string;
 }
 
-// The virtual desktop, or `region` of it: the region is in screenshot pixels, so the desktop's own top-left (left of
-// zero with a monitor left of the primary) is added before copying.
-const WINDOWS_CAPTURE = (out: string, region: Rect | undefined): string =>
-    [
-        WINDOWS_DPI_AWARE,
-        "Add-Type -AssemblyName System.Windows.Forms,System.Drawing;",
-        "$b = [System.Windows.Forms.SystemInformation]::VirtualScreen;",
-        region === undefined
-            ? "$x = $b.Left; $y = $b.Top; $w = $b.Width; $h = $b.Height;"
-            : `$x = $b.Left + ${Math.round(region.x)}; $y = $b.Top + ${Math.round(region.y)}; $w = ${Math.round(region.width)}; $h = ${Math.round(region.height)};`,
-        "$bmp = New-Object System.Drawing.Bitmap $w, $h;",
-        "$g = [System.Drawing.Graphics]::FromImage($bmp);",
-        "$g.CopyFromScreen($x, $y, 0, 0, $bmp.Size);",
-        // As data (powershell.ts): the temp folder is under the account's own name, and O'Brien's has a quote in it.
-        `$bmp.Save(${psText(out)}, [System.Drawing.Imaging.ImageFormat]::Png);`,
-        "$g.Dispose(); $bmp.Dispose();",
-    ].join(" ");
-
 export const isWayland = (): boolean => environment()["XDG_SESSION_TYPE"] === "wayland" || environment()["WAYLAND_DISPLAY"] !== undefined;
 
-const grabbers = (out: string, region?: Rect): Grabber[] => {
-    if (process.platform === "win32") {
-        return [{ command: "powershell.exe", args: () => ["-NoProfile", "-NonInteractive", "-Command", WINDOWS_CAPTURE(out, region)], install: "" }];
-    }
+const grabbers = (): Grabber[] => {
     const waylandTools: Grabber[] = [
         { command: "grim", args: (path) => [path], install: "sudo apt install grim  (or your distro's package)" },
         { command: "gnome-screenshot", args: (path) => ["-f", path], install: "sudo apt install gnome-screenshot" },
@@ -64,7 +44,20 @@ const grabbers = (out: string, region?: Rect): Grabber[] => {
         // where ffmpeg is already there to stream them). No cursor, like the others.
         {
             command: "ffmpeg",
-            args: (path) => ["-loglevel", "error", "-f", "x11grab", "-draw_mouse", "0", "-i", environment()["DISPLAY"] ?? ":0", "-frames:v", "1", "-y", path],
+            args: (path) => [
+                "-loglevel",
+                "error",
+                "-f",
+                "x11grab",
+                "-draw_mouse",
+                "0",
+                "-i",
+                environment()["DISPLAY"] ?? ":0",
+                "-frames:v",
+                "1",
+                "-y",
+                path,
+            ],
             install: "sudo apt install ffmpeg",
         },
         { command: "gnome-screenshot", args: (path) => ["-f", path], install: "sudo apt install gnome-screenshot" },
@@ -86,7 +79,9 @@ const attempt = (command: string, args: readonly string[]): Promise<string | und
             said += chunk.toString();
         });
         child.on("error", (error: NodeJS.ErrnoException) => resolvePromise(error.code === "ENOENT" ? MISSING : error.message));
-        child.on("close", (code) => resolvePromise(code === 0 ? undefined : said.trim() === "" ? `exited with code ${code}` : said.trim().slice(-300)));
+        child.on("close", (code) =>
+            resolvePromise(code === 0 ? undefined : said.trim() === "" ? `exited with code ${code}` : said.trim().slice(-300)),
+        );
     });
 
 export const hasGraphicalSession = (): boolean =>
@@ -114,18 +109,14 @@ export const capture = async (region?: Rect): Promise<Buffer> => {
         throw new DesktopError("This device has no graphical session right now (no DISPLAY or WAYLAND_DISPLAY), so there is no screen.");
     }
     const out = pngPath();
+    // Windows has only the signed launcher, whose GDI calls no script scanner reads (windows/native-capture.ts).
+    if (process.platform === "win32") {
+        return await nativeCapture(`${out}.raw`, region);
+    }
     // An installed tool that failed is reported as itself: the install hint below is only for a device that has none.
     const failures: string[] = [];
-    // Windows asks the signed launcher first, whose GDI calls no script scanner reads (windows/native-capture.ts).
-    const native = process.platform === "win32" ? await nativeCapture(`${out}.raw`, region) : undefined;
-    if (Buffer.isBuffer(native)) {
-        return native;
-    }
-    if (native !== undefined) {
-        failures.push(native);
-    }
     try {
-        for (const grabber of grabbers(out, region)) {
+        for (const grabber of grabbers()) {
             const failed = await attempt(grabber.command, grabber.args(out));
             if (failed === MISSING) {
                 continue;
@@ -144,12 +135,11 @@ export const capture = async (region?: Rect): Promise<Buffer> => {
         if (failures.length > 0) {
             throw new DesktopError(`Could not capture the screen. ${failures.join("; ")}`);
         }
-        const installs = grabbers(out)
-            .map((grabber) => grabber.install)
-            .filter((install) => install !== "");
         throw new DesktopError(
-            installs.length === 0 ? "Could not capture the screen." : "No screenshot tool on this device.",
-            installs.length === 0 ? undefined : installs.join(", or — "),
+            "No screenshot tool on this device.",
+            grabbers()
+                .map((grabber) => grabber.install)
+                .join(", or — "),
         );
     } finally {
         // allow(silent-catch): removing the scratch file is tidying; the capture has already answered or thrown
@@ -169,8 +159,7 @@ export const pngSize = (png: Buffer): { width: number; height: number } => {
 };
 
 const WINDOWS_FRAME =
-    `${WINDOWS_DPI_AWARE 
-    }Add-Type -AssemblyName System.Windows.Forms; ` +
+    `${WINDOWS_DPI_AWARE}Add-Type -AssemblyName System.Windows.Forms; ` +
     `$b = [System.Windows.Forms.SystemInformation]::VirtualScreen; ` +
     `Write-Output "$($b.Width) $($b.Height) $($b.Left) $($b.Top)"`;
 
@@ -205,11 +194,10 @@ export const frame = async (): Promise<ScreenFrame> => {
     return { ...pngSize(await capture()), origin: { x: 0, y: 0 } };
 };
 
-// Each monitor's bounds relative to the virtual desktop's top-left, so they share the screenshot's pixels. Asked in
-// UTF-8 like every answer read back as text (powershell.ts).
+// Each monitor's bounds relative to the virtual desktop's top-left, so they share the screenshot's pixels: the
+// fallback for a launcher without `--displays`. Asked in UTF-8 like every answer read back as text (powershell.ts).
 const WINDOWS_DISPLAYS =
-    `${PS_UTF8_OUTPUT}${WINDOWS_DPI_AWARE 
-    }Add-Type -AssemblyName System.Windows.Forms; ` +
+    `${PS_UTF8_OUTPUT}${WINDOWS_DPI_AWARE}Add-Type -AssemblyName System.Windows.Forms; ` +
     `$v = [System.Windows.Forms.SystemInformation]::VirtualScreen; ` +
     `$list = @([System.Windows.Forms.Screen]::AllScreens | ForEach-Object { [pscustomobject]@{ name = $_.DeviceName; primary = $_.Primary; ` +
     `x = $_.Bounds.X - $v.Left; y = $_.Bounds.Y - $v.Top; width = $_.Bounds.Width; height = $_.Bounds.Height } }); ` +
@@ -225,6 +213,11 @@ const primaryFirst = (displays: DisplayInfo[]): DisplayInfo[] => displays.toSort
 
 export const displays = async (): Promise<DisplayInfo[]> => {
     if (process.platform === "win32") {
+        // The launcher's own walk of the monitors first, the script only where it has none (windows/native-capture.ts).
+        const native = await nativeDisplays();
+        if (native !== undefined) {
+            return primaryFirst(native);
+        }
         const listed = parseDisplaysJson((await run("powershell.exe", ["-NoProfile", "-NonInteractive", "-Command", WINDOWS_DISPLAYS])).trim());
         return listed.length === 0 ? await single() : primaryFirst(listed);
     }

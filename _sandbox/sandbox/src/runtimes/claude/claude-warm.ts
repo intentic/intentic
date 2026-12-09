@@ -8,7 +8,8 @@ import type { Services } from "../../composition.js";
 import type { IsolationAnchor } from "../../conversations/worktrees/isolation.js";
 import { opt } from "../../opt.js";
 import { shieldHarnessCredential } from "../../privacy/harness-route.js";
-import { ensureFreshToken, holdAccount } from "../../agent/providers/claude/claude-credentials.js";
+import { ensureFreshToken } from "../../agent/providers/claude/claude-credentials.js";
+import { holdToken } from "../../agent/providers/claude/claude-relay.js";
 import { agentExecutionScope, assertAgentExecution, requireRootAgentExecution, type AgentExecutionContext } from "../../workload/agent-execution.js";
 
 // Keeping a Claude conversation's prompt cache warm: one forked, unsaved request on the subscription account that served
@@ -117,13 +118,17 @@ async function* sendRefresh(deps: ClaudeWarmDeps, recipe: ClaudeWarmRecipe, sign
         // A policy that cannot be read refuses the refresh, as it refuses a turn, rather than sending it unshielded.
         let credential: HarnessCredential;
         try {
-            credential = await shieldHarnessCredential(deps.privacyShield, { kind: "claude-oauth", token }, { provider: "claude", conversationId: recipe.conversationId });
+            credential = await shieldHarnessCredential(
+                deps.privacyShield,
+                { kind: "claude-oauth", token },
+                { provider: "claude", conversationId: recipe.conversationId, account: recipe.account },
+            );
         } catch (error) {
             yield { kind: "error", message: `The privacy shield's policy could not be read, so the cache was not refreshed. ${errorMessage(error)}`.trim() };
             return;
         }
         requireRootAgentExecution(gateContext, "Claude cache refresh");
-        const release = holdAccount(recipe.account);
+        const release = holdToken(token);
         try {
             const anchor = recipe.placement?.anchor === undefined ? undefined : await recipe.anchor(recipe.placement.plan);
             const isolation = recipe.placement === undefined ? undefined : { plan: recipe.placement.plan, ...opt("anchor", anchor) };

@@ -93,9 +93,15 @@ export interface RoomAnswer extends RoomJudgement {
     readonly source: "daemon" | "formula";
     // Why a held command waited: the first short reading's diagnosis.
     readonly waitedFor?: string;
-    // The wait was given up before its deadline, since waiting could not help (stuckWait).
+    // Waiting had stopped helping when the wait ended (stuckWait): nothing admitted running or reserved, no easing. The
+    // daemon says it, true or false, on every answer that held a command; the formula only when it gave a wait up early.
     readonly stuck?: boolean;
-    // Held to its ceiling below the floor (heavy/memory-floor.mjs): the command must not start.
+    // The daemon's answer only: how many heavy commands it admitted are still running here, besides this one.
+    readonly running?: number;
+    // The daemon's answer to a held command still short as its wait ended, decided by `shortDecision` and acted on: `start`
+    // (with what there is, its price now held in the ledger for it), `hold` (ask again) or `stop` (must not start).
+    readonly decision?: ShortDecision;
+    // Below the floor at its ceiling, or known to be killed if it started (heavy/memory-floor.mjs): it must not start.
     readonly notStarted?: boolean;
     // The daemon's answer only: what it priced the command at, and, where that is the command's measured peak rather
     // than its rule's price, why (learnedCostBytes).
@@ -103,11 +109,8 @@ export interface RoomAnswer extends RoomJudgement {
     readonly priced?: LearnedPrice;
 }
 
-export const STUCK_MS: number;
-export const EASED_BYTES: number;
-export function stuckWait(options?: { readonly stuckMs?: number; readonly easedBytes?: number }): {
-    readonly observe: (judged: Pick<RoomJudgement, "freeBytes" | "reservedBytes">, at: number) => boolean;
-};
+export type ShortDecision = "start" | "hold" | "stop";
+export { EASED_BYTES, shortDecision, STUCK_MS, stuckWait } from "./heavy/memory-floor.mjs";
 export { LEARNED_MIN_BYTES, LEARNED_RULE, learnedCostBytes, lineSignature, PEAK_MARGIN, peakWords } from "./heavy/command-peaks.mjs";
 export { waitWords } from "./heavy/memory-floor.mjs";
 
@@ -145,6 +148,8 @@ export function askRoom(options?: {
     readonly signature?: CommandSignature & { readonly start: number };
     // How long a wait that cannot help is kept up before it is given up (STUCK_MS).
     readonly stuckMs?: number;
+    // No ask follows this one: the daemon decides a command still short `start` or `stop`, never `hold`.
+    readonly last?: boolean;
 }): Promise<RoomAnswer>;
 export function askFree(options?: { readonly socketPath?: string; readonly read?: () => MemoryReading }): Promise<{
     readonly freeBytes: number | undefined;

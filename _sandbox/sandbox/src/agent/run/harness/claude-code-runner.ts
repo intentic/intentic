@@ -356,15 +356,11 @@ const runtimeSpawn =
         return child;
     };
 
-// Meant for a 401: the CLI asks this callback for a refreshed token and resumes on what comes back; the same token ends
-// the turn. Untyped in sdk.d.ts (present in sdk.mjs), hence the OauthRecoveryOptions extension. NOT ASKED TODAY: the CLI
-// (0.3.326 to 0.3.330 at least) installs the bridge that asks only when CLAUDE_CODE_ENTRYPOINT is claude-desktop,
-// local-agent or claude-vscode, and the SDK sets sdk-ts, so a turn holding a token the sandbox rotates is refused and
-// recovered by the auth re-run instead (turn-resume.ts, seams/turn-starter.ts remintEarned). Every turn cut by the 07:16 rotation
-// on 2026-11-24 ended so. Setting one of those entrypoints is no fix: each changes dozens of the CLI's behaviours.
-export type OauthRecoveryOptions = Options & {
-    getOAuthToken?: (context: { readonly signal: AbortSignal }) => Promise<string | undefined>;
-};
+// The CLI keeps the token it was started with for the whole turn: its own refresh callback (getOAuthToken) is asked only
+// when CLAUDE_CODE_ENTRYPOINT is claude-desktop, local-agent or claude-vscode (CLI 0.3.326 to 0.3.337 at least), and the
+// SDK sets sdk-ts; setting one of those is no fix, each changes dozens of the CLI's behaviours. A stored account's turn
+// sends through the gateway instead, which spends the account's current token in place of that one
+// (privacy/gateway/current-credential.ts), so a rotation never refuses the turn.
 
 // Effort and thinking are set together since the API only accepts certain combinations; sendableThinking/sendableEffort
 // make the tier explicit even for a max turn with no thinking set.
@@ -446,7 +442,7 @@ const baseOptions = (
     // Whether nothing of the turn is writing to its checkout (turnQuiet), for the mid-turn catch-up.
     quiet: () => Promise<boolean>,
     approval: PlanApprovalContext,
-): OauthRecoveryOptions => {
+): Options => {
     // This turn's outside-content bit, set once here; the wrap hook sets it, the gate reads it per command.
     const taint = createTurnTaint(request.policy.outsideWake);
     // Published for consult sites outside this generator (wallet gate, host bridge); cleared when the turn settles.
@@ -455,8 +451,6 @@ const baseOptions = (
     }
     return {
         cwd: request.spec.cwd,
-        // Only for a native Claude turn on a sandbox credential; other endpoints have no refresh token to mint from.
-        ...opt("getOAuthToken", request.credential.kind === "claude-oauth" ? request.credential.refresh : undefined),
         includePartialMessages: true,
         // Forwards a subagent's prose and thinking, not just tool calls, so it renders as a conversation.
         forwardSubagentText: true,

@@ -2,10 +2,11 @@ import { mkdtempSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { decodePng } from "../png.js";
-import { nativeCapture, nativeLauncher, rawToPixels } from "./native-capture.js";
+import { DesktopError } from "../types.js";
+import { nativeCapture, nativeDisplays, nativeLauncher, parseNativeDisplays, rawToPixels } from "./native-capture.js";
 
-// The launcher's raw rows become the PNG every caller reads, and a launcher that is absent or refuses leaves the
-// script to answer: what the AV-safe path must never do is answer wrongly.
+// The launcher's raw rows become the PNG every caller reads. A launcher that is absent or too old to capture is said
+// so, with how to get one, since the script that used to answer instead is the one Defender refuses as malware.
 
 const raw = (width: number, height: number, bgrx: number[]): Buffer => {
     const head = Buffer.alloc(12);
@@ -26,20 +27,23 @@ test("anything that is not a whole raw image reads as none", () => {
     expect(rawToPixels(raw(0, 1, []))).toBeUndefined();
 });
 
-test("no launcher beside the binary means no native path at all", async () => {
+test("no launcher beside the binary is a capture that says what is missing and how to get it", async () => {
     const dir = mkdtempSync(join(tmpdir(), "native-capture-"));
     try {
         expect(nativeLauncher(join(dir, "intentic-machine.exe"))).toBeUndefined();
         writeFileSync(join(dir, "intentic-launch.exe"), "");
         expect(nativeLauncher(join(dir, "intentic-machine.exe"))).toBe(join(dir, "intentic-launch.exe"));
-        expect(await nativeCapture(join(dir, "shot.raw"), undefined, undefined)).toBeUndefined();
+        const missing = await nativeCapture(join(dir, "shot.raw"), undefined, undefined).catch((error: unknown) => error);
+        expect(missing).toBeInstanceOf(DesktopError);
+        expect(String(missing)).toMatch(/intentic-launch\.exe, which takes screenshots on Windows, is not beside this agent\. .*updating the agent/u);
+        expect(await nativeDisplays(undefined)).toBeUndefined();
     } finally {
         rmSync(dir, { recursive: true, force: true });
     }
 });
 
 // A stand-in launcher: a script that writes the raw file it is asked for, or refuses as an older launcher does.
-test("a launcher's raw file comes back as a PNG, and a refusal comes back as its words", async () => {
+test("a launcher's raw file comes back as a PNG; an older launcher and a failed capture are each said as such", async () => {
     const dir = mkdtempSync(join(tmpdir(), "native-capture-"));
     try {
         const writer = join(dir, "writer.sh");
@@ -52,8 +56,37 @@ test("a launcher's raw file comes back as a PNG, and a refusal comes back as its
         expect(decodePng(png)).toEqual({ width: 1, height: 1, data: new Uint8Array([3, 2, 1]) });
 
         const old = join(dir, "old.sh");
-        writeFileSync(old, `#!/bin/sh\necho "expected --log first." >&2\nexit 1\n`, { mode: 0o755 });
-        expect(await nativeCapture(join(dir, "b.raw"), undefined, old)).toBe("intentic-launch.exe: expected --log first.");
+        writeFileSync(old, `#!/bin/sh\necho "expected --log first. usage: intentic-launch --log <file>" >&2\nexit 1\n`, { mode: 0o755 });
+        await expect(nativeCapture(join(dir, "b.raw"), undefined, old)).rejects.toThrow(
+            /the intentic-launch\.exe beside this agent is older than it and cannot take screenshots\. .*updating the agent/u,
+        );
+        expect(await nativeDisplays(old)).toBeUndefined();
+
+        const locked = join(dir, "locked.sh");
+        writeFileSync(locked, `#!/bin/sh\necho "could not copy the screen (BitBlt): the desktop may be locked" >&2\nexit 1\n`, { mode: 0o755 });
+        await expect(nativeCapture(join(dir, "c.raw"), undefined, locked)).rejects.toThrow(
+            "Could not capture the screen. intentic-launch.exe: could not copy the screen (BitBlt): the desktop may be locked",
+        );
+    } finally {
+        rmSync(dir, { recursive: true, force: true });
+    }
+});
+
+// What the launcher printed on rog and omen (2026-12-08), and a monitor left of the primary, which starts the desktop.
+test("the launcher's monitor lines read as displays, and a line that is not one is skipped", async () => {
+    expect(parseNativeDisplays("0 0 2560 1600 1 \\\\.\\DISPLAY1\r\n")).toEqual([
+        { name: "\\\\.\\DISPLAY1", primary: true, bounds: { x: 0, y: 0, width: 2560, height: 1600 } },
+    ]);
+    expect(parseNativeDisplays("1920 0 3840 2160 1 \\\\.\\DISPLAY1\n0 120 1920 1080 0 \\\\.\\DISPLAY2\nnoise\n5 5 0 10 0 empty\n")).toEqual([
+        { name: "\\\\.\\DISPLAY1", primary: true, bounds: { x: 1920, y: 0, width: 3840, height: 2160 } },
+        { name: "\\\\.\\DISPLAY2", primary: false, bounds: { x: 0, y: 120, width: 1920, height: 1080 } },
+    ]);
+
+    const dir = mkdtempSync(join(tmpdir(), "native-capture-"));
+    try {
+        const lister = join(dir, "lister.sh");
+        writeFileSync(lister, `#!/bin/sh\n[ "$1" = --displays ] || exit 1\nprintf '0 0 1920 1080 1 DISPLAY5\\n'\n`, { mode: 0o755 });
+        expect(await nativeDisplays(lister)).toEqual([{ name: "DISPLAY5", primary: true, bounds: { x: 0, y: 0, width: 1920, height: 1080 } }]);
     } finally {
         rmSync(dir, { recursive: true, force: true });
     }

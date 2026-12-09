@@ -53,8 +53,9 @@ export async function* drainSdkMessages(messages: AsyncIterable<SDKMessage>, fol
             const ended = yield* fold.onMessage(message);
             if (ended) {
                 yield* fold.tally.owedFrames();
-                // A terminal retry leaves the CLI sleeping. Interrupt before sdkTurns closes it to avoid the SDK's
-                // stdin-close grace while the chat still shows a loader under the refusal.
+                // A terminal retry leaves the CLI sleeping, and a refused credential leaves it held open by its background
+                // work. Interrupt before sdkTurns closes it to avoid the SDK's stdin-close grace while the chat still shows
+                // a loader under the refusal.
                 // allow(silent-catch): a CLI that cannot take the interrupt is still ended by the close, only later.
                 await session.interrupt?.().catch(() => undefined);
                 return;

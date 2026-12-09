@@ -6,7 +6,7 @@ use std::ffi::OsString;
 use std::path::PathBuf;
 use std::process::ExitCode;
 
-// `--capture` and `--frame`: the screen read by GDI calls, for the agent that drives this desktop (capture.rs).
+// `--capture`, `--frame` and `--displays`: the screen read by GDI calls, for the agent that drives this desktop (capture.rs).
 mod capture;
 // `--ctrl-break <pid>`: a console program asked to stop, as its close button would (ctrl_break.rs).
 mod ctrl_break;

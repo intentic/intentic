@@ -20,7 +20,7 @@ const recordResumes = (deps: Pick<Services, "conversations">, { hold }: Settleme
 };
 
 export const performSettlement = (
-    deps: Pick<Services, "usage" | "headroom" | "events" | "logger" | "conversations" | "cliProxy" | "config">,
+    deps: Pick<Services, "usage" | "headroom" | "events" | "logger" | "conversations" | "cliProxy" | "config" | "claudeStore" | "runnerParent">,
     plan: SettlementPlan,
     turn: {
         // Appends one of the turn's own rows to the activity log.

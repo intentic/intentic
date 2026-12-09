@@ -1,6 +1,7 @@
 import { z } from "zod";
 import { signedPayloads } from "../../auth/signed-payload.js";
 import { loadOrMintKey } from "../../store/plain-files/minted-key.js";
+import { opt } from "../../opt.js";
 
 // What a gateway URL carries: which provider the requests behind it are for (the trust decision), where they go next,
 // and whose conversation they belong to (the log). Signed rather than looked up, so a runtime spawned before a daemon
@@ -11,10 +12,24 @@ export interface GatewaySession {
     readonly provider: string;
     readonly upstream: string;
     readonly conversationId?: string | undefined;
+    // A stored Claude account's turn: the account whose current token the gateway sends in place of the one the runtime
+    // was given, and that token's digest (current-credential.ts), so only a request carrying that very token is stood
+    // in for. Absent, the runtime's credential travels as it came.
+    readonly relay?: RelayBinding | undefined;
+}
+
+export interface RelayBinding {
+    readonly account: string;
+    readonly held: string;
 }
 
 // An address minted while tool-result clearing ran (to 2026-10-12) also carries `k`; it parses and is ignored.
-const PayloadSchema = z.object({ p: z.string().min(1), u: z.string().url(), c: z.string().optional() });
+const PayloadSchema = z.object({
+    p: z.string().min(1),
+    u: z.string().url(),
+    c: z.string().optional(),
+    a: z.object({ i: z.string().min(1), h: z.string().min(1) }).optional(),
+});
 
 export interface SessionTokens {
     readonly sign: (session: GatewaySession) => Promise<string>;
@@ -30,11 +45,20 @@ export const sessionTokens = (keyPath: string): SessionTokens => sessionTokensFr
 export const sessionTokensFrom = (readKey: () => Promise<Buffer>): SessionTokens => {
     const payloads = signedPayloads(readKey, PayloadSchema);
     return {
-        sign: ({ provider, upstream, conversationId }) =>
-            payloads.sign({ p: provider, u: upstream, ...(conversationId !== undefined ? { c: conversationId } : {}) }),
+        sign: ({ provider, upstream, conversationId, relay }) =>
+            payloads.sign({
+                p: provider,
+                u: upstream,
+                ...(conversationId !== undefined ? { c: conversationId } : {}),
+                ...opt("a", relay === undefined ? undefined : { i: relay.account, h: relay.held }),
+            }),
         verify: async (token) => {
             const wire = await payloads.verify(token);
-            return wire === undefined ? undefined : { provider: wire.p, upstream: wire.u, conversationId: wire.c };
+            if (wire === undefined) {
+                return undefined;
+            }
+            const session = { provider: wire.p, upstream: wire.u, conversationId: wire.c };
+            return wire.a === undefined ? session : { ...session, relay: { account: wire.a.i, held: wire.a.h } };
         },
     };
 };

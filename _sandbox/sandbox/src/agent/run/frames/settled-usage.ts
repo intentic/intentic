@@ -2,6 +2,7 @@ import type { AgentProvider } from "@intentic/sandbox-contract/schemas/agent";
 import type { Services } from "../../../composition.js";
 import type { AgentRequest } from "../../providers/agent-request.js";
 import { readClaudeUsage } from "../../providers/claude/claude-usage.js";
+import { relayCredentials } from "../../providers/claude/claude-relay.js";
 import { fileAccountUsage } from "./frame-effects.js";
 
 // The account's plan-limit pools, re-read once a turn on a stored Claude account has settled, and filed where every
@@ -20,8 +21,10 @@ export interface SettledTurn {
     readonly aborted: boolean;
 }
 
+type SettledUsageDeps = Pick<Services, "cliProxy" | "headroom" | "logger" | "claudeStore" | "runnerParent">;
+
 export const readSettledUsage = (
-    deps: Pick<Services, "cliProxy" | "headroom" | "logger">,
+    deps: SettledUsageDeps,
     turn: SettledTurn,
     fetchFn: typeof fetch = fetch,
 ): Promise<void> | undefined => {
@@ -34,15 +37,12 @@ export const readSettledUsage = (
     return fileSettledReading(deps, turn.provider, turn.account, credential.token, fetchFn);
 };
 
-// Never rejects: a failed read is its own line, and the turn it measured has already been answered.
-const fileSettledReading = async (
-    deps: Pick<Services, "cliProxy" | "headroom" | "logger">,
-    provider: AgentProvider,
-    account: string,
-    token: string,
-    fetchFn: typeof fetch,
-): Promise<void> => {
+// Never rejects: a failed read is its own line, and the turn it measured has already been answered. Read on the account's
+// token now rather than the one the turn started with, which a rotation during the turn revoked unnoticed: the turn
+// itself spent the current one throughout (privacy/gateway/current-credential.ts).
+const fileSettledReading = async (deps: SettledUsageDeps, provider: AgentProvider, account: string, started: string, fetchFn: typeof fetch): Promise<void> => {
     try {
+        const token = (await relayCredentials(deps).current(account)) ?? started;
         const reading = await readClaudeUsage(token, fetchFn);
         // An empty read files nothing: an empty list would misread as "no limits" (the endpoint refused, or no plan).
         if (reading.windows.length > 0) {

@@ -284,12 +284,10 @@ export interface ShieldedRoute {
 // container already holds (its env, or a credential the runtime stores itself).
 export type TurnCredential =
     | ({ readonly kind: "container" } & ShieldedRoute)
-    // A stored Claude account's subscription token; `refresh` re-mints it mid-turn on refusal, absent for a runner's.
-    | ({
-          readonly kind: "claude-oauth";
-          readonly token: string;
-          readonly refresh?: (context: { readonly signal: AbortSignal }) => Promise<string | undefined>;
-      } & ShieldedRoute)
+    // A stored Claude account's subscription token, or the container's. `relay` is the gateway a stored account's turn
+    // sends through while the shield is off, which sends the account's current token in place of this one, so a
+    // rotation never refuses the turn (privacy/gateway/current-credential.ts); with the shield on, `gateway` does both.
+    | ({ readonly kind: "claude-oauth"; readonly token: string; readonly relay?: string } & ShieldedRoute)
     // A custom Anthropic endpoint and bearer, for a translator-served, minted or endpoint turn; whose allowance it spends.
     | ({ readonly kind: "routed"; readonly baseUrl: string; readonly authToken: string; readonly allowance?: TurnAllowance } & ShieldedRoute)
     // The platform's free trial: the translator's endpoint, with bounded retries and the trial's own failure frames.

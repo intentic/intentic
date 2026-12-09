@@ -13,12 +13,25 @@ async function* frames(...events: AgentEvent[]): AsyncGenerator<AgentEvent> {
 const relayed = async (events: AgentEvent[], input: typeof turn & { resume?: "auth" } = turn) => {
     const sent: unknown[] = [];
     const out: AgentEvent[] = [];
-    const deps = { conversations: { send: (_id: string, event: unknown) => sent.push(event) }, logger: { info: () => undefined } };
-    // SAFETY: the relay only calls `send` and `logger.info`, both stubbed here; the actor's reply is never read.
+    // The runs ended on the runner, as `runner/conversation`.
+    const interrupted: string[] = [];
+    const deps = {
+        conversations: { send: (_id: string, event: unknown) => sent.push(event) },
+        logger: { info: () => undefined },
+        runnerHub: {
+            client: (runner: string) => ({
+                interrupt: async ({ conversationId }: { conversationId: string }) => {
+                    interrupted.push(`${runner}/${conversationId}`);
+                },
+            }),
+        },
+    };
+    // SAFETY: the relay only calls `send`, `logger.info` and a runner's `interrupt`, all stubbed here; the actor's reply
+    // and the interrupt's answer are never read.
     for await (const frame of remoteFailuresHere(deps as never, input, "omen", frames(...events))) {
         out.push(frame);
     }
-    return { sent, out };
+    return { sent, out, interrupted };
 };
 
 const refused: AgentEvent = {
@@ -30,7 +43,7 @@ const refused: AgentEvent = {
 };
 
 test("a borrowed Claude token refused on the runner is held here for a re-mint, superseding the token lent there", async () => {
-    lentToRunner("omen", "acct-1", "token-lent", () => () => undefined);
+    lentToRunner("omen", "acct-1", "token-lent");
     const { sent, out } = await relayed([{ kind: "session", sessionId: "s1" }, { kind: "delta", text: "working" }, refused, { kind: "done" }]);
     expect(sent).toEqual([
         {
@@ -41,6 +54,14 @@ test("a borrowed Claude token refused on the runner is held here for a re-mint, 
     expect(out.find((frame) => frame.kind === "error")).toMatchObject({ autoResume: "scheduled" });
 });
 
+// 2026-12-08 (sub-noodle-tkpu): the refused run stayed up on the runner for fifteen silent minutes, and the re-run
+// waits for it to be over.
+test("the run a held refusal came from is ended on the runner, and a refusal held for nothing ends nothing", async () => {
+    expect((await relayed([{ kind: "delta", text: "working" }, refused])).interrupted).toEqual(["omen/c1"]);
+    expect((await relayed([refused], { ...turn, resume: "auth" })).interrupted).toEqual([]);
+    expect((await relayed([{ kind: "error", message: "The CLI died.", autoResume: "scheduled" }])).interrupted).toEqual([]);
+});
+
 test("the re-mint's own re-run refused before it ran is not held again, and promises nothing", async () => {
     const { sent, out } = await relayed([refused], { ...turn, resume: "auth" });
     expect(sent).toEqual([]);
@@ -48,7 +69,7 @@ test("the re-mint's own re-run refused before it ran is not held again, and prom
 });
 
 test("the re-mint's own re-run refused after it ran met a later rotation, so it is held for another re-mint", async () => {
-    lentToRunner("omen", "acct-1", "token-reminted", () => () => undefined);
+    lentToRunner("omen", "acct-1", "token-reminted");
     const { sent, out } = await relayed([{ kind: "delta", text: "hours of work" }, refused], { ...turn, resume: "auth" });
     expect(sent).toEqual([
         {

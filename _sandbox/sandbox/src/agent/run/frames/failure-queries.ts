@@ -8,8 +8,9 @@ import type { FailureQueries } from "./classify-failure.js";
 import type { MemoryDeath } from "./memory-death.js";
 
 // The questions a failure's classification asks of the daemon's own records rather than of a conversation: when a spent
-// allowance reopens, the way on, which routed sign-ins wait on their owner, whether memory killed a dead runtime, and
-// whether the translator gateway already filed the refusal, or saw only a throttle. Every request a runtime runs has these; a conversation's own
+// allowance reopens, the way on, which routed sign-ins wait on their owner, whether memory killed a dead runtime,
+// whether the translator gateway already filed the refusal, or saw only a throttle, and whether a refused Claude token
+// was since replaced. Every request a runtime runs has these; a conversation's own
 // two (its break policy and its stop ladder) are added where there is one (stream-agent.ts). `openedAt` is no later than
 // the request's first call went out: a refusal the gateway filed since is this request's own.
 export type RecordQueries = Omit<FailureQueries, "breakPolicy" | "stopLadder">;
@@ -44,6 +45,17 @@ export const recordQueries = (services: Services, openedAt?: number): RecordQuer
             }
         }
         return latest?.[0];
+    },
+    // The token the account holds now, unless it is revoked: a revoked sign-in reads as one by its own mark. An account
+    // that cannot be read leaves the refusal filed against it, as every refusal was before this was asked.
+    tokenReplaced: async (account, token) => {
+        try {
+            const stored = await services.claudeStore.read(account);
+            return stored !== undefined && stored.revokedAt === undefined && stored.accessToken !== token;
+        } catch (error) {
+            services.logger.warn({ err: error, account }, "turn refused: its Claude account could not be read, so the refusal is filed against it");
+            return false;
+        }
     },
 });
 
