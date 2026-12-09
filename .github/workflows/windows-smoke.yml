@@ -176,8 +176,8 @@ jobs:
       #
       # No `cache: pnpm` either. It never once saved here: its post step tars the store through Git's tar, which
       # finds no gzip on this machine and exits 127, so every restore missed. The store lives on this disk instead.
-      # Node first: pnpm/action-setup's self-installer runs `npm`, and the box carries no Node of its own (jurek's went
-      # with the uninstall of 2026-12-08, and nightly 48360804837 stopped here on "'npm' is not recognized").
+      # Node first: pnpm/action-setup's self-installer runs `npm`, and the box need carry no Node of its own (jurek has
+      # none since 2026-12-09, and nightly 48360804837 stopped here on "'npm' is not recognized").
       - uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1 # v7.1.0
         with:
           node-version-file: package.json
