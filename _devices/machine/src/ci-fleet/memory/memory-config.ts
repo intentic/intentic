@@ -13,8 +13,9 @@ export const MemoryConfigSchema = z.object({
     // killing a process, so the containers get little of it.
     swapGb: z.number().min(0).default(1),
     // A busy engine under its ceiling reads 0 to 2; one paging in place at the ceiling read 60 to 98 for 36 minutes on
-    // 2026-12-09.
-    pressurePercent: z.number().int().min(1).max(100).default(40),
-    pressureSeconds: z.number().int().min(0).default(20),
+    // 2026-12-09. 40% for 20 s (the first setting) killed verify jobs at 43 and 49, which the kernel may well have ridden
+    // out, so the guard waits for the stall that does not end on its own.
+    pressurePercent: z.number().int().min(1).max(100).default(60),
+    pressureSeconds: z.number().int().min(0).default(30),
 });
 export type MemoryConfig = z.infer<typeof MemoryConfigSchema>;

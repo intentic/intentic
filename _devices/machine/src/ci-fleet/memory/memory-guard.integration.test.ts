@@ -152,7 +152,7 @@ test("a missing guard is started privileged, in the engine's cgroup namespace an
     expect(run).toContain(`dev.intentic.memory-guard=${key}`);
     expect(run).toContain(`CEILING=${ceilingBytesFor(OMEN_ENGINE, defaults)}`);
     expect(lines).toEqual([
-        "ci-fleet memory: guarding the containers: together at most 18.3 GiB of the engine's 21.5 GiB and 1.0 GiB of swap; after 20s at 40% full memory pressure or more, the largest container that is not a CI job is killed, else the largest CI job",
+        "ci-fleet memory: guarding the containers: together at most 18.3 GiB of the engine's 21.5 GiB and 1.0 GiB of swap; after 30s at 60% full memory pressure or more, the largest container that is not a CI job is killed, else the largest CI job",
     ]);
 });
 
@@ -179,7 +179,7 @@ test("each kill is said once, and kills from before the service started are not"
     await lookAtGuard(context, state);
     await lookAtGuard(context, state);
     expect(lines.filter((line) => line.includes(": killed "))).toEqual([
-        "ci-fleet memory: every process in the containers was waiting on memory (92% full pressure) for 20s: killed container a86bc2da07ba, not a CI job, at 9.7 GiB",
+        "ci-fleet memory: every process in the containers was waiting on memory (92% full pressure) for 30s: killed container a86bc2da07ba, not a CI job, at 9.7 GiB",
     ]);
 });
 
@@ -216,6 +216,6 @@ test("a killed CI job's container is named by the job and runner it was, from th
     engine.listed = "";
     await lookAtGuard(withRunner, state);
     expect(lines.at(-1)).toBe(
-        "ci-fleet memory: every process in the containers was waiting on memory (78% full pressure) for 20s: killed the CI job verify-platform / verify on radarsu-worker-6 (e08d92ade0bc; it fails with exit 137, not from its code), at 8.6 GiB",
+        "ci-fleet memory: every process in the containers was waiting on memory (78% full pressure) for 30s: killed the CI job verify-platform / verify on radarsu-worker-6 (e08d92ade0bc; it fails with exit 137, not from its code), at 8.6 GiB",
     );
 });

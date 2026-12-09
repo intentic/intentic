@@ -140,8 +140,8 @@ flowchart LR
   lifts nothing. `keeper.disk` in `fleet.json` names another drive, moves the floor or switches it off.
   (2026-12-08) The memory guard ([`ci-fleet/memory/memory-guard.ts`](src/ci-fleet/memory/memory-guard.ts)) is a small
   container the service keeps running. It caps every container on the engine together at its memory less a headroom
-  (15%, never under 3 GiB) and 1 GiB of swap, and once the containers' full memory pressure has stayed at 40% or more for
-  20 s, it kills one container whole, the largest that is not a CI job's when one holds a GiB (a runner sandbox,
+  (15%, never under 3 GiB) and 1 GiB of swap, and once the containers' full memory pressure has stayed at 60% or more for
+  30 s, it kills one container whole, the largest that is not a CI job's when one holds a GiB (a runner sandbox,
   another sandbox's image builder), else the largest CI job: a cgroup at its cap re-reads its page cache for half an hour rather than
   kill anything, and a WSL VM in that state is restarted by Windows with every job in it. It runs privileged in the
   engine's cgroup namespace under a parent of its own, comes back with the engine (`--restart=always`) and writes the cap
