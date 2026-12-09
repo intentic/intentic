@@ -164,6 +164,7 @@ const OP_WORDS: Readonly<Record<DeviceSandboxOp, () => string>> = {
     "move-prepare": () => t(`sandbox.useDevices.ops.movePrepare`),
     "move-out": () => t(`sandbox.useDevices.ops.moveOut`),
     "move-in": () => t(`sandbox.useDevices.ops.moveIn`),
+    apply: () => t(`sandbox.useDevices.ops.apply`),
 };
 
 // A flow's printed lines, as the caller's onLine takes them; the terminal frames speak through the result or the throw.

@@ -10433,6 +10433,7 @@
                 "moveIn": "przeniesienie (odbiór)",
                 "moveOut": "przeniesienie (wysyłanie)",
                 "movePrepare": "przygotowanie przeniesienia",
+                "apply": "zastosowanie",
                 "prepare": "przygotowanie aktualizacji",
                 "prepareBackground": "przygotowanie aktualizacji w tle",
                 "rebuild": "przebudowa",
