@@ -9,6 +9,7 @@ import {
     RowNote,
     SectionHeader,
     StatusBadge,
+    SurfaceGround,
     toneDot,
     ui,
     useOsPreference,
@@ -39,6 +40,8 @@ import { useSandboxVersion } from "../../../../models/sandbox/useSandboxVersion"
 import { UPDATE_ACTION_ANCHOR } from "../../../../models/sandbox/updateAnchor";
 import { apiClient } from "../../../../lib/useApi";
 import { useOperation } from "../../../../workbench/operations/operations";
+import { daemonBehind, daemonDrifted, driftScope } from "../../../../client/sandbox/useDaemonRoutes";
+import VersionDrift from "./VersionDrift.vue";
 import { useT } from "@intentic/ui/i18n";
 
 // Update prompt on the sandbox hub. Updates run on the host, not the sandbox (no host Docker socket; see
@@ -56,6 +59,7 @@ import { useT } from "@intentic/ui/i18n";
 // keeps as three short facts, then what is new, beside all that on a card wide enough to hold both. Everything a reader
 // might need but most never do (the command for a machine this page cannot reach, what developers must change, the way
 // back) is one line that opens.
+// Whether the sandbox runs the code this page expects is this card's too: its first rows (VersionDrift.vue says why).
 
 const t = useT();
 
@@ -150,6 +154,8 @@ const canRollBack = computed(() =>
         ? (rollbackTo.value !== undefined || parkedReady.value) && slug.value !== undefined && composeOffer.value === undefined
         : active.value?.hosted?.canRollBack === true && isOwner.value,
 );
+// This page and the sandbox disagree about what the sandbox can do: the card's first rows, and its reason to show at all.
+const drifting = computed(() => daemonBehind.value || daemonDrifted.value);
 const plan = computed(() =>
     updateCardPlan({
         info: info.value,
@@ -337,7 +343,8 @@ const finePrint = computed(
 </script>
 
 <template>
-    <div v-if="plan.visible">
+    <!-- data-drift-scope is read by the compat tier (_tools/e2e/compat), which fails a deploy on a wholesale disagreement. -->
+    <div v-if="plan.visible || drifting" :data-drift-scope="drifting ? driftScope : undefined">
         <!-- THE OFFER. Its own card, lit from one corner with a gold hairline along its top: the one piece of good news
              on this page, and the reading order is the order of the decision. -->
         <section
@@ -351,8 +358,12 @@ const finePrint = computed(
                 class="pointer-events-none absolute inset-x-10 top-0 h-px bg-gradient-to-r from-transparent via-primary-500/60 to-transparent"
             />
 
-            <!-- What there is to know about the version that runs, before what there is to take: across the whole card. -->
-            <div v-if="withdrawnNotice || newsNotice || skipNotice" class="flex flex-col gap-3 px-4 pt-4 @md/update:px-6 @md/update:pt-6">
+            <!-- What there is to know about the version that runs, before what there is to take: across the whole card. A
+                 sandbox older than this page is the first of it, and the offer under it is its fix. -->
+            <div v-if="drifting || withdrawnNotice || newsNotice || skipNotice" class="flex flex-col gap-3 px-4 pt-4 @md/update:px-6 @md/update:pt-6">
+                <SurfaceGround v-if="drifting">
+                    <RowGroup><VersionDrift v-if="drifting" update-beside /></RowGroup>
+                </SurfaceGround>
                 <Notice v-if="withdrawnNotice" :of="withdrawnNotice" />
                 <div v-if="newsNotice" class="flex flex-col gap-1.5">
                     <Notice :of="newsNotice" />
@@ -563,11 +574,14 @@ const finePrint = computed(
                     />
                     <StatusBadge v-else-if="rebuilding" variant="info" :label="t(`sandbox.sandboxUpdateCard.rebuildingBadge`)" dot />
                     <StatusBadge v-else-if="plan.skipped" variant="neutral" :label="t(`sandbox.sandboxUpdateCard.skippedBadge`)" />
-                    <StatusBadge v-else-if="channel === `stable` && !plan.withdrawn" variant="success" :label="t(`shared.upToDate`)" dot />
-                    <StatusBadge v-else-if="channel && !plan.withdrawn" variant="neutral" :label="channel" />
+                    <!-- Never "up to date" over a first row saying the sandbox has not caught up (VersionDrift). -->
+                    <StatusBadge v-else-if="channel === `stable` && !plan.withdrawn && !drifting" variant="success" :label="t(`shared.upToDate`)" dot />
+                    <StatusBadge v-else-if="channel && !plan.withdrawn && !drifting" variant="neutral" :label="channel" />
                 </div>
             </template>
 
+            <!-- First: the sandbox not running what this page expects is the card's most urgent answer. -->
+            <VersionDrift v-if="drifting" />
             <RowNote v-if="quietBody" variant="block">
                 <div class="flex flex-col gap-4">
                     <!-- A pause the owner can lift, the one thing an update that takes itself says with nothing on offer. -->

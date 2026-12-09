@@ -240,7 +240,7 @@
     "_editor/web/src/features/sandbox/overview/useSandboxLiveness.test.ts": 14,
     "_editor/web/src/features/sandbox/overview/version/composeOffer.test.ts": 1,
     "_editor/web/src/features/sandbox/overview/version/HostedRollbackDialog.test.ts": 2,
-    "_editor/web/src/features/sandbox/overview/version/SandboxBehindCard.test.ts": 2,
+    "_editor/web/src/features/sandbox/overview/version/VersionDrift.test.ts": 2,
     "_editor/web/src/features/sandbox/overview/version/SandboxUpdateCard.test.ts": 8,
     "_editor/web/src/features/sandbox/overview/version/useBackgroundDownload.test.ts": 2,
     "_editor/web/src/features/sandbox/recovery/directMode.test.ts": 2,

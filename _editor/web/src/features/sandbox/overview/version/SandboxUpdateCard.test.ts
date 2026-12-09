@@ -106,7 +106,20 @@ jest.mock(`./HostedRollbackDialog.vue`, () => ({
     }),
 }));
 
+// allow(editor-module-mock): the drift report reads the machines list and the sandbox's environment off the network, and what it says is VersionDrift.test.ts's subject; this suite is about where the card draws it and what the card stops saying beside it.
+jest.mock(`./VersionDrift.vue`, () => ({
+    default: defineComponent({
+        props: { updateBeside: { type: Boolean, default: false } },
+        render(): ReturnType<typeof h> {
+            return h(`div`, { "data-version-drift": String(this.updateBeside) }, `drift rows`);
+        },
+    }),
+}));
+
 const { default: SandboxUpdateCard } = await import("./SandboxUpdateCard.vue");
+const { setDaemonRoutes } = await import("../../../../client/sandbox/useDaemonRoutes");
+// Route drift reads as no evidence until the contract lands (daemon/contract.ts), so the drift cases below load it first.
+const contract = await (await import("../../../../client/sandbox/daemon/contract")).loadContract();
 const { forgetOperations } = await import("../../../../workbench/operations/operations");
 const { forgetRestarts } = await import("../../../../models/sandbox/live/sandboxRestart");
 
@@ -163,6 +176,7 @@ afterEach(() => {
     hostedRestarts.length = 0;
     forgetOperations();
     forgetRestarts();
+    setDaemonRoutes(undefined);
 });
 
 it(`offers the published update on a sandbox that follows the registry, in gold, with nothing beside it to download first`, () => {
@@ -446,7 +460,7 @@ it(`says a withdrawn release up front with the way back, and never calls it up t
     };
     const el = mount();
     expect(el.textContent).toContain(`Version 1.54.0 was withdrawn: It loses chat history on Windows.`);
-    expect(el.textContent).not.toContain(`Up to date`);
+    expect(el.textContent).not.toContain(`up to date`);
     await press(el, `Roll back`);
     expect(recreates(el)).toEqual([`Roll back`]);
 });
@@ -494,4 +508,51 @@ it(`offers going back while the version before is parked, even with no previous 
     await press(el, `Having trouble?`);
     expect(recreates(el)).toEqual([`Roll back`]);
     expect(el.textContent).not.toContain(`Rolls back to`);
+});
+
+// ONE CARD FOR WHETHER THE SANDBOX RUNS THE CODE IT SHOULD (2026-12-09). The drift report was a group of its own under
+// this one, and the two said "up to date" and "hasn't picked up your latest changes" at once.
+describe(`the sandbox disagreeing with this page`, () => {
+    const vpnDisagreeing = (): Record<string, string> =>
+        Object.fromEntries(Object.entries(contract.sandboxRouteFingerprints()).map(([name, print]) => [name, name.startsWith(`vpn.`) ? `different` : print]));
+
+    it(`is the checkout card's first rows, and the card stops calling itself up to date over them`, () => {
+        info.value = { version: `0.0.0`, latest: `0.0.0`, updateAvailable: false, channel: `stable`, previousImage: `intentic-sandbox:rollback-demo` };
+        localImage.value = { base: `intentic-sandbox:dev`, root: `/home/ada/intentic` };
+        const level = mount();
+        expect(level.textContent).toContain(`up to date`);
+        expect(level.querySelector(`[data-version-drift]`)).toBeNull();
+        expect(level.querySelector(`[data-drift-scope]`)).toBeNull();
+        app?.unmount();
+
+        setDaemonRoutes([...contract.SANDBOX_ROUTE_NAMES], vpnDisagreeing());
+        const el = mount();
+        expect(el.textContent).toContain(`Built from your checkout`);
+        expect(el.textContent).not.toContain(`up to date`);
+        // Before the rebuild: the problem leads the card, its tools follow.
+        const drift = el.querySelector(`[data-version-drift]`)!;
+        const rebuild = el.querySelector(`[data-executor="checkout"]`)!;
+        expect(drift.compareDocumentPosition(rebuild) & Node.DOCUMENT_POSITION_FOLLOWING).toBe(Node.DOCUMENT_POSITION_FOLLOWING);
+        // Read by the compat tier, which fails a deploy on a wholesale disagreement: on the card that says it.
+        expect(el.querySelector(`[data-drift-scope]`)?.getAttribute(`data-drift-scope`)).toBe(`partial`);
+    });
+
+    it(`shows the card even with nothing else to say about the version`, () => {
+        info.value = { version: `0.0.0`, latest: `0.0.0`, updateAvailable: false };
+        expect(mount().textContent?.trim()).toBe(``);
+        app?.unmount();
+        setDaemonRoutes(contract.SANDBOX_ROUTE_NAMES.filter((name) => !name.startsWith(`vpn.`)));
+        const el = mount();
+        expect(el.textContent).toContain(`Sandbox image`);
+        expect(el.querySelector(`[data-version-drift]`)?.getAttribute(`data-version-drift`)).toBe(`false`);
+    });
+
+    it(`stands over the offer that fixes it, on the offer's own card, without pointing at an update elsewhere`, () => {
+        setDaemonRoutes(contract.SANDBOX_ROUTE_NAMES.filter((name) => !name.startsWith(`vpn.`)));
+        const el = mount();
+        const drift = el.querySelector(`[data-version-drift]`)!;
+        expect(drift.getAttribute(`data-version-drift`)).toBe(`true`);
+        expect(drift.closest(`section[aria-label="Update available"]`)).not.toBeNull();
+        expect(drift.compareDocumentPosition(el.querySelector(`[data-recreate="Update"]`)!) & Node.DOCUMENT_POSITION_FOLLOWING).toBe(Node.DOCUMENT_POSITION_FOLLOWING);
+    });
 });

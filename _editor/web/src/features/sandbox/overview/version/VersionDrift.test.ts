@@ -1,4 +1,4 @@
-// Pins the wording this card shows for a missing vs. a drifted route, and which side (if any) it blames.
+// Pins the wording the version card's drift rows show for a missing vs. a drifted route, and which side (if any) they blame.
 // Two rules the words themselves must keep, both asserted below: nothing a reader sees is written in the vocabulary
 // of whoever built this (no "route", "call", "contract", "daemon"), and nothing calls the sandbox's restart a
 // RELOAD — that word belongs to the page, and blurring the two sends someone to press F5 at a stale sandbox.
@@ -36,7 +36,7 @@ jest.mock(`../../../../models/sandbox/devices/useDevices`, () => ({
 // A restart the test leaves running, so the card can be closed and opened again mid-restart.
 let heldRestart: Promise<undefined> | undefined;
 
-const { default: SandboxBehindCard } = await import("./SandboxBehindCard.vue");
+const { default: VersionDrift } = await import("./VersionDrift.vue");
 const { forgetOperations } = await import("../../../../workbench/operations/operations");
 const { forgetRestarts, restartExpected } = await import("../../../../models/sandbox/live/sandboxRestart");
 const { activeSandboxId } = await import("../../../../app/storage/activeSandbox");
@@ -55,7 +55,7 @@ let app: App | undefined;
 const mount = (): HTMLElement => {
     const el = document.createElement(`div`);
     document.body.append(el);
-    app = createApp({ render: () => h(SandboxBehindCard) });
+    app = createApp({ render: () => h(VersionDrift) });
     app.component(`Icon`, IconStub);
     // NO GLOBAL `Button` STUB. The card imports <Button> itself, so a stub here never reached one — but <Row>
     // builds its own headline as `<component :is="'button'">`, and Vue resolves that string against registered

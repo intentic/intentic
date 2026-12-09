@@ -58,9 +58,11 @@ jest.mock(`./useSandboxPlacement`, () => ({ useSandboxPlacement: () => placement
 const hostedPlan = ref<HostedPlanState | undefined>(undefined);
 const planOffered = ref(false);
 jest.mock(`../../../models/hosted-plan/useHostedPlan`, () => ({ useHostedPlan: () => ({ state: hostedPlan, offered: planOffered }) }));
-jest.mock(`./version/SandboxUpdateCard.vue`, () => ({ default: defineComponent({ render: () => null }) }));
-jest.mock(`./version/SandboxBehindCard.vue`, () => ({ default: defineComponent({ render: () => null }) }));
-jest.mock(`./manifest/SandboxManifestCard.vue`, () => ({ default: defineComponent({ render: () => null }) }));
+// The sections under the card, marked so a test can read the order they stand in; each says what it says in its own suite.
+const section = (name: string) => ({ default: defineComponent({ render: () => h(`div`, { "data-section": name }) }) });
+jest.mock(`./version/SandboxUpdateCard.vue`, () => section(`version`));
+jest.mock(`./manifest/SandboxManifestCard.vue`, () => section(`settings-files`));
+jest.mock(`./storage/SandboxStorageCard.vue`, () => section(`disk`));
 // Reads the daemon's settings; pinned in SandboxSleepRow.test.ts.
 jest.mock(`./SandboxSleepRow.vue`, () => ({ default: defineComponent({ render: () => null }) }));
 jest.mock(`./SandboxGpuRow.vue`, () => ({ default: defineComponent({ render: () => null }) }));
@@ -90,6 +92,9 @@ jest.mock(`./logo/SandboxLogoCropDialog.vue`, () => ({
 }));
 
 const { default: SandboxOverview } = await import("./SandboxOverview.vue");
+const { setDaemonRoutes } = await import("../../../client/sandbox/useDaemonRoutes");
+// Route drift reads as no evidence until the contract lands (daemon/contract.ts); the order case below needs evidence.
+const contract = await (await import("../../../client/sandbox/daemon/contract")).loadContract();
 
 const sandboxRow = (overrides: Partial<SandboxSummary> = {}): SandboxSummary =>
     ({
@@ -166,6 +171,19 @@ afterEach(() => {
     pending.value = undefined;
     app = undefined;
     document.body.innerHTML = ``;
+    setDaemonRoutes(undefined);
+});
+
+// THE PAGE READS BY TOPIC (2026-12-09): the disk follows the card's Resources row, the version comes after it, and a
+// section stands just under the card only while it reports a problem. It went resources, builds and warnings, then
+// resources again.
+it(`puts the disk under the card and the version after it, until the version reports a problem`, async () => {
+    const el = mount(sandboxRow());
+    const order = (): (string | null)[] => [...el.querySelectorAll(`[data-section]`)].map((node) => node.getAttribute(`data-section`));
+    expect(order()).toEqual([`settings-files`, `disk`, `version`]);
+    setDaemonRoutes(contract.SANDBOX_ROUTE_NAMES.filter((name) => !name.startsWith(`vpn.`)));
+    await nextTick();
+    expect(order()).toEqual([`version`, `settings-files`, `disk`]);
 });
 
 it(`does not badge the happy path as online`, () => {

@@ -1,6 +1,6 @@
 <script setup lang="ts">
 import { machinesOf } from "@intentic/sandbox-contract/schemas/devices";
-import { Button, Notice, RowGroup, RowNote, type Tip } from "@intentic/ui";
+import { Button, Notice, Row, RowNote, type Tip } from "@intentic/ui";
 import { noticeFrom } from "@intentic/ui/async";
 import { computed, watchEffect } from "vue";
 import {
@@ -28,10 +28,16 @@ import { useT } from "@intentic/ui/i18n";
 
 // Checks the daemon's route surface against this app's contract, not version strings (SandboxUpdateCard); catches
 // gaps a version compare misses (dev packages are all 0.0.0). A missing route names the daemon as older; a drifted
-// payload only proves disagreement, so the heading never guesses. Non-blocking: an old sandbox keeps working.
+// payload only proves disagreement, so the title never guesses. Non-blocking: an old sandbox keeps working.
+//
+// ROWS OF THE VERSION CARD, NOT A CARD OF ITS OWN (2026-12-09). It was a group of its own under the version card, and the
+// two argued: "Built from your checkout · up to date" over "Your sandbox hasn't picked up your latest changes", each
+// with its own button and nothing saying which one fixes what. Both answer one question, whether the sandbox runs the
+// code it should, so SandboxUpdateCard draws these rows first and drops its "up to date" while they show. The card's
+// own heading stays the topic; the problem is this first row, with its fix at the row's edge.
 //
 // WHAT IT DRAWS IS ONE SENTENCE AND THEN THE FALLOUT, because "7 routes disagree" named the mechanism and nothing a
-// reader could act on. The heading names which side is behind and the sentence under it says why (and, when known,
+// reader could act on. The title names which side is behind and the sentence under it says why (and, when known,
 // which machine the sandbox is on); then one line per kind of gap ("Not available", "May misbehave"), its parts as
 // chips (DriftChip). A row per part with a badge each was the version before, and fifteen rows saying "may misbehave"
 // fifteen times read as a wall. What a part is, what the gap costs and the dotted route names are a chip's popover.
@@ -40,9 +46,14 @@ import { useT } from "@intentic/ui/i18n";
 // "compiled" or "working tree" reaches the screen; those words made the first two versions of this card unreadable.
 // And nothing here says RELOAD for what restarts the sandbox: to anyone with a browser open, reload is F5.
 
+const { updateBeside = false } = defineProps<{
+    /** The card these rows stand in offers the update itself, so the line pointing at one is not drawn. */
+    updateBeside?: boolean;
+}>();
+
 const t = useT();
 
-// Dev gets the restart button; a non-dev user is pointed at the update card instead.
+// Dev gets the restart button; a non-dev user is pointed at the update, which the same card offers.
 const isDev = import.meta.env.DEV;
 const { slug, localImage } = useEnvironment();
 // A dev sandbox runs the code straight off the checkout, not out of the image: a restart picks a change up, a
@@ -76,8 +87,8 @@ const restart = useOperation(`sandbox/dev-restart`);
 const restarting = restart.busy;
 const restarted = computed(() => restart.operation.value?.state === `done`);
 const failed = computed(() => restart.failure.value);
-// What the button does, on hover rather than as two lines under it. The note heads off the other button: the Update
-// card's "Rebuild from checkout" builds a whole new image and takes minutes, and this gap doesn't need it.
+// What the button does, on hover rather than as two lines under it. The note heads off the other button on the same
+// card: "Rebuild from checkout" builds a whole new image and takes minutes, and this gap doesn't need it.
 const restartTip = computed<Tip | undefined>(() =>
     hostId.value === undefined || restarting.value || restarted.value
         ? undefined
@@ -185,6 +196,11 @@ const cause = computed((): string | undefined => {
 // Which machine the sandbox is actually on, said only when this app is sure of it: the fallback `hostId` above is a
 // one-device guess, good enough to aim a restart at and not good enough to state as a fact.
 const runsOn = computed(() => (running.value === undefined ? undefined : t(`sandbox.sandboxBehindCard.runsOn`, { where: running.value })));
+// The sentence under the title: why, then where. Partial drift with nothing to add has none.
+const said = computed(() => {
+    const parts = [cause.value, runsOn.value].filter((part) => part !== undefined);
+    return parts.length === 0 ? undefined : parts.join(` `);
+});
 
 // EVERY AREA AT ONCE IS NOT A LIST, IT IS A WALL. Past the wholesale threshold the drift reaches all forty-odd
 // areas of the product, and forty chips indict the whole app for one cause. So the drifted line holds one sentence
@@ -203,33 +219,37 @@ const groups = computed((): readonly (DriftGroup & { readonly note?: string })[]
 });
 
 // The bottom block holds only what is there to say: a restart in flight or done, a refusal, the printed command, the
-// offer to connect, or (outside dev) where the fix lives.
+// offer to connect, or (outside dev) where the fix lives, unless that fix is the offer on the same card.
 const restartStatus = computed(() => hostId.value !== undefined && (restarted.value || restarting.value));
-const hasFooter = computed(() => !isDev || restartStatus.value || failed.value !== undefined || showCommand.value);
+const hasFooter = computed(() => (isDev ? restartStatus.value || failed.value !== undefined || showCommand.value : !updateBeside));
 </script>
 
 <template>
-    <!-- data-drift-scope is read by the compat tier (_tools/e2e/compat), which fails a deploy on a wholesale disagreement. -->
-    <RowGroup v-if="daemonBehind || daemonDrifted" :label="heading" :data-drift-scope="driftScope">
-        <!-- RESTART, NEVER "RELOAD": this rebuilds and restarts the whole sandbox out there. Top right, where the fix
-             for the whole group belongs, rather than under a list the reader has to get past first. -->
-        <template v-if="isDev && hostId" #actions>
-            <Button
-                tier="accent"
-                :label="restarting ? t(`sandbox.sandboxBehindCard.restarting`) : t(`sandbox.sandboxBehindCard.restartSandbox`)"
-                size="small"
-                v-tooltip.top="restartTip"
-                :loading="restarting"
-                @click="void restartOnDevice()"
-            >
-                <template #icon><Icon name="refresh" /></template>
-            </Button>
-        </template>
-
-        <!-- The cause, before any list: a reader who misreads why is going to misread every chip under it. -->
-        <RowNote v-if="cause !== undefined || runsOn !== undefined" icon="exclamation-triangle" tone="warning">
-            {{ [cause, runsOn].filter((part) => part !== undefined).join(` `) }}
-        </RowNote>
+    <!-- Rows for the version card's group (SandboxUpdateCard), which also carries `data-drift-scope` for the compat tier. -->
+    <template v-if="daemonBehind || daemonDrifted">
+        <!-- THE PROBLEM AND ITS FIX ON ONE ROW. RESTART, NEVER "RELOAD": this rebuilds and restarts the whole sandbox out
+             there. The cause stands under the title, before any list: a reader who misreads why is going to misread every
+             chip under it. -->
+        <Row icon="exclamation-triangle" tone="warning" indent data-version-drift>
+            <!-- Wraps rather than taking a row title's ellipsis: a problem cut to "hasn't picked up your lates…" on a
+                 phone says nothing, and no row beside this one has a height to keep. -->
+            <template #title>{{ heading }}</template>
+            <template v-if="isDev && hostId" #control>
+                <Button
+                    tier="accent"
+                    :label="restarting ? t(`sandbox.sandboxBehindCard.restarting`) : t(`sandbox.sandboxBehindCard.restartSandbox`)"
+                    size="small"
+                    v-tooltip.top="restartTip"
+                    :loading="restarting"
+                    @click="void restartOnDevice()"
+                >
+                    <template #icon><Icon name="refresh" /></template>
+                </Button>
+            </template>
+            <template v-if="said !== undefined" #below>
+                <p class="text-xs text-muted">{{ said }}</p>
+            </template>
+        </Row>
 
         <!-- One line per kind of gap, its parts as chips: the kind is said once, not once per part. -->
         <RowNote v-for="group in groups" :key="group.kind" variant="block">
@@ -262,5 +282,5 @@ const hasFooter = computed(() => !isDev || restartStatus.value || failed.value !
             <p v-else-if="daemonDrifted" class="text-2xs text-subtle">{{ t(`sandbox.sandboxBehindCard.staysUpdateSandboxImage`) }}</p>
             <p v-else class="text-2xs text-subtle">{{ t(`sandbox.sandboxBehindCard.updateSandboxImage`) }}</p>
         </RowNote>
-    </RowGroup>
+    </template>
 </template>

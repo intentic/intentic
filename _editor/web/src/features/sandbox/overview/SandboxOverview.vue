@@ -28,7 +28,6 @@ import { useSelfResources } from "../../../models/sandbox/devices/useSelfResourc
 import { useTier } from "../../../client/sandbox/useTier";
 import SandboxBackupCard from "./backup/SandboxBackupCard.vue";
 import SandboxPlanCard from "../../settings/hosted-plan/SandboxPlanCard.vue";
-import SandboxBehindCard from "./version/SandboxBehindCard.vue";
 import SandboxManifestCard from "./manifest/SandboxManifestCard.vue";
 import OverviewSettingRow from "./OverviewSettingRow.vue";
 import { EDITABLE_VALUE, FIXED_VALUE } from "./overviewLook";
@@ -44,6 +43,7 @@ import SandboxUpdateCard from "./version/SandboxUpdateCard.vue";
 import SandboxLogoCropDialog from "./logo/SandboxLogoCropDialog.vue";
 import SandboxLogoStyleDialog from "./logo/SandboxLogoStyleDialog.vue";
 import { loadPicture, type Picture } from "./logo/logoCrop";
+import { daemonBehind, daemonDrifted } from "../../../client/sandbox/useDaemonRoutes";
 import { useT } from "@intentic/ui/i18n";
 import { askRemoveSandbox } from "../../../models/sandbox/removeSandbox";
 
@@ -53,10 +53,15 @@ import { askRemoveSandbox } from "../../../models/sandbox/removeSandbox";
 
 const t = useT();
 
-// The Disk group sits near the foot of the page, under what asks more of the reader (an update, a backup), and climbs to
-// just under the heading while the daemon's watch says the disk is short: then it is the page's most urgent answer.
+// THE PAGE READS BY TOPIC, AND A SECTION CLIMBS ONLY WHILE IT REPORTS A PROBLEM (2026-12-09). Under the card: what the
+// sandbox uses (its plan, its disk, whether those files have a second copy), then what it runs (the version card), then
+// removing it. Disk used to sit at the foot, under the update and the drift and settings warnings, so the page went
+// resources, builds and problems, then resources again. Now the disk follows the card's Resources row, and a problem
+// stands just under the card instead of between two halves of one topic: a disk running short, the sandbox not running
+// what this page expects, settings the sandbox ignores (that card exists only then, and is about the settings above).
 const { pressure: diskPressure } = useDiskPressure();
 const diskUrgent = computed(() => diskPressing(diskPressure.value));
+const versionUrgent = computed(() => daemonBehind.value || daemonDrifted.value);
 
 const sandbox = useSandbox();
 const { hasSnapshot } = useWorkspaceTree();
@@ -445,25 +450,24 @@ const saveStyledLogo = async (image: string): Promise<void> => {
             @save="saveResize"
         />
 
-        <!-- What fills the disk and what may be freed; maintainer-only like the routes behind it, self-hides otherwise.
-             Up here only while the disk is short; otherwise below the update and backup prompts. -->
+        <!-- PROBLEMS, while there are any, most severe first. A full disk stops everything. -->
         <SandboxStorageCard v-if="diskUrgent" />
+        <!-- The version card while this app and the sandbox disagree (VersionDrift: a route gap instead of a silent 404;
+             fires in dev too, where versions are all 0.0.0): parts of this page may misbehave until it is fixed. -->
+        <SandboxUpdateCard v-if="versionUrgent" />
+        <!-- Values the sandbox ignores in its own settings files: about the settings just above. Self-hides otherwise. -->
+        <SandboxManifestCard />
 
-        <!-- A cloud sandbox's plan, for its owner only (a member can neither pay for one nor change it): what it is on, its
-             hours, and the one way to change it. Self-hides for a sandbox on the owner's own computer. -->
+        <!-- WHAT IT USES. A cloud sandbox's plan, for its owner only (a member can neither pay for one nor change it): what
+             it is on, its hours, and the one way to change it. Self-hides for a sandbox on the owner's own computer. -->
         <SandboxPlanCard v-if="hosted && isOwner && sandbox.active.value" :sandbox-id="sandbox.active.value.id" />
-
+        <!-- What fills the disk and what may be freed; maintainer-only like the routes behind it, self-hides otherwise. -->
+        <SandboxStorageCard v-if="!diskUrgent" />
         <!-- The files here exist nowhere else and the reader is at a computer that could change that; self-hides otherwise. -->
         <SandboxBackupCard />
 
-        <!-- A newer sandbox image has shipped; this prompt self-hides otherwise. -->
-        <SandboxUpdateCard />
-
-        <!-- Names a route gap between this app and the daemon instead of a silent 404; fires in dev too, where versions are all 0.0.0. -->
-        <SandboxBehindCard />
-        <SandboxManifestCard />
-
-        <SandboxStorageCard v-if="!diskUrgent" />
+        <!-- WHAT IT RUNS: the version, the update on offer or the checkout rebuild, the way back. -->
+        <SandboxUpdateCard v-if="!versionUrgent" />
 
         <!-- Last on the page, and only a press away from its question: the dialog asks, counts down and can be undone. -->
         <Card

@@ -195,7 +195,7 @@ const pastFirstVisit = async (page: Page): Promise<void> => {
     await page.evaluate((key) => localStorage.setItem(key, `1`), `intentic-preview-autoshown:${SANDBOX_ID}`);
 };
 
-// WHAT THE VERSION CARD SAYS ABOUT THE RELEASED SANDBOX (SandboxBehindCard, on the Sandbox page). A wholesale
+// WHAT THE VERSION CARD SAYS ABOUT THE RELEASED SANDBOX (VersionDrift, on the Sandbox page). A wholesale
 // disagreement, most of the routes both sides print differing in what a call needs, is never an ordinary release gap:
 // it is a contract built from other source or another zod, and every sandbox out there would open on "far apart". That
 // fails. A partial one is how a page ahead of the last release reads every day (a route it added, an enum that grew),
