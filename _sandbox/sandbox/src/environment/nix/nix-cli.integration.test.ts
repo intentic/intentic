@@ -127,9 +127,13 @@ describe("environment nix", () => {
                 NIX_STUB_PACKAGES: "ffmpeg docker libreoffice",
                 INTENTIC_PACKS_DIR: join(root, "packs"),
                 INTENTIC_PACK_STAMPS_DIR: join(root, "stamps"),
+                // No daemon: left to its defaults, `environment propose` here files real cards with the sandbox's own
+                // daemon, which puts them in whichever conversation's turn is live (needs-cli.mjs TOKEN_PATH, PORT).
+                INTENTIC_AGENT_TOKEN_PATH: join(root, "no-daemon.token"),
+                SANDBOX_PORT: "1",
             },
         });
-    const nix = (...args: string[]): { status: number | null; stdout: string; stderr: string } => environment("nix", ...args);
+    const nix =(...args: string[]): { status: number | null; stdout: string; stderr: string } => environment("nix", ...args);
     const declare = (...attrs: string[]): void => {
         nix("add", ...attrs);
         // The store as a move that left it behind delivers it: empty, the declaration still in the workspace.
