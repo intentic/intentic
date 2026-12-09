@@ -569,6 +569,40 @@
         background: transparent;
     }
 
+    /* A PLATE THAT IS ONE PRESS (a board's tile, a link the size of a card): the pointer lays a row's hover wash across its
+       face, under its words, and a press draws it at once. The wash is a layer of its own (the selection blade's recipe,
+       styles.css `.session-card-on::before`) rather than a new fill, so the room's light and each look's material stay
+       under it: `.ui-row-select`'s `background` shorthand on a plate wiped the light and left the card see-through. */
+    .ui-card-press {
+        position: relative;
+        isolation: isolate;
+        cursor: pointer;
+    }
+    .ui-card-press::after {
+        content: "";
+        position: absolute;
+        inset: 0;
+        z-index: -1;
+        border-radius: inherit;
+        pointer-events: none;
+        background-color: var(--ui-hover-wash, color-mix(in srgb, var(--color-content) 4%, transparent));
+        opacity: 0;
+        transition: opacity var(--motion-hover);
+    }
+    @media (hover: hover) {
+        .ui-card-press:hover::after {
+            opacity: 1;
+        }
+    }
+    .ui-card-press:active::after {
+        opacity: 1;
+        transition-duration: 0s;
+    }
+    .ui-card-press:focus-visible {
+        outline: 2px solid var(--color-primary-500);
+        outline-offset: 2px;
+    }
+
     /* OVERLAYS FLOAT: opaque, lit along the top, ringed in a hairline and set on a wide soft drop. AnchoredOverlay's own
        surface is anchored-overlay.css's; dialogs are dialog.css's. */
     .p-popover,

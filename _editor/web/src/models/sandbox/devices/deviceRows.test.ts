@@ -243,7 +243,7 @@ test(`draws a many-sided machine's environments as lines of their own, and names
         undefined,
         NOW,
     );
-    expect(boardBody(stopped[0]!, ``, undefined, NOW).warnings).toEqual([`Arch Linux on WSL: agent stopped`]);
+    expect(boardBody(stopped[0]!, ``, undefined, NOW).warnings).toEqual([{ about: `Arch Linux on WSL`, text: `agent stopped` }]);
 });
 
 test(`sends container verbs through the first open door and file-sync verbs through the folder's own`, () => {
@@ -425,15 +425,15 @@ test(`draws the containers of a machine that would not describe itself`, () => {
 });
 
 test(`puts what is wrong with a sandbox in the machine's band, under the sandbox's name`, () => {
-    expect(boardBody(card(row({}, { ...PAIRED, agent: { running: false } })), ``, undefined, NOW).warnings).toEqual([`agent stopped`]);
+    expect(boardBody(card(row({}, { ...PAIRED, agent: { running: false } })), ``, undefined, NOW).warnings).toEqual([{ about: undefined, text: `agent stopped` }]);
     const conflicted: Held = { ...PAIRED, pairings: [{ ...PAIRED.pairings![0]!, conflicts: 2 }] };
-    expect(boardBody(card(row({}, conflicted)), ``, undefined, NOW).warnings).toEqual([`intentic-dev: 2 conflicts`]);
+    expect(boardBody(card(row({}, conflicted)), ``, undefined, NOW).warnings).toEqual([{ about: `intentic-dev`, text: `2 conflicts` }]);
 });
 
-test(`gives every amber side a line in the band, so no amber dot or edge is left without a reason`, () => {
+test(`gives every amber side a line in the band, so no amber dot is left without a reason`, () => {
     // A switch that is off and an agent that never reported were amber with nothing said.
-    expect(boardBody(card(row({ gap: `scope-off`, report: undefined })), ``, undefined, NOW).warnings).toEqual([`"Run commands" is off`]);
-    expect(boardBody(card(row({ gap: `unreported`, report: undefined })), ``, undefined, NOW).warnings).toEqual([`agent never reported`]);
+    expect(boardBody(card(row({ gap: `scope-off`, report: undefined })), ``, undefined, NOW).warnings).toEqual([{ about: undefined, text: `"Run commands" is off` }]);
+    expect(boardBody(card(row({ gap: `unreported`, report: undefined })), ``, undefined, NOW).warnings).toEqual([{ about: undefined, text: `agent never reported` }]);
     // A report gone stale, named on the side it is about.
     const stale = report({ os: `linux`, wsl: { distro: `Arch` }, capturedAt: NOW - 120_000 });
     const quiet = machineRows(
@@ -442,9 +442,9 @@ test(`gives every amber side a line in the band, so no amber dot or edge is left
         NOW,
     )[0]!;
     expect(boardBody(quiet, ``, undefined, NOW).environments.map((side) => side.tone)).toEqual([`success`, `warning`]);
-    expect(boardBody(quiet, ``, undefined, NOW).warnings).toEqual([`Arch Linux on WSL: gone quiet`]);
+    expect(boardBody(quiet, ``, undefined, NOW).warnings).toEqual([{ about: `Arch Linux on WSL`, text: `gone quiet` }]);
     // A stopped agent already says why; its stale report is the same errand and is not said again.
-    expect(boardBody(card(row({}, { agent: { running: false }, capturedAt: NOW - 120_000 })), ``, undefined, NOW).warnings).toEqual([`agent stopped`]);
+    expect(boardBody(card(row({}, { agent: { running: false }, capturedAt: NOW - 120_000 })), ``, undefined, NOW).warnings).toEqual([{ about: undefined, text: `agent stopped` }]);
     // An asleep machine is grey, not amber: nothing to explain.
     expect(boardBody(card(row({ online: false, gap: `offline`, report: undefined })), ``, undefined, NOW).warnings).toEqual([]);
 });

@@ -174,7 +174,7 @@ export const machineWarnings = (device: Device, readAt: number): readonly string
 };
 
 // What the board's band says about one side: its faults, then why it reads amber where they have no line for it (a
-// switch that is off, an agent that never reported, a report gone stale), so no amber dot or edge goes unexplained. A
+// switch that is off, an agent that never reported, a report gone stale), so no amber dot goes unexplained. A
 // stale report beside a stopped agent is the same errand, said once; an asleep side is grey and needs no reason.
 export const sideWarnings = (device: Device, readAt: number): readonly string[] => {
     const own = machineWarnings(device, readAt);

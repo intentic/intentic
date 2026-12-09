@@ -99,18 +99,15 @@ const inDesktopApp = desktopApp() !== undefined;
 
             <Notice v-if="notice" :of="notice" />
             <!-- Drawn as the board last looked in this sandbox; until it has been seen once, two tiles in the board's own grid,
-                 each a mark, a name over a facts line, and a verdict in the corner, so the board does not jump when they land. -->
+                 each the tile's own plate with a mark and a name over a facts line, so the board does not jump when they land. -->
             <Await :of="loaded" imprint="sandbox.devices.board" :label="t(`sandbox.deviceBoard.readingDevices`)">
                 <template #fallback>
                     <div class="@container" role="status" aria-busy="true" :aria-label="t(`sandbox.deviceBoard.readingDevices`)">
                         <div class="grid grid-cols-1 gap-3 @2xl:grid-cols-2 @5xl:grid-cols-3" aria-hidden="true">
-                            <div v-for="width in [`w-24`, `w-32`]" :key="width" class="flex items-start gap-3 rounded-xl bg-card px-4 pb-3 pt-4 shadow-sm">
+                            <div v-for="width in [`w-24`, `w-32`]" :key="width" class="ui-card flex items-start gap-3 rounded-xl px-4 py-3.5">
                                 <span class="skeleton block size-10 shrink-0 rounded-lg" />
                                 <span class="flex min-w-0 flex-1 flex-col gap-0.5">
-                                    <span class="flex items-center justify-between gap-2">
-                                        <span class="flex h-6 items-center"><span class="skeleton block h-3.5" :class="width" /></span>
-                                        <span class="skeleton block h-4 w-12 shrink-0 rounded-full" />
-                                    </span>
+                                    <span class="flex h-6 items-center"><span class="skeleton block h-3.5" :class="width" /></span>
                                     <span class="flex h-[1lh] items-center text-xs"><span class="skeleton block h-2.5 w-44 max-w-full" /></span>
                                 </span>
                             </div>
@@ -122,8 +119,8 @@ const inDesktopApp = desktopApp() !== undefined;
                 <p v-if="rows.length === 0" :class="ui.emptyState()">{{ t(`sandbox.deviceBoard.noDevicePairedSandbox`) }}</p>
 
                 <!-- One box for the tiles. A grid on the board's width: one column on a phone or a narrow pane, two at the
-                     page's width, three where the window gives the room. Rows of a grid share a height, so the figures
-                     strip at each tile's foot lines up across the row. -->
+                     page's width, three where the window gives the room. Rows of a grid share a height, so the plates of
+                     a row end on one line. -->
                 <div v-else class="@container">
                     <div class="grid grid-cols-1 gap-3 @2xl:grid-cols-2 @5xl:grid-cols-3">
                         <DeviceBoardCard

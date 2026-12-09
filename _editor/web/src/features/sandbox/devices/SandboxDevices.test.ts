@@ -995,7 +995,7 @@ it(`keeps the explanation and drops the button when the machine is not reachable
 });
 
 // A card is the machine, never expanded: the sandboxes on it are its page's to list, and only one that wants the owner
-// is named on its face, in the warnings band under its own name.
+// is named on its face, in a warning line under its own name.
 it(`keeps a card to the machine, naming a sandbox only where it wants the owner`, () => {
     const board = mount([busyMachine(), { ...syncOnly(), key: `other`, label: `other-pc` }]);
     const text = board.textContent ?? ``;
@@ -1005,9 +1005,9 @@ it(`keeps a card to the machine, naming a sandbox only where it wants the owner`
     expect(board.querySelector(`[role="img"][aria-label="stopped"]`)).toBeNull();
     // No disclosure button on a machine: a card is one link, so nothing on the board expands.
     expect(board.querySelectorAll(`button[aria-expanded]`)).toHaveLength(0);
-    // A sandbox with something wrong is named, in the machine's warnings band, so an amber edge always says why.
+    // A sandbox with something wrong is named, in the machine's warnings, so an amber dot always says why.
     const troubled = mount([conflicted(), { ...syncOnly(), key: `other`, label: `other-pc` }]).textContent ?? ``;
-    expect(troubled).toContain(`radarsu-local-0738cd6b5027: 10 conflicts`);
+    expect(troubled).toContain(`radarsu-local-0738cd6b5027 · 10 conflicts`);
 });
 
 it(`gives every computer its own named card and keeps board controls outside the cards`, () => {
@@ -1019,8 +1019,8 @@ it(`gives every computer its own named card and keeps board controls outside the
         `other-pc`,
         `radarsu-rog`,
     ]);
-    // Each IS a surface of its own, a tile in the board's grid, rather than rows of one shared panel.
-    expect(cards.map((card) => card.classList.contains(`bg-card`))).toEqual([true, true]);
+    // Each IS a surface of its own, the room-lit plate as a tile in the board's grid, rather than rows of one shared panel.
+    expect(cards.map((card) => card.classList.contains(`ui-card`))).toEqual([true, true]);
     // One target per card: search, pairing and any future toolbar controls must not become nested interactions.
     expect(cards.flatMap((card) => [...card.querySelectorAll(`a, button, input`)])).toEqual([]);
     expect(el.querySelector(`input`)?.closest(`a`)).toBeNull();

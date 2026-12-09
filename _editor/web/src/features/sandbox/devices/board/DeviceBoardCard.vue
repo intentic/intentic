@@ -1,5 +1,5 @@
 <script setup lang="ts">
-import { BrandMark, Icon, SandboxLogo, StatusBadge, type Tip, toneDot, toneFill, toneInk, toneRim } from "@intentic/ui";
+import { BrandMark, Icon, SandboxLogo, type Tip, toneDot, toneInk } from "@intentic/ui";
 import { computed, useId } from "vue";
 import { RouterLink } from "vue-router";
 import { type BoardEnvironment, boardBody, machineMark, machineSpecs, machineVerdict, type MachineRow, manySided } from "../../../../models/sandbox/devices/deviceRows";
@@ -10,21 +10,22 @@ import { useSandbox } from "../../../../client/sandbox/useSandbox";
 import { useT } from "@intentic/ui/i18n";
 
 // ONE PHYSICAL COMPUTER AS A TILE, read top to bottom in the order a glance asks: WHAT is it (the OS's own mark, the
-// name, what it runs on), CAN I USE IT (a presence dot on the mark), and DOES IT WANT ME (words in the top-right corner,
-// its warnings in their own tinted band, and an amber edge round the whole tile). Its environments follow as chips,
-// since a live Windows and a sleeping distro have no single word between them. They and the band run the tile's full
-// width from the mark's left edge: hung off the name instead, two chips no longer fit one line of a two-column board.
+// name, what it runs on), CAN I USE IT and DOES IT WANT ME (one dot on the mark), and WHY (its warnings, a line each
+// at the foot). Its environments come between, as chips, since a live Windows and a sleeping distro have no single word
+// between them. They and the warnings run the tile's full width from the mark's left edge: hung off the name instead,
+// two chips no longer fit one line of a two-column board.
 //
 // It used to end on three figures (running, synced, ports) and a line per sandbox. Nobody chose a machine by those
 // counts, and the machine's page lists the sandboxes in full, so they went (2026-10-26): what a sandbox has wrong rides
-// the warnings band under its name.
+// the warnings under its name.
 //
-// Only what is out of the ordinary takes words (2026-11-27). Most machines are live most of the time, so "live" was a
-// green pill on nearly every tile and the one tile that wanted the owner did not stand out: answering is now a dot on
-// the mark (an avatar's presence dot), asleep greys the mark and leads the facts line with when it was last seen, and
-// the corner holds words only for "needs attention". The sandbox you are using went from a "Runs this sandbox" chip to
-// that sandbox's own logo beside the name (a pin read as "pinned", blue read as one more status), and its tile sorts
-// first on the board.
+// Only what is out of the ordinary takes a mark. Most machines are live most of the time, so the dot on the mark is
+// green, amber or grey for the board's three verdicts, the same three its filter counts. A tile that wants the owner
+// was said three times over, an amber rim round it, a "needs attention" pill in its corner and its warnings in a tinted
+// box inside it, and the owner found it loud and ugly (2026-12-09): the amber dot says it, and the warnings say why, as
+// a failure says it on an agent's card (CardFailure), with only the glyph in the tone. The tile is the room-lit plate
+// every card and grouped list wears (`.ui-card`), so it sits beside the linked sandboxes under it as one material. The
+// sandbox you are using is its own logo beside the name, and its tile sorts first on the board.
 //
 // The whole surface is one link into the machine's page; nothing on it is a control. Work in flight turns on it the
 // way it does on the page (deviceWork.ts), since the page that started it is usually not on screen any more.
@@ -54,7 +55,7 @@ const asleepSince = computed(() => (offline.value ? machine.environments.map((si
 // What the machine IS in one line: on an asleep one, when it was last seen leads, since that is the fact worth reading
 // there and noise on a live one. Two lines before it is cut, since a tile's row shares the tallest tile's height anyway.
 const factsLine = computed(() => [asleepSince.value, ...specs.value].filter((part) => part !== undefined).join(` · `));
-// The words a screen reader gets for what the tile shows without them: the dot, the corner, the logo.
+// The words a screen reader gets for what the tile shows without them: the dot and the logo.
 const stateWords = computed(() =>
     [
         verdict.value.presence.word,
@@ -104,18 +105,19 @@ const selfTip = computed<Tip | undefined>(() =>
         :to="deviceRoute(machine.key)"
         :aria-labelledby="titleId"
         :aria-describedby="stateId"
-        class="ui-row-select flex h-full min-w-0 flex-col gap-3 overflow-hidden rounded-xl border bg-card px-4 py-3.5 shadow-sm"
-        :class="verdict.status === `attention` ? toneRim(`warning`) : `border-transparent`"
+        class="ui-card ui-card-press flex h-full min-w-0 flex-col gap-3 overflow-hidden rounded-xl px-4 py-3.5"
     >
         <div class="flex min-w-0 items-start gap-3">
-            <!-- Whether it answers, as a dot on the mark's corner: the default state takes no word. A ring in the card's own
-                 colour cuts it out of the mark, as an avatar's presence dot is. -->
-            <span v-tooltip.top="verdict.presence.word" class="relative shrink-0">
+            <!-- The verdict, as a dot on the mark's corner in its own tone: green while it answers and asks for nothing,
+                 amber while it answers and wants a hand, grey once nothing on it answers, pulsing while it redials. No
+                 state takes a word on the tile; the hover says it. A ring in the card's own colour cuts the dot out of
+                 the mark, as an avatar's presence dot is. -->
+            <span v-tooltip.top="verdict.word" class="relative shrink-0">
                 <BrandMark :size="40" :name="machine.label" :icon="mark.icon" :tint="mark.tint" :idle="offline" />
                 <span
                     :class="
                         toneDot(
-                            verdict.presence.tone,
+                            verdict.variant,
                             `absolute -bottom-0.5 -right-0.5 size-3 rounded-full ring-2 ring-card`,
                             verdict.presence.returning ? `motion-safe:animate-pulse` : ``,
                         )
@@ -127,25 +129,18 @@ const selfTip = computed<Tip | undefined>(() =>
             <!-- WHAT IT IS. The hover rides the whole name-and-facts block, not the facts line: a machine that never
                  described itself has no line, and still has to answer how this sandbox reaches it. -->
             <div v-tooltip.top="specsTip" class="flex min-w-0 flex-1 flex-col gap-0.5">
-                <div class="flex min-w-0 items-center gap-2">
-                    <span class="flex min-w-0 flex-1 items-center gap-1.5">
-                        <span
-                            :id="titleId"
-                            class="min-w-0 truncate text-base font-semibold leading-6"
-                            :class="offline ? `text-muted` : `text-content`"
-                            >{{ machine.label }}</span
-                        >
-                        <!-- This sandbox's own logo: identity, not health, so it wears no tone; the hover says it in words. -->
-                        <span
-                            v-if="selfTip"
-                            v-tooltip.top="selfTip"
-                            class="inline-flex size-5 shrink-0 items-center justify-center overflow-hidden rounded bg-content/5"
-                        >
-                            <SandboxLogo :image="ownSandbox?.image ?? null" :name="ownSandbox?.name ?? body.self?.title" :size="14" />
-                        </span>
+                <div class="flex min-w-0 items-center gap-1.5">
+                    <span :id="titleId" class="min-w-0 truncate text-base font-semibold leading-6" :class="offline ? `text-muted` : `text-content`">{{
+                        machine.label
+                    }}</span>
+                    <!-- This sandbox's own logo: identity, not health, so it wears no tone; the hover says it in words. -->
+                    <span
+                        v-if="selfTip"
+                        v-tooltip.top="selfTip"
+                        class="inline-flex size-5 shrink-0 items-center justify-center overflow-hidden rounded bg-content/5"
+                    >
+                        <SandboxLogo :image="ownSandbox?.image ?? null" :name="ownSandbox?.name ?? body.self?.title" :size="14" />
                     </span>
-                    <!-- Words only when it wants the owner: the one tile worth reading stands out in a column of quiet corners. -->
-                    <StatusBadge v-if="verdict.status === `attention`" :variant="verdict.variant" size="xs" :label="verdict.word" class="shrink-0" />
                 </div>
                 <span v-if="factsLine !== ``" class="line-clamp-2 break-words text-xs text-muted">{{ factsLine }}</span>
                 <span :id="stateId" class="sr-only">{{ stateWords }}</span>
@@ -185,15 +180,18 @@ const selfTip = computed<Tip | undefined>(() =>
             </li>
         </ul>
 
-        <!-- DOES IT WANT ME: in a band of its own, so it is never read as one more fact about a sandbox. Every amber dot
-             above has its line here (deviceFacts' sideWarnings). -->
-        <ul
-            v-if="body.warnings.length > 0"
-            :class="toneFill(`warning`, `strong`, toneInk(`warning`), `flex flex-col gap-1 rounded-lg px-2.5 py-2 text-2xs`)"
-        >
-            <li v-for="warning in body.warnings" :key="warning" class="flex min-w-0 items-start gap-1.5 leading-4">
-                <span class="inline-flex h-4 shrink-0 items-center"><Icon name="exclamation-circle" aria-hidden="true" /></span>
-                <span class="min-w-0 break-words">{{ warning }}</span>
+        <!-- WHY IT WANTS ME, a line each, every amber dot above with its reason (deviceFacts' sideWarnings): the side or
+             sandbox it is about in the card's ink, the fault in the quieter one, and only the glyph in the tone, as an
+             agent card's failure line. No band round them: a tinted box inside the tile was a card in a card. -->
+        <ul v-if="body.warnings.length > 0" class="flex min-w-0 flex-col gap-1 text-xs leading-5 text-muted">
+            <li v-for="warning in body.warnings" :key="`${warning.about}:${warning.text}`" class="flex min-w-0 items-start gap-2">
+                <span class="inline-flex h-5 shrink-0 items-center"
+                    ><Icon name="exclamation-triangle" :class="toneInk(`warning`, `text-2xs`)" aria-hidden="true"
+                /></span>
+                <span class="min-w-0 break-words"
+                    ><template v-if="warning.about !== undefined"><span class="text-content">{{ warning.about }}</span> · </template
+                    >{{ warning.text }}</span
+                >
             </li>
         </ul>
 
