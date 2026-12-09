@@ -2,6 +2,7 @@
 // card, on the sandbox the agent named, and the fleet allowed in one press, each beside the way to the full form; a kind
 // whose form alone finishes the setup carries that form; anything that pairs a device goes to its own page instead.
 // The mint's own notice stays under a link's pairing, while under the fleet's Allow it gives way to the need's own.
+// A card whose sign-in is the whole setup leads with it, the rest folded.
 import "@intentic/testing/dom";
 import type { CapabilityNeed, Need } from "@intentic/sandbox-contract/schemas/needs";
 import { IconStub } from "@intentic/ui/testing";
@@ -19,7 +20,22 @@ jest.mock(`../../models/capabilities/useCapabilities`, () => ({ useCapabilities:
 const field = { default: defineComponent({ setup: () => () => h(`span`) }) };
 jest.mock(`../../parts/capabilities/SshKeyField.vue`, () => field);
 jest.mock(`../../parts/capabilities/SecretField.vue`, () => field);
-jest.mock(`../../models/extensions/useExtensions`, () => ({ useExtensions: () => ({ enabled: ref([]) }) }));
+// Google Workspace's card, as its extension contributes it (the parts the card reads).
+const google = {
+    id: `google`,
+    kind: `cli`,
+    catalog: { name: `Google Workspace`, logo: `google`, description: `Mail, calendar, files.`, category: `communication` },
+    fields: [
+        { key: `mode`, label: `Connect as`, default: `user`, options: [{ value: `user`, label: `Your Google account` }, { value: `domain`, label: `Whole company (Workspace admin)` }] },
+        { key: `access`, label: `What the agent may do`, default: `write`, options: [{ value: `write`, label: `Read & write` }, { value: `read`, label: `Read only` }] },
+        { key: `refreshToken`, label: `Google account`, secret: true, optional: true, signIn: `google`, when: `mode == 'user'` },
+        { key: `email`, label: `Account address` },
+        { key: `clientId`, label: `Your own OAuth client ID`, optional: true, advanced: true, when: `mode == 'user'` },
+    ],
+};
+const enabled = ref<unknown[]>([]);
+jest.mock(`../../models/extensions/useExtensions`, () => ({ useExtensions: () => ({ enabled }) }));
+
 jest.mock(`../../components/ChatDecisionButton.vue`, () => ({
     default: defineComponent({ setup: (_props, { slots }) => () => h(`button`, { type: `button` }, slots[`default`]?.()) }),
 }));
@@ -61,6 +77,7 @@ const raise = async (el: HTMLElement, name: string): Promise<void> => {
 
 beforeEach(() => {
     needNotice.value = undefined;
+    enabled.value = [];
     document.body.innerHTML = ``;
 });
 
@@ -105,4 +122,18 @@ it(`carries the form for a kind it alone finishes, and sends one that dials a tu
 it(`draws no one-press part outside a connect`, () => {
     const el = mount({ kind: `capability`, entry: `link`, name: `link`, mode: `remove`, instance: `ops-box` });
     expect(el.querySelector(`[data-part]`)).toBeNull();
+});
+
+it(`leads Google Workspace with its sign-in and the read-only switch, folding the rest`, () => {
+    enabled.value = [{ manifest: { contributes: { capabilities: [google] } } }];
+    const el = mount(connect(`google`, { name: `Google Workspace` }));
+
+    expect(el.textContent).toContain(`Connect Google`);
+    expect(el.textContent).toContain(`Read only`);
+    // The address the sign-in writes, the long choice and Advanced wait in the fold; no Connect before the sign-in.
+    const fold = el.querySelector(`form > details`);
+    expect(fold?.hasAttribute(`open`)).toBe(false);
+    expect(fold?.textContent).toContain(`Account address`);
+    expect(fold?.textContent).toContain(`Your own OAuth client ID`);
+    expect(el.textContent).not.toContain(`Connect Google Workspace`);
 });

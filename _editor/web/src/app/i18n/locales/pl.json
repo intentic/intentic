@@ -15370,6 +15370,8 @@
             "createToken": "Utwórz token",
             "connect": "Podłącz {name}",
             "fullForm": "Pełny formularz",
+            "moreSettings": "Więcej ustawień",
+            "foldMore": "{names} +{count} więcej",
             "setUpOnPage": "Tę możliwość konfiguruje się na osobnej stronie, a to, co agent już wypełnił, zostanie tam przeniesione.",
             "setUp": "Skonfiguruj {name}",
             "newCredential": "Jej dane uwierzytelniające przestały działać. Wklej nowe dla „{id}”:",

@@ -25,7 +25,7 @@ import {
 
 const t = useT();
 
-const { field, values, stored = false, alarm } = defineProps<{
+const { field, values, stored = false, alarm, lead = false } = defineProps<{
     field: CapabilityField;
     /** The form's live answers: this row writes its own field (the refresh token) and the card's `email`, and reads `access`. */
     values: Record<string, string>;
@@ -33,6 +33,8 @@ const { field, values, stored = false, alarm } = defineProps<{
     stored?: boolean;
     /** The red treatment, for a submit refused while nobody has signed in. */
     alarm?: string | undefined;
+    /** The press the card is open for (a need's card, where the sign-in is the whole setup): the bright tier, and no label over it. */
+    lead?: boolean;
 }>();
 
 const emit = defineEmits<{ left: [] }>();
@@ -176,7 +178,7 @@ const status = computed(() => {
 <template>
     <!-- A div, not a label: a label forwards every click inside it to its first control, which here opens a popup. -->
     <div class="ui-field">
-        <span class="ui-field-label">
+        <span v-if="!lead" class="ui-field-label">
             {{ field.label }}
             <Icon v-if="fresh || stored" name="check-circle" class="ml-1 text-2xs text-success" />
         </span>
@@ -206,11 +208,11 @@ const status = computed(() => {
             <Button
                 :label="stored ? t(`capabilities.googleSignInField.reconnect`) : t(`capabilities.googleSignInField.connectGoogle`)"
                 size="small"
-                tier="boring"
+                :tier="lead ? `accent` : `boring`"
                 :loading="phase !== `idle`"
                 @click="connect"
             >
-                <template #icon><BrandMark :size="14" name="Google" logo="google" plain /></template>
+                <template #icon><BrandMark :size="14" name="Google" logo="google" :plain="!lead" /></template>
             </Button>
             <span class="min-w-0 flex-1 text-2xs text-muted">{{ status }}</span>
             <button v-if="phase === `waiting`" type="button" :class="ui.textButton({ size: `xs` })" @click="cancel">

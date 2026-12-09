@@ -6710,6 +6710,8 @@
             "createToken": "Ein Token erstellen",
             "connect": "{name} verbinden",
             "fullForm": "Vollständiges Formular",
+            "moreSettings": "Weitere Einstellungen",
+            "foldMore": "{names} +{count} weitere",
             "setUpOnPage": "Diese Verbindung wird auf ihrer eigenen Seite eingerichtet; die Angaben des Agenten werden dorthin übernommen.",
             "setUp": "{name} einrichten",
             "newCredential": "Die Zugangsdaten funktionieren nicht mehr. Fügen Sie neue für „{id}“ ein:",

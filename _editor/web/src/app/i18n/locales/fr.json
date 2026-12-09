@@ -6710,6 +6710,8 @@
             "createToken": "Créer un jeton",
             "connect": "Connecter {name}",
             "fullForm": "Formulaire complet",
+            "moreSettings": "Plus de réglages",
+            "foldMore": "{names} +{count} de plus",
             "setUpOnPage": "Celle-ci se configure sur sa propre page, où ce que l'agent a rempli est repris.",
             "setUp": "Configurer {name}",
             "newCredential": "Son identifiant ne fonctionne plus. Collez-en un nouveau pour « {id} » :",

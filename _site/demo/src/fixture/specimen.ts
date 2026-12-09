@@ -595,6 +595,21 @@ const messages: TranscriptRow[] = [
             updatedAt: Date.now() - HOUR,
         },
     },
+    // A connection whose sign-in is the whole setup: the card leads with Connect Google and folds the rest (needs/needForm.ts).
+    {
+        role: `notice`,
+        text: `Connect Google Workspace`,
+        need: {
+            id: `need-spec-google`,
+            conversationId: SPECIMEN_CHAT_ID,
+            subject: { kind: `capability`, entry: `google`, name: `Google Workspace`, mode: `connect` },
+            title: `Connect Google Workspace`,
+            why: `to read the checkout receipts Stripe mails to billing@acme.dev and file the failed ones as issues (needs Gmail read)`,
+            status: `open`,
+            createdAt: Date.now() - HOUR,
+            updatedAt: Date.now() - HOUR,
+        },
+    },
     // How needs read once they are over: a change you applied, one a teammate declined with a word for the agent, and one
     // met while the conversation was idle, so the agent has not heard yet.
     {

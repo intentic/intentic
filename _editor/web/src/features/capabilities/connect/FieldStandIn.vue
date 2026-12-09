@@ -19,7 +19,7 @@ import MicrosoftSignInField from "./MicrosoftSignInField.vue";
 import { computed } from "vue";
 
 // Handed whole by the form (model/fieldStandIns.ts), which decides the kind.
-const { kind, tile, field, values, instance, mcpCheck, kept, alarm } = defineProps<{
+const { kind, tile, field, values, instance, mcpCheck, kept, alarm, lead = false } = defineProps<{
     kind: FormStandIn;
     /** The tile, for a sign-in that sends the form's config the way the probe does. */
     tile: CapabilityCatalogEntry;
@@ -32,6 +32,8 @@ const { kind, tile, field, values, instance, mcpCheck, kept, alarm } = definePro
     /** The credentials the connection being edited already holds. */
     kept: StoredSecrets;
     alarm?: string | undefined;
+    /** A sign-in that is the whole setup, drawn as the press the surface is open for (a need's card). */
+    lead?: boolean;
 }>();
 
 const emit = defineEmits<{ left: []; paste: [] }>();
@@ -69,6 +71,7 @@ const stored = computed(() => kept.has(field.key));
         :values="values"
         :stored="stored"
         :alarm="alarm"
+        :lead="lead"
         @left="emit(`left`)"
     />
     <!-- Which GitHub or GitLab card reads a private repository, said rather than typed. -->
@@ -76,7 +79,7 @@ const stored = computed(() => kept.has(field.key));
     <!-- An MCP server that names an OAuth sign-in: the sandbox signs in and keeps the tokens (mcpSignIn.ts). -->
     <McpSignInField
         v-else-if="kind === `mcpSignIn`"
-        v-bind="{ field, values, instance, auth: mcpCheck, stored, alarm }"
+        v-bind="{ field, values, instance, auth: mcpCheck, stored, alarm, lead }"
         @left="emit(`left`)"
         @paste="emit(`paste`)"
     />
@@ -89,6 +92,7 @@ const stored = computed(() => kept.has(field.key));
         :kept="kept"
         :stored="stored"
         :alarm="alarm"
+        :lead="lead"
         @left="emit(`left`)"
     />
     <!-- Which harness profile an endpoint's or a local model's turns run on: Auto, Full, Standard or Lean. -->

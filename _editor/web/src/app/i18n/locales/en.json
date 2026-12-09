@@ -6710,6 +6710,8 @@
             "createToken": "Create a token",
             "connect": "Connect {name}",
             "fullForm": "Full form",
+            "moreSettings": "More settings",
+            "foldMore": "{names} +{count} more",
             "setUpOnPage": "This one is set up on its own page, with what the agent filled in carried there.",
             "setUp": "Set up {name}",
             "newCredential": "Its credential stopped working. Paste a new one for \"{id}\":",

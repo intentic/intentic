@@ -6710,6 +6710,8 @@
             "createToken": "Crear un token",
             "connect": "Conectar {name}",
             "fullForm": "Formulario completo",
+            "moreSettings": "Más ajustes",
+            "foldMore": "{names} +{count} más",
             "setUpOnPage": "Esta se configura en su propia página, con lo que rellenó el agente ya trasladado allí.",
             "setUp": "Configurar {name}",
             "newCredential": "Su credencial dejó de funcionar. Pega una nueva para «{id}»:",

@@ -21,6 +21,7 @@ const {
     auth,
     stored = false,
     alarm,
+    lead = false,
     calls = SANDBOX_MCP_CALLS,
 } = defineProps<{
     field: CapabilityField;
@@ -36,6 +37,8 @@ const {
     alarm?: string | undefined;
     /** Where the sign-in is asked: the sandbox, unless a test hands in its own. */
     calls?: McpSignInCalls;
+    /** The press the card is open for (a need's card, where the sign-in is the whole setup): the bright tier, and no label over it. */
+    lead?: boolean;
 }>();
 
 const emit = defineEmits<{ left: []; paste: [] }>();
@@ -101,7 +104,7 @@ const granted = computed(() => {
 <template>
     <!-- A div, not a label: a label forwards every click inside it to its first control, which here opens a window. -->
     <div class="ui-field">
-        <span class="ui-field-label">
+        <span v-if="!lead" class="ui-field-label">
             {{ t(`capabilities.mcpSignInField.signInLabel`) }}
             <Icon v-if="shown" name="check-circle" class="ml-1 text-2xs text-success" />
         </span>
@@ -134,7 +137,7 @@ const granted = computed(() => {
                 <Button
                     :label="server === undefined ? t(`capabilities.mcpSignInField.signIn`) : t(`capabilities.mcpSignInField.signInTo`, { server })"
                     size="small"
-                    tier="boring"
+                    :tier="lead ? `accent` : `boring`"
                     :loading="phase !== `idle`"
                     :disabled="needsClient && clientId.trim() === ``"
                     @click="signIn"

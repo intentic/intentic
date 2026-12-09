@@ -1,21 +1,23 @@
-<!-- A capability need's own answer: the connection's form inside the card (a linked sandbox paired in it), a new credential, a setting change, or a removal. -->
+<!-- A capability need's own answer: the connection's form inside the card (a linked sandbox paired in it), a new credential, a setting change, or a removal.
+     The form asks only for what is missing (needForm.ts): a sign-in leads and connects the card the moment it lands. -->
 <script setup lang="ts">
 import { type AddCapabilityInput, type CapabilityCatalogEntry, capabilityEffects, type CapabilityEffect } from "@intentic/capability-catalog";
+import type { CapabilityField } from "@intentic/extension-manifest";
 import type { CapabilityNeed, Need } from "@intentic/sandbox-contract/schemas/needs";
 import { type NoticeModel, Notice, ui } from "@intentic/ui";
 import { useT } from "@intentic/ui/i18n";
-import { computed, reactive, ref } from "vue";
+import { computed, reactive, ref, watch } from "vue";
 import CapabilityFieldRow from "../../parts/capabilities/CapabilityFieldRow.vue";
 import { slotsOf } from "../capabilities/kinds/kindSlots";
 import type { PairedLink } from "../../components/linkPairing";
 import { guideParts, guideTokenUrl } from "../../models/capabilities/credentialGuide";
 import SecretField from "../../parts/capabilities/SecretField.vue";
 import { useCapabilities } from "../../models/capabilities/useCapabilities";
-import { buildConfig, cleanName, fieldError, formComplete, inlineField, nameError, seedValues, shownFields } from "../../models/capabilities/form";
-import { generatesKey, sshKeyScope } from "../../models/capabilities/sshKey";
+import { buildConfig, cleanName, fieldError, formComplete, inlineField, nameError, seedValues, shownFields, type StoredSecrets } from "../../models/capabilities/form";
+import { sshKeyScope } from "../../models/capabilities/sshKey";
 import { keyRequestScope } from "../../models/capabilities/keyRequest";
-import SshKeyField from "../../parts/capabilities/SshKeyField.vue";
-import CertificateRequestField from "../../parts/capabilities/CertificateRequestField.vue";
+import FieldStandIn from "../capabilities/connect/FieldStandIn.vue";
+import { useFieldStandIns } from "../capabilities/model/fieldStandIns";
 import { catalogEntries, suggestName } from "../../models/capabilities/tiles";
 import ChatDecisionButton from "../../components/ChatDecisionButton.vue";
 import { useExtensions } from "../../models/extensions/useExtensions";
@@ -25,6 +27,7 @@ import NeedChangeFacts from "./NeedChangeFacts.vue";
 import { useNeedAnswer } from "./needAnswer";
 import { useNeeds } from "../../models/needs/useNeeds";
 import { here, page } from "../../lib/routes/links";
+import { afterSignIn, foldNames, inView, isSignIn } from "./needForm";
 
 const t = useT();
 
@@ -58,6 +61,22 @@ const namePreview = computed(() => (savedName.value !== `` && savedName.value !=
 const values = reactive<Record<string, string>>(entry.value === undefined ? {} : seedValues(entry.value, undefined, props.subject.prefill ?? {}));
 const fields = computed(() => (entry.value === undefined ? [] : shownFields(entry.value, values)));
 const complete = computed(() => entry.value !== undefined && formComplete(entry.value, values, name.value));
+
+// What stands in for a box, as the Capabilities page draws it: a sign-in, a key the sandbox makes. A new connection
+// keeps nothing yet, and the card raises no alarm of its own: its Connect waits until the form is complete.
+const standIns = useFieldStandIns({ selected: entry, editing: ref(undefined), values, kept: ref<StoredSecrets>(new Set()), alarm: () => undefined });
+const standInOf = (field: CapabilityField) => standIns.of(field)?.kind;
+// The answers the card opened with, which decide what stays in view (needForm.ts) without a box moving while it is typed in.
+const opened = { ...values };
+// The sign-in the setup is, when the tile has one that applies: the card's one press.
+const lead = computed(() => fields.value.find((field) => field.advanced !== true && isSignIn(standInOf(field))));
+const leadKind = computed(() => (lead.value === undefined ? undefined : standInOf(lead.value)));
+const leadDone = computed(() => lead.value !== undefined && (values[lead.value.key] ?? ``) !== ``);
+const shownHere = computed(() => fields.value.filter((field) => inView(field, standInOf(field), opened, leadKind.value)));
+const folded = computed(() => fields.value.filter((field) => !inView(field, standInOf(field), opened, leadKind.value)));
+const foldLabels = computed(() => [...(entry.value?.singleton === true ? [] : [t(`needs.capability.name`)]), ...folded.value.map((field) => field.label)]);
+const foldLine = computed(() => foldNames(foldLabels.value));
+const foldOpen = ref(nameError(name.value) !== undefined);
 
 // What saving it does beyond storing a credential, said before the press: a rebuild, a restart, a privilege.
 const consequences = computed<string[]>(() => {
@@ -130,6 +149,19 @@ const connect = async (): Promise<void> => {
         },
     });
 };
+
+// A sign-in is the person's yes: the card connects the moment it lands (needForm.ts `afterSignIn`).
+watch(
+    () => (lead.value === undefined ? `` : (values[lead.value.key] ?? ``)),
+    (now, before) => {
+        const next = afterSignIn(now, before, complete.value);
+        if (next === `connect`) {
+            void connect();
+        } else if (next === `show`) {
+            foldOpen.value = true;
+        }
+    },
+);
 
 // A change applied the way an edit is: every stored credential kept by its marker, only the named settings moved.
 const change = async (): Promise<void> => {
@@ -263,9 +295,11 @@ const guideSteps = computed<readonly string[]>(() => entry.value?.guide?.steps ?
             <Notice v-if="pairingNotice && !(selfAdd.quietUnderAnswer && notice)" :of="pairingNotice" />
         </div>
 
-        <!-- A new connection whose form finishes it: filled in with everything the agent could know, credential empty. -->
+        <!-- A new connection whose form finishes it, asking only for what is missing: a sign-in that is the whole setup,
+             or the credential, with what the agent filled in and what rarely changes folded under More settings. -->
         <form v-else-if="subject.mode === `connect` && inline && entry" class="flex flex-col gap-3" @submit.prevent="connect">
-            <details v-if="tokenUrl || guideSteps.length > 0" class="text-2xs text-muted">
+            <!-- Where the credential comes from, for a card that is pasted into; a sign-in says what it opens itself. -->
+            <details v-if="!lead && (tokenUrl || guideSteps.length > 0)" class="text-2xs text-muted">
                 <summary class="cursor-pointer text-xs text-link">{{ t(`needs.capability.howToGet`) }}</summary>
                 <div class="mt-1.5 flex flex-col gap-1.5">
                     <a v-if="tokenUrl" :href="tokenUrl" target="_blank" rel="noreferrer" class="inline-flex items-center gap-1 text-link hover:underline">
@@ -278,26 +312,43 @@ const guideSteps = computed<readonly string[]>(() => entry.value?.guide?.steps ?
                     </ol>
                 </div>
             </details>
-            <!-- A singleton has no name to choose: its one connection is the entry itself. -->
-            <label v-if="entry.singleton !== true" class="ui-field">
-                <span class="ui-field-label">{{ t(`needs.capability.name`) }}</span>
-                <input v-model="name" :class="ui.input('w-full font-mono')" autocapitalize="off" spellcheck="false" />
-                <span v-if="nameError(name)" class="text-2xs text-warning">{{ nameError(name) }}</span>
-                <span v-else-if="namePreview" class="text-2xs text-muted">
-                    {{ t(`capabilities.capabilities.saved`) }} <span class="font-mono text-content">{{ namePreview }}</span>
-                </span>
-            </label>
-            <template v-for="field in fields" :key="field.key">
-                <!-- A key the sandbox makes: only its public half and the line that authorizes it, never a box to paste into. -->
-                <SshKeyField v-if="generatesKey(entry, field, values)" :field="field" :values="values" :entry="entry.id" />
-                <!-- A key the sandbox makes for a certificate: only its request, to send the issuer. -->
-                <CertificateRequestField v-else-if="field.keyRequest" :field="field" :values="values" :entry="entry" />
+            <template v-for="field in shownHere" :key="field.key">
+                <!-- A box answered by doing rather than typing: a sign-in (the card's lead), a key the sandbox makes. -->
+                <FieldStandIn v-if="standIns.of(field)" v-bind="standIns.of(field)!" :lead="field === lead" @paste="standIns.paste()" />
                 <SecretField v-else-if="field.secret" v-model="values[field.key]" :secret-key="field.label" :multiline="field.multiline === true" collect no-hint />
                 <CapabilityFieldRow v-else :field="field" :values="values" :inline="inlineField(field)" :alarm="values[field.key] ? fieldError(field, values[field.key]) : undefined" />
             </template>
+            <details v-if="foldLabels.length > 0" :open="foldOpen" @toggle="foldOpen = ($event.target as HTMLDetailsElement).open">
+                <summary class="cursor-pointer text-xs text-muted">
+                    <span class="text-content">{{ t(`needs.capability.moreSettings`) }}</span>
+                    <span v-if="!foldOpen" class="text-subtle"> · {{ foldLine.more > 0 ? t(`needs.capability.foldMore`, { names: foldLine.named, count: foldLine.more }) : foldLine.named }}</span>
+                </summary>
+                <div class="mt-2 flex flex-col gap-3">
+                    <!-- A singleton has no name to choose: its one connection is the entry itself. -->
+                    <label v-if="entry.singleton !== true" class="ui-field">
+                        <span class="ui-field-label">{{ t(`needs.capability.name`) }}</span>
+                        <input v-model="name" :class="ui.input('w-full font-mono')" autocapitalize="off" spellcheck="false" />
+                        <span v-if="nameError(name)" class="text-2xs text-warning">{{ nameError(name) }}</span>
+                        <span v-else-if="namePreview" class="text-2xs text-muted">
+                            {{ t(`capabilities.capabilities.saved`) }} <span class="font-mono text-content">{{ namePreview }}</span>
+                        </span>
+                    </label>
+                    <template v-for="field in folded" :key="field.key">
+                        <FieldStandIn v-if="standIns.of(field)" v-bind="standIns.of(field)!" @paste="standIns.paste()" />
+                        <SecretField v-else-if="field.secret" v-model="values[field.key]" :secret-key="field.label" :multiline="field.multiline === true" collect no-hint />
+                        <CapabilityFieldRow v-else :field="field" :values="values" :inline="inlineField(field)" :alarm="values[field.key] ? fieldError(field, values[field.key]) : undefined" />
+                    </template>
+                    <div>
+                        <ChatDecisionButton tone="quiet" icon="external-link" :to="setupAt">{{ t(`needs.capability.fullForm`) }}</ChatDecisionButton>
+                    </div>
+                </div>
+            </details>
             <div class="flex flex-wrap items-center gap-2">
-                <ChatDecisionButton tone="primary" icon="bolt" type="submit" :disabled="!complete || busy">{{ t(`needs.capability.connect`, { name: subject.name }) }}</ChatDecisionButton>
-                <ChatDecisionButton tone="secondary" icon="external-link" :to="setupAt">{{ t(`needs.capability.fullForm`) }}</ChatDecisionButton>
+                <!-- Under a sign-in, the press comes only once it landed: the retry of a connect that did not go through. -->
+                <ChatDecisionButton v-if="!lead || leadDone" tone="primary" icon="bolt" type="submit" :disabled="!complete || busy">{{
+                    t(`needs.capability.connect`, { name: subject.name })
+                }}</ChatDecisionButton>
+                <ChatDecisionButton v-if="foldLabels.length === 0" tone="secondary" icon="external-link" :to="setupAt">{{ t(`needs.capability.fullForm`) }}</ChatDecisionButton>
                 <slot name="decline" />
             </div>
         </form>

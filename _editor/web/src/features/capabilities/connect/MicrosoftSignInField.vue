@@ -30,6 +30,7 @@ const {
     kept = new Set<string>(),
     stored = false,
     alarm,
+    lead = false,
     calls = {
         // SAFETY: the form fills config by field, as strings; the daemon's schema coerces and refuses what does not fit,
         // in its own words, as the probe's input does (useCapabilities.ts, asDeclared).
@@ -52,6 +53,8 @@ const {
     alarm?: string | undefined;
     /** Where the sign-in is asked: the sandbox, unless a test hands in its own. */
     calls?: DeviceSignInCalls;
+    /** The press the card is open for (a need's card, where the sign-in is the whole setup): the bright tier, and no label over it. */
+    lead?: boolean;
 }>();
 
 const emit = defineEmits<{ left: [] }>();
@@ -118,7 +121,7 @@ const status = computed(() => {
 <template>
     <!-- A div, not a label: a label forwards every click inside it to its first control, which here starts a sign-in. -->
     <div class="ui-field">
-        <span class="ui-field-label">
+        <span v-if="!lead" class="ui-field-label">
             {{ t(`capabilities.microsoftSignInField.microsoftAccount`) }}
             <Icon v-if="fresh || stored" name="check-circle" class="ml-1 text-2xs text-success" />
         </span>
@@ -188,7 +191,7 @@ const status = computed(() => {
             <Button
                 :label="stored ? t(`capabilities.microsoftSignInField.reconnect`) : t(`capabilities.microsoftSignInField.signInWithMicrosoft`)"
                 size="small"
-                tier="boring"
+                :tier="lead ? `accent` : `boring`"
                 :loading="phase.kind === `starting`"
                 @click="signIn"
             >
