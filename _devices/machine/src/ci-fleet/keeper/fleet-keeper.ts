@@ -8,6 +8,7 @@ import { readWorkers } from "../discover.js";
 import { DISK_HOLD_FLAG } from "../paths.js";
 import { systemctl } from "../units.js";
 import { type DiskHoldState, type DiskRound, diskBusy, diskLeftStopped, diskRound, type HoldActs, holdSummary, newDiskHoldState } from "./disk-hold.js";
+import { stopStrayContainers } from "./stray-containers.js";
 
 /* THE KEEPER: every minute, a runner unit that is down (`inactive` or `failed`) and that nobody holds down is started.
    The runner units carry no Restart=, so a listener that exited (a crash, a network drop it gave up on, a self-update
@@ -21,7 +22,8 @@ import { type DiskHoldState, type DiskRound, diskBusy, diskLeftStopped, diskRoun
    sandbox runners' keeper waits (runner-keeper.ts), so a runner broken for good costs a start every few hours, not a
    storm. Each standing verdict is said to the log once, when it changes; the status keeps every runner's current one.
    While the host drive is under its floor (disk-hold.ts) the keeper starts nothing and stops every idle runner that is
-   up, so none takes a new job; a busy one is stopped on the round after its job ends. */
+   up, so none takes a new job; a busy one is stopped on the round after its job ends. Each round also stops a job
+   container left running after its job, its runner idle for two rounds (stray-containers.ts). */
 
 const KEEPER_EVERY_MS = 60_000;
 // The first round after the service starts: past the runners' own start at boot.
@@ -38,10 +40,12 @@ export interface KeeperState {
     // The verdict last said per runner, so a standing one is said once.
     readonly said: Map<string, string>;
     readonly disk: DiskHoldState;
+    // The job containers last round found running with no job on their runner.
+    readonly strays: Set<string>;
 }
 
 // `diskFlag` is where the disk hold is written while it stands; a test points it at a temp folder.
-export const newKeeperState = (diskFlag: string = DISK_HOLD_FLAG): KeeperState => ({ watches: new Map(), said: new Map(), disk: newDiskHoldState(diskFlag) });
+export const newKeeperState = (diskFlag: string = DISK_HOLD_FLAG): KeeperState => ({ watches: new Map(), said: new Map(), disk: newDiskHoldState(diskFlag), strays: new Set() });
 
 // What one round decides for one runner.
 export type KeeperVerdict =
@@ -203,6 +207,7 @@ export const keeperRound = async (context: FleetContext, state: KeeperState): Pr
             lines.push(line);
         }
     }
+    lines.push(...(await stopStrayContainers(context, runners, state.strays)));
     if (disk.holding !== undefined && (disk.began || acts.stopped.length + acts.busy.length + acts.down.length > 0)) {
         context.log(`keeper: ${holdSummary(disk, acts)}`);
     }
