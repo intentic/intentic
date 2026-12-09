@@ -696,7 +696,7 @@ test("agent.run resolves the oauth token from the sandbox store (not the body) a
         ),
     );
     await runAgentTurn(client, { prompt: "do it", sessionId: "s1", model: "opus" });
-    expect(seen?.credential).toEqual({ kind: "claude-oauth", token: "tok-xyz", refresh: expect.any(Function) });
+    expect(seen?.credential).toEqual({ kind: "claude-oauth", token: "tok-xyz", relay: expect.any(String) });
     expect(seen?.spec.model).toBe("opus");
     expect(seen?.spec.sessionId).toBe("s1");
 });
@@ -723,7 +723,7 @@ test("agent.run selects the Claude account named on the turn and forwards its to
         ),
     );
     await runAgentTurn(client, { prompt: "hi", account: "b" });
-    expect(seen?.credential).toEqual({ kind: "claude-oauth", token: "tok-b", refresh: expect.any(Function) });
+    expect(seen?.credential).toEqual({ kind: "claude-oauth", token: "tok-b", relay: expect.any(String) });
 });
 
 test("agent.run serves a Codex turn on the translator subscription over the local bearer, no per-turn home", async () => {
