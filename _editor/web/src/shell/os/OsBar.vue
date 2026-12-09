@@ -206,7 +206,9 @@ const labelOf = (box: BarBox): string => {
         return [t(`sandbox.sandboxSwitcher.settingsOf`, { name: box.name }), box.note].filter((part) => part !== undefined).join(` · `);
     }
     const count = waitingFor(box.id);
-    return [box.name, box.note, count > 0 ? t(`home.otherSandboxes.needing`, { count }, count) : undefined].filter((part) => part !== undefined).join(` · `);
+    return [box.name, box.note, count > 0 ? t(`home.otherSandboxes.needing`, { count }, count) : undefined]
+        .filter((part) => part !== undefined)
+        .join(` · `);
 };
 const press = (box: BarBox): void => {
     if (box.id === current.value) {
@@ -242,7 +244,9 @@ const dateTime = computed(() => new Date(now.value).toISOString());
 // The sandbox whose window has the keyboard (osShell.ts `useFocusedSandbox`), by the account's name for it.
 const focused = useFocusedSandbox();
 const owner = computed(() => focusedOwnerOf(focused.value, boxes.value));
-const ownerTip = computed<TooltipValue | undefined>(() => (owner.value === undefined ? undefined : { title: owner.value.name, note: t(`shell.os.hasKeyboard`) }));
+const ownerTip = computed<TooltipValue | undefined>(() =>
+    owner.value === undefined ? undefined : { title: owner.value.name, note: t(`shell.os.hasKeyboard`) },
+);
 
 const status = useOsStatus();
 const words = computed<OsSignWords>(() => ({
@@ -455,13 +459,21 @@ if (panels) {
                  tile (local/LocalShell.vue), a sandbox's shell the account's empty place, lit, with a beacon (OsSignIn.vue),
                  the one way on from an empty desktop. -->
             <slot v-if="user === null" name="signIn"></slot>
-            <span v-else class="icon-rail-tile flex shrink-0 items-center justify-center">
+            <!-- The avatar's tile washes as the signs beside it do, rounded, and stays lit while its menu is up. Not
+                 `.icon-rail-tile`, whose hover the skins paint square (2026-12-09, the owner). -->
+            <span
+                v-else
+                class="os-bar-tile flex shrink-0 items-center justify-center rounded-md transition-colors hover:bg-overlay has-[[aria-expanded=true]]:bg-overlay"
+            >
                 <AccountPanel place="bar" />
             </span>
         </div>
         <!-- The tile carried to the right end, held above the screen: the sandbox's logo on the bar's own ground. -->
         <SortableLift :box="dockCarry?.lift">
-            <span v-if="lifted" class="flex size-full items-center justify-center overflow-hidden rounded-md bg-card shadow-xl ring-1 ring-line-strong">
+            <span
+                v-if="lifted"
+                class="flex size-full items-center justify-center overflow-hidden rounded-md bg-card shadow-xl ring-1 ring-line-strong"
+            >
                 <span class="icon-rail-picture flex items-center justify-center overflow-hidden rounded">
                     <SandboxLogo :image="lifted.image" :name="lifted.name" />
                 </span>

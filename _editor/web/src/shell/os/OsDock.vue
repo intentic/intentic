@@ -17,14 +17,17 @@
        are dimmed, and a press on one, or on the setup's press after them, opens the setup instead: what makes them feel
        like this computer's own, and the way to the switches (This computer's Sandbox windows card). It opens by itself
        once, as the sandbox is pinned. With no browser among them, Add a browser asks an agent in it for one.
-     - Anywhere else, or someone else's, no apps: they would open on another screen. The bar says so in words, not in a
-       tooltip only, and a sandbox on another computer keeps its browser, as a live picture in its Space (osDock.ts
-       `dockBrowserOf`, 2026-12-08: the owner, its apps and a way to a browser missing from a sandbox pinned elsewhere).
+     - Anywhere else, or someone else's, no apps: they would open on another screen. Its mark says so with a small sign in
+       its logo's lower left corner, the corner where a desktop marks a shortcut to something that lives elsewhere, and
+       its tooltip in words: which computer it runs on, or that it is shared (2026-12-09, the owner: "On another
+       computer" written out on the bar was "too loud and taking too much space"). One on another computer keeps its
+       browser, as a live picture in its Space (osDock.ts `dockBrowserOf`, 2026-12-08: the owner, its apps and a way to a
+       browser missing from a sandbox pinned elsewhere).
      With nothing pinned nothing is drawn, until a sandbox is carried along the bar: then a slot here says what letting go
      does, lit once it would. Any of its presses' menus unpins it.
      It also opens the web links the app hands this page in its sandbox's browser (osLinks.ts). -->
 <script setup lang="ts">
-import type { TooltipValue } from "@intentic/ui";
+import type { IconName, TooltipValue } from "@intentic/ui";
 import { AnchoredOverlay, Button, ContextMenu, SandboxLogo } from "@intentic/ui";
 import Icon from "@intentic/ui/icon";
 import { useT } from "@intentic/ui/i18n";
@@ -92,17 +95,31 @@ const badge = computed(() => {
     }
     return waiting.value > 0 ? { count: waiting.value } : undefined;
 });
+/* WHERE IT RUNS, when not here: a sign in its logo's lower left corner (the count keeps the upper right, the presence
+   dot the lower right), the way a desktop marks a shortcut to something that lives elsewhere, and in words in its
+   tooltip and its name, naming the computer when its machine has reported. Shared with the reader, the people sign. */
+const away = computed<{ readonly icon: IconName; readonly words: string } | undefined>(() => {
+    if (place.value === `elsewhere`) {
+        const computer = box.value?.hostReport?.machine;
+        return {
+            icon: `arrow-up-right`,
+            words: computer === undefined ? t(`shell.os.dock.where.elsewhere`) : t(`shell.os.dock.where.on`, { computer }),
+        };
+    }
+    return place.value === `notYours` ? { icon: `users`, words: t(`shell.os.dock.where.notYours`) } : undefined;
+});
 const markTip = computed<TooltipValue | undefined>(() => {
     if (box.value === undefined) {
         return undefined;
     }
     const parts = [
         waiting.value > 0 ? t(`home.otherSandboxes.needing`, { count: waiting.value }, waiting.value) : undefined,
-        // Elsewhere and shared are said on the bar itself (`whereWords`); only the wait for it is said here.
+        away.value?.words,
         place.value === `finding` ? t(`shell.os.dock.where.finding`) : undefined,
     ].filter((part) => part !== undefined);
     return parts.length === 0 ? box.value.name : { title: box.value.name, note: parts.join(` · `) };
 });
+const markLabel = computed(() => [box.value?.name, away.value?.words].filter((part) => part !== undefined).join(` · `));
 const enter = (): void => {
     if (box.value !== undefined) {
         openSandboxSpace(box.value.id);
@@ -127,17 +144,8 @@ const openView = (view: DockView): void => {
     }
 };
 
-/* WHERE IT RUNS, said on the bar where its apps would stand, and ITS BROWSER beside them: as a live picture while it runs
-   elsewhere, or a way to add one while it runs here with none (osDock.ts `dockBrowserOf`). */
-const whereWords = computed(() => {
-    if (place.value === `elsewhere`) {
-        return {
-            text: t(`shell.os.dock.elsewhereShort`),
-            tip: browser.value === `streamed` ? t(`shell.os.dock.elsewhereNote`) : t(`shell.os.dock.where.elsewhere`),
-        };
-    }
-    return place.value === `notYours` ? { text: t(`shell.os.dock.notYoursShort`), tip: t(`shell.os.dock.where.notYours`) } : undefined;
-});
+/* ITS BROWSER beside its apps: as a live picture while it runs elsewhere, or a way to add one while it runs here with
+   none (osDock.ts `dockBrowserOf`). */
 const browserTip = computed<TooltipValue>(() => ({
     title: t(`shell.os.dock.browser`),
     note: `${box.value?.name ?? ``} · ${t(`shell.os.dock.browserNote`)}`,
@@ -219,7 +227,7 @@ const openMenu = (event: Event): void => {
                 <button
                     type="button"
                     class="os-dock-tile group relative flex shrink-0 items-center justify-center rounded-md transition-colors hover:bg-overlay focus-visible:outline-2 focus-visible:-outline-offset-2 focus-visible:outline-primary-500"
-                    :aria-label="box.name"
+                    :aria-label="markLabel"
                     v-tooltip.bottom="dockCarry === undefined && markTip"
                     data-os-dock-sandbox
                     @click="enter"
@@ -231,6 +239,15 @@ const openMenu = (event: Event): void => {
                     </span>
                     <ViewBadgeChip :badge="badge" class="icon-rail-mark os-dock-mark pointer-events-none absolute" aria-hidden="true" />
                     <SandboxPresenceDot :presence="presence" class="os-dock-presence" />
+                    <!-- Not on this computer, or not the reader's: said in the logo's free corner, its words in the tooltip. -->
+                    <span
+                        v-if="away"
+                        class="icon-rail-mark os-dock-away pointer-events-none absolute flex items-center justify-center rounded-full text-muted transition-colors group-hover:text-content"
+                        aria-hidden="true"
+                        :data-os-dock-where="place"
+                    >
+                        <Icon :name="away.icon" class="os-dock-away-sign" />
+                    </span>
                 </button>
                 <span class="os-dock-rule" aria-hidden="true"></span>
                 <!-- Its rail's tiles, each a press into that page of it. -->
@@ -301,11 +318,10 @@ const openMenu = (event: Event): void => {
                             {{ asking ? t(`shell.os.dock.asking`) : t(`shell.os.dock.noApps`) }}
                         </span>
                     </template>
-                    <!-- Anywhere else: its browser as a live picture, and where it runs, in words. -->
-                    <template v-else-if="whereWords">
+                    <!-- On another computer: its browser as a live picture. -->
+                    <template v-else-if="browser === `streamed`">
                         <span class="os-dock-rule" aria-hidden="true"></span>
                         <button
-                            v-if="browser === `streamed`"
                             type="button"
                             class="os-dock-tile flex shrink-0 items-center justify-center rounded-md text-muted transition-colors hover:bg-overlay hover:text-content focus-visible:outline-2 focus-visible:-outline-offset-2 focus-visible:outline-primary-500"
                             :aria-label="t(`shell.os.dock.viewIn`, { view: t(`shell.os.dock.browser`), name: box.name })"
@@ -317,12 +333,6 @@ const openMenu = (event: Event): void => {
                         >
                             <Icon name="globe" class="icon-rail-glyph" aria-hidden="true" />
                         </button>
-                        <span
-                            class="px-1.5 text-xs whitespace-nowrap text-muted"
-                            v-tooltip.bottom="dockCarry === undefined && whereWords.tip"
-                            data-os-dock-where
-                            >{{ whereWords.text }}</span
-                        >
                     </template>
                 </div>
                 <!-- Before it may open windows here, the way to the setup, lit as the one step asked for. -->
@@ -426,6 +436,21 @@ const openMenu = (event: Event): void => {
 .os-dock-presence {
     bottom: 1px;
     right: 1px;
+}
+
+/* Where it runs when not here, in its logo's lower left, the one corner its count and presence dot leave free: the size of
+   the count's chip, its sign a little smaller, cut out of the bar's ground as they are, so it notches the logo rather
+   than sitting on it. */
+.os-dock-away {
+    bottom: 1px;
+    left: 1px;
+    width: 1.4em;
+    height: 1.4em;
+    background: var(--ui-tile-ground);
+}
+
+.os-dock-away-sign {
+    font-size: 1.1em;
 }
 
 /* Add a browser's plus, in the corner a tile's presence dot takes, ringed off the glyph under it. */

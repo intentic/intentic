@@ -14750,6 +14750,7 @@
                 "remove": "Unpin from the bar",
                 "where": {
                     "elsewhere": "On another computer: its apps open on that one's screen",
+                    "on": "On {computer}: its apps open on that computer's screen",
                     "notYours": "Shared with you: its apps are its owner's to start",
                     "finding": "Finding out where it runs…"
                 },
@@ -14758,9 +14759,6 @@
                 "noApps": "No apps with a window installed yet",
                 "browser": "Browser",
                 "browserNote": "Its Chromium, shown here as a live picture",
-                "elsewhereShort": "On another computer",
-                "elsewhereNote": "Its apps open on that computer's screen. Its browser opens here as a live picture.",
-                "notYoursShort": "Shared with you",
                 "addBrowser": "Add a browser",
                 "addBrowserNote": "Asks an agent in {name} for Chromium. It arrives with the rebuild you approve.",
                 "notYet": "can't open windows here yet",

@@ -15,7 +15,7 @@ const t = useT();
 </script>
 
 <template>
-    <span class="icon-rail-tile relative flex shrink-0 items-center justify-center">
+    <span class="icon-rail-tile relative flex shrink-0 items-center justify-center rounded-md">
         <RouterLink
             :to="signInAt(HOME_PATH)"
             class="os-sign-in flex size-full items-center justify-center rounded-full border border-primary-500/60 bg-primary-500/15 text-link transition-colors hover:border-primary-500 hover:bg-primary-500/30"

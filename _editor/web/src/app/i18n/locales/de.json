@@ -14750,6 +14750,7 @@
                 "remove": "Von der Leiste lösen",
                 "where": {
                     "elsewhere": "Auf einem anderen Computer: ihre Apps öffnen sich auf dessen Bildschirm",
+                    "on": "Auf {computer}: ihre Apps öffnen sich auf dessen Bildschirm",
                     "notYours": "Mit dir geteilt: ihre Apps startet ihr Eigentümer",
                     "finding": "Es wird ermittelt, wo sie läuft…"
                 },
@@ -14758,9 +14759,6 @@
                 "noApps": "Noch keine Apps mit Fenster installiert",
                 "browser": "Browser",
                 "browserNote": "Sein Chromium, hier als Livebild",
-                "elsewhereShort": "Auf einem anderen Computer",
-                "elsewhereNote": "Ihre Apps öffnen sich auf dem Bildschirm jenes Computers. Ihr Browser öffnet sich hier als Livebild.",
-                "notYoursShort": "Mit dir geteilt",
                 "addBrowser": "Browser hinzufügen",
                 "addBrowserNote": "Bittet einen Agenten in {name} um Chromium. Er kommt mit dem Neubau, den du freigibst.",
                 "notYet": "darf hier noch keine Fenster öffnen",

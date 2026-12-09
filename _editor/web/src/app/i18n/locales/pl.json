@@ -14050,6 +14050,7 @@
                 "remove": "Odepnij od paska",
                 "where": {
                     "elsewhere": "Na innym komputerze: jego aplikacje otwierają się na tamtym ekranie",
+                    "on": "Na komputerze {computer}: jego aplikacje otwierają się na tamtym ekranie",
                     "notYours": "Udostępniony tobie: jego aplikacje uruchamia właściciel",
                     "finding": "Sprawdzam, gdzie działa…"
                 },
@@ -14058,9 +14059,6 @@
                 "noApps": "Nie ma jeszcze aplikacji z oknem",
                 "browser": "Przeglądarka",
                 "browserNote": "Jego Chromium, pokazany tutaj jako obraz na żywo",
-                "elsewhereShort": "Na innym komputerze",
-                "elsewhereNote": "Jego aplikacje otwierają się na tamtym ekranie. Jego przeglądarka otwiera się tutaj jako obraz na żywo.",
-                "notYoursShort": "Udostępniony tobie",
                 "addBrowser": "Dodaj przeglądarkę",
                 "addBrowserNote": "Prosi agenta w {name} o Chromium. Pojawi się po przebudowie, którą zatwierdzisz.",
                 "notYet": "nie może jeszcze otwierać tu okien",

@@ -14750,6 +14750,7 @@
                 "remove": "Désépingler de la barre",
                 "where": {
                     "elsewhere": "Sur un autre ordinateur : ses apps s'ouvrent sur l'écran de celui-ci",
+                    "on": "Sur {computer} : ses apps s'ouvrent sur l'écran de cet ordinateur",
                     "notYours": "Partagé avec vous : ses apps sont lancées par son propriétaire",
                     "finding": "Recherche de l'endroit où il tourne…"
                 },
@@ -14758,9 +14759,6 @@
                 "noApps": "Aucune app avec fenêtre installée pour l'instant",
                 "browser": "Navigateur",
                 "browserNote": "Son Chromium, affiché ici en image en direct",
-                "elsewhereShort": "Sur un autre ordinateur",
-                "elsewhereNote": "Ses apps s'ouvrent sur l'écran de cet ordinateur. Son navigateur s'ouvre ici en image en direct.",
-                "notYoursShort": "Partagé avec vous",
                 "addBrowser": "Ajouter un navigateur",
                 "addBrowserNote": "Demande Chromium à un agent dans {name}. Il arrive avec la reconstruction que vous approuvez.",
                 "notYet": "ne peut pas encore ouvrir de fenêtres ici",

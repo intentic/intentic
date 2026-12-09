@@ -14750,6 +14750,7 @@
                 "remove": "Quitar de la barra",
                 "where": {
                     "elsewhere": "En otro ordenador: sus apps se abren en la pantalla de ese",
+                    "on": "En {computer}: sus apps se abren en la pantalla de ese ordenador",
                     "notYours": "Compartido contigo: sus apps las inicia su propietario",
                     "finding": "Averiguando dónde se ejecuta…"
                 },
@@ -14758,9 +14759,6 @@
                 "noApps": "Aún no tiene apps con ventana instaladas",
                 "browser": "Navegador",
                 "browserNote": "Su Chromium, mostrado aquí como imagen en directo",
-                "elsewhereShort": "En otro ordenador",
-                "elsewhereNote": "Sus apps se abren en la pantalla de ese ordenador. Su navegador se abre aquí como imagen en directo.",
-                "notYoursShort": "Compartido contigo",
                 "addBrowser": "Añadir un navegador",
                 "addBrowserNote": "Pide Chromium a un agente en {name}. Llega con la reconstrucción que apruebes.",
                 "notYet": "aún no puede abrir ventanas aquí",
