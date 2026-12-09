@@ -92,7 +92,7 @@ fn labels_of(text: &str) -> BTreeMap<&str, &str> {
 
 /// A volume of ic's: the sandbox it belongs to and which of its volumes it is, from its labels or else its name.
 fn intentic_volume(name: &str, labels: &BTreeMap<&str, &str>) -> Option<(Owner, &'static str)> {
-    const FAMILIES: [(&str, &str, &str); 4] = [
+    const FAMILIES: [(&str, &str, &str); 5] = [
         (
             "intentic-workspace-",
             "volume-workspace",
@@ -105,6 +105,7 @@ fn intentic_volume(name: &str, labels: &BTreeMap<&str, &str>) -> Option<(Owner, 
             "deploy target's Docker volume",
         ),
         ("intentic-docker-", "volume-docker", "Docker volume"),
+        (crate::sandbox::nix_store::PREFIX, "volume-nix", "Nix store"),
     ];
     let labelled = labels.get(crate::sandbox::labels::SANDBOX).copied();
     let kind = labels.get(crate::sandbox::labels::KIND).copied();

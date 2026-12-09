@@ -4,6 +4,7 @@ import type { Logger } from "pino";
 import { authEnabled } from "../auth/auth-enabled.js";
 import type { Config } from "../env.config.js";
 import { createLogger } from "../logger.js";
+import { adoptNixProfilePath } from "../environment/nix/nix-profile.js";
 import { logsRoot, terminalLogsDir } from "../logs/log-files.js";
 import { adoptDaemonGeneration, DAEMON_ONLY_ENV } from "../seams/workload-stamp.js";
 import { forgetGpuLibraryPath } from "../hosts/gpu/gpu-state.js";
@@ -64,6 +65,8 @@ export const prepareDaemonProcess = (config: Config, traits: ProfileTraits): Log
     forgetAllocatorEnv();
     // Nothing this daemon starts lands on the host GPU unasked; `gpu-run` hands it to a command that asks (2026-11-03).
     forgetGpuLibraryPath();
+    // A tool only the sandbox's Nix profile has is found by what the daemon starts; the image's own still win for it.
+    adoptNixProfilePath();
     if (!traits.sharedTmux) {
         // Defaulted, not forced, so an operator can override.
         process.env["INTENTIC_AGENT_TMUX"] ??= "0";

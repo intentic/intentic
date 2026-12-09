@@ -155,6 +155,13 @@ if [ -f /etc/resolv.conf ] && ! grep -q 'timeout:' /etc/resolv.conf 2>/dev/null;
         /etc/resolv.conf > /tmp/resolv.conf.new && cat /tmp/resolv.conf.new > /etc/resolv.conf && rm -f /tmp/resolv.conf.new
 fi
 
+# THE SANDBOX'S NIX STORE (bin/environment-nix.mjs): a store kept on /history is bound onto /nix again, since a container's
+# mounts do not outlive it, and Nix's config in /etc (the container's own layer) is written again. Skipped, node and all,
+# in a sandbox that never used Nix, and never a reason not to start.
+if [ -d /history/nix ] || [ -d /nix/var/nix ]; then
+    /usr/local/bin/environment nix boot || true
+fi
+
 # Persist fatal-error reports on /history so the next boot can diagnose failures after container logs disappear.
 # Size V8's heap from this sandbox's cgroup cap, not host memory: use one quarter, clamped to 768 MiB-3 GiB.
 # Missing/unlimited cgroups use a bounded fallback; crossing the heap cap yields a report instead of unbounded growth and a kernel victim.

@@ -142,7 +142,16 @@ pub fn write_folder_as(slug: &str, dir: &Path, host: Option<HostStamps>) -> Resu
     if let Some(reason) = refusal(existing.as_deref(), &container, dir) {
         bail!("{reason}");
     }
-    let env = docker::container_env_nul(&container)?;
+    let mut env = docker::container_env_nul(&container)?;
+    // The swap and the caps a live reshape put in force (desired.rs), which the container's env does not name: the file
+    // carries the shape the sandbox runs with, as a recreate does.
+    if let Some(live) = crate::sandbox::containment::live_override(&container) {
+        let running = crate::sandbox::desired::running(&container);
+        env = crate::shape::with_swap_env(&env, running.swap.as_deref());
+        if live.names_caps() {
+            env = crate::shape::with_caps_env(&env, &running);
+        }
+    }
     crate::engine::host_disk::refresh_hints();
     let image = docker::inspect(&container, "{{.Config.Image}}")
         .filter(|image| !image.is_empty())

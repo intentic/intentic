@@ -1955,7 +1955,16 @@ A sandbox runs the Intentic image plus an overlay the daemon composes (`src/envi
 `FROM`, the fragments of the capabilities turned on, and the owner-approved custom section
 (`.intentic/config/environment.custom.Dockerfile`). Nothing writes that section but an approval. A tool reaches it as
 one draft in `.intentic/config/environment.d/`, approved on a card in the chat or on the Environment card (at once,
-without a card, under Comfort guardrails), and is in the container after the next rebuild. Two ways file a draft:
+without a card, under Comfort guardrails), and is in the container after the next rebuild.
+Or without one (2026-12-09): when the approved overlay only adds steps after the ones the container already runs (no
+step edited or removed, no `# intentic:runtime` change), `environment/live/live-apply.ts` says so on `/environment`
+(`liveApply`) and the Environment card offers **Apply now (no restart)** first. The press goes through the rebuild
+wait with `live` (`hosts/idle/rebuild-when-idle.ts`), which hands `apply` to the device at once, since nothing
+restarts; a yes the guardrails gave applies it the same way where `sandbox.restart` is allowed. The device's `ic sandbox
+apply` has the last word. It leaves a marker in the container (`/var/lib/intentic/live-environment.json`), which
+`environment/live/live-environment.ts` follows: `runningBuild` then reports the applied overlay, the drift sweep counts
+installs from the apply on, and the new `ENV` values go into the daemon's environment and the tmux server's, so every
+program started afterwards sees them. Shells and turns already running keep the values they started with. Two ways file a draft:
 
 - **Recurrence**, for an agent's experiments. The command gate records every image-scoped install in the
   runtime-install ledger (`runtime-installs.ts`); the drift sweep checks the live container really has it (`drift.ts`),
@@ -1969,6 +1978,47 @@ without a card, under Comfort guardrails), and is in the container after the nex
   a draft nobody approved is withdrawn on the spot, an approved one goes on a card of its own, since approved steps
   are the owner's. A package the image came with is uninstalled only when `environment install` declared it.
   `environment list` reads the marked blocks on the main tree.
+
+### The Nix profile (prototype, 2026-12)
+
+The overlay is built FROM the image, so each new image misses every one of its layers and reinstalls the whole
+environment, and any change recreates the container. `environment nix add|remove|switch|rollback|list|generations`
+(`bin/environment-nix.mjs`) keeps CLIs and toolchains from nixpkgs out of the image altogether:
+
+- **The store** is `/nix`, which must be a real mount (Nix refuses a symlinked store). ic mounts a volume of the sandbox's
+  own there (`intentic-nix-<slug>`, `_hosts/ic` `nix_store.rs`) from its next recreate. Before that, a container that may
+  mount (privileged, or a hosted VM) binds `/history/nix` onto `/nix`, on first use and again at every boot
+  (`environment nix boot` in `docker-entrypoint.sh`, skipped without node in a sandbox that never used Nix). An
+  unprivileged container without the volume says Nix is unavailable and points at the overlay. Never one store shared
+  between sandboxes: root in one could rewrite store paths another runs.
+- **Nix itself** is bootstrapped into the store on first use, not into the image: the release tarball pinned by version
+  and SHA-256, its store paths copied in and registered the way its own single-user installer does, and set as the
+  profile `/nix/var/nix/profiles/intentic-nix`, so no GC takes it. Single-user as the container's root, no daemon, no
+  build users, flakes on, cache.nixos.org with its signing key (`/etc/nix/nix.conf`, written again at every boot since
+  `/etc` is the container's layer). The build sandbox falls back off by itself where the container gives no namespaces.
+- **The declaration** is the workspace's `.intentic/config/nix/` on the main tree: `flake.nix` (written once; a
+  `buildEnv` of the packages, with their `dev` outputs for pkg-config), `packages.nix` (`add`/`remove` rewrite only the
+  list between its marker lines), `config.nix` (nixpkgs settings: unfree and the Android SDK's license are refused until
+  set there) and `flake.lock`, which pins nixpkgs (`nixos-26.11`). It is built as a `path:` flake, so git need not track it.
+- **Generations**: a switch is `nix build --profile /nix/var/nix/profiles/intentic`, one new generation linked beside the
+  others and the profile symlink flipped; a build that fails leaves the profile and the declaration as they were. Each
+  generation carries the declaration it was built from (`share/intentic-environment/`), so `rollback`
+  (`nix-env --rollback`) puts it back in the config folder too and the next switch builds what runs. The generation links
+  are the GC roots. Mutations run one at a time under `flock`.
+- **PATH**: the profile's `bin/` (and Nix's own after it) go after Intentic's dirs and before Debian's, so a Nix toolchain
+  wins over the image's Debian one but never shadows an Intentic CLI in `/usr/local/bin`. A turn's PATH gets them there
+  (`src/agent/run/harness/turn-env.ts` through `src/environment/nix/nix-profile.ts`, read per turn, while `/nix` exists);
+  every shell gets them from `bin/environment-nix-path.sh`, sourced by `/etc/profile.d/50-intentic-nix.sh`,
+  `/etc/zsh/zshenv` (a terminal's non-login zsh) and `/etc/bash.bashrc`. The daemon's own PATH gets them LAST
+  (`bootstrap/daemon-env.ts`): what it runs for itself (git, node) stays the image's, which a package in the profile
+  must never change under it, and a tool only the profile has is still found by what it starts. The profile path never
+  changes, so a switch needs no restart.
+- **The rest of the environment**: the auto-drafter drafts no overlay step for what the profile provides
+  (`nixProvided`: the command is the profile's, or it was installed with a cargo or rustup only the profile has, which
+  an overlay step built FROM the image would not find), the card's runtime-install rows leave those out too, and the
+  Environment card lists the profile as one row
+  (`nixProfileItems`, off the current generation, no probes). No owner card: like a runtime apt install it runs as the
+  container's root and changes nothing outside the sandbox.
 
 Flathub apps are not offered (tested 2026-12-07, with `org.gnome.Calculator` in throwaway runc containers of
 `ghcr.io/intentic/sandbox:stable`). Flatpak installs them under the sandbox's run flags (`SYS_ADMIN`, `SYS_PTRACE`,

@@ -4,6 +4,7 @@ import { extensionEnvOf } from "../../../extensions/extension-env.js";
 import { extensionBinDirsOf } from "../../../capabilities/extension-inventory/installed-extensions.js";
 import { cliEnvOf } from "../../../capabilities/cli-env.js";
 import { agentCommitEnv } from "../../../git/attribution/commit-attribution.js";
+import { turnPathWithNix } from "../../../environment/nix/nix-profile.js";
 
 // Where this conversation's ssh asks for signatures (broker/ssh-agent.ts): set over whatever the daemon's own environment
 // says, so a turn never reaches the owner's socket. Absent while the sandbox holds no key, so a sandbox without ssh
@@ -50,10 +51,13 @@ export const turnCliEnv = async (services: Services, conversationId: string | un
         // Who its own `git commit` signs as: the person it works for, when the owner's policy names people, else the agent.
         ...(await agentCommitEnv(services, settings.commitAttribution, conversationId)),
     };
-    // Extensions shipping `contributes.bin` get their bin dir prepended so the tool resolves by name.
+    // Extensions shipping `contributes.bin` get their bin dir prepended so the tool resolves by name, and the sandbox's
+    // Nix profile goes before Debian's dirs (environment/nix/nix-profile.ts), read on each turn so a switch needs no restart.
     const binDirs = await extensionBinDirsOf(services);
-    if (binDirs.length > 0) {
-        env["PATH"] = [...binDirs, process.env["PATH"] ?? ""].filter((entry) => entry !== "").join(":");
+    const inherited = process.env["PATH"] ?? "";
+    const path = await turnPathWithNix([...binDirs, inherited].filter((entry) => entry !== "").join(":"));
+    if (path !== inherited) {
+        env["PATH"] = path;
     }
     return env;
 };

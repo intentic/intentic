@@ -57,6 +57,23 @@ flowchart LR
   pairings through `intentic-machine sync forget <slug>` when the agent is installed; it no longer deletes
   `~/.intentic/machine`, which holds restore points and the audit log (2026-10-05). A purge keeps the trash entry until
   every volume of the sandbox is gone, and a failed first setup removes the volumes it made.
+- **`ic sandbox apply <slug> <hash>` puts an approved environment into the running sandbox, without a restart**
+  (2026-12-09, [`src/sandbox/live_apply/`](src/sandbox/live_apply/)). It builds the overlay exactly as `rebuild` does
+  (the same hash check, image tag and build cache), then compares the new image's layers with the ones the container
+  runs. Only when the running layers are the start of the new ones does it go on: a step edited or taken out, a new base,
+  a changed `# intentic:runtime` line or a changed start setting (Entrypoint, Cmd, User, WorkingDir) is refused with
+  that reason and nothing touched, and `rebuild` is the way. It reads the image through `docker save` (only the new
+  layers are kept, so an image whose store hands them over late is read twice), turns each layer's deletion markers
+  into a list of deletions, and unpacks the files inside the container with GNU tar, owners, modes, extended
+  attributes and hard links kept, into a staging folder of its own. Nothing the sandbox uses changes until every layer
+  is staged; then a short script removes what each layer deletes and links its files into place, layer by layer,
+  printing how far it got. `/work`, `/history`, `/proc`, `/sys`, `/dev` and every mount are left alone. If that script
+  stops midway, ic says the last step it reached; recreating from the new build (`rebuild`) is the way back. It then
+  records the new build in `sandbox-<slug>.applied` (and a copy on the volume), keyed by the container's id, so listing,
+  every later recreate, the rollback pin and `tidy` treat the sandbox as running that build until a recreate replaces
+  the container. Inside, it writes `/var/lib/intentic/live-environment.json` last, which the daemon reads as the overlay
+  it now runs, along with the new `ENV` values for the programs it starts afterwards (shells already open keep their
+  old values). Refused on a hosted machine (`SANDBOX_VM=1`), which rebuilds. `features --json` says `live-apply`.
 - **Stored credentials are encrypted at rest by default** (`at_rest.rs`, 2026-10-16). The daemon encrypts the files
   that hold credentials (pasted secrets, the capability and extension vaults, the privacy vault, AI-provider accounts)
   whenever it is given a 32-byte key, and every sandbox ic sets up, replaces or starts as a runner gets one, as does
@@ -178,6 +195,15 @@ flowchart LR
   few seconds and removed when it ends, so the card draws the download in progress instead of a button for it. It also refuses a
   run line that would put the sandbox on other storage than it has (`storage.rs`: a renamed or dropped volume would
   otherwise boot a healthy-looking sandbox on empty volumes).
+- **Every sandbox gets a Nix store of its own** (`nix_store.rs`, prototype, 2026-12): a volume `intentic-nix-<slug>`
+  (labelled `volume-nix`) mounted at `/nix` on every container ic sets up or recreates, through the run contract's extra
+  mounts, which every image's run command takes. It is empty until `environment nix` in the sandbox uses it (the sandbox
+  README's "The Nix profile"), and then holds CLIs and toolchains that an image update leaves in place. One per sandbox,
+  never shared: root in one sandbox could otherwise rewrite store paths another runs. It goes with the sandbox on
+  removal and in tidy's and uninstall's sweeps, counts as its disk, and moves with it to another device like every
+  volume the container mounts. It is in no backup (nor is a store bound from `/history/nix`), and the swap's storage check does not hold it: it is rebuilt from
+  the workspace's `.intentic/config/nix/` by one `environment nix switch`, so a rollback onto an image from before it is
+  never refused for it. A Compose sandbox's file does not mount it; a privileged one binds `/history/nix` instead.
 - **A running sandbox can be written out as a Compose folder.** `ic sandbox compose <slug> [--out <dir>]`
   (`compose_out.rs`) writes `compose.yaml`, its `.env` (0600) and `at-rest.key` (0400, a copy of the key the container
   mounts, which the file binds as `./at-rest.key`) into `~/.intentic/compose/<slug>/` by default, and refuses a folder
@@ -387,8 +413,8 @@ flowchart LR
   (2026-10-05: one shared name let each side's `rm -f` kill the other's backup mid-run).
 - `ic sandbox tidy` removes what updates leave behind (images and records of sandboxes that are gone, superseded
   environment builds and the ones a rebuild left dangling, build cache no build has used in a week (cache mounts: 30
-  days) and then the least recently used past 40 GB of it, layers before cache mounts, the trash past its window) and names volumes and networks that belong to no sandbox (all four families,
-  `intentic-{workspace,history,docker,dind-docker}-<slug>`, and the network; never a runner's). Unattended (`--auto`,
+  days) and then the least recently used past 40 GB of it, layers before cache mounts, the trash past its window) and names volumes and networks that belong to no sandbox (all five families,
+  `intentic-{workspace,history,docker,dind-docker,nix}-<slug>`, and the network; never a runner's). Unattended (`--auto`,
   or no terminal: the machine agent's daily round) it moves a set nothing claims (no container, no record here, no
   trash entry, not labelled by another side) into the trash, which
   starts the same seven-day window a removal does: it never deletes a volume itself. Records of gone sandboxes, and
@@ -431,7 +457,8 @@ flowchart LR
   `{"needsYou","working","sandboxes":[{"slug","name","sandboxId","platformId","needsYou","working","reachable"}]}`; a
   sandbox asleep, stopped or silent is `reachable: false` with zeros.
 - A sandbox's **shape** is the owner's own ask for memory, CPUs, privileged and GPU, always whole
-  ([`shape.rs`](src/shape.rs)). `ic sandbox shape <slug> … --when now` restarts onto it; `--when next-restart` checks
+  ([`shape.rs`](src/shape.rs)). `ic sandbox shape <slug> … --when now` puts it in force at once: in the running
+  sandbox when only memory, CPUs or swap moved (below), else by restarting it onto the shape; `--when next-restart` checks
   it against the image's run contract (a bad value is refused here, not by the next update) and saves it as the
   channel record's `desired_*` keys, next to what `prepare` staged. The next restart through ic applies it and drops
   it in the same record write that names the new image: `start`, `restart`, an update, a rollback, a rebuild or a
@@ -454,7 +481,22 @@ flowchart LR
   carries it in the env. A default set live is sized from what the sandbox sizes it from, read inside the container
   (its cgroup's `memory.max`, else the machine's `MemTotal`), since the file pins whatever number it holds: sized from
   docker's cap of 0, an uncapped sandbox's default came to 1 GiB where the sandbox holds up to 4. A record an older ic wrote has the four other `desired_*` keys and reads with the default
-  swap. `ic sandbox list --json` rows carry the bound in force as read inside the running container
+  swap.
+- **Memory and CPUs change live too** (2026-12-09, [`resize.rs`](src/sandbox/resize.rs)): a `--when now` (or `reshape`)
+  that moves the memory cap or the CPUs, with or without the swap, and neither privileged nor GPUs, runs `docker update
+  --memory --memory-swap --cpus` on the running container instead of recreating it. The values are read off the run line
+  the image's own contract answers for the new shape (the check a shape saved for later passes), so its bounds and its
+  `--memory-swap` (the cap plus the swap) are the ones a restart would give; back to every core is `--cpus <the engine's
+  cores>`, since an update has no "none". The same override file then names `memoryGib` and `cpus` beside the swap, which
+  every later read of the shape takes over the env and every recreate (and `connect --replace`, and the Compose folder)
+  hands the contract in the env, while docker keeps the caps across its own restarts. Inside, ic writes the workload
+  leaf's new wall and moves the entrypoint's `memory.high` brake when it still holds the old cap's share; the sandbox's
+  keeper re-derives both its leaf's bounds from the root's `memory.max` every minute anyway. Docker takes a cap below
+  what a container uses (the kernel then reclaims and kills), so a lower cap is checked first against the working set
+  (`memory.current` less `inactive_file`) of the sandbox and of its workload leaf, each needing 1 GiB or an eighth of its
+  new limit to spare; one too close, a refusal, a microVM (Kata) or an override the sandbox would not take restarts it
+  onto the shape instead, with a line saying why. Privileged and GPUs still restart, and so does the whole ask that moves
+  either. `ic sandbox list --json` rows carry the bound in force as read inside the running container
   ([`containment.rs`](src/sandbox/containment.rs)): `resources.swapMaxBytes` (the container) and
   `resources.workloadSwapMaxBytes` (its work), bytes or null for none, and left out for a sandbox that is stopped or
   does not answer within 5 s. They are read inside because on an engine without swap-limit support docker's own

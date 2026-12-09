@@ -152,6 +152,11 @@ flowchart LR
   rebuild, runner parity, and (2026-10-20) whether a swap landed. `/info` reports what answers (`running`: the build
   and when its daemon started), and `swapVerdict` says landed, came back unmoved, or still waiting. A page used to
   tell an update by the version moving, which a checkout build (always 0.0.0) never does.
+- (2026-12-09) Applying an approved environment without a restart is spelled here for every side: the `apply` op
+  (`schemas/devices.ts`), the `live-apply` device feature (`schemas/hosts.ts`, `golden/ic-features.json`), the
+  `apply` verb in `policy/sandbox-power.ts` (it stops nothing), the daemon's `liveApply` verdict and the `live` flag on
+  the rebuild wait (`schemas/environment.ts`), and the marker ic leaves in the container at `LIVE_ENVIRONMENT_PATH`
+  (`LiveEnvironmentSchema`), which the daemon reads as the overlay the container now runs.
 - Who reaches a route is decided here once for both sides: `memberRefusal` in `src/protocol/member-reach.ts` reads a
   route's floor and a guest's list off its `RouteMeta`, the daemon's bearer middleware refuses with it, and the editor
   asks it before sending, so a request the daemon would refuse is never sent and the two cannot disagree.

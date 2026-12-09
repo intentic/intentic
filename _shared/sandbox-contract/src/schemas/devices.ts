@@ -105,6 +105,7 @@ export const DeviceSandboxOpSchema = z.enum([
     "prepare-background",
     "update",
     "rebuild",
+    "apply", // (2026-12-09) `ic sandbox apply`: the approved overlay into the RUNNING sandbox, to agents with `live-apply`.
     "rollback",
     "reshape",
     "set-shape",
@@ -141,7 +142,7 @@ export const DeviceSandboxFlowSchema = z.strictObject({
     // `create` the name the claim is about to produce — the one op where the slug is an expectation rather than a
     // lookup, and the device refuses if anything already answers to it.
     slug: z.string().min(1),
-    // Approved overlay's sha256, required only by `rebuild`; only content matching it is ever built.
+    // Approved overlay's sha256, required by `rebuild` and `apply`; only content matching it is ever built.
     hash: z.string().optional(),
     // `rollback` only: a version or pinned image from the sandbox's `rollbackTargets` to go back to instead of the
     // previous one. Sent only to an agent that advertises `rollback-to`: an older one refuses the field.

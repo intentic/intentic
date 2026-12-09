@@ -289,7 +289,9 @@ flowchart LR
   again by ic, at most 24 arguments of 500 characters, the answer cut to 100,000 characters from the middle. An ic from
   before `inspect` is said as one. The shape reaches ic as the
   contract's own object (`--set memoryGib=12`), so no flag of ic's is spelled here; the old `reshape` op is carried
-  out through the same verb. A rollback's `to` becomes `ic sandbox rollback <slug> --to <version>`. A sandbox an
+  out through the same verb. A shape applied now that moves only the memory, the CPUs or the swap is answered in ic's
+  own words ([`tools/shape-now.ts`](src/device/tools/shape-now.ts)), since ic changes those in the running sandbox and
+  restarts nothing (2026-12-09), unless ic says it restarted it instead. A rollback's `to` becomes `ic sandbox rollback <slug> --to <version>`. A sandbox an
   interrupted swap left parked is listed under its own slug and found like any other, so start, rollback and update
   reach it; a listing field a newer ic writes in a way this agent cannot read costs that field, not the whole
   listing. Nothing here runs docker or reads the shape saved for a sandbox's next restart; ic
@@ -492,7 +494,11 @@ flowchart LR
   for the third, `ic sandbox prepare --auto` for the fourth), rather than listed beside the code. The agent's own two,
   `loopback-catch` and `project-delivery`, are always advertised, since this build answers both. `background-prepare`
   is the `prepare-background` op the update card sends when it opens: the same unattended download as the timer's,
-  run now. The device RPC inputs are strict, so an op or field this agent does not know is refused
+  run now. `live-apply` (2026-12-09) comes only from `ic features --json`: it is the `apply` op, `ic sandbox apply
+  <slug> <hash>` (a swap kind of `swap_sandbox` too), which puts the approved environment into the running sandbox
+  without a restart, so its result says nothing restarted and that terminals already open keep their old environment
+  variables. An agent from before it does not know the word, drops it, and so never advertises it.
+  The device RPC inputs are strict, so an op or field this agent does not know is refused
   rather than dropped, and a `to` on anything but a rollback is refused. The one exception is the grant a sandbox
   pushes ([`device/grant.ts`](src/device/grant.ts)): a switch this agent does not know is left off and logged once per
   link, since refusing the grant dropped the link and the sandbox redialled it forever. A known switch with a value it

@@ -9,6 +9,7 @@ import { blockCommands, blockProse, blockTools, detailOf, type OverlayBlock, pur
 import { listPacks } from "../image/packs.js";
 import { opt } from "../opt.js";
 import { privacyPackFragments } from "./privacy-pack.js";
+import { nixProfileItems } from "./nix/nix-profile.js";
 import { rustCachePackFragments } from "./packs/rust-cache-pack.js";
 import { probeAll, probeModules, probePackages } from "./version-probe.js";
 
@@ -207,6 +208,8 @@ export const readEnvironmentContents = async (services: Services): Promise<Envir
         }
         items.push({ id: `base:${staple.bin}`, name: staple.name, origin: "base", state: "active", tools: [tool], purpose: staple.purpose });
     }
+    // The sandbox's Nix profile, after the staples so a command both have is still listed as the image's.
+    items.push(...(await nixProfileItems()));
 
     return { items };
 };

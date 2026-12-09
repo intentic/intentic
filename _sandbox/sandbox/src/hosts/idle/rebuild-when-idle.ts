@@ -14,12 +14,18 @@ import { publishRuntimeChange } from "../../seams/runtime-feed.js";
 // this was waiting to avoid; the card then offers the rebuild again. A turn that starts while the device builds (it
 // builds for minutes before its restart) is cut at the restart, so the rebuild asks the next boot to resume what it cuts
 // (restart-resume.ts).
+//
+// (2026-12-09) "APPLY NOW (NO RESTART)" is the same ask with `live`: the device puts the approved overlay's new layers
+// into the running container (`ic sandbox apply`), which cuts nothing, so it is handed over at once rather than held for
+// the agents, and nothing is asked of the next boot. Its stream ends in words either way (done, or how far it got).
 
 // How often an idle sandbox is looked for: turns end at their own pace, and nothing is lost by a few seconds more.
 const POLL_MS = 5_000;
 // How long this process may outlive a device stream that stopped without a word before that stop is not the cutover.
 const CUTOVER_GRACE_MS = 2 * 60_000;
 const LOST = "Lost contact with that device before this sandbox restarted. It may still finish; if nothing happens, rebuild again.";
+const LOST_LIVE =
+    "Lost contact with that device during the apply. It may still have finished: the card shows the new environment once it has. If it does not, apply again or rebuild.";
 
 export interface RebuildWhenIdleDeps {
     // What a restart would cut now, by the name the board or the run shows it under (workingNames, "restart").
@@ -38,9 +44,9 @@ export interface RebuildWhenIdleDeps {
 export interface RebuildWhenIdle {
     // What the card shows, waiting-on names read fresh; undefined when nothing is asked.
     readonly state: () => EnvironmentRebuildWait | undefined;
-    // Asks for the rebuild of `hash` on `host`, started at once when nothing is in flight now. "unnamed": this sandbox
-    // has no name a device could rebuild it by.
-    readonly ask: (request: { readonly host: string; readonly hash: string }) => Promise<"unnamed" | undefined>;
+    // Asks for the rebuild of `hash` on `host`, started at once when nothing is in flight now; `live`, applied to the
+    // running sandbox at once instead (nothing restarts). "unnamed": this sandbox has no name a device could rebuild it by.
+    readonly ask: (request: { readonly host: string; readonly hash: string; readonly live?: boolean | undefined }) => Promise<"unnamed" | undefined>;
     // Withdraws a waiting ask, or dismisses a failed one; one already with the device is the device's to finish.
     readonly cancel: () => "started" | undefined;
     // Stops the wait's timer, for shutdown and tests.
@@ -54,6 +60,36 @@ type Held = Omit<EnvironmentRebuildWait, "waitingOn">;
 const told = <T>(next: T): T => {
     publishRuntimeChange("environment");
     return next;
+};
+
+// A device's flow read to its end: whether it ended in words (a result or a refusal) rather than just stopping, and the
+// refusal's own words when it was one.
+const followed = async (lines: AsyncIterable<DeviceFlowLine>): Promise<{ readonly answered: boolean; readonly failure?: string | undefined }> => {
+    let answered = false;
+    let failure: string | undefined;
+    try {
+        for await (const line of lines) {
+            answered ||= line.kind !== "line";
+            failure = line.kind === "error" ? line.message : failure;
+        }
+    } catch (error) {
+        return { answered: true, failure: errorMessage(error) };
+    }
+    return { answered, failure };
+};
+
+// The live apply's hand-over: nothing restarts, so nothing waits for the agents and no boot is asked to resume anything.
+// Its stream ends in words either way; one that just stops is a lost device, said as such. What the wait becomes:
+// nothing once applied, the failure in the device's words otherwise.
+const applyLive = async (deps: RebuildWhenIdleDeps, request: Held, slug: string): Promise<Held | undefined> => {
+    deps.logger.info({ host: request.host, hash: request.hash }, "apply now: the device puts the approved environment into this sandbox without a restart");
+    const { answered, failure } = await followed(deps.relay(request.host, { op: "apply", slug, hash: request.hash }));
+    const said = answered ? failure : LOST_LIVE;
+    if (said === undefined) {
+        return undefined;
+    }
+    deps.logger.warn({ host: request.host, failure: said }, "apply now: the device did not apply the environment to this sandbox");
+    return { ...request, phase: "failed", message: said };
 };
 
 export const createRebuildWhenIdle = (deps: RebuildWhenIdleDeps): RebuildWhenIdle => {
@@ -76,17 +112,7 @@ export const createRebuildWhenIdle = (deps: RebuildWhenIdleDeps): RebuildWhenIdl
         deps.logger.info({ host: request.host, hash: request.hash }, "rebuild when idle: nothing is in flight, the device rebuilds this sandbox now");
         deps.restartResume.announce?.({ by: "daemon", host: request.host, action: "rebuild", reason: "environment rebuild the owner asked for, started once nothing was in flight" });
         const current = (): boolean => held?.phase === "rebuilding" && held.requestedAt === request.requestedAt;
-        let answered = false;
-        let failure: string | undefined;
-        try {
-            for await (const line of askedRestart(deps.restartResume, now(), deps.relay(request.host, { op: "rebuild", slug, hash: request.hash }))) {
-                answered ||= line.kind !== "line";
-                failure = line.kind === "error" ? line.message : failure;
-            }
-        } catch (error) {
-            answered = true;
-            failure = errorMessage(error);
-        }
+        const { answered, failure } = await followed(askedRestart(deps.restartResume, now(), deps.relay(request.host, { op: "rebuild", slug, hash: request.hash })));
         if (!answered) {
             grace = setTimeout(() => {
                 if (current()) {
@@ -107,6 +133,14 @@ export const createRebuildWhenIdle = (deps: RebuildWhenIdleDeps): RebuildWhenIdl
         held = told({ ...request, phase: "failed", message: failure });
     };
 
+    // A live apply, handed over at once (applyLive); a newer ask meanwhile is the one the card shows.
+    const startLive = async (request: Held, slug: string): Promise<void> => {
+        stopPolling();
+        held = told(request);
+        const next = await applyLive(deps, request, slug);
+        held = held?.requestedAt === request.requestedAt ? told(next) : held;
+    };
+
     // What the wait names (`waitingOn`) as this look last saw it, told when it moves.
     let named = "";
     const check = (): void => {
@@ -121,13 +155,18 @@ export const createRebuildWhenIdle = (deps: RebuildWhenIdleDeps): RebuildWhenIdl
 
     return {
         state: () => (held === undefined ? undefined : { ...held, waitingOn: held.phase === "waiting" ? [...deps.working()] : [] }),
-        ask: async ({ host, hash }) => {
-            if (deps.slug() === undefined) {
+        ask: async ({ host, hash, live }) => {
+            const slug = deps.slug();
+            if (slug === undefined) {
                 return "unnamed";
             }
             // A second ask replaces the first (a newer approved overlay, or another device): one rebuild, of what was
             // asked last. One already with the device finishes; its restart is what this asked for anyway.
             if (held?.phase === "rebuilding") {
+                return undefined;
+            }
+            if (live === true) {
+                void startLive({ host, hash, requestedAt: now(), phase: "rebuilding", live: true }, slug);
                 return undefined;
             }
             held = told({ host, hash, requestedAt: now(), phase: "waiting" });

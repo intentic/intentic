@@ -23,6 +23,8 @@ export type SandboxPowerOp =
     | "update"
     | "prepare"
     | "rebuild"
+    // The approved environment put into the running sandbox; it restarts nothing.
+    | "apply"
     | "rollback"
     | "dev"
     | "resize"
@@ -44,6 +46,7 @@ export const SANDBOX_POWER_DOING = {
     update: "Update",
     prepare: "Prepare an update for",
     rebuild: "Rebuild",
+    apply: "Apply the approved environment to",
     rollback: "Roll back",
     dev: "Update",
     resize: "Restart with new resources",
@@ -93,6 +96,7 @@ const IC_VERBS = new Map<string, SandboxPowerOp>([
     ["update", "update"],
     ["prepare", "prepare"],
     ["rebuild", "rebuild"],
+    ["apply", "apply"],
     ["rollback", "rollback"],
     ["dev", "dev"],
     ["reshape", "resize"],
@@ -206,10 +210,11 @@ interface Aim {
 }
 
 // What `ic sandbox <op>` with these operands does to a running sandbox, and which sandboxes it aims at. The verbs that
-// restart nothing say so: a start, a download, a resource ask saved for the next restart, a backup restored to a folder.
+// restart nothing say so: a start, a download, an environment applied live, a resource ask saved for the next restart, a
+// backup restored to a folder.
 const icAim = (op: SandboxPowerOp, { positionals, flags }: Operands): Aim => {
     const all = flags.has("--all") || flags.has("-a");
-    if (op === "start" || op === "prepare") {
+    if (op === "start" || op === "prepare" || op === "apply") {
         return { stops: false, targets: positionals, all };
     }
     if (op === "resize") {

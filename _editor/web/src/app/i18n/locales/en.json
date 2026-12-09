@@ -3610,7 +3610,7 @@
             "raiseMemory": "Raise to {gib} GiB",
             "refused": "Refused before it ran",
             "trialRefused": "The free trial couldn't answer. Your message is kept",
-            "restartsSandbox": "Restarts sandbox",
+            "noRestart": "No restart",
             "scheduled": "Scheduled",
             "sendNowSpent": "The allowance may still be spent, and refuse it",
             "sendNowTitle": "Send it now instead",
@@ -8650,7 +8650,13 @@
             "updated": "The sandbox's environment is updated",
             "removeManyHeader": "Remove {count} tools from the environment?",
             "removeMany": "{names} leave the recipe. What is already installed stays until this sandbox is next rebuilt, and a request still waiting is dropped. If an agent needs one again, it will have to ask for it again.",
-            "arrivesWithRebuild": "Arrives with the rebuild:"
+            "arrivesWithRebuild": "Arrives with the rebuild:",
+            "applyNow": "Apply now (no restart)",
+            "applyCost": "Builds the change on the device, then puts it into the running sandbox: nothing restarts and no agent is cut off. Programs started afterwards see new environment variables; terminals already open keep theirs.",
+            "applying": "Applying: the device builds the change, then puts it in place. Nothing restarts.",
+            "applyingNow": "Applying the environment",
+            "applyDidntGoThrough": "The apply didn't go through",
+            "applyFailed": "The change didn't go into the running sandbox. Rebuilding still works."
         },
         "environmentContents": {
             "arrivesAfterRebuild": "arrives after rebuild",

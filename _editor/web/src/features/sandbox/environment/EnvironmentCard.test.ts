@@ -107,6 +107,20 @@ jest.mock(`../../capabilities/connect/hosts/HostRecreate.vue`, () => ({
     }),
 }));
 jest.mock(`./rebuild/HostedRebuild.vue`, () => ({ default: defineComponent({ render: () => h(`div`, { "data-executor": `hosted` }) }) }));
+// Whether the approved change can go in without a restart (useLiveApply reads the daemon's verdict and the machine's
+// features); false is every sandbox before live apply, and every change that edits or removes a step.
+const liveOffered = ref(false);
+// allow(editor-module-mock): the live step reads the machines list and the sandbox's rebuild wait off the network; this suite is about where the card draws it, as with HostRecreate above.
+jest.mock(`./rebuild/useLiveApply`, () => ({ useLiveApply: () => ({ offered: liveOffered }) }));
+// allow(editor-module-mock): marked with data-executor like the other executors, so a test sees which rendered without mounting it.
+jest.mock(`./rebuild/LiveApply.vue`, () => ({
+    default: defineComponent({
+        props: { text: { type: Boolean, default: false } },
+        render(): ReturnType<typeof h> {
+            return h(`div`, { "data-executor": `live`, "data-text": String(this.text) });
+        },
+    }),
+}));
 
 const { activeSandboxId } = await import("../../../app/storage/activeSandbox");
 const { default: EnvironmentCard } = await import("./EnvironmentCard.vue");
@@ -130,6 +144,7 @@ const mount = (): HTMLElement => {
 };
 
 afterEach(() => {
+    liveOffered.value = false;
     pending.value = undefined;
     proposal.value = undefined;
     contentsLoading.value = false;
@@ -232,6 +247,34 @@ it(`asks for the decision before the build, and draws the build a tier down whil
     const rebuild = el.querySelector(`[data-executor="host"]`);
     expect(approve?.compareDocumentPosition(rebuild!)).toBe(Node.DOCUMENT_POSITION_FOLLOWING);
     expect(rebuild?.getAttribute(`data-text`)).toBe(`true`);
+});
+
+// A change that only adds steps goes into the running sandbox without a restart where its machine can do that: offered
+// first, with the rebuild kept a tier below it for whoever wants a fresh container anyway.
+it(`offers applying a change live first, the rebuild a tier below it, where the change only adds steps`, () => {
+    pending.value = { content: OVERLAY, hash: `pending` };
+    const before = mount();
+    expect(before.querySelector(`[data-executor="live"]`)).toBeNull();
+    expect(before.querySelector(`[data-executor="host"]`)?.getAttribute(`data-text`)).toBe(`false`);
+    app?.unmount();
+    document.body.innerHTML = ``;
+
+    liveOffered.value = true;
+    const el = mount();
+    const live = el.querySelector(`[data-executor="live"]`);
+    const rebuild = el.querySelector(`[data-executor="host"]`);
+    expect(live?.getAttribute(`data-text`)).toBe(`false`);
+    expect(live?.compareDocumentPosition(rebuild!)).toBe(Node.DOCUMENT_POSITION_FOLLOWING);
+    expect(rebuild?.getAttribute(`data-text`)).toBe(`true`);
+});
+
+it(`never offers a live apply to a hosted sandbox, which the platform rebuilds`, () => {
+    pending.value = { content: OVERLAY, hash: `pending` };
+    liveOffered.value = true;
+    active.value = { id: `sb1`, tier: `owner`, hosted: { region: `iad`, warm: true } };
+    const el = mount();
+    expect(el.querySelector(`[data-executor="live"]`)).toBeNull();
+    expect(el.querySelector(`[data-executor="hosted"]`)).not.toBeNull();
 });
 
 // Both waiting at once is the state the banner's reader sat in: the order is said, not only drawn.

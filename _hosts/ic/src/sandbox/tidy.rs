@@ -27,12 +27,13 @@ const FAMILIES: [&str; 3] = [
     "intentic-sandbox-env-",
 ];
 
-/// The volume families a sandbox's data lives in, the run contract's three and the Windows deploy target's.
-const VOLUME_FAMILIES: [&str; 4] = [
+/// The volume families a sandbox's data lives in, the run contract's three, the Windows deploy target's and its Nix store.
+const VOLUME_FAMILIES: [&str; 5] = [
     "intentic-workspace-",
     "intentic-history-",
     "intentic-docker-",
     "intentic-dind-docker-",
+    crate::sandbox::nix_store::PREFIX,
 ];
 
 /// The sandbox network's prefix (sandboxNames().network).
@@ -452,11 +453,16 @@ pub fn run(dry_run: bool, as_json: bool, auto: bool) -> Result<()> {
         let removable: Vec<&String> = if gone {
             references.iter().map(|(reference, _)| reference).collect()
         } else {
-            let used_ids: Vec<String> = [container_of(slug), parked_of(slug)]
+            let mut used_ids: Vec<String> = [container_of(slug), parked_of(slug)]
                 .iter()
                 .filter_map(|container| docker::inspect(container, "{{.Image}}"))
                 .collect();
             let mut named: Vec<String> = Vec::new();
+            // The build a live apply put into one of them is in use as much as the one it was created from.
+            for applied in crate::sandbox::live_apply::applied::kept(slug) {
+                used_ids.push(applied.image_id);
+                named.push(applied.image);
+            }
             // The record on the sandbox's own volume too: an adopted sandbox's rollback pins are named in its
             // keeper's record.
             for rec in [

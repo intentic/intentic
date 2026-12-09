@@ -175,7 +175,8 @@ const resumes = computed(() => autoResume.value || (offerResume.value && resumeA
 
 // Only a rebuild of an approved overlay waits: an update or a rollback is timed by the owner, on its own card.
 const offerWait = computed(() => props.action === `Rebuild` && props.hash !== undefined && activeAgents.value.length > 0 && idle.supported.value);
-const idleWait = computed(() => (props.action === `Rebuild` ? idle.wait.value : undefined));
+// A live apply (`live`) is the Environment card's own step (LiveApply.vue): it restarts nothing, so nothing here follows it.
+const idleWait = computed(() => (props.action === `Rebuild` && idle.wait.value?.live !== true ? idle.wait.value : undefined));
 // Asking the sandbox to hold a rebuild, or withdrawing it. The wait itself is the sandbox's and reads back off
 // /environment; a refusal is kept beside the swap's own, so the card that comes back still says it.
 const whenIdle = useOperation(() => `sandbox/${props.slug}/swap-when-idle`);

@@ -25,6 +25,7 @@ const MAY_SPELL_A_ROOT = new Set([
     `_tools/scripts/lib/repo-root.sh`, // the shell walker
     `_site/site/public/scripts/connect.sh`, // downloaded and run standalone
     `_site/site/public/scripts/recreate.sh`, // downloaded and run standalone
+    `_sandbox/sandbox/bin/environment-nix.mjs`, // copied alone into /usr/local/bin, no node_modules; runs from the entrypoint before the daemon
     // Copied into a user's project; must stay installable from npm with only its declared dependency.
     `_tools/extension-example/seed/src/notes.ts`,
 ]);

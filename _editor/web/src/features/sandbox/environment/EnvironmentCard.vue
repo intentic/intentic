@@ -13,6 +13,8 @@ import { useTier } from "../../../client/sandbox/useTier";
 import { useSandbox } from "../../../client/sandbox/useSandbox";
 import HostedRebuild from "./rebuild/HostedRebuild.vue";
 import ComposeRebuild from "./rebuild/ComposeRebuild.vue";
+import LiveApply from "./rebuild/LiveApply.vue";
+import { useLiveApply } from "./rebuild/useLiveApply";
 import { rebuildRouteOf } from "./rebuild/rebuildRoute";
 import { REBUILD_ANCHOR } from "./rebuildAnchor";
 import { turnedOffAt } from "./environmentItem";
@@ -230,6 +232,9 @@ const route = computed(() =>
     }),
 );
 
+// Whether the approved change can go into the running sandbox without a restart, offered before the rebuild then.
+const { offered: liveOffered } = useLiveApply(() => slug.value);
+
 // Whether the first row has anything to hold: a proposal to decide, or the rebuild and what stands in for it.
 const step = computed(() => proposal.value !== undefined || route.value !== undefined);
 
@@ -345,17 +350,20 @@ watch(
                     {{ t(`sandbox.environmentCard.buildsWithCheckoutRebuild`) }}
                     <RouterLink :to="here(page.sandboxSettings())" class="font-medium text-link hover:underline">{{ t(`sandbox.environmentCard.sandboxTab`) }}</RouterLink>
                 </p>
-                <!-- `bare`: no paragraph under the button, since its confirmation says what the rebuild costs; the class
-                     puts back the column `bare` drops, so a running log keeps its gap. -->
-                <HostRecreate
-                    v-else-if="route === `device` && pending && slug"
-                    :slug="slug"
-                    :hash="pending.hash"
-                    action="Rebuild"
-                    bare
-                    :text="proposal !== undefined"
-                    class="flex flex-col gap-2"
-                />
+                <!-- Applied live first where it can be (LiveApply.vue: only added steps, a machine that can), the rebuild
+                     a tier below it then. `bare`: no paragraph under the rebuild's button, since its confirmation says
+                     what the rebuild costs; the class puts back the column `bare` drops, so a running log keeps its gap. -->
+                <template v-else-if="route === `device` && pending && slug">
+                    <LiveApply v-if="liveOffered" :slug="slug" :hash="pending.hash" :text="proposal !== undefined" />
+                    <HostRecreate
+                        :slug="slug"
+                        :hash="pending.hash"
+                        action="Rebuild"
+                        bare
+                        :text="proposal !== undefined || liveOffered"
+                        class="flex flex-col gap-2"
+                    />
+                </template>
                 <!-- A container the installer did not start: nothing here can rebuild it, and the recipe is what to take. -->
                 <p v-else-if="route === `elsewhere`" class="text-xs text-content">{{ t(`sandbox.environmentCard.noRebuildHere`) }}</p>
             </div>

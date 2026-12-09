@@ -122,6 +122,10 @@ RUN printf '%s\n' \
         'if [ -n "${INTENTIC_LOGIN_PATH:-}" ]; then PATH="$INTENTIC_LOGIN_PATH"; else PATH="/opt/sandbox/heavy-shims:/usr/local/share/pnpm/bin:/usr/local/cargo/bin:$PATH"; fi' \
         'export PATH' \
         > /etc/profile.d/00-intentic-path.sh \
+# The sandbox's Nix profile on PATH (bin/environment-nix-path.sh, in the commands' COPY below): a login shell after the
+# line above, every zsh (a person's terminal is a non-login zsh) and an interactive bash. Nothing while there is no /nix.
+    && printf '%s\n' '[ -r /usr/local/bin/environment-nix-path.sh ] && . /usr/local/bin/environment-nix-path.sh' \
+        | tee -a /etc/zsh/zshenv /etc/bash.bashrc > /etc/profile.d/50-intentic-nix.sh \
 # The zsh busy-dot hook above, for an interactive bash (one a person starts in a tab): PROMPT_COMMAND says a prompt was
 # reached and PS0 that a command is starting, through the same file, so the dot clears with the prompt rather than at
 # the sampler's next pass. An element of its own in PROMPT_COMMAND survives an rc assigning the variable afresh, the hook
@@ -444,6 +448,8 @@ COPY --chmod=755 \
     _sandbox/sandbox/bin/guardrails \
     _sandbox/sandbox/bin/environment \
     _sandbox/sandbox/bin/environment-apps.mjs \
+    _sandbox/sandbox/bin/environment-nix.mjs \
+    _sandbox/sandbox/bin/environment-nix-path.sh \
     _sandbox/sandbox/bin/needs \
     _sandbox/sandbox/bin/projects \
     _sandbox/sandbox/bin/inbox \

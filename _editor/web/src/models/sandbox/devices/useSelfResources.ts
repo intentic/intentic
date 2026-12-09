@@ -1,6 +1,7 @@
 import { slugOfDaemonUrl } from "@intentic/sandbox-run/slug";
 import { hostRunningSandbox } from "@intentic/sandbox-contract/schemas/devices";
 import { type DeviceSandboxResources, type DeviceSandboxRow, type EngineFacts, type NoticeModel, type ResourcesForm, runningShape } from "@intentic/ui";
+import { liveOnly } from "@intentic/ui/sandbox-resources";
 import { computed, type ComputedRef } from "vue";
 import { t } from "@intentic/ui/i18n";
 import { canSetShape, type ShapeIntent, shapeFlow, shapeSevers, tooOldToSave } from "./shapeFlow";
@@ -40,9 +41,10 @@ export interface SelfResources {
     /** The last reshape's refusal, as the machine said it, until it is put away. */
     readonly failure: ComputedRef<NoticeModel | undefined>;
     /**
-     * Restarts this sandbox onto the shape. Recreates the container, which takes this page's connection down with it —
-     * the caller warns about that beforehand, and `manageDeviceSandbox` reads the dropped stream as the expected
-     * ending rather than a failure. Never throws: a refusal lands in `failure`.
+     * Puts the shape in force now. Memory, CPUs and swap change in the running sandbox; a switch (privileged, GPU), or a
+     * memory cap ic finds too close to what the sandbox uses, recreates the container, which takes this page's
+     * connection down with it — the caller warns about that beforehand, and `manageDeviceSandbox` reads the dropped
+     * stream as the expected ending rather than a failure. Never throws: a refusal lands in `failure`.
      */
     readonly apply: (shape: ResourcesForm) => Promise<void>;
     /**
@@ -104,9 +106,16 @@ export function useSelfResources(): SelfResources {
                               id: `recreate` as const,
                               what,
                               // The reader just pressed Apply: the swap is a fact from the press, though the machine
-                              // takes its time before the sandbox actually goes quiet.
+                              // takes its time before the sandbox actually goes quiet. A change ic makes in the running
+                              // sandbox never goes quiet, and the card goes with the answer; said as that meanwhile.
                               fromPress: true,
-                              quiet: { title: what, detail: t(`ui.sandboxResourcesDialog.applyingRestartsSandboxOnto`) },
+                              quiet: {
+                                  title: what,
+                                  detail:
+                                      `shape` in intent && liveOnly(runningShape(share), intent.shape)
+                                          ? t(`ui.sandboxResourcesDialog.appliesLive`)
+                                          : t(`ui.sandboxResourcesDialog.applyingRestartsSandboxOnto`),
+                              },
                           }
                         : undefined;
                 const settle = restart === undefined ? undefined : expectRestart(restart);

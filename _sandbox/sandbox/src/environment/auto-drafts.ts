@@ -5,6 +5,7 @@ import { escapeRegExp } from "@intentic/base/escape";
 import type { EnvironmentDrift, RuntimeInstall, RuntimeInstallsFile } from "@intentic/sandbox-contract/schemas/environment";
 import { utcDayOf } from "@intentic/sandbox-contract/time/zone";
 import { installLive } from "./drift.js";
+import { nixProvided } from "./nix/nix-profile.js";
 import { statePath } from "../state-paths.js";
 
 // Writes an overlay draft for a runtime install once it earns one; the pipeline downstream (environment.d/, review,
@@ -14,7 +15,9 @@ import { statePath } from "../state-paths.js";
 // - a mechanical template: only ecosystems whose Dockerfile step follows from the package name alone (apt, cargo,
 //   rustup, npm); everything else waits for a person.
 // Keep written drafts frozen so rejection cannot recreate them. An install asked for by name (`explicitAt`, apps/apps.ts) is
-// never drafted here: its own step was proposed when it was asked for, and a second, frozen one would only shadow it.
+// never drafted here: its own step was proposed when it was asked for, and a second, frozen one would only shadow it. Nor
+// is one the sandbox's Nix profile answers (nix/nix-profile.ts): the profile outlives every rebuild already, and a step
+// calling a cargo or rustup only the profile has would fail in an overlay built FROM the image.
 
 export const AUTO_MARKER = "# intentic:auto";
 
@@ -107,7 +110,7 @@ export const synthesizeAutoDrafts = async (deps: WorkspaceFiles, ledger: Runtime
         if (file === undefined || step === undefined || entry.sessions.length < MIN_SESSIONS || entry.declinedAt !== undefined || entry.explicitAt !== undefined) {
             continue;
         }
-        if (named(custom, entry.tool) || named(approved, entry.tool)) {
+        if (named(custom, entry.tool) || named(approved, entry.tool) || (await nixProvided(entry))) {
             continue;
         }
         const path = join(draftsDirPath(deps.workspace.root), file);

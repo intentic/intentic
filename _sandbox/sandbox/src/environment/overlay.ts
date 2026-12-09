@@ -1,12 +1,13 @@
 import { queueOnFile } from "@intentic/base/fs";
 import { isOfficialSandboxImage } from "@intentic/sandbox-contract/policy/overlay-lint";
-import type { Environment } from "@intentic/sandbox-contract/schemas/environment";
+import type { Environment, LiveEnvironment } from "@intentic/sandbox-contract/schemas/environment";
 import { builtFromCheckout, rebuildPending, type SandboxBuild } from "@intentic/sandbox-contract/state/sandbox-build";
 import { sha256Hex } from "@intentic/sandbox-contract/tunnel-ids";
 import type { Services } from "../composition.js";
 import type { Config } from "../env.config.js";
 import { opt } from "../opt.js";
 import { splitBlocks, uniqueBlocks, withoutRepeats } from "./overlay-blocks.js";
+import { liveEnvironmentNow } from "./live/live-environment.js";
 import { privacyPackFragments } from "./privacy-pack.js";
 import { rustCachePackFragments } from "./packs/rust-cache-pack.js";
 import { statePath } from "../state-paths.js";
@@ -41,11 +42,16 @@ export const pinnedBase = (base: string, digest: string): string =>
     base.includes("@") || !/^sha256:[0-9a-f]{64}$/u.test(digest) ? base : `${base}@${digest}`;
 
 // The build this container runs, as the runner stamped it on the container, none of it agent-writable: the one place a
-// SandboxBuild is read off this sandbox, for the Environment card, runner parity and the needs alike.
-export const runningBuild = ({ baseImage, image, baseDigest, environmentHash }: Config["sandbox"]): SandboxBuild => ({
+// SandboxBuild is read off this sandbox, for the Environment card, runner parity and the needs alike. Its overlay is the
+// one a live apply put into it since, when one did (live/live-environment.ts): the files are that build's now. That marker
+// is a file in the container, so it moves only what this sandbox says it runs; what ic builds is ic's own record.
+export const runningBuild = (
+    { baseImage, image, baseDigest, environmentHash }: Config["sandbox"],
+    live: LiveEnvironment | undefined = liveEnvironmentNow(environmentHash),
+): SandboxBuild => ({
     base: baseImage.trim() === "" ? image.trim() : baseImage.trim(),
     ...opt("baseDigest", baseDigest === "" ? undefined : baseDigest),
-    ...opt("overlay", environmentHash === "" ? undefined : environmentHash),
+    ...opt("overlay", live?.hash ?? (environmentHash === "" ? undefined : environmentHash)),
 });
 
 // Composed overlay must extend the official sandbox image; the FROM line is pinned in composeEnvironment, and every

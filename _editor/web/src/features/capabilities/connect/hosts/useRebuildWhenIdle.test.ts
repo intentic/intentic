@@ -82,3 +82,14 @@ it(`re-reads the environment while a rebuild waits or runs, and stops once it is
     await advanceTimersByTimeAsync(10_000);
     expect(refetch).toHaveBeenCalledTimes(2);
 });
+
+// "Apply now (no restart)" rides the same route with `live`, which the sandbox hands to the device at once.
+it(`asks for a live apply by the same route, saying so`, async () => {
+    const idle = use();
+    await idle.ask(`rog`, `approved`, true);
+    expect(sandboxJson).toHaveBeenCalledWith(`/environment/rebuild-when-idle`, {
+        method: `POST`,
+        headers: { "content-type": `application/json` },
+        body: JSON.stringify({ host: `rog`, hash: `approved`, live: true }),
+    });
+});

@@ -3610,7 +3610,7 @@
             "raiseMemory": "Monter à {gib} GiB",
             "refused": "Refusé avant de s’exécuter",
             "trialRefused": "L’essai gratuit n’a pas pu répondre. Votre message est conservé",
-            "restartsSandbox": "Redémarre la sandbox",
+            "noRestart": "Sans redémarrage",
             "scheduled": "Programmé",
             "sendNowSpent": "Le quota peut encore être épuisé et le refuser",
             "sendNowTitle": "L'envoyer maintenant",
@@ -8650,7 +8650,13 @@
             "updated": "L'environnement du sandbox est à jour",
             "removeManyHeader": "Retirer {count} outils de l'environnement ?",
             "removeMany": "{names} quittent la recette. Ce qui est déjà installé reste jusqu'à la prochaine reconstruction de ce sandbox, et une demande encore en attente est abandonnée. Si un agent en a de nouveau besoin, il devra le redemander.",
-            "arrivesWithRebuild": "Arrive avec la reconstruction :"
+            "arrivesWithRebuild": "Arrive avec la reconstruction :",
+            "applyNow": "Appliquer maintenant (sans redémarrage)",
+            "applyCost": "L'appareil construit la modification puis la met en place dans le sandbox en cours d'exécution : rien ne redémarre et aucun agent n'est interrompu. Les programmes lancés ensuite voient les nouvelles variables d'environnement ; les terminaux déjà ouverts gardent les leurs.",
+            "applying": "Application en cours : l'appareil construit la modification puis la met en place. Rien ne redémarre.",
+            "applyingNow": "Application de l'environnement",
+            "applyDidntGoThrough": "L'application n'a pas abouti",
+            "applyFailed": "La modification n'est pas entrée dans le sandbox en cours d'exécution. La reconstruction fonctionne toujours."
         },
         "environmentContents": {
             "arrivesAfterRebuild": "arrive après la reconstruction",

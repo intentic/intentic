@@ -84,9 +84,10 @@ const recreate = async (slug: string, hash: string | undefined, rollback: boolea
 /** A recreate's tile put away, from either face (useDevice.ts starts it in the main window, which runs them). */
 export const answerRecreates = (): void => answering(`recreate`, (act, asked) => (act === `dismiss` ? clearProcess(asked.id) : undefined));
 
-// The form's whole share through `ic sandbox shape`: applied now (the same recreate, a different share; reported as
-// `mode: "reshape"` so restart-counting funnels include it), or saved for the next restart through ic, or forgotten
-// (`save` with none), neither of which restarts anything.
+// The form's whole share through `ic sandbox shape`: applied now (memory, CPUs and swap in the running sandbox with no
+// restart, a switch by the same recreate with a different share; reported as `mode: "reshape"` so restart-counting
+// funnels include it), or saved for the next restart through ic, or forgotten (`save` with none), neither of which
+// restarts anything.
 const resize = async (slug: string, form: ResourcesForm | undefined, when: `now` | `nextRestart`): Promise<void> => {
     const startedAt = Date.now();
     const mode = when === `now` ? `reshape` : `save-shape`;
@@ -95,8 +96,8 @@ const resize = async (slug: string, form: ResourcesForm | undefined, when: `now`
     track(`desktop_recreate_finished`, { mode, source: `manager`, ...finished(RUN_OF.resources(slug), failure, startedAt) });
 };
 
-// Apply restarts onto the form's share now; Save has ic keep it for the next restart (none: forget what is saved). The
-// listing is ic's, so a saved share is what the form opens on.
+// Apply takes the form's share now (live, or a restart onto it); Save has ic keep it for the next restart (none: forget
+// what is saved). The listing is ic's, so a saved share is what the form opens on.
 const resizeWith = async (form: ResourcesForm | undefined, when: `now` | `nextRestart`): Promise<void> => {
     const slug = resizing.value === undefined ? undefined : slugOf(resizing.value);
     resizing.value = undefined;

@@ -150,6 +150,10 @@ test("each swap builds the argv ic actually takes", () => {
     expect(icSwapArgs("update", "work", undefined)).toEqual(["sandbox", "update", "work"]);
     expect(icSwapArgs("rollback", "work", undefined)).toEqual(["sandbox", "rollback", "work"]);
     expect(icSwapArgs("rebuild", "work", "deadbeef")).toEqual(["sandbox", "rebuild", "work", "deadbeef"]);
+    // A live apply takes the same trust anchor in the same place, and refuses to go without it.
+    expect(icSwapArgs("apply", "work", "deadbeef")).toEqual(["sandbox", "apply", "work", "deadbeef"]);
+    expect(() => icSwapArgs("apply", "work", undefined)).toThrow(/"hash" is required to apply/);
+    expect(() => icSwapArgs("apply", "work", undefined, "1.4.1")).toThrow(/only a rollback takes/);
     // `prepare` is the one that must never reach `update`: it exists precisely because it does not restart the
     // sandbox, and a verb that slipped would recreate a container someone was told nothing about.
     expect(icSwapArgs("prepare", "work", undefined)).toEqual(["sandbox", "prepare", "work"]);
@@ -358,6 +362,8 @@ test("takes the features a current ic says it has, the words this agent knows, a
     expect(icFeaturesFrom('note\n{"features":["sleep","teleport"]}\n')).toEqual(["sleep"]);
     // (2026-10-27) `egress` is advertised only on ic's own word: no help flag stands for it.
     expect(icFeaturesFrom('{"features":["sleep","egress"]}')).toEqual(["sleep", "egress"]);
+    // An ic that can put an approved environment into a running sandbox says so; this agent carries it as `apply`.
+    expect(icFeaturesFrom('{"features":["live-apply"]}')).toEqual(["live-apply"]);
     expect(featuresFrom("Usage: ic sandbox shape [OPTIONS] <SLUG>\n      --set <SHAPE>", "--to", "--auto", "--idle")).not.toContain("egress");
     // An ic from before the verb answers with clap's usage error, which is no list.
     expect(icFeaturesFrom("error: unrecognized subcommand 'features'\n")).toBeUndefined();
@@ -515,6 +521,12 @@ test("a machine with no home still tries the rest", () => {
 
 test("swapping is refused by the sandboxes switch, like managing", async () => {
     await expect(swapSandbox("update", "work", undefined, grantWith("agent", { sandboxes: "off" }), () => {})).rejects.toThrow(/Manage sandboxes on this device/);
+});
+
+test("a live apply says nothing restarted, and what the processes already running keep", () => {
+    expect(swapResult("apply", "work", "intentic: Applied the approved environment to work without a restart")).toMatch(
+        /^Applied the approved environment to sandbox "work" without a restart\. .*terminals already open keep/,
+    );
 });
 
 test("an update that found the current image reports no restart", () => {

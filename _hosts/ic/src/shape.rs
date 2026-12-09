@@ -40,8 +40,11 @@ pub struct Ask {
 }
 
 /// The env var a container carries the owner's swap ask in (`<n>g`), and the file ic writes into a running container when
-/// the swap alone is changed now (`{"swapGib": n}`, wins over the env var; on the container's own filesystem, so a
-/// recreate starts without it and carries the value in the env var instead). Named once, in the sandbox's
+/// its shape is changed now without a restart (`{"swapGib": n}`, wins over the env var; on the container's own
+/// filesystem, so a recreate starts without it and carries the values in the env vars instead). Beside the swap, which the
+/// sandbox reads, it carries ic's own keys: `default` (the swap is the default, not the owner's number) and, since
+/// 2026-12-09, `memoryGib` and `cpus` (the caps `docker update` put on the container, number or null for the default),
+/// which only ic reads, since the sandbox reads its cap off its own cgroup. Named once, in the sandbox's
 /// system/resources/memory-records.ts (SWAP_ENV, WORKLOAD_BOUNDS_OVERRIDE): these are copies, ic cannot import it.
 pub const SWAP_ENV: &str = "SANDBOX_SWAP";
 pub const WORKLOAD_BOUNDS_OVERRIDE: &str = "/run/intentic/workload-bounds.json";
@@ -70,7 +73,26 @@ pub fn gib_of(spelled: &str) -> Option<u64> {
 /// recreate applies rather than the one the old container was made with (the contract keeps each name's first
 /// occurrence, so leaving the old one in would win over an appended new one). Pure.
 pub fn with_swap_env(env_nul: &[u8], swap: Option<&str>) -> Vec<u8> {
-    let prefix = format!("{SWAP_ENV}=");
+    with_env_value(env_nul, SWAP_ENV, swap)
+}
+
+/// The env var a container carries the owner's memory cap in (`12g`), and the one for the CPUs (`4`): the run contract's
+/// own names, replayed by every recreate.
+pub const MEMORY_ENV: &str = "SANDBOX_MEMORY";
+pub const CPUS_ENV: &str = "SANDBOX_CPUS";
+
+/// A NUL-framed env with the two caps set to `shape`'s, the way [`with_swap_env`] sets the swap: what a recreate (or a
+/// replace) hands the contract when a live reshape moved the caps on the running container (`docker update`, which
+/// changes no env var), so the new container is made with the caps the old one ran with rather than the ones it was
+/// made with. A cap left to the default is no variable at all, which the contract reads as "derive it". Pure.
+pub fn with_caps_env(env_nul: &[u8], shape: &Shape) -> Vec<u8> {
+    let env = with_env_value(env_nul, MEMORY_ENV, shape.memory.as_deref());
+    with_env_value(&env, CPUS_ENV, shape.cpus.as_deref())
+}
+
+/// A NUL-framed env with every `name=` pair dropped and `name=value` appended when there is a value. Pure.
+fn with_env_value(env_nul: &[u8], name: &str, value: Option<&str>) -> Vec<u8> {
+    let prefix = format!("{name}=");
     let mut out: Vec<u8> = Vec::with_capacity(env_nul.len() + 24);
     for pair in env_nul.split(|byte| *byte == 0) {
         if pair.is_empty() || pair.starts_with(prefix.as_bytes()) {
@@ -79,8 +101,8 @@ pub fn with_swap_env(env_nul: &[u8], swap: Option<&str>) -> Vec<u8> {
         out.extend_from_slice(pair);
         out.push(0);
     }
-    if let Some(swap) = swap.map(str::trim).filter(|swap| !swap.is_empty()) {
-        out.extend_from_slice(format!("{SWAP_ENV}={swap}").as_bytes());
+    if let Some(value) = value.map(str::trim).filter(|value| !value.is_empty()) {
+        out.extend_from_slice(format!("{name}={value}").as_bytes());
         out.push(0);
     }
     out
@@ -174,15 +196,27 @@ impl Ask {
             && self.swap.is_none()
     }
 
-    /// Whether the ask names the swap and nothing else.
-    pub fn swap_only(&self) -> bool {
-        self.swap.is_some()
-            && Ask {
-                swap: None,
-                ..self.clone()
-            }
-            .is_empty()
+    /// Whether the ask names privileged or GPUs, which only a new container can change. An ask that names neither may
+    /// be applied to a running sandbox without a restart (`Shape::change_to`), whatever else it names.
+    pub fn names_a_switch(&self) -> bool {
+        self.privileged.is_some() || self.gpus.is_some()
     }
+}
+
+/// How a change of shape reaches a sandbox that RUNS (`--when now`). A number the kernel takes at once is changed in the
+/// running container; only what docker fixes when it creates a container needs a new one.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum Change {
+    /// The swap alone (2026-11-05): the override file the sandbox reads its bounds from and its workload leaf's own
+    /// bound, no restart (desired.rs `live_swap`).
+    Swap,
+    /// The memory cap or the CPUs, with or without the swap (2026-12-09): `docker update` on the running container, then
+    /// the same override and leaf, no restart (desired.rs `live_caps`). It falls back to a restart, saying why, when the
+    /// container cannot take it while running (a cap below what it uses now, a refusal).
+    Caps,
+    /// Privileged or GPUs moved, which docker sets only when it creates a container; or nothing moved at all, where
+    /// `--when now` has always meant "restart onto it". The container is recreated onto the shape.
+    Restart,
 }
 
 // The directive tokens the two switches stand for, in the contract's single-token spelling
@@ -213,8 +247,8 @@ impl Shape {
         let runtime = value("SANDBOX_RUNTIME").unwrap_or_default();
         let has = |token: &str| runtime.split_whitespace().any(|have| have == token);
         Shape {
-            memory: cap(value("SANDBOX_MEMORY").as_deref()),
-            cpus: cap(value("SANDBOX_CPUS").as_deref()),
+            memory: cap(value(MEMORY_ENV).as_deref()),
+            cpus: cap(value(CPUS_ENV).as_deref()),
             privileged: has(PRIVILEGED_TOKEN),
             gpus: has(GPUS_TOKEN),
             swap: cap(value(SWAP_ENV).as_deref()),
@@ -236,16 +270,31 @@ impl Shape {
         }
     }
 
-    /// Whether `other` differs from this shape in the swap and in nothing else.
-    pub fn differs_only_in_swap(&self, other: &Shape) -> bool {
-        self.swap != other.swap
-            && Shape {
-                swap: None,
-                ..self.clone()
-            } == Shape {
-                swap: None,
-                ..other.clone()
-            }
+    /// The caps a live reshape put on the running container (`docker update`, desired.rs `live_caps`), which changes no
+    /// env var either: each None when no live reshape named it, `Some(None)` for the default, `Some(Some(n))` for the
+    /// owner's own whole GiB or cores.
+    pub fn with_live_caps(self, memory: Option<Option<u64>>, cpus: Option<Option<u64>>) -> Shape {
+        let spelled = |live: Option<Option<u64>>, unit: &str, kept: Option<String>| match live {
+            Some(Some(n)) if n >= 1 => Some(format!("{n}{unit}")),
+            Some(None) => None,
+            _ => kept,
+        };
+        Shape {
+            memory: spelled(memory, "g", self.memory),
+            cpus: spelled(cpus, "", self.cpus),
+            ..self
+        }
+    }
+
+    /// How a RUNNING sandbox reaches `target` from this shape. Pure.
+    pub fn change_to(&self, target: &Shape) -> Change {
+        if self == target || self.privileged != target.privileged || self.gpus != target.gpus {
+            Change::Restart
+        } else if self.memory == target.memory && self.cpus == target.cpus {
+            Change::Swap
+        } else {
+            Change::Caps
+        }
     }
 
     /// This shape with `ask` laid over it: a field the ask names wins, a field it leaves stays.
@@ -600,10 +649,14 @@ mod tests {
                 ..Ask::default()
             }
         );
-        assert!(Ask::from_fields(&["swapGib=2"]).unwrap().swap_only());
-        assert!(!Ask::from_fields(&["swapGib=2", "cpus=4"])
+        assert!(
+            !Ask::from_fields(&["swapGib=2", "cpus=4", "memoryGib=null"])
+                .unwrap()
+                .names_a_switch()
+        );
+        assert!(Ask::from_fields(&["swapGib=2", "gpu=false"])
             .unwrap()
-            .swap_only());
+            .names_a_switch());
         assert_eq!(
             Ask::from_fields(&["cpus=4"]).unwrap(),
             Ask {
@@ -695,20 +748,52 @@ mod tests {
         assert!(swap_stamp(&line(&[]), Some(" ")).is_empty());
     }
 
+    /* WHICH CHANGES A RUNNING SANDBOX TAKES WITHOUT A RESTART (2026-12-09). */
     #[test]
-    fn a_swap_alone_is_told_apart_from_a_change_that_needs_a_restart() {
+    fn memory_and_cpus_go_live_with_or_without_the_swap_and_only_the_switches_restart() {
         let running = shape(Some("12g"), None, false, false);
-        let swapped = Shape {
-            swap: Some("4g".into()),
-            ..running.clone()
+        let with = |change: fn(&mut Shape)| {
+            let mut target = running.clone();
+            change(&mut target);
+            target
         };
-        assert!(running.differs_only_in_swap(&swapped));
-        assert!(!running.differs_only_in_swap(&running));
-        let resized = Shape {
-            memory: Some("16g".into()),
-            ..swapped.clone()
-        };
-        assert!(!running.differs_only_in_swap(&resized));
+        // The swap alone, as since 2026-11-05.
+        assert_eq!(
+            running.change_to(&with(|t| t.swap = Some("4g".into()))),
+            Change::Swap
+        );
+        // The memory alone, the CPUs alone, both with the swap, and a cap set back to the default: docker update.
+        for target in [
+            with(|t| t.memory = Some("16g".into())),
+            with(|t| t.memory = Some("8g".into())),
+            with(|t| t.cpus = Some("4".into())),
+            with(|t| t.memory = None),
+            with(|t| {
+                t.memory = Some("16g".into());
+                t.cpus = Some("4".into());
+                t.swap = Some("2g".into());
+            }),
+        ] {
+            assert_eq!(running.change_to(&target), Change::Caps, "{target:?}");
+        }
+        // A switch is docker's to set when it creates a container, so an ask that moves one restarts, caps and all.
+        for target in [
+            with(|t| t.privileged = true),
+            with(|t| t.gpus = true),
+            with(|t| {
+                t.memory = Some("16g".into());
+                t.gpus = true;
+            }),
+            with(|t| {
+                t.cpus = Some("4".into());
+                t.swap = Some("2g".into());
+                t.privileged = true;
+            }),
+        ] {
+            assert_eq!(running.change_to(&target), Change::Restart, "{target:?}");
+        }
+        // Nothing moved: `--when now` restarts onto it, as it always has.
+        assert_eq!(running.change_to(&running), Change::Restart);
         for bad in ["4", "0g", "1.5g", "4G"] {
             assert!(
                 Shape {
@@ -720,5 +805,46 @@ mod tests {
                 "{bad}"
             );
         }
+    }
+
+    #[test]
+    fn the_caps_a_live_reshape_left_win_over_the_env_the_container_was_made_with() {
+        let made = Shape::from_env(&["SANDBOX_MEMORY=12g", "SANDBOX_CPUS=4", "SANDBOX_SWAP=2g"]);
+        // No live reshape named them: the env stands.
+        assert_eq!(made.clone().with_live_caps(None, None), made);
+        // Changed live: the owner's numbers, and the default as the default rather than a number.
+        let live = made.clone().with_live_caps(Some(Some(16)), Some(None));
+        assert_eq!(live.memory.as_deref(), Some("16g"));
+        assert_eq!(live.cpus, None);
+        assert_eq!(live.swap.as_deref(), Some("2g"));
+        assert_eq!(
+            made.clone()
+                .with_live_caps(None, Some(Some(8)))
+                .cpus
+                .as_deref(),
+            Some("8")
+        );
+        // A zero is no ask anyone could have made; the env stands.
+        assert_eq!(made.clone().with_live_caps(Some(Some(0)), None), made);
+    }
+
+    #[test]
+    fn a_recreate_after_a_live_resize_hands_the_contract_the_caps_in_force() {
+        let env =
+            b"SANDBOX_MEMORY=12g\0SANDBOX_CPUS=4\0SANDBOX_SWAP=2g\0HOST_SSH_KEY=a\nb\0".to_vec();
+        let resized = Shape {
+            memory: Some("16g".into()),
+            cpus: None,
+            swap: Some("2g".into()),
+            ..Shape::default()
+        };
+        assert_eq!(
+            with_caps_env(&env, &resized),
+            b"SANDBOX_SWAP=2g\0HOST_SSH_KEY=a\nb\0SANDBOX_MEMORY=16g\0".to_vec()
+        );
+        // A default memory is no variable at all, which the contract derives from the machine.
+        let defaults = with_caps_env(&env, &Shape::default());
+        assert!(!String::from_utf8_lossy(&defaults).contains("SANDBOX_MEMORY"));
+        assert!(!String::from_utf8_lossy(&defaults).contains("SANDBOX_CPUS"));
     }
 }

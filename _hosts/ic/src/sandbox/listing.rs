@@ -340,6 +340,12 @@ fn with_swap_bounds(
                 "swapGib".into(),
                 live.ask().map_or(Value::Null, |gib| json!(gib)),
             );
+            // The caps a live resize put on the container (2026-12-09), which its env does not name.
+            for (field, cap) in [("memoryGib", live.memory), ("cpus", live.cpus)] {
+                if let Some(cap) = cap {
+                    shape.insert(field.into(), cap.map_or(Value::Null, |n| json!(n)));
+                }
+            }
         }
     }
     listed
@@ -562,6 +568,18 @@ mod tests {
         assert!(out[2]["resources"].get("swapMaxBytes").is_none());
         // Set back to the default live: listed as the default, over the number its env still names.
         assert_eq!(out[3]["resources"]["shape"]["swapGib"], Value::Null);
+        // Resized live (2026-12-09): the caps the override names win over the env's, one it does not name stays.
+        let listed = json!([{ "container": "intentic-sandbox-e", "running": true,
+            "resources": { "shape": { "memoryGib": 12, "cpus": 4, "swapGib": null } } }]);
+        readings.insert(
+            "intentic-sandbox-e".into(),
+            parse_reading("root=max\nworkload=4294967296\noverride={\"swapGib\":4,\"default\":true,\"memoryGib\":16,\"cpus\":null}\n"),
+        );
+        let out = with_swap_bounds(listed, &readings);
+        assert_eq!(
+            out[0]["resources"]["shape"],
+            json!({ "memoryGib": 16, "cpus": null, "swapGib": null })
+        );
     }
 
     #[test]

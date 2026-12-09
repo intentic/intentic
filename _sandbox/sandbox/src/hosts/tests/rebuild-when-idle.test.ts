@@ -158,3 +158,42 @@ test("a sandbox no device knows by name cannot be asked to rebuild itself", asyn
     expect(await rebuild.ask({ host: "rog", hash: "approved" })).toBe("unnamed");
     expect(rebuild.state()).toBeUndefined();
 });
+
+// "Apply now (no restart)": the change goes into the running container, which cuts nobody, so it is handed to the
+// device at once whoever is mid-turn, and the next boot is asked nothing.
+test("a live apply is handed to the device at once, agents mid-turn or not, and asks nothing of the next boot", async () => {
+    busy = ["LEDGERLY"];
+    answer = [{ kind: "line", text: "putting layer 1/1 in place" }, { kind: "result", message: "Applied the approved environment" }];
+    const apply = make();
+    expect(await apply.ask({ host: "rog", hash: "approved", live: true })).toBeUndefined();
+    await tick();
+    expect(relayed).toEqual([{ host: "rog", flow: { op: "apply", slug: "work", hash: "approved" } }]);
+    expect(asks).toEqual([]);
+    expect(apply.state()).toBeUndefined();
+});
+
+test("a refused live apply says the device's words, marked live, until dismissed", async () => {
+    answer = [{ kind: "error", message: "Nothing changed: this change cannot go into the running sandbox." }];
+    const apply = make();
+    await apply.ask({ host: "rog", hash: "approved", live: true });
+    await tick();
+    expect(apply.state()).toEqual({
+        host: "rog",
+        hash: "approved",
+        requestedAt: 1_000,
+        phase: "failed",
+        live: true,
+        message: "Nothing changed: this change cannot go into the running sandbox.",
+        waitingOn: [],
+    });
+    expect(apply.cancel()).toBeUndefined();
+    expect(apply.state()).toBeUndefined();
+});
+
+test("a live apply whose stream just stops is a lost device at once: nothing restarts to explain it", async () => {
+    answer = [{ kind: "line", text: "building" }];
+    const apply = make();
+    await apply.ask({ host: "rog", hash: "approved", live: true });
+    await tick();
+    expect(apply.state()).toMatchObject({ phase: "failed", live: true, message: expect.stringContaining("during the apply") });
+});

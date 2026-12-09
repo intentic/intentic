@@ -182,6 +182,7 @@ pub fn slug_bytes(sizes: &[(String, u64)], slug: &str) -> u64 {
         "intentic-history-",
         "intentic-docker-",
         "intentic-dind-docker-",
+        crate::sandbox::nix_store::PREFIX,
     ]
     .iter()
     .map(|family| format!("{family}{slug}"))

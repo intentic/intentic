@@ -13,6 +13,7 @@ import type { RebuildWhenIdle } from "../hosts/idle/rebuild-when-idle.js";
 import { createDevSwapWhenIdle, type DevSwapWhenIdle } from "../hosts/idle/dev-swap-when-idle.js";
 import { runDeviceCommand } from "../hosts/device-commands.js";
 import { readEnvironmentContents } from "./contents.js";
+import { liveApplyAgainst, liveApplyOf } from "./live/live-apply.js";
 import { approveEnvironment, decideRuntimeInstall, readEnvironment, rejectEnvironment, removeFromEnvironment } from "./environment.js";
 import { clearVersionCache } from "./version-probe.js";
 import { defineRawRoutes } from "../http/raw-route-server.js";
@@ -37,6 +38,11 @@ const environmentReader =
     (services: Services, waiter: RebuildWhenIdle, swapWaiter: DevSwapWhenIdle) =>
     async (): Promise<Environment> => {
         const environment: Environment = { ...(await readEnvironment(services)), waitsForAgents: true };
+        // Whether the approved overlay waiting for a rebuild could go in without a restart (live/live-apply.ts).
+        const live = await liveApplyAgainst(services, environment.approved);
+        if (live !== undefined) {
+            environment.liveApply = live;
+        }
         const wait = waiter.state();
         if (wait !== undefined) {
             environment.rebuildWhenIdle = wait;
@@ -146,6 +152,11 @@ const createEnvironmentRoutes = (services: Services, waiter: RebuildWhenIdle, en
             const body = EnvironmentRebuildWhenIdleSchema.safeParse(await c.req.json().catch(() => undefined));
             if (!body.success) {
                 return c.json({ error: "host and hash required" }, 400);
+            }
+            // Applied live only when the overlays say it can be (the device's ic still has the last word).
+            const live = body.data.live === true ? await liveApplyOf(services) : undefined;
+            if (body.data.live === true && live?.eligible !== true) {
+                return c.json({ error: live?.reason ?? "nothing waits to be applied" }, 409);
             }
             if ((await waiter.ask(body.data)) === "unnamed") {
                 return c.json({ error: "this sandbox has no name a device could rebuild it by" }, 409);

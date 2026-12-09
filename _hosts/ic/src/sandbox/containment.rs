@@ -16,8 +16,8 @@ container's swap is not evidence of anything here. What is: the kernel's own fil
 /sys/fs/cgroup/memory.swap.max at its root and /sys/fs/cgroup/workload/memory.swap.max at the leaf every process but the
 daemon and netd runs in, which the sandbox bounds itself whatever the engine does (the sandbox's
 system/resources/memory-records.ts owns those bounds). This module reads them for `ic sandbox list --json` and `ic sandbox
-doctor`, changes the leaf's swap live when that is all the owner changed, and says after a launch when the engine
-ignored the bound it was handed. */
+doctor`, writes the shape a live reshape puts in force into the running sandbox (the swap alone, or the caps docker was
+just updated to, resize.rs), and says after a launch when the engine ignored the bound it was handed. */
 
 const GIB: u64 = 1024 * 1024 * 1024;
 
@@ -64,16 +64,28 @@ impl Bound {
 /// whether the owner asked for the default rather than a number. The sandbox reads only `swapGib` (it needs the number);
 /// the marker is ic's, so that a swap set back to the default reads back as the default and a later change of the cap
 /// moves it, instead of the number the default happened to come to being pinned as the owner's ask.
+///
+/// (2026-12-09) And the two caps, as the owner asked them, which a live reshape put on the container with `docker
+/// update`: the container's env still names the ones it was made with, so this is where every later read of the shape
+/// it runs with finds them, and where a recreate takes them from to make the next container with them. Each is None in
+/// a file that does not name it (an older ic's, or one only the swap was written by), `Some(None)` for the default.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub struct Live {
     pub gib: u64,
     pub default: bool,
+    pub memory: Option<Option<u64>>,
+    pub cpus: Option<Option<u64>>,
 }
 
 impl Live {
     /// The owner's ask it stands for: None for the default, the number otherwise.
     pub fn ask(self) -> Option<u64> {
         (!self.default).then_some(self.gib)
+    }
+
+    /// Whether the file names the caps, which then win over the container's env.
+    pub fn names_caps(self) -> bool {
+        self.memory.is_some() || self.cpus.is_some()
     }
 }
 
@@ -104,15 +116,36 @@ fn field<'a>(text: &'a str, name: &str) -> Option<&'a str> {
         .find_map(|line| line.trim_end_matches('\r').strip_prefix(prefix.as_str()))
 }
 
-/// `{"swapGib": n}` (with ic's `"default": true` beside it when the default was asked) read back; None for anything else
-/// (a file torn mid-write, a hand edit). Pure.
+/// `{"swapGib": n}` (with ic's `"default": true` beside it when the default was asked, and its `memoryGib` and `cpus`)
+/// read back; None for anything else (a file torn mid-write, a hand edit). A cap that is neither a whole number above
+/// zero nor null reads as not named. Pure.
 pub fn override_live(text: &str) -> Option<Live> {
     let value = serde_json::from_str::<Value>(text.trim()).ok()?;
     let gib = value.get("swapGib")?.as_u64().filter(|gib| *gib >= 1)?;
+    let cap = |name: &str| match value.get(name)? {
+        Value::Null => Some(None),
+        number => number.as_u64().filter(|n| *n >= 1).map(Some),
+    };
     Some(Live {
         gib,
         default: value.get("default").and_then(Value::as_bool) == Some(true),
+        memory: cap("memoryGib"),
+        cpus: cap("cpus"),
     })
+}
+
+/// The override file for `target` with `gib` of swap in force: the swap the sandbox reads, the default marker when the
+/// swap is the default, and both caps in the contract's own spelling (whole numbers, null for the default). Every live
+/// write names the whole shape, so a later swap-alone change keeps the caps an earlier live resize put in force. Pure.
+pub fn override_json(target: &Shape, gib: u64) -> String {
+    let shape = target.to_json();
+    let mut doc = json!({ "swapGib": gib });
+    if target.swap.is_none() {
+        doc["default"] = json!(true);
+    }
+    doc["memoryGib"] = shape["memoryGib"].clone();
+    doc["cpus"] = shape["cpus"].clone();
+    doc.to_string()
 }
 
 /// The bounds script's answer, read. Pure.
@@ -167,9 +200,9 @@ pub fn listed_fields(reading: &Reading) -> Vec<(&'static str, Value)> {
     fields
 }
 
-/// The swap a live reshape left in `container` (works on a stopped container too: the file is on its own filesystem,
-/// which `docker cp` reads either way). None when there is none.
-pub fn live_swap(container: &str) -> Option<Live> {
+/// What a live reshape left in `container`, its swap and, since 2026-12-09, its caps (works on a stopped container too:
+/// the file is on its own filesystem, which `docker cp` reads either way). None when there is none.
+pub fn live_override(container: &str) -> Option<Live> {
     let dir = tempfile::tempdir().ok()?;
     let path = dir.path().join("workload-bounds.json");
     if docker::cp_out(container, shape::WORKLOAD_BOUNDS_OVERRIDE, &path).is_some() {
@@ -191,22 +224,113 @@ pub enum Leaf {
     Refused,
 }
 
+/// A memory cap `docker update` just moved, in bytes: what the sandbox's own bounds inside are worked out from.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub struct Resized {
+    pub from: u64,
+    pub to: u64,
+}
+
+/// The workload leaf's memory.max for a sandbox cap of `cap` bytes: the cap less the daemon's reserve (a quarter of the
+/// cap, at most 3.5 GiB), down to a MiB. A copy of `workloadMemoryMax` in the sandbox's system/resources/memory-records.ts
+/// (and of the entrypoint's shell copy), which ic cannot import; the sandbox's keeper (daemon-cgroup.ts) writes its own
+/// value each minute, so a copy that drifted would be corrected within one, never kept. Pure.
+pub fn workload_memory_max(cap: u64) -> u64 {
+    const MIB: u64 = 1024 * 1024;
+    let reserve = (cap / 4).min(3584 * MIB);
+    (cap - reserve) / MIB * MIB
+}
+
 /// The script a live reshape runs in the container: the override first (what the daemon and every later read take as
 /// the swap now), written whole and renamed so a reader never sees half of it, then the leaf's own bound. Its answer
 /// is one `override=` and one `leaf=` line.
-fn live_script(json_text: &str, bytes: u64) -> String {
+///
+/// After a resize it also moves, silently on refusal as the entrypoint does, the two bounds the sandbox derived from its
+/// old cap: the workload leaf's wall (the keeper would in a minute; written now, a raise is usable at once), and the
+/// memory.high brake the entrypoint put at INTENTIC_MEMORY_HIGH_PERCENT (90) of the cap, only where it still holds the
+/// entrypoint's own value for the old cap (an operator's value, or none, stays). Left at the old cap's 90%, the brake
+/// would throttle a sandbox given more memory at the size it had. Most engines refuse that write anyway (a cgroup
+/// namespace's root is not the container's to set under nsdelegate), and the brake stays `max` there, as it booted.
+fn live_script(json_text: &str, bytes: u64, resized: Option<Resized>) -> String {
     let file = shape::WORKLOAD_BOUNDS_OVERRIDE;
     let dir = file
         .rsplit_once('/')
         .map_or("/run/intentic", |(dir, _)| dir);
+    let bounds = match resized {
+        None => String::new(),
+        Some(Resized { from, to }) => format!(
+            "; {{ printf '%s' {wall} > /sys/fs/cgroup/workload/memory.max; }} 2>/dev/null; \
+             pct=\"${{INTENTIC_MEMORY_HIGH_PERCENT:-90}}\"; case \"$pct\" in '' | *[!0-9]*) pct=0 ;; esac; \
+             machine=$(sed -n 's/^MemTotal: *\\([0-9][0-9]*\\) kB$/\\1/p' /proc/meminfo 2>/dev/null); \
+             brake() {{ c=$1; if [ -n \"$machine\" ] && [ \"$c\" -gt $((machine * 1024)) ]; then c=$((machine * 1024)); fi; echo $((c / 100 * pct)); }}; \
+             if [ \"$pct\" -gt 0 ] && [ \"$(cat /sys/fs/cgroup/memory.high 2>/dev/null)\" = \"$(brake {from})\" ]; then \
+               {{ printf '%s' \"$(brake {to})\" > /sys/fs/cgroup/memory.high; }} 2>/dev/null; fi",
+            wall = workload_memory_max(to)
+        ),
+    };
     format!(
         "if mkdir -p {dir} && printf '%s' '{json_text}' > {file}.tmp && mv -f {file}.tmp {file}; \
          then echo override=ok; else echo override=failed; fi; \
          if [ -e /sys/fs/cgroup/workload/memory.swap.max ]; then \
            if printf '%s' {bytes} > /sys/fs/cgroup/workload/memory.swap.max 2>/dev/null; \
            then echo leaf=ok; else echo leaf=refused; fi; \
-         else echo leaf=missing; fi"
+         else echo leaf=missing; fi{bounds}"
     )
+}
+
+/// Write the shape a live reshape put in force into the RUNNING `container`, with `gib` of swap: the override file, the
+/// workload leaf's swap bound and, after a resize, the bounds worked out from the cap. None when the container would not
+/// answer, or would not take the override (nothing a later read would see changed), else what became of the leaf.
+pub fn write_live(
+    container: &str,
+    target: &Shape,
+    gib: u64,
+    resized: Option<Resized>,
+) -> Option<Leaf> {
+    let script = live_script(&override_json(target, gib), gib * GIB, resized);
+    let said = docker::ask(&["exec", container, "sh", "-c", &script], DOCTOR_LIMIT).said()?;
+    live_outcome(&said)
+}
+
+/* WHAT A SANDBOX USES NOW, before a live resize lowers its cap: docker does not refuse a cap below it (it takes the
+update, and the kernel then reclaims, swaps and kills: a throwaway container given 200 MiB under 400 MiB of tmpfs died
+on 2026-12-09, `docker update` answering 0), so ic reads it first. */
+
+/// What a cgroup holds that it could not give back without swapping or killing, in bytes: memory.current less the file
+/// pages on the inactive list (the working set, as docker stats and the kubelet count it).
+const IN_USE_SCRIPT: &str = "for g in root workload; do d=/sys/fs/cgroup; [ $g = workload ] && d=$d/workload; \
+     printf '%s=%s %s\\n' $g \"$(cat $d/memory.current 2>/dev/null)\" \"$(sed -n 's/^inactive_file //p' $d/memory.stat 2>/dev/null)\"; done";
+
+/// The working set of the sandbox's root cgroup and of its workload leaf, in bytes.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+pub struct InUse {
+    pub root: Option<u64>,
+    pub workload: Option<u64>,
+}
+
+/// The in-use script's answer, read: each line's memory.current less its inactive_file, absent where memory.current did
+/// not read. Pure.
+pub fn parse_in_use(text: &str) -> InUse {
+    let working = |name: &str| {
+        let mut words = field(text, name)?.split_whitespace();
+        let current = words.next()?.parse::<u64>().ok()?;
+        let inactive = words
+            .next()
+            .and_then(|word| word.parse::<u64>().ok())
+            .unwrap_or(0);
+        Some(current.saturating_sub(inactive))
+    };
+    InUse {
+        root: working("root"),
+        workload: working("workload"),
+    }
+}
+
+/// What the running `container` uses now. None when it did not answer.
+pub fn in_use(container: &str) -> Option<InUse> {
+    docker::ask(&["exec", container, "sh", "-c", IN_USE_SCRIPT], READ_LIMIT)
+        .said()
+        .map(|text| parse_in_use(&text))
 }
 
 /// The live script's answer: None when the override could not be written (nothing changed that a later read would
@@ -251,7 +375,7 @@ pub fn default_basis(text: &str) -> u64 {
 }
 
 /// The default swap of the running `container` in whole GiB, sized as the sandbox sizes it. None when it did not answer.
-fn default_swap_inside(container: &str) -> Option<u64> {
+pub fn default_swap_inside(container: &str) -> Option<u64> {
     docker::ask(&["exec", container, "sh", "-c", BASIS_SCRIPT], READ_LIMIT)
         .said()
         .map(|text| shape::default_swap_gib(default_basis(&text)))
@@ -278,16 +402,7 @@ pub fn apply_live(container: &str, target: &Shape) -> Option<(u64, Leaf)> {
         Some(gib) => gib,
         None => default_swap_inside(container)?,
     };
-    // The marker rides only for the default, so a file holding the owner's number is exactly the sandbox's own shape.
-    let json_text = if target.swap.is_none() {
-        json!({ "swapGib": gib, "default": true })
-    } else {
-        json!({ "swapGib": gib })
-    }
-    .to_string();
-    let script = live_script(&json_text, gib * GIB);
-    let said = docker::ask(&["exec", container, "sh", "-c", &script], DOCTOR_LIMIT).said()?;
-    let leaf = live_outcome(&said)?;
+    let leaf = write_live(container, target, gib, None)?;
     if cap > 0 {
         let memory = cap.to_string();
         let memory_swap = (cap + gib * GIB).to_string();
@@ -767,7 +882,9 @@ mod tests {
                 workload: Some(Bound::Bytes(GIB4)),
                 live: Some(Live {
                     gib: 4,
-                    default: false
+                    default: false,
+                    memory: None,
+                    cpus: None,
                 }),
             }
         );
@@ -796,6 +913,85 @@ mod tests {
         );
     }
 
+    /* THE CAPS A LIVE RESIZE PUT IN FORCE (2026-12-09), kept in the same file beside the swap the sandbox reads. */
+    #[test]
+    fn the_override_names_the_whole_shape_and_reads_back_the_caps_it_named() {
+        let resized = Shape {
+            memory: Some("16g".into()),
+            cpus: None,
+            swap: None,
+            ..Shape::default()
+        };
+        let text = override_json(&resized, 4);
+        let doc: Value = serde_json::from_str(&text).expect("JSON");
+        // swapGib is what the sandbox (WorkloadBoundsOverrideSchema, the entrypoint's sed) reads; the rest is ic's.
+        assert_eq!(
+            doc,
+            json!({ "swapGib": 4, "default": true, "memoryGib": 16, "cpus": null })
+        );
+        let live = override_live(&text).expect("an override");
+        assert_eq!(
+            (live.gib, live.ask(), live.memory, live.cpus),
+            (4, None, Some(Some(16)), Some(None))
+        );
+        assert!(live.names_caps());
+        // A file an older ic wrote, or one only the swap was ever written by, names no caps: the env stands.
+        let older = override_live("{\"swapGib\":2}").expect("an override");
+        assert_eq!((older.memory, older.cpus), (None, None));
+        assert!(!older.names_caps());
+        // A cap nobody could have asked for reads as not named, never as the default.
+        let odd =
+            override_live("{\"swapGib\":2,\"memoryGib\":0,\"cpus\":\"4\"}").expect("an override");
+        assert_eq!((odd.memory, odd.cpus), (None, None));
+        // The owner's own swap carries no marker.
+        let owned = Shape {
+            swap: Some("2g".into()),
+            cpus: Some("4".into()),
+            ..resized
+        };
+        assert_eq!(
+            serde_json::from_str::<Value>(&override_json(&owned, 2)).expect("JSON"),
+            json!({ "swapGib": 2, "memoryGib": 16, "cpus": 4 })
+        );
+    }
+
+    #[test]
+    fn a_resize_moves_the_leafs_wall_and_only_the_entrypoints_own_brake() {
+        // memory-records.ts's workloadMemoryMax, as rog's 18 GiB sandbox holds it: 18 GiB less 3.5.
+        assert_eq!(workload_memory_max(18 * GIB), 15_569_256_448);
+        // A small cap keeps a quarter for the daemon.
+        assert_eq!(workload_memory_max(8 * GIB), 6 * GIB);
+        let script = live_script(
+            "{\"swapGib\":4}",
+            4 * GIB,
+            Some(Resized {
+                from: 12 * GIB,
+                to: 18 * GIB,
+            }),
+        );
+        assert!(script.contains("printf '%s' 15569256448 > /sys/fs/cgroup/workload/memory.max"));
+        // The brake moves only from the value the entrypoint set for the old cap, to the same share of the new one.
+        assert!(script.contains(&format!("= \"$(brake {})\"", 12 * GIB)));
+        assert!(script.contains(&format!(
+            "\"$(brake {})\" > /sys/fs/cgroup/memory.high",
+            18 * GIB
+        )));
+        assert!(script.contains("INTENTIC_MEMORY_HIGH_PERCENT:-90"));
+    }
+
+    #[test]
+    fn what_a_sandbox_uses_is_its_working_set_and_an_unread_cgroup_is_absent() {
+        let in_use = parse_in_use("root=8589934592 1073741824\nworkload=6442450944 536870912\n");
+        assert_eq!(in_use.root, Some(7 * GIB));
+        assert_eq!(in_use.workload, Some(6 * GIB - GIB / 2));
+        // An image without a workload leaf, and a kernel whose memory.stat did not read.
+        let old = parse_in_use("root=4294967296 \nworkload= \n");
+        assert_eq!((old.root, old.workload), (Some(4 * GIB), None));
+        assert_eq!(parse_in_use(""), InUse::default());
+        assert!(IN_USE_SCRIPT.contains("memory.current"));
+        assert!(IN_USE_SCRIPT.contains("inactive_file"));
+    }
+
     #[test]
     fn a_live_change_says_what_reached_the_leaf_and_nothing_counts_without_the_override() {
         assert_eq!(live_outcome("override=ok\nleaf=ok\n"), Some(Leaf::Bounded));
@@ -809,9 +1005,12 @@ mod tests {
         );
         assert_eq!(live_outcome("override=failed\nleaf=ok\n"), None);
         assert_eq!(live_outcome(""), None);
-        let script = live_script("{\"swapGib\":2}", 2 * GIB);
+        let script = live_script("{\"swapGib\":2}", 2 * GIB, None);
         assert!(script.contains("/run/intentic/workload-bounds.json.tmp"));
         assert!(script.contains("printf '%s' 2147483648 > /sys/fs/cgroup/workload/memory.swap.max"));
+        // The swap alone moves nothing the cap sizes.
+        assert!(!script.contains("workload/memory.max"));
+        assert!(!script.contains("memory.high"));
     }
 
     #[test]

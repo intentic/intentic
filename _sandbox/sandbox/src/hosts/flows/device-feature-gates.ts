@@ -40,6 +40,14 @@ const FEATURE_GATES: readonly {
         refusal: (id) => `The agent on "${id}" is too old to put a sandbox to sleep. Nothing was changed. Update that device's agent, or stop the sandbox instead.`,
     },
     {
+        // (2026-12-09) Putting the approved environment into the running sandbox (`ic sandbox apply`); the Environment
+        // card offers "Rebuild now" alone for a device that cannot.
+        asks: (input) => input.op === "apply",
+        feature: "live-apply",
+        refusal: (id) =>
+            `The agent on "${id}", or the ic it drives, is too old to apply an environment without a restart. Nothing was changed. Rebuild instead, or update that device's agent and apply again.`,
+    },
+    {
         asks: (input) => isMoveOp(input.op),
         feature: "sandbox-move",
         refusal: (id) =>

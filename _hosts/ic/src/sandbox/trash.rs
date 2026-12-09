@@ -112,13 +112,15 @@ fn container_pairs(slug: &str) -> [(String, String); 3] {
     ]
 }
 
-/// The named volumes holding everything a person would miss: /work, /history, and the two docker stores.
-pub fn data_volumes(slug: &str) -> [String; 4] {
+/// The named volumes of a sandbox: /work, /history, the two docker stores, and its Nix store (nix_store.rs), which goes
+/// with it though it holds nothing the workspace could not build again.
+pub fn data_volumes(slug: &str) -> [String; 5] {
     [
         format!("intentic-workspace-{slug}"),
         format!("intentic-history-{slug}"),
         format!("intentic-docker-{slug}"),
         format!("intentic-dind-docker-{slug}"),
+        crate::sandbox::nix_store::volume(slug),
     ]
 }
 

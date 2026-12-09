@@ -204,6 +204,7 @@ pub fn ours(kind: Kind, name: &str) -> bool {
             "intentic-history-",
             "intentic-docker-",
             "intentic-dind-docker-",
+            crate::sandbox::nix_store::PREFIX,
             "intentic-trashed-",
             "intentic-move-",
             "intentic-dev-agent-auth",

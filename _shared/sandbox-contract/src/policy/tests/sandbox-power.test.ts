@@ -29,8 +29,9 @@ describe("ic sandbox", () => {
         expect(first("ic sandbox dev work")).toEqual({ via: "ic", op: "dev", stops: true, targets: ["work"], unnamed: false });
     });
 
-    test("a start, a download and a resource ask saved for later are managing the sandbox but ending nothing", () => {
+    test("a start, a download, a live apply and a resource ask saved for later are managing the sandbox but ending nothing", () => {
         expect(first("ic sandbox start work")).toEqual({ via: "ic", op: "start", stops: false, targets: ["work"], unnamed: false });
+        expect(first("ic sandbox apply work 3f2a")).toEqual({ via: "ic", op: "apply", stops: false, targets: ["work", "3f2a"], unnamed: false });
         expect(first("ic sandbox prepare work --auto")).toEqual({ via: "ic", op: "prepare", stops: false, targets: ["work"], unnamed: false });
         expect(first("ic sandbox reshape work --memory 12g --later")?.stops).toBe(false);
         expect(first("ic sandbox reshape work --forget")?.stops).toBe(false);

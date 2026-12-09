@@ -104,7 +104,7 @@ const runnerFlowFor: FlowFor =
             onLine,
         );
 
-// The four that move a sandbox between images that already exist, all one `ic` flow; `hash` pins which overlay, and a
+// The ones that move a sandbox between images, or put a built one into it (`apply`), all one `ic` flow; `hash` pins which overlay, and a
 // rollback's `to` which of the versions kept on the machine it goes back to.
 const swapFlowFor =
     (swap: SandboxSwap): FlowFor =>
@@ -140,6 +140,7 @@ const FLOWS: Record<DeviceSandboxOp, FlowFor> = {
             prepareInBackground(slug, scopes, onLine),
     update: swapFlowFor("update"),
     rebuild: swapFlowFor("rebuild"),
+    apply: swapFlowFor("apply"),
     rollback: swapFlowFor("rollback"),
     // The same image with a different shape: whole, and when it takes effect. Refused without either, before ic runs.
     "set-shape":

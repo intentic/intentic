@@ -4,15 +4,17 @@ use crate::docker;
 use crate::logfile::intentic_home;
 use crate::record;
 use crate::sandbox::recreate::{self, Preflight};
-use crate::sandbox::{containment, lock, mirror, CONTAINER_PREFIX};
-use crate::shape::{Ask, Shape};
+use crate::sandbox::{containment, lock, mirror, resize, CONTAINER_PREFIX};
+use crate::shape::{Ask, Change, Shape};
 use crate::ui;
 use crate::util::{bail, Fail, Result};
 
 /* DESIRED VS RUNNING: the shape a sandbox runs with is on its container, the shape it should run with after its next restart is in its channel record, and this module is the only writer of the second. */
 
-/// When a shape takes effect. `Now` restarts the sandbox onto it; `NextRestart` saves it for whichever flow restarts
-/// the sandbox through ic next (`ic sandbox restart`/`start`, an update, a rollback, a rebuild), and restarts nothing.
+/// When a shape takes effect. `Now` puts it in force at once: in the running sandbox where only numbers the kernel takes
+/// at once moved (the memory cap, the CPUs, the swap), else by restarting the sandbox onto it. `NextRestart` saves it for
+/// whichever flow restarts the sandbox through ic next (`ic sandbox restart`/`start`, an update, a rollback, a rebuild),
+/// and restarts nothing.
 /// Docker restarting the container by itself (`--restart unless-stopped`, after a crash or a reboot) is not one of
 /// those: docker replays the container it has, and only ic recreates one.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -21,15 +23,20 @@ pub enum When {
     NextRestart,
 }
 
-/// The shape `container` runs with now: the owner's ask it carries in its env, with the swap a live reshape wrote into
-/// it since (containment.rs), which changes no env var. The default shape when the container could not be read, which
-/// only ever feeds a comparison or a base for an ask.
+/// The shape `container` runs with now: the owner's ask it carries in its env, with the swap and the caps a live reshape
+/// put in force since (containment.rs, resize.rs), which change no env var. The default shape when the container could
+/// not be read, which only ever feeds a comparison or a base for an ask.
 pub fn running(container: &str) -> Shape {
     let env: Vec<String> = docker::inspect(container, "{{json .Config.Env}}")
         .and_then(|json| serde_json::from_str(&json).ok())
         .unwrap_or_default();
+    let live = containment::live_override(container);
     Shape::from_env(&env)
-        .with_live_swap(containment::live_swap(container).map(containment::Live::ask))
+        .with_live_swap(live.map(containment::Live::ask))
+        .with_live_caps(
+            live.and_then(|live| live.memory),
+            live.and_then(|live| live.cpus),
+        )
 }
 
 /// `ic sandbox shape <slug> … --when now|next-restart` — the one verb that sets a sandbox's shape. The ask is laid
@@ -54,16 +61,19 @@ pub fn set(slug: String, ask: Ask, when: When, preflight: Preflight) -> Result<(
     let saved = mirror::reconcile(&slug).desired;
     let target = saved.clone().unwrap_or_else(|| running.clone()).with(&ask);
     target.check_spelling()?;
-    match when {
-        When::Now if running.differs_only_in_swap(&target) && runs(&container) => {
-            match live_swap(&slug, &container, &target, saved.is_some())? {
-                true => Ok(()),
-                false => recreate::reshape(slug, target.as_ask(), preflight),
-            }
-        }
-        When::Now => recreate::reshape(slug, target.as_ask(), preflight),
-        When::NextRestart => save(&slug, &target, &running),
+    let live = match when {
+        When::NextRestart => return save(&slug, &target, &running),
+        When::Now if !runs(&container) => false,
+        When::Now => match running.change_to(&target) {
+            Change::Swap => live_swap(&slug, &container, &target, saved.is_some())?,
+            Change::Caps => live_caps(&slug, &container, &running, &target, saved.is_some())?,
+            Change::Restart => false,
+        },
+    };
+    if live {
+        return Ok(());
     }
+    recreate::reshape(slug, target.as_ask(), preflight)
 }
 
 fn runs(container: &str) -> bool {
@@ -106,6 +116,58 @@ fn live_swap(slug: &str, container: &str, target: &Shape, had_saved: bool) -> Re
         )),
         containment::Leaf::Refused => ui::warn(&format!(
             "{slug} kept the {named} of swap but its workload refused the new bound for now; its next restart applies it (ic sandbox restart {slug}).{in_force}"
+        )),
+    }
+    Ok(true)
+}
+
+/// THE MEMORY CAP AND THE CPUS, NOW, WITH NO RESTART (2026-12-09), with the swap when it moved too: `docker update` on the
+/// running container, then the override and the bounds inside (resize.rs says how, and why the values are the run
+/// contract's own). Like the swap alone, every later read of the shape it runs with takes the override's over the env,
+/// and every recreate carries it into the new container's env. A shape saved for the next restart that this puts in
+/// force is dropped.
+///
+/// False when it should be restarted onto `target` instead, said with the reason (a cap below what the sandbox uses now
+/// plus room to spare, a refusal), with nothing changed that the restart does not set again. An image that refuses the
+/// shape is an error, as it is for the restart.
+fn live_caps(
+    slug: &str,
+    container: &str,
+    running: &Shape,
+    target: &Shape,
+    had_saved: bool,
+) -> Result<bool> {
+    let applied = match resize::apply(slug, container, running, target) {
+        Ok(Ok(applied)) => applied,
+        Ok(Err(why)) => {
+            ui::note(&format!(
+                "{slug} cannot take its new shape while it runs ({}), so it is restarted onto it instead, which takes about a minute.",
+                why.words()
+            ));
+            return Ok(false);
+        }
+        Err(Fail(reason)) => {
+            return Err(Fail(format!(
+                "{reason}\n   Nothing changed, and the sandbox is untouched."
+            )))
+        }
+    };
+    if had_saved {
+        clear(slug)?;
+    }
+    let in_force = format!(" In force now: {}.", recreate::describe_shape(container));
+    let swap = match &target.swap {
+        Some(_) => format!("{} GiB of swap", applied.swap_gib),
+        None => format!("the default swap for its memory, {} GiB", applied.swap_gib),
+    };
+    match applied.leaf {
+        containment::Leaf::Bounded | containment::Leaf::Missing => ui::done(&format!(
+            "{slug} now runs with {}, at once and with no restart. Every later restart and update keeps it.{in_force}",
+            target.describe()
+        )),
+        containment::Leaf::Refused => ui::warn(&format!(
+            "{slug} now runs with {}, at once and with no restart, but its workload refused {swap} for now; its next restart applies it (ic sandbox restart {slug}).{in_force}",
+            target.describe()
         )),
     }
     Ok(true)

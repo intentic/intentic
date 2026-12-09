@@ -8,6 +8,7 @@
     "reachable-ways-back",
     "egress",
     "sandbox-move",
-    "sandbox-move-pq"
+    "sandbox-move-pq",
+    "live-apply"
   ]
 }

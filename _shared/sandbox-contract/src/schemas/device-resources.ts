@@ -32,13 +32,16 @@ export const SandboxShapeSchema = z.object({
         .nullable()
         .optional()
         .describe(
-            "Whole GiB of swap the sandbox's work (its `workload` cgroup) may page into, the swap alone, not memory plus swap; null for the default, a quarter of the memory cap between 1 and 4 GiB (@intentic/sandbox-run defaultSandboxSwapGib). Changed alone and now, ic applies it to the running sandbox without a restart. Absent from an ic or agent older than it.",
+            "Whole GiB of swap the sandbox's work (its `workload` cgroup) may page into, the swap alone, not memory plus swap; null for the default, a quarter of the memory cap between 1 and 4 GiB (@intentic/sandbox-run defaultSandboxSwapGib). Changed now (alone, or with the memory cap and the CPUs), ic applies it to the running sandbox without a restart. Absent from an ic or agent older than it.",
         ),
 });
 export type SandboxShape = z.infer<typeof SandboxShapeSchema>;
-// When a `set-shape` takes effect: `now` restarts the sandbox onto it; `nextRestart` saves it in ic's record and
-// restarts nothing, and the next restart through ic applies it — Restart or Start from any door, an update, a rollback
-// or a rebuild. Docker restarting the container by itself (after a crash or a reboot) does not: only ic recreates one.
+// When a `set-shape` takes effect: `now` puts it in force at once, in the running sandbox with no restart when only the
+// memory cap, the CPUs or the swap move (ic's `docker update`; a memory cap below what the sandbox uses now restarts it
+// instead), and by restarting the sandbox onto it, about a minute, when privileged or the GPU move; `nextRestart` saves
+// it in ic's record and restarts nothing, and the next restart through ic applies it — Restart or Start from any door,
+// an update, a rollback or a rebuild. Docker restarting the container by itself (after a crash or a reboot) does not:
+// only ic recreates one.
 export const SandboxShapeWhenSchema = z.enum(["now", "nextRestart"]);
 export type SandboxShapeWhen = z.infer<typeof SandboxShapeWhenSchema>;
 

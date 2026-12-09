@@ -166,10 +166,14 @@ export const EnvironmentRebuildWaitSchema = z.object({
     waitingOn: z.array(z.string()),
     // The device's own words for a failed one.
     message: z.string().optional(),
+    // (2026-12-09) The change is put into the running sandbox (`ic sandbox apply`) rather than rebuilt: it restarts
+    // nothing, so it is handed to the device at once, never held for the agents.
+    live: z.literal(true).optional(),
 });
 export type EnvironmentRebuildWait = z.infer<typeof EnvironmentRebuildWaitSchema>;
-// Asks for that rebuild: the approved overlay's hash and the device that rebuilds this sandbox.
-export const EnvironmentRebuildWhenIdleSchema = z.object({ host: z.string().min(1), hash: z.string().min(1) });
+// Asks for that rebuild: the approved overlay's hash and the device that rebuilds this sandbox. `live` asks for it to
+// be applied without a restart instead (`liveApply` on the environment says when that can be).
+export const EnvironmentRebuildWhenIdleSchema = z.object({ host: z.string().min(1), hash: z.string().min(1), live: z.boolean().optional() });
 export type EnvironmentRebuildWhenIdle = z.infer<typeof EnvironmentRebuildWhenIdleSchema>;
 // A CHECKOUT REBUILD'S RESTART, LET THROUGH ONCE NO AGENT IS MID-TURN. The rebuild holds at its swap gate (the hold file,
 // dev-rebuild-log.ts) and the sandbox, which is the one that knows who is mid-turn, lets it through when nobody is. Kept
@@ -191,13 +195,44 @@ export type EnvironmentDevSwapWait = z.infer<typeof EnvironmentDevSwapWaitSchema
 // Asks for that wait: the device the rebuild runs on.
 export const EnvironmentDevSwapWhenIdleSchema = z.object({ host: z.string().min(1) });
 export type EnvironmentDevSwapWhenIdle = z.infer<typeof EnvironmentDevSwapWhenIdleSchema>;
+// (2026-12-09) WHETHER THE CHANGE WAITING FOR A REBUILD CAN GO INTO THE RUNNING SANDBOX WITHOUT A RESTART, as the daemon
+// can tell from the overlays alone (environment/live/live-apply.ts): the approved blocks were only appended to the ones the
+// running build carries, and no runtime flag changed. The device's ic has the last word (`ic sandbox apply`), comparing
+// the two builds' layers, and refuses with its reason what the overlays could not show (a base image moved since).
+export const EnvironmentLiveApplySchema = z.object({
+    eligible: z.boolean(),
+    // Why not, in the owner's words; absent when eligible.
+    reason: z.string().optional(),
+});
+export type EnvironmentLiveApply = z.infer<typeof EnvironmentLiveApplySchema>;
+// (2026-12-09) WHAT A LIVE APPLY PUT INTO THIS CONTAINER, as ic writes it into the container's own filesystem at
+// LIVE_ENVIRONMENT_PATH (_hosts/ic/src/sandbox/live_apply/commit.rs MARKER_PATH), last, once every file is in place. It
+// lives exactly as long as the files it describes: both go when the container is recreated. `from` is the overlay hash
+// the container was created with (its SANDBOX_ENVIRONMENT_HASH; null for a stock image), which the daemon matches before
+// it believes the rest. `env` is the new build's `ENV` values the processes the daemon starts from now on get.
+export const LIVE_ENVIRONMENT_PATH = "/var/lib/intentic/live-environment.json";
+export const LiveEnvironmentSchema = z.object({
+    format: z.literal(1),
+    hash: z.string().min(1),
+    from: z.string().nullable().optional(),
+    image: z.string().optional(),
+    imageId: z.string().optional(),
+    at: z.number().optional(),
+    layers: z.number().optional(),
+    env: z.record(z.string(), z.string()).default({}),
+});
+export type LiveEnvironment = z.infer<typeof LiveEnvironmentSchema>;
 export const EnvironmentSchema = z.object({
     proposal: environmentFileSchema.optional(),
     // The owner-approved agent-written custom section (.intentic/config/environment.custom.Dockerfile).
     custom: environmentFileSchema.optional(),
     approved: environmentFileSchema.optional(),
-    // sha256 of the overlay the running container was built from (SANDBOX_ENVIRONMENT_HASH); absent = stock image.
+    // sha256 of the overlay the running container was built from (SANDBOX_ENVIRONMENT_HASH), or the one a live apply put
+    // into it since (LiveEnvironmentSchema); absent = stock image.
     appliedHash: z.string().optional(),
+    // Present while the approved overlay waits for a rebuild on a sandbox a device runs (not a hosted one): whether it can
+    // be applied without a restart instead.
+    liveApply: EnvironmentLiveApplySchema.optional(),
     // config.sandbox.name, the UI derives the rebuild one-liner's slug from it.
     container: z.string().optional(),
     // What the live container has beyond the image; absent until this container's first sweep.

@@ -327,6 +327,9 @@ export const DeviceFeatureSchema = z.enum([
     // that decide whether a person away can still reach this computer, read and changed. Advertised by the environment
     // that owns those settings (Windows' native side, a Linux host).
     "reach",
+    // (2026-12-09) The `apply` op: an approved environment put into the running sandbox without a restart (`ic sandbox
+    // apply <slug> <hash>`), advertised when the ic the agent drives says it (_hosts/ic/src/sandbox/live_apply).
+    "live-apply",
 ]);
 export type DeviceFeature = z.infer<typeof DeviceFeatureSchema>;
 export const DEVICE_FEATURE_RESHAPE_LATER: DeviceFeature = "reshape-later";
@@ -358,6 +361,7 @@ export const DEVICE_FEATURE_POWER_RESTART: DeviceFeature = "power-restart";
 export const DEVICE_FEATURE_AUDIO: DeviceFeature = "audio";
 export const DEVICE_FEATURE_CAMERA: DeviceFeature = "camera";
 export const DEVICE_FEATURE_REACH: DeviceFeature = "reach";
+export const DEVICE_FEATURE_LIVE_APPLY: DeviceFeature = "live-apply";
 // What `ic features --json` answers (_hosts/ic/src/features.rs, golden/ic-features.json): the optional ops that ic
 // implements, as strings, since a newer ic's word means nothing to an older agent.
 export const IcFeaturesAnswerSchema = z.object({ features: z.array(z.string()) });

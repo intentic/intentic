@@ -5,7 +5,7 @@ import { engineMemoryGib, type ResourcesForm } from "@intentic/ui/sandbox-resour
 import { computed, ref } from "vue";
 import { useSelfResources } from "../../../../models/sandbox/devices/useSelfResources";
 
-/* The other way past a low-memory hold, where this machine can reshape the sandbox: raise its memory first, while the held message waits through the restart. Said after the why it answers, in the held line's cause slot. */
+/* The other way past a low-memory hold, where this machine can reshape the sandbox: raise its memory first, which ic does in the running sandbox with no restart (2026-12-09), while the held message waits. Said after the why it answers, in the held line's cause slot. */
 
 const t = useT();
 const selfResources = useSelfResources();
@@ -22,7 +22,7 @@ const suggestedGib = computed(() => {
 const offered = computed(() => selfResources.reshapable.value && suggestedGib.value !== undefined);
 
 const resizing = ref(false);
-// The sandbox recreates under this page, so the reconnect is the answer; only a refusal the machine sent is a sentence.
+// The machine's answer, or the reconnect when ic restarted the sandbox instead; only a refusal the machine sent is a sentence.
 // The reshape is one run for this sandbox whichever surface started it, so the Overview's refusal is said here too.
 const failed = computed(() => {
     const failure = selfResources.failure.value;
@@ -42,7 +42,7 @@ const apply = async (resources: ResourcesForm): Promise<void> => {
             type="button"
             class="touch-target shrink-0 font-medium text-link hover:underline disabled:cursor-default disabled:text-subtle disabled:hover:no-underline"
             :disabled="selfResources.applying.value"
-            v-tooltip.top="{ title: t(`chat.chatHeld.restartsSandbox`), note: t(`chat.chatHeld.messageWaits`) }"
+            v-tooltip.top="{ title: t(`chat.chatHeld.noRestart`), note: t(`chat.chatHeld.messageWaits`) }"
             @click="resizing = true"
         >
             {{ t(`chat.chatHeld.raiseMemory`, { gib: suggestedGib }) }}

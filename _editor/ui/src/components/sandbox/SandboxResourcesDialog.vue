@@ -1,6 +1,7 @@
 <!-- Confirmation dialog for one sandbox's memory, CPU, swap, privileged and GPU share; shared by the web and desktop apps.
-     It holds a WHOLE shape and emits one: Apply restarts the sandbox onto it now; Save (where the caller can carry it)
-     has ic keep it for the sandbox's next restart through ic. -->
+     It holds a WHOLE shape and emits one: Apply puts it in force now (memory, CPUs and swap in the running sandbox, a
+     switch by restarting it onto the shape); Save (where the caller can carry it) has ic keep it for the sandbox's next
+     restart through ic. -->
 <script setup lang="ts">
 import ToggleSwitch from "primevue/toggleswitch";
 import { computed, ref, useId, watch } from "vue";
@@ -27,7 +28,7 @@ import {
     sameShape,
     shapeSummary,
     SWAP_BOUNDS,
-    swapOnly,
+    liveOnly,
 } from "./sandboxResources.js";
 import { ui } from "../../lib/ui.js";
 
@@ -51,7 +52,7 @@ const {
     current?: DeviceSandboxResources | undefined;
     /** The Docker engine's size: the CPU rail, the memory default, and all a sandbox can use. Absent when the machine could not say. */
     engine?: EngineFacts | undefined;
-    /** Whether this is the sandbox serving the page, which the restart will take down. */
+    /** Whether this is the sandbox serving the page, which a restart (a switch moved) will take down. */
     selfWarning?: boolean;
     /**
      * A memory cap to open with already typed in, for a caller that opened this form BECAUSE of the cap (the
@@ -96,8 +97,8 @@ const problems = computed(() => formProblems(form.value, engine));
 const desired = computed(() => current?.desired);
 const desiredSummary = computed(() => (desired.value === undefined ? undefined : shapeSummary(desired.value)));
 const valid = computed(() => problems.value.memory === undefined && problems.value.cpus === undefined && problems.value.swap === undefined);
-// The swap alone changed (2026-11-05): ic sets it in the running sandbox, so Apply restarts nothing, which is said.
-const swapAlone = computed(() => swapOnly(running.value, form.value));
+// Only memory, CPUs or swap changed: ic sets them in the running sandbox, so Apply restarts nothing, which is said.
+const live = computed(() => liveOnly(running.value, form.value));
 // Apply is worth pressing when the form differs from what runs, or when a saved shape is waiting to be applied.
 const applyReady = computed(() => valid.value && (!sameShape(form.value, running.value) || desired.value !== undefined));
 // Save is worth pressing when it would change what is saved: a new shape, or forgetting the one there is.
@@ -150,7 +151,7 @@ const uid = useId();
         :open="open"
         size="md"
         :header="t(`ui.sandboxResourcesDialog.resources`, { name })"
-        :description="t(`ui.sandboxResourcesDialog.applyingRestartsSandboxOnto`)"
+        :description="t(`ui.sandboxResourcesDialog.applyingChangesLive`)"
         @update:open="emit(`cancel`)"
     >
         <div v-if="current !== undefined" class="flex flex-col gap-4">
@@ -300,10 +301,10 @@ const uid = useId();
             <p v-if="canSave" class="text-xs text-muted">
                 {{ t(`ui.sandboxResourcesDialog.savingKeepsItRunning`) }}
             </p>
-            <p v-if="swapAlone" class="text-xs text-info">
-                {{ t(`ui.sandboxResourcesDialog.swapAppliesLive`) }}
+            <p v-if="live" class="text-xs text-info">
+                {{ t(`ui.sandboxResourcesDialog.appliesLive`) }}
             </p>
-            <p v-if="selfWarning && !swapAlone" class="text-xs text-warning">
+            <p v-if="selfWarning && !live" class="text-xs text-warning">
                 {{ t(`ui.sandboxResourcesDialog.sandboxUsingRightNow`) }}
             </p>
         </div>

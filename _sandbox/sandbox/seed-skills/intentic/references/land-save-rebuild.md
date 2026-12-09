@@ -97,6 +97,12 @@ Files and commits never change the sandbox's image. A tool or package that must 
    turns the restart cut), or press **Rebuild when they're idle** (the sandbox holds the rebuild, starts it once no
    agent is mid-turn, and the card says whom it waits for, with **Cancel rebuild**). The owner can also take a tool out
    again with **Remove from environment** on its row in Contents; that too waits for a rebuild.
+4. **Apply now (no restart)** stands first on the same card when the approved change only adds steps after the ones
+   the sandbox already runs and the machine's agent can apply live. The device builds the recipe as a rebuild would,
+   then puts the new files into the running sandbox: nothing restarts and no turn is cut. What it installs is there at
+   once; environment variables it sets reach programs started afterwards, while terminals and turns already running
+   keep theirs. A change that edits or removes a step or adds an `# intentic:runtime` line, and every hosted sandbox,
+   still rebuilds; so does anything the device refuses, which says why.
 
 Approving the overlay is the owner's. On a HOSTED sandbox (`SANDBOX_VM=1` in its environment) the rebuild is that one
 press of **Rebuild now** and the platform builds it: never hand the owner a command to paste. Elsewhere the rebuild runs

@@ -16,7 +16,7 @@ import {
     sameShape,
     shapeSummary,
     SWAP_BOUNDS,
-    swapOnly,
+    liveOnly,
 } from "@intentic/ui/sandbox-resources";
 
 // Pins the resources form's arithmetic here (the kit that owns it has no test runner): what it starts from,
@@ -182,9 +182,13 @@ test(`holds the swap to a whole GiB, defaults it to a quarter of the memory, and
     const { swapGib: _unreported, ...older } = reported;
     expect(sameShape(older, reported)).toBe(true);
     expect(sameShape(reported, { ...reported, swapGib: 4 })).toBe(false);
-    expect(swapOnly(reported, { ...reported, swapGib: 4 })).toBe(true);
-    expect(swapOnly(reported, { ...reported, swapGib: 4, memoryGib: 20 })).toBe(false);
-    expect(swapOnly(reported, reported)).toBe(false);
+    // The memory, the CPUs and the swap change in the running sandbox; a switch, or nothing at all, restarts it.
+    expect(liveOnly(reported, { ...reported, swapGib: 4 })).toBe(true);
+    expect(liveOnly(reported, { ...reported, swapGib: 4, memoryGib: 20 })).toBe(true);
+    expect(liveOnly(reported, { ...reported, cpus: 4 })).toBe(true);
+    expect(liveOnly(reported, { ...reported, memoryGib: 20, gpu: true })).toBe(false);
+    expect(liveOnly(reported, { ...reported, privileged: true })).toBe(false);
+    expect(liveOnly(reported, reported)).toBe(false);
     // Said only when the owner asked for one: the default is the resting state.
     expect(shapeSummary({ ...reported, swapGib: 4 })).toBe(`18 GiB memory · every CPU · not privileged · no GPU · 4 GiB swap`);
     expect(shapeSummary(reported)).toBe(`18 GiB memory · every CPU · not privileged · no GPU`);

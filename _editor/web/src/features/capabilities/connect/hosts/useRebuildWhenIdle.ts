@@ -36,8 +36,10 @@ export function useRebuildWhenIdle() {
     const send = async (answer: Promise<Environment>): Promise<void> => {
         queryClient.setQueryData(ENVIRONMENT_KEY, await answer);
     };
-    // The approved overlay to build, and the device that builds it.
-    const ask = (host: string, hash: string): Promise<void> => send(sandboxRaw(`POST /environment/rebuild-when-idle`, { input: { host, hash } }));
+    // The approved overlay to build, and the device that builds it; `live`, put into the running sandbox at once instead
+    // (`ic sandbox apply`), which restarts nothing and so waits for nobody.
+    const ask = (host: string, hash: string, live = false): Promise<void> =>
+        send(sandboxRaw(`POST /environment/rebuild-when-idle`, { input: live ? { host, hash, live } : { host, hash } }));
     const cancel = (): Promise<void> => send(sandboxRaw(`DELETE /environment/rebuild-when-idle`));
 
     return { wait, supported, ask, cancel };

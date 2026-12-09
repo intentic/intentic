@@ -6,6 +6,7 @@ import { promisify } from "node:util";
 import { cachedAsync } from "@intentic/base/held";
 import type { EnvironmentDrift, RuntimeInstall } from "@intentic/sandbox-contract/schemas/environment";
 import { z } from "zod";
+import { liveAppliedAtMs } from "./live/live-environment.js";
 
 const execFileAsync = promisify(execFile);
 
@@ -38,6 +39,12 @@ export const containerBornAtMs = async (): Promise<number> => {
     }
     return Date.now() - Math.round((uptimeSeconds - startTicks / CLOCK_TICKS_PER_SECOND) * 1000);
 };
+
+// What "installed since" is read against: the container's birth, or the end of a live apply when one came later
+// (live/live-environment.ts). Every file an apply placed is newer than the birth and none of it is a runtime install; an
+// install made before the apply is no longer told apart from what the apply brought, and goes with the next recreate
+// all the same. The drift's `bornAt` stays the birth: it says which container a reading is about.
+const installedSinceMs = (bornAtMs: number, appliedAtMs: number | undefined = liveAppliedAtMs()): number => Math.max(bornAtMs, appliedAtMs ?? 0);
 
 // Matches dpkg install/remove/purge lines; a later remove or purge cancels an earlier install entry.
 const DPKG_ACTION = /^(\d{4}-\d{2}-\d{2} \d{2}:\d{2}:\d{2}) (install|remove|purge) (\S+?)(?::\S+)? /;
@@ -187,12 +194,13 @@ export const clearDriftCache = (): void => {
 
 const readDrift = async (): Promise<EnvironmentDrift> => {
     const bornAt = await containerBornAtMs();
+    const since = installedSinceMs(bornAt);
     const log = await readFile("/var/log/dpkg.log", "utf8").catch(() => "");
     return {
         bornAt,
         at: Date.now(),
-        apt: dpkgInstallsSince(log, bornAt),
-        paths: await pathDrift(bornAt),
+        apt: dpkgInstallsSince(log, since),
+        paths: await pathDrift(since),
     };
 };
 

@@ -80,6 +80,62 @@ Flathub apps (`org.gnome.…` refs) are not offered: Flatpak installs them in a 
 cannot start them there without `--privileged`. Install the Debian package of the same app instead, and if Debian
 has none, say so rather than reaching for Flatpak, a snap or an AppImage.
 
+## CLIs and toolchains from nixpkgs: `environment nix`
+
+Every new sandbox image misses every layer of the overlay (below), so each Intentic update installs the whole
+environment again, and any change to it recreates the container. A Nix profile does neither: its packages live in this
+sandbox's own store at `/nix`, which no image update touches, and a change switches the profile in place, so the
+commands are on PATH in this shell and every other at once. No approval card and no rebuild: like a runtime
+`apt-get install` it runs as the container's root and changes nothing outside this sandbox.
+
+```sh
+environment nix add ripgrep cargo-nextest   # declare and switch; a failed build leaves everything as it was
+environment nix remove cargo-nextest
+environment nix list                        # declared packages, and whether the running generation has each
+environment nix generations                 # every generation with what it carried
+environment nix rollback                    # the previous generation, with its declaration put back
+environment nix switch                      # rebuild from the declaration after editing it by hand
+```
+
+Names are nixpkgs attributes (https://search.nixos.org/packages: `python3Packages.requests`, `nodejs_22`). The
+declaration is the workspace's `.intentic/config/nix/`: `packages.nix` (`add`/`remove` edit only the list between its
+marker lines; a hand-written expression goes after the end marker), `config.nix` (nixpkgs settings) and `flake.lock`,
+which pins nixpkgs so every switch builds the same versions until `nix flake update` there moves it. It travels with the
+workspace, so another sandbox of it builds the same profile with one `environment nix switch`. The first use installs
+Nix itself into the store (about 20 seconds). The profile's `bin/` sits after Intentic's own commands and before
+Debian's on PATH: a Nix toolchain wins over the image's Debian one but never shadows `environment`, `agents` or the
+other Intentic CLIs in `/usr/local/bin`. `nix` itself is on PATH right after it (flakes on), for `nix shell`,
+`nix develop` and `nix search nixpkgs <words>`.
+
+**Nix or the overlay?** Nix for CLIs, language toolchains and SDKs (Rust, Go, Node, Python with libraries, JDKs,
+Flutter, the Android SDK through `androidenv`, linters, cloud CLIs): that is most of what the overlay used to carry, and
+none of it reinstalls on an update. The overlay for what Nix cannot give a Debian container: GPU drivers and CUDA
+matched to the host, system services and anything that must sit in `/etc` or `/usr`, vendor `.deb`s, packages missing
+from nixpkgs, and libraries a Debian program (one not from Nix) must load.
+
+What to know first:
+- **Unfree and licensed packages are refused** until `config.nix` says otherwise (`allowUnfree = true;`, and
+  `android_sdk.accept_license = true;` for the Android SDK). Setting one accepts those terms for the owner: say so in
+  your reply rather than doing it silently.
+- **Building C against Nix libraries**: a Nix compiler finds Nix libraries through pkg-config, which the profile carries
+  `.pc` files for, but nothing points it there by default. Export `PKG_CONFIG_PATH=/nix/var/nix/profiles/intentic/lib/pkgconfig`
+  for that build, or better, give the project a `flake.nix` dev shell and build in `nix develop`. Never mix: a Debian
+  compiler linking a Nix library (or the reverse) builds a binary that fails at run time on the other's glibc.
+- **GUI and OpenGL programs** from Nix cannot see the image's Mesa drivers: they start on llvmpipe at best, or fail with
+  `libGL`/`MESA-LOADER` errors. Wrap them with `nixGL` (`nix run github:nix-community/nixGL#nixGLMesa -- <program>`),
+  or keep GUI apps in the overlay (`environment install`).
+- **Where the store lives**: on the sandbox's own Nix volume, which ic mounts from the sandbox's first update or restart
+  through ic after this arrived. Before that, a privileged container binds `/history/nix` onto `/nix` instead, at once
+  and at every boot. An unprivileged container without the volume says Nix is unavailable: use the overlay meanwhile.
+  `environment nix list` says which one this is.
+- **Disk**: the first profile costs about 0.8 GB (Nix, nixpkgs' source, the build tools a profile needs); each package
+  then costs its own closure. Measured on an 8-thread machine (2026-12): Rust, Tauri's libraries, clang, a JDK, Flutter
+  and an Android SDK with an emulator and one system image came to a 17.5 GB closure and a 20-minute first switch (the
+  Android parts are fetched from Google and unpacked locally; everything else comes from the cache). A later switch
+  that only adds a CLI takes under a minute. Old generations stay until someone removes them
+  (`nix-env -p /nix/var/nix/profiles/intentic --delete-generations +5`, then `nix-store --gc`).
+- The drift sweep never drafts an overlay step for what the profile already provides.
+
 ## How to propose
 
 A plain runtime install usually needs NO proposal from you: the daemon records image-scoped installs, watches
@@ -271,6 +327,15 @@ Environment card's own button (or the command it shows) is the owner's. Until th
 not available: say so instead of retrying. A capability that extends the image (VPN, a network disk, a browser
 connector, Docker) composes its own fragment automatically: never propose an overlay for those, just point at the same
 rebuild.
+
+**Apply without restart.** When the approved change only adds steps after the ones this sandbox already runs (no step
+edited or removed, no `# intentic:runtime` line, no new base), a sandbox on the owner's own machine can take it without
+restarting: the Environment card offers **Apply now (no restart)** first, and on a connected device `swap_sandbox` with
+`op: "apply"` and the approved hash does the same. The device builds the overlay as a rebuild would, then puts only
+the new files into the running container, so nothing restarts and your turn goes on. What it installs is there for
+every command at once; environment variables its `ENV` lines set reach programs started afterwards (a new terminal, the
+next turn), while shells already open, yours included, keep the old values. If the device refuses, it says why, and
+the rebuild is the way. A hosted sandbox always rebuilds.
 
 ## Docker Engine problems are the Docker capability's options, not an overlay
 

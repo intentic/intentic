@@ -174,8 +174,10 @@ pub fn prepare(slug: Option<String>, channel: Option<String>, auto: bool) -> Res
         Preflight::Run,
         None,
     )
+    .map(|_| ())
 }
 
+/// The run line the image answered, for a `Checked` run only (`planned_run`); None for every other.
 fn recreate(
     mode: Mode,
     slug: Option<String>,
@@ -183,7 +185,7 @@ fn recreate(
     auto: bool,
     preflight: Preflight,
     previous_key: Option<&Path>,
-) -> Result<()> {
+) -> Result<Option<Vec<String>>> {
     if !docker::cli_present() {
         bail!(
             "{}",
@@ -207,7 +209,7 @@ fn recreate(
         match side::unattended(&slug) {
             Unattended::Theirs(side) => {
                 ui::note(&format!("{slug}: {}", side::sentence(&side)));
-                return Ok(());
+                return Ok(None);
             }
             Unattended::Adopted(adoption) => ui::note(&format!("{slug}: {}", adoption.sentence())),
             // The keeper's own round is also its heartbeat (side.rs).
@@ -221,7 +223,7 @@ fn recreate(
         ui::note(&format!(
             "another ic run is working on {slug} — skipping this background run."
         ));
-        return Ok(());
+        return Ok(None);
     };
     let container = format!("{CONTAINER_PREFIX}{slug}");
     let parked = format!("{container}{PARKED_SUFFIX}");
@@ -278,7 +280,7 @@ fn recreate(
                         "download it anyway".to_string(),
                         format!("ic sandbox prepare {slug}"),
                     )]);
-                    return Ok(());
+                    return Ok(None);
                 }
             }
             _ => {}
@@ -319,7 +321,12 @@ fn recreate(
 
     /* The EXACT image the running sandbox was built from, captured before anything pulls. */
     let current_base = docker::container_env_value(&container, "SANDBOX_BASE_IMAGE");
-    let sandbox_image = docker::container_env_value(&container, "SANDBOX_IMAGE");
+    // A container a live apply put a newer build into runs that build, whatever its own config still names (live_apply).
+    let applied = crate::sandbox::live_apply::applied::of_container(&slug, &container);
+    let sandbox_image = applied
+        .as_ref()
+        .map(|applied| applied.image.clone())
+        .or_else(|| docker::container_env_value(&container, "SANDBOX_IMAGE"));
 
     /* AN UNATTENDED PREPARE ONLY TRACKS THE OFFICIAL REGISTRY. */
     if auto
@@ -327,7 +334,7 @@ fn recreate(
         && !follows_registry(current_base.as_deref(), sandbox_image.as_deref())
     {
         ui::note(&format!("sandbox {slug} runs a pinned or locally-built image — background downloads don't apply to it."));
-        return Ok(());
+        return Ok(None);
     }
 
     /* AN UPDATE DOES NOT REFRESH AN IMAGE BUILT FROM A CHECKOUT, IT REPLACES IT. Refused unless forced, for a person's
@@ -505,7 +512,7 @@ fn recreate(
                     if ui::is_rich() {
                         ui::note("If the app still shows an update, the new release's image may still be publishing. Try again in a few minutes.");
                     }
-                    return Ok(());
+                    return Ok(None);
                 }
                 /* THE NEW BASE COMPOSES THE OVERLAY IT RUNS (composition.rs), from the base just pulled. */
                 if base_ref != registry_image {
@@ -597,7 +604,10 @@ fn recreate(
         Mode::Reshape(_) => {
             /* Nothing to fetch and nothing to build: the target is the image this container already runs. */
             stage_overlay(&container, &overlay_path)?;
-            env_hash = docker::container_env_value(&container, "SANDBOX_ENVIRONMENT_HASH");
+            env_hash = applied
+                .as_ref()
+                .map(|applied| applied.hash.clone())
+                .or_else(|| docker::container_env_value(&container, "SANDBOX_ENVIRONMENT_HASH"));
         }
         Mode::Dev => {
             if !docker::image_exists(DEV_TAG) {
@@ -781,7 +791,7 @@ fn recreate(
                 "take it anyway".to_string(),
                 format!("ic sandbox update {slug}"),
             )]);
-            return Ok(());
+            return Ok(None);
         }
         return record_staged(
             plan.as_deref(),
@@ -796,7 +806,8 @@ fn recreate(
             },
             &saved,
             &log,
-        );
+        )
+        .map(|()| None);
     }
 
     /* THE SWAP GATE: a checkout rebuild started from the Sandbox page may be told to hold its restart here, with every
@@ -949,6 +960,8 @@ fn recreate(
         mounts.push(format!("{previous}:{}:ro", at_rest::PREVIOUS_KEY_MOUNT));
     }
     mounts.extend(dev_mounts());
+    // The sandbox's own Nix store (nix_store.rs), from the first recreate on: an empty volume until it is used.
+    mounts.push(crate::sandbox::nix_store::mount(&slug));
 
     let runtime_lines = runtime_lines(&overlay);
     /* THE OWNER'S OWN DIRECTIVES, the second source beside the overlay's: what the container carries now (SANDBOX_RUNTIME, replayed by every other mode). */
@@ -980,11 +993,21 @@ fn recreate(
     back). Put into the env the contract replays rather than seeded on the probe like the caps: an image whose contract
     lists SANDBOX_SWAP replays it from here and sizes `--memory-swap` by it, and one from before it never sees it, which is
     why `swap_stamp` below puts it on the run line itself when the contract left it off. */
-    let carried_swap = target
+    let carried = target
         .clone()
-        .unwrap_or_else(|| desired::running(&container))
-        .swap;
+        .unwrap_or_else(|| desired::running(&container));
+    let carried_swap = carried.swap.clone();
     env_nul = shape::with_swap_env(&env_nul, carried_swap.as_deref());
+    /* THE CAPS a live reshape moved with `docker update` (2026-12-09, resize.rs), which left the env as the container was
+    made: a recreate that applies no shape of its own replays the env, so it is handed the caps the container runs with.
+    Only where the override names them, so a container that was never resized replays its env untouched. A recreate
+    that applies a shape seeds the caps above, and the seeds win. */
+    if target.is_none()
+        && crate::sandbox::containment::live_override(&container)
+            .is_some_and(crate::sandbox::containment::Live::names_caps)
+    {
+        env_nul = shape::with_caps_env(&env_nul, &carried);
+    }
     // Which asks this host cannot honour — probed via the image (the list lives in the run contract), so
     // the sandbox starts without an optional extra instead of `docker run` refusing the whole launch.
     let probes = if runtime_lines.is_empty() && host_runtime.is_empty() {
@@ -1020,8 +1043,14 @@ fn recreate(
     let left_version =
         staged::container_version(&container).or_else(|| saved.current_version.clone());
     // The environment build being left, pinned beside its base so a rollback runs it instead of rebuilding today's recipe.
-    let left_running = docker::inspect(&container, "{{.Image}}");
-    let left_hash = docker::container_env_value(&container, "SANDBOX_ENVIRONMENT_HASH");
+    let left_running = applied
+        .as_ref()
+        .map(|applied| applied.image_id.clone())
+        .or_else(|| docker::inspect(&container, "{{.Image}}"));
+    let left_hash = applied
+        .as_ref()
+        .map(|applied| applied.hash.clone())
+        .or_else(|| docker::container_env_value(&container, "SANDBOX_ENVIRONMENT_HASH"));
     let left_recipe = left_hash.as_ref().and_then(|_| {
         let path = workdir.path().join("left.Dockerfile");
         docker::cp_out(&container, APPROVED_FILE, &path)
@@ -1092,8 +1121,9 @@ fn recreate(
     );
     /* A check ends here: the image has answered for this shape, and nothing has been pinned, recorded or stopped. */
     if reach == Reach::Checked {
-        return Ok(());
+        return Ok(Some(argv));
     }
+    crate::sandbox::nix_store::make(&slug);
     // An image from before encryption at rest (2026-10-13) drops the key from its run line: going back to one is allowed,
     // as any rollback is, and the person is told what it costs.
     if key_was_given && !at_rest::passes_key(&argv) {
@@ -1435,7 +1465,7 @@ fn recreate(
     if ui::is_rich() {
         ui::note(&format!("The log of this run is {}.", log.path.display()));
     }
-    Ok(())
+    Ok(None)
 }
 
 /// One narration line in two wordings: the frozen sentence a log has always carried (the desktop app reads these lines,
@@ -1485,9 +1515,10 @@ pub fn reshape(slug: String, ask: Ask, preflight: Preflight) -> Result<()> {
     let container = format!("{CONTAINER_PREFIX}{slug}");
     if docker::container_exists(&container) {
         desired::adopt_legacy(&slug, &container)?;
-        // The swap alone is `shape`'s to apply, which changes it in the running sandbox with no restart (desired.rs).
-        // Never a loop: what that path hands back here names every field, which is no longer the swap alone.
-        if ask.swap_only() {
+        // An ask that moves neither switch is `shape`'s to apply, which changes the swap, the memory cap and the CPUs in
+        // the running sandbox with no restart where it can (desired.rs). Never a loop: what that path hands back here
+        // names both switches.
+        if !ask.is_empty() && !ask.names_a_switch() {
             return desired::set(slug, ask, desired::When::Now, preflight);
         }
     }
@@ -1527,6 +1558,13 @@ fn ask_spelling(ask: &Ask) -> Option<Shape> {
 /// shape saved for later is validated with, so a bad value is refused when it is saved rather than breaking
 /// whichever unrelated update happens to restart the sandbox next.
 pub fn check_shape(slug: &str, shape: &Shape) -> Result<()> {
+    planned_run(slug, shape).map(|_| ())
+}
+
+/// The run line a restart onto `shape` would use, as the image this sandbox runs answers it, with nothing touched: the
+/// check above, and what a live change of the caps reads `--memory`, `--memory-swap` and `--cpus` off (resize.rs), so
+/// docker is updated to exactly what a restart would have given it.
+pub fn planned_run(slug: &str, shape: &Shape) -> Result<Vec<String>> {
     recreate(
         Mode::Reshape(shape.as_ask()),
         Some(slug.to_string()),
@@ -1534,7 +1572,12 @@ pub fn check_shape(slug: &str, shape: &Shape) -> Result<()> {
         false,
         Preflight::Skip,
         None,
-    )
+    )?
+    .ok_or_else(|| {
+        Fail(format!(
+            "{slug}'s image answered no run line for its new shape."
+        ))
+    })
 }
 
 /* THE RESHAPE'S PAYLOAD, as pure arithmetic on strings so it can be asserted without a container. */
@@ -1575,7 +1618,7 @@ fn apply_switches(carried: &str, privileged: Option<bool>, gpus: Option<bool>) -
 
 /// The container's share of this machine as docker now enforces it, for the reshape's closing line: the
 /// cgroup caps (0 = unbounded) and whether it runs privileged. Read, not echoed — see the caller.
-fn describe_shape(container: &str) -> String {
+pub(crate) fn describe_shape(container: &str) -> String {
     let field = |format: &str| docker::inspect(container, format).unwrap_or_default();
     let memory = match field("{{.HostConfig.Memory}}").parse::<u64>() {
         Ok(0) | Err(_) => "memory unbounded".to_string(),
@@ -1846,13 +1889,19 @@ fn keep_running_build(tag: &str, slug: &str, log: &Log) {
     let Some(named) = docker::image_id(tag) else {
         return;
     };
-    let running: Vec<Option<String>> = [
+    let mut running: Vec<Option<String>> = [
         crate::sandbox::container_of(slug),
         crate::sandbox::parked_of(slug),
     ]
     .iter()
     .map(|container| docker::inspect(container, "{{.Image}}"))
     .collect();
+    // A build a live apply put into one of them is run by it too (live_apply/applied.rs).
+    running.extend(
+        crate::sandbox::live_apply::applied::kept(slug)
+            .into_iter()
+            .map(|applied| Some(applied.image_id)),
+    );
     if !runs_build(&named, &running) {
         return;
     }

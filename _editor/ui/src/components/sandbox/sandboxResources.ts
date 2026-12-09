@@ -194,9 +194,12 @@ export const runningShape = (current: DeviceSandboxResources): ResourcesForm => 
 export const sameShape = (a: ResourcesForm, b: ResourcesForm): boolean =>
     a.memoryGib === b.memoryGib && a.cpus === b.cpus && a.privileged === b.privileged && a.gpu === b.gpu && (a.swapGib ?? null) === (b.swapGib ?? null);
 
-// Whether `form` changes the swap of `running` and nothing else: Apply then sets it in the running sandbox with no restart.
-export const swapOnly = (running: ResourcesForm, form: ResourcesForm): boolean =>
-    !sameShape(running, form) && sameShape(running, { ...form, swapGib: running.swapGib });
+// Whether `form` changes only numbers a running sandbox takes at once, its memory cap, its CPUs or its swap, with
+// privileged and the GPU as they run: Apply then sets them in the running sandbox with no restart (ic's `docker update`,
+// the swap alone since 2026-11-05, memory and CPUs since 2026-12-09). ic still restarts it instead when a lowered memory
+// cap is too close to what the sandbox uses now, and says so.
+export const liveOnly = (running: ResourcesForm, form: ResourcesForm): boolean =>
+    !sameShape(running, form) && running.privileged === form.privileged && running.gpu === form.gpu;
 
 // A shape in a few words, e.g. "20 GiB memory · every CPU · not privileged · GPU"; the words `resourcesSummary` uses.
 export const shapeSummary = (shape: ResourcesForm): string =>

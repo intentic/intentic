@@ -257,7 +257,7 @@ impl Repair {
                 "Take sandbox{of} back to the version it ran before its last update?"
             ),
             Repair::RaiseMemory(gib) => format!(
-                "Give sandbox{of} {gib} GiB of memory? It restarts for about a minute."
+                "Give sandbox{of} {gib} GiB of memory? A running sandbox takes it at once, with no restart; one that is down is started with it."
             ),
             Repair::RestartBusy => format!(
                 "Agents in sandbox{of} are mid-turn, and a restart cuts them. Restart it now?"

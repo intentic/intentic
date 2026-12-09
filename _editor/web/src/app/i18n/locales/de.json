@@ -3610,7 +3610,7 @@
             "raiseMemory": "Auf {gib} GiB erhöhen",
             "refused": "Vor dem Start abgelehnt",
             "trialRefused": "Die kostenlose Testphase konnte nicht antworten. Deine Nachricht bleibt erhalten",
-            "restartsSandbox": "Startet Sandbox neu",
+            "noRestart": "Ohne Neustart",
             "scheduled": "Geplant",
             "sendNowSpent": "Das Kontingent kann noch aufgebraucht sein und sie ablehnen",
             "sendNowTitle": "Stattdessen jetzt senden",
@@ -8650,7 +8650,13 @@
             "updated": "Die Umgebung der Sandbox ist aktualisiert",
             "removeManyHeader": "{count} Werkzeuge aus der Umgebung entfernen?",
             "removeMany": "{names} verlassen das Rezept. Was schon installiert ist, bleibt bis zum nächsten Neubau dieser Sandbox, und eine noch wartende Anfrage wird verworfen. Braucht ein Agent eines davon wieder, muss er erneut danach fragen.",
-            "arrivesWithRebuild": "Kommt mit dem Neuaufbau:"
+            "arrivesWithRebuild": "Kommt mit dem Neuaufbau:",
+            "applyNow": "Jetzt anwenden (ohne Neustart)",
+            "applyCost": "Das Gerät baut die Änderung und setzt sie dann in die laufende Sandbox ein: Nichts startet neu, kein Agent wird unterbrochen. Danach gestartete Programme sehen neue Umgebungsvariablen; bereits offene Terminals behalten ihre.",
+            "applying": "Wird angewendet: Das Gerät baut die Änderung und setzt sie dann ein. Nichts startet neu.",
+            "applyingNow": "Umgebung wird angewendet",
+            "applyDidntGoThrough": "Das Anwenden hat nicht geklappt",
+            "applyFailed": "Die Änderung ist nicht in die laufende Sandbox gelangt. Neu bauen funktioniert weiterhin."
         },
         "environmentContents": {
             "arrivesAfterRebuild": "kommt nach dem Neubau",

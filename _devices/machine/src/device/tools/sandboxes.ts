@@ -20,7 +20,7 @@ import { assertScope } from "../policy.js";
 import { ensureCurrentIc, icCandidates } from "./ic-binary.js";
 import { aroundIcRun } from "./listing/ic-readings.js";
 import { inFlightMarks } from "../sandbox-rounds/in-flight.js";
-import { swapOnlyNow } from "./shape-now.js";
+import { liveNow, restartedInstead } from "./shape-now.js";
 import { findIn } from "./listing/find-sandbox.js";
 import { fleet } from "./listing/sandbox-fleet.js";
 
@@ -101,8 +101,10 @@ export const manageSandbox = async (
 
 // A swap is not a delete: update/rollback move the container onto another image and rebuild re-applies the
 // owner-approved overlay, all keeping /work and /history. `prepare` runs the same flow but stops before the
-// container is touched, so the update that follows is a restart rather than a wait.
-export const SandboxSwapSchema = z.enum(["prepare", "update", "rebuild", "rollback"]);
+// container is touched, so the update that follows is a restart rather than a wait. `apply` (2026-12-09) builds what
+// rebuild builds and puts it into the running container without a restart, when the change only adds steps; ic refuses
+// anything else with its reason, and rebuild stays the way.
+export const SandboxSwapSchema = z.enum(["prepare", "update", "rebuild", "apply", "rollback"]);
 export type SandboxSwap = z.infer<typeof SandboxSwapSchema>;
 
 // The argv for each swap: `rebuild` takes the approved overlay's digest as a required second positional (the
@@ -114,11 +116,11 @@ export const icSwapArgs = (swap: SandboxSwap, slug: string, hash: string | undef
     if (to !== undefined && swap !== "rollback") {
         throw new Error(`"to" names a version to go back to, which only a rollback takes, not ${swap}.`);
     }
-    if (swap === "rebuild") {
+    if (swap === "rebuild" || swap === "apply") {
         if (hash === undefined || hash === "") {
-            throw new Error(`"hash" is required to rebuild: it is the digest of the overlay the owner approved.`);
+            throw new Error(`"hash" is required to ${swap}: it is the digest of the overlay the owner approved.`);
         }
-        return ["sandbox", "rebuild", slug, hash];
+        return ["sandbox", swap, slug, hash];
     }
     return to === undefined ? ["sandbox", swap, slug] : ["sandbox", swap, slug, "--to", to];
 };
@@ -493,6 +495,9 @@ export const swapResult = (swap: SandboxSwap, slug: string, output: string, to?:
     if (swap === "prepare") {
         return `The next update for "${slug}" is downloaded and built. Applying it is now a short restart.`;
     }
+    if (swap === "apply") {
+        return `Applied the approved environment to sandbox "${slug}" without a restart. Programs started from now on see it; terminals already open keep their old environment variables.`;
+    }
     const verb = { update: "Updated", rebuild: "Rebuilt", rollback: to === undefined ? "Rolled back" : `Rolled back to ${to}` }[swap];
     return `${verb} sandbox "${slug}". Its files and its history were kept.`;
 };
@@ -511,7 +516,8 @@ export const swapSandbox = async (
     icSwapArgs(swap, given, hash, to);
     const { slug } = await find(given);
     const args = icSwapArgs(swap, slug, hash, to);
-    const { code, output } = await icFlow(slug, args, onLine, { moves: swap !== "prepare" });
+    // A prepare and a live apply leave the container where it is, so neither holds an agent restart back.
+    const { code, output } = await icFlow(slug, args, onLine, { moves: swap !== "prepare" && swap !== "apply" });
     if (code !== 0) {
         throw new Error(`That ${swap} failed on this device.\n\n${output}`);
     }
@@ -538,10 +544,11 @@ export const shapeSandbox = async (
     if (run.code !== 0) {
         throw new Error(`That shape was not ${when === "now" ? "applied" : "saved"} on this device.\n\n${run.output}`);
     }
-    // The swap alone changed now is applied without a restart (ic's sandbox/desired.rs): said in ic's own words, which
-    // name the bound in force, rather than claiming a restart that did not happen.
-    if (when === "now" && swapOnlyNow(box, fields)) {
-        return run.output.trim() === "" ? `Set the swap of sandbox "${slug}". Nothing was restarted.` : run.output.trim();
+    // The memory, the CPUs and the swap changed now are applied without a restart (ic's sandbox/desired.rs): said in ic's
+    // own words, which name what is in force, rather than claiming a restart that did not happen. Unless ic says it
+    // restarted instead (a memory cap below what the sandbox uses, docker refusing), which is then the answer below.
+    if (when === "now" && liveNow(box, fields) && !restartedInstead(run.output)) {
+        return run.output.trim() === "" ? `Changed the shape of sandbox "${slug}". Nothing was restarted.` : run.output.trim();
     }
     return when === "now"
         ? `Reshaped sandbox "${slug}". Its files and its history were kept, and the new shape survives every later update.`

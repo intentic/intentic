@@ -54,8 +54,9 @@ pub enum Scope {
     State,
 }
 
-/// Rebuildable or regrowable, and some of it large: never worth a backup's time or disk.
-const ALWAYS_EXCLUDED: [&str; 12] = [
+/// Rebuildable or regrowable, and some of it large: never worth a backup's time or disk. `/history/nix` is the Nix store
+/// of a container that bound it onto /nix itself (nix_store.rs), rebuilt from the workspace's declaration.
+const ALWAYS_EXCLUDED: [&str; 13] = [
     "node_modules",
     ".venv",
     "__pycache__",
@@ -68,6 +69,7 @@ const ALWAYS_EXCLUDED: [&str; 12] = [
     "/src/history/overlays",
     "/src/history/.pnpm-store",
     "/src/history/.ic/backup-restore",
+    "/src/history/nix",
 ];
 
 /// Also left out of the quick pre-update backup: the big stores an update does not convert.

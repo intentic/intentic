@@ -12,6 +12,7 @@ import { createHash } from "node:crypto";
 import { existsSync, readdirSync, readFileSync, rmSync } from "node:fs";
 import { join } from "node:path";
 import { install, list, remove } from "./environment-apps.mjs";
+import { nixCommand } from "./environment-nix.mjs";
 import { die, parseArgs, raise, WAIT_HELP } from "./needs-cli.mjs";
 
 const COMMAND = "environment";
@@ -49,6 +50,9 @@ const USAGE = `environment — put a tool the task needs into the sandbox image
                           the same, with the steps of the image's own feature pack of that name: an opt-in one no
                           capability brings (office: LibreOffice and poppler, for \`fileq render\`). Answers at once
                           when this image already bakes it.
+  environment nix add|remove <attr>… | switch | rollback | list | generations
+                          CLIs and toolchains from nixpkgs in this sandbox's own Nix profile: on PATH at once, kept
+                          across image updates, no approval and no rebuild (\`environment nix --help\`).
 
 Approving and rebuilding are the owner's; the tool arrives when the container is rebuilt, and the conversation is
 continued then. Until then, say which parts wait on it rather than retrying.
@@ -94,6 +98,9 @@ const main = async () => {
     const [command, ...args] = process.argv.slice(2);
     if (command === "list") {
         return list(mainConfig());
+    }
+    if (command === "nix") {
+        return nixCommand(args, mainConfig());
     }
     if (command === "install" || command === "remove") {
         const { flags, rest } = parseArgs(COMMAND, args, { values: ["why", "wait"] });

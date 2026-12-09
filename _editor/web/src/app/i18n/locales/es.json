@@ -3610,7 +3610,7 @@
             "raiseMemory": "Subir a {gib} GiB",
             "refused": "Rechazado antes de ejecutarse",
             "trialRefused": "La prueba gratuita no pudo responder. Tu mensaje se conserva",
-            "restartsSandbox": "Reinicia el sandbox",
+            "noRestart": "Sin reiniciar",
             "scheduled": "Programado",
             "sendNowSpent": "La cuota puede seguir agotada y rechazarlo",
             "sendNowTitle": "Enviarlo ahora",
@@ -8650,7 +8650,13 @@
             "updated": "El entorno del sandbox está actualizado",
             "removeManyHeader": "¿Quitar {count} herramientas del entorno?",
             "removeMany": "{names} salen de la receta. Lo que ya está instalado se queda hasta la próxima reconstrucción de este sandbox, y una solicitud aún pendiente se descarta. Si un agente vuelve a necesitar alguna, tendrá que pedirla de nuevo.",
-            "arrivesWithRebuild": "Llega con la reconstrucción:"
+            "arrivesWithRebuild": "Llega con la reconstrucción:",
+            "applyNow": "Aplicar ahora (sin reiniciar)",
+            "applyCost": "El dispositivo compila el cambio y luego lo coloca en el sandbox en ejecución: nada se reinicia y ningún agente se interrumpe. Los programas que se inicien después ven las nuevas variables de entorno; las terminales ya abiertas conservan las suyas.",
+            "applying": "Aplicando: el dispositivo compila el cambio y luego lo coloca. Nada se reinicia.",
+            "applyingNow": "Aplicando el entorno",
+            "applyDidntGoThrough": "No se pudo aplicar",
+            "applyFailed": "El cambio no entró en el sandbox en ejecución. Reconstruir sigue funcionando."
         },
         "environmentContents": {
             "arrivesAfterRebuild": "llega tras la reconstrucción",

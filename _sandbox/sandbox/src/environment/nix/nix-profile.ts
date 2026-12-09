@@ -1,0 +1,137 @@
+import { readdir, readlink } from "node:fs/promises";
+import { join } from "node:path";
+import { undefinedIfMissing } from "@intentic/base/errors";
+import { pathExists, readTextIfExists } from "@intentic/base/fs";
+import type { EnvironmentItem, RuntimeInstall } from "@intentic/sandbox-contract/schemas/environment";
+
+/* THE SANDBOX'S OWN NIX PROFILE, as the daemon reads it (2026-12, prototype). `environment nix` (bin/environment-nix.mjs)
+   builds it: packages from nixpkgs in a store at /nix on storage of the sandbox's own, so an image update leaves them
+   where they were and a change applies by flipping the profile's symlink, with no rebuild and no restart. The daemon
+   only reads it: where its bin/ goes on PATH, which runtime installs it already answers (so no overlay step is drafted
+   for them), and the row the Environment card lists it as. The README's "Nix profile" section has the whole design. */
+
+const NIX_ROOT = "/nix";
+// bin/environment-nix.mjs PROFILE, and bin/environment-nix-path.sh says the same path to the shells.
+const NIX_PROFILE = "/nix/var/nix/profiles/intentic";
+export const NIX_PROFILE_BIN = `${NIX_PROFILE}/bin`;
+// Nix itself (`nix develop`, `nix shell`), in a profile of its own; after the packages' bin, so a nix the owner pinned in
+// packages.nix wins.
+const NIX_TOOL_BIN = "/nix/var/nix/profiles/intentic-nix/bin";
+const NIX_DIRS = [NIX_PROFILE_BIN, NIX_TOOL_BIN];
+// The declaration each generation carries (bin/environment-nix.mjs CARRIED), and the markers its list sits between.
+const CARRIED_PACKAGES = "share/intentic-environment/packages.nix";
+const BEGIN = "# intentic:packages:begin";
+const END = "# intentic:packages:end";
+
+// Debian's own dirs, in front of which the profile goes: a Nix toolchain wins over the image's Debian one, and
+// everything before them (Intentic's commands in /usr/local/bin, the heavy shims, extensions' bins) still wins over Nix.
+const DEBIAN_DIRS = new Set(["/usr/sbin", "/usr/bin", "/sbin", "/bin"]);
+
+/** `path` with the profile's bin/ and Nix's right before Debian's first dir (moved there when they sat elsewhere), else last. Pure. */
+export const withNixProfile = (path: string): string => {
+    const dirs = path.split(":").filter((dir) => dir !== "" && !NIX_DIRS.includes(dir));
+    const at = dirs.findIndex((dir) => DEBIAN_DIRS.has(dir));
+    return (at === -1 ? [...dirs, ...NIX_DIRS] : [...dirs.slice(0, at), ...NIX_DIRS, ...dirs.slice(at)]).join(":");
+};
+
+/** A turn's PATH: the profile in its place while there is a /nix to hold it, as the shells' snippet has it. */
+export const turnPathWithNix = async (path: string, present?: boolean): Promise<string> =>
+    (present ?? (await pathExists(NIX_ROOT))) ? withNixProfile(path) : path;
+
+/**
+ * The daemon's own PATH gets the profile LAST: what the daemon runs for itself (git, node, tar) is always the image's,
+ * which a package someone added to the profile must never change under it, while a tool only the profile has (the
+ * toolchain a dev server it starts needs) is still found. A turn's PATH moves it forward (turnPathWithNix). Once per boot.
+ */
+export const adoptNixProfilePath = (): void => {
+    const dirs = (process.env["PATH"] ?? "").split(":").filter((dir) => dir !== "");
+    process.env["PATH"] = [...dirs, ...NIX_DIRS.filter((dir) => !dirs.includes(dir))].join(":");
+};
+
+// The program each kind of runtime install is made with, where a mechanical overlay step would call it again.
+const INSTALLERS = new Map<RuntimeInstall["kind"], string>([
+    ["cargo", "cargo"],
+    ["rustup-target", "rustup"],
+    ["npm", "npm"],
+    ["pip", "pip"],
+    ["pipx", "pipx"],
+    ["gem", "gem"],
+    ["go", "go"],
+]);
+// Where the image or an overlay puts an installer.
+const IMAGE_DIRS = ["/usr/local/cargo/bin", "/usr/local/sbin", "/usr/local/bin", "/usr/sbin", "/usr/bin", "/sbin", "/bin"];
+
+/**
+ * Whether the Nix profile already answers a runtime install, so the auto-drafter writes no overlay step for it: the tool
+ * itself is a command the profile has, or it was installed with a program (cargo, rustup, …) only the profile has, which
+ * a step in the overlay, built FROM the image, would not find.
+ */
+export const nixProvided = async (
+    entry: Pick<RuntimeInstall, "tool" | "kind">,
+    profileBin: string = NIX_PROFILE_BIN,
+    imageDirs: readonly string[] = IMAGE_DIRS,
+): Promise<boolean> => {
+    if (!(await pathExists(profileBin))) {
+        return false;
+    }
+    if (await pathExists(join(profileBin, entry.tool))) {
+        return true;
+    }
+    const installer = INSTALLERS.get(entry.kind);
+    if (installer === undefined || !(await pathExists(join(profileBin, installer)))) {
+        return false;
+    }
+    const inImage = await Promise.all(imageDirs.map((dir) => pathExists(join(dir, installer))));
+    return !inImage.includes(true);
+};
+
+/** The attributes between the markers of a packages.nix (bin/environment-nix.mjs declaredPackages). Pure. */
+export const declaredNixPackages = (text: string): string[] => {
+    const lines = text.split("\n");
+    const begin = lines.findIndex((line) => line.trim() === BEGIN);
+    const end = lines.findIndex((line, index) => index > begin && line.trim() === END);
+    if (begin === -1 || end === -1) {
+        return [];
+    }
+    return [
+        ...new Set(
+            lines
+                .slice(begin + 1, end)
+                .map((line) => line.replace(/#.*$/, "").trim())
+                .filter((line) => line !== ""),
+        ),
+    ];
+};
+
+// Commands named on the card; a toolchain's profile holds hundreds (LLVM alone ships ~100).
+const TOOLS_SHOWN = 40;
+
+/**
+ * The Environment card's row for the profile, read off its current generation: no probe runs, so a profile of hundreds
+ * of commands costs a directory listing. None while there is no profile. Its origin is `custom` (an agent asked
+ * for it for this workspace) with no `block`, so no overlay Remove is offered: `environment nix remove` is how.
+ */
+export const nixProfileItems = async (profile: string = NIX_PROFILE): Promise<EnvironmentItem[]> => {
+    const link = await readlink(profile).catch(undefinedIfMissing);
+    if (link === undefined) {
+        return [];
+    }
+    const generation = /-(\d+)-link$/.exec(link)?.[1];
+    const carried = await readTextIfExists(join(profile, CARRIED_PACKAGES));
+    const packages = carried === undefined ? [] : declaredNixPackages(carried);
+    const commands = ((await readdir(join(profile, "bin")).catch(undefinedIfMissing)) ?? []).toSorted();
+    const item: EnvironmentItem = {
+        id: "nix:profile",
+        name: "Nix profile",
+        origin: "custom",
+        originLabel: `environment nix${generation === undefined ? "" : `, generation ${generation}`}`,
+        state: "active",
+        tools: commands.slice(0, TOOLS_SHOWN).map((name) => ({ name })),
+        purpose: "Packages from nixpkgs in this sandbox's own store: kept across image updates, changed with `environment nix` without a rebuild.",
+        detail:
+            packages.length === 0
+                ? "No package is declared in .intentic/config/nix/packages.nix."
+                : `Declared in .intentic/config/nix/packages.nix: ${packages.join(", ")}.${commands.length > TOOLS_SHOWN ? ` ${commands.length} commands in all.` : ""}`,
+    };
+    return [item];
+};

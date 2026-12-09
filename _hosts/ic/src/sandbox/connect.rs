@@ -495,6 +495,7 @@ fn connect(
     if let Some(replacing) = &replacing {
         mounts.extend(replacing.dev_mounts.iter().cloned());
     }
+    mounts.push(crate::sandbox::nix_store::mount(&slug));
     let mounts = (!mounts.is_empty()).then(|| mounts.join("\n"));
     // What a kept environment build needs beside its image: the base it extends, its hash, and its runtime directives.
     let kept = replacing.as_ref().filter(|replacing| {
@@ -565,11 +566,21 @@ fn connect(
     // which a live reshape may have changed without touching its env, handed over in the env the contract replays, and
     // put on the run line by ic when the image's contract predates it (shape.rs `swap_stamp` says why). A new sandbox has
     // none, and holds its work to the default its cap gives it.
-    let carried_swap = replacing
+    let carried = replacing
         .as_ref()
-        .and_then(|replacing| crate::sandbox::desired::running(&replacing.container).swap);
+        .map(|replacing| crate::sandbox::desired::running(&replacing.container));
+    let carried_swap = carried.as_ref().and_then(|shape| shape.swap.clone());
     if replacing.is_some() {
         env_pairs = crate::shape::with_swap_env(&env_pairs, carried_swap.as_deref());
+    }
+    // So are the caps a live resize put on it with `docker update` (2026-12-09), which its env does not name either: where
+    // its override names them, the replacement is made with them (recreate.rs does the same).
+    if let (Some(replacing), Some(carried)) = (&replacing, &carried) {
+        if crate::sandbox::containment::live_override(&replacing.container)
+            .is_some_and(crate::sandbox::containment::Live::names_caps)
+        {
+            env_pairs = crate::shape::with_caps_env(&env_pairs, carried);
+        }
     }
     let with_swap = |contract_argv: &[String]| -> Vec<String> {
         [
@@ -594,7 +605,8 @@ fn connect(
     // The volumes are made here, labelled, instead of by `docker run` in passing, and this run remembers which it
     // made: a first setup that fails to start leaves none of them behind (audit 2026-10 item 14), and a re-run's
     // existing volumes, which hold a sandbox's data, are never among them.
-    let made = make_volumes(&slug);
+    let mut made = make_volumes(&slug);
+    made.extend(crate::sandbox::nix_store::make(&slug));
     crate::engine::host_disk::refresh_hints();
     log.section(&format!("docker run {sandbox_image}"));
     // Two attempts: the loopback shortcut (127.0.0.1:<derived port>:8787, a browser on this machine skipping
@@ -889,7 +901,12 @@ impl Replacing {
                 .find_map(|pair| pair.strip_prefix(&format!("{name}=")).map(str::to_string))
                 .filter(|value| !value.is_empty())
         };
-        let environment_hash = value("SANDBOX_ENVIRONMENT_HASH");
+        // A build a live apply put into this container is what it runs, and what its reinstall keeps (live_apply).
+        let applied = crate::sandbox::live_apply::applied::of_container(slug, container);
+        let environment_hash = applied
+            .as_ref()
+            .map(|applied| applied.hash.clone())
+            .or_else(|| value("SANDBOX_ENVIRONMENT_HASH"));
         // The environment's runtime directives, from its recipe, as a reshape reads them for the image it keeps.
         let runtime_lines = if environment_hash.is_some() {
             let dir = tempfile::tempdir()?;
@@ -912,7 +929,9 @@ impl Replacing {
             agent_auth: docker::mount_source(container, at_rest::AUTH_MOUNT),
             at_rest_key: docker::mount_source(container, at_rest::KEY_MOUNT),
             at_rest_previous_key: docker::mount_source(container, at_rest::PREVIOUS_KEY_MOUNT),
-            image: value("SANDBOX_IMAGE")
+            image: applied
+                .map(|applied| applied.image)
+                .or_else(|| value("SANDBOX_IMAGE"))
                 .or_else(|| docker::inspect(container, "{{.Config.Image}}")),
             base_image: value("SANDBOX_BASE_IMAGE"),
             environment_hash,

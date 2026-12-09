@@ -769,6 +769,14 @@ enum SandboxCommand {
         #[arg(long = "no-resume")]
         no_resume: bool,
     },
+    /// Put the owner-approved environment overlay into the RUNNING sandbox without restarting it, when its new steps
+    /// only add to the build it runs; anything else is refused with the reason, and `rebuild` stays the way
+    Apply {
+        /// The sandbox whose overlay was approved
+        slug: String,
+        /// sha256 of the approved overlay, the same trust anchor `rebuild` takes
+        hash: String,
+    },
     /// Back to the image this sandbox ran before its last update (or, with --to, an older one kept here)
     Rollback {
         /// The sandbox to roll back (omit when this device runs exactly one)
@@ -961,10 +969,12 @@ enum SandboxCommand {
         #[arg(long = "no-resume")]
         no_resume: bool,
     },
-    /// Change a sandbox's share of this device, or its privileges — a restart of about a minute onto the
-    /// same image. The values live on the container and survive every later update, rollback and rebuild.
-    /// With no ask at all, the shape saved for the next restart is applied now. `--later` and `--forget` are
-    /// the older spellings of `ic sandbox shape … --when next-restart` and `ic sandbox shape --forget`.
+    /// Change a sandbox's share of this device, or its privileges. Memory, CPUs and swap are changed in the
+    /// running sandbox at once, with no restart (a memory cap below what it uses now restarts it instead, saying
+    /// so); privileged and GPUs need a restart of about a minute onto the same image, and so does the whole ask
+    /// that moves either. The values survive every later restart, update, rollback and rebuild. With no ask at
+    /// all, the shape saved for the next restart is applied now (a restart). `--later` and `--forget` are the
+    /// older spellings of `ic sandbox shape … --when next-restart` and `ic sandbox shape --forget`.
     #[command(group = ArgGroup::new("ask").multiple(true))]
     Reshape {
         /// The sandbox to reshape (always named: this changes a container's privileges)
@@ -983,7 +993,7 @@ enum SandboxCommand {
         #[arg(long, value_enum, group = "ask")]
         gpus: Option<Switch>,
         /// Swap the sandbox's work may page into, whole GiB of swap alone, e.g. 4g — or `default` for a quarter of
-        /// its memory cap, 1 to 4 GiB. Changed alone it takes effect at once, with no restart
+        /// its memory cap, 1 to 4 GiB
         #[arg(long, group = "ask")]
         swap: Option<String>,
         /// Save the ask, laid over what runs, for the sandbox's next restart through ic instead of restarting it
@@ -1033,11 +1043,12 @@ enum SandboxCommand {
         /// (`--set gpu=…`)
         #[arg(long, value_enum, group = "fields")]
         gpus: Option<Switch>,
-        /// Swap the sandbox's work may page into, whole GiB of swap alone, e.g. 4g — or `default` (`--set swapGib=…`).
-        /// With `--when now` and nothing else changed it takes effect at once, with no restart
+        /// Swap the sandbox's work may page into, whole GiB of swap alone, e.g. 4g — or `default` (`--set swapGib=…`)
         #[arg(long, group = "fields")]
         swap: Option<String>,
-        /// `now` restarts onto the shape; `next-restart` saves it and restarts nothing
+        /// `now` puts the shape in force at once: memory, CPUs and swap in the running sandbox with no restart
+        /// (`docker update`; a memory cap below what it uses now restarts it instead, saying so), privileged or GPUs
+        /// by restarting it onto the shape, about a minute. `next-restart` saves it and restarts nothing
         #[arg(long, value_enum, requires = "fields")]
         when: Option<When>,
         /// Drop the shape saved for the next restart
@@ -1489,6 +1500,7 @@ fn execute(mut cli: Cli) -> i32 {
                     preflight(skip_preflight),
                 )
             }),
+            SandboxCommand::Apply { slug, hash } => sandbox::live_apply::run(slug, hash),
             SandboxCommand::Rollback {
                 slug,
                 to,
@@ -1924,6 +1936,7 @@ fn named_sandboxes(command: &mut Command) -> Vec<&mut String> {
             | SandboxCommand::Doctor { slug, .. }
             | SandboxCommand::Fix { slug, .. } => slug.iter_mut().collect(),
             SandboxCommand::Rebuild { slug, .. }
+            | SandboxCommand::Apply { slug, .. }
             | SandboxCommand::Compose { slug, .. }
             | SandboxCommand::MoveOut { slug, .. }
             | SandboxCommand::ResetOwner { slug, .. }
@@ -2357,6 +2370,21 @@ mod tests {
             "a hashless rebuild must be refused"
         );
         assert!(parse(&["sandbox", "rebuild"]).is_err());
+    }
+
+    #[test]
+    fn apply_takes_the_slug_and_the_hash_as_rebuild_does() {
+        let Ok(Cli {
+            command: Command::Sandbox(SandboxCommand::Apply { slug, hash }),
+        }) = parse(&["sandbox", "apply", "abc123", "deadbeef"])
+        else {
+            panic!("apply did not parse")
+        };
+        assert_eq!((slug.as_str(), hash.as_str()), ("abc123", "deadbeef"));
+        assert!(
+            parse(&["sandbox", "apply", "abc123"]).is_err(),
+            "a hashless apply must be refused"
+        );
     }
 
     #[test]

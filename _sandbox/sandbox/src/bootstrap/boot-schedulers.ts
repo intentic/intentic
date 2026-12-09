@@ -58,6 +58,8 @@ import { createOriginFollow, type OriginFollowDeps } from "../git/remote/follow-
 import { onReposOrRemotesMoved } from "../git/remote/remote-moves.js";
 import { onSettingsFileChange } from "../settings/settings-store.js";
 import { autoKeepWarm, stopKeepWarm } from "../agent/run/turn/cache-keepwarm.js";
+import { clearDriftCache } from "../environment/drift.js";
+import { followLiveEnvironment } from "../environment/live/live-environment.js";
 import type { TurnProfile } from "@intentic/sandbox-contract/schemas/agent";
 import type { BootPhase } from "./boot-phase.js";
 import { wakeConversation } from "../hosts/audio/listening-wake.js";
@@ -307,6 +309,16 @@ const wireChildReports = (services: BootPhase["services"], logger: BootPhase["lo
 // first pass is a silent seed. (2026-11-26) Main's one fix agent is the pipelines extension's, which hears CI on its own
 // event stream and resumes itself when its backend starts. The hooks are reconciled again when an account, the repo
 // set or a remote moves (ci/mapping-changes.ts), and the poller runs while a pass leaves a repo unwired.
+// What the container has beyond its image: the drift sweep (idle-only, allowed to fail, unref'd), and a build applied
+// without a restart, whose ENV every program started from now on gets (environment/live/live-environment.ts).
+const startEnvironmentWatches = ({ role, services, shutdown }: Pick<BootPhase, "role" | "services" | "shutdown">): void => {
+    shutdown.push(() => services.driftSweep.stop());
+    if (role.container) {
+        shutdown.push(followLiveEnvironment({ createdHash: services.config.sandbox.environmentHash, logger: services.logger, changed: clearDriftCache }).stop);
+        inBackground("drift-sweep", () => services.driftSweep.start());
+    }
+};
+
 const startCi = ({ role, services, shutdown }: Pick<BootPhase, "role" | "services" | "shutdown">): void => {
     if (role.container) {
         inBackground("ci-hooks", () => services.ciHooks.start());
@@ -445,10 +457,8 @@ export const startBootSchedulers = ({ role, services, logger, shutdown }: BootPh
     const originFollow = createOriginFollow(originFollowDeps(services, logger));
     shutdown.push(originFollow.stop);
 
-    shutdown.push(() => services.driftSweep.stop());
+    startEnvironmentWatches({ role, services, shutdown });
     if (role.container) {
-        // Idle-only, allowed to fail, unref'd.
-        inBackground("drift-sweep", () => services.driftSweep.start());
         inBackground("follow-origin", () => originFollow.start());
     }
 
