@@ -110,6 +110,9 @@ const run = (
                 INTENTIC_AGENT_TOKEN_PATH: TOKEN,
                 INTENTIC_TURN_OWNER: "conv-cli",
                 INTENTIC_QUEUE_CAPTURE_DIR: QUEUE,
+                // No Nix store, so `environment propose` files its steps as it would on a sandbox without one, whatever
+                // the machine running this has at /nix.
+                INTENTIC_NIX_ROOT: join(QUEUE, "no-nix"),
             },
         });
         if (stdin !== undefined) {

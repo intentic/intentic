@@ -30,9 +30,10 @@ export const listDir = async (dir: string): Promise<string[]> => {
     }
 };
 
-// In an Intentic sandbox (its `environment` command is on PATH) the tools are the opt-in `office` image pack, which an
-// agent asks the owner for by name; anywhere else they are ordinary packages.
-const OFFICE_PACK = 'ask the owner for the office image pack (LibreOffice and poppler) with `environment propose office --pack --why "to look at the document I made"`: it arrives with the next rebuild; until then say the document was checked but not seen';
+// In an Intentic sandbox (its `environment` command is on PATH) the tools are the opt-in `office` pack, asked for by name:
+// from nixpkgs at once where the sandbox has its Nix store, else as an image change the owner approves; anywhere else
+// they are ordinary packages.
+const OFFICE_PACK = 'run `environment propose office --pack --why "to look at the document I made"`: where it answers with an `environment nix add …` (exit 4), run that and render again now; otherwise the owner approves the office image pack (LibreOffice and poppler) and it arrives with the next rebuild, and until then say the document was checked but not seen';
 
 const inSandbox = (): boolean => onPath("environment");
 

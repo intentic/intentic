@@ -3,7 +3,7 @@
 // Leave Debian packages floating within trixie for security revisions; node-gyp moves with Node headers.
 // Keep @posthog/cli manual because skill command names depend on it and tests do not cover that interface.
 
-import { readPin, rewrite, writePin } from "../engines/engine-pins.mjs";
+import { nixLockSites, readPin, rewrite, writePin } from "../engines/engine-pins.mjs";
 import { sha256Of } from "../engines/upstream.mjs";
 
 export { rewrite };
@@ -235,11 +235,14 @@ export const TOOL_PINS = [
         // below a new major, because the daemon drives Pi over its RPC protocol and a major is where that would change.
         upstream: { kind: "npm", package: "@earendil-works/pi-coding-agent" },
         withinMajor: true,
-        // Two sites, one version: the capability's fragment, and the image pack a lean endpoint turn runs on.
+        // One version at every site: the capability's fragment, the image pack a lean endpoint turn runs on, and the Nix
+        // flake's lockfile (_tools/scripts/engines/nix-pins.mjs), which the bumper re-resolves after writing.
         sites: [
             site("_extensions/pi-agent/env/pi.Dockerfile", /@earendil-works\/pi-coding-agent@(\S+)$/gm, 1),
             site(pack("pi"), /@earendil-works\/pi-coding-agent@(\d+\.\d+\.\d+)/gm, 1),
+            ...nixLockSites("pi", "@earendil-works/pi-coding-agent", "version"),
         ],
+        nixLock: "pi",
     },
 ];
 

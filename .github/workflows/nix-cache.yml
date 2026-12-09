@@ -1,0 +1,83 @@
+# INTENTIC'S NIX BINARY CACHE: the redistributable packages of Intentic's flake (_sandbox/sandbox/nix), built and
+# pushed, signed, to a Cloudflare R2 bucket that sandboxes substitute from after cache.nixos.org.
+#
+# Every push to main that changes the flake builds its `public` set (the provider CLIs anyone may pass on, the Rust
+# toolchain with Android targets, Flutter, the Tauri environment) for both architectures and pushes what
+# cache.nixos.org does not already serve (scripts/push-cache.sh). Store paths are content-addressed, so a release's
+# image, whose flake is one of main's, finds its paths there whichever run pushed them. The closed engines and the
+# Android SDK are never pushed: their licences grant no redistribution (README, "The Intentic flake").
+#
+# Nix runs in the nixos/nix image at the version the sandbox installs (bin/environment-nix-store.mjs NIX_VERSION),
+# pinned by digest, as the cache was built and measured on z440; the runner installs nothing.
+#
+# Off until the owner has made the bucket and the key: the job runs once the repository variable NIX_CACHE_BUCKET
+# names the bucket, with the secrets NIX_CACHE_SIGNING_KEY (a `nix key generate-secret` file's contents),
+# R2_NIX_CACHE_ACCESS_KEY_ID and R2_NIX_CACHE_SECRET_ACCESS_KEY (an R2 API token with Object Read & Write on that bucket
+# alone), and the existing CLOUDFLARE_ACCOUNT_ID. Sandboxes start using it when _sandbox/sandbox/nix/cache.json names
+# the bucket's public URL and the key's public half.
+name: Nix cache
+
+on:
+  push:
+    branches: [main]
+    paths:
+      - "_sandbox/sandbox/nix/**"
+      - ".github/workflows/nix-cache.yml"
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+# One push at a time per ref; a newer one waits rather than cancelling, so a half-pushed closure is always finished.
+concurrency:
+  group: nix-cache-${{ github.ref }}
+  cancel-in-progress: false
+
+jobs:
+  push:
+    if: vars.NIX_CACHE_BUCKET != ''
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - system: x86_64-linux
+            runner: ubuntu-24.04
+          - system: aarch64-linux
+            runner: ubuntu-24.04-arm
+    name: push (${{ matrix.system }})
+    runs-on: ${{ matrix.runner }}
+    # From an empty store the set built in about a quarter of an hour on z440's 8 threads (2026-12-09), most of it
+    # Flutter's tool and the Rust toolchain's download; pushing the 2.8 GB it compresses to comes on top, once.
+    timeout-minutes: 120
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+
+      # The build needs about 11 GB in the container's store (z440, 2026-12-09), more than a hosted runner leaves free:
+      # the toolchains it comes with that nothing here uses go first.
+      - name: Make room for the store
+        run: |
+          sudo rm -rf /usr/local/lib/android /usr/share/dotnet /opt/ghc /usr/local/.ghcup /opt/hostedtoolcache/CodeQL
+          df -h /
+
+      - name: Build the public set and push it to R2
+        env:
+          NIX_IMAGE: nixos/nix:2.36.0@sha256:746280551ddc1c72177d1a597c05eacac86dfaa18d5d649bf86411278bcd5470
+          NIX_CACHE_SIGNING_KEY: ${{ secrets.NIX_CACHE_SIGNING_KEY }}
+          AWS_ACCESS_KEY_ID: ${{ secrets.R2_NIX_CACHE_ACCESS_KEY_ID }}
+          AWS_SECRET_ACCESS_KEY: ${{ secrets.R2_NIX_CACHE_SECRET_ACCESS_KEY }}
+          R2_ACCOUNT_ID: ${{ secrets.CLOUDFLARE_ACCOUNT_ID }}
+          BUCKET: ${{ vars.NIX_CACHE_BUCKET }}
+        run: |
+          key="$RUNNER_TEMP/nix-cache-signing.key"
+          (umask 077 && printf '%s\n' "$NIX_CACHE_SIGNING_KEY" > "$key")
+          trap 'rm -f "$key"' EXIT
+          docker run --rm \
+            -v "$PWD/_sandbox/sandbox/nix:/flake:ro" -v "$key:/run/signing.key:ro" -w /flake \
+            -e NIX_CACHE_SIGNING_KEY_FILE=/run/signing.key -e AWS_ACCESS_KEY_ID -e AWS_SECRET_ACCESS_KEY \
+            -e NIX_CONFIG="max-jobs = auto" \
+            "$NIX_IMAGE" \
+            bash scripts/push-cache.sh \
+              "s3://$BUCKET?endpoint=$R2_ACCOUNT_ID.r2.cloudflarestorage.com&region=auto&compression=zstd" \
+              path:/flake#public

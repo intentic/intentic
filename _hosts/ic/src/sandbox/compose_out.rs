@@ -152,6 +152,8 @@ pub fn write_folder_as(slug: &str, dir: &Path, host: Option<HostStamps>) -> Resu
             env = crate::shape::with_caps_env(&env, &running);
         }
     }
+    // The values a live update moved (live_apply/update.rs), which the container's env does not name either.
+    env = crate::sandbox::live_apply::update::with_moved_env(&container, &env);
     crate::engine::host_disk::refresh_hints();
     let image = docker::inspect(&container, "{{.Config.Image}}")
         .filter(|image| !image.is_empty())

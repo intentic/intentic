@@ -1409,6 +1409,7 @@ mod tests {
                 daemon_start: None,
                 daemon_restarts: 0,
                 alive: None,
+                live: false,
             }),
             ..ChannelRecord::default()
         }

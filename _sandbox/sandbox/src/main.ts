@@ -38,6 +38,7 @@ import { createServices, servicesTeardown } from "./composition.js";
 import { stateDocuments, stateSteps } from "./bootstrap/state-registry.js";
 import { logsRoot } from "./logs/log-files.js";
 import { CONTAINER_SECRET_ENV, loadConfig } from "./env.config.js";
+import { adoptLiveUpdate } from "./environment/live/live-update.js";
 import { sealConfigSecrets } from "./seams/sealed-env.js";
 import { type BootAttempt, clearBootFailure, failBoot } from "./system/boot/boot-failure.js";
 import { reportRolledBack } from "./system/boot/restarts/rolled-back.js";
@@ -361,6 +362,9 @@ const pastGate = async ({ phase, runnerEnv, prewarm, stop, sleep, left, loopWatc
 const main = async (): Promise<void> => {
     // Read once: the update drill's hook (system/boot/fault.ts), never set on a production image.
     const fault = bootFault();
+    // A release put into this container without recreating it moved the rollback target and the base's digest, which a
+    // container's own environment cannot take (environment/live/live-update.ts): before anything reads the config.
+    await adoptLiveUpdate();
     const attempt: BootAttempt = { stage: "Reading the configuration", historyRoot: process.env["HISTORY_ROOT"] ?? HISTORY_ROOT };
     let ready: Ready;
     try {

@@ -745,7 +745,8 @@ enum SandboxCommand {
         #[arg(long)]
         replace: bool,
     },
-    /// Update onto the newest image of this sandbox's release channel, re-applying the approved overlay
+    /// Update onto the newest image of this sandbox's release channel, re-applying the approved overlay; a release
+    /// that changes only Intentic's own code goes into the running container
     Update {
         /// The sandbox to update (omit when this device runs exactly one)
         slug: Option<String>,
@@ -764,6 +765,12 @@ enum SandboxCommand {
         /// it is back (and withdraw an earlier restart's ask that is still standing)
         #[arg(long = "no-resume")]
         no_resume: bool,
+        /// Recreate the container even when the release could go into the running sandbox. Without it, a release
+        /// that changes only the image's per-commit stage is put into the running container and only its daemon is
+        /// restarted, the container and what runs outside the daemon's own processes staying up; anything else
+        /// recreates it, with the reason said
+        #[arg(long)]
+        recreate: bool,
     },
     /// Download and build the next update WITHOUT applying it, so the update itself is a short restart
     Prepare {
@@ -1519,9 +1526,14 @@ fn execute(mut cli: Cli) -> i32 {
                 force,
                 skip_preflight,
                 no_resume,
+                recreate,
             } => resumed(no_resume, || {
                 sandbox::recreate::run(
-                    sandbox::recreate::Mode::Update { channel, force },
+                    sandbox::recreate::Mode::Update {
+                        channel,
+                        force,
+                        recreate,
+                    },
                     slug,
                     preflight(skip_preflight),
                 )

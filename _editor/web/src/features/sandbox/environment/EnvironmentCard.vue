@@ -52,7 +52,7 @@ const actionNotice = computed<NoticeModel | undefined>(() =>
 const { canShip: canOperate, isOwner } = useTier();
 
 // The derived environment state (shared with the shell's rebuild banner via one vue-query fetch).
-const { state, query, isFetching, proposal, pending, applied, recurring, slug, localImage } = useEnvironment();
+const { state, query, isFetching, proposal, pending, applied, recurring, slug, localImage, nixProfile } = useEnvironment();
 
 // A hosted sandbox has no host to run `ic` on, so its rebuild is a platform button (HostedRebuild) rather
 // than a device command (HostRecreate). Read off the active sandbox's platform row.
@@ -261,11 +261,12 @@ watch(
 </script>
 
 <template>
-    <RowGroup v-if="proposal || pending || applied || awaiting.length" :label="t(`sandbox.words.environment`)">
+    <!-- A Nix profile alone draws it too: a sandbox whose tools all came through `environment nix` has no overlay. -->
+    <RowGroup v-if="proposal || pending || applied || nixProfile || awaiting.length" :label="t(`sandbox.words.environment`)">
         <template #actions>
             <div class="flex flex-wrap items-center justify-end gap-2">
                 <SegmentedControl v-model="view" :options="VIEWS" />
-                <StatusBadge v-if="applied && !proposal && !pending" variant="success" :label="t(`sandbox.environmentCard.applied`)" dot />
+                <StatusBadge v-if="(applied || (nixProfile && !awaiting.length)) && !proposal && !pending" variant="success" :label="t(`sandbox.environmentCard.applied`)" dot />
                 <StatusBadge v-else-if="pending && !proposal" variant="warning" :label="t(`sandbox.environmentCard.pendingRebuild`)" dot />
                 <StatusBadge v-else variant="warning" :label="t(`sandbox.environmentCard.awaitingReview`)" dot />
                 <button

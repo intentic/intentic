@@ -8,6 +8,7 @@
 // In an isolated turn the draft this reads sits in the conversation's own checkout; once the daemon has filed it on the
 // main tree, the local copy is removed, or the land would carry the same file in a second time.
 
+import { spawnSync } from "node:child_process";
 import { createHash } from "node:crypto";
 import { existsSync, readdirSync, readFileSync, rmSync } from "node:fs";
 import { join } from "node:path";
@@ -40,7 +41,11 @@ const USAGE = `environment — put a tool the task needs into the sandbox image
                           owner's guardrails) like adding it was.
   environment list        the apps \`install\` declared, approved or still proposed, and whether this container has
                           each.
-  environment propose <tool> [--file <path> | --file -] [--why "…"] [--wait <seconds>]
+  environment propose <tool> [--file <path> | --file -] [--why "…"] [--wait <seconds>] [--overlay]
+                          first asks nixpkgs: where it has a package named <tool> and this sandbox has its Nix store,
+                          nothing is filed and the answer (exit 4) names \`environment nix add <tool>\`, which needs no
+                          approval and no rebuild and survives image updates; --overlay files the steps anyway (a
+                          system service, a GPU driver, a library a Debian program loads, a vendor .deb). Otherwise:
                           file the RUN/ENV steps for <tool> and ask the owner, on a card in this chat, to approve
                           them (under the owner's Comfort guardrails, \`guardrails\`, approved at once, without a
                           card, and rebuilt in once no agent is mid-turn where restarts are allowed too). Reads ${DRAFTS}/<tool>.Dockerfile by default, another file with --file, or
@@ -49,7 +54,8 @@ const USAGE = `environment — put a tool the task needs into the sandbox image
   environment propose <pack> --pack [--why "…"] [--wait <seconds>]
                           the same, with the steps of the image's own feature pack of that name: an opt-in one no
                           capability brings (office: LibreOffice and poppler, for \`fileq render\`). Answers at once
-                          when this image already bakes it.
+                          when this image already bakes it. A pack whose tools nixpkgs has (office) is answered with
+                          the \`environment nix add\` for them first (exit 4), as for a tool; --overlay files the pack.
   environment nix add|remove <attr>… | switch | rollback | list | generations
                           CLIs and toolchains from nixpkgs in this sandbox's own Nix profile: on PATH at once, kept
                           across image updates, no approval and no rebuild (\`environment nix --help\`).
@@ -94,6 +100,37 @@ const stepsFrom = (tool, file) => {
     return readFileSync(path, "utf8");
 };
 
+// Exit 4: nixpkgs has the tool, so nothing was filed (`environment nix suggest`, environment-nix.mjs). Its own progress
+// (installing Nix the first time, fetching nixpkgs) goes to stderr; a check that fails or outlasts its deadline leaves the
+// overlay the way, as it was before Nix.
+const NIX_FIRST = 4;
+// An opt-in pack's tools from nixpkgs, offered before its overlay steps: only a pack whose tools were proved to work
+// from a Nix profile is here. office: measured 2026-12-09 on a real sandbox, 104 s to add, and \`soffice --headless
+// --convert-to pdf\` embedded the Liberation fonts. Kept here rather than in the pack's file, whose content is its hash
+// (the image's /opt/packs stamps, an approved overlay's steps). The rest stay the image's: a display or GPU stack
+// (xwayland, vulkan), a pack wired into the daemon (rust-cache, privacy), and provider CLIs the engines card installs.
+const PACK_NIX = { office: ["libreoffice", "poppler-utils", "liberation_ttf", "dejavu_fonts"] };
+
+// `attrs`, for a pack, is the whole set to add; the first one is what nixpkgs is asked for.
+const nixFirst = (tool, attrs = [tool]) => {
+    if (attrs.length === 0) {
+        return;
+    }
+    const asked = spawnSync(process.execPath, [process.argv[1], "nix", "suggest", attrs[0]], { encoding: "utf8", stdio: ["ignore", "pipe", "inherit"], timeout: 300_000 });
+    const [attr, version, description] = asked.status === 0 ? asked.stdout.trim().split("\t") : [];
+    if (attr === undefined || attr === "") {
+        return;
+    }
+    const pack = attrs.length > 1;
+    const all = [attr, ...attrs.slice(1)].join(" ");
+    const what = pack ? `the ${tool} pack's tools (${all})` : `${attr}${version ? ` ${version}` : ""}${description ? ` (${description})` : ""}`;
+    process.stdout.write(
+        `nixpkgs has ${what}: \`environment nix add ${all}\` puts ${pack ? "them" : "it"} on PATH now, in this sandbox's own Nix profile, with no approval and no rebuild, and image updates keep ${pack ? "them" : "it"}. Nothing was filed.\n` +
+            `If it must be in the image instead (a system service, a GPU driver, a library a Debian program loads, a vendor .deb), propose it again with --overlay.\n`,
+    );
+    process.exit(NIX_FIRST);
+};
+
 const main = async () => {
     const [command, ...args] = process.argv.slice(2);
     if (command === "list") {
@@ -110,7 +147,7 @@ const main = async () => {
         process.stdout.write(`${USAGE}\n`);
         process.exit(command === undefined || command === "--help" || command === "-h" ? 0 : 2);
     }
-    const { flags, rest } = parseArgs(COMMAND, args, { values: ["why", "wait", "file"], switches: ["pack"] });
+    const { flags, rest } = parseArgs(COMMAND, args, { values: ["why", "wait", "file"], switches: ["pack", "overlay"] });
     const [tool] = rest;
     if (tool === undefined) {
         return die(COMMAND, USAGE);
@@ -118,7 +155,13 @@ const main = async () => {
     if (flags.pack === true && flags.file !== undefined) {
         return die(COMMAND, "--pack takes the steps from the image's pack, so it cannot take --file as well");
     }
+    if (flags.pack !== true && flags.overlay !== true) {
+        nixFirst(tool);
+    }
     const steps = flags.pack === true ? packSteps(tool) : stepsFrom(tool, flags.file);
+    if (flags.pack === true && flags.overlay !== true) {
+        nixFirst(tool, PACK_NIX[tool] ?? []);
+    }
     const local = flags.file === undefined && flags.pack !== true ? draftPath(tool) : undefined;
     // Removed before the call returns: `raise` exits the process with the answer. Filed on the main tree by the daemon
     // before it answers, so a worktree's copy is a duplicate by then; on the main tree it IS the filed draft.

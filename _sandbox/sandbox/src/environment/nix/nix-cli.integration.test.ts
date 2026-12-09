@@ -12,8 +12,20 @@ const CLI = join(packageRoot(import.meta.url), "bin", "environment");
 
 // nix build --no-link --print-out-paths --profile <profile> path:<dir>#default, nix-env -p <profile> --rollback and
 // --list-generations, enough of each for the command. A declared attribute named `broken` fails the build as Nix would.
+// `nix flake update intentic --flake path:<dir>` writes a lock naming the image, as relocking the intentic input would.
 const STUB_NIX = `#!/bin/sh
 set -eu
+if [ "$1" = eval ]; then
+  attr=
+  for arg in "$@"; do case "$arg" in nixpkgs#*) attr="\${arg#nixpkgs#}" ;; esac; done
+  case " \${NIX_STUB_PACKAGES:-} " in *" $attr "*) printf '{"description":"stand-in %s","version":"1.0"}' "$attr"; exit 0 ;; esac
+  echo "error: flake 'nixpkgs' does not provide attribute '$attr'" >&2; exit 1
+fi
+if [ "$1" = flake ]; then
+  echo "$*" >> "$NIX_STUB_STORE/../flake-calls"
+  echo '{"locked":"the running image"}' > "\${5#path:}/flake.lock"
+  exit 0
+fi
 profile=; dir=
 while [ $# -gt 0 ]; do
   case "$1" in
@@ -47,12 +59,48 @@ case "$3" in
 esac
 `;
 
+// The flake.nix the prototype wrote (environment-nix-intentic.mjs FLAKE_V1_SHA256 is its hash).
+const PROTOTYPE_FLAKE = `# This sandbox's Nix profile (\`environment nix\`; the environment skill's "Nix" section says when to use it).
+# The packages are listed in packages.nix and nixpkgs settings sit in config.nix; flake.lock pins nixpkgs, so every
+# switch builds the same versions until \`nix flake update\` in this folder moves the pin.
+{
+  inputs.nixpkgs.url = "github:NixOS/nixpkgs/nixos-26.11";
+
+  outputs = { self, nixpkgs }:
+    let
+      profile = system:
+        let
+          pkgs = import nixpkgs {
+            inherit system;
+            config = if builtins.pathExists ./config.nix then import ./config.nix else { };
+          };
+          # The definition this generation is built from, so \`environment nix rollback\` puts it back with the packages.
+          carried = pkgs.runCommandLocal "intentic-environment-definition" { } ''
+            mkdir -p $out/share/intentic-environment
+            cp \${./packages.nix} $out/share/intentic-environment/packages.nix
+            \${pkgs.lib.optionalString (builtins.pathExists ./config.nix) "cp \${./config.nix} $out/share/intentic-environment/config.nix"}
+            \${pkgs.lib.optionalString (builtins.pathExists ./flake.lock) "cp \${./flake.lock} $out/share/intentic-environment/flake.lock"}
+          '';
+        in
+        pkgs.buildEnv {
+          name = "intentic-environment";
+          paths = (import ./packages.nix { inherit pkgs; }) ++ [ carried ];
+          # Headers and pkg-config files as well, so a build can find a library this profile carries.
+          extraOutputsToInstall = [ "dev" ];
+        };
+    in
+    {
+      packages = nixpkgs.lib.genAttrs [ "x86_64-linux" "aarch64-linux" ] (system: { default = profile system; });
+    };
+}
+`;
+
 describe("environment nix", () => {
     let root = "";
     const config = (): string => join(root, "workspace/.intentic/config");
     const packages = (): string => readFileSync(join(config(), "nix/packages.nix"), "utf8");
-    const nix = (...args: string[]): { status: number | null; stdout: string } =>
-        spawnSync(process.execPath, [CLI, "nix", ...args], {
+    const environment = (...args: string[]): { status: number | null; stdout: string } =>
+        spawnSync(process.execPath, [CLI, ...args], {
             encoding: "utf8",
             env: {
                 PATH: process.env["PATH"] ?? "",
@@ -61,9 +109,14 @@ describe("environment nix", () => {
                 INTENTIC_NIX_CONF: join(root, "etc/nix.conf"),
                 INTENTIC_NIX_LOCK: join(root, "lock"),
                 INTENTIC_ENVIRONMENT_ROOT: join(root, "workspace"),
+                INTENTIC_NIX_FLAKE: join(root, "intentic-flake"),
                 NIX_STUB_STORE: join(root, "nix/store"),
+                NIX_STUB_PACKAGES: "ffmpeg docker libreoffice",
+                INTENTIC_PACKS_DIR: join(root, "packs"),
+                INTENTIC_PACK_STAMPS_DIR: join(root, "stamps"),
             },
         });
+    const nix = (...args: string[]): { status: number | null; stdout: string } => environment("nix", ...args);
 
     beforeEach(() => {
         root = mkdtempSync(join(tmpdir(), "nix-cli-"));
@@ -110,6 +163,53 @@ describe("environment nix", () => {
         expect(existsSync(join(config(), "nix"))).toBe(false);
     });
 
+    it("declares Intentic's packages by intentic#name, after relocking the intentic input to the running image", () => {
+        const added = nix("add", "intentic#codex");
+        expect(added.status).toBe(0);
+        expect(packages()).toContain("  # intentic:packages:begin\n  intentic.codex\n  # intentic:packages:end\n");
+        const flake = readFileSync(join(config(), "nix/flake.nix"), "utf8");
+        expect(flake).toContain(`inputs.intentic.url = "path:${join(root, "intentic-flake")}";`);
+        expect(flake).toContain(`inputs.nixpkgs.follows = "intentic/nixpkgs";`);
+        expect(readFileSync(join(root, "nix/flake-calls"), "utf8")).toBe(`flake update intentic --flake path:${join(config(), "nix")}\n`);
+    });
+
+    it("puts flake.lock back when the build after relocking fails", () => {
+        nix("add", "ripgrep");
+        writeFileSync(join(config(), "nix/flake.lock"), "the lock before\n");
+        expect(nix("add", "broken").status).toBe(2);
+        expect(readFileSync(join(config(), "nix/flake.lock"), "utf8")).toBe("the lock before\n");
+    });
+
+    it("replaces the prototype's untouched flake.nix with one taking the intentic input, and leaves an edited one alone", () => {
+        mkdirSync(join(config(), "nix"), { recursive: true });
+        writeFileSync(join(config(), "nix/flake.nix"), PROTOTYPE_FLAKE);
+        nix("add", "ripgrep");
+        expect(readFileSync(join(config(), "nix/flake.nix"), "utf8")).toContain("inputs.intentic.url");
+        writeFileSync(join(config(), "nix/flake.nix"), `${PROTOTYPE_FLAKE}# mine\n`);
+        nix("add", "jq");
+        expect(readFileSync(join(config(), "nix/flake.nix"), "utf8")).toBe(`${PROTOTYPE_FLAKE}# mine\n`);
+    });
+
+    it("names the Intentic cache for nix.conf only once cache.json has its url and key, after cache.nixos.org", () => {
+        const confFor = (cache: Record<string, string>): string => {
+            mkdirSync(join(root, "flake"), { recursive: true });
+            writeFileSync(join(root, "flake/cache.json"), JSON.stringify(cache));
+            const module = join(packageRoot(import.meta.url), "bin", "environment-nix-intentic.mjs");
+            writeFileSync(
+                join(root, "conf.mjs"),
+                `import { intenticCacheConf } from ${JSON.stringify(module)};\nprocess.stdout.write(intenticCacheConf(${JSON.stringify(join(root, "flake"))}));\n`,
+            );
+            return spawnSync(process.execPath, [join(root, "conf.mjs")], { encoding: "utf8" }).stdout;
+        };
+        const key = "nix-cache.intentic.dev-1:8nAqbh7Spedhi9tHzkGM9MHbA9/yCdtojUDdQQodsG4=";
+        expect(confFor({ url: "", publicKey: "" })).toBe("");
+        expect(confFor({ url: "https://nix-cache.intentic.dev", publicKey: "" })).toBe("");
+        expect(confFor({ url: "http://nix-cache.intentic.dev", publicKey: key })).toBe("");
+        expect(confFor({ url: "https://nix-cache.intentic.dev", publicKey: key })).toBe(
+            `extra-substituters = https://nix-cache.intentic.dev?priority=50\nextra-trusted-public-keys = ${key}\n`,
+        );
+    });
+
     it("rolls back to the previous generation and puts that generation's declaration back", () => {
         nix("add", "ripgrep");
         nix("add", "jq");
@@ -119,5 +219,35 @@ describe("environment nix", () => {
         expect(rolled.status).toBe(0);
         expect(rolled.stdout).toContain("Rolled back from generation 3 to 2");
         expect(packages()).toContain("  ripgrep\n  jq\n");
+    });
+
+    it("answers a proposal nixpkgs has with the Nix way, filing nothing, and leaves the rest to the overlay", () => {
+        const draft = join(root, "ffmpeg.Dockerfile");
+        writeFileSync(draft, "RUN apt-get install -y ffmpeg\n");
+        const proposed = environment("propose", "ffmpeg", "--file", draft);
+        expect(proposed.status).toBe(4);
+        expect(proposed.stdout).toContain("nixpkgs has ffmpeg 1.0 (stand-in ffmpeg): `environment nix add ffmpeg` puts it on PATH now");
+        expect(proposed.stdout).toContain("propose it again with --overlay");
+        expect(nix("suggest", "FFmpeg").stdout).toBe("ffmpeg\t1.0\tstand-in ffmpeg\n");
+        // A container engine is the image's even where nixpkgs has a package of that name; a name nixpkgs lacks is too.
+        expect(nix("suggest", "docker").status).toBe(1);
+        expect(nix("suggest", "android-studio-for-platform").status).toBe(1);
+        // --overlay goes straight to filing the steps (no daemon answers here, so it stops there, with no Nix answer).
+        const overlay = environment("propose", "ffmpeg", "--file", draft, "--overlay");
+        expect(overlay.stdout).not.toContain("nixpkgs has");
+        expect(overlay.status).not.toBe(4);
+    });
+
+    it("offers the office pack's tools from nixpkgs before the pack, and leaves a pack with no Nix twin to the image", () => {
+        mkdirSync(join(root, "packs"));
+        writeFileSync(join(root, "packs/office.Dockerfile"), "RUN apt-get install -y libreoffice-writer-nogui\n");
+        writeFileSync(join(root, "packs/xwayland.Dockerfile"), "RUN apt-get install -y xwayland\n");
+        const office = environment("propose", "office", "--pack");
+        expect(office.status).toBe(4);
+        expect(office.stdout).toContain(
+            "nixpkgs has the office pack's tools (libreoffice poppler-utils liberation_ttf dejavu_fonts): `environment nix add libreoffice poppler-utils liberation_ttf dejavu_fonts` puts them on PATH now",
+        );
+        expect(environment("propose", "xwayland", "--pack").stdout).not.toContain("nixpkgs has");
+        expect(environment("propose", "office", "--pack", "--overlay").stdout).not.toContain("nixpkgs has");
     });
 });

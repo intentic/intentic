@@ -106,6 +106,16 @@ export const declaredNixPackages = (text: string): string[] => {
 // Commands named on the card; a toolchain's profile holds hundreds (LLVM alone ships ~100).
 const TOOLS_SHOWN = 40;
 
+/** The profile's current generation, for GET /environment: undefined while there is no profile. A readlink, no probe. */
+export const nixProfileState = async (profile: string = NIX_PROFILE): Promise<{ generation?: number } | undefined> => {
+    const link = await readlink(profile).catch(undefinedIfMissing);
+    if (link === undefined) {
+        return undefined;
+    }
+    const generation = Number(/-(\d+)-link$/.exec(link)?.[1]);
+    return Number.isInteger(generation) && generation > 0 ? { generation } : {};
+};
+
 /**
  * The Environment card's row for the profile, read off its current generation: no probe runs, so a profile of hundreds
  * of commands costs a directory listing. None while there is no profile. Its origin is `custom` (an agent asked

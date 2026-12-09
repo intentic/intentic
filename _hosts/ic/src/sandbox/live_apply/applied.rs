@@ -4,13 +4,13 @@ use crate::docker;
 use crate::logfile::intentic_home;
 use crate::sandbox::{container_of, parked_of};
 
-/* WHAT A LIVE APPLY PUT INTO A CONTAINER, as ic remembers it.
+/* WHAT A LIVE APPLY OR A LIVE UPDATE PUT INTO A CONTAINER, as ic remembers it.
 
 The container's own config cannot be changed after it is created: it goes on naming the build it was created from
 (SANDBOX_IMAGE, SANDBOX_ENVIRONMENT_HASH, its image), though its files are now the newer build's. So ic keeps a record
 beside the sandbox's channel record, `sandbox-<slug>.applied` in its home and a copy on the sandbox's volume
 (`/history/.ic/applied`, read when the home one is missing, as mirror.rs does for the channel record), naming the build
-whose files the container carries. It holds for that one container, by its id: a recreate makes a new container, whose
+whose files the container carries (and, after a live update, update.rs, the base that build was made on). It holds for that one container, by its id: a recreate makes a new container, whose
 files are its image's again, and the record stops applying by itself.
 
 While it holds, every recreate takes the newer build as the build the sandbox runs (a reshape, a restart applying a saved
@@ -27,10 +27,14 @@ pub struct Applied {
     /// The build, by the tag a rebuild of the same approved overlay gives it, and by its image id.
     pub image: String,
     pub image_id: String,
-    /// The approved overlay's hash: what the container counts as running from now on.
-    pub hash: String,
+    /// The approved overlay's hash: what the container counts as running from now on. None for a stock image a live
+    /// update put in (update.rs), which runs no overlay.
+    pub hash: Option<String>,
     /// The image the container was created from.
     pub from_image: Option<String>,
+    /// The base image the build was made on, by id, when a live update moved it (update.rs): what the container runs
+    /// on now, for the rollback pin and the next update's "already current", where its own image names the old one.
+    pub base_id: Option<String>,
     /// When, in epoch milliseconds.
     pub at: u64,
 }
@@ -42,16 +46,23 @@ fn path(slug: &str) -> PathBuf {
 /// The record's text: `key=value` lines, like the channel record's.
 pub fn serialize(applied: &Applied) -> String {
     let mut text = format!(
-        "container={}\nimage={}\nimage_id={}\nhash={}\nat={}\n",
-        applied.container, applied.image, applied.image_id, applied.hash, applied.at
+        "container={}\nimage={}\nimage_id={}\nat={}\n",
+        applied.container, applied.image, applied.image_id, applied.at
     );
-    if let Some(from) = &applied.from_image {
-        text.push_str(&format!("from_image={from}\n"));
+    for (key, value) in [
+        ("hash", &applied.hash),
+        ("from_image", &applied.from_image),
+        ("base_id", &applied.base_id),
+    ] {
+        if let Some(value) = value {
+            text.push_str(&format!("{key}={value}\n"));
+        }
     }
     text
 }
 
-/// The record read back; None unless it names a container, a build and a hash. Pure.
+/// The record read back; None unless it names a container and a build, and a hash or the base a live update moved
+/// it onto. Pure.
 pub fn parse(text: &str) -> Option<Applied> {
     let mut applied = Applied::default();
     for line in text.lines() {
@@ -63,8 +74,9 @@ pub fn parse(text: &str) -> Option<Applied> {
             "container" => applied.container = value,
             "image" => applied.image = value,
             "image_id" => applied.image_id = value,
-            "hash" => applied.hash = value,
+            "hash" => applied.hash = Some(value).filter(|v| !v.is_empty()),
             "from_image" => applied.from_image = Some(value).filter(|v| !v.is_empty()),
+            "base_id" => applied.base_id = Some(value).filter(|v| !v.is_empty()),
             "at" => applied.at = value.parse().unwrap_or(0),
             _ => {}
         }
@@ -72,7 +84,7 @@ pub fn parse(text: &str) -> Option<Applied> {
     (!applied.container.is_empty()
         && !applied.image.is_empty()
         && !applied.image_id.is_empty()
-        && !applied.hash.is_empty())
+        && (applied.hash.is_some() || applied.base_id.is_some()))
     .then_some(applied)
 }
 
@@ -99,6 +111,21 @@ pub fn write(slug: &str, applied: &Applied) -> std::io::Result<()> {
         }
     }
     Ok(())
+}
+
+/// Drops the record, at home and on the volume: a live update that went back to the build the container was created
+/// from leaves nothing for it to say.
+pub fn forget(slug: &str) {
+    let _ = std::fs::remove_file(path(slug));
+    docker::quiet(&[
+        "exec",
+        "-u",
+        "0",
+        &container_of(slug),
+        "rm",
+        "-f",
+        &format!("{VOLUME_DIR}/{VOLUME_NAME}"),
+    ]);
 }
 
 fn volume_copy(container: &str) -> Option<String> {
@@ -146,8 +173,9 @@ mod tests {
             container: "abc123".into(),
             image: "intentic-sandbox-env-lab:0123456789ab".into(),
             image_id: "sha256:new".into(),
-            hash: "0123456789abcdef".into(),
+            hash: Some("0123456789abcdef".into()),
             from_image: Some("sha256:old".into()),
+            base_id: None,
             at: 42,
         }
     }
@@ -158,11 +186,17 @@ mod tests {
         let mut bare = sample();
         bare.from_image = None;
         assert_eq!(parse(&serialize(&bare)), Some(bare));
+        // A stock image a live update put in: no overlay, the base it moved onto.
+        let mut stock = sample();
+        stock.hash = None;
+        stock.base_id = Some("sha256:base".into());
+        assert_eq!(parse(&serialize(&stock)), Some(stock));
     }
 
     #[test]
     fn a_record_missing_what_it_is_about_reads_as_none() {
         assert_eq!(parse("image=x\nhash=y\nimage_id=z\n"), None);
+        assert_eq!(parse("container=c\nimage=x\nimage_id=z\n"), None);
         assert_eq!(parse(""), None);
     }
 

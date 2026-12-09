@@ -100,18 +100,30 @@ environment nix switch                      # rebuild from the declaration after
 Names are nixpkgs attributes (https://search.nixos.org/packages: `python3Packages.requests`, `nodejs_22`). The
 declaration is the workspace's `.intentic/config/nix/`: `packages.nix` (`add`/`remove` edit only the list between its
 marker lines; a hand-written expression goes after the end marker), `config.nix` (nixpkgs settings) and `flake.lock`,
-which pins nixpkgs so every switch builds the same versions until `nix flake update` there moves it. It travels with the
-workspace, so another sandbox of it builds the same profile with one `environment nix switch`. The first use installs
-Nix itself into the store (about 20 seconds). The profile's `bin/` sits after Intentic's own commands and before
-Debian's on PATH: a Nix toolchain wins over the image's Debian one but never shadows `environment`, `agents` or the
-other Intentic CLIs in `/usr/local/bin`. `nix` itself is on PATH right after it (flakes on), for `nix shell`,
-`nix develop` and `nix search nixpkgs <words>`.
+which pins nixpkgs: the one this image's Intentic packages (below) were built and cached against, relocked at every
+switch, so it moves with Intentic updates and never between them (give nixpkgs a url of its own in `flake.nix` to pin it
+apart). It travels with the workspace, so another sandbox of it builds the same profile with one
+`environment nix switch`. The first use installs Nix itself into the store (about 20 seconds). The profile's `bin/`
+sits after Intentic's own commands and before Debian's on PATH: a Nix toolchain wins over the image's Debian one but
+never shadows `environment`, `agents` or the other Intentic CLIs in `/usr/local/bin`. The flip side: a command the image
+itself ships in `/usr/local/bin` (`jq`, `rg`) still runs the image's copy after `add`, which says so; call the profile's
+by its full path then. `nix` itself is on PATH right after it (flakes on), for `nix shell`, `nix develop` and
+`nix search nixpkgs <words>`.
+
+**Intentic's own packages** are there too, for what nixpkgs lacks or lags: `environment nix add intentic.codex` (or
+`intentic#codex`). The provider CLIs at the versions this image pins (`codex`, `opencode`, `kimi`, `pi`, `translator`;
+`devin`, `grok-build`, `muse` and `cursor-sdk` are unfree), `intentic.rust` (stable Rust with rustfmt, clippy, rust-src
+and the Android and Windows targets), `intentic.flutter` (3.47.7), `intentic.android-sdk` (platforms 36 and 37.0, NDK,
+emulator, API 31's image; licensed, and it sets `ANDROID_HOME` for every shell and turn) and `intentic.tauri` (Tauri 2's
+Linux build environment: add it beside `intentic.rust` and `cargo build` a Tauri app from the profile, no dev shell).
 
 **Nix or the overlay?** Nix for CLIs, language toolchains and SDKs (Rust, Go, Node, Python with libraries, JDKs,
 Flutter, the Android SDK through `androidenv`, linters, cloud CLIs): that is most of what the overlay used to carry, and
 none of it reinstalls on an update. The overlay for what Nix cannot give a Debian container: GPU drivers and CUDA
 matched to the host, system services and anything that must sit in `/etc` or `/usr`, vendor `.deb`s, packages missing
-from nixpkgs, and libraries a Debian program (one not from Nix) must load.
+from nixpkgs, and libraries a Debian program (one not from Nix) must load. `environment propose <tool>` asks nixpkgs
+first: where it has a package of that name, nothing is filed and the answer (exit 4) is the `environment nix add` to run
+instead. Propose again with `--overlay` only when the tool is one of the overlay's cases above.
 
 What to know first:
 - **Unfree and licensed packages are refused** until `config.nix` says otherwise (`allowUnfree = true;`, and
@@ -119,8 +131,9 @@ What to know first:
   your reply rather than doing it silently.
 - **Building C against Nix libraries**: a Nix compiler finds Nix libraries through pkg-config, which the profile carries
   `.pc` files for, but nothing points it there by default. Export `PKG_CONFIG_PATH=/nix/var/nix/profiles/intentic/lib/pkgconfig`
-  for that build, or better, give the project a `flake.nix` dev shell and build in `nix develop`. Never mix: a Debian
-  compiler linking a Nix library (or the reverse) builds a binary that fails at run time on the other's glibc.
+  for that build, or better, give the project a `flake.nix` dev shell and build in `nix develop` (for Tauri,
+  `intentic.tauri` already carries a pkg-config that finds WebKitGTK and the rest). Never mix: a Debian compiler
+  linking a Nix library (or the reverse) builds a binary that fails at run time on the other's glibc.
 - **GUI and OpenGL programs** from Nix cannot see the image's Mesa drivers: they start on llvmpipe at best, or fail with
   `libGL`/`MESA-LOADER` errors. Wrap them with `nixGL` (`nix run github:nix-community/nixGL#nixGLMesa -- <program>`),
   or keep GUI apps in the overlay (`environment install`).

@@ -68,6 +68,7 @@ const list = buildCommand<JsonFlags>({
 type UpdateFlags = {
     readonly channel?: string;
     readonly force?: boolean;
+    readonly recreate?: boolean;
     readonly skipPreflight?: boolean;
 };
 
@@ -240,11 +241,16 @@ export const sandboxRoutes = buildRouteMap({
         stop: verbCommand<Record<never, never>>("stop", "Stop a sandbox and its tunnel", {}),
         sleep: verbCommand<Record<never, never>>("sleep", "Put a sandbox to sleep now: stopped, and started again by itself when somebody opens it", {}),
         restart: verbCommand<Record<never, never>>("restart", "Restart a sandbox and its tunnel, applying a shape saved for its next restart", {}),
-        update: verbCommand<UpdateFlags>("update", "Update a sandbox onto the newest image of its release channel, keeping its files and history", {
-            channel: { kind: "parsed", parse: String, optional: true, brief: "Move onto a release channel and stay there (e.g. stable)" },
-            force: { kind: "boolean", optional: true, brief: "Update a sandbox built from a checkout anyway, leaving its local image behind" },
-            skipPreflight,
-        }),
+        update: verbCommand<UpdateFlags>(
+            "update",
+            "Update a sandbox onto the newest image of its release channel, keeping its files and history: a release that changes only Intentic's own code goes into the running sandbox and restarts its daemon, any other recreates the container",
+            {
+                channel: { kind: "parsed", parse: String, optional: true, brief: "Move onto a release channel and stay there (e.g. stable)" },
+                force: { kind: "boolean", optional: true, brief: "Update a sandbox built from a checkout anyway, leaving its local image behind" },
+                recreate: { kind: "boolean", optional: true, brief: "Recreate the container even when the release could go into the running sandbox" },
+                skipPreflight,
+            },
+        ),
         rollback: verbCommand<RollbackFlags>("rollback", "Put a sandbox back on the version it ran before, or on an older one kept on this device", {
             to: { kind: "parsed", parse: String, optional: true, brief: "The version or image to go back to (`versions` lists them)" },
             skipPreflight,

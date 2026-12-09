@@ -17,72 +17,56 @@
 // No owner card: like a runtime `apt-get install`, this runs as the container's own root and changes nothing outside the
 // container and its own volumes.
 
-import { spawn, spawnSync } from "node:child_process";
-import { createHash } from "node:crypto";
-import { closeSync, copyFileSync, existsSync, mkdirSync, mkdtempSync, openSync, readdirSync, readFileSync, readlinkSync, renameSync, rmdirSync, rmSync, writeFileSync } from "node:fs";
-import { arch, tmpdir } from "node:os";
-import { basename, dirname, join } from "node:path";
+import { spawnSync } from "node:child_process";
+import { copyFileSync, existsSync, mkdirSync, readdirSync, readFileSync, readlinkSync, writeFileSync } from "node:fs";
+import { dirname, join } from "node:path";
+import {
+    boot,
+    ensureNix,
+    ensureStore,
+    FALLBACK,
+    mountAt,
+    nixError,
+    NIX_BIN,
+    PROFILE,
+    ROOT,
+    run,
+    runOrDie,
+    storeKind,
+} from "./environment-nix-store.mjs";
 import { die as dieAs } from "./needs-cli.mjs";
+import { followImage, INTENTIC_FLAKE, keepingLock, upgradeFlake } from "./environment-nix-intentic.mjs";
+
+export { nixError, PROFILE };
 
 const COMMAND = "environment nix";
 const die = (message) => dieAs(COMMAND, message);
 
-// Overridable so a suite can run the commands against a folder of its own and a stand-in for nix; the image sets none. A
-// root other than /nix is taken as given: no mount is checked or made for it, and Nix is never installed into it.
-const ROOT = process.env.INTENTIC_NIX_ROOT ?? "/nix";
-const FALLBACK = process.env.INTENTIC_NIX_FALLBACK ?? "/history/nix";
-const CONF = process.env.INTENTIC_NIX_CONF ?? "/etc/nix/nix.conf";
 const LOCK = process.env.INTENTIC_NIX_LOCK ?? "/run/lock/intentic-nix.lock";
-// The profile the packages are in: the one every shell and turn has on PATH.
-export const PROFILE = join(ROOT, "var/nix/profiles/intentic");
-// Nix itself, in a profile of its own, so the package list never has to name it and no garbage collection takes it.
-const NIX_PROFILE = join(ROOT, "var/nix/profiles/intentic-nix");
-const NIX_BIN = process.env.INTENTIC_NIX_BIN ?? join(NIX_PROFILE, "bin");
 // Where every generation keeps the definition it was built from (the flake below), so a rollback can put it back too.
 const CARRIED = "share/intentic-environment";
 
-// The Nix release bootstrapped into the store, and the SHA-256 its own installer (https://nixos.org/nix/install) checks
-// each tarball against. What it then fetches from cache.nixos.org is checked against the cache's signing key, as Nix
-// does by default (require-sigs).
-const NIX_VERSION = "2.36.0";
-const TARBALLS = {
-    x64: { system: "x86_64-linux", sha256: "c4d1aed088f62aa729823cffa3269e880de6ce6102fecb8909f2821eedb2f2eb" },
-    arm64: { system: "aarch64-linux", sha256: "ee696971de946d311699f6dd639cccc8c6734aec9a061b8e205de0ce6515e5ae" },
-};
-
-// Single-user Nix as the container's root, with no daemon and no build users. /etc is the container's own layer, so this
-// is written again at every boot once the store holds Nix (`boot`). The certificate bundle is Nix's own, from the store,
-// so fetching does not depend on what the image carries either. Independent derivations build in parallel rather than
-// Nix's default of one at a time. That did not shorten the Android SDK, though: its parts come from Google, are never in
-// the binary cache, and unpack one after another (about 12 of a 20-minute first switch on an 8-thread machine, either way).
-const NIX_CONF = `# Written by \`environment nix\`, and again at every boot: single-user Nix as this container's root, no daemon.
-experimental-features = nix-command flakes
-build-users-group =
-max-jobs = auto
-substituters = https://cache.nixos.org
-trusted-public-keys = cache.nixos.org-1:6NCHdD59X431o0gWypbMrAURkbJ16ZPMQFGspcDShjY=
-ssl-cert-file = ${NIX_PROFILE}/etc/ssl/certs/ca-bundle.crt
-`;
-
-const NIXPKGS = "github:NixOS/nixpkgs/nixos-26.11";
 const BEGIN = "# intentic:packages:begin";
 const END = "# intentic:packages:end";
 
 // The definition, in the workspace's config so it travels with the workspace: written once, then the owner's and the
 // agents' to edit. Only the list between the markers in packages.nix is ever rewritten by this command.
 const FLAKE = `# This sandbox's Nix profile (\`environment nix\`; the environment skill's "Nix" section says when to use it).
-# The packages are listed in packages.nix and nixpkgs settings sit in config.nix; flake.lock pins nixpkgs, so every
-# switch builds the same versions until \`nix flake update\` in this folder moves the pin.
+# The packages are listed in packages.nix and nixpkgs settings sit in config.nix. \`intentic\` is the image's copy of
+# Intentic's flake (\`intentic.codex\`, \`intentic.rust\`, …), whose nixpkgs this one follows: every switch relocks it to the
+# running image, so flake.lock follows the image's release. Give nixpkgs a url of its own to pin it apart.
 {
-  inputs.nixpkgs.url = "${NIXPKGS}";
+  inputs.intentic.url = "path:${INTENTIC_FLAKE}";
+  inputs.nixpkgs.follows = "intentic/nixpkgs";
 
-  outputs = { self, nixpkgs }:
+  outputs = { self, nixpkgs, intentic }:
     let
       profile = system:
         let
           pkgs = import nixpkgs {
             inherit system;
             config = if builtins.pathExists ./config.nix then import ./config.nix else { };
+            overlays = [ intentic.overlays.default ];
           };
           # The definition this generation is built from, so \`environment nix rollback\` puts it back with the packages.
           carried = pkgs.runCommandLocal "intentic-environment-definition" { } ''
@@ -105,7 +89,8 @@ const FLAKE = `# This sandbox's Nix profile (\`environment nix\`; the environmen
 }
 `;
 
-const PACKAGES = `# The packages of this sandbox's Nix profile, by their nixpkgs attribute (https://search.nixos.org/packages).
+const PACKAGES = `# The packages of this sandbox's Nix profile, by their nixpkgs attribute (https://search.nixos.org/packages), or
+# Intentic's (\`intentic.codex\`; the sandbox README's "The Intentic flake" lists them).
 # \`environment nix add|remove <attr>\` rewrites the list between the two marker lines and nothing else: an expression of
 # your own (an Android SDK composed with androidenv, a Python with packages) goes after the end marker, inside the brackets.
 { pkgs }:
@@ -122,8 +107,9 @@ const CONFIG = `# nixpkgs settings for this sandbox's Nix profile. Unfree packag
 
 const USAGE = `environment nix — CLIs and toolchains from nixpkgs, kept across image updates, changed without a rebuild
 
-  environment nix add <attr>…      declare nixpkgs packages (\`ripgrep\`, \`python3Packages.requests\`) and switch to a
-                                   profile that has them; on a failed build the list is put back as it was
+  environment nix add <attr>…      declare nixpkgs packages (\`ripgrep\`, \`python3Packages.requests\`) or Intentic's
+                                   (\`intentic#codex\`, \`intentic.rust\`) and switch to a profile that has them; on a
+                                   failed build the list is put back as it was
   environment nix remove <attr>…   take packages out of the declaration and switch
   environment nix switch           build the declaration (.intentic/config/nix/) as the profile's next generation
   environment nix rollback         go back to the previous generation, and put its declaration back
@@ -138,13 +124,14 @@ toolchains; GPU drivers, system services and vendor .debs stay in the overlay (t
 // ---- the declaration -------------------------------------------------------------------------------------------------
 
 // A nixpkgs attribute path: Nix identifiers (letters, digits, `_`, `'`, `-`) joined by dots. `nixpkgs#x`, `nixpkgs.x` and
-// `pkgs.x` name the same package, as people and search.nixos.org write it.
+// `pkgs.x` name the same package, as people and search.nixos.org write it; `intentic#x` is Intentic's `intentic.x`.
 const ATTR = /^[A-Za-z_][A-Za-z0-9_'-]*(?:\.[A-Za-z_][A-Za-z0-9_'-]*)*$/;
 
 export const attrOf = (input) => {
     const attr = String(input ?? "")
         .trim()
-        .replace(/^(?:nixpkgs#|nixpkgs\.|pkgs\.|legacyPackages\.[^.]+\.)/, "");
+        .replace(/^(?:nixpkgs#|nixpkgs\.|pkgs\.|legacyPackages\.[^.]+\.)/, "")
+        .replace(/^intentic#/, "intentic.");
     return ATTR.test(attr) && attr.length <= 128 ? attr : undefined;
 };
 
@@ -189,6 +176,7 @@ const definitionDir = (config) => join(config, "nix");
 
 const ensureDefinition = (dir) => {
     mkdirSync(dir, { recursive: true });
+    upgradeFlake(dir, FLAKE);
     for (const [name, content] of [
         ["flake.nix", FLAKE],
         ["packages.nix", PACKAGES],
@@ -208,188 +196,11 @@ const readDeclared = (dir) => {
     const text = readFileSync(path, "utf8");
     const attrs = declaredPackages(text);
     if (attrs === undefined) {
-        return die(`${path} has no "${BEGIN}" … "${END}" lines, so the list cannot be edited by name: put them back around the attributes, or edit the file and run \`environment nix switch\``);
+        return die(
+            `${path} has no "${BEGIN}" … "${END}" lines, so the list cannot be edited by name: put them back around the attributes, or edit the file and run \`environment nix switch\``,
+        );
     }
     return { text, attrs };
-};
-
-// ---- the store and Nix itself ----------------------------------------------------------------------------------------
-
-// The mount at `target` as /proc/self/mountinfo has it (the last one wins, as the kernel shows it), undefined when nothing
-// is mounted there.
-const mountAt = (target) => {
-    let found;
-    try {
-        for (const line of readFileSync("/proc/self/mountinfo", "utf8").split("\n")) {
-            const fields = line.split(" ");
-            if (fields[4] === target) {
-                const dash = fields.indexOf("-");
-                found = { root: fields[3], source: fields[dash + 2] ?? "" };
-            }
-        }
-    } catch {
-        // allow(silent-catch): no mountinfo to read is no mount anybody can show, which is what undefined says.
-        return undefined;
-    }
-    return found;
-};
-
-// How the store is there, for `list`: undefined when it is not.
-const storeKind = () => {
-    if (ROOT !== "/nix") {
-        return existsSync(ROOT) ? `${ROOT} (given)` : undefined;
-    }
-    const mount = mountAt("/nix");
-    if (mount === undefined) {
-        return undefined;
-    }
-    return mount.root.endsWith("/nix") && mount.root !== "/" ? `/nix, bound from ${FALLBACK} (this container mounted it)` : "/nix, the sandbox's own volume";
-};
-
-const emptyDir = (path) => {
-    try {
-        return readdirSync(path).length === 0;
-    } catch {
-        // allow(silent-catch): a folder that cannot be listed is not one to mount over.
-        return false;
-    }
-};
-
-// Makes /nix the sandbox's own storage, or says why it cannot be. Quiet when it already is.
-const ensureStore = () => {
-    if (ROOT !== "/nix" || mountAt("/nix") !== undefined) {
-        return;
-    }
-    if (existsSync("/nix") && !emptyDir("/nix")) {
-        return die(
-            "/nix holds files of this container's own layer rather than a volume, so anything put there is lost on the next recreate. Move them away (they came from something other than `environment nix`) and run this again.",
-        );
-    }
-    mkdirSync(FALLBACK, { recursive: true });
-    mkdirSync("/nix", { recursive: true });
-    const bound = spawnSync("mount", ["--bind", FALLBACK, "/nix"], { encoding: "utf8" });
-    if (bound.status !== 0) {
-        // Left absent, so a shell's `[ -d /nix ]` keeps the profile off PATH while there is none.
-        try {
-            rmdirSync("/nix");
-        } catch {
-            // allow(silent-catch): an empty /nix left behind costs nothing but a PATH entry that resolves to nothing.
-        }
-        return die(
-            `Nix is not available in this sandbox yet: /nix is not a volume here, and this container may not mount one (${(bound.stderr || bound.error?.message || "mount failed").trim().split("\n")[0]}). The sandbox's own Nix volume arrives with its next update or restart through ic; until then, put the tool in the overlay (\`environment propose\`, the environment skill).`,
-        );
-    }
-};
-
-const writeConf = () => {
-    if (existsSync(CONF) && readFileSync(CONF, "utf8") === NIX_CONF) {
-        return;
-    }
-    mkdirSync(dirname(CONF), { recursive: true });
-    writeFileSync(CONF, NIX_CONF);
-};
-
-const nixEnv = () => {
-    const env = { ...process.env, NIX_CONF_DIR: dirname(CONF) };
-    // A daemon is never what this store is driven through: single-user, as the container's root.
-    delete env.NIX_REMOTE;
-    return env;
-};
-
-// One program, its output streamed to stderr for a person watching and its tail kept for the error an agent reads (on
-// stdout, which agents keep). stdout is collected apart when `capture` asks for it.
-const run = (program, args, { input, capture = false } = {}) =>
-    new Promise((resolve) => {
-        const fd = input === undefined ? undefined : openSync(input, "r");
-        const child = spawn(program, args, { env: nixEnv(), stdio: [fd ?? "ignore", "pipe", "pipe"] });
-        if (fd !== undefined) {
-            closeSync(fd);
-        }
-        let tail = "";
-        let out = "";
-        const keep = (chunk) => {
-            process.stderr.write(chunk);
-            tail = `${tail}${chunk.toString()}`.slice(-6000);
-        };
-        child.stdout.on("data", (chunk) => (capture ? (out += chunk.toString()) : keep(chunk)));
-        child.stderr.on("data", keep);
-        child.on("error", (error) => resolve({ code: 127, tail: error.message, out }));
-        child.on("close", (code) => resolve({ code: code ?? 1, tail, out }));
-    });
-
-const lastLines = (text, count = 15) => text.trim().split("\n").slice(-count).join("\n");
-
-// What a failed evaluation or build says, without the trace above it: from Nix's last `error:` line on (an undefined
-// attribute, an unfree package refused, a hash mismatch), else the tail.
-export const nixError = (tail) => {
-    const lines = tail.trim().split("\n");
-    const last = lines.findLastIndex((line) => /^\s*error: \S/.test(line));
-    return last === -1 ? lastLines(tail, 25) : lines.slice(last, last + 25).join("\n");
-};
-
-const runOrDie = async (program, args, consequence, options) => {
-    const result = await run(program, args, options);
-    if (result.code !== 0) {
-        return die(`${basename(program)} ${args.slice(0, 3).join(" ")} failed (exit ${result.code}); ${consequence}:\n${lastLines(result.tail)}`);
-    }
-    return result;
-};
-
-// Nix into the store, once per sandbox, the way the release's own single-user installer puts it there: its store paths
-// copied in read-only, registered, and Nix set as a profile so it is a garbage-collection root.
-const ensureNix = async () => {
-    if (existsSync(join(NIX_BIN, "nix"))) {
-        writeConf();
-        return;
-    }
-    if (ROOT !== "/nix") {
-        return die(`no nix at ${NIX_BIN}, and Nix is only ever installed into /nix`);
-    }
-    const release = TARBALLS[arch()];
-    if (release === undefined) {
-        return die(`Nix publishes no release for this machine's architecture (${arch()})`);
-    }
-    process.stderr.write(`${COMMAND}: installing Nix ${NIX_VERSION} into this sandbox's store (once; it stays across updates)\n`);
-    const work = mkdtempSync(join(tmpdir(), "intentic-nix-"));
-    try {
-        const tarball = join(work, "nix.tar.xz");
-        const url = `https://releases.nixos.org/nix/nix-${NIX_VERSION}/nix-${NIX_VERSION}-${release.system}.tar.xz`;
-        await runOrDie("curl", ["-fsSL", "--retry", "3", url, "-o", tarball], "nothing was installed");
-        const digest = createHash("sha256").update(readFileSync(tarball)).digest("hex");
-        if (digest !== release.sha256) {
-            return die(`the Nix tarball from ${url} is not the one pinned here (sha256 ${digest}, expected ${release.sha256}): nothing was installed`);
-        }
-        await runOrDie("tar", ["-xJf", tarball, "-C", work], "nothing was installed");
-        const unpacked = join(work, `nix-${NIX_VERSION}-${release.system}`);
-        const installer = readFileSync(join(unpacked, "install"), "utf8");
-        const nix = /^nix="(\/nix\/store\/[^"]+)"$/m.exec(installer)?.[1];
-        const cacert = /^cacert="(\/nix\/store\/[^"]+)"$/m.exec(installer)?.[1];
-        if (nix === undefined || cacert === undefined) {
-            return die(`the Nix ${NIX_VERSION} tarball's installer names no nix or cacert store path: nothing was installed`);
-        }
-        mkdirSync(join(ROOT, "store"), { recursive: true });
-        mkdirSync(join(ROOT, "var/nix"), { recursive: true });
-        // Before the first nix command, which would otherwise look for the multi-user build group.
-        writeConf();
-        for (const entry of readdirSync(join(unpacked, "store"))) {
-            const target = join(ROOT, "store", entry);
-            if (existsSync(target)) {
-                continue;
-            }
-            const staging = `${target}.${process.pid}`;
-            rmSync(staging, { recursive: true, force: true });
-            await runOrDie("cp", ["-RP", "--preserve=timestamps", join(unpacked, "store", entry), staging], "Nix is only partly in the store; run this again");
-            spawnSync("chmod", ["-R", "a-w", staging]);
-            spawnSync("chmod", ["+w", staging]);
-            renameSync(staging, target);
-            spawnSync("chmod", ["-w", target]);
-            spawnSync("find", [target, "-depth", "-exec", "touch", "-hmd", "@1", "{}", "+"]);
-        }
-        await runOrDie(join(nix, "bin/nix-store"), ["--load-db"], "Nix is in the store but not registered; run this again", { input: join(unpacked, ".reginfo") });
-        await runOrDie(join(nix, "bin/nix-env"), ["-p", NIX_PROFILE, "-i", nix, cacert], "Nix is in the store but has no profile; run this again");
-    } finally {
-        rmSync(work, { recursive: true, force: true });
-    }
 };
 
 // ---- the profile -----------------------------------------------------------------------------------------------------
@@ -415,14 +226,19 @@ const pathHint = () =>
         ? ""
         : `\nThis shell's PATH predates the profile: new shells and turns have it; here, run export PATH="${join(PROFILE, "bin")}:$PATH".`;
 
-// Builds the declaration as the profile's next generation and flips to it, or leaves the profile exactly as it was.
-const switchProfile = async (dir) => {
-    const result = await run(join(NIX_BIN, "nix"), ["build", "--no-link", "--print-out-paths", "--profile", PROFILE, `path:${dir}#default`], { capture: true });
-    if (result.code !== 0) {
-        return { ok: false, tail: nixError(result.tail) };
-    }
-    return { ok: true, generation: currentGeneration() };
-};
+// Builds the declaration as the profile's next generation and flips to it, or leaves the profile and flake.lock exactly
+// as they were. The intentic input first follows the running image (environment-nix-intentic.mjs).
+const switchProfile = (dir) =>
+    keepingLock(dir, async () => {
+        const followed = await followImage(dir, (args) => run(join(NIX_BIN, "nix"), args));
+        const result =
+            followed.code === 0
+                ? await run(join(NIX_BIN, "nix"), ["build", "--no-link", "--print-out-paths", "--profile", PROFILE, `path:${dir}#default`], {
+                      capture: true,
+                  })
+                : followed;
+        return result.code === 0 ? { ok: true, generation: currentGeneration() } : { ok: false, tail: nixError(result.tail) };
+    });
 
 const prepared = async (config) => {
     ensureStore();
@@ -434,18 +250,25 @@ const prepared = async (config) => {
 
 const change = async (config, inputs, verb) => {
     if (inputs.length === 0) {
-        return die(`name the nixpkgs attribute${verb === "add" ? "s to add" : "s to remove"}: \`environment nix ${verb} ripgrep\` (https://search.nixos.org/packages finds one)`);
+        return die(
+            `name the nixpkgs attribute${verb === "add" ? "s to add" : "s to remove"}: \`environment nix ${verb} ripgrep\` (https://search.nixos.org/packages finds one)`,
+        );
     }
-    const attrs = inputs.map((input) => attrOf(input) ?? die(`"${input}" is not a nixpkgs attribute: letters, digits, _, ' and - joined by dots, as search.nixos.org shows it`));
+    const attrs = inputs.map(
+        (input) =>
+            attrOf(input) ?? die(`"${input}" is not a nixpkgs attribute: letters, digits, _, ' and - joined by dots, as search.nixos.org shows it`),
+    );
     const dir = await prepared(config);
     const { text, attrs: declared } = readDeclared(dir);
-    const next = verb === "add" ? [...declared, ...attrs.filter((attr) => !declared.includes(attr))] : declared.filter((attr) => !attrs.includes(attr));
+    const next =
+        verb === "add" ? [...declared, ...attrs.filter((attr) => !declared.includes(attr))] : declared.filter((attr) => !attrs.includes(attr));
     if (verb === "remove" && next.length === declared.length) {
         process.stdout.write(`None of ${attrs.join(", ")} is declared: nothing changed. \`environment nix list\` shows what is.\n`);
         return;
     }
     const path = join(dir, "packages.nix");
     writeFileSync(path, withPackages(text, next));
+    const before = profileCommands();
     const switched = await switchProfile(dir);
     if (!switched.ok) {
         writeFileSync(path, text);
@@ -454,9 +277,41 @@ const change = async (config, inputs, verb) => {
     const are = attrs.length === 1 ? "is" : "are";
     process.stdout.write(
         verb === "add"
-            ? `${attrs.join(", ")} ${are} in the profile now (generation ${switched.generation ?? "?"}), its commands on PATH as they are.${pathHint()}\n`
+            ? `${attrs.join(", ")} ${are} in the profile now (generation ${switched.generation ?? "?"}), its commands on PATH as they are.${pathHint()}${shadowNote(before)}\n`
             : `${attrs.join(", ")} ${are} out of the profile now (generation ${switched.generation ?? "?"}).\n`,
     );
+};
+
+const profileCommands = () => {
+    try {
+        return readdirSync(join(PROFILE, "bin"));
+    } catch {
+        // allow(silent-catch): no profile yet has no commands, which is what the empty list says.
+        return [];
+    }
+};
+
+// The commands a switch added that shells and turns still find somewhere else first. Intentic's own dirs and
+// /usr/local/bin go before the profile on PATH (src/environment/nix/nix-profile.ts), so a package whose command the image
+// also ships there (jq, rg: measured on rog, `environment nix add jq` left `jq` the image's 1.8.2) is installed but is not
+// what that name runs. Empty when nothing is shadowed.
+const DEBIAN_DIRS = new Set(["/usr/sbin", "/usr/bin", "/sbin", "/bin"]);
+const shadowNote = (before) => {
+    const bin = join(PROFILE, "bin");
+    const dirs = (process.env.PATH ?? "").split(":").filter((entry) => entry !== "");
+    const cut = dirs.findIndex((entry) => DEBIAN_DIRS.has(entry) || entry === bin);
+    const ahead = cut === -1 ? dirs : dirs.slice(0, cut);
+    const hits = profileCommands()
+        .filter((name) => !before.includes(name))
+        .flatMap((name) =>
+            ahead
+                .filter((entry) => existsSync(join(entry, name)))
+                .slice(0, 1)
+                .map((entry) => join(entry, name)),
+        );
+    return hits.length === 0
+        ? ""
+        : `\nStill found first on PATH: ${hits.join(", ")}. That name runs the image's copy; call the profile's as ${bin}/<name>.`;
 };
 
 const switchCommand = async (config) => {
@@ -489,7 +344,10 @@ const rollback = async (config) => {
             restored.push(name);
         }
     }
-    const put = restored.length === 0 ? "it carries no declaration, so the one in place was left as it is" : `its ${restored.join(", ")} ${restored.length === 1 ? "is" : "are"} back in ${dir}`;
+    const put =
+        restored.length === 0
+            ? "it carries no declaration, so the one in place was left as it is"
+            : `its ${restored.join(", ")} ${restored.length === 1 ? "is" : "are"} back in ${dir}`;
     process.stdout.write(`Rolled back from generation ${before} to ${now ?? "?"}; ${put}.\n`);
 };
 
@@ -527,30 +385,41 @@ const generations = async () => {
     }
 };
 
-// At every boot (docker-entrypoint.sh), quiet unless something is wrong: a store kept on /history is bound onto /nix again
-// (a container's mounts do not outlive it), and Nix's config is written again (/etc is the container's own layer). Does
-// nothing in a sandbox that never used Nix.
-const boot = () => {
-    if (ROOT === "/nix" && mountAt("/nix") === undefined && existsSync(join(FALLBACK, "store")) && (!existsSync("/nix") || emptyDir("/nix"))) {
-        mkdirSync("/nix", { recursive: true });
-        const bound = spawnSync("mount", ["--bind", FALLBACK, "/nix"], { encoding: "utf8" });
-        if (bound.status !== 0) {
-            try {
-                rmdirSync("/nix");
-            } catch {
-                // allow(silent-catch): an empty /nix left behind costs nothing but a PATH entry that resolves to nothing.
-            }
-            process.stderr.write(`intentic: the Nix store in ${FALLBACK} could not be bound onto /nix (${(bound.stderr ?? "").trim().split("\n")[0]}), so its tools are off PATH until it can\n`);
-        }
-    }
-    if (existsSync(join(NIX_BIN, "nix"))) {
-        writeConf();
-    }
-};
-
 // Mutations run one at a time across the sandbox: two agents adding at once would each rewrite the list and race on the
 // profile. The command runs again under flock(1) and the second waits for the first.
-const MUTATING = new Set(["add", "remove", "switch", "rollback"]);
+const MUTATING = new Set(["add", "remove", "switch", "rollback", "suggest"]);
+
+// NIX BEFORE THE OVERLAY. `environment propose <tool>` asks this first (bin/environment): the nixpkgs package named like
+// the tool, at the workspace's pinned nixpkgs, as "<attr>\t<version>\t<description>" on stdout and exit 0; exit 1 where
+// nixpkgs has none, the name is one only the image can carry, or this sandbox has no store to put it in (a container
+// from before ic mounted the Nix volume), and the overlay is then the way, as before. It may install Nix into the store
+// the first time (as `add` would) and fetch nixpkgs once; both stay for the `add` that follows.
+// Names whose nixpkgs package is not what a sandbox asking for them needs: a container engine or a GPU stack needs the
+// image (its daemon, its privileges, the host driver), not a CLI on PATH.
+const OVERLAY_ONLY = /^(docker|podman|containerd|nvidia|cuda|rocm|systemd|vulkan)/i;
+const suggest = async (config, tool) => {
+    const attr = attrOf(String(tool ?? "").toLowerCase());
+    const store = ROOT === "/nix" ? mountAt("/nix") !== undefined || existsSync(join(FALLBACK, "store")) : existsSync(ROOT);
+    if (attr === undefined || OVERLAY_ONLY.test(attr) || !store) {
+        process.exit(1);
+    }
+    const dir = await prepared(config);
+    const apply = 'p: { version = p.version or ""; description = p.meta.description or ""; }';
+    const found = await run(join(NIX_BIN, "nix"), ["eval", "--json", "--inputs-from", `path:${dir}`, `nixpkgs#${attr}`, "--apply", apply], {
+        capture: true,
+    });
+    let answer;
+    try {
+        answer = found.code === 0 ? JSON.parse(found.out) : undefined;
+    } catch {
+        // allow(silent-catch): an answer that is not the JSON asked for is no package to offer; the overlay stays the way.
+        answer = undefined;
+    }
+    if (answer === undefined) {
+        process.exit(1);
+    }
+    process.stdout.write(`${attr}\t${answer.version ?? ""}\t${answer.description ?? ""}\n`);
+};
 
 const locked = (verb) => {
     if (!MUTATING.has(verb) || process.env.INTENTIC_NIX_LOCKED === "1") {
@@ -576,7 +445,7 @@ export const nixCommand = async (args, config) => {
     if (verb === "boot") {
         return boot();
     }
-    if (!["add", "remove", "switch", "rollback", "list", "generations"].includes(verb)) {
+    if (!["add", "remove", "switch", "rollback", "list", "generations", "suggest"].includes(verb)) {
         process.stdout.write(`${USAGE}\n`);
         process.exit(2);
     }
@@ -591,6 +460,8 @@ export const nixCommand = async (args, config) => {
             return rollback(config);
         case "list":
             return list(config);
+        case "suggest":
+            return suggest(config, rest[0]);
         default:
             return generations();
     }

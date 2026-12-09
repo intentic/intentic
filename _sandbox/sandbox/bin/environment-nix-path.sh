@@ -30,3 +30,19 @@ if [ -d /nix ]; then
         ;;
     esac
 fi
+# The variables the profile's packages ask for (share/intentic-environment/env.d/*.env, `NAME=value` lines: Intentic's
+# Android SDK sets ANDROID_HOME), each only where nothing set it already, as a turn gets them
+# (src/environment/nix/nix-profile-env.ts). The folder exists only when some package links a file into it.
+if [ -d /nix/var/nix/profiles/intentic/share/intentic-environment/env.d ]; then
+    for _intentic_nix_file in /nix/var/nix/profiles/intentic/share/intentic-environment/env.d/*.env; do
+        [ -r "$_intentic_nix_file" ] || continue
+        while IFS= read -r _intentic_nix_line || [ -n "$_intentic_nix_line" ]; do
+            _intentic_nix_name="${_intentic_nix_line%%=*}"
+            case "$_intentic_nix_name" in
+            "" | "$_intentic_nix_line" | [!A-Z_]* | *[!A-Z0-9_]*) continue ;;
+            esac
+            eval "[ -n \"\${${_intentic_nix_name}+set}\" ]" || export "$_intentic_nix_line"
+        done <"$_intentic_nix_file"
+    done
+    unset _intentic_nix_file _intentic_nix_line _intentic_nix_name
+fi

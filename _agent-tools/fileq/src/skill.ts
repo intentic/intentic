@@ -33,8 +33,9 @@ const OCR_REFUSAL: Record<FileqSkillHost["host"], string> = {
 // rather than an ad-hoc install the next rebuild loses.
 const RENDER_TOOLS = {
     sandbox: `It needs LibreOffice (\`soffice\`) for office formats and \`pdftoppm\` for every format, both in the opt-in
-\`office\` image pack. If it exits 2 naming one, run the \`environment propose office --pack\` it prints (the owner
-approves, a rebuild brings it), say the document was checked but not seen, and do not claim it looks right.`,
+\`office\` pack. If it exits 2 naming one, run the \`environment propose office --pack\` it prints. Where that answers
+with an \`environment nix add …\` (exit 4), run it and render again at once. Otherwise the owner approves and a rebuild
+brings it: say the document was checked but not seen, and do not claim it looks right.`,
     standalone: `It needs LibreOffice (\`soffice\`) for office formats and \`pdftoppm\` (poppler-utils) or \`mutool\` for
 every format. If it exits 2 naming one, install it or tell the user the document was checked but not seen.`,
 } satisfies Record<FileqSkillHost["host"], string>;

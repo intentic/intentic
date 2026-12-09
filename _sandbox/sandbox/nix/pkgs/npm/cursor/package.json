@@ -1,0 +1,8 @@
+{
+    "name": "intentic-nix-cursor",
+    "private": true,
+    "description": "The Cursor SDK for the Intentic Nix flake, at the version the cursor image pack installs. The bumper moves the version and re-resolves package-lock.json (_tools/scripts/engines/nix-pins.mjs).",
+    "dependencies": {
+        "@cursor/sdk": "1.5.5"
+    }
+}

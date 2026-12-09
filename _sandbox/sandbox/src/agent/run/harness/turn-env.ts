@@ -5,6 +5,7 @@ import { extensionBinDirsOf } from "../../../capabilities/extension-inventory/in
 import { cliEnvOf } from "../../../capabilities/cli-env.js";
 import { agentCommitEnv } from "../../../git/attribution/commit-attribution.js";
 import { turnPathWithNix } from "../../../environment/nix/nix-profile.js";
+import { nixProfileEnv } from "../../../environment/nix/nix-profile-env.js";
 
 // Where this conversation's ssh asks for signatures (broker/ssh-agent.ts): set over whatever the daemon's own environment
 // says, so a turn never reaches the owner's socket. Absent while the sandbox holds no key, so a sandbox without ssh
@@ -41,6 +42,9 @@ export const turnCliEnv = async (services: Services, conversationId: string | un
     // cli capabilities contribute their variables; `contributes.settings.env` extensions add theirs too.
     const settings = await services.sandboxSettings.get();
     const env = {
+        // What the Nix profile's packages ask for (ANDROID_HOME, …), first so everything below wins, and only where the
+        // daemon's own environment sets nothing (environment/nix/nix-profile-env.ts).
+        ...(await nixProfileEnv(process.env)),
         ...(await cliEnvOf(services, { gateway, delivery })),
         ...(await extensionEnvOf(services)),
         ...(await sshAgentEnv(services, conversationId)),

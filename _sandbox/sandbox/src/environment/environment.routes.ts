@@ -14,6 +14,7 @@ import { createDevSwapWhenIdle, type DevSwapWhenIdle } from "../hosts/idle/dev-s
 import { runDeviceCommand } from "../hosts/device-commands.js";
 import { readEnvironmentContents } from "./contents.js";
 import { liveApplyAgainst, liveApplyOf } from "./live/live-apply.js";
+import { nixProfileState } from "./nix/nix-profile.js";
 import { approveEnvironment, decideRuntimeInstall, readEnvironment, rejectEnvironment, removeFromEnvironment } from "./environment.js";
 import { clearVersionCache } from "./version-probe.js";
 import { defineRawRoutes } from "../http/raw-route-server.js";
@@ -50,6 +51,10 @@ const environmentReader =
         const swap = swapWaiter.state();
         if (swap !== undefined) {
             environment.devSwapWhenIdle = swap;
+        }
+        const nix = await nixProfileState();
+        if (nix !== undefined) {
+            environment.nixProfile = nix;
         }
         return environment;
     };

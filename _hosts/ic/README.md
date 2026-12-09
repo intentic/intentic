@@ -43,7 +43,8 @@ flowchart LR
   keeping what it was set up as: its image, logins volume, dev mounts, web origin, machine name and side, and the
   device it connected (no second pairing). The claim's own values still win. The old container is parked, and put back
   if the new one does not answer and become ready. The machine agent's Reconnect passes `--replace`. `update`, `prepare`,
-  `rollback`, `rebuild` and `reshape` swap or restart the container while keeping `/work` and `/history`; `remove`
+  `rollback`, `rebuild` and `reshape` swap or restart the container while keeping `/work` and `/history` (an update
+  that changes only Intentic's own code goes into the running container and restarts only its daemon, below); `remove`
   moves the data to a trash that `restore` brings back and `purge` empties early. Before any restart or recreate of a
   running sandbox ic writes the daemon's resume ask (`/history/restart-resume.json`, `{"askedAt": <ms>}` on the
   container's clock, `resume.rs`), so the agent turns it cuts run again after it; `--no-resume` on `update`, `rollback`,
@@ -74,6 +75,36 @@ flowchart LR
   the container. Inside, it writes `/var/lib/intentic/live-environment.json` last, which the daemon reads as the overlay
   it now runs, along with the new `ENV` values for the programs it starts afterwards (shells already open keep their
   old values). Refused on a hosted machine (`SANDBOX_VM=1`), which rebuilds. `features --json` says `live-apply`.
+- **`ic sandbox update` puts a release that changes only Intentic's own code into the running sandbox** (2026-12-09,
+  [`live_apply/update_decide.rs`](src/sandbox/live_apply/update_decide.rs) decides, [`update.rs`](src/sandbox/live_apply/update.rs)
+  does it). The image is built in two stages: `tools` (the OS, CLIs and packs, named by the `dev.intentic.tools` label)
+  and the per-commit `runtime` stage, whose paths the `dev.intentic.image-top` label lists (the daemon, the CLI, netd,
+  the entrypoint). Most releases change only the second. The update still pulls the release and builds the sandbox's
+  environment overlay on it under the same tag, so the image on record is the one the next recreate runs. Then, instead
+  of recreating, it replaces those paths in the running container, when all of these hold: the tools label is the
+  running build's; the start settings, ports and `ENV` are the same; the environment overlay's hash is the same; no shape
+  waits for a restart; the release answers the same run line for this sandbox as the build it runs; and that line gives
+  the container no mount, label or environment value it lacks and takes none away, except the rollback target
+  (`SANDBOX_PREVIOUS_IMAGE`), the base's digest (`SANDBOX_BASE_DIGEST`) and the channel (`SANDBOX_CHANNEL`, unset until
+  a sandbox's first update), which move through the marker below and which `compose` reads from it too. None
+  of the paths may be mounted from outside. Anything else recreates as before, with the reason said; `--recreate`
+  recreates anyway. The paths are exported from the new image (`docker run --rm --network none`, GNU tar, owners, modes
+  and extended attributes kept) into a staging folder on the container's own root filesystem while the sandbox runs on
+  untouched. A short script then writes `/var/lib/intentic/live-update.json` (`switching`), freezes the daemon
+  (SIGSTOP), removes each path and hard-links the staged copy in its place (overlayfs cannot rename a directory that
+  comes from an image layer), and writes the marker again, `done`, last. The daemon is then killed and netd starts the
+  new one within a second; SIGTERM would not do, since the daemon then exits 0, which netd and the container take as
+  the end. When the release changes netd itself or the entrypoint, the same container is restarted instead. ic waits
+  for the daemon to answer and become ready, as after a recreate. Should the script stop, or the new daemon not come
+  up, the previous release's paths are exported from the image the container ran and put back the same way, and the
+  daemon restarted onto them: the sandbox runs on the release it had and the update says so. The applied record
+  (`sandbox-<slug>.applied`, as for `apply`) names the new image, so listing, `tidy`, the next update and the rollback pin
+  read the sandbox as running it. The daemon reads the marker at boot (`environment/live/live-update.ts`) and takes the
+  moved values when it is `done` and moved them from its own. No container is parked, so the probation's way back is
+  a recreate onto the rollback pin (below). Each live update streams the per-commit trees and leaves a copy of them in
+  the container's writable layer until its next recreate; netd's vitals count the killed daemon as one restart. A hosted
+  machine recreates: there the image is the machine, and the platform would need a way to put the trees into a running
+  one.
 - **Stored credentials are encrypted at rest by default** (`at_rest.rs`, 2026-10-16). The daemon encrypts the files
   that hold credentials (pasted secrets, the capability and extension vaults, the privacy vault, AI-provider accounts)
   whenever it is given a 32-byte key, and every sandbox ic sets up, replaces or starts as a runner gets one, as does
@@ -274,6 +305,11 @@ flowchart LR
   sandbox's `/history/update-outcome.json` (`outcome.rs`), which its daemon shows the owner. The dogfood `dev` loop
   keeps no probation: its daemon runs the checkout's compiled trees, which a parked container would mount too, so its
   way back is netd's, inside the container (the last build that booted, `_sandbox/netd`). `IC_PROBATION_SECONDS` and `IC_WATCH_GRACE_SECONDS` shorten both windows for the nightly drill.
+  An update that went into the running container (`swap_live=1` in the channel record) parks nothing, and removes the
+  container an earlier swap parked, as a swap replaces it: the watch judges it the same way, and its way back is a
+  recreate onto the rollback pin, the image the sandbox ran before, never a parked container. One cut off
+  midway is read off the marker in the container: not begun is nothing done, files half in place is that recreate, and
+  done is a daemon restart if the new one has not started since, then the probation as usual.
   The probation's numbers and rule are the contract's `update-probation.ts`, which the platform's watch over hosted
   sandboxes also uses; `golden/update-probation.json` pins ic to it. `ic sandbox swaps --json` (`swaps.rs`) answers,
   without Docker, whether each swap's cutover is being done right now (its heartbeat is fresh). The machine agent
@@ -966,6 +1002,8 @@ flowchart LR
 - [src/sandbox/connect.rs](src/sandbox/connect.rs) — the setup one-liner's flow after Docker: claim, launch, reachability.
 - [src/sandbox/recreate.rs](src/sandbox/recreate.rs) — every image swap (update, prepare, rollback, rebuild, reshape) as one flow.
 - [src/sandbox/probation.rs](src/sandbox/probation.rs) — the watch that finishes interrupted swaps and rolls a failing new version back.
+- [src/sandbox/live_apply/](src/sandbox/live_apply/) — puts a build into the running container: an approved environment
+  (`ic sandbox apply`), or a release that changes only the per-commit stage (`update_decide.rs`, `update.rs`).
 - [src/sandbox/side.rs](src/sandbox/side.rs) — which side of the computer keeps a sandbox, and the keeper's lease;
   [src/sandbox/inside.rs](src/sandbox/inside.rs) reads and writes the files every side shares under `/history/.ic/`.
 - [src/sandbox/egress/](src/sandbox/egress/) — `ic sandbox egress`: the policy, the match, the nftables rules and

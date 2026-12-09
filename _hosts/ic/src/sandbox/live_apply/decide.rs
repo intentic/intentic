@@ -72,7 +72,7 @@ pub enum Verdict {
 
 /// The image config fields that decide how a container starts, which only a recreate can change, with the owner's word
 /// for each.
-const START_FIELDS: [(&str, &str); 6] = [
+pub(crate) const START_FIELDS: [(&str, &str); 6] = [
     ("Entrypoint", "its entrypoint"),
     ("Cmd", "its start command"),
     ("User", "the user it runs as"),
@@ -82,7 +82,7 @@ const START_FIELDS: [(&str, &str); 6] = [
 ];
 
 /// An absent field and an empty one say the same: Docker writes `null`, `""` and `[]` for nothing set.
-fn settled(value: &Value) -> Value {
+pub(crate) fn settled(value: &Value) -> Value {
     match value {
         Value::String(text) if text.is_empty() => Value::Null,
         Value::Array(items) if items.is_empty() => Value::Null,

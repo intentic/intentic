@@ -10,6 +10,7 @@ use crate::record::{self, ChannelRecord, Phase, Pin, Swap};
 use crate::sandbox::build_retry;
 use crate::sandbox::intent::{self, Action};
 use crate::sandbox::labels::{self, Kind as LabelKind};
+use crate::sandbox::live_apply::update as live_update;
 use crate::sandbox::lock::{self, Wait};
 use crate::sandbox::outcome::{self, Kind, Outcome};
 use crate::sandbox::side::{self, Side, Unattended};
@@ -34,9 +35,12 @@ pub enum Mode {
     },
     /// `force` is the owner saying they mean to leave a locally-built image behind; without it, an update
     /// aimed at a sandbox built from a checkout is refused rather than granted (see `built_from_checkout`).
+    /// `recreate` is the owner's `--recreate`: swap the container even when the release could go into the running one
+    /// (live_apply/update.rs).
     Update {
         channel: Option<String>,
         force: bool,
+        recreate: bool,
     },
     /// `to` names an older kept build or a release version (`ic sandbox rollback --to`); None is `previous`.
     Rollback {
@@ -166,6 +170,7 @@ pub fn prepare(slug: Option<String>, channel: Option<String>, auto: bool) -> Res
         Mode::Update {
             channel,
             force: false,
+            recreate: false,
         },
         slug,
         Reach::Staged,
@@ -356,12 +361,18 @@ fn recreate(
         );
     }
 
-    // By identity, never through the base TAG, which a prepare or another sandbox's update may have moved (identity.rs).
-    let old_base_id = identity::running_base(
-        &container,
-        current_base.as_deref(),
-        sandbox_image.as_deref(),
-    );
+    // By identity, never through the base TAG, which a prepare or another sandbox's update may have moved (identity.rs). A
+    // live update moved the container onto a base its own image does not name, and noted which (live_apply/update.rs).
+    let old_base_id = applied
+        .as_ref()
+        .and_then(|applied| applied.base_id.clone())
+        .or_else(|| {
+            identity::running_base(
+                &container,
+                current_base.as_deref(),
+                sandbox_image.as_deref(),
+            )
+        });
 
     let log = Log::create_named("recreate", &format!("recreate-{verb}"))?;
     /* A PREPARE IS DRAWN WHILE IT RUNS, not only once it is over (preparing.rs): held for the rest of this function, so every way out of it, a failed pull's `?` included, takes the marker down with it. */
@@ -606,7 +617,7 @@ fn recreate(
             stage_overlay(&container, &overlay_path)?;
             env_hash = applied
                 .as_ref()
-                .map(|applied| applied.hash.clone())
+                .and_then(|applied| applied.hash.clone())
                 .or_else(|| docker::container_env_value(&container, "SANDBOX_ENVIRONMENT_HASH"));
         }
         Mode::Dev => {
@@ -1049,7 +1060,7 @@ fn recreate(
         .or_else(|| docker::inspect(&container, "{{.Image}}"));
     let left_hash = applied
         .as_ref()
-        .map(|applied| applied.hash.clone())
+        .and_then(|applied| applied.hash.clone())
         .or_else(|| docker::container_env_value(&container, "SANDBOX_ENVIRONMENT_HASH"));
     let left_recipe = left_hash.as_ref().and_then(|_| {
         let path = workdir.path().join("left.Dockerfile");
@@ -1140,6 +1151,42 @@ fn recreate(
     // this sandbox was stopped would otherwise refuse the replacement after the old one is parked.
     crate::sandbox::ensure_network(&slug)?;
 
+    /* AN UPDATE THAT CHANGES ONLY THE IMAGE'S PER-COMMIT STAGE GOES INTO THE RUNNING CONTAINER (live_apply/update.rs): its
+    paths are staged inside it here, while it still runs untouched, and everything above (the build of record, the
+    pre-flight, the pins) stands as for a swap. Anything else, or `--recreate`, recreates it below, with the reason said. */
+    let live = match &mode {
+        Mode::Update {
+            recreate: false, ..
+        } => {
+            let ask = live_update::Ask {
+                slug: &slug,
+                container: &container,
+                target: &target_image,
+                running_id: left_running.as_deref().map(str::trim),
+                running_hash: left_hash.as_deref(),
+                new_hash: env_hash.as_deref(),
+                shape_waiting: saved.desired.is_some(),
+                request: &request,
+                env_nul: &env_nul,
+                unsupported: &unsupported,
+                seeds: &seeds,
+                new_line: &contract_argv,
+                argv: &argv,
+                log: &log,
+            };
+            match live_update::prepare(&ask) {
+                Ok(ready) => Some(ready),
+                Err(why) => {
+                    ui::note(&format!(
+                        "this update recreates the sandbox rather than going into the running one: {why}."
+                    ));
+                    None
+                }
+            }
+        }
+        _ => None,
+    };
+
     // What the owner is told was left and moved onto, and the tunnel the new version is held to (probation.rs).
     let reshaping = matches!(mode, Mode::Reshape(_));
     let target_version = if reshaping {
@@ -1156,7 +1203,11 @@ fn recreate(
         crate::sandbox::backup::before_swap(&slug);
     }
 
-    ui::note(&format!("recreating the sandbox from {target_image}…"));
+    if live.is_some() {
+        ui::note(&format!("updating the running sandbox to {target_image}…"));
+    } else {
+        ui::note(&format!("recreating the sandbox from {target_image}…"));
+    }
     log.section(&format!("previous container logs ({container})"));
     docker::logs_into(&container, "5000", &log);
 
@@ -1177,6 +1228,7 @@ fn recreate(
         daemon_start: None,
         daemon_restarts: 0,
         alive: None,
+        live: live.is_some(),
     };
     let next_record = ChannelRecord {
         channel: Some(channel.clone()),
@@ -1218,18 +1270,49 @@ fn recreate(
     // Says "this cutover is alive" every few seconds until it is settled, so a watch from anywhere leaves it alone.
     let mut heartbeat = probation::Heartbeat::start(&slug, swap.at);
     // Why the sandbox is about to go down, told to it first (intent.rs).
-    let (action, reason) = intent_of(
+    let (action, mut reason) = intent_of(
         &mode,
         &channel,
         left_version.as_deref(),
         target_version.as_deref(),
     );
+    if let Some(ready) = &live {
+        reason.push_str(match ready.restart {
+            live_update::Restart::Daemon => {
+                " Put into the running container: the daemon restarts, everything else keeps running."
+            }
+            live_update::Restart::Container(_) => {
+                " Put into the running container, which restarts: nothing is recreated."
+            }
+        });
+    }
     intent::leave(&container, action, &reason);
     // The turns this cutover cuts are picked up by whichever version boots next, the new one or the old one put back.
     if resume::ask(&container) {
         ui::note(
             "the agents' turns this restart cuts are picked up again once the sandbox is back.",
         );
+    }
+
+    if let Some(ready) = &live {
+        return update_live(
+            ready,
+            &Live {
+                slug: &slug,
+                container: &container,
+                channel: &channel,
+                target_image: &target_image,
+                env_hash: env_hash.as_deref(),
+                new_base_id: new_base_id.as_deref(),
+                swap: &swap,
+                next_record: &next_record,
+                saved: &saved,
+                has_previous: previous.is_some(),
+                log: &log,
+            },
+            &mut heartbeat,
+        )
+        .map(|()| None);
     }
 
     /* The cutover PARKS the old container instead of destroying it: stop, rename aside, and only a replacement that passes its probation earns the rm. */
@@ -1466,6 +1549,191 @@ fn recreate(
         ui::note(&format!("The log of this run is {}.", log.path.display()));
     }
     Ok(None)
+}
+
+/// What an update put into the running container needs to finish (`update_live`).
+struct Live<'a> {
+    slug: &'a str,
+    container: &'a str,
+    channel: &'a str,
+    target_image: &'a str,
+    env_hash: Option<&'a str>,
+    new_base_id: Option<&'a str>,
+    swap: &'a Swap,
+    next_record: &'a ChannelRecord,
+    saved: &'a ChannelRecord,
+    has_previous: bool,
+    log: &'a Log,
+}
+
+/// The cutover of an update that goes into the running container (live_apply/update.rs), in place of parking it and
+/// starting a new one, and what a swap does after its new container answered: the probation, the outcome the sandbox
+/// is told, the lines the desktop app reads. There is no parked container to keep: the probation watch's way back is a
+/// rollback onto the pin this update left, which recreates the container from the previous build.
+fn update_live(
+    ready: &live_update::Ready,
+    live: &Live,
+    heartbeat: &mut probation::Heartbeat,
+) -> Result<()> {
+    let Live {
+        slug,
+        container,
+        channel,
+        target_image,
+        swap,
+        log,
+        ..
+    } = *live;
+    let commit = live_update::Commit {
+        slug,
+        container,
+        target: target_image,
+        hash: live.env_hash,
+        base_id: live.new_base_id,
+        at: swap.at,
+        log,
+    };
+    let given_up = |kind: Kind, why: &str| {
+        outcome::write(
+            container,
+            &Outcome {
+                result: kind,
+                verb: "update",
+                from: swap.from.as_deref(),
+                to: swap.to.as_deref(),
+                reason: Some(why),
+                log: Some(&log.path),
+                keep_until: None,
+            },
+        );
+    };
+    match live_update::carry_out(ready, &commit) {
+        Ok(()) => {}
+        Err(live_update::Failed::Restored(why)) => {
+            heartbeat.stop();
+            rewind_record(slug, live.saved);
+            given_up(Kind::Restored, &why);
+            bail!(
+                "{}",
+                ui::explain(
+                    &format!("{slug} is back on the version it ran: the new release did not take."),
+                    Some(&why),
+                    Some(&format!(
+                        "read the log: {}. To recreate the sandbox from the new release instead: ic sandbox update {slug} --recreate",
+                        log.path.display()
+                    )),
+                )
+            );
+        }
+        Err(live_update::Failed::Broken(why)) => {
+            heartbeat.stop();
+            // Part old and part new: only a container made from the build it left puts every file right, the way the
+            // probation watch goes back.
+            probation::settle(slug, live.next_record, false)?;
+            let back = run(
+                Mode::Rollback { to: None },
+                Some(slug.to_string()),
+                Preflight::Run,
+            );
+            if let Ok(after) = record::read(slug) {
+                let _ = record::write(
+                    slug,
+                    &ChannelRecord {
+                        rolled_back_from: swap.to.clone(),
+                        ..after
+                    },
+                );
+            }
+            given_up(Kind::Restored, &why);
+            bail!(
+                "{}",
+                ui::explain(
+                    &format!(
+                        "The update stopped partway, and {slug} was {} from the version it ran.",
+                        if back.is_ok() {
+                            "recreated"
+                        } else {
+                            "to be recreated"
+                        }
+                    ),
+                    Some(&why),
+                    Some(&match back {
+                        Ok(()) => format!("read the log: {}", log.path.display()),
+                        Err(err) => format!(
+                            "going back failed too ({}): ic sandbox rollback {slug}. Log: {}",
+                            err.0,
+                            log.path.display()
+                        ),
+                    }),
+                )
+            );
+        }
+    }
+    // The container an earlier swap parked is that swap's way back, whose probation this update ended: a swap would
+    // have replaced it with the container it left, and nothing is parked here, so it goes (the watch would otherwise
+    // read it as this update's way back; probation.rs `undo` does not, for a live swap).
+    docker::quiet(&["rm", "-f", &crate::sandbox::parked_of(live.slug)]);
+    staged::withdraw(container);
+    heartbeat.stop();
+    let probation_ms = probation::probation_ms();
+    let until = (probation_ms > 0).then(|| now_ms() + probation_ms);
+    let settled = ChannelRecord {
+        swap: until.map(|until| Swap {
+            phase: Phase::Probation,
+            until: Some(until),
+            ..swap.clone()
+        }),
+        ..live.next_record.clone()
+    };
+    record::write(slug, &settled)?;
+    if until.is_none() {
+        record::remove_before(slug);
+        probation::drop_unnamed_pins(slug, live.saved, &settled);
+    }
+    mirror::push(slug);
+    outcome::write(
+        container,
+        &Outcome {
+            result: Kind::Updated,
+            verb: "update",
+            from: swap.from.as_deref(),
+            to: swap.to.as_deref(),
+            reason: None,
+            log: Some(&log.path),
+            keep_until: None,
+        },
+    );
+    // The plain sentence ends the run for the desktop app (deviceUpdateStages.ts): its opening is frozen.
+    ui::done(&format!(
+        "sandbox updated to {target_image} (channel {channel})."
+    ));
+    ui::plain(&match &ready.restart {
+        live_update::Restart::Daemon => "          Put into the running sandbox and only its daemon restarted: the container, its terminals and what runs apart from the daemon kept running.".to_string(),
+        live_update::Restart::Container(why) => format!("          Put into the running sandbox, whose container restarted ({why}): nothing was recreated."),
+    });
+    let mut footnotes: Vec<(String, String)> = Vec::new();
+    if live.has_previous {
+        ui::plain(&format!(
+            "          Roll back with: ic sandbox rollback {slug}"
+        ));
+        footnotes.push(("go back".to_string(), format!("ic sandbox rollback {slug}")));
+    }
+    if let Some(until) = until {
+        let left = probation::remaining(until);
+        ui::plain(&format!(
+            "          For the next {left}, `ic sandbox watch {slug}` (run every minute by the machine agent) goes back to the previous version by itself if this one keeps failing."
+        ));
+    }
+    ui::plain(&format!(
+        "Logs: docker logs -f {container} (update log: {})",
+        log.path.display()
+    ));
+    footnotes.push(("logs".to_string(), format!("docker logs -f {container}")));
+    ui::later(&footnotes);
+    if ui::is_rich() {
+        ui::note(&format!("The log of this run is {}.", log.path.display()));
+    }
+    Ok(())
 }
 
 /// One narration line in two wordings: the frozen sentence a log has always carried (the desktop app reads these lines,
@@ -2419,6 +2687,7 @@ mod tests {
         let update = Mode::Update {
             channel: None,
             force: false,
+            recreate: false,
         };
         assert_eq!(
             gone_back_from(
@@ -2793,10 +3062,12 @@ mod tests {
         let plain = Mode::Update {
             channel: None,
             force: false,
+            recreate: false,
         };
         let forced = Mode::Update {
             channel: None,
             force: true,
+            recreate: false,
         };
         // A person's dogfood sandbox keeps its guard: only --force leaves the checkout build behind.
         assert!(!update_leaves_checkout(&plain, false));
@@ -3179,6 +3450,7 @@ mod tests {
         let update = Mode::Update {
             channel: None,
             force: false,
+            recreate: false,
         };
         assert_eq!(
             intent_of(&update, "stable", Some("1.315.0"), Some("1.316.0")),

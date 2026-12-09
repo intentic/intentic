@@ -1,0 +1,8 @@
+{
+    "name": "intentic-nix-pi",
+    "private": true,
+    "description": "Pi's coding agent for the Intentic Nix flake, at the version the pi image pack installs. The bumper moves the version and re-resolves package-lock.json (_tools/scripts/engines/nix-pins.mjs).",
+    "dependencies": {
+        "@earendil-works/pi-coding-agent": "1.8.0"
+    }
+}

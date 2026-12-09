@@ -2018,15 +2018,16 @@ environment, and any change recreates the container. `environment nix add|remove
   (`environment nix boot` in `docker-entrypoint.sh`, skipped without node in a sandbox that never used Nix). An
   unprivileged container without the volume says Nix is unavailable and points at the overlay. Never one store shared
   between sandboxes: root in one could rewrite store paths another runs.
-- **Nix itself** is bootstrapped into the store on first use, not into the image: the release tarball pinned by version
+- **Nix itself** is bootstrapped into the store on first use (`bin/environment-nix-store.mjs`), not into the image: the release tarball pinned by version
   and SHA-256, its store paths copied in and registered the way its own single-user installer does, and set as the
   profile `/nix/var/nix/profiles/intentic-nix`, so no GC takes it. Single-user as the container's root, no daemon, no
   build users, flakes on, cache.nixos.org with its signing key (`/etc/nix/nix.conf`, written again at every boot since
-  `/etc` is the container's layer). The build sandbox falls back off by itself where the container gives no namespaces.
+  `/etc` is the container's layer). The build sandbox is off where the container refuses it (below).
 - **The declaration** is the workspace's `.intentic/config/nix/` on the main tree: `flake.nix` (written once; a
   `buildEnv` of the packages, with their `dev` outputs for pkg-config), `packages.nix` (`add`/`remove` rewrite only the
   list between its marker lines), `config.nix` (nixpkgs settings: unfree and the Android SDK's license are refused until
-  set there) and `flake.lock`, which pins nixpkgs (`nixos-26.11`). It is built as a `path:` flake, so git need not track it.
+  set there) and `flake.lock`, which pins nixpkgs (`nixos-26.11`) through the `intentic` input ("The Intentic flake",
+  below). It is built as a `path:` flake, so git need not track it.
 - **Generations**: a switch is `nix build --profile /nix/var/nix/profiles/intentic`, one new generation linked beside the
   others and the profile symlink flipped; a build that fails leaves the profile and the declaration as they were. Each
   generation carries the declaration it was built from (`share/intentic-environment/`), so `rollback`
@@ -2044,8 +2045,33 @@ environment, and any change recreates the container. `environment nix add|remove
   (`nixProvided`: the command is the profile's, or it was installed with a cargo or rustup only the profile has, which
   an overlay step built FROM the image would not find), the card's runtime-install rows leave those out too, and the
   Environment card lists the profile as one row
-  (`nixProfileItems`, off the current generation, no probes). No owner card: like a runtime apt install it runs as the
+  (`nixProfileItems`, off the current generation, no probes), and draws itself for the profile alone on a sandbox with no
+  overlay (`GET /environment`'s `nixProfile`, `nixProfileState`). No owner card: like a runtime apt install it runs as the
   container's root and changes nothing outside the sandbox.
+- **Nix before the overlay**: `environment propose <tool>` first runs `environment nix suggest <tool>`, which evaluates
+  `nixpkgs#<tool>` at the workspace's pinned nixpkgs (`--inputs-from` the declaration). Where it exists, and the name is
+  not a container engine or a GPU stack (`OVERLAY_ONLY`), nothing is filed and the answer (exit 4) names
+  `environment nix add`; `--overlay` files the steps anyway. Without a store (a container from before the volume) the
+  overlay is the way, as before. An opt-in pack whose tools were proved from a Nix profile (`PACK_NIX` in
+  `bin/environment`: office, 104 s to add on a real sandbox, its `soffice` converting with Liberation fonts embedded) is
+  answered the same way for `--pack`. The packs the image bakes stay baked: they are small, sit in the `tools` stage that
+  rarely changes, and are there offline from the first boot.
+- **The build sandbox** is on only where it can set itself up (`buildSandboxWorks` in `bin/environment-nix-store.mjs`,
+  the steps Nix takes in miniature: a private mount namespace, a tmpfs, `pivot_root`). A sandbox as ic runs it by default
+  refuses `pivot_root` under Docker's seccomp filter even with `SYS_ADMIN`, and Nix's own `sandbox-fallback` does not
+  catch that, so the first `add` in a real sandbox failed on "cannot pivot old root directory" until `nix.conf` said
+  `sandbox = false` there (rog, 2026-12-09).
+- **Shadowed commands**: `add` names any new command that a dir ahead of the profile on PATH (Intentic's, `/usr/local/bin`)
+  also has, since that name keeps running the image's copy (`jq` and `rg` are both in the image's `/usr/local/bin`).
+
+Proved on a hosted-shaped Fly machine too (2026-12-09: `SANDBOX_VM=1`, one volume at /data, the checkout's image): the
+first `add` bound `/history/nix` onto `/nix` with the build sandbox on (a microVM allows `pivot_root`), Nix plus `hello`
+and `go` took 25 s, and an image update relaunched it in 30 s with the store re-bound at boot and the generation intact.
+
+Proved on a real ic-managed sandbox on rog (2026-12-09, an image built from the checkout swapped in with the checkout's
+`ic sandbox dev`): the swap mounted `intentic-nix-<slug>` on `/nix`; Nix plus `hello` and `go` installed in 29 s; an
+agent turn and every shell kind had them on PATH; remove, rollback and generations behaved; and a second image swapped
+in 33 s found the store and generation untouched, with nothing reinstalled (adding ripgrep then took 2.2 s).
 
 Flathub apps are not offered (tested 2026-12-07, with `org.gnome.Calculator` in throwaway runc containers of
 `ghcr.io/intentic/sandbox:stable`). Flatpak installs them under the sandbox's run flags (`SYS_ADMIN`, `SYS_PTRACE`,
@@ -2063,6 +2089,111 @@ A sandbox is `--privileged` only when a capability needs it (Docker's), which is
 sandbox. Making every sandbox privileged for apps was rejected. What could unblock it without that: `NET_ADMIN`, a
 seccomp profile that admits bubblewrap's `pivot_root`, and a writable `/proc/sys/user` (`systempaths=unconfined`,
 untested), each a weakening of its own; or running Flathub apps on the host, outside any sandbox container.
+
+### The Intentic flake (2026-12)
+
+nixpkgs lags the provider CLIs by weeks, packages Flutter at its own pace, has no Rust with Android's standard library,
+and cannot build Tauri from a plain profile. `nix/` is a flake of Intentic's own for those, in the image at
+`/opt/sandbox/nix`:
+
+- **Packages** (`nix/pkgs/`; `packages.<system>.<name>` for `x86_64-linux` and `aarch64-linux`, and
+  `pkgs.intentic.<name>` through `overlays.default`):
+  - the provider CLIs at the versions the image packs install, each from the pack's own download (`engines.nix`):
+    `codex`, `opencode`, `kimi`, `pi`, `translator` (CLIProxyAPI), and the unfree `devin`, `grok-build`, `muse` and
+    `cursor-sdk`. A vendor binary is used as it is (autoPatchelf where it links glibc), an npm package runs on nixpkgs'
+    Node, with `pi`'s and `cursor-sdk`'s dependencies from a lockfile in `pkgs/npm/<id>/`;
+  - `rust`: stable from rust-overlay (pinned by `flake.lock`) with rustfmt, clippy, rust-src and the
+    `aarch64-linux-android`, `x86_64-linux-android` and `x86_64-pc-windows-msvc` targets;
+  - `flutter`: 3.47.7, built by nixpkgs' own Flutter builder from `pkgs/flutter/3.47.7.json`, which nixpkgs' updater
+    (`pkgs/development/compilers/flutter/update`) generated for that version;
+  - `android-sdk`: androidenv's composition of what the android overlay block installed (platforms 36 and 37.0,
+    build-tools 36.0.0, NDK 29.0.14206865, the emulator) plus API 31's default system image;
+  - `tauri`: Tauri 2's Linux build environment (below);
+  - `public`: every package whose licence lets anyone pass it on, linked together: what the public cache carries.
+- **One pin per version.** `nix/pins.json` holds each engine's version and the hash of each system's download, the
+  `pkgs/npm/<id>/` lockfiles pi's and Cursor's version. Each is a site of that engine's or tool's pin
+  (`_tools/scripts/engines/engine-pins.mjs` `nixSites`/`nixLockSites`, `tools/tool-pins.mjs`), so
+  `_tools/checks/engines-blessed.mjs` and `tool-pins.mjs` fail when the flake and the pack disagree, and
+  `bump-engines.mjs` and `bump-tools.mjs` move both together (the hashes from `engines/nix-pins.mjs`, the lockfiles
+  relocked by npm).
+- **Licences.** Through the overlay a package is built with the workspace's own nixpkgs config, so the unfree engines
+  and the Android SDK evaluate only once its `config.nix` has `allowUnfree = true;` (and
+  `android_sdk.accept_license = true;`). The flake's own `packages` output accepts nothing for whoever builds it: those
+  need `NIXPKGS_ALLOW_UNFREE=1` or `NIXPKGS_ACCEPT_ANDROID_SDK_LICENSE=1` with `--impure`.
+- **The workspace's declaration** takes it as an input: `inputs.intentic.url = "path:/opt/sandbox/nix"`, nixpkgs
+  following `intentic/nixpkgs`, and `intentic.overlays.default` applied (`FLAKE` in `bin/environment-nix.mjs`). So
+  `environment nix add intentic#codex` (or `intentic.codex`) declares `intentic.codex`. Before every switch,
+  `nix flake update intentic` relocks the input to the running image's copy (`bin/environment-nix-intentic.mjs`):
+  a sandbox's `flake.lock` follows its image's release, nixpkgs included, which is the nixpkgs the cache was filled
+  from. A failed switch puts the lock back. A prototype `flake.nix` nobody edited is replaced with the new one; an
+  edited one, or one whose `intentic` input was taken out, is left as it is and never relocked.
+- **Variables.** A package that a program finds only through a variable writes it as `NAME=value` lines into the
+  profile's `share/intentic-environment/env.d/<package>.env`: the SDK its `ANDROID_HOME`, `ANDROID_SDK_ROOT`,
+  `ANDROID_NDK_HOME` and `ANDROID_NDK_ROOT`, Tauri its `GIO_EXTRA_MODULES` and `XDG_DATA_DIRS`. Every shell reads them
+  in `bin/environment-nix-path.sh` and every turn through `src/environment/nix/nix-profile-env.ts`, each name set only
+  where nothing set it already, so the image's or the owner's own value wins.
+
+**Tauri from a plain profile.** A profile links only the packages it is given, so webkit2gtk's `.pc` file is there but
+not the ones it requires (glib's, cairo's, …), and nothing points pkg-config at the profile anyway: the reason the
+first trial needed `nix develop`. `intentic.tauri` wraps pkg-config with every `.pc` folder of WebKitGTK 4.1, GTK 3,
+libsoup 3, Ayatana's appindicator, librsvg, OpenSSL and what they propagate, collected at build time the way a dev
+shell's hooks gather them, then the profile's own `lib/pkgconfig`. Its C compiler is Nix's, so an app links Nix's glibc
+and libraries and records where they are: it runs with nothing on a library path, and never mixes them with Debian's.
+`nix/scripts/tauri-smoke.sh` is the proof. In a fresh `node:24-trixie-slim` container, with no Debian `-dev` package
+and no dev shell, from the profile of the measured install below (`intentic.rust` and `intentic.tauri` beside the
+rest), it built a minimal Tauri 2 app with `cargo build` in 150 seconds, crates.io's downloads included, and started it
+with no display: every library loaded, and the first complaint was fontconfig's, which finds no `/etc/fonts` in a
+slim image (the sandbox image's browser pack brings Debian's).
+
+**The binary cache.** What the sandboxes would otherwise build or fetch from a vendor at their first switch comes from
+one place, signed:
+
+- **What it holds**: `public`'s closure, which `.github/workflows/nix-cache.yml` builds for both architectures on every
+  push to main that changes `nix/` and pushes with `nix/scripts/push-cache.sh`. Whole closures, since a binary cache
+  refuses a path whose references it does not hold, but a sandbox asks cache.nixos.org first (Intentic's cache is
+  configured at priority 50, after its 40), so Intentic's serves only what nixpkgs' lacks: 120 of the 661 paths it
+  holds for x86_64, 2.0 of 2.8 GB compressed, mostly Flutter's engine artifacts, the Rust toolchain and the engines.
+  Store paths are content-addressed, so a release's image finds its paths whichever run pushed them.
+- **What it never holds**: the closed engines and the Android SDK, whose licences grant no redistribution. A sandbox
+  fetches those from their vendors, or from a cache of the owner's own that no one else reads (measured below as
+  "owner": the SDK is 9.9 GiB unpacked and the slowest part of a first switch).
+- **Signed**: Nix refuses a substitute that no trusted key signed (`require-sigs`, on by default), so whoever could
+  write to the bucket still could not get a path into a sandbox without the signing key, which only CI holds.
+- **How a sandbox uses it**: `nix/cache.json` names the cache's public URL and key, and `intenticCacheConf()` in
+  `bin/environment-nix-intentic.mjs` turns them into the `extra-substituters` and `extra-trusted-public-keys` lines that
+  `nixConf` writes into `/etc/nix/nix.conf` at every boot. Both are empty until the owner makes the cache, and nothing
+  changes until then.
+
+Measured on z440 (8 threads, 2026-12-09): a cold `environment nix add` of all thirteen packages in a fresh
+`node:24-trixie-slim` container with an empty store volume, the whole of a first switch (Nix's own bootstrap, nixpkgs'
+source, every package), with each cache as a local `file://` cache filled by `push-cache.sh` and signed with a key made
+there. "Network" is what came over the network, "from the cache" the compressed bytes taken from the local caches,
+which a real one would send over the network as well:
+
+| Caches besides cache.nixos.org | Time | Network | From the cache | Store |
+| --- | --- | --- | --- | --- |
+| none: everything else built here or fetched from its vendor | 33 min 31 s | 6.62 GB | | 25.2 GB |
+| the public cache | 24 min 33 s | 4.80 GB | 1.99 GB | 22.7 GB |
+| the public cache and the owner's (Android SDK, closed engines) | 11 min 27 s | 1.63 GB | 4.51 GB | 19.2 GB |
+
+The bytes hardly move: what the caches hold is mostly what a vendor would have sent anyway. The time is what goes:
+Flutter's tool and the Rust toolchain are no longer built and assembled at the first switch, and with the owner's cache
+the Android SDK (about 12 minutes of unpacking Google's archives one after another) is gone too. What is left is
+nixpkgs' own paths, from cache.nixos.org. The redistributable packages alone (no SDK, no closed engine) were not
+measured apart.
+
+To go live (the owner's; nothing public exists yet):
+
+1. An R2 bucket, `intentic-nix-cache`, readable by anyone through a custom domain (`https://nix-cache.intentic.dev`):
+   Nix reads `nix-cache-info`, `<hash>.narinfo` and `nar/…` from it, nothing else.
+2. A signing key, made once on a machine of the owner's: `nix key generate-secret --key-name nix-cache.intentic.dev-1`,
+   and its public half from `nix key convert-secret-to-public`.
+3. In the repository's Actions settings, the secrets `NIX_CACHE_SIGNING_KEY` (the secret key file's contents),
+   `R2_NIX_CACHE_ACCESS_KEY_ID` and `R2_NIX_CACHE_SECRET_ACCESS_KEY` (an R2 API token with Object Read & Write on that
+   bucket alone), beside the existing `CLOUDFLARE_ACCOUNT_ID`; and the variable `NIX_CACHE_BUCKET=intentic-nix-cache`,
+   which turns the workflow on. Run it once by hand (`workflow_dispatch`) to fill the cache.
+4. `nix/cache.json`: `url` the custom domain, `publicKey` the key's public half. Sandboxes use the cache from the image
+   that carries it.
 
 ## App-state snapshots
 

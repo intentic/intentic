@@ -222,6 +222,31 @@ export const LiveEnvironmentSchema = z.object({
     env: z.record(z.string(), z.string()).default({}),
 });
 export type LiveEnvironment = z.infer<typeof LiveEnvironmentSchema>;
+// (2026-12-09) A RELEASE PUT INTO THIS CONTAINER WITHOUT RECREATING IT (`ic sandbox update`, when the release changes only
+// the image's per-commit stage), as ic writes it at LIVE_UPDATE_PATH (_hosts/ic/src/sandbox/live_apply/update_decide.rs
+// MARKER_PATH): `switching` before the first file is touched, `done` last, once the new trees are in place. A container's
+// environment is fixed for its life, so the values the update moves (`env`: the rollback target SANDBOX_PREVIOUS_IMAGE, the
+// base's digest SANDBOX_BASE_DIGEST, the channel SANDBOX_CHANNEL) are here, beside what they were (`was`, null for unset),
+// which the daemon matches against its own environment before it believes them. Like the files it describes, it goes when
+// the container does.
+export const LIVE_UPDATE_PATH = "/var/lib/intentic/live-update.json";
+export const LiveUpdateSchema = z.object({
+    format: z.literal(1),
+    state: z.string(),
+    at: z.number().optional(),
+    image: z.string().optional(),
+    imageId: z.string().optional(),
+    // The image the container ran before, and the one it was created from.
+    from: z.string().optional(),
+    created: z.string().optional(),
+    baseId: z.string().nullable().optional(),
+    hash: z.string().nullable().optional(),
+    // How the update restarted onto the new trees: the daemon alone, or the whole container (netd or the entrypoint moved).
+    restart: z.enum(["daemon", "container"]).optional(),
+    env: z.record(z.string(), z.string()).default({}),
+    was: z.record(z.string(), z.string().nullable()).default({}),
+});
+export type LiveUpdate = z.infer<typeof LiveUpdateSchema>;
 export const EnvironmentSchema = z.object({
     proposal: environmentFileSchema.optional(),
     // The owner-approved agent-written custom section (.intentic/config/environment.custom.Dockerfile).
@@ -257,6 +282,10 @@ export const EnvironmentSchema = z.object({
     // turns a restart the owner starts cuts when asked (a device swap's `resumeTurns`). Absent from one too old to,
     // where the rebuild dialog offers only "Rebuild now" and the cut turns wait to be continued, as before.
     waitsForAgents: z.literal(true).optional(),
+    // Present once this sandbox has a Nix profile (`environment nix`, src/environment/nix/nix-profile.ts), with the
+    // generation it runs: the card is drawn for it on a sandbox with no overlay, which would otherwise read as "no
+    // environment changes yet" while the profile carries a toolchain. Absent from a daemon older than it.
+    nixProfile: z.object({ generation: z.number().int().positive().optional() }).optional(),
 });
 export type Environment = z.infer<typeof EnvironmentSchema>;
 export const EnvironmentApproveSchema = z.object({ hash: z.string().min(1) });

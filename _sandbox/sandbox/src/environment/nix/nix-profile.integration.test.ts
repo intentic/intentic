@@ -1,7 +1,7 @@
 import { mkdirSync, mkdtempSync, rmSync, symlinkSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
-import { declaredNixPackages, NIX_PROFILE_BIN, nixProfileItems, nixProvided, turnPathWithNix, withNixProfile } from "./nix-profile.js";
+import { declaredNixPackages, NIX_PROFILE_BIN, nixProfileItems, nixProfileState, nixProvided, turnPathWithNix, withNixProfile } from "./nix-profile.js";
 
 // Where the sandbox's Nix profile sits among a shell's dirs, what of the runtime-install ledger it answers, and the row the
 // Environment card shows for it.
@@ -83,6 +83,14 @@ describe("the profile's row on the Environment card", () => {
         expect(item?.tools).toEqual([{ name: "jq" }, { name: "rg" }]);
         expect(item?.detail).toContain("ripgrep, jq");
         expect(item?.block).toBeUndefined();
+    });
+
+    it("tells GET /environment the generation, which draws the card on a sandbox with no overlay", async () => {
+        expect(await nixProfileState(join(root, "intentic"))).toBeUndefined();
+        mkdirSync(join(root, "store-gen"));
+        symlinkSync(join(root, "store-gen"), join(root, "intentic-12-link"));
+        symlinkSync("intentic-12-link", join(root, "intentic"));
+        expect(await nixProfileState(join(root, "intentic"))).toEqual({ generation: 12 });
     });
 
     it("is absent while there is no profile, and a list without its markers declares nothing", async () => {

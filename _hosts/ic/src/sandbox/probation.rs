@@ -353,6 +353,11 @@ pub fn look(container: &str, swap_at: u64) -> std::result::Result<Look, String> 
     Ok(found)
 }
 
+/// When `container`'s daemon last started, off its boot marker on the volume.
+pub fn daemon_started(container: &str) -> Option<u64> {
+    file_json(container, DAEMON_EXIT_FILE).and_then(|marker| daemon_started_of(&marker))
+}
+
 /// When the daemon last started, off its boot marker. Pure.
 pub fn daemon_started_of(marker: &Value) -> Option<u64> {
     marker["startedAt"].as_u64()
@@ -618,6 +623,9 @@ fn recover_cutover(
             Some("a swap is in progress".to_string()),
         ));
     }
+    if swap.live {
+        return recover_live_cutover(slug, record, swap, live);
+    }
     let container = container_of(slug);
     let parked = parked_of(slug);
     match (live, has_parked) {
@@ -706,6 +714,63 @@ fn recover_cutover(
                 "none",
                 Some("no container is left for this sandbox".to_string()),
             ))
+        }
+    }
+}
+
+/// A cut-off update that went into the running container (live_apply/update.rs), decided by how far its switch-over got,
+/// off the marker it leaves in the container. Not begun: nothing the sandbox uses was touched, and the record goes back to
+/// what it was. Begun and not finished: the container holds part of each release, and only a container made from the
+/// build it left puts every file right, so it goes back through a rollback onto the pin. Finished: the update is
+/// finished (the daemon restarted onto it, when it had not been) and judged as any new version on probation.
+fn recover_live_cutover(
+    slug: &str,
+    record: &ChannelRecord,
+    swap: &Swap,
+    live: bool,
+) -> Result<Report> {
+    use crate::sandbox::live_apply::{update, update_decide};
+    let container = container_of(slug);
+    if !live {
+        if let Some(wait) = unless_gone(slug, docker::container_gone(&container)) {
+            return Ok(wait);
+        }
+        settle(slug, record, true)?;
+        return Ok(Report::new(
+            slug,
+            "none",
+            Some("no container is left for this sandbox".to_string()),
+        ));
+    }
+    match update_decide::marked(update::read_marker(&container).as_deref(), swap.at) {
+        update_decide::Marked::NotBegun => {
+            update::clear_stages(&container);
+            settle(slug, record, true)?;
+            Ok(Report::new(
+                slug,
+                "restored",
+                Some("the update was interrupted before its files were put in place".to_string()),
+            ))
+        }
+        update_decide::Marked::Switching => {
+            let why = "the update was interrupted while its files were being put in place";
+            undo(slug, record, swap, Kind::Restored, why)?;
+            Ok(Report::new(slug, "restored", Some(why.to_string())))
+        }
+        update_decide::Marked::Done(marker) => {
+            update::finish_cut_off(slug, &container, &marker);
+            let promoted = Swap {
+                phase: Phase::Probation,
+                until: Some(swap.until.unwrap_or(swap.at + probation_ms())),
+                ..swap.clone()
+            };
+            let record = ChannelRecord {
+                swap: Some(promoted.clone()),
+                ..record.clone()
+            };
+            record::write(slug, &record)?;
+            mirror::push(slug);
+            judge_probation(slug, &record, &promoted, true, false)
         }
     }
 }
@@ -824,13 +889,15 @@ fn undo(slug: &str, record: &ChannelRecord, swap: &Swap, kind: Kind, reason: &st
     let container = container_of(slug);
     let parked = parked_of(slug);
     // Which way back is decided on docker's answer, never on its silence: an unanswered read is not a parked container
-    // gone, and the pinned-image rollback it would start replaces the sandbox.
-    let parked_here = match docker::container_presence(&parked) {
-        Presence::Unknown(why) => crate::util::bail!(
-            "{slug}: nothing was undone, docker did not answer about {parked} ({why}); the next round looks again."
-        ),
-        presence => presence.exists(),
-    };
+    // gone, and the pinned-image rollback it would start replaces the sandbox. A swap that went into the running
+    // container parked nothing: a parked container then is an older swap's, never the version this one left.
+    let parked_here = !swap.live
+        && match docker::container_presence(&parked) {
+            Presence::Unknown(why) => crate::util::bail!(
+                "{slug}: nothing was undone, docker did not answer about {parked} ({why}); the next round looks again."
+            ),
+            presence => presence.exists(),
+        };
     let log = Log::create_named("recreate", "recreate-watch")?;
     log.section(&format!(
         "going back from {} ({reason})",
@@ -1033,6 +1100,7 @@ mod tests {
             daemon_start: None,
             daemon_restarts: 0,
             alive: None,
+            live: false,
         }
     }
 

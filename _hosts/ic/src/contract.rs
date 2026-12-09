@@ -124,7 +124,30 @@ pub fn run_command(
     seeds: &[Seed],
     log: &Log,
 ) -> Result<Vec<String>> {
-    let args = run_command_argv(
+    run_command_asking(
+        request.image,
+        request,
+        env_nul,
+        no_local_publish,
+        unsupported,
+        seeds,
+        log,
+    )
+}
+
+/// `run_command`, asked of the image `asked` (an id) rather than of `request.image`, which the request still names as
+/// the image to run: how a live update learns whether the build a sandbox runs and the release it moves onto start it
+/// the same way (live_apply/update.rs).
+pub fn run_command_asking(
+    asked: &str,
+    request: &RunRequest,
+    env_nul: &[u8],
+    no_local_publish: bool,
+    unsupported: &[String],
+    seeds: &[Seed],
+    log: &Log,
+) -> Result<Vec<String>> {
+    let mut args = run_command_argv(
         request,
         no_local_publish,
         unsupported,
@@ -133,6 +156,12 @@ pub fn run_command(
             crate::sandbox::identity::base_digest(request.image, request.base_image),
         ),
     );
+    // The image `docker run` starts is the one right after `--entrypoint intentic`.
+    if let Some(at) = args.iter().position(|arg| arg == "--entrypoint") {
+        if let Some(image) = args.get_mut(at + 2) {
+            *image = asked.to_string();
+        }
+    }
     let arg_refs: Vec<&str> = args.iter().map(String::as_str).collect();
     let output = docker::capture_with_stdin(&arg_refs, env_nul, log).map_err(|_| {
         crate::util::Fail(format!(

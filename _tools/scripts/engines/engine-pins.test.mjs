@@ -8,6 +8,7 @@ import {
     checksumProblems,
     checksumValues,
     enginePin,
+    nixSites,
     readBlessedList,
     readPins,
     releaseChecksums,
@@ -205,7 +206,8 @@ const PACK_ARMS = `RUN version=8.1.3 \\
 
 test("each build's hash moves on its own arm of the pack's case, found by the release's word for it", () => {
     let text = PACK_ARMS;
-    for (const spot of translator.sites) {
+    // The pack's own sites; the Nix flake's carry the same values in pins.json.
+    for (const spot of translator.sites.filter((site) => site.file.endsWith(".Dockerfile"))) {
         const values = { blessed: "8.1.7", ...checksumValues({ amd64: C, aarch64: D }) };
         const moved = rewrite(text, spot.pattern, values[spot.carries]);
         assert.equal(moved.count, 1, `${spot.carries} matched once`);
@@ -222,7 +224,10 @@ test("a blessed release entry is refused without a sha256 for every build, or wi
     assert.match(missing[0], /^engines\.json records no sha256 for translator@8\.1\.3's aarch64 build\. /);
     assert.equal(checksumProblems(translator, { blessed: "8.1.3" }, pin).length, 2);
     const malformed = checksumProblems(translator, { blessed: "8.1.3", sha256: { amd64: A.toUpperCase(), aarch64: B } }, pin);
-    assert.match(malformed[0], new RegExp(`^engines\\.json records "${A.toUpperCase()}", which is not a sha256, for translator@8\\.1\\.3's amd64 build\\. `));
+    assert.match(
+        malformed[0],
+        new RegExp(`^engines\\.json records "${A.toUpperCase()}", which is not a sha256, for translator@8\\.1\\.3's amd64 build\\. `),
+    );
     assert.deepEqual(checksumProblems(translator, { blessed: "8.1.3", sha256: { amd64: A, aarch64: C } }, pin), [
         `engines.json records ${C} for translator@8.1.3's aarch64 build, but the pack verifies ${B}; they are one hash and move together`,
     ]);
@@ -234,4 +239,50 @@ test("this repository's blessed translator carries both builds' hashes, the same
     const entry = readBlessedList().engines.translator;
     assert.deepEqual(Object.keys(entry.sha256), translator.upstream.arches);
     assert.deepEqual(checksumProblems(translator, entry, readPins().translator), []);
+});
+
+// The Nix flake's pins.json: one engine's version and hashes move in place, and its neighbour's identical-looking keys do
+// not, since every key repeats in every engine's object.
+const NIX_PINS_TEXT = `{
+    "codex": {
+        "version": "0.174.0",
+        "hash": {
+            "x86_64-linux": "sha512-old-x86",
+            "aarch64-linux": "sha512-old-arm"
+        }
+    },
+    "devin": {
+        "version": "0.174.0",
+        "hash": {
+            "x86_64-linux": "sha512-devin-x86",
+            "aarch64-linux": "sha512-devin-arm"
+        }
+    },
+    "kimi": {
+        "version": "2.9.1",
+        "hash": "sha512-kimi"
+    }
+}
+`;
+
+test("an engine's Nix flake pin moves whole, and the engine beside it does not", () => {
+    const sites = nixSites("codex");
+    let text = NIX_PINS_TEXT;
+    const values = ["0.175.0", "sha512-new-x86", "sha512-new-arm"];
+    for (const [index, spot] of sites.entries()) {
+        const moved = rewrite(text, spot.pattern, values[index]);
+        assert.equal(moved.count, 1);
+        text = moved.text;
+    }
+    assert.deepEqual(
+        sites.map((spot) => spot.carries),
+        ["blessed", "nix:x86_64-linux", "nix:aarch64-linux"],
+    );
+    assert.match(
+        text,
+        /"codex": \{\n {8}"version": "0\.175\.0",\n {8}"hash": \{\n {12}"x86_64-linux": "sha512-new-x86",\n {12}"aarch64-linux": "sha512-new-arm"/,
+    );
+    assert.match(text, /"devin": \{\n {8}"version": "0\.174\.0",\n {8}"hash": \{\n {12}"x86_64-linux": "sha512-devin-x86"/);
+    const kimi = nixSites("kimi", [["hash", "nix:any"]]);
+    assert.equal(rewrite(text, kimi[1].pattern, "sha512-kimi-2").text.includes(`"hash": "sha512-kimi-2"`), true);
 });

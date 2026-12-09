@@ -905,7 +905,7 @@ impl Replacing {
         let applied = crate::sandbox::live_apply::applied::of_container(slug, container);
         let environment_hash = applied
             .as_ref()
-            .map(|applied| applied.hash.clone())
+            .and_then(|applied| applied.hash.clone())
             .or_else(|| value("SANDBOX_ENVIRONMENT_HASH"));
         // The environment's runtime directives, from its recipe, as a reshape reads them for the image it keeps.
         let runtime_lines = if environment_hash.is_some() {
@@ -985,6 +985,7 @@ impl Replacing {
             daemon_start: None,
             daemon_restarts: 0,
             alive: None,
+            live: false,
         };
         match recreate::restore_parked(
             &self.container,

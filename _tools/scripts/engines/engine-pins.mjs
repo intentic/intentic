@@ -5,6 +5,7 @@
 import { readFileSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { repoRoot } from "../../constants/src/node.mjs";
+import { NIX_ANY, NIX_PINS, NIX_SYSTEMS, nixKey, nixNpmDir } from "./nix-pins.mjs";
 import { releaseAssetUrl, sha256Of } from "./upstream.mjs";
 
 export const root = repoRoot(import.meta.url);
@@ -26,6 +27,22 @@ export const checksumKey = (arch) => `sha256:${arch}`;
 // for the build, so an arm that names one architecture to dpkg and another to the release is still found by the latter.
 const checksumSites = (file, arches) =>
     arches.map((arch) => site(file, new RegExp(`\\barch=${arch}; sha=([a-f0-9]{64})\\b`, "g"), 1, checksumKey(arch)));
+
+// The Intentic Nix flake's pin of an engine (_sandbox/sandbox/nix/pins.json, nix-pins.mjs): its version, carried as the
+// pack's is so the check holds the two together, and one hash per system (or `nix:any` for one download every system
+// shares), which the bumper derives with each version. `hashes` pairs a key of the engine's object with what it carries.
+const PER_SYSTEM = NIX_SYSTEMS.map((system) => [system, nixKey(system)]);
+export const nixSites = (id, hashes = PER_SYSTEM) => [
+    site(NIX_PINS, new RegExp(`^ {4}"${id}": \\{\\n {8}"version": "([^"]+)"`, "gm"), 1),
+    ...hashes.map(([key, carries]) => site(NIX_PINS, new RegExp(`^ {4}"${id}": \\{[^}]*?"${key}": "([^"]+)"`, "gm"), 1, carries)),
+];
+
+// An engine (or tool) the flake pins by an npm lockfile: the one package's version in its package.json and in the lock's
+// own entry for it, which the bumper re-resolves after writing (nix-pins.mjs relockNpm).
+export const nixLockSites = (id, name, carries = "blessed") => [
+    site(join(nixNpmDir(id), "package.json"), new RegExp(`"${name}": "([^"]+)"`, "g"), 1, carries),
+    site(join(nixNpmDir(id), "package-lock.json"), new RegExp(`"node_modules/${name}": \\{\\n\\s+"version": "([^"]+)"`, "g"), 1, carries),
+];
 
 // CLIProxyAPI's own words for its two Linux builds (arm is `aarch64`, x86 is `amd64`), the same the daemon asks for.
 const TRANSLATOR_ARCHES = ["amd64", "aarch64"];
@@ -88,7 +105,11 @@ export const ENGINE_PINS = [
         label: "Codex",
         upstream: { kind: "npm", package: "@openai/codex-sdk" },
         blessedOf: codexCliOf,
-        sites: [site(WORKSPACE, /^ {2}"@openai\/codex-sdk": (\S+)$/gm, 1, "tracked"), site(pack("codex"), /@openai\/codex@(\S+) /g, 1)],
+        sites: [
+            site(WORKSPACE, /^ {2}"@openai\/codex-sdk": (\S+)$/gm, 1, "tracked"),
+            site(pack("codex"), /@openai\/codex@(\S+) /g, 1),
+            ...nixSites("codex"),
+        ],
     },
     {
         id: "cursor",
@@ -96,7 +117,12 @@ export const ENGINE_PINS = [
         // Never baked into a published image (its licence grants no redistribution); the pack installs it on the
         // owner's own machine, at the version the daemon compiled against.
         upstream: { kind: "npm", package: "@cursor/sdk" },
-        sites: [site(WORKSPACE, /^ {2}"@cursor\/sdk": (\S+)$/gm, 1), site(pack("cursor"), /@cursor\/sdk@(\S+) /g, 1)],
+        sites: [
+            site(WORKSPACE, /^ {2}"@cursor\/sdk": (\S+)$/gm, 1),
+            site(pack("cursor"), /@cursor\/sdk@(\S+) /g, 1),
+            ...nixLockSites("cursor", "@cursor/sdk"),
+        ],
+        nixLock: "cursor",
     },
     {
         id: "devin",
@@ -104,7 +130,7 @@ export const ENGINE_PINS = [
         // Closed source like Cursor's SDK and never baked into a published image; its pack installs it on the owner's
         // own machine once a Devin account is connected. The pack is the only pin: the daemon spawns it, never imports it.
         upstream: { kind: "npm", package: "devin" },
-        sites: [site(pack("devin"), / devin@(\S+) /g, 1)],
+        sites: [site(pack("devin"), / devin@(\S+) /g, 1), ...nixSites("devin")],
     },
     {
         id: "grok-build",
@@ -112,14 +138,14 @@ export const ENGINE_PINS = [
         // xAI publishes neither to npm nor as GitHub releases: its installer reads the stable channel's version from a
         // pointer and fetches that version's binary, and the bumper reads the same two addresses.
         upstream: { kind: "pointer", url: "https://x.ai/cli/stable", artifact: (version) => `https://x.ai/cli/grok-${version}-linux-x86_64.gz` },
-        sites: [site(pack("grok-build"), /version=(\S+)/g, 1)],
+        sites: [site(pack("grok-build"), /version=(\S+)/g, 1), ...nixSites("grok-build")],
     },
     {
         id: "kimi",
         label: "Kimi Code CLI",
         // The daemon spawns it, never imports it, so the pack is the only pin.
         upstream: { kind: "npm", package: "@moonshot-ai/kimi-code" },
-        sites: [site(pack("kimi"), /@moonshot-ai\/kimi-code@(\S+) /g, 1)],
+        sites: [site(pack("kimi"), /@moonshot-ai\/kimi-code@(\S+) /g, 1), ...nixSites("kimi", [["hash", NIX_ANY]])],
     },
     {
         id: "muse",
@@ -133,6 +159,7 @@ export const ENGINE_PINS = [
             // The SDK excused from pnpm's release-age hold by exact name@version, as the other freshly pinned SDKs are.
             site(WORKSPACE, /^ {2}- "@muse-code\/sdk@(\S+)"$/gm, 1, "tracked"),
             site(pack("muse"), /\bversion=([0-9][^;\s]*);/g, 1),
+            ...nixSites("muse"),
         ],
     },
     {
@@ -149,6 +176,7 @@ export const ENGINE_PINS = [
             // The client's own packages, excused from pnpm's release-age hold by exact name@version, as Claude's are.
             site(WORKSPACE, /^ {2}- "@opencode\/(?:client|protocol|schema)@(\S+)"$/gm, 3),
             site(pack("opencode"), /@opencode\/cli@(\S+) /g, 1),
+            ...nixSites("opencode"),
         ],
     },
     {
@@ -163,7 +191,15 @@ export const ENGINE_PINS = [
             arches: TRANSLATOR_ARCHES,
             asset: (version, arch) => `CLIProxyAPI_${version}_linux_${arch}.tar.gz`,
         },
-        sites: [site(pack("translator"), /version=(\S+)/g, 1), ...checksumSites(pack("translator"), TRANSLATOR_ARCHES)],
+        sites: [
+            site(pack("translator"), /version=(\S+)/g, 1),
+            ...checksumSites(pack("translator"), TRANSLATOR_ARCHES),
+            // The flake fetches the same two archives, held to the same recorded hashes.
+            ...nixSites("translator", [
+                ["x86_64-linux", checksumKey("amd64")],
+                ["aarch64-linux", checksumKey("aarch64")],
+            ]),
+        ],
     },
 ];
 

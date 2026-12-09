@@ -93,6 +93,9 @@ pub struct Swap {
     /// The last heartbeat of the ic run doing the cutover, in epoch milliseconds: a cutover whose heartbeat is fresh is
     /// in progress somewhere (another terminal, the other side of a Windows/WSL machine) and is left alone.
     pub alive: Option<u64>,
+    /// An update put into the running container rather than a new one (live_apply/update.rs): no container is parked,
+    /// and a cutover cut off is read off the marker the switch-over leaves in the container (probation.rs).
+    pub live: bool,
 }
 
 #[derive(Clone, Default, Debug, PartialEq)]
@@ -278,7 +281,7 @@ pub fn parse(content: &str) -> ChannelRecord {
     let mut desired: [Option<String>; 5] = Default::default();
     // So are a kept target's image, version and environment build, and a swap's keys: a half-written group is no group.
     let mut kept: [[Option<String>; 4]; KEPT_SLOTS] = Default::default();
-    let mut swap: [Option<String>; 11] = Default::default();
+    let mut swap: [Option<String>; 12] = Default::default();
     let mut rest: [Option<String>; 14] = Default::default();
     let mut egress: Option<String> = None;
     for line in content.lines() {
@@ -332,6 +335,7 @@ pub fn parse(content: &str) -> ChannelRecord {
             "probation_daemon_start" => &mut swap[8],
             "probation_daemon_restarts" => &mut swap[9],
             "swap_alive" => &mut swap[10],
+            "swap_live" => &mut swap[11],
             "egress_policy" => &mut egress,
             // A key written by a NEWER ic than this one. Ignored rather than refused: a user who downgrades
             // their host binary must still be able to update and roll back.
@@ -401,8 +405,8 @@ fn env_of(image: Option<String>, hash: Option<String>) -> (Option<String>, Optio
 }
 
 /// A swap's keys as one value: a phase this build knows and a start time, or no swap at all.
-fn swap_of(keys: [Option<String>; 11]) -> Option<Swap> {
-    let [phase, at, verb, from, to, until, reach, strikes, daemon_start, daemon_restarts, alive] =
+fn swap_of(keys: [Option<String>; 12]) -> Option<Swap> {
+    let [phase, at, verb, from, to, until, reach, strikes, daemon_start, daemon_restarts, alive, live] =
         keys;
     Some(Swap {
         phase: Phase::parse(phase.as_deref()?)?,
@@ -418,6 +422,7 @@ fn swap_of(keys: [Option<String>; 11]) -> Option<Swap> {
             .and_then(|value| value.parse().ok())
             .unwrap_or(0),
         alive: alive.and_then(|value| value.parse().ok()),
+        live: live.as_deref() == Some("1"),
     })
 }
 
@@ -491,6 +496,7 @@ pub fn serialize(record: &ChannelRecord) -> String {
             "swap_alive",
             swap.alive.map(|alive| alive.to_string()).as_deref(),
         );
+        put("swap_live", swap.live.then_some("1"));
     }
     put("rolled_back_from", record.rolled_back_from.as_deref());
     put(
@@ -856,6 +862,8 @@ mod tests {
                 daemon_start: Some(1_500),
                 daemon_restarts: 1,
                 alive: Some(1_200),
+                // An update that went into the running container (live_apply/update.rs).
+                live: true,
             }),
             rolled_back_from: Some("1.313.0".to_string()),
             written: Some(42),
@@ -866,6 +874,11 @@ mod tests {
         };
         write_file(&path, &record).expect("write");
         assert_eq!(read_file(&path).expect("read"), record);
+        // A record from before live updates has no `swap_live` line: a swap that recreated the container.
+        let written = std::fs::read_to_string(&path).expect("read text");
+        assert!(written.contains("swap_live=1"), "{written}");
+        std::fs::write(&path, written.replace("swap_live=1\n", "")).expect("rewrite");
+        assert!(!read_file(&path).expect("read").swap.expect("swap").live);
         // The targets, newest first, are what `ic sandbox rollback` and `--to` choose from.
         let targets: Vec<String> = record.targets().into_iter().map(|pin| pin.image).collect();
         assert_eq!(

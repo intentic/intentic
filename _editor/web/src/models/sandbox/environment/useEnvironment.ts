@@ -40,5 +40,7 @@ export function useEnvironment() {
     // not the registry, so every "update" surface offers the rebuild instead.
     const localImage = computed(() => state.value?.localImage);
 
-    return { state, query, loaded, isFetching, proposal, pending, applied, recurring, slug, localImage };
+    // The sandbox's Nix profile (`environment nix`), which draws the card even with no overlay; absent while there is none.
+    const nixProfile = computed(() => state.value?.nixProfile);
+    return { state, query, loaded, isFetching, proposal, pending, applied, recurring, slug, localImage, nixProfile };
 }

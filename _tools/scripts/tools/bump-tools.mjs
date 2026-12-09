@@ -4,6 +4,7 @@
 // Unreachable tools or derived values are reported and left alone. CI on tools.yml's PR validates changes and image checksums.
 
 import { appendFileSync } from "node:fs";
+import { relockNpm } from "../engines/nix-pins.mjs";
 import { compareVersions, isNewer, publishedVersions } from "../engines/upstream.mjs";
 import { DEFAULT_SOAK_HOURS, TOOL_PINS, readToolPin, toolPin, writeToolPin } from "./tool-pins.mjs";
 
@@ -117,6 +118,9 @@ const written = [];
 if (apply && broken.length === 0) {
     for (const verdict of ready) {
         writeToolPin(toolPin(verdict.id), { version: verdict.to, ...verdict.derived });
+        if (toolPin(verdict.id).nixLock !== undefined) {
+            relockNpm(toolPin(verdict.id).nixLock);
+        }
         written.push(verdict.id);
     }
 }

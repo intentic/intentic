@@ -1,0 +1,5 @@
+{
+    "$comment": "The public binary cache sandboxes substitute Intentic's packages from (README, \"The Intentic flake\"). Empty until the owner creates the bucket and its signing key: bin/environment-nix.mjs adds it to nix.conf only once both are set, since Nix refuses an unsigned substitute anyway.",
+    "url": "",
+    "publicKey": ""
+}

@@ -16,6 +16,7 @@ import {
     writeBlessed,
     writePin,
 } from "./engine-pins.mjs";
+import { nixHashesFor, relockNpm } from "./nix-pins.mjs";
 import { isNewer, npmManifest, publishedVersions } from "./upstream.mjs";
 
 const args = process.argv.slice(2);
@@ -98,11 +99,14 @@ const verdictFor = async (engine) => {
     }
     let blessed;
     let sha256;
+    let nix;
     try {
         blessed = await blessedFor(engine, target.version, npmManifest);
         // A release engine's builds are hashed now, as the version is blessed, and the hashes are written with it: every
         // later download of the version, the fleet's and the image build's, is held to what upstream served at this moment.
         sha256 = await releaseChecksums(engine, blessed);
+        // The Nix flake's hashes of the same version (nix-pins.mjs), so its pin moves whole with the pack's.
+        nix = await nixHashesFor(engine.id, blessed);
     } catch (error) {
         // A derived pin that cannot be resolved is unreachable, not a reason to write half of one.
         return { id: engine.id, status: "unreachable", from: pin.blessed, note: error.message };
@@ -119,6 +123,7 @@ const verdictFor = async (engine) => {
         skipped,
         // Absent for an engine with no release builds, and then dropped from the JSON report.
         sha256,
+        nix,
     };
 };
 
@@ -137,7 +142,10 @@ const written = [];
 if (apply && broken.length === 0) {
     for (const verdict of ready) {
         const engine = enginePin(verdict.id);
-        writePin(engine, { tracked: verdict.trackedTo, blessed: verdict.to, ...checksumValues(verdict.sha256) });
+        writePin(engine, { tracked: verdict.trackedTo, blessed: verdict.to, ...checksumValues(verdict.sha256), ...verdict.nix });
+        if (engine.nixLock !== undefined) {
+            relockNpm(engine.nixLock);
+        }
         writeBlessed(listKeyOf(engine), verdict.to, verdict.sha256);
         written.push(verdict.id);
     }

@@ -125,7 +125,7 @@ describe("tools", () => {
         const { out, exitCode } = await fileq("render", join(root, "sandboxed.pdf"));
         expect(exitCode).toBe(2);
         expect(out).toContain(
-            'neither is here\nfileq: next: ask the owner for the office image pack (LibreOffice and poppler) with `environment propose office --pack --why "to look at the document I made"`',
+            'neither is here\nfileq: next: run `environment propose office --pack --why "to look at the document I made"`: where it answers with an `environment nix add …` (exit 4), run that and render again now',
         );
     });
 

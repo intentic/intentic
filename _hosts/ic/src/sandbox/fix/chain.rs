@@ -1215,6 +1215,7 @@ mod tests {
                     daemon_start: None,
                     daemon_restarts: 0,
                     alive: None,
+                    live: false,
                 }),
                 ..ChannelRecord::default()
             },
@@ -1354,6 +1355,7 @@ mod tests {
             daemon_start: None,
             daemon_restarts: 0,
             alive: None,
+            live: false,
         });
         assert_eq!(daemon(&probation, &never).repair(), Some(&Repair::Watch));
     }

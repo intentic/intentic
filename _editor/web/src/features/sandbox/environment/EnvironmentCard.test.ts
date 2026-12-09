@@ -29,6 +29,8 @@ const applied = ref<Environment[`approved`] | undefined>(environment.approved);
 const recurring = ref<NonNullable<Environment[`recurring`]>>([]);
 // Set only on a sandbox whose base was compiled from a checkout; undefined is every published sandbox.
 const localImage = ref<Environment[`localImage`]>(undefined);
+// The sandbox's Nix profile (`environment nix`); undefined is a sandbox that never used it.
+const nixProfile = ref<Environment[`nixProfile`]>(undefined);
 // A change an agent drafted, waiting for the owner's decision; undefined is the ordinary state.
 const proposal = ref<Environment[`proposal`]>(undefined);
 const contentsLoading = ref(false);
@@ -57,6 +59,7 @@ jest.mock(`../../../models/sandbox/environment/useEnvironment`, () => ({
         recurring,
         slug,
         localImage,
+        nixProfile,
     }),
 }));
 
@@ -156,6 +159,7 @@ afterEach(() => {
     applied.value = environment.approved;
     recurring.value = [];
     localImage.value = undefined;
+    nixProfile.value = undefined;
     slug.value = `demo`;
     route.fullPath = `/sandbox/environment`;
     route.hash = ``;
@@ -169,6 +173,17 @@ it(`offers both reads when the daemon can answer for its contents`, () => {
     const el = mount();
     expect([...el.querySelectorAll(`[role="tab"]`)].map((tab) => tab.textContent?.trim())).toEqual([`Contents`, `Recipe`]);
     expect(el.textContent).not.toContain(`Active overlay`);
+});
+
+it(`is drawn, as applied, for a Nix profile on a sandbox with no overlay, and not at all with neither`, () => {
+    applied.value = undefined;
+    state.value = { container: `intentic-sandbox-demo` };
+    expect(mount().textContent).toBe(``);
+    app?.unmount();
+    nixProfile.value = { generation: 3 };
+    const el = mount();
+    expect(el.textContent).toContain(`applied`);
+    expect(el.textContent).not.toContain(`awaiting review`);
 });
 
 it(`hands a pending overlay to the host executor on a sandbox the owner runs`, () => {

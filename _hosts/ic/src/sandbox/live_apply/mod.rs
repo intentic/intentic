@@ -21,6 +21,8 @@ pub mod decide;
 mod e2e;
 pub mod export;
 pub mod tarstream;
+pub mod update;
+pub mod update_decide;
 pub mod whiteout;
 
 use commit::{LayerPlan, STAGE_PREFIX};
@@ -47,7 +49,7 @@ middle, a new base image, a runtime flag (`--privileged`, `--gpus`), a different
 directory. Processes already running keep what they had open; a program started afterwards sees the new files, and the
 daemon hands the new `ENV` values to what it starts from then on. */
 
-fn env_entries(container: &str) -> Result<Vec<String>> {
+pub(super) fn env_entries(container: &str) -> Result<Vec<String>> {
     let env = docker::container_env_nul(container)?;
     Ok(String::from_utf8_lossy(&env)
         .split('\0')
@@ -56,14 +58,18 @@ fn env_entries(container: &str) -> Result<Vec<String>> {
         .collect())
 }
 
-fn inspect_image(reference: &str) -> Option<Image> {
+pub(super) fn inspect_image(reference: &str) -> Option<Image> {
     let json = docker::try_capture(&["image", "inspect", reference])?;
     let value: serde_json::Value = serde_json::from_str(json.trim()).ok()?;
     Image::from_inspect(value.as_array()?.first()?)
 }
 
 /// `docker exec` as root, for every step that writes outside what the sandbox's own user owns.
-fn exec_args<'a>(container: &'a str, interactive: bool, command: &[&'a str]) -> Vec<&'a str> {
+pub(super) fn exec_args<'a>(
+    container: &'a str,
+    interactive: bool,
+    command: &[&'a str],
+) -> Vec<&'a str> {
     let mut args = vec!["exec"];
     if interactive {
         args.push("-i");
@@ -85,7 +91,7 @@ fn refuse(slug: &str, hash: &str, why: &str) -> Fail {
 
 /// The tools the switch-over runs inside the container: GNU tar and cp (for `--xattrs` and `--remove-destination`) and
 /// find. Asked before anything is staged; the reason names what is missing.
-fn check_tools(container: &str) -> std::result::Result<(), String> {
+pub(super) fn check_tools(container: &str) -> std::result::Result<(), String> {
     let probe = "tar --version 2>/dev/null | head -n 1; cp --version 2>/dev/null | head -n 1; command -v find >/dev/null && echo find";
     let said = docker::try_capture(&exec_args(container, false, &["sh", "-c", probe]))
         .ok_or("the sandbox did not answer a command run in it")?;
@@ -594,8 +600,10 @@ pub fn run(slug: String, hash: String) -> Result<()> {
             .unwrap_or_default(),
         image: target.clone(),
         image_id: new.id.clone(),
-        hash: hash.clone(),
+        hash: Some(hash.clone()),
         from_image: Some(created_id),
+        // An environment applied over a release a live update put in stays on that release's base.
+        base_id: before.as_ref().and_then(|applied| applied.base_id.clone()),
         at: now_ms(),
     };
     if let Err(err) = applied::write(&slug, &record) {

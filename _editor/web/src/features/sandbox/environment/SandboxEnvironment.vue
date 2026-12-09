@@ -15,8 +15,8 @@ import { useT } from "@intentic/ui/i18n";
 
 const t = useT();
 
-const { proposal, pending, applied, loaded } = useEnvironment();
-const empty = computed(() => !proposal.value && !pending.value && !applied.value);
+const { proposal, pending, applied, loaded, nixProfile } = useEnvironment();
+const empty = computed(() => !proposal.value && !pending.value && !applied.value && !nixProfile.value);
 </script>
 
 <template>
