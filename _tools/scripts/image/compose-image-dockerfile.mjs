@@ -82,7 +82,24 @@ const hoistStatic = (content) => {
     return { hoisted: hoisted.join("\n"), rest: rest.join("\n").trim() };
 };
 
-// Fragment verbatim, then a stamp RUN; hash is sha256 of the trimmed content, matching packs.ts's, or a baked pack
+// The stamp joins the fragment's last instruction when that is a plain RUN, so it costs no layer of its own (Docker
+// caps an image's layers, image-layers.integration.test.ts). That loses no cache: the hash moves only when the
+// fragment's text does, and then its last RUN runs again anyway. A heredoc or exec-form RUN, or a fragment ending otherwise, gets
+// the stamp as a RUN of its own.
+const stamped = (rest, stamp) => {
+    const lines = rest.split("\n");
+    let start = lines.length - 1;
+    while (start > 0 && lines[start - 1].trimEnd().endsWith("\\")) {
+        start -= 1;
+    }
+    const last = lines.slice(start).join("\n");
+    if (!/^RUN (?!\[)/u.test(lines[start] ?? "") || last.includes("<<") || lines.at(-1).trimStart().startsWith("#")) {
+        return [rest, `RUN ${stamp}`].join("\n");
+    }
+    return `${rest} \\\n    && ${stamp}`;
+};
+
+// Fragment verbatim, then the stamp; hash is sha256 of the trimmed content, matching packs.ts's, or a baked pack
 // reads as not baked. A post-trees pack's static layer roots are split off to splice with the pre-trees packs.
 const section = (name) => {
     const content = readFileSync(join(packsDir, `${name}.Dockerfile`), "utf8").trim();
@@ -92,7 +109,7 @@ const section = (name) => {
     return {
         postTrees,
         hoisted: hoisted === "" ? undefined : [`# ---- pack: ${name}, its static layers (the rest splices below the trees) ----`, hoisted].join("\n"),
-        text: [`# ---- pack: ${name} ----`, rest, `RUN mkdir -p /opt/packs && printf '%s' '${hash}' > /opt/packs/${name}`].join("\n"),
+        text: [`# ---- pack: ${name} ----`, stamped(rest, `mkdir -p /opt/packs && printf '%s' '${hash}' > /opt/packs/${name}`)].join("\n"),
     };
 };
 const sections = profile.map(section);

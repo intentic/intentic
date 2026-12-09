@@ -158,6 +158,8 @@ const fixture = (options: FixtureOptions = {}) => {
             },
         }),
         workspace: unstubbed<Services["workspace"]>("workspace", { root: ROOT }),
+        // No image skills folder, so the turn links no workspace skills into one (home-skill-links.ts).
+        config: unstubbed<Services["config"]>("config", { builtInSkillsDir: "" }),
         ...appStateSliceFake(),
         // The house rule unset and nothing private, as on every existing sandbox: no turn here is jailed (jail-placement.ts).
         sealHouse: unstubbed<Services["sealHouse"]>("sealHouse", { read: async () => ({ defaults: {} }) }),

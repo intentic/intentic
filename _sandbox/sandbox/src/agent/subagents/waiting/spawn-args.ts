@@ -67,14 +67,12 @@ export const SPAWN_FIELDS = {
     quoteTask: z
         .boolean()
         .nullish()
-        .describe(
-            "Append the message that started your turn to each prompt, word for word. Where it already spells out each child's item, set it and write in the prompt only which part is the child's and what it adds, not the item again.",
-        ),
+        .describe("Append your turn's opening message to each prompt verbatim; the prompt then names the child's part."),
     description: z.string().max(200).nullish().describe("One line naming the task, for the board."),
     provider: AgentProviderSchema.nullish().describe("Which provider serves it; left out, your own."),
     model: z.string().min(1).nullish().describe("One of that provider's models; left out, your own."),
     harness: AgentHarnessSchema.nullish().describe(SPAWN_HARNESS_WORDS),
-    effort: z.string().nullish().describe("How hard it thinks; left out, your own on your own model, else xhigh where offered."),
+    effort: z.string().nullish().describe("How hard it thinks; left out, yours on your own model, else xhigh where offered."),
     on: z.string().nullish().describe('Leave it out for the fleet to place it. A runner, or "here", only when the task needs that machine.'),
     fallbacks: FALLBACKS_FIELD,
     schema: SCHEMA_FIELD,

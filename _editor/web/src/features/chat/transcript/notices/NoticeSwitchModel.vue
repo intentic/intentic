@@ -18,7 +18,7 @@ const { message, tier = `quiet` } = defineProps<{ message?: ChatMessage; tier?: 
 const t = useT();
 const { streaming } = usePaneView();
 const pick = usePaneModelPick();
-const trial = computed(() => message?.noticeCode?.code === `stoppedPartway` && trialSpentCode(message.noticeCode.params.error));
+const trial = computed(() => message?.noticeCode?.code === `stoppedPartway` && trialSpentCode(String(message.noticeCode.params?.["error"] ?? ``)));
 const open = async (event: MouseEvent): Promise<void> => {
     if (event.currentTarget instanceof HTMLElement) {
         await pick(event.currentTarget);

@@ -1,6 +1,6 @@
 ---
 name: whatsapp-agent
-description: Message the owner in this sandbox's own WhatsApp agent chat (WhatsApp's official Agents feature) via the whatsapp-agent CLI, send them files, fetch files they sent, or set the agent up. Use when asked to message or notify the owner on WhatsApp. Not for other people's chats or groups.
+description: Message the owner in this sandbox's WhatsApp agent chat via the whatsapp-agent CLI, send or fetch files, or set it up. Use when asked to message or notify the owner on WhatsApp. Not for other chats.
 ---
 
 # WhatsApp Agent (connected)

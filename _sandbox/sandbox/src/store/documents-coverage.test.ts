@@ -107,6 +107,10 @@ const RAW_JSON_WRITERS = [
     // own) under a name of its own, and deleted by the daemon's next audit tick once it has parsed it with the trail's
     // own event schema: a message between two processes of one build, never a file kept across versions.
     "auth/host/host-session.ts",
+    // A connected computer's uplink token and media key, one owner-only (0600) file per device on the history volume
+    // since 2026-12-08: secrets written with their own mode, their shape fixed in the module (KeysSchema), and moved
+    // into a document only once the store writes a file owner-only.
+    "hosts/remote/remote-keys.ts",
     // The runner's reading of its own link, in /run/intentic (gone with the container), rewritten every minute for the
     // machine agent's keeper to read through `docker exec`: a reading for another program, never a file kept across
     // versions, with its shape fixed in sandbox-contract (RunnerLinkReadingSchema).
