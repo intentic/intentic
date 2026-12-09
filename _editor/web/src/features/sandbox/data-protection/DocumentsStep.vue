@@ -1,9 +1,10 @@
 <script setup lang="ts">
 import type { ComplianceDocumentFormat, ComplianceDocumentKind } from "@intentic/sandbox-contract/schemas/compliance";
-import { Button, Icon, InfoHint, Notice, type NoticeModel, Row, RowGroup, RowNote, SegmentedControl, ui } from "@intentic/ui";
+import { Button, Icon, Notice, type NoticeModel, Row, RowGroup, RowNote, SegmentedControl, ui } from "@intentic/ui";
 import { noticeFrom } from "@intentic/ui/async";
 import { activeLocale, useT } from "@intentic/ui/i18n";
 import { computed, ref } from "vue";
+import DocumentsExplainer from "./DocumentsExplainer.vue";
 import HintedTitle from "./HintedTitle.vue";
 import { documentLanguageFor } from "./dataProtection";
 import { downloadDocument, usePreset } from "./useCompliance";
@@ -71,9 +72,7 @@ const download = async (kind: ComplianceDocumentKind): Promise<void> => {
 
         <RowGroup data-setting="data-protection-documents" :label="t(`sandbox.dataProtection.step.documents`)">
             <template #info>
-                <InfoHint :label="t(`sandbox.dataProtection.about`, { name: t(`sandbox.dataProtection.step.documents`) })">
-                    <span class="block text-xs text-content">{{ t(`sandbox.dataProtection.documentsHint`) }}</span>
-                </InfoHint>
+                <DocumentsExplainer />
             </template>
             <Row v-for="kind in DOCUMENTS" :key="kind" icon="file" :description="t(`sandbox.dataProtection.document.${kind}Ref`)">
                 <template #title>

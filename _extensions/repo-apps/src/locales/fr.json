@@ -134,7 +134,6 @@
             "imports": "{unit} importe",
             "importedBy": "Importé par",
             "upward": "Imports qui remontent d'une couche",
-            "upwardCaption": "La vérification des frontières du paquet les refuse, sauf s'ils figurent dans sa baseline.",
             "cycle": "Cycle {n}",
             "unplaced": "Aucune couche ne place : {units}. Ajoutez-les à layers.json.",
             "declareHint": "Ajoutez un layers.json à côté du package.json de ce paquet pour nommer ses couches. Cette vue montre alors tout import qui va à leur encontre.",
@@ -144,6 +143,16 @@
                 "imports": "Imports entre eux",
                 "upward": "Remontants",
                 "cycles": "Cycles"
+            },
+            "explainer": {
+                "title": "Les imports descendent, jamais ne montent",
+                "higher": "plus haute",
+                "lower": "plus basse",
+                "importer": "importe d'ici",
+                "refused": "refusé",
+                "onBaseline": "dans sa baseline",
+                "allowed": "autorisé",
+                "sample": "Couches d'exemple."
             }
         }
     },

@@ -12,6 +12,7 @@ import { useSandboxScope } from "../../../client/sandbox/scope/useSandboxScope";
 import { useSandboxQuery } from "../../../client/sandbox/useSandboxQuery";
 import { queryClient } from "../../../lib/queryPersistence";
 import FieldHint from "../../../parts/capabilities/FieldHint.vue";
+import ToolCallsExplainer from "./ToolCallsExplainer.vue";
 import { testsUnderWay, type ToolCallRow, type ToolCallState, toolCallRows } from "./endpointToolCalls";
 import { floorUnlessPushed } from "../../../client/sandbox/daemon/runtimePushes";
 
@@ -95,7 +96,8 @@ const testable = (row: ToolCallRow): boolean => row.state !== `helper` && row.st
 <template>
     <div v-if="supported && rows.length > 0" class="flex flex-col gap-2" data-endpoint-tool-calls>
         <span class="ui-field-label">
-            {{ t(`capabilities.endpointToolCalls.title`) }}<FieldHint :label="t(`capabilities.endpointToolCalls.title`)" :text="t(`capabilities.endpointToolCalls.info`)" />
+            {{ t(`capabilities.endpointToolCalls.title`)
+            }}<FieldHint :label="t(`capabilities.endpointToolCalls.title`)"><ToolCallsExplainer /></FieldHint>
         </span>
         <ul class="flex flex-col">
             <li v-for="row in shown" :key="row.id" class="flex items-start gap-2 py-1.5" :data-tool-calls="row.state">
@@ -123,7 +125,12 @@ const testable = (row: ToolCallRow): boolean => row.state !== `helper` && row.st
                 />
             </li>
         </ul>
-        <button v-if="!showAll && rows.length > ROWS_SHOWN" type="button" :class="ui.textButton({ size: `xs` }, `self-start`)" @click="showAll = true">
+        <button
+            v-if="!showAll && rows.length > ROWS_SHOWN"
+            type="button"
+            :class="ui.textButton({ size: `xs` }, `self-start`)"
+            @click="showAll = true"
+        >
             {{ t(`capabilities.endpointToolCalls.showAll`, { count: rows.length }) }}
         </button>
     </div>

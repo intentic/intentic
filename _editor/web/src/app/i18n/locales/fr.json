@@ -4,7 +4,6 @@
             "credentials": "Identifiants",
             "profiles": "Profils d’accès",
             "add": "Ajouter un profil",
-            "profileNote": "Les profils sont transmis à chaque sandbox liée et peuvent être attribués aux personnes et aux services.",
             "empty": "Aucun profil d’organisation.",
             "label": "Nom",
             "unnamed": "Profil sans nom",
@@ -35,8 +34,26 @@
             "secrets": "Secrets",
             "assistants": "Assistants",
             "ceiling": "Plafond",
-            "ceilingNote": "Aucun tour dans une sandbox liée ne dépasse ce plafond, y compris ceux du propriétaire.",
-            "credentialsNote": "Restreindre une liste restreint aussi l'autre."
+            "credentialsNote": "Restreindre une liste restreint aussi l'autre.",
+            "explainer": {
+                "profiles": {
+                    "title": "Un profil, transmis à chaque sandbox liée",
+                    "organisation": "Organisation",
+                    "sampleName": "Relecteur",
+                    "changedHere": "Modifié ici seulement",
+                    "lockedThere": "En lecture seule dans chaque sandbox",
+                    "holders": "Attribué aux personnes et aux services",
+                    "sample": "Un profil d'exemple"
+                },
+                "ceiling": {
+                    "title": "Aucun tour ne le dépasse, propriétaire compris",
+                    "turns": "Tours dans toute sandbox liée",
+                    "caps": "Il plafonne",
+                    "owner": "Propriétaire",
+                    "member": "Membre",
+                    "service": "Service"
+                }
+            }
         },
         "held": {
             "notice": "{org} gère cette partie du sandbox. Vous pouvez la consulter, mais les modifications sont faites par l'administrateur de votre organisation."
@@ -1656,7 +1673,6 @@
             "recommended2": "Recommandé : {reason}",
             "recommendedSetup": "Installation recommandée",
             "recommendedTitle": "Recommandé",
-            "relaysEventsToAgent": "Relaie les événements vers votre agent : redémarrez-le si cette connexion cesse de répondre.",
             "removeCapability": "Retirer la capacité",
             "running": "en cours",
             "sandboxTearsDownConfiguration": "de votre sandbox ? Cela démonte sa configuration et c'est irréversible.",
@@ -1668,7 +1684,15 @@
             "whatAgentCallConnection": "Le nom sous lequel votre agent connaîtra cette connexion.",
             "workspaceAsksFor": "{count} capacité que votre espace de travail demande | {count} capacités que votre espace de travail demande",
             "savingWhat": "Enregistrement de la connexion. Si elle installe quelque chose, cela peut prendre quelques minutes, et ses commandes s'ouvrent dans un terminal.",
-            "testingWhat": "Vérification que cela fonctionne avec ce que vous avez saisi."
+            "testingWhat": "Vérification que cela fonctionne avec ce que vous avez saisi.",
+            "relayExplainer": {
+                "title": "Transmet les événements de cette connexion à votre agent",
+                "connection": "Connexion",
+                "agent": "Agent",
+                "stalled": "S’il ne répond plus",
+                "restart": "le relance",
+                "whileRunning": "Tant qu’il tourne"
+            }
         },
         "capabilityEffects": {
             "addToSandbox": "Ceci ajoutera à votre sandbox",
@@ -1828,7 +1852,6 @@
         },
         "endpointToolCalls": {
             "title": "Appels d'outils",
-            "info": "Chaque modèle reçoit une fois, en arrière-plan, une requête proposant un outil simple. Un modèle qui ne l'appelle pas correctement exécute ses chats en Lean : instructions courtes et outils de base uniquement.",
             "verified": "Appelle les outils",
             "failed": "N'appelle pas les outils, passe en Lean",
             "testing": "Test en cours…",
@@ -3366,14 +3389,20 @@
             "label": "Face au modèle",
             "title": "Trop court pour être caché",
             "titleNamed": "Trop courts pour être cachés : {names}",
-            "explain": "Les valeurs de moins de {min} caractères atteignent le modèle, sauf juste après le nom d'un secret (password=…) ou comme mot de passe d'une adresse web.",
             "replaceCaution": "Ce qui la vérifie doit aussi recevoir la nouvelle valeur.",
             "onSite": "Changez-le sur son site pour {min}+ caractères, puis enregistrez-le ici.",
             "onComputer": "Changez-la pour {min}+ caractères dans le trousseau de {machine}.",
             "longer": "Utilisez {min}+ caractères.",
             "replace": "Remplacer par une valeur aléatoire",
             "confirm": "La remplacer maintenant",
-            "couldNotReplace": "Impossible de remplacer cette valeur."
+            "couldNotReplace": "Impossible de remplacer cette valeur.",
+            "explainer": {
+                "title": "Sous {min} caractères, le modèle peut la lire",
+                "modelReads": "Ce que lit le modèle",
+                "masked": "masqué",
+                "reaches": "lui parvient",
+                "sample": "Une valeur d’exemple."
+            }
         },
         "deviceGuardrails": {
             "commands": "Une commande ici",
@@ -3384,22 +3413,43 @@
         "hostAccess": {
             "title": "Accès",
             "agents": "Agents",
-            "agentsHint": "Ce que les agents de ce sandbox peuvent faire sur cet ordinateur. Contrôle total et Observer règlent chacun tous les interrupteurs d'un coup ; Avancé les règle un par un.",
             "fullNote": "Tout, comme sur un ordinateur à lui.",
             "observeNote": "Voit l'écran et lit les fichiers.",
             "custom": "Personnalisé",
             "customNote": "Interrupteur par interrupteur, dans Avancé.",
             "customNoteBelow": "Interrupteur par interrupteur, ci-dessous.",
             "room": "Son et caméras",
-            "roomHint": "Le sandbox entend ce que joue cet ordinateur et son micro, et voit par ses caméras, seulement pendant qu'un agent écoute ou regarde. L'ordinateur l'indique, et chaque session figure dans le journal d'audit.",
             "people": "Personnes dans l'éditeur",
-            "peopleHint": "Une personne dans l'éditeur de ce sandbox, jamais un agent, voit l'écran de cet ordinateur en direct, utilise sa souris et son clavier et y ouvre des terminaux.",
             "homeFolder": "Ton dossier personnel",
             "short": {
                 "remoteView": "Voir l'écran",
                 "remoteControl": "Utiliser la souris et le clavier",
                 "remoteTerminal": "Ouvrir des terminaux"
+            },
+            "explainer": {
+                "agents": "Une posture règle tous les interrupteurs d’un coup",
+                "agentsCaption": "La ligne Personnalisé est un exemple.",
+                "room": "Entendu et vu seulement pendant qu’un agent s’en sert",
+                "whileAgent": "seulement pendant qu’un agent écoute ou regarde",
+                "eachSession": "Chaque session",
+                "computerShows": "affichée sur l’ordinateur",
+                "auditLog": "dans le journal d’audit",
+                "people": "Les personnes accèdent, les agents jamais",
+                "person": "Personne dans l’éditeur",
+                "agent": "Agent",
+                "never": "jamais"
             }
+        },
+        "toolCallsExplainer": {
+            "title": "Un test décide du fonctionnement de ses discussions",
+            "eachModel": "chaque modèle",
+            "once": "une fois, en arrière-plan",
+            "answers": "Il répond",
+            "chats": "Ses discussions",
+            "prose": "« Il fait beau à Paris. »",
+            "lean": "Lean",
+            "instructions": "instructions",
+            "tools": "outils"
         }
     },
     "chat": {
@@ -6048,7 +6098,6 @@
             "foundKeysLook": "Chercher des clés API",
             "foundKeysLookAgain": "Chercher à nouveau",
             "foundKeysNone": "Aucune nouvelle clé API trouvée",
-            "foundKeysReads": "Chercher des clés API lit {files} sur chaque ordinateur connecté, seulement quand vous appuyez dessus.",
             "foundSignedIn": "Connecté sur cet ordinateur. Connectez-le ici en un clic dans votre navigateur ; vous y restez connecté.",
             "foundConnectHint": "Connecter en un clic",
             "free": "Gratuit",
@@ -6129,14 +6178,21 @@
         },
         "providerGrid": {
             "didntConnect": "Connexion échouée",
-            "intro": "Choisissez un fournisseur pour le connecter ou gérer ses comptes. Tout ce que vous connectez est stocké dans ce sandbox, jamais sur la plateforme.",
             "local": "Modèles locaux",
             "onThisComputer": "Sur cet ordinateur",
             "keyFound": "Clé API trouvée",
             "keyFoundHint": "Ouvrez pour l'ajouter",
             "keyFoundOn": "Une clé API pour ce fournisseur a été trouvée sur vos ordinateurs.",
             "ownServer": "Un autre serveur ?",
-            "pointAtServer": "Indiquer son adresse"
+            "pointAtServer": "Indiquer son adresse",
+            "explainer": {
+                "title": "Ce que vous connectez reste dans ce sandbox",
+                "pick": "Choisissez-en un pour le connecter ou gérer ses comptes",
+                "never": "jamais",
+                "onPress": "seulement quand vous appuyez",
+                "eachComputer": "lit sur chaque ordinateur connecté",
+                "sample": "Fournisseurs et compte d’exemple."
+            }
         },
         "providerPanel": {
             "connectWay": "Connecter {way}",
@@ -6442,7 +6498,6 @@
             "files": "{count} fichier | {count} fichiers",
             "moreFiles": "Plus de {count} fichiers",
             "weight": "{files} · {size}",
-            "staysHere": "Non copiés : .git, node_modules, les fichiers générés et les fichiers .env. Ils restent sur cet ordinateur.",
             "large": "Ce dossier est volumineux : la première copie prendra du temps.",
             "refusedTitle": "Ce dossier ne peut pas avoir de sandbox",
             "documentTitle": "Ouvrez d'abord le dossier",
@@ -6472,7 +6527,15 @@
             "percent": "{percent} %",
             "createFailed": "Impossible de créer le sandbox de ce dossier",
             "existingTitle": "{name} a sa sandbox",
-            "existing": "Ce dossier est déjà dans une sandbox, synchronisé avec elle. Ouvrez-la pour y travailler avec un agent."
+            "existing": "Ce dossier est déjà dans une sandbox, synchronisé avec elle. Ouvrez-la pour y travailler avec un agent.",
+            "copyExplainer": {
+                "label": "Ce que la première copie laisse de côté",
+                "title": "Quatre types restent ici",
+                "buildOutput": "sortie de build",
+                "sample": "Contenu d'exemple, sous le nom de votre dossier.",
+                "copied": "Copié dans la sandbox",
+                "stays": "Reste sur cet ordinateur"
+            }
         },
         "journey": {
             "heading": "Les étapes suivantes",
@@ -6843,7 +6906,6 @@
             "archivedAt": "Archivée {when} : rien de tout cela ne s'applique sauf si elle est restaurée",
             "notFound": "Ni sur le tableau ni dans les archives",
             "itemsOf": "Ce que {title} peut faire",
-            "when": "La révocation s'applique la prochaine fois que la conversation l'utiliserait. Un tour déjà en cours garde ce avec quoi il a démarré.",
             "takeBackAll": "Tout révoquer",
             "takingBack": "Révocation : {what}",
             "takingBackAll": "Révocation de tout ce qui était autorisé à {title}",
@@ -6851,7 +6913,6 @@
             "untitled": "Conversation inconnue",
             "allowedBy": "autorisé par {who}, {when}",
             "ownerWideTitle": "Permissions pour tout le sandbox",
-            "ownerWideWhen": "La révocation s'applique dès le prochain tour : un ensemble de hooks est alors redemandé, et une extension attend à nouveau votre accord, sans que rien n'en soit supprimé.",
             "commandPolicy": "Politique de sécurité : {what}",
             "hookSet": "Les hooks Claude Code peuvent s'exécuter : {what}",
             "extension": "L'extension {what} peut s'exécuter",
@@ -6861,6 +6922,22 @@
                 "commandPolicy": "lignes de politique de commandes",
                 "hookSet": "ensembles de hooks",
                 "extension": "extensions"
+            },
+            "explainer": {
+                "conversationTitle": "Révoqué dès sa prochaine utilisation",
+                "oneConversation": "Une conversation",
+                "running": "Tour en cours",
+                "nextUse": "Prochaine utilisation",
+                "keeps": "garde ce avec quoi il a démarré",
+                "without": "s’en passe",
+                "sandboxTitle": "Révoqué dès le prochain tour",
+                "hookSet": "Jeu de hooks",
+                "extension": "Extension",
+                "thisTurn": "Ce tour",
+                "nextTurn": "Prochain tour",
+                "askedAgain": "redemandé",
+                "waitsForYes": "attend votre oui",
+                "nothingDeleted": "Rien de supprimé"
             }
         },
         "environment": {
@@ -7682,7 +7759,6 @@
             "trialNote": "Chaque requête continue vers Intentic et le fournisseur du modèle : les données personnelles quittent donc cette machine.",
             "trustProvider": "Faire confiance à {label}",
             "trusted": "de confiance",
-            "trustedIntro": "Un fournisseur de confiance lit les données personnelles telles quelles. Tant que le bouclier est activé, tous les autres fournisseurs reçoivent des tokens.",
             "trustedProviders": "Fournisseurs de confiance",
             "unshieldableNote": "Le bouclier ne peut pas lire ce que lit son agent : tant que le bouclier est activé, il ne tourne donc que là où on lui fait confiance, partout ou dans une conversation que vous l'autorisez à lire.",
             "untrusted": "non fiable",
@@ -7790,7 +7866,6 @@
             "othersForget": "Seuls le propriétaire, une personne ayant l’accès complet ou une personne qui gère le Bouclier de confidentialité peuvent oublier un jeu de données.",
             "leaks": {
                 "title": "Fuites",
-                "intro": "Des données personnelles parvenues sans masque à un fournisseur non fiable. Signaler une valeur la masque dès lors ; le renforcement apprend au bouclier à repérer les valeurs semblables.",
                 "report": {
                     "title": "Signaler une fuite",
                     "description": "Une valeur que le bouclier aurait dû masquer. Cette valeur exacte est masquée dès maintenant.",
@@ -7863,7 +7938,26 @@
                     "applyFailed": "Impossible d’appliquer la proposition.",
                     "dismissNotYours": "Seuls le propriétaire, une personne ayant l’accès complet ou une personne qui gère le Bouclier de confidentialité peuvent écarter une proposition.",
                     "dismissFailed": "Impossible d’écarter la proposition."
+                },
+                "explainer": {
+                    "title": "Une fuite : des données réelles lues par un fournisseur non fiable",
+                    "reads": "Ce que lit un fournisseur non fiable",
+                    "thisValue": "La valeur fuitée",
+                    "likeIt": "Une semblable",
+                    "leaked": "Fuité",
+                    "reported": "Signalé",
+                    "hardened": "Renforcé",
+                    "sample": "Numéros de téléphone d’exemple."
                 }
+            },
+            "explainer": {
+                "title": "Les fournisseurs de confiance lisent les données personnelles telles quelles",
+                "to": "À :",
+                "trusted": "De confiance",
+                "others": "Tous les autres",
+                "asItIs": "les lit telles quelles",
+                "whileOn": "tant que le bouclier est actif",
+                "sample": "Une ligne d’exemple."
             }
         },
         "agentSafetyLog": {
@@ -8647,7 +8741,6 @@
             "deterministicScan": "Analyse déterministe",
             "exactCommitNotPassed": "Ce commit exact n'a pas passé l'audit de sécurité actuel du registre officiel.",
             "forcePushUpstreamCannot": "Un force-push en amont ne peut pas changer ce qui tourne ici.",
-            "gateRun": "Exécution de barrière {runId}.",
             "hasSettings": "Elle a des réglages : remplissez-les dans Installées.",
             "homepage": "Site web",
             "humanReviewed": "Relue par un humain",
@@ -8667,7 +8760,6 @@
             "updatedNotStarted": "Mise à jour, mais la nouvelle version n'a pas démarré dans ce navigateur.",
             "updatedRunning": "Mise à jour ; la nouvelle version tourne. Les agents la prennent en compte à leur prochain tour.",
             "updatedSwitchedOff": "Mise à jour. Elle reste désactivée : rien d'elle ne tourne tant que vous ne l'activez pas dans Installées.",
-            "workflowRun": "Exécution de workflow {runId}.",
             "installingWhat": "Installation : son code est cloné et démarré dans le sandbox. Une grosse extension peut prendre quelques minutes, et sa sortie s'ouvre dans un terminal.",
             "updatingWhat": "Mise à jour : le nouveau code est récupéré et démarré dans le sandbox. Une grosse extension peut prendre quelques minutes.",
             "noAutomatedChecks": "Aucune vérification automatique n'est liée à ce code",
@@ -8678,7 +8770,6 @@
             "nightlyFailed": "Échec de la vérification nocturne",
             "pinnedTo": "Épinglée sur {ref}",
             "sharesPage": "Partage la page, le stockage et le réseau de cette app",
-            "isolationWhy": "Son bundle s'exécute dans la page de cette app, avec son stockage navigateur et son accès réseau. Le manifeste encadre les appels à la sandbox passés par l'API des extensions ; il ne confine pas le code navigateur.",
             "checked": "Vérifié",
             "notCovered": "Non couvert",
             "agentRead": "Le faire lire par mon agent",
@@ -8688,7 +8779,26 @@
             "humanReview": "relecture humaine",
             "stars": "étoile | étoiles",
             "updateFromTo": "Installée à {installed}, publiée à {listed}. La mise à jour remplace tout le code et redemande tout accès plus large à l'API hôte qu'elle déclare ; son intérieur demande toujours une relecture.",
-            "folderInRepository": "Dossier dans ce dépôt"
+            "folderInRepository": "Dossier dans ce dépôt",
+            "trustHint": {
+                "scanTitle": "Chaque fichier, selon des règles fixes",
+                "nothingBlocking": "Rien de bloquant",
+                "auditTitle": "Un agent a lu ce commit",
+                "reads": "L'agent lit",
+                "passed": "Réussi",
+                "isolationTitle": "La même page que l'app",
+                "page": "Page de cette app",
+                "app": "App",
+                "bundle": "Son bundle",
+                "storage": "Stockage navigateur",
+                "network": "Réseau",
+                "shared": "Partagé, non confiné",
+                "sandboxCalls": "Appels à la sandbox",
+                "manifest": "Manifeste",
+                "sandbox": "Sandbox",
+                "gated": "Encadrés",
+                "run": "Exécution"
+            }
         },
         "discoverListing": {
             "atPinnedCommit": "Au commit épinglé, {problem}",
@@ -8845,13 +8955,10 @@
             "devUncommitted": "{count} modification non commitée | {count} modifications non commitées",
             "enable": "Activer {manifest}",
             "neverCalled": "Jamais appelée",
-            "neverCalledWhy": "Jamais appelée veut dire pas encore vue, pas inutile : une route utilisée uniquement par un écran que vous n'avez pas ouvert est identique. Signalez-le à qui maintient l'extension plutôt que d'agir seul.",
             "neverCalledWhyLabel": "Pourquoi une route jamais appelée peut rester nécessaire",
             "notObservedYet": "Rien d'observé pour l'instant : les appels sont comptés à mesure qu'elle les fait.",
-            "publishAgentPushesFiles": "L'agent pousse ces fichiers et indique le commit.",
             "publishWithAgent": "Publier avec un agent",
             "publishing": "Publication",
-            "publishingCaption": "Vérifications de ses fichiers",
             "removalHintConnections": "La désinstalle, avec {count} connexion configurée depuis ses cartes. | La désinstalle, avec les {count} connexions configurées depuis ses cartes.",
             "removalHintNone": "La désinstalle, avec tout ce qui a été configuré pour elle.",
             "remove": "Retirer…",
@@ -8882,7 +8989,28 @@
             "onNewRelease": "à chaque nouvelle version",
             "fits": "Compatible",
             "doesntFit": "Incompatible",
-            "versionLabel": "version"
+            "versionLabel": "version",
+            "neverCalledExplainer": {
+                "title": "Jamais appelée n'est pas inutile",
+                "opened": "Ouvert",
+                "notOpened": "Pas ouvert",
+                "sample": "Routes d'exemple, pas celles de cette extension.",
+                "then": "Ensuite",
+                "ask": "Demander au mainteneur",
+                "cutAlone": "La retirer seul"
+            },
+            "publishingExplainer": {
+                "title": "Du dossier au commit",
+                "files": "Ses fichiers",
+                "checked": "Vérifiés",
+                "neverRun": "lus, jamais exécutés",
+                "passes": "Réussi",
+                "yourCall": "À vous de voir",
+                "stops": "S'arrête ici",
+                "pushes": "Un agent les pousse",
+                "commit": "Indique le commit",
+                "sample": "Un commit d'exemple."
+            }
         },
         "extensionSettingsForm": {
             "choose": "Choisir…",
@@ -8997,9 +9125,16 @@
             "removed": "{manifest} retirée.",
             "removing": "Suppression de {manifest}",
             "runningNotListed": "En marche mais non listée",
-            "waitingCaption": "Écrite directement dans cet espace de travail, sans intégration. Rien de son code ne s'exécute tant que vous n'avez pas approuvé ce qu'elle demande.",
             "waitingForApproval": "En attente de votre approbation",
-            "whatItAsksFor": "Ce qu'elle demande :"
+            "whatItAsksFor": "Ce qu'elle demande :",
+            "waitingExplainer": {
+                "title": "Rien ne s'exécute sans votre oui",
+                "landed": "Intégrée",
+                "inReview": "Oui à sa revue",
+                "writtenHere": "Écrite ici",
+                "runs": "S'exécute",
+                "asksAgain": "Un nouveau droit redemande"
+            }
         },
         "folderPicker": {
             "change": "Changer",
@@ -9648,8 +9783,6 @@
             "runsOn": "Elle tourne sur {where}."
         },
         "recentlyDeleted": {
-            "comesBackAsName": "Chacun revient avec une nouvelle adresse : vous reconnecterez l'ordinateur sur lequel il tournait.",
-            "comesBackWithMachine": "Chacun revient avec sa machine et ses fichiers.",
             "couldntRead": "Impossible de lire les sandboxes supprimés",
             "couldntRestore": "Impossible de restaurer ce sandbox",
             "restoring": "Restauration d'un sandbox",
@@ -9663,7 +9796,17 @@
             "reading": "Lecture des sandboxes supprimés",
             "paletteTitle": "Sandboxes supprimés récemment",
             "restoringHostedNote": "Restauration et démarrage de sa machine avec ses fichiers. Cela peut prendre quelques minutes.",
-            "restoringOwnNote": "Restauration en cours. Une fois terminée, reconnectez l'ordinateur sur lequel il fonctionnait."
+            "restoringOwnNote": "Restauration en cours. Une fois terminée, reconnectez l'ordinateur sur lequel il fonctionnait.",
+            "explainer": {
+                "cloudTitle": "Revient avec sa machine et ses fichiers",
+                "ownTitle": "Revient avec une nouvelle adresse",
+                "sampleName": "Recherche",
+                "machine": "machine",
+                "files": "fichiers",
+                "connectAgain": "reconnecter",
+                "sample": "Un sandbox d’exemple.",
+                "sampleAddresses": "Un sandbox et des adresses d’exemple."
+            }
         },
         "sandboxDevices": {
             "couldntListDevices": "Impossible de lister vos appareils."
@@ -10598,7 +10741,19 @@
             "fullDebug": "toutes les infos de débogage",
             "leanDebug": "les tables de lignes seules",
             "incrementalOn": "un cache incrémental",
-            "incrementalOff": "aucun cache incrémental"
+            "incrementalOff": "aucun cache incrémental",
+            "explainer": {
+                "title": "De la place est faite avant que le disque soit plein",
+                "disk": "Disque",
+                "free": "libre",
+                "cleanUp": "le nettoyage commence",
+                "told": "vous êtes prévenu",
+                "order": "Sous {below} libres, la sortie de compilation part jusqu’à ce qu’il y ait de la place",
+                "idleFor": "{time} inactive",
+                "sample": "Conversations d’exemple ; repères pas à l’échelle.",
+                "stays": "Chaque copie et son travail restent ; la prochaine compilation refait la sortie.",
+                "hour": "Les conversations intégrées et le cache incrémental de Cargo partent après une heure."
+            }
         },
         "agentOffload": {
             "here": "Ce sandbox",
@@ -11552,19 +11707,14 @@
                 "documents": "3 projets",
                 "bestAfter": "De préférence après l'étape 1"
             },
-            "recommendedHint": "Ce qu'une administration soumise au RGPD et au règlement sur l'IA devrait activer. Elles sont déjà cochées : décochez ce que vous ne voulez pas, puis appuyez sur « Appliquer ».",
             "recommended": "Recommandées",
             "more": "Ce que vous pouvez encore activer",
-            "moreHint": "Facultatif, selon le fonctionnement de votre administration. Chacune s'active là où elle se règle.",
             "inPlace": "Déjà en place",
             "showInPlace": "Afficher",
             "hideInPlace": "Masquer",
-            "placesHint": "Votre délégué à la protection des données les inscrit comme destinataires. Une destination hors de l'EEE (Espace économique européen) est un transfert vers un pays tiers, qui exige sa propre base juridique (RGPD, chapitre V).",
             "questionsTitle": "{count} question ouverte pour votre administration | {count} questions ouvertes pour votre administration",
             "inUse": "Utilisées",
-            "idleHint": "Non utilisées pour l'instant. Listées parce qu'un seul réglage les ouvrirait.",
             "outsideEeaIn": "hors EEE ({region})",
-            "documentsHint": "Ce que votre délégué à la protection des données tient pour ce sandbox, rédigé à partir de ses réglages au moment du téléchargement. Les champs que seule votre administration peut renseigner sont marqués ✎.",
             "pendingBeforeDocuments": "{count} changement recommandé n'est pas encore appliqué ; les documents ne l'incluront pas. | {count} changements recommandés ne sont pas encore appliqués ; les documents ne les incluront pas.",
             "goToProtections": "Retour à l'étape 1",
             "format": "Format",
@@ -11817,7 +11967,48 @@
             },
             "formatMarkdown": "Markdown",
             "formatWord": "Word",
-            "fullAccessApplies": "Seuls le propriétaire ou une personne ayant l’accès complet peuvent les appliquer."
+            "fullAccessApplies": "Seuls le propriétaire ou une personne ayant l’accès complet peuvent les appliquer.",
+            "explainer": {
+                "documents": {
+                    "title": "Rédigés à partir de vos réglages au téléchargement",
+                    "draft": "Projet",
+                    "controller": "Responsable",
+                    "legalBasis": "Base juridique",
+                    "recipients": "Destinataires",
+                    "transfers": "Transferts",
+                    "deletion": "Délais d'effacement",
+                    "fromSettings": "De vos réglages",
+                    "office": "À remplir par votre administration",
+                    "sample": "Une page d'exemple"
+                },
+                "recommended": {
+                    "title": "Ce qu'active une administration soumise au RGPD et au règlement IA",
+                    "startsTicked": "Toutes partent cochées",
+                    "sample": "Réglages d'exemple"
+                },
+                "more": {
+                    "title": "Facultatif, chacune s'active là où elle se règle",
+                    "here": "Sur cette page",
+                    "there": "S'active dans",
+                    "sample": "Protections d'exemple"
+                },
+                "places": {
+                    "title": "Chaque destination est un destinataire de votre registre",
+                    "eea": "EEE",
+                    "eeaName": "Espace économique européen",
+                    "transfer": "Transfert vers un pays tiers",
+                    "legalBasis": "Exige sa propre base juridique",
+                    "chapter": "RGPD, chapitre V",
+                    "sample": "Destinations d'exemple"
+                },
+                "idle": {
+                    "title": "Fermée pour l'instant, à un réglage près",
+                    "now": "Maintenant",
+                    "switched": "Après un réglage",
+                    "sandbox": "Ce sandbox",
+                    "sample": "Une destination d'exemple"
+                }
+            }
         },
         "sandboxAudit": {
             "integrityTitle": "Le journal est-il intact ?",
@@ -12041,7 +12232,6 @@
             "shareRecordsHint": "Lui permet de lire les conversations, transcriptions, journaux et diagnostics de ce sandbox, sans lancer de tour. Lecture seule ; les conversations privées restent privées.",
             "operate": "Le laisser opérer ce sandbox",
             "operateHint": "Lui permet d'exécuter des commandes et de lire et écrire des fichiers ici, comme vous le faites dans le terminal de ce sandbox : en root, ou dans la prison que reçoit votre terminal tant que les conversations peuvent être privées. Cela atteint tout ce qu'atteint votre terminal, secrets compris. Chaque appel est journalisé ici.",
-            "explain": "Un autre de vos sandboxes peut confier des tâches à celui-ci via un lien. Elles s'exécutent ici, selon les conditions que vous fixez sur le lien, et s'intègrent ici. L'association depuis la carte Sandbox lié de l'autre sandbox crée un lien pour vous ; un lien créé ici à la main n'est affiché qu'une fois, pour le coller là-bas.",
             "labelPlaceholder": "Le nom de l'autre sandbox, p. ex. dev",
             "newLink": "Nouveau lien",
             "shownOnce": "Affiché une seule fois. Collez les deux dans la carte Sandbox lié de l'autre sandbox.",
@@ -12049,7 +12239,22 @@
             "token": "Jeton",
             "createLink": "Créer le lien",
             "empty": "Aucun sandbox lié. Associez-en un depuis la carte Sandbox lié de l'autre sandbox, ou créez un lien ici à la main.",
-            "takesNoTasks": "n'accepte aucune tâche"
+            "takesNoTasks": "n'accepte aucune tâche",
+            "explainer": {
+                "title": "Des tâches de vos autres sandboxes, exécutées ici",
+                "here": "Ce sandbox",
+                "runs": "S’exécute ici",
+                "lands": "Arrive ici",
+                "terms": "Conditions, fixées ici",
+                "role": "Un rôle",
+                "asksYou": "Vous demande d’abord",
+                "rate": "{count} par heure",
+                "madeBy": "Créé par",
+                "pairing": "Appairage là-bas",
+                "madeForYou": "créé pour vous",
+                "shownOnce": "montré une fois",
+                "sample": "Un sandbox et des conditions d’exemple."
+            }
         },
         "linkedSandboxRows": {
             "title": "Sandboxes liés",
@@ -12082,12 +12287,26 @@
             },
             "admission": {
                 "title": "Travail lancé par ta propre configuration",
-                "intro": "Si un travail lancé par tes plannings, webhooks, chat d'équipe, événements de l'espace de travail et CI peut s'exécuter. Une automatisation peut demander plus de son côté ; la plus stricte des deux l'emporte.",
                 "listener": "Un message du chat d'équipe",
                 "event": "Un webhook",
                 "schedule": "Une planification",
                 "workspace": "Un événement dans l'espace de travail",
-                "workflow": "Un workflow de CI"
+                "workflow": "Un workflow de CI",
+                "explainer": {
+                    "title": "Si le travail de votre propre configuration peut s’exécuter",
+                    "schedule": "Planifications",
+                    "event": "Webhooks",
+                    "listener": "Chat d’équipe",
+                    "workspace": "Événements de l’espace",
+                    "workflow": "CI",
+                    "thisSetting": "Ce réglage",
+                    "runs": "s’exécute",
+                    "waits": "attend dans Approbations",
+                    "never": "ne s’exécute jamais",
+                    "stricterWins": "Le plus strict des deux l’emporte",
+                    "here": "ici",
+                    "automation": "celui de l’automatisation"
+                }
             },
             "record": "Chaque commande vérifiée par le juge, et ce qu'il a décidé :",
             "recordLink": "Activité",
@@ -12209,11 +12428,6 @@
             "cachesNote": "Texte des PDF, scans et fichiers bureautiques.",
             "days": "jours",
             "forever": "toujours",
-            "intro": "Combien de jours chaque type d'enregistrement est conservé. 0 le garde pour toujours, c'est ainsi que démarre chaque sandbox. Un nombre supérieur à 0 supprime définitivement tout ce qui est plus ancien, sans retour possible. Archiver un agent terminé ne supprime rien.",
-            "introTranscripts": "Une conversation compte depuis son dernier message, et une conversation encore en cours, ou qui vous attend, est conservée.",
-            "introPrivacyVault": "Les listes que vous avez apprises au bouclier de confidentialité restent jusqu'à ce que vous les oubliiez.",
-            "introCaches": "Les documents convertis sont refaits à partir de l'original au besoin.",
-            "introAudit": "Le journal d'audit garde au moins 30 jours. En Pologne, les administrations conservent les journaux système 730 jours (2 ans).",
             "privacyVault": "Mémoire du bouclier de confidentialité",
             "privacyVaultNote": "Données personnelles trouvées et masquées.",
             "rawOutput": "Sortie complète des commandes",
@@ -12225,7 +12439,23 @@
             "title": "Combien de temps chaque enregistrement est conservé",
             "audit": "Journal d’audit",
             "auditNote": "Au moins 30 jours, supprimé mois par mois.",
-            "auditKeeping": "Comment le journal d’audit est tenu"
+            "auditKeeping": "Comment le journal d’audit est tenu",
+            "explainer": {
+                "title": "Jours de conservation de chaque enregistrement",
+                "conversations": "Conversations, selon leur dernier message",
+                "deleted": "Supprimé définitivement",
+                "kept": "Conservé",
+                "older": "Plus ancien",
+                "now": "Maintenant",
+                "daysAgo": "il y a {n} jour | il y a {n} jours",
+                "forever": "Conservé pour toujours",
+                "busy": "En cours ou en attente : conservée",
+                "archived": "Archiver ne supprime rien",
+                "sample": "Conversations d'exemple",
+                "taught": "Les listes apprises restent jusqu'à ce que vous les oubliiez",
+                "remade": "Refaits à partir de l'original au besoin",
+                "audit": "Au moins 30 jours. Les administrations polonaises gardent 730."
+            }
         },
         "activityPage": {
             "parts": "Partie du registre d'activité",
@@ -12632,7 +12862,6 @@
         "storageCheckouts": {
             "heading": "Copies de travail des conversations",
             "summary": "{count} copie de travail, {bytes} | {count} copies de travail, {bytes}",
-            "intro": "Chaque conversation travaille dans sa propre copie des dépôts, et ses compilations y laissent leur sortie. La sortie de compilation revient avec la compilation suivante. Une copie libérée garde son travail sur sa branche et revient au prochain tour de la conversation.",
             "leftoverName": "Aucune conversation",
             "landedName": "{count} copie intégrée | {count} copies intégrées",
             "working": "Au travail",
@@ -12656,17 +12885,22 @@
             "trashWarning": "Plus aucune conversation ne possède cette copie, mais elle peut contenir du travail que personne n'a committé. La corbeille la garde un moment avant d'être vidée.",
             "freeLanded": "Libérer {count} intégrée | Libérer les {count} intégrées",
             "showAll": "Tout afficher ({count})",
-            "showFewer": "Afficher moins"
+            "showFewer": "Afficher moins",
+            "explainer": {
+                "title": "Chaque conversation compile dans sa propre copie",
+                "sampleName": "Réparer le formulaire de connexion",
+                "presses": "Ce que libère chaque bouton",
+                "onBranch": "le travail reste sur sa branche",
+                "sample": "Une conversation d’exemple, tailles d’exemple."
+            }
         },
         "agentDiskSpace": {
             "buildOutputIdle": "Supprimer la sortie de compilation des conversations inactives après",
-            "buildOutputIdleNote": "Un target Rust peut à lui seul peser des dizaines de gigaoctets par conversation. La copie et son travail restent ; la compilation suivante recrée la sortie. Pour les conversations intégrées et le cache incrémental de Cargo, après une heure.",
             "n1Hour": "1 heure",
             "n6Hours": "6 heures",
             "n1Day": "1 jour",
             "n1Week": "1 semaine",
             "reapBelow": "Nettoyer quand l'espace libre passe sous",
-            "reapBelowNote": "La sortie de compilation est supprimée de chaque conversation où rien ne tourne, la plus longtemps inactive d'abord, jusqu'à ce qu'il y ait de nouveau de la place. Vous êtes prévenu sous 10 % puis sous 5 %.",
             "leanRust": "Compilations Rust allégées",
             "leanRustNote": "Les agents compilent Rust avec les seules tables de lignes comme informations de débogage. Les targets prennent moins de place et les traces gardent fichier et ligne, mais un débogueur ne voit pas les variables locales. Remplace ce que le Cargo.toml d'un dépôt dit des informations de débogage.",
             "rustIncrementalOff": "Compilations Rust sans incrémental",
@@ -12687,10 +12921,21 @@
             },
             "locked": "Votre organisation l’a fixé : il ne peut pas être modifié ici.",
             "whoChanges": "Les personnes avec un accès complet et le propriétaire le modifient.",
-            "honest": "Les conversations privées sont scellées dans l’app et pour chaque agent, les vôtres compris. En ouvrir une prévient toujours son auteur.",
-            "ownMachine": "Ce sandbox tourne sur votre propre ordinateur : un shell sur cette machine peut donc toujours lire les fichiers sur le disque.",
             "count": "{count} conversation est privée en ce moment. | {count} conversations sont privées en ce moment.",
-            "saveFailed": "Impossible de changer qui lit les conversations de qui."
+            "saveFailed": "Impossible de changer qui lit les conversations de qui.",
+            "explainer": {
+                "title": "Privée veut dire scellée",
+                "app": "L’app",
+                "agents": "Chaque agent",
+                "yours": "Le vôtre aussi",
+                "sampleTitle": "Revue des salaires",
+                "opened": "Ouverte",
+                "authorTold": "son auteur est prévenu",
+                "ownMachine": "Sur votre propre ordinateur",
+                "shell": "Un shell là-bas",
+                "disk": "lit les fichiers sur le disque",
+                "sample": "Une conversation d’exemple."
+            }
         },
         "mode": {
             "finishedWork": {
@@ -12724,18 +12969,30 @@
         "roleAccess": {
             "tab": "Accès",
             "heldTo": "Ce qu’il peut atteindre",
-            "intro": "Ce qu’une conversation portant ce rôle peut atteindre est fixé par le profil d’accès qui le tient, rangé à côté de l’accès de vos personnes pour qu’une conversation ne puisse pas changer ses propres limites. Elle n’atteint jamais plus que les personnes pour qui elle travaille.",
             "unreadable": "Seule une personne qui gère les personnes et l’accès voit quel profil le tient.",
             "none": "Aucun profil ne le tient : il atteint ce que peuvent les personnes pour qui il travaille.",
             "pick": "Tenu par",
             "noProfile": "Aucun profil à lui",
             "readOnly": "Seule une personne qui gère les personnes et l’accès place un rôle sur un autre profil.",
             "editProfiles": "Modifier ce qu’un profil permet",
-            "moveFailed": "Impossible de placer le rôle sur ce profil"
+            "moveFailed": "Impossible de placer le rôle sur ce profil",
+            "explainer": {
+                "title": "Ses limites vivent dans l’accès, pas sur la carte",
+                "workspace": "Espace de travail",
+                "access": "Accès",
+                "chatEdits": "une conversation peut la modifier",
+                "chatCannot": "aucune conversation ne peut",
+                "heldBy": "tenue par",
+                "besidePeople": "à côté de vos personnes",
+                "howFar": "Jusqu’où va une conversation qui la porte",
+                "people": "Pour qui elle travaille",
+                "profile": "Son profil",
+                "reaches": "Elle atteint",
+                "neverPast": "jamais au-delà de ceux pour qui elle travaille"
+            }
         },
         "deviceReach": {
             "title": "Disponibilité de l’accès à distance",
-            "info": "Ces réglages déterminent si vous pouvez accéder à l’ordinateur en votre absence.",
             "fixAll": "Tout corriger",
             "fixing": "Application des corrections d’accès à distance…",
             "fix": "Corriger",
@@ -12825,6 +13082,15 @@
                     "ok": "L’agent démarre avec l’ordinateur.",
                     "risk": "L’agent attend une connexion après redémarrage."
                 }
+            },
+            "explainer": {
+                "title": "Joignable même après votre départ",
+                "youLeave": "Vous partez",
+                "answers": "Il répond toujours",
+                "awake": "Éveillé",
+                "signedIn": "Session ouverte",
+                "screen": "Un écran à montrer",
+                "fix": "Corriger modifie le réglage sur l’ordinateur depuis ici."
             }
         },
         "deviceRemote": {
@@ -12876,7 +13142,6 @@
         },
         "deviceSound": {
             "title": "Son",
-            "info": "Ce que ce sandbox peut entendre sur cet ordinateur. Une session d’écoute le transcrit, et l’ordinateur indique qu’il est écouté tant que quelque chose ici l’entend.",
             "permissions": "Autorisations",
             "listen": "Écouter",
             "live": "À l’écoute",
@@ -12890,7 +13155,17 @@
             "language": "Langue",
             "languagePlaceholder": "Détectée",
             "languageNote": "Une étiquette comme en ou pl-PL. Laissez vide pour la détecter.",
-            "start": "Commencer l’écoute"
+            "start": "Commencer l’écoute",
+            "explainer": {
+                "title": "N’entend que ce que ses interrupteurs permettent",
+                "computer": "Cet ordinateur",
+                "sampleLine": "« …les tests passent. »",
+                "notHeard": "pas entendu",
+                "onComputer": "Sur l’ordinateur, tant que quelque chose ici l’entend",
+                "notice": "{sandbox} écoute : {what}",
+                "speakers": "Haut-parleurs",
+                "sample": "Interrupteurs, transcription et notification d’exemple."
+            }
         },
         "listeningTranscript": {
             "back": "Retour à l’ordinateur",
@@ -12908,7 +13183,6 @@
         },
         "deviceCamera": {
             "title": "Caméra",
-            "info": "Ce que ce sandbox peut voir par les caméras de cet ordinateur. Un aperçu, une capture ou une session d’observation ouvre la caméra, et l’ordinateur indique qu’il est observé, voyant de la caméra allumé, tant que quelque chose ici regarde à travers.",
             "empty": "Cet ordinateur ne propose aucune caméra.",
             "front": "Avant",
             "back": "Arrière",
@@ -12949,7 +13223,16 @@
             "start": "Commencer l’observation",
             "sessionsTitle": "Sessions d’observation",
             "showAll": "Tout afficher ({count})",
-            "showFewer": "Afficher moins"
+            "showFewer": "Afficher moins",
+            "explainer": {
+                "title": "La caméra n’est allumée que tant que quelque chose ici regarde",
+                "preview": "Aperçu",
+                "session": "Session d’observation",
+                "light": "Voyant et notification",
+                "time": "temps",
+                "sample": "Durées d’exemple.",
+                "switch": "Seulement tant que « {name} » est activé pour cet ordinateur"
+            }
         },
         "watching": {
             "title": "Observe",
@@ -13177,8 +13460,18 @@
                 "failed": "Impossible d'envoyer une demande à {address}",
                 "search": "Trouvez une sandbox par son nom, cherchez dans l'annuaire, ou saisissez une adresse",
                 "searchOwn": "Trouvez votre sandbox",
-                "how": "Vos propres sandboxes se connectent aussitôt, puisque vous êtes connecté aux deux. Tout autre, saisi par adresse ou trouvé dans l'annuaire, reçoit une demande avec votre note, et vous échangez dès qu'il l'accepte.",
-                "howOwn": "Vos propres sandboxes se connectent aussitôt, puisque vous êtes connecté aux deux.",
+                "explainer": {
+                    "title": "Deux chemins vers un contact",
+                    "titleOwn": "Vos sandboxes se connectent tout de suite",
+                    "own": "Vos sandboxes",
+                    "signedIn": "Connecté aux deux",
+                    "atOnce": "Tout de suite",
+                    "others": "Ceux des autres",
+                    "directory": "Annuaire",
+                    "request": "Demande + note",
+                    "accept": "Ils acceptent",
+                    "talk": "Discussion"
+                },
                 "to": "À",
                 "notePlaceholder": "Présentez-vous : qui vous êtes et pourquoi. Ils le lisent avant d'accepter.",
                 "left": "{count} caractère restant | {count} caractères restants",
@@ -13203,7 +13496,16 @@
             "profile": {
                 "title": "Profil",
                 "about": "Ce que voient les autres",
-                "aboutBody": "Ce que voit quiconque trouve ce sandbox dans l'annuaire. Le nom et l'adresse sont ceux du sandbox ; le reste, c'est vous qui l'écrivez, et il est conservé même hors de l'annuaire.",
+                "explainer": {
+                    "title": "Ce que montre la recherche d'un inconnu",
+                    "its": "Propre au sandbox",
+                    "yours": "À vous d'écrire",
+                    "sampleName": "Le sandbox d'Ada",
+                    "sampleAbout": "Listes de lecture et critiques de livres. Demandez-moi un conseil.",
+                    "keyword": "livres",
+                    "sample": "Une carte d'exemple.",
+                    "kept": "Vos textes restent, même hors de l'annuaire"
+                },
                 "copyAddress": "Copier l'adresse",
                 "description": "À propos",
                 "descriptionHeader": "À propos de ce sandbox",
@@ -13237,7 +13539,15 @@
             "domains": {
                 "title": "Domaines personnalisés",
                 "about": "Votre domaine comme adresse",
-                "aboutBody": "Un domaine qui vous appartient peut être l'adresse de ce sandbox : les contacts l'ajoutent par le domaine, et il garde l'adresse s'il change d'hôte. Publiez l'enregistrement DNS affiché, puis vérifiez-le.",
+                "explainer": {
+                    "title": "Une adresse qui survit à l'hôte",
+                    "contacts": "Contacts",
+                    "hostNow": "Hôte actuel",
+                    "hostNext": "Après un déménagement",
+                    "record": "Enregistrement DNS",
+                    "sample": "Un domaine d'exemple.",
+                    "daily": "Revérifié chaque jour, publié seulement tant que l'enregistrement correspond"
+                },
                 "add": "Ajouter un domaine",
                 "domain": "Domaine",
                 "addFailed": "Impossible d'ajouter {domain}",
@@ -13260,7 +13570,16 @@
             "listing": {
                 "title": "Annuaire",
                 "about": "Être trouvé par des inconnus",
-                "aboutBody": "Inscrit, le profil de ce sandbox apparaît quand quelqu'un ayant un sandbox cherche dans l'annuaire de la plateforme, et chaque recherche le vérifie à l'adresse propre de ce sandbox. Désactivé par défaut.",
+                "explainer": {
+                    "title": "Qui peut trouver ce sandbox",
+                    "off": "Désactivé, comme au départ",
+                    "hasAddress": "A son adresse",
+                    "strangers": "Inconnus",
+                    "on": "Inscrit",
+                    "anyone": "Quiconque a un sandbox",
+                    "query": "Recherche",
+                    "checkedAt": "Vérifié à"
+                },
                 "listed": "Inscrite à l'annuaire",
                 "saveFailed": "Impossible d'enregistrer l'inscription",
                 "state": {
@@ -13331,7 +13650,20 @@
             "security": {
                 "title": "Sécurité",
                 "about": "Clés et récupération",
-                "aboutBody": "Chaque message vers et depuis ce sandbox est signé et scellé avec sa clé. Les contacts épinglent la clé ; la plateforme n'en détient rien. Une clé de récupération, gardée hors du sandbox, restaure l'identité si son disque est perdu."
+                "explainer": {
+                    "title": "Qui détient la clé",
+                    "here": "Ce sandbox",
+                    "contact": "Contact",
+                    "mine": "Détient la clé",
+                    "sealed": "Signé et scellé",
+                    "pins": "Épingle la clé",
+                    "platform": "Plateforme",
+                    "noKey": "Aucune clé",
+                    "lost": "Si le disque est perdu",
+                    "diskLost": "Disque perdu",
+                    "keptOff": "gardée hors du sandbox",
+                    "back": "Identité rétablie"
+                }
             },
             "notices": {
                 "rotated": "A changé de clé le {date} ; l'ancienne clé a cautionné la nouvelle.",
@@ -13381,7 +13713,18 @@
             "attestations": {
                 "title": "Garanti par",
                 "about": "Ce que d'autres sandboxes disent de celui-ci",
-                "aboutBody": "Chaque garantie est signée par le sandbox qui se porte garant, et l'identité de ce sandbox la transmet à qui la lit. Elle dit qui se porte garant et de quoi, pas que c'est vrai : chaque lecteur choisit à quels garants il fait confiance.",
+                "explainer": {
+                    "title": "Une parole signée, pesée par chaque lecteur",
+                    "carries": "Son identité porte",
+                    "decides": "Chaque lecteur décide",
+                    "subject": "Ce sandbox",
+                    "voucher": "Bea",
+                    "vouches": "{name} garantit",
+                    "org": "Acme SARL",
+                    "trusts": "Fait confiance à {name}",
+                    "trustsNot": "Ne fait pas confiance à {name}",
+                    "sample": "Sandboxes d'exemple."
+                },
                 "none": "Aucun sandbox ne se porte encore garant de celui-ci.",
                 "ask": "Demander à un contact",
                 "until": "jusqu'au {date}",
@@ -13399,7 +13742,14 @@
                 "send": "Demander une garantie",
                 "askFailed": "Impossible de solliciter {name}",
                 "claims": "Ce que vous garantissez",
-                "claimsHint": "Seulement ce que vous avez vérifié vous-même. Ce sandbox le signe avec sa clé, et qui lui fait confiance peut s'y fier.",
+                "vouchExplainer": {
+                    "title": "Ne garantissez que ce que vous avez vérifié",
+                    "checked": "Vérifié",
+                    "leftOut": "Omis",
+                    "signed": "Signé avec la clé de ce sandbox",
+                    "relies": "Qui lui fait confiance peut s'y fier",
+                    "sample": "Déclarations d'exemple."
+                },
                 "validUntil": "Valable jusqu'au",
                 "sign": "Signer et envoyer",
                 "vouchFailed": "Impossible de se porter garant de {name}",
@@ -13463,7 +13813,15 @@
                 "clearAsk": "Supprimer votre historique avec {name} ?"
             },
             "blocked": {
-                "about": "Une sandbox bloquée reçoit des réponses comme si elle était acceptée, et rien de ce qu'elle envoie n'est conservé : elle ne sait donc jamais qu'elle a été bloquée. La débloquer l'oublie, et elle peut redemander.",
+                "explainer": {
+                    "title": "Bloqué, sans jamais le savoir",
+                    "itSees": "Son côté",
+                    "here": "Ce sandbox",
+                    "notKept": "Non conservé",
+                    "accepted": "Accepté",
+                    "forgotten": "Oublié",
+                    "asksAgain": "Peut redemander"
+                },
                 "none": "Aucune sandbox n'est bloquée."
             },
             "settings": {
@@ -13472,7 +13830,6 @@
         },
         "screenBrowser": {
             "title": "Agents dans votre navigateur",
-            "about": "Le navigateur que ce sandbox affiche sur votre propre écran garde tout ce à quoi vous vous y connectez : les agents ne peuvent donc pas l'utiliser tant que vous n'autorisez pas un site ici. Ils ne voient alors que vos onglets sur ces sites et leurs sous-domaines, ainsi que les onglets vides qu'ils ouvrent eux-mêmes ; tout autre site est refusé, un onglet qui quitte vos sites leur est retiré, et chaque page qu'un agent tient porte un marqueur. Cela demande votre consentement pour les outils des agents ; ce n'est pas un mur, car les agents s'exécutent dans le même sandbox que ce navigateur.",
             "add": "Ajouter un site",
             "field": "Site que les agents peuvent utiliser",
             "fieldHint": "Un nom d'hôte, comme github.com. Ses sous-domaines sont inclus.",
@@ -13484,7 +13841,19 @@
             "pausedLine": "En pause : aucun agent ne peut utiliser votre navigateur, et les pages qu'ils tenaient leur ont été retirées.",
             "allowedAt": "Autorisé {when}",
             "remove": "Retirer {site}",
-            "couldNotSave": "Les sites de votre navigateur n'ont pas pu être enregistrés."
+            "couldNotSave": "Les sites de votre navigateur n'ont pas pu être enregistrés.",
+            "explainer": {
+                "title": "Les agents n’utilisent que les sites que vous autorisez",
+                "allowed": "Autorisé",
+                "blank": "Vide",
+                "marker": "Un agent utilise cette page",
+                "agentsSee": "un agent peut l’utiliser",
+                "refused": "refusé",
+                "takenBack": "retiré",
+                "sample": "Sites d’exemple.",
+                "signIns": "Garde vos connexions : aucun site n’est à eux tant que vous ne l’ajoutez pas",
+                "notAWall": "Demande aux outils des agents, ce n’est pas un mur : ils s’exécutent dans le même sandbox"
+            }
         }
     },
     "settings": {
@@ -13869,7 +14238,6 @@
             }
         },
         "accessMap": {
-            "intro": "Tout ce que votre compte atteint. Pointez un élément pour mettre ses liens en évidence.",
             "sandboxes": "{count} sandbox | {count} sandboxes",
             "devices": "{count} appareil | {count} appareils",
             "servers": "{count} serveur | {count} serveurs",
@@ -14006,6 +14374,11 @@
                 "fleetYours": "Sur votre compte",
                 "fleetOwner": "Sur le compte du propriétaire",
                 "admin": "En administrateur"
+            },
+            "explainer": {
+                "title": "Tout ce que votre compte atteint",
+                "point": "Pointez un élément pour mettre ses liens en évidence",
+                "sample": "Une carte d'exemple"
             }
         },
         "explainers": {
@@ -14089,12 +14462,6 @@
             "aboutPlans": "À propos des plans",
             "noCloud": "Aucun sandbox dans le cloud pour l'instant.",
             "ownComputers": "1 sandbox sur votre propre ordinateur · gratuit, jamais mesuré | {count} sandboxes sur vos propres ordinateurs · gratuits, jamais mesurés",
-            "rules": {
-                "what": "Chaque sandbox dans le cloud est sur Free, Standard ou Max. Un compte a un sandbox sur Free.",
-                "up": "Monter en gamme prend effet tout de suite : le reste de ce mois s'ajoute à votre prochaine facture, et le sandbox redémarre une fois, en général 3 à 5 minutes. Ses fichiers, discussions, agents et son adresse restent.",
-                "down": "Descendre de plan ou supprimer un sandbox prend effet à la date de renouvellement ; d'ici là, il garde ce qui a été payé. En descendant, il garde son disque, car les disques ne rétrécissent jamais.",
-                "bill": "Tous les sandboxes payants sont sur une seule facture mensuelle, avec une carte et une date."
-            },
             "row": {
                 "hoursGone": "heures épuisées",
                 "hoursLeft": "{left} sur {allowance} restantes",
@@ -14149,7 +14516,21 @@
                 "label": "Plan",
                 "couldntReserve": "Impossible de préparer le plan de ce sandbox."
             },
-            "movingTitle": "{name} passe à {to}"
+            "movingTitle": "{name} passe à {to}",
+            "explainer": {
+                "title": "Un plan par sandbox dans le cloud",
+                "onePerAccount": "1 par compte",
+                "upgrade": "Monter",
+                "downgrade": "Descendre, supprimer",
+                "today": "Aujourd'hui",
+                "renewal": "Renouvellement",
+                "restart": "Redémarre une fois, 3 à 5 min",
+                "stays": "Reste",
+                "restOfMonth": "Le reste du mois sur votre prochaine facture",
+                "diskKept": "En descendant, il garde son disque",
+                "oneBill": "Une facture, une carte, une date",
+                "hours": "{hours} h/mois"
+            }
         }
     },
     "setup": {
@@ -14452,7 +14833,18 @@
             "hostedNote": "Tourne dans notre cloud",
             "hostedHoursNote": "Dans notre cloud · {hours} heure restante ce mois-ci | Dans notre cloud · {hours} heures restantes ce mois-ci",
             "wayCommandNote": "Lancez une commande sur votre serveur",
-            "wayAttachNote": "La connecter par son adresse"
+            "wayAttachNote": "La connecter par son adresse",
+            "tokenExplainer": {
+                "title": "Votre serveur appelle vers l'extérieur, rien n'entre",
+                "browser": "Votre navigateur",
+                "tunnel": "Tunnel",
+                "dialsOut": "sortant",
+                "server": "Votre serveur",
+                "tokenMay": "Le token lui permet de",
+                "findsZone": "trouver votre domaine",
+                "namesAddress": "faire pointer l'adresse vers le tunnel",
+                "opensTunnel": "ouvrir le tunnel"
+            }
         }
     },
     "shared": {
@@ -15070,8 +15462,7 @@
             "setUp": "Installer",
             "neverOnPlatform": " : jamais sur la plateforme.",
             "pasteCloudflareApiToken": "Collez votre jeton d'API Cloudflare",
-            "whyCloudflareApiToken": "Pourquoi le jeton d'API Cloudflare est nécessaire",
-            "whyToken": "Pourquoi ce jeton ?"
+            "whyCloudflareApiToken": "Pourquoi le jeton d'API Cloudflare est nécessaire"
         },
         "plain": {
             "assistants": "Assistants",

@@ -4,7 +4,7 @@
      computers, which cost nothing and are never metered. What a plan is and how changing one works is the (i). -->
 <script setup lang="ts">
 import type { HostedPlanMachine, HostedPlanState } from "@intentic/api-contract";
-import { Button, InfoHint, Row, RowGroup, RowNote } from "@intentic/ui";
+import { Button, Row, RowGroup, RowNote } from "@intentic/ui";
 import { formatElapsed } from "@intentic/ui/format";
 import { useT } from "@intentic/ui/i18n";
 import { computed, ref } from "vue";
@@ -14,6 +14,7 @@ import { planMove } from "../../../models/hosted-plan/planMoves";
 import OpenSeatPrompt from "./OpenSeatPrompt.vue";
 import { monthlyUsdOf, openingTier, planLapsed, rowActLabel } from "./planChange";
 import PlanDialog from "./PlanDialog.vue";
+import PlansExplainer from "./PlansExplainer.vue";
 import { type Rung, rungOf } from "./planLadder";
 
 const { state, ladder } = defineProps<{ state: HostedPlanState; ladder: readonly Rung[] }>();
@@ -28,7 +29,11 @@ const comped = computed(() => state.comped === true);
 const ownComputers = computed(
     () =>
         sandboxes.value.filter(
-            (row) => row.tier === `owner` && (row.hosted ?? null) === null && (row.removedAt ?? null) === null && !machines.value.some((m) => m.sandboxId === row.id),
+            (row) =>
+                row.tier === `owner` &&
+                (row.hosted ?? null) === null &&
+                (row.removedAt ?? null) === null &&
+                !machines.value.some((m) => m.sandboxId === row.id),
         ).length,
 );
 
@@ -94,23 +99,20 @@ const openDialog = (machine: HostedPlanMachine): void => {
 
 <template>
     <RowGroup :label="t(`settings.plans.cloudSandboxes`)" data-bill-sandboxes>
-        <template #info>
-            <InfoHint :label="t(`settings.plans.aboutPlans`)" wide>
-                <span class="flex flex-col gap-2 text-xs">
-                    <span class="font-medium text-content">{{ t(`settings.plans.rules.what`) }}</span>
-                    <span class="text-muted">{{ t(`settings.plans.rules.up`) }}</span>
-                    <span class="text-muted">{{ t(`settings.plans.rules.down`) }}</span>
-                    <span class="text-muted">{{ t(`settings.plans.rules.bill`) }}</span>
-                </span>
-            </InfoHint>
-        </template>
+        <template #info><PlansExplainer :ladder /></template>
 
         <RowNote v-for="seat in seats" :key="seat.rung.id" variant="block">
             <OpenSeatPrompt :rung="seat.rung" :count="seat.count" :machines="machines" :renews-at="state.renewsAt" />
         </RowNote>
 
         <div v-if="machines.length > 0" class="divide-y divide-line-subtle">
-            <Row v-for="machine in machines" :key="machine.sandboxId" :title="machine.name" :description="describe(machine)" :data-bill-row="machine.sandboxId">
+            <Row
+                v-for="machine in machines"
+                :key="machine.sandboxId"
+                :title="machine.name"
+                :description="describe(machine)"
+                :data-bill-row="machine.sandboxId"
+            >
                 <template #meta>
                     <span class="text-xs text-content tabular-nums">{{ monthly(machine) }}</span>
                 </template>

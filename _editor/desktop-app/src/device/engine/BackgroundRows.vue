@@ -1,8 +1,9 @@
 <script setup lang="ts">
-import { Button, InfoHint, Picker, RowGroup, RowNote, type Tip, toneDot } from "@intentic/ui";
+import { Button, Picker, RowGroup, RowNote, type Tip, toneDot } from "@intentic/ui";
 import { useT } from "@intentic/ui/i18n";
 import { computed } from "vue";
 import type { EngineMode, EngineStatus } from "../../desktopEngine";
+import BackgroundExplainer from "./BackgroundExplainer.vue";
 import { modeMeaning, modeOptions, nowOf, nowPress, nowWords, othersKeepWsl, startupSwitchedOff } from "./background";
 
 // RUNS IN THE BACKGROUND, on This computer under its masthead (BackgroundSection.vue hands it the store): when Intentic's
@@ -65,16 +66,7 @@ const VALUE = `flex min-w-0 flex-1 flex-col items-start gap-0.5`;
     <RowGroup :label="t(`desktop.background.title`)" data-background>
         <!-- What this is for, once, behind the (i): the rows under it start with the setting itself. -->
         <template #info>
-            <InfoHint :label="t(`desktop.background.about`)">
-                <span class="flex flex-col gap-2 text-xs text-content">
-                    <span class="font-medium">{{ t(`desktop.background.info.headline`) }}</span>
-                    <span class="flex flex-col gap-1 border-t border-line-subtle pt-2 text-muted">
-                        <span>{{ t(`desktop.background.info.vmmem`) }}</span>
-                        <span>{{ t(`desktop.background.info.stop`) }}</span>
-                        <span>{{ t(`desktop.background.info.tray`) }}</span>
-                    </span>
-                </span>
-            </InfoHint>
+            <BackgroundExplainer :label="t(`desktop.background.about`)" />
         </template>
 
         <dl :class="PAIR">
@@ -107,7 +99,9 @@ const VALUE = `flex min-w-0 flex-1 flex-col items-start gap-0.5`;
                     <span v-else :class="toneDot(dot, `size-2 shrink-0 rounded-full`)" aria-hidden="true" />
                     <span class="ml-0.5">{{ words.state }}</span>
                     <!-- Each part with the point before it, so a narrow card breaks between parts, never after a point. -->
-                    <span v-if="words.sandboxes" class="whitespace-nowrap"><span class="mr-1.5 text-subtle" aria-hidden="true">·</span>{{ words.sandboxes }}</span>
+                    <span v-if="words.sandboxes" class="whitespace-nowrap"
+                        ><span class="mr-1.5 text-subtle" aria-hidden="true">·</span>{{ words.sandboxes }}</span
+                    >
                     <span v-if="words.memory" class="whitespace-nowrap tabular-nums" v-tooltip.top="memoryTip"
                         ><span class="mr-1.5 text-subtle" aria-hidden="true">·</span>{{ words.memory }}</span
                     >

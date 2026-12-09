@@ -1,10 +1,11 @@
 <script setup lang="ts">
 import { PERSONAL_DATA_CLASSES, type PersonalDataClass, type PrivacyShieldStatus } from "@intentic/sandbox-contract/schemas/privacy";
 import { PRIVACY_LEAK_VALUE_MAX, type PrivacyLeakView } from "@intentic/sandbox-contract/schemas/privacy-leaks";
-import { Await, Button, InfoHint, Notice, Picker, Row, RowGroup, RowNote, SkeletonRows, ui } from "@intentic/ui";
+import { Await, Button, Notice, Picker, Row, RowGroup, RowNote, SkeletonRows, ui } from "@intentic/ui";
 import { formatFixed } from "@intentic/ui/format";
 import { useT } from "@intentic/ui/i18n";
 import { computed, ref } from "vue";
+import LeaksExplainer from "./LeaksExplainer.vue";
 import PrivacyHardenRun from "./PrivacyHardenRun.vue";
 import PrivacyLeakRow from "./PrivacyLeakRow.vue";
 import PrivacyProposalCard from "./PrivacyProposalCard.vue";
@@ -136,9 +137,7 @@ const proposalNotice = (id: string) => {
         </template>
         <RowGroup data-setting="privacy-shield-leaks" :label="t(`sandbox.agentPrivacyShield.leaks.title`)">
             <template #info>
-                <InfoHint :label="t(`sandbox.dataProtection.about`, { name: t(`sandbox.agentPrivacyShield.leaks.title`) })">
-                    <span class="block text-xs text-content">{{ t(`sandbox.agentPrivacyShield.leaks.intro`) }}</span>
-                </InfoHint>
+                <LeaksExplainer />
             </template>
             <Row
                 icon="shield"

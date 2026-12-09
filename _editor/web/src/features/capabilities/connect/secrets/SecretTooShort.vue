@@ -1,6 +1,6 @@
 <!-- A value too short for the sandbox to hide from the model: the way out that fits where the value lives, with why behind the (i). -->
 <script setup lang="ts">
-import { Button, InfoHint, Notice, type NoticeModel } from "@intentic/ui";
+import { Button, Notice, type NoticeModel } from "@intentic/ui";
 import { noticeFrom } from "@intentic/ui/async";
 import { useT } from "@intentic/ui/i18n";
 import { SECRET_MASK_MIN } from "@intentic/sandbox-contract/schemas/secrets";
@@ -8,6 +8,7 @@ import { computed, ref } from "vue";
 import type { SecretRow } from "../../../sandbox/secrets/secretRows";
 import { useSecrets } from "../../../../models/capabilities/useSecrets";
 import SecretFact from "./SecretFact.vue";
+import TooShortExplainer from "./TooShortExplainer.vue";
 import { FIXED_VALUE, VALUE_NOTE } from "./secretLook";
 
 const t = useT();
@@ -57,9 +58,7 @@ const replace = async (): Promise<void> => {
                     which === `` ? t(`capabilities.secretTooShort.title`) : t(`capabilities.secretTooShort.titleNamed`, { names: which })
                 }}</span>
                 <!-- Why it reaches the model is for the curious: the line that stays is what to do about it. -->
-                <InfoHint :label="t(`capabilities.secretTooShort.title`)">
-                    <span class="block text-xs text-content">{{ t(`capabilities.secretTooShort.explain`, { min: SECRET_MASK_MIN }) }}</span>
-                </InfoHint>
+                <TooShortExplainer />
             </span>
             <span v-if="fix" :class="VALUE_NOTE">{{ fix }}</span>
             <span v-if="short.replaceable" class="flex flex-wrap items-center gap-1.5 pt-1.5">

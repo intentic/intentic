@@ -5,7 +5,7 @@
      Whether the sandbox may hear a source is the computer's card's to say (hearOutput, hearMic), beside its other
      permissions, and is not repeated here as switches: a source whose switch is off says which, and links to that card. -->
 <script setup lang="ts">
-import { Button, Icon, InfoHint, RowGroup, RowNote } from "@intentic/ui";
+import { Button, Icon, RowGroup, RowNote } from "@intentic/ui";
 import { errorMessage } from "@intentic/base/errors";
 import { useT } from "@intentic/ui/i18n";
 import { computed, watch } from "vue";
@@ -20,6 +20,7 @@ import { hostEntry } from "../../../../models/sandbox/devices/deviceFacts";
 import { capabilityRoute } from "../../../../models/sandbox/devices/deviceLinks";
 import type { MachineRow } from "../../../../models/sandbox/devices/deviceRows";
 import { useSessionStop } from "../../audio/sessionStop";
+import SoundExplainer from "./SoundExplainer.vue";
 import SoundSourceRow from "./SoundSourceRow.vue";
 
 const { machine } = defineProps<{ machine: MachineRow }>();
@@ -30,7 +31,10 @@ const scope = useSandboxScope();
 
 // The names the sandbox hears this computer by: its connections, and its card.
 const names = computed(
-    () => new Set(machine.environments.flatMap((environment) => [environment.device.hostId, environment.device.card].filter((name) => name !== undefined))),
+    () =>
+        new Set(
+            machine.environments.flatMap((environment) => [environment.device.hostId, environment.device.card].filter((name) => name !== undefined)),
+        ),
 );
 const served = computed(() => !isGuest.value && scope.supportsRoute(`audio.sources`) && names.value.size > 0);
 const query = useAudioSources(served);
@@ -77,9 +81,7 @@ const title = computed(() => t(`sandbox.deviceSound.title`));
 <template>
     <RowGroup v-if="served" :label="title">
         <template #info>
-            <InfoHint :label="t(`sandbox.dataProtection.about`, { name: title })">
-                <span class="block text-xs text-content">{{ t(`sandbox.deviceSound.info`) }}</span>
-            </InfoHint>
+            <SoundExplainer :label="t(`sandbox.dataProtection.about`, { name: title })" />
         </template>
         <template v-if="card" #actions>
             <Button :as="RouterLink" :to="card" size="small" tier="quiet" :label="t(`sandbox.deviceSound.permissions`)">

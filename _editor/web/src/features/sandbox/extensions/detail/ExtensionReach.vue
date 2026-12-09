@@ -1,11 +1,12 @@
 <script setup lang="ts">
 import { extensionIdOf } from "@intentic/extension-manifest";
-import { Button, formatCount, type IconName, InfoHint, Row, RowGroup, RowNote } from "@intentic/ui";
+import { Button, formatCount, type IconName, Row, RowGroup, RowNote } from "@intentic/ui";
 import { computed } from "vue";
 import { startAgent } from "../../../../models/fleet/agentActions";
 import { tightenBrief } from "../../../../models/sandbox/extensionBrief";
 import type { ExtensionEntry } from "../../../extensions/useExtensionList";
 import { routesOf } from "./extensionRoutes";
+import NeverCalledExplainer from "./NeverCalledExplainer.vue";
 import { useT } from "@intentic/ui/i18n";
 
 // The sandbox reach approved at install, one route a line: what it reads, what it changes, and how often it has done
@@ -52,11 +53,7 @@ const tighten = (): void => {
 
 <template>
     <RowGroup v-if="routes.length > 0" id="extension-reach" :label="t(`sandbox.extensionRow.sandboxAccess`)">
-        <template v-if="anyUnused" #info>
-            <InfoHint :label="t(`sandbox.extensionRow.neverCalledWhyLabel`)">
-                <span class="block text-xs text-content">{{ t(`sandbox.extensionRow.neverCalledWhy`) }}</span>
-            </InfoHint>
-        </template>
+        <template v-if="anyUnused" #info><NeverCalledExplainer /></template>
         <!-- Maintainer-owned extensions route review to the owner. -->
         <template v-if="tightenable" #actions>
             <Button size="small" tier="boring" :label="t(`sandbox.extensionRow.agentGoThrough`)" @click="tighten">

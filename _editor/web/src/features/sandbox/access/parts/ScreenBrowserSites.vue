@@ -3,11 +3,12 @@
      sees only the owner's tabs on those sites and the blank tabs it opens, and each page it holds wears a marker. One
      switch pauses all of it and keeps the list. The owner's alone, so drawn for the owner only (AccessAllowed.vue). -->
 <script setup lang="ts">
-import { Button, InfoHint, Notice, Row, RowGroup, RowNote, ui } from "@intentic/ui";
+import { Button, Notice, Row, RowGroup, RowNote, ui } from "@intentic/ui";
 import { timeAgo } from "@intentic/ui/format";
 import { useT } from "@intentic/ui/i18n";
 import ToggleSwitch from "primevue/toggleswitch";
 import { computed, ref } from "vue";
+import ScreenBrowserExplainer from "./ScreenBrowserExplainer.vue";
 import { type SiteProblem, siteToAdd, useScreenBrowserAccess } from "./useScreenBrowserAccess";
 
 const t = useT();
@@ -27,7 +28,9 @@ const problemText = computed(() => {
     if (said === undefined) {
         return undefined;
     }
-    return said.kind === `notASite` ? t(`sandbox.screenBrowser.notASite`, { value: said.value }) : t(`sandbox.screenBrowser.already`, { site: said.site });
+    return said.kind === `notASite`
+        ? t(`sandbox.screenBrowser.notASite`, { value: said.value })
+        : t(`sandbox.screenBrowser.already`, { site: said.site });
 });
 
 const open = (): void => {
@@ -58,9 +61,7 @@ const setPaused = (value: boolean): Promise<boolean> => change({ kind: `pause`, 
 <template>
     <RowGroup :label="t(`sandbox.screenBrowser.title`)" data-screen-browser>
         <template #info>
-            <InfoHint :label="t(`sandbox.dataProtection.about`, { name: t(`sandbox.screenBrowser.title`) })">
-                <span class="block text-xs text-content">{{ t(`sandbox.screenBrowser.about`) }}</span>
-            </InfoHint>
+            <ScreenBrowserExplainer />
         </template>
         <template #actions>
             <Button v-if="!adding" :label="t(`sandbox.screenBrowser.add`)" size="small" tier="boring" :disabled="!ready" @click="open">
@@ -86,7 +87,14 @@ const setPaused = (value: boolean): Promise<boolean> => change({ kind: `pause`, 
                         @keydown.esc="adding = false"
                     />
                     <Button :label="t(`ui.action.cancel`)" size="small" tier="quiet" :disabled="busy" @click="adding = false" />
-                    <Button tier="accent" type="submit" size="small" :label="t(`ui.action.add`)" :loading="busy" :disabled="busy || typed.trim() === ``" />
+                    <Button
+                        tier="accent"
+                        type="submit"
+                        size="small"
+                        :label="t(`ui.action.add`)"
+                        :loading="busy"
+                        :disabled="busy || typed.trim() === ``"
+                    />
                 </span>
                 <span v-if="problemText !== undefined" class="text-2xs text-danger" aria-live="polite">{{ problemText }}</span>
                 <span v-else class="text-2xs text-subtle">{{ t(`sandbox.screenBrowser.fieldHint`) }}</span>

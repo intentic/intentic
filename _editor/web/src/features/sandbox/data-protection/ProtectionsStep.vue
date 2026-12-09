@@ -1,6 +1,6 @@
 <script setup lang="ts">
 import type { Measure, PresetItem } from "@intentic/sandbox-contract/schemas/compliance";
-import { Button, ConfirmDialog, InfoHint, Notice, type NoticeModel, Row, RowGroup, RowNote, StatusBadge, ui } from "@intentic/ui";
+import { Button, ConfirmDialog, Notice, type NoticeModel, Row, RowGroup, RowNote, StatusBadge, ui } from "@intentic/ui";
 import { noticeFrom } from "@intentic/ui/async";
 import { useT } from "@intentic/ui/i18n";
 import Checkbox from "primevue/checkbox";
@@ -8,6 +8,8 @@ import { computed, ref } from "vue";
 import { RouterLink } from "vue-router";
 import { useAccess } from "../../../client/sandbox/access/useAccess";
 import HintedTitle from "./HintedTitle.vue";
+import MoreExplainer from "./MoreExplainer.vue";
+import RecommendedExplainer from "./RecommendedExplainer.vue";
 import { keyOf, measureHref, planProtections, presetLabel, presetValue, STATUS_TONE } from "./dataProtection";
 import { useComplianceReport, usePreset } from "./useCompliance";
 
@@ -104,9 +106,7 @@ const reasonOf = (item: PresetItem): string => t(`sandbox.dataProtection.unavail
 
             <RowGroup v-if="plan.recommended.length > 0" :label="t(`sandbox.dataProtection.recommended`)">
                 <template #info>
-                    <InfoHint :label="t(`sandbox.dataProtection.about`, { name: t(`sandbox.dataProtection.recommended`) })">
-                        <span class="block text-xs text-content">{{ t(`sandbox.dataProtection.recommendedHint`) }}</span>
-                    </InfoHint>
+                    <RecommendedExplainer />
                 </template>
                 <!-- The group's own action, in its header like every other group's: it does what the ticks below say, and the
                      dialog it opens lists them before anything changes. -->
@@ -152,9 +152,7 @@ const reasonOf = (item: PresetItem): string => t(`sandbox.dataProtection.unavail
 
             <RowGroup v-if="plan.more.length > 0" :label="t(`sandbox.dataProtection.more`)">
                 <template #info>
-                    <InfoHint :label="t(`sandbox.dataProtection.about`, { name: t(`sandbox.dataProtection.more`) })">
-                        <span class="block text-xs text-content">{{ t(`sandbox.dataProtection.moreHint`) }}</span>
-                    </InfoHint>
+                    <MoreExplainer />
                 </template>
                 <Row v-for="entry in plan.more" :key="entry.measure.id" indent>
                     <template #title><HintedTitle :title="nameOf(entry.measure)">{{ whatOf(entry.measure) }}</HintedTitle></template>

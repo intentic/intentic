@@ -258,23 +258,44 @@
             "v3": {
                 "label": "Wcześniejszy autor v3 ({count}) | Wcześniejszy autor v3 ({count}) | Wcześniejszy autor v3 ({count})",
                 "title": "Autor intentic-network/3",
-                "note": "To, co ten sandbox opublikował jako autor intentic-network/3 przed przejściem na intentic-network/4. Pozostaje to czytelne; nic nowego nie jest tam zapisywane.",
                 "author": "Jego identyfikator autora intentic-network/3: {author}"
             },
             "v2": {
                 "label": "Wcześniejszy log v2 ({count}) | Wcześniejszy log v2 ({count}) | Wcześniejszy log v2 ({count})",
-                "title": "Log intentic-network/2",
-                "note": "To, co ten sandbox opublikował przed przejściem na intentic-network/3. Pozostaje czytelny; nic nowego nie jest w nim zapisywane."
+                "title": "Log intentic-network/2"
             },
             "v1": {
                 "label": "Wcześniejszy log v1 ({count}) | Wcześniejszy log v1 ({count}) | Wcześniejszy log v1 ({count})",
-                "title": "Log intentic-network/1",
-                "note": "To, co ten sandbox opublikował przed przejściem na intentic-network/2. Pozostaje czytelny i weryfikowalny, a wpis nadal można wycofać; nic nowego nie jest w nim zapisywane."
+                "title": "Log intentic-network/1"
+            },
+            "explainer": {
+                "thisLog": "ten log",
+                "thisAuthor": "ten autor",
+                "now": "teraz",
+                "still": "Nadal",
+                "noLonger": "Już nie",
+                "listed": "Na liście tutaj",
+                "served": "Udostępniany czytelnikom",
+                "servedVerifiable": "Udostępniany, weryfikowalny",
+                "withdraw": "Wycofanie wpisu",
+                "write": "Nowe wpisy"
             }
         },
         "shelters": {
             "label": "Schronienia",
-            "note": "Dokąd trafia to, co publikuje ten autor, żeby dało się to czytać, gdy sandbox śpi, i gdzie czeka to, co mu wysłano, aż się obudzi. Wskazanie ich zapisuje profil autora, który najpierw trafia do Zatwierdzeń.",
+            "explainer": {
+                "title": "Czytelne, gdy ten sandbox śpi",
+                "others": "Inni",
+                "posts": "Wpisy",
+                "held": "Trzymane",
+                "read": "Czytane",
+                "onWake": "Po pobudce",
+                "waits": "Czeka",
+                "sent": "Wysłane",
+                "naming": "Wskazanie ich",
+                "profile": "Profil",
+                "approvals": "Zatwierdzenia"
+            },
             "holds": "ma {held} z {known}",
             "notPushed": "jeszcze nie wysłano",
             "pushed": "wysłano {when}",
@@ -351,7 +372,17 @@
     },
     "roles": {
         "title": "Role dla innych",
-        "intro": "Przechowawca trzyma i udostępnia koperty innych autorów. Każda rola jest wyłączona, dopóki jej nie włączysz, a kilka może działać naraz. Schronienie powinno być sandboksem, który nie zasypia.",
+        "explainer": {
+            "title": "Przechowuj i udostępniaj koperty innych autorów",
+            "thisSandbox": "Ten sandbox",
+            "shelterFrom": "Dopuszczeni autorzy",
+            "shelterGives": "Czytani, gdy śpią",
+            "registryFrom": "Autorzy, od dowolnego przechowawcy",
+            "guideFrom": "Katalogi przechowawców",
+            "guideGives": "Kto trzyma co",
+            "switches": "Każda wyłączona, dopóki jej nie włączysz; kilka naraz",
+            "awake": "Schronienie powinno nie zasypiać"
+        },
         "catalog": "Podpisany katalog",
         "never": "jeszcze nie",
         "failedCheck": "oblał wyrywkową kontrolę",

@@ -3,10 +3,11 @@
      wherever they are held, with their gaps), a guide (the holders whose signed catalogs it read, and how it heard of
      them). Below each, what it holds now; above, the guides this sandbox asks as a reader and the authors it refuses. -->
 <script setup lang="ts">
-import { Button, InfoHint, Row, RowGroup, RowNote, StatusBadge, timeAgo, ToggleSwitch, ui, useNow } from "@intentic/extension-ui";
+import { Button, Row, RowGroup, RowNote, StatusBadge, timeAgo, ToggleSwitch, ui, useNow } from "@intentic/extension-ui";
 import { computed, reactive, ref, watch } from "vue";
 import { host } from "./host";
 import { t } from "./i18n.js";
+import RolesExplainer from "./RolesExplainer.vue";
 import type { RolesView, Settings } from "./wire";
 
 const { roles, settings, canWrite, syncing } = defineProps<{ roles: RolesView; settings: Settings; canWrite: boolean; syncing: boolean }>();
@@ -65,9 +66,7 @@ const holderWords = (holders: RolesView[`registry`][`authors`][number][`holders`
         <RowGroup :label="t(`roles.title`)">
             <template #info>
                 <span class="flex items-center gap-2">
-                    <InfoHint :label="t(`roles.title`)">
-                        <span class="block text-xs text-muted">{{ t(`roles.intro`) }}</span>
-                    </InfoHint>
+                    <RolesExplainer />
                     <a v-if="roles.catalogUrl" :href="roles.catalogUrl" target="_blank" rel="noopener" class="text-2xs text-muted underline">{{ t(`roles.catalog`) }}</a>
                 </span>
             </template>

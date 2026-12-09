@@ -1,11 +1,12 @@
 <script setup lang="ts">
 import type { S2sDomainClaim } from "@intentic/sandbox-contract/schemas/s2s";
-import { Button, CopyButton, InfoHint, Notice, Row, RowGroup, RowNote, StatusBadge, ui } from "@intentic/ui";
+import { Button, CopyButton, Notice, Row, RowGroup, RowNote, StatusBadge, ui } from "@intentic/ui";
 import { timeAgo } from "@intentic/ui/format";
 import { useT } from "@intentic/ui/i18n";
 import { ref } from "vue";
 import { useMessagesApi } from "../../../../models/messages/messagesApi";
 import { useIdentityWrite } from "./useIdentityWrite";
+import DomainExplainer from "./DomainExplainer.vue";
 
 // CUSTOM DOMAINS: a domain the owner controls, as this sandbox's address. One waiting for its record says what to publish
 // at the domain's DNS provider, the record's name and value each copied apart, with Check as the way forward; the daemon
@@ -42,9 +43,7 @@ const lineOf = (claim: S2sDomainClaim): string => {
 <template>
     <RowGroup :label="t(`sandbox.messages.domains.title`)" data-domains>
         <template #info>
-            <InfoHint :label="t(`sandbox.messages.domains.about`)">
-                <span class="block text-xs text-content">{{ t(`sandbox.messages.domains.aboutBody`) }}</span>
-            </InfoHint>
+            <DomainExplainer />
         </template>
         <template #actions>
             <Button v-if="!adding" :label="t(`sandbox.messages.domains.add`)" size="small" tier="boring" @click="adding = true">

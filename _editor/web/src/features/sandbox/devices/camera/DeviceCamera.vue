@@ -8,7 +8,7 @@
 <script setup lang="ts">
 import { errorMessage } from "@intentic/base/errors";
 import type { Camera, WatchingSession } from "@intentic/sandbox-contract/schemas/camera";
-import { Button, Icon, InfoHint, RowGroup, RowNote } from "@intentic/ui";
+import { Button, Icon, RowGroup, RowNote } from "@intentic/ui";
 import { useT } from "@intentic/ui/i18n";
 import { computed, watch } from "vue";
 import { RouterLink } from "vue-router";
@@ -21,6 +21,7 @@ import { useWatching } from "../../../../models/sandbox/camera/watchingWatch";
 import { hostEntry } from "../../../../models/sandbox/devices/deviceFacts";
 import { capabilityRoute } from "../../../../models/sandbox/devices/deviceLinks";
 import type { MachineRow } from "../../../../models/sandbox/devices/deviceRows";
+import CameraExplainer from "./CameraExplainer.vue";
 import CameraRow from "./CameraRow.vue";
 import WatchingSessions from "./WatchingSessions.vue";
 
@@ -32,7 +33,10 @@ const scope = useSandboxScope();
 
 // The names the sandbox sees this computer by: its connections, and its card.
 const names = computed(
-    () => new Set(machine.environments.flatMap((environment) => [environment.device.hostId, environment.device.card].filter((name) => name !== undefined))),
+    () =>
+        new Set(
+            machine.environments.flatMap((environment) => [environment.device.hostId, environment.device.card].filter((name) => name !== undefined)),
+        ),
 );
 const served = computed(() => !isGuest.value && scope.supportsRoute(`camera.cameras`) && names.value.size > 0);
 const query = useCameras(served);
@@ -42,7 +46,8 @@ const cameras = computed(() => camerasOf(all.value, names.value));
 const frame = useWatching();
 const sessions = computed(() => sessionsOf(frame.value?.sessions ?? [], names.value));
 // The sessions watching a camera now, by its own ref or as its computer's default.
-const runningOn = (camera: Camera): WatchingSession[] => sessions.value.filter((session) => watchingRunning(session) && refNames(session.camera, camera, all.value));
+const runningOn = (camera: Camera): WatchingSession[] =>
+    sessions.value.filter((session) => watchingRunning(session) && refNames(session.camera, camera, all.value));
 
 // The computer's card form, where its camera switch lives: a maintainer's link only, since below that the form is
 // read-only and each camera already says what is off.
@@ -74,9 +79,7 @@ const title = computed(() => t(`sandbox.deviceCamera.title`));
 <template>
     <RowGroup v-if="served" :label="title">
         <template #info>
-            <InfoHint :label="t(`sandbox.dataProtection.about`, { name: title })">
-                <span class="block text-xs text-content">{{ t(`sandbox.deviceCamera.info`) }}</span>
-            </InfoHint>
+            <CameraExplainer :label="t(`sandbox.dataProtection.about`, { name: title })" />
         </template>
         <template v-if="card" #actions>
             <Button :as="RouterLink" :to="card" size="small" tier="quiet" :label="t(`sandbox.deviceSound.permissions`)">

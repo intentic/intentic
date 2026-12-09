@@ -4,6 +4,8 @@ import { toneTint } from "@intentic/ui";
 // read as one visual language: a box is a thing (a command, a file, the agent), a bar is an amount, an arrow is what
 // happens next. Here rather than beside one feature's explainers, since several features draw with them.
 
+/** The diagram's own ground inside the card, so its boxes read as one figure rather than as more of the card. */
+export const FIGURE = `m-0 flex flex-col gap-2 rounded-lg border border-line-subtle bg-canvas/60 p-3`;
 /** A thing in a diagram: a step, a file, a machine. */
 export const BOX = `inline-flex shrink-0 items-center gap-1 whitespace-nowrap rounded-md border border-line bg-card px-1.5 py-0.5 text-2xs text-content`;
 /** The same box, for the step a mechanism removes or makes cheaper. */

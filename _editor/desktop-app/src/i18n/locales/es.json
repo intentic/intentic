@@ -352,12 +352,6 @@
     "background": {
         "title": "Se ejecuta en segundo plano",
         "about": "Sobre la ejecución en segundo plano",
-        "info": {
-            "headline": "El motor de Intentic ejecuta los sandboxes de este ordenador dentro de WSL. Aquí eliges cuándo funciona.",
-            "vmmem": "El Administrador de tareas muestra la memoria que ocupa WSL como VmmemWSL.",
-            "stop": "«Detener ahora» lo mantiene detenido hasta que lo vuelvas a iniciar, diga lo que diga «Mantener en marcha».",
-            "tray": "El mismo ajuste está en el menú del área de notificación."
-        },
         "keepRunning": "Mantener en marcha",
         "mode": {
             "always": "Siempre",
@@ -411,7 +405,14 @@
             "start": "No se inició: {reason}"
         },
         "startupOff": "Intentic está desactivado en las Aplicaciones de arranque de Windows, así que no se iniciará al iniciar sesión.",
-        "switchBackOn": "Volver a activarlo"
+        "switchBackOn": "Volver a activarlo",
+        "explainer": {
+            "title": "Tú eliges cuándo funciona el motor de tus sandboxes",
+            "sandbox": "Sandbox",
+            "engine": "Motor de Intentic",
+            "outranks": "«Detener ahora» vale hasta que lo vuelvas a iniciar",
+            "tray": "El mismo ajuste está en el menú del área de notificación."
+        }
     },
     "os": {
         "title": "Este sistema",

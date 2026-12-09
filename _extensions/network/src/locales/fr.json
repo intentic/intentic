@@ -258,23 +258,44 @@
             "v3": {
                 "label": "Ancien auteur v3 ({count}) | Ancien auteur v3 ({count})",
                 "title": "L’auteur intentic-network/3",
-                "note": "Ce que ce sandbox a publié comme auteur intentic-network/3 avant de passer à intentic-network/4. Cela reste lisible ; rien de nouveau n’y est écrit.",
                 "author": "Son identifiant d’auteur intentic-network/3 : {author}"
             },
             "v2": {
                 "label": "Ancien journal v2 ({count}) | Ancien journal v2 ({count})",
-                "title": "Le journal intentic-network/2",
-                "note": "Ce que ce sandbox a publié avant de passer à intentic-network/3. Il reste lisible ; rien de nouveau n’y est écrit."
+                "title": "Le journal intentic-network/2"
             },
             "v1": {
                 "label": "Ancien journal v1 ({count}) | Ancien journal v1 ({count})",
-                "title": "Le journal intentic-network/1",
-                "note": "Ce que ce sandbox a publié avant de passer à intentic-network/2. Il reste lisible et vérifiable, et une entrée peut encore être retirée ; rien de nouveau n’y est écrit."
+                "title": "Le journal intentic-network/1"
+            },
+            "explainer": {
+                "thisLog": "ce journal",
+                "thisAuthor": "cet auteur",
+                "now": "maintenant",
+                "still": "Toujours",
+                "noLonger": "Plus maintenant",
+                "listed": "Listé ici",
+                "served": "Servi aux lecteurs",
+                "servedVerifiable": "Servi, vérifiable",
+                "withdraw": "Retirer une entrée",
+                "write": "Nouveaux messages"
             }
         },
         "shelters": {
             "label": "Abris",
-            "note": "Là où ce que publie cet auteur est envoyé, pour qu’on puisse le lire pendant que ce sandbox dort, et où ce qu’on lui envoie attend son réveil. Les nommer écrit le profil de l’auteur, qui passe d’abord par les Approbations.",
+            "explainer": {
+                "title": "Lisible pendant que ce sandbox dort",
+                "others": "Les autres",
+                "posts": "Messages",
+                "held": "Gardé",
+                "read": "Lu",
+                "onWake": "Au réveil",
+                "waits": "Attend",
+                "sent": "Envoyé",
+                "naming": "Les nommer",
+                "profile": "Profil",
+                "approvals": "Approbations"
+            },
             "holds": "détient {held} sur {known}",
             "notPushed": "pas encore envoyé",
             "pushed": "envoyé {when}",
@@ -351,7 +372,17 @@
     },
     "roles": {
         "title": "Rôles pour les autres",
-        "intro": "Un détenteur garde et sert les enveloppes d’autres auteurs. Chaque rôle est éteint tant que vous ne l’allumez pas, et plusieurs peuvent être allumés à la fois. Un abri devrait être un sandbox qui reste éveillé.",
+        "explainer": {
+            "title": "Garder et servir les enveloppes d’autres auteurs",
+            "thisSandbox": "Ce sandbox",
+            "shelterFrom": "Auteurs que vous admettez",
+            "shelterGives": "Lus pendant qu’ils dorment",
+            "registryFrom": "Auteurs, chez tout détenteur",
+            "guideFrom": "Catalogues des détenteurs",
+            "guideGives": "Qui détient quoi",
+            "switches": "Chacun éteint tant que vous ne l’allumez pas ; plusieurs à la fois",
+            "awake": "Un abri devrait rester éveillé"
+        },
         "catalog": "Catalogue signé",
         "never": "pas encore",
         "failedCheck": "a échoué à un contrôle",

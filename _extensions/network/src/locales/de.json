@@ -258,23 +258,44 @@
             "v3": {
                 "label": "Früherer v3-Autor ({count}) | Früherer v3-Autor ({count})",
                 "title": "Der intentic-network/3-Autor",
-                "note": "Was diese Sandbox als ihr intentic-network/3-Autor veröffentlicht hat, bevor sie zu intentic-network/4 wechselte. Es bleibt lesbar; Neues wird dort nicht mehr geschrieben.",
                 "author": "Ihre intentic-network/3-Autoren-ID: {author}"
             },
             "v2": {
                 "label": "Früheres v2-Log ({count}) | Früheres v2-Log ({count})",
-                "title": "Das intentic-network/2-Log",
-                "note": "Was diese Sandbox veröffentlicht hat, bevor sie zu intentic-network/3 wechselte. Es bleibt lesbar; Neues wird dort nicht mehr geschrieben."
+                "title": "Das intentic-network/2-Log"
             },
             "v1": {
                 "label": "Früheres v1-Log ({count}) | Früheres v1-Log ({count})",
-                "title": "Das intentic-network/1-Log",
-                "note": "Was diese Sandbox veröffentlicht hat, bevor sie zu intentic-network/2 wechselte. Es bleibt lesbar und prüfbar, und ein Eintrag lässt sich weiterhin zurückziehen; Neues wird dort nicht mehr geschrieben."
+                "title": "Das intentic-network/1-Log"
+            },
+            "explainer": {
+                "thisLog": "dieses Log",
+                "thisAuthor": "dieser Autor",
+                "now": "jetzt",
+                "still": "Weiterhin",
+                "noLonger": "Nicht mehr",
+                "listed": "Hier gelistet",
+                "served": "Für Leser bereitgestellt",
+                "servedVerifiable": "Bereitgestellt, prüfbar",
+                "withdraw": "Eintrag zurückziehen",
+                "write": "Neue Beiträge"
             }
         },
         "shelters": {
             "label": "Shelter",
-            "note": "Wohin veröffentlichte Inhalte dieses Autors gepusht werden, damit man sie lesen kann, während diese Sandbox schläft, und wo Zusendungen warten, bis sie aufwacht. Sie zu nennen schreibt das Profil des Autors, das zuerst zu den Freigaben geht.",
+            "explainer": {
+                "title": "Lesbar, während diese Sandbox schläft",
+                "others": "Andere",
+                "posts": "Beiträge",
+                "held": "Gehalten",
+                "read": "Gelesen",
+                "onWake": "Beim Aufwachen",
+                "waits": "Wartet",
+                "sent": "Gesendet",
+                "naming": "Sie nennen",
+                "profile": "Profil",
+                "approvals": "Freigaben"
+            },
             "holds": "hält {held} von {known}",
             "notPushed": "noch nicht gepusht",
             "pushed": "gepusht {when}",
@@ -351,7 +372,17 @@
     },
     "roles": {
         "title": "Rollen für andere",
-        "intro": "Ein Halter bewahrt die Umschläge anderer Autoren auf und stellt sie bereit. Jede Rolle ist aus, bis du sie einschaltest, und mehrere können zugleich an sein. Ein Shelter sollte eine Sandbox sein, die wach bleibt.",
+        "explainer": {
+            "title": "Umschläge anderer Autoren aufbewahren und bereitstellen",
+            "thisSandbox": "Diese Sandbox",
+            "shelterFrom": "Autoren, die du zulässt",
+            "shelterGives": "Lesbar, während sie schlafen",
+            "registryFrom": "Autoren, von jedem Halter",
+            "guideFrom": "Kataloge der Halter",
+            "guideGives": "Wer was hält",
+            "switches": "Jede aus, bis du sie einschaltest; beliebig kombinierbar",
+            "awake": "Ein Shelter sollte wach bleiben"
+        },
         "catalog": "Signierter Katalog",
         "never": "noch nicht",
         "failedCheck": "Stichprobe nicht bestanden",

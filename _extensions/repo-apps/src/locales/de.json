@@ -134,7 +134,6 @@
             "imports": "{unit} importiert",
             "importedBy": "Importiert von",
             "upward": "Imports in eine höhere Schicht",
-            "upwardCaption": "Die Grenzprüfung des Pakets lehnt diese ab, sofern sie nicht auf seiner Baseline stehen.",
             "cycle": "Zyklus {n}",
             "unplaced": "Keiner Schicht zugeordnet: {units}. Fügen Sie sie zu layers.json hinzu.",
             "declareHint": "Fügen Sie neben package.json dieses Pakets eine layers.json hinzu, um seine Schichten zu benennen. Diese Ansicht zeigt dann jeden Import, der dagegen verstößt.",
@@ -144,6 +143,16 @@
                 "imports": "Imports dazwischen",
                 "upward": "Nach oben",
                 "cycles": "Zyklen"
+            },
+            "explainer": {
+                "title": "Imports zeigen nach unten, nicht nach oben",
+                "higher": "höher",
+                "lower": "tiefer",
+                "importer": "importiert von hier",
+                "refused": "abgelehnt",
+                "onBaseline": "auf seiner Baseline",
+                "allowed": "erlaubt",
+                "sample": "Beispielschichten."
             }
         }
     },

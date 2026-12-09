@@ -1,6 +1,7 @@
 <script setup lang="ts">
-import { Await, Button, CopyButton, formatDayMonth, Icon, InfoHint, Notice, noticeOf, Row, RowGroup, Section } from "@intentic/extension-ui";
+import { Await, Button, CopyButton, formatDayMonth, Icon, Notice, noticeOf, Row, RowGroup, Section } from "@intentic/extension-ui";
 import { ref } from "vue";
+import SharedExplainer from "./SharedExplainer.vue";
 import { useShares } from "./useShares";
 import { t } from "./i18n.js";
 
@@ -51,15 +52,7 @@ const when = (at: number): string => {
         </template>
         <template #default="{ data: shares, refreshError }">
             <Section v-if="shares.length > 0" :label="t(`sharedConversations.sharedConversations`)" :heading="3">
-                <template #info>
-                    <InfoHint :label="t(`sharedConversations.sharedConversations`)">
-                        <span class="block text-sm font-medium text-content">{{ t(`sharedConversations.chatsYouvePublished`) }}</span>
-                        <span class="mt-1 block text-xs text-muted">
-                            {{ t(`sharedConversations.eachReadOnlyPage`) }} <b>{{ t(`sharedConversations.update`) }}</b
-                            >. Share a chat from its right-click menu in the chat list.
-                        </span>
-                    </InfoHint>
-                </template>
+                <template #info><SharedExplainer /></template>
 
                 <Notice v-if="actionError" :of="noticeOf(actionError)" class="mb-2" />
                 <Notice v-else-if="refreshError" :of="noticeOf(refreshError)" class="mb-2" />
@@ -78,7 +71,8 @@ const when = (at: number): string => {
                                 {
                                     when: when(share.sharedAt),
                                     count: share.messages,
-                                    detail: share.detail === `messages` ? t(`sharedConversations.messagesOnly`) : t(`sharedConversations.withAgentWork`),
+                                    detail:
+                                        share.detail === `messages` ? t(`sharedConversations.messagesOnly`) : t(`sharedConversations.withAgentWork`),
                                 },
                                 share.messages,
                             )

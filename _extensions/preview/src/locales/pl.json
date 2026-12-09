@@ -50,9 +50,7 @@
         "shareLivePreview": "Udostępnij ten podgląd na żywo"
     },
     "sharedConversations": {
-        "chatsYouvePublished": "Czaty, które opublikowałeś",
         "copyLink": "Kopiuj link",
-        "eachReadOnlyPage": "Każdy z nich to strona tylko do odczytu, którą otworzy każdy, kto ma link: bez logowania. Pokazuje rozmowę taką, jaka była w chwili udostępnienia, więc wszystko powiedziane później zostaje prywatne, dopóki nie naciśniesz",
         "hoursAgo": "{n} godz. temu",
         "linkStaysSame": "Ten sam link",
         "messagesOnly": "tylko wiadomości",
@@ -64,7 +62,16 @@
         "stopSharing": "Przestań udostępniać",
         "summary": "udostępniono {when} · {count} wiadomość · {detail} | udostępniono {when} · {count} wiadomości · {detail} | udostępniono {when} · {count} wiadomości · {detail}",
         "update": "Zaktualizuj",
-        "withAgentWork": "z pracą agenta"
+        "withAgentWork": "z pracą agenta",
+        "explainer": {
+            "title": "Obcy widzą ją taką, jaka była",
+            "anyone": "Każdy z linkiem",
+            "shared": "Udostępniono",
+            "private": "Prywatne",
+            "readOnly": "Tylko do odczytu, bez logowania",
+            "sameLink": "Aktualizacja zachowuje ten sam link",
+            "shareFrom": "Udostępnij czat z jego menu pod prawym przyciskiem na liście czatów."
+        }
     },
     "common": {
         "actionFailed": "Akcja się nie powiodła.",

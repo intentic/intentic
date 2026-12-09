@@ -1,9 +1,11 @@
 <script setup lang="ts">
 import type { DataFlow, DataFlowGroup } from "@intentic/sandbox-contract/schemas/compliance";
-import { type IconName, InfoHint, Notice, Row, RowGroup, SkeletonRows, type Tone, toneDot, toneInk } from "@intentic/ui";
+import { type IconName, Notice, Row, RowGroup, SkeletonRows, type Tone, toneDot, toneInk } from "@intentic/ui";
 import { useT } from "@intentic/ui/i18n";
 import { computed } from "vue";
 import HintedTitle from "./HintedTitle.vue";
+import IdleExplainer from "./IdleExplainer.vue";
+import PlacesExplainer from "./PlacesExplainer.vue";
 import { flowFacts, flowTitle, keyOf, questionText, sortFlows } from "./dataProtection";
 import { useComplianceReport } from "./useCompliance";
 
@@ -54,9 +56,7 @@ const dataOf = (flow: DataFlow): string => t(`sandbox.dataProtection.data.${keyO
 
             <RowGroup v-if="list.inUse.length > 0" :label="t(`sandbox.dataProtection.inUse`)">
                 <template #info>
-                    <InfoHint :label="t(`sandbox.dataProtection.about`, { name: t(`sandbox.dataProtection.step.places`) })">
-                        <span class="block text-xs text-content">{{ t(`sandbox.dataProtection.placesHint`) }}</span>
-                    </InfoHint>
+                    <PlacesExplainer />
                 </template>
                 <Row v-for="flow in list.inUse" :key="flow.id" :icon="GROUP_ICON[flow.group]">
                     <template #title>
@@ -80,9 +80,7 @@ const dataOf = (flow: DataFlow): string => t(`sandbox.dataProtection.data.${keyO
 
             <RowGroup v-if="list.idle.length > 0" :label="t(`sandbox.dataProtection.notInUse`)">
                 <template #info>
-                    <InfoHint :label="t(`sandbox.dataProtection.about`, { name: t(`sandbox.dataProtection.notInUse`) })">
-                        <span class="block text-xs text-content">{{ t(`sandbox.dataProtection.idleHint`) }}</span>
-                    </InfoHint>
+                    <IdleExplainer />
                 </template>
                 <Row v-for="flow in list.idle" :key="flow.id" :icon="GROUP_ICON[flow.group]" class="opacity-70">
                     <template #title>

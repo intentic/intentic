@@ -5,7 +5,7 @@
      allowed with a card's Always, approved hook sets and approved workspace extensions. -->
 <script setup lang="ts">
 import type { ConversationGrantRevoke, GrantRevoke, OwnerGrant, StandingGrants } from "@intentic/sandbox-contract/schemas/needs";
-import { Button, type IconName, InfoHint, Notice, Row, RowGroup, RowNote, timeAgo } from "@intentic/ui";
+import { Button, type IconName, Notice, Row, RowGroup, RowNote, timeAgo } from "@intentic/ui";
 import { useT } from "@intentic/ui/i18n";
 import { computed, watch } from "vue";
 import { RouterLink } from "vue-router";
@@ -13,6 +13,8 @@ import { useAuth } from "../../../client/auth/useAuth";
 import { useOperations } from "../../../workbench/operations/operations";
 import { agentDisplayTitle, agentStatusMeta } from "../../../models/agent-status/agentStatus-meta";
 import { useAgents } from "../../../models/fleet/useAgents";
+import ConversationGrantsExplainer from "./explainers/ConversationGrantsExplainer.vue";
+import SandboxGrantsExplainer from "./explainers/SandboxGrantsExplainer.vue";
 import { useStandingGrants } from "./useStandingGrants";
 import { here, page } from "../../../lib/routes/links";
 
@@ -41,17 +43,30 @@ const whoOf = (who: string): string => (who.toLowerCase() === user.value?.email?
 // everything at once, unasked installs, secrets past their host guard, credential requests that stopped asking, released
 // secrets. None of them widens access: what a role withholds a conversation gets only by being switched to another role.
 const itemsOf = (conversation: StandingConversation): readonly Item[] => {
-    const at = (kind: ConversationGrantRevoke["kind"], what: string): ConversationGrantRevoke => ({ conversationId: conversation.conversationId, kind, what });
+    const at = (kind: ConversationGrantRevoke["kind"], what: string): ConversationGrantRevoke => ({
+        conversationId: conversation.conversationId,
+        kind,
+        what,
+    });
     return [
         // The auto-approve mark, put on from the conversation's card: wider than everything (hard rules, its subagents), so
         // it leads.
-        ...(conversation.autoApprove ? [{ grant: at(`auto-approve`, ``), icon: `bolt` as const, label: t(`needs.grants.autoApprove`), wide: true }] : []),
+        ...(conversation.autoApprove
+            ? [{ grant: at(`auto-approve`, ``), icon: `bolt` as const, label: t(`needs.grants.autoApprove`), wide: true }]
+            : []),
         // Any permission card's "Allow everything in this conversation".
-        ...(conversation.everything ? [{ grant: at(`everything`, ``), icon: `unlock` as const, label: t(`needs.grants.everything`), wide: true }] : []),
+        ...(conversation.everything
+            ? [{ grant: at(`everything`, ``), icon: `unlock` as const, label: t(`needs.grants.everything`), wide: true }]
+            : []),
         // An install card's "Allow installs for this conversation": the one yes that names no single thing.
         ...(conversation.installs ? [{ grant: at(`install`, ``), icon: `box` as const, label: t(`needs.grants.installs`) }] : []),
         // A host guard card's "Allow <secret> anywhere in this conversation".
-        ...conversation.secrets.map((what) => ({ grant: at(`secret`, what), icon: `key` as const, label: t(`needs.grants.secret`, { what }), wide: true })),
+        ...conversation.secrets.map((what) => ({
+            grant: at(`secret`, what),
+            icon: `key` as const,
+            label: t(`needs.grants.secret`, { what }),
+            wide: true,
+        })),
         // A credential gateway card's "Allow requests like this with <name> in this conversation", in the card's words.
         // The rule's identity alone does not say whose rule it is, so the take-back names the capability too.
         ...conversation.rules.map((pass) => ({
@@ -75,7 +90,10 @@ const ownerItemOf = (grant: OwnerGrant): Item => {
             grant: { kind: grant.kind, what: grant.line },
             icon: `shield`,
             label: t(`needs.grants.commandPolicy`, { what: grant.line }),
-            note: grant.by === undefined ? timeAgo(grant.at, { days: true }) : t(`needs.grants.allowedBy`, { who: whoOf(grant.by), when: timeAgo(grant.at, { days: true }) }),
+            note:
+                grant.by === undefined
+                    ? timeAgo(grant.at, { days: true })
+                    : t(`needs.grants.allowedBy`, { who: whoOf(grant.by), when: timeAgo(grant.at, { days: true }) }),
         };
     }
     if (grant.kind === `hook-set`) {
@@ -90,7 +108,10 @@ const ownerItemOf = (grant: OwnerGrant): Item => {
         grant: { kind: grant.kind, what: grant.id },
         icon: `box`,
         label: t(`needs.grants.extension`, { what: grant.id }),
-        note: [grant.powers.length === 0 ? `` : t(`needs.grants.extensionPowers`, { what: grant.powers.join(`; `) }), timeAgo(grant.at, { days: true })]
+        note: [
+            grant.powers.length === 0 ? `` : t(`needs.grants.extensionPowers`, { what: grant.powers.join(`; `) }),
+            timeAgo(grant.at, { days: true }),
+        ]
             .filter((part) => part !== ``)
             .join(` · `),
     };
@@ -104,7 +125,10 @@ const unreadableWhat = computed(() => unreadable.value.map((kind) => t(`needs.gr
 
 // Where the conversation stands, which decides whether any of this can still be used: a live one uses it on its next
 // turn, an archived one only if somebody brings it back, and one that is on neither list cannot be opened from here.
-type Standing = { readonly kind: `live`; readonly status: string } | { readonly kind: `archived`; readonly at: number | undefined } | { readonly kind: `unknown` };
+type Standing =
+    | { readonly kind: `live`; readonly status: string }
+    | { readonly kind: `archived`; readonly at: number | undefined }
+    | { readonly kind: `unknown` };
 
 const standingOf = (conversationId: string): Standing => {
     const agent = agentById(conversationId);
@@ -120,9 +144,7 @@ const standingOf = (conversationId: string): Standing => {
 // then who last allowed something here and when.
 const lineOf = (conversation: StandingConversation, standing: Standing): string | undefined => {
     if (standing.kind === `archived`) {
-        return standing.at === undefined
-            ? t(`needs.grants.archived`)
-            : t(`needs.grants.archivedAt`, { when: timeAgo(standing.at, { days: true }) });
+        return standing.at === undefined ? t(`needs.grants.archived`) : t(`needs.grants.archivedAt`, { when: timeAgo(standing.at, { days: true }) });
     }
     if (standing.kind === `unknown`) {
         // Still being looked up in the archive, or the lookup could not say: nothing is claimed either way.
@@ -170,7 +192,9 @@ watch(
 // is drawn again, and a refusal is still said there. The newest refusal is the one under the list.
 const ops = useOperations(`needs/grants`);
 const keyOf = (grant: GrantRevoke): string =>
-    `conversationId` in grant ? `${grant.conversationId}/${grant.kind}/${grant.capability ?? ``}/${grant.what}` : `everywhere/${grant.kind}/${grant.what}`;
+    `conversationId` in grant
+        ? `${grant.conversationId}/${grant.kind}/${grant.capability ?? ``}/${grant.what}`
+        : `everywhere/${grant.kind}/${grant.what}`;
 const allKey = (conversationId: string): string => `${conversationId}/*`;
 const allBusy = (conversationId: string): boolean => ops.at(allKey(conversationId))?.state === `running`;
 const busyOn = (grant: GrantRevoke): boolean =>
@@ -212,17 +236,14 @@ const pageOf = (conversationId: string): string => here(page.agent(conversationI
     <div class="flex flex-col gap-6">
         <!-- Draws nothing while nothing stands, as the other machine doors do. The yeses that name no conversation come first:
              each reaches every conversation at once. -->
-        <RowGroup
-            v-if="ownerItems.length > 0 || unreadable.length > 0"
-            :label="t(`needs.grants.ownerWideTitle`)"
-        >
+        <RowGroup v-if="ownerItems.length > 0 || unreadable.length > 0" :label="t(`needs.grants.ownerWideTitle`)">
             <!-- When a revoke takes effect is how the list works, not news about it, so it sits behind the (i). -->
             <template #info>
-                <InfoHint :label="t(`sandbox.dataProtection.about`, { name: t(`needs.grants.ownerWideTitle`) })">
-                    <span class="block text-xs text-content">{{ t(`needs.grants.ownerWideWhen`) }}</span>
-                </InfoHint>
+                <SandboxGrantsExplainer />
             </template>
-            <RowNote v-if="unreadable.length > 0" variant="block"><Notice tone="warning" size="sm">{{ t(`needs.grants.unreadable`, { what: unreadableWhat }) }}</Notice></RowNote>
+            <RowNote v-if="unreadable.length > 0" variant="block"
+                ><Notice tone="warning" size="sm">{{ t(`needs.grants.unreadable`, { what: unreadableWhat }) }}</Notice></RowNote
+            >
             <Row v-for="item in ownerItems" :key="keyOf(item.grant)" :icon="item.icon" :description="item.note" indent>
                 <template #title>
                     <span class="break-words">{{ item.label }}</span>
@@ -241,24 +262,22 @@ const pageOf = (conversationId: string): string => here(page.agent(conversationI
         </RowGroup>
         <RowGroup v-if="rows.length > 0" :label="t(`needs.grants.title`)">
             <template #info>
-                <InfoHint :label="t(`sandbox.dataProtection.about`, { name: t(`needs.grants.title`) })">
-                    <span class="block text-xs text-content">{{ t(`needs.grants.when`) }}</span>
-                </InfoHint>
+                <ConversationGrantsExplainer />
             </template>
-            <Row
-                v-for="row in rows"
-                :key="row.conversation.conversationId"
-                icon="comments"
-                :description="row.line"
-                indent
-            >
+            <Row v-for="row in rows" :key="row.conversation.conversationId" icon="comments" :description="row.line" indent>
                 <!-- An archived conversation's name steps back, since nothing under it is in use; its Revoke presses do not,
                      since clearing what it still holds is the one thing left to do about it. -->
                 <template #title>
                     <span :class="row.standing.kind === `archived` ? `text-muted` : ``">{{ row.title }}</span>
                 </template>
                 <template #control>
-                    <Button v-if="row.standing.kind !== `unknown`" size="small" tier="quiet" :as="RouterLink" :to="pageOf(row.conversation.conversationId)">
+                    <Button
+                        v-if="row.standing.kind !== `unknown`"
+                        size="small"
+                        tier="quiet"
+                        :as="RouterLink"
+                        :to="pageOf(row.conversation.conversationId)"
+                    >
                         {{ t(`ui.action.open`) }}
                         <Icon name="arrow-up-right" class="text-2xs" />
                     </Button>

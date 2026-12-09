@@ -258,23 +258,44 @@
             "v3": {
                 "label": "Earlier v3 author ({count}) | Earlier v3 author ({count})",
                 "title": "The intentic-network/3 author",
-                "note": "What this sandbox published as its intentic-network/3 author before it moved to intentic-network/4. It stays readable; nothing new is written to it.",
                 "author": "Its intentic-network/3 author id: {author}"
             },
             "v2": {
                 "label": "Earlier v2 log ({count}) | Earlier v2 log ({count})",
-                "title": "The intentic-network/2 log",
-                "note": "What this sandbox published before it moved to intentic-network/3. It stays readable; nothing new is written to it."
+                "title": "The intentic-network/2 log"
             },
             "v1": {
                 "label": "Earlier v1 log ({count}) | Earlier v1 log ({count})",
-                "title": "The intentic-network/1 log",
-                "note": "What this sandbox published before it moved to intentic-network/2. It stays readable and verifiable, and an entry can still be withdrawn; nothing new is written to it."
+                "title": "The intentic-network/1 log"
+            },
+            "explainer": {
+                "thisLog": "this log",
+                "thisAuthor": "this author",
+                "now": "now",
+                "still": "Still",
+                "noLonger": "No longer",
+                "listed": "Listed here",
+                "served": "Served to readers",
+                "servedVerifiable": "Served, verifiable",
+                "withdraw": "Withdraw an entry",
+                "write": "New posts"
             }
         },
         "shelters": {
             "label": "Shelters",
-            "note": "Where what this author publishes is pushed, so it can be read while this sandbox sleeps, and where what it is sent waits until it wakes. Naming them writes the author's profile, which goes to Approvals first.",
+            "explainer": {
+                "title": "Readable while this sandbox sleeps",
+                "others": "Others",
+                "posts": "Posts",
+                "held": "Held",
+                "read": "Read",
+                "onWake": "On wake",
+                "waits": "Waits",
+                "sent": "Sent",
+                "naming": "Naming them",
+                "profile": "Profile",
+                "approvals": "Approvals"
+            },
             "holds": "holds {held} of {known}",
             "notPushed": "not pushed yet",
             "pushed": "pushed {when}",
@@ -351,7 +372,17 @@
     },
     "roles": {
         "title": "Roles for others",
-        "intro": "A holder keeps and serves other authors' envelopes. Each role is off until you turn it on, and any of them can be on at once. A shelter should be a sandbox that stays awake.",
+        "explainer": {
+            "title": "Keep and serve other authors' envelopes",
+            "thisSandbox": "This sandbox",
+            "shelterFrom": "Authors you admit",
+            "shelterGives": "Read while they sleep",
+            "registryFrom": "Authors, from any holder",
+            "guideFrom": "Holders' catalogs",
+            "guideGives": "Who holds what",
+            "switches": "Each off until you turn it on; any mix at once",
+            "awake": "A shelter should stay awake"
+        },
         "catalog": "Signed catalog",
         "never": "not yet",
         "failedCheck": "failed a spot check",

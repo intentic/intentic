@@ -2,7 +2,7 @@
 import { fenceCovers } from "@intentic/sandbox-contract/policy/fence-paths";
 import { roleHome } from "@intentic/sandbox-contract/policy/role-home";
 import type { AccessProfileEntry } from "@intentic/sandbox-contract/schemas/access-profiles";
-import { InfoHint, Notice, type NoticeModel, Picker, SectionHeader, ui } from "@intentic/ui";
+import { Notice, type NoticeModel, Picker, SectionHeader, ui } from "@intentic/ui";
 import { noticeFrom } from "@intentic/ui/async";
 import { useT } from "@intentic/ui/i18n";
 import { computed, ref } from "vue";
@@ -12,6 +12,7 @@ import { roleBoundsWords } from "../../../models/sandbox/roles/roleBounds";
 import { useAccessProfiles } from "../../../models/sandbox/access/useAccessProfiles";
 import { useAreas } from "../../../models/sandbox/access/useAreas";
 import FolderPicker from "../devices/FolderPicker.vue";
+import RoleAccessExplainer from "./RoleAccessExplainer.vue";
 
 // A role's Access tab: where a conversation wearing it opens, and the access profile that holds it. What a role may
 // reach is never written on the card (which sits in the workspace, where a conversation could edit it): it is the
@@ -88,9 +89,7 @@ const pick = async (id: string | undefined): Promise<void> => {
         <div class="flex flex-col gap-2">
             <SectionHeader :label="t(`sandbox.roleAccess.heldTo`)">
                 <template #info>
-                    <InfoHint :label="t(`sandbox.dataProtection.about`, { name: t(`sandbox.roleAccess.heldTo`) })">
-                        <span class="block text-xs text-content">{{ t(`sandbox.roleAccess.intro`) }}</span>
-                    </InfoHint>
+                    <RoleAccessExplainer />
                 </template>
             </SectionHeader>
             <!-- Read where the profiles cannot be: someone below Full access without People & access. -->
@@ -116,7 +115,9 @@ const pick = async (id: string | undefined): Promise<void> => {
                     />
                 </label>
                 <p v-else class="m-0 text-xs text-subtle">{{ t(`sandbox.roleAccess.readOnly`) }}</p>
-                <RouterLink :to="accessPath(`profiles`)" :class="ui.textButton({ tone: `quiet` })">{{ t(`sandbox.roleAccess.editProfiles`) }}</RouterLink>
+                <RouterLink :to="accessPath(`profiles`)" :class="ui.textButton({ tone: `quiet` })">{{
+                    t(`sandbox.roleAccess.editProfiles`)
+                }}</RouterLink>
             </template>
             <Notice v-if="failure !== undefined" :of="failure" />
         </div>

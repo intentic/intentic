@@ -1,8 +1,9 @@
 <script setup lang="ts">
+import LinkedSandboxesExplainer from "./explainers/LinkedSandboxesExplainer.vue";
 import ServicePicker from "./profiles/ServicePicker.vue";
 import { useServices } from "./profiles/useServices";
 import type { InboundLinkSummary, InboundLinkTermsUpdate, LinkRequest, LinkTerms } from "@intentic/sandbox-contract/schemas/links";
-import { Button, CopyButton, InfoHint, Notice, Picker, type PickerOption, Row, RowGroup, RowNote, StatusBadge, ui } from "@intentic/ui";
+import { Button, CopyButton, Notice, Picker, type PickerOption, Row, RowGroup, RowNote, StatusBadge, ui } from "@intentic/ui";
 import { noticeFrom } from "@intentic/ui/async";
 import { timeAgo } from "@intentic/ui/format";
 import { useT } from "@intentic/ui/i18n";
@@ -80,7 +81,9 @@ const stopScroll = watch(
 // what it allowed is that contact's grants, and its tasks wait on the contact, all on the Messages tab, which a note
 // under the rows points at.
 const replaced = shallowRef<Readonly<Record<string, InboundLinkSummary>>>({});
-const shown = computed<readonly InboundLinkSummary[]>(() => links.value.filter((link) => link.upgraded === undefined).map((link) => replaced.value[link.id] ?? link));
+const shown = computed<readonly InboundLinkSummary[]>(() =>
+    links.value.filter((link) => link.upgraded === undefined).map((link) => replaced.value[link.id] ?? link),
+);
 const becameContacts = computed(() => links.value.length - shown.value.length);
 const contactsHref = computed(() => messagesPath());
 const rowNotice = shallowRef<ReturnType<typeof noticeFrom>>();
@@ -109,7 +112,13 @@ const taskTermsLine = (terms: LinkTerms): string =>
         terms.actsAs === undefined
             ? t(`sandbox.linkedSandboxes.wearsNothing`)
             : t(`sandbox.linkedSandboxes.wears`, { role: roleName(terms.actsAs) ?? `` }),
-        ...(servicesAvailable.value ? [t(`sandbox.accessServices.runsAsValue`, { name: terms.runAs === undefined ? t(`sandbox.accessServices.owner`) : serviceName(terms.runAs) })] : []),
+        ...(servicesAvailable.value
+            ? [
+                  t(`sandbox.accessServices.runsAsValue`, {
+                      name: terms.runAs === undefined ? t(`sandbox.accessServices.owner`) : serviceName(terms.runAs),
+                  }),
+              ]
+            : []),
         terms.approve ? t(`sandbox.linkedSandboxes.eachWaits`) : t(`sandbox.linkedSandboxes.startsAtOnce`),
         t(`sandbox.linkedSandboxes.perHour`, { count: terms.turnsPerHour }),
     ].join(` · `);
@@ -224,14 +233,9 @@ const address = computed(() => daemonUrl.value ?? ``);
 
 <template>
     <section v-if="canShip" :id="LINKED_SANDBOXES_ANCHOR" ref="section" class="scroll-mt-4">
-        <RowGroup
-            data-setting="access-linked-sandboxes"
-            :label="t(`sandbox.linkedSandboxes.title`)"
-        >
+        <RowGroup data-setting="access-linked-sandboxes" :label="t(`sandbox.linkedSandboxes.title`)">
             <template #info>
-                <InfoHint :label="t(`sandbox.dataProtection.about`, { name: t(`sandbox.linkedSandboxes.title`) })">
-                    <span class="block text-xs text-content">{{ t(`sandbox.linkedSandboxes.explain`) }}</span>
-                </InfoHint>
+                <LinkedSandboxesExplainer />
             </template>
             <template #actions>
                 <Button v-if="!creating" :label="t(`sandbox.linkedSandboxes.newLink`)" size="small" tier="boring" @click="startCreate">
@@ -355,7 +359,11 @@ const address = computed(() => daemonUrl.value ?? ``);
                             />
                             <ServicePicker :model-value="draft.runAs" @update:model-value="write(link, { runAs: $event })" />
                             <label class="flex items-center gap-2 text-sm text-content">
-                                <ToggleSwitch :model-value="draft.approve" class="ui-switch-sm" @update:model-value="write(link, { approve: $event })" />
+                                <ToggleSwitch
+                                    :model-value="draft.approve"
+                                    class="ui-switch-sm"
+                                    @update:model-value="write(link, { approve: $event })"
+                                />
                                 {{ t(`sandbox.linkedSandboxes.askMeFirst`) }}
                             </label>
                             <label class="flex items-center gap-2 text-sm text-content">
@@ -374,7 +382,11 @@ const address = computed(() => daemonUrl.value ?? ``);
                         <!-- Not a task term: what the other sandbox may read here without asking for a turn, said in full under its switch. -->
                         <label class="flex flex-col gap-0.5">
                             <span class="flex items-center gap-2 text-sm text-content">
-                                <ToggleSwitch :model-value="draft.records" class="ui-switch-sm" @update:model-value="write(link, { records: $event })" />
+                                <ToggleSwitch
+                                    :model-value="draft.records"
+                                    class="ui-switch-sm"
+                                    @update:model-value="write(link, { records: $event })"
+                                />
                                 {{ t(`sandbox.linkedSandboxes.shareRecords`) }}
                             </span>
                             <span class="text-2xs text-subtle">{{ t(`sandbox.linkedSandboxes.shareRecordsHint`) }}</span>
@@ -382,7 +394,11 @@ const address = computed(() => daemonUrl.value ?? ``);
                         <!-- Not a task term either: what the other sandbox may do here as this sandbox's owner's own terminal would, said in full under its switch. -->
                         <label class="flex flex-col gap-0.5">
                             <span class="flex items-center gap-2 text-sm text-content">
-                                <ToggleSwitch :model-value="draft.operate" class="ui-switch-sm" @update:model-value="write(link, { operate: $event })" />
+                                <ToggleSwitch
+                                    :model-value="draft.operate"
+                                    class="ui-switch-sm"
+                                    @update:model-value="write(link, { operate: $event })"
+                                />
                                 {{ t(`sandbox.linkedSandboxes.operate`) }}
                             </span>
                             <span class="text-2xs text-subtle">{{ t(`sandbox.linkedSandboxes.operateHint`) }}</span>
@@ -395,13 +411,17 @@ const address = computed(() => daemonUrl.value ?? ``);
             <RowNote v-if="becameContacts > 0" icon="users" data-became-contacts>
                 <span class="flex flex-wrap items-center gap-x-3 gap-y-1">
                     <span>{{ t(`sandbox.linkedSandboxes.becameContacts`, { count: becameContacts }, becameContacts) }}</span>
-                    <RouterLink :to="contactsHref" :class="ui.textButton({ size: `xs`, flush: true })">{{ t(`sandbox.linkedSandboxes.openContacts`) }}</RouterLink>
+                    <RouterLink :to="contactsHref" :class="ui.textButton({ size: `xs`, flush: true })">{{
+                        t(`sandbox.linkedSandboxes.openContacts`)
+                    }}</RouterLink>
                 </span>
             </RowNote>
             <!-- An answer on a link's row that was refused (new terms, a task let through or declined), under the rows. -->
             <RowNote v-if="rowNotice" variant="block"><Notice :of="rowNotice" /></RowNote>
             <!-- No link, and none being made: how one is usually made, so the empty card is not a blank. -->
-            <RowNote v-if="shown.length === 0 && becameContacts === 0 && !creating && !minted" variant="empty">{{ t(`sandbox.linkedSandboxes.empty`) }}</RowNote>
+            <RowNote v-if="shown.length === 0 && becameContacts === 0 && !creating && !minted" variant="empty">{{
+                t(`sandbox.linkedSandboxes.empty`)
+            }}</RowNote>
         </RowGroup>
     </section>
 </template>

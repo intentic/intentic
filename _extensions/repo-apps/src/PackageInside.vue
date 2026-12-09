@@ -1,8 +1,9 @@
 <script setup lang="ts">
 import type { PackageUnit, PackageUnitEdge, WorkspacePackage } from "@intentic/sandbox-contract/schemas/workspace/workspace-graph";
-import { Await, Card, InfoHint, Notice, noticeOf, RowGroup, RowNote, Row, StatStrip, ui } from "@intentic/extension-ui";
+import { Await, Card, Notice, noticeOf, RowGroup, RowNote, Row, StatStrip, ui } from "@intentic/extension-ui";
 import { computed, ref, toRef, watch } from "vue";
 import { isUpward, stackOf, unitLinks } from "./layerModel";
+import UpwardExplainer from "./UpwardExplainer.vue";
 import { usePackageModules } from "./useWorkspaceGraph";
 import { t } from "./i18n.js";
 
@@ -135,7 +136,10 @@ const imprint = computed(() => `repo-apps.package-inside:${props.repo}/${props.n
                                 <span class="text-2xs text-subtle">{{ unit.modules }}</span>
                                 <span
                                     class="absolute inset-x-0 bottom-0 h-0.5"
-                                    :style="{ width: `${Math.max(6, Math.round((100 * unit.modules) / largest))}%`, background: `var(--color-series-2)` }"
+                                    :style="{
+                                        width: `${Math.max(6, Math.round((100 * unit.modules) / largest))}%`,
+                                        background: `var(--color-series-2)`,
+                                    }"
                                 ></span>
                             </button>
                         </div>
@@ -143,11 +147,7 @@ const imprint = computed(() => `repo-apps.package-inside:${props.repo}/${props.n
                 </div>
 
                 <div v-if="links && picked" class="mt-4 flex flex-wrap gap-3">
-                    <RowGroup
-                        density="dense"
-                        class="min-w-72 flex-1"
-                        :label="t(`dependenciesView.inside.imports`, { unit: picked })"
-                    >
+                    <RowGroup density="dense" class="min-w-72 flex-1" :label="t(`dependenciesView.inside.imports`, { unit: picked })">
                         <Row
                             v-for="edge in links.out"
                             :key="edge.to"
@@ -162,11 +162,7 @@ const imprint = computed(() => `repo-apps.package-inside:${props.repo}/${props.n
                             </template>
                         </Row>
                     </RowGroup>
-                    <RowGroup
-                        density="dense"
-                        class="min-w-72 flex-1"
-                        :label="t(`dependenciesView.inside.importedBy`, { unit: picked })"
-                    >
+                    <RowGroup density="dense" class="min-w-72 flex-1" :label="t(`dependenciesView.inside.importedBy`, { unit: picked })">
                         <Row
                             v-for="edge in links.in"
                             :key="edge.from"
@@ -184,16 +180,8 @@ const imprint = computed(() => `repo-apps.package-inside:${props.repo}/${props.n
                 </div>
 
                 <section class="mt-6 flex flex-col gap-4">
-                    <RowGroup
-                        density="dense"
-                        v-if="stack.upward.length > 0"
-                        :label="t(`dependenciesView.inside.upward`)"
-                    >
-                        <template #info>
-                            <InfoHint :label="t(`dependenciesView.inside.upward`)">
-                                <span class="block text-xs text-content">{{ t(`dependenciesView.inside.upwardCaption`) }}</span>
-                            </InfoHint>
-                        </template>
+                    <RowGroup density="dense" v-if="stack.upward.length > 0" :label="t(`dependenciesView.inside.upward`)">
+                        <template #info><UpwardExplainer /></template>
                         <Row
                             v-for="edge in stack.upward"
                             :key="`${edge.from}>${edge.to}`"

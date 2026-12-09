@@ -134,7 +134,6 @@
             "imports": "{unit} imports",
             "importedBy": "Imported by",
             "upward": "Imports that reach up a layer",
-            "upwardCaption": "The package's boundary check refuses these unless they are on its baseline.",
             "cycle": "Cycle {n}",
             "unplaced": "No layer places: {units}. Add them to layers.json.",
             "declareHint": "Add a layers.json next to this package's package.json to name its layers. Then this view shows any import that goes against them.",
@@ -144,6 +143,16 @@
                 "imports": "Imports between them",
                 "upward": "Reaching up",
                 "cycles": "Cycles"
+            },
+            "explainer": {
+                "title": "Imports point down, not up",
+                "higher": "higher",
+                "lower": "lower",
+                "importer": "imports from here",
+                "refused": "refused",
+                "onBaseline": "on its baseline",
+                "allowed": "allowed",
+                "sample": "Sample layers."
             }
         }
     },

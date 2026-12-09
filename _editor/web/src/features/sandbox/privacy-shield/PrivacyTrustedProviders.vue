@@ -1,12 +1,13 @@
 <script setup lang="ts">
 import { endpointProvider, TRIAL_ENDPOINT_ID } from "@intentic/sandbox-contract/models/agent-catalog";
 import type { PrivacyProvider, PrivacyShieldPolicy } from "@intentic/sandbox-contract/schemas/privacy";
-import { Button, InfoHint, Notice, type NoticeModel, Row, RowGroup, RowNote, StatusBadge, type StatusVariant } from "@intentic/ui";
+import { Button, Notice, type NoticeModel, Row, RowGroup, RowNote, StatusBadge, type StatusVariant } from "@intentic/ui";
 import { useT } from "@intentic/ui/i18n";
 import ToggleSwitch from "primevue/toggleswitch";
 import { computed } from "vue";
 import { type ProviderReceives, providerReceives, providerTrusted, withTrusted } from "./privacyShield";
 import PrivacyProviderMark from "./PrivacyProviderMark.vue";
+import TrustedProvidersExplainer from "./TrustedProvidersExplainer.vue";
 
 // Who may read personal data as it is: each provider by its own mark, what it is sent under the policy in force said
 // beside the switch that changes it, and a line on why only where its case is not the plain one (a model on this
@@ -67,9 +68,7 @@ const conversationGrants = computed(() => policy?.conversations.length ?? 0);
 <template>
     <RowGroup :label="t(`sandbox.agentPrivacyShield.trustedProviders`)">
         <template #info>
-            <InfoHint :label="t(`sandbox.dataProtection.about`, { name: t(`sandbox.agentPrivacyShield.trustedProviders`) })">
-                <span class="block text-xs text-content">{{ t(`sandbox.agentPrivacyShield.trustedIntro`) }}</span>
-            </InfoHint>
+            <TrustedProvidersExplainer />
         </template>
         <RowNote v-if="providers.length === 0" variant="empty">{{ t(`sandbox.agentPrivacyShield.noProviders`) }}</RowNote>
 

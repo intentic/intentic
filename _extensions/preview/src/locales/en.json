@@ -50,9 +50,7 @@
         "shareLivePreview": "Share this live preview"
     },
     "sharedConversations": {
-        "chatsYouvePublished": "Chats you've published",
         "copyLink": "Copy link",
-        "eachReadOnlyPage": "Each of these is a read-only page anyone with the link can open: no sign-in. It shows the conversation as it was when you shared it, so anything said since stays private until you press",
         "hoursAgo": "{n}h ago",
         "linkStaysSame": "Same link",
         "messagesOnly": "messages only",
@@ -64,7 +62,16 @@
         "stopSharing": "Stop sharing",
         "summary": "shared {when} · {count} message · {detail} | shared {when} · {count} messages · {detail}",
         "update": "Update",
-        "withAgentWork": "with the agent's work"
+        "withAgentWork": "with the agent's work",
+        "explainer": {
+            "title": "Strangers see it as it was",
+            "anyone": "Anyone with the link",
+            "shared": "Shared",
+            "private": "Private",
+            "readOnly": "Read-only, no sign-in",
+            "sameLink": "Update keeps the same link",
+            "shareFrom": "Share a chat from its right-click menu in the chat list."
+        }
     },
     "common": {
         "actionFailed": "The action failed.",

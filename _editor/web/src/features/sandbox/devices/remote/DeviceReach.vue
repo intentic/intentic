@@ -1,7 +1,7 @@
 <script setup lang="ts">
 import { errorMessage } from "@intentic/base/errors";
 import { REACH_CHECK, type ReachCheck, type ReachFixResult } from "@intentic/sandbox-contract/schemas/host-reach";
-import { Button, ConfirmDialog, CopyButton, DisclosureRow, InfoHint, type NoticeModel, Row, RowGroup, RowNote, type Tip, ui } from "@intentic/ui";
+import { Button, ConfirmDialog, CopyButton, DisclosureRow, type NoticeModel, Row, RowGroup, RowNote, type Tip, ui } from "@intentic/ui";
 import { useT } from "@intentic/ui/i18n";
 import { computed, ref, useId, watch } from "vue";
 import { useSandboxScope } from "../../../../client/sandbox/scope/useSandboxScope";
@@ -21,6 +21,7 @@ import { useOperation } from "../../../../workbench/operations/operations";
 import AgentRunStrip from "../health/AgentRunStrip.vue";
 import { agentRunLive } from "../runners/agentRun";
 import type { DeviceOps } from "../runners/deviceOps";
+import ReachExplainer from "./ReachExplainer.vue";
 import ReachStateMark from "./ReachStateMark.vue";
 import RemoteServiceRow from "./RemoteServiceRow.vue";
 
@@ -145,7 +146,10 @@ const fixTip = (row: ReachRow): Tip | undefined => {
     const admin = !serviceReady.value && reachNeedsAdmin([row.check]);
     const driver = row.check.fix === `driver`;
     return admin || driver
-        ? { title: admin ? t(`sandbox.deviceReach.needsAdmin`) : t(`sandbox.deviceReach.fix`), note: driver ? t(`sandbox.deviceReach.driverNote`) : undefined }
+        ? {
+              title: admin ? t(`sandbox.deviceReach.needsAdmin`) : t(`sandbox.deviceReach.fix`),
+              note: driver ? t(`sandbox.deviceReach.driverNote`) : undefined,
+          }
         : undefined;
 };
 
@@ -157,7 +161,7 @@ const rowWorking = ({ check }: ReachRow): boolean =>
 <template>
     <div v-if="side && rows.length" :id="REACH_SECTION" tabindex="-1" class="scroll-mt-4">
         <RowGroup :label="t(`sandbox.deviceReach.title`)">
-            <template #info><InfoHint :label="t(`sandbox.deviceReach.info`)" /></template>
+            <template #info><ReachExplainer :label="t(`sandbox.dataProtection.about`, { name: t(`sandbox.deviceReach.title`) })" /></template>
             <template v-if="allowed && batch.length" #actions>
                 <Button size="small" tier="accent" :label="t(`sandbox.deviceReach.fixAll`)" :disabled="busy" @click="start(batch)" />
             </template>

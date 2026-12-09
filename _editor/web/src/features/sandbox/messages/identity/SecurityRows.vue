@@ -1,6 +1,6 @@
 <script setup lang="ts">
 import type { S2sMe } from "@intentic/sandbox-contract/schemas/s2s";
-import { Button, ConfirmDialog, InfoHint, Notice, Row, RowGroup, RowNote } from "@intentic/ui";
+import { Button, ConfirmDialog, Notice, Row, RowGroup, RowNote } from "@intentic/ui";
 import { formatDate } from "@intentic/ui/format";
 import { useT } from "@intentic/ui/i18n";
 import { computed, ref } from "vue";
@@ -9,6 +9,7 @@ import Fingerprint from "../../../../parts/messages/Fingerprint.vue";
 import { useMessagesApi } from "../../../../models/messages/messagesApi";
 import RecoveryKey from "./RecoveryKey.vue";
 import { useIdentityWrite } from "./useIdentityWrite";
+import SecurityExplainer from "./SecurityExplainer.vue";
 
 // SECURITY: the key every message to and from this sandbox is signed and sealed with, and the recovery key that brings
 // it back. The key reads as when it was made; its fingerprint, which a person compares aloud only when someone adds this
@@ -38,9 +39,7 @@ const rotate = async (): Promise<void> => {
 <template>
     <RowGroup :label="t(`sandbox.messages.security.title`)" data-security>
         <template #info>
-            <InfoHint :label="t(`sandbox.messages.security.about`)">
-                <span class="block text-xs text-content">{{ t(`sandbox.messages.security.aboutBody`) }}</span>
-            </InfoHint>
+            <SecurityExplainer />
         </template>
 
         <Row :title="t(`sandbox.messages.identity.key`)" :description="made" data-key>

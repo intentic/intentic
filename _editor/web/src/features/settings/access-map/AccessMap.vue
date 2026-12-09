@@ -1,10 +1,11 @@
 <script setup lang="ts">
-import { Button, Icon, InfoHint, SegmentedControl, useNarrow } from "@intentic/ui";
+import { Button, Icon, SegmentedControl, useNarrow } from "@intentic/ui";
 import { useNow } from "@intentic/ui/async";
 import { useT } from "@intentic/ui/i18n";
 import { settingKey, storedValue, storeValue } from "@intentic/ui/storage";
 import { computed, onBeforeUnmount, onMounted, ref, shallowRef, watch } from "vue";
 import { useAuth } from "../../../client/auth/useAuth";
+import AccessMapExplainer from "./AccessMapExplainer.vue";
 import AccessMapExposures from "./AccessMapExposures.vue";
 import AccessMapList from "./AccessMapList.vue";
 import AccessMapStage from "./AccessMapStage.vue";
@@ -152,9 +153,7 @@ const look = {
                         <span class="text-content">{{ tally.join(` · `) }}</span>
                         <template v-if="freshness !== ``"> · {{ freshness }}</template>
                     </span>
-                    <InfoHint class="mr-1.5 shrink-0" :label="t(`settings.explainers.about`, { name: t(`settings.section.access`) })">
-                        <span class="block text-xs text-content">{{ t(`settings.accessMap.intro`) }}</span>
-                    </InfoHint>
+                    <AccessMapExplainer class="mr-1.5 shrink-0" />
                 </p>
             </div>
             <div class="flex shrink-0 items-center gap-2">

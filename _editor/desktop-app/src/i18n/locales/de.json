@@ -352,12 +352,6 @@
     "background": {
         "title": "Läuft im Hintergrund",
         "about": "Über den Betrieb im Hintergrund",
-        "info": {
-            "headline": "Die Intentic-Engine führt die Sandboxes auf diesem Computer in WSL aus. Hier legen Sie fest, wann sie läuft.",
-            "vmmem": "Der Task-Manager zeigt den Arbeitsspeicher von WSL als VmmemWSL.",
-            "stop": "„Jetzt stoppen“ hält sie gestoppt, bis Sie sie wieder starten, egal was bei „Weiterlaufen“ steht.",
-            "tray": "Dieselbe Einstellung finden Sie im Menü im Infobereich."
-        },
         "keepRunning": "Weiterlaufen",
         "mode": {
             "always": "Immer",
@@ -411,7 +405,14 @@
             "start": "Nicht gestartet: {reason}"
         },
         "startupOff": "Intentic ist in den Autostart-Apps von Windows ausgeschaltet und startet daher nicht bei der Anmeldung.",
-        "switchBackOn": "Wieder einschalten"
+        "switchBackOn": "Wieder einschalten",
+        "explainer": {
+            "title": "Sie legen fest, wann die Engine unter Ihren Sandboxes läuft",
+            "sandbox": "Sandbox",
+            "engine": "Intentic-Engine",
+            "outranks": "„Jetzt stoppen“ gilt, bis Sie wieder starten",
+            "tray": "Dieselbe Einstellung finden Sie im Menü im Infobereich."
+        }
     },
     "os": {
         "title": "Dieses System",

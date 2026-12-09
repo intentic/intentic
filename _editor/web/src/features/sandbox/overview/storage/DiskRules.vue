@@ -1,9 +1,10 @@
 <script setup lang="ts">
-import { InfoHint, Notice, Picker, type PickerOption, Row } from "@intentic/ui";
+import { Notice, Picker, type PickerOption, Row } from "@intentic/ui";
 import { formatPercent } from "@intentic/ui/format";
 import { useT } from "@intentic/ui/i18n";
 import { computed } from "vue";
 import { useSandboxSettings } from "../../../../models/sandbox/useSandboxSettings";
+import DiskRulesExplainer from "./DiskRulesExplainer.vue";
 
 // What keeps the disk from filling by itself, said as the rules it follows and changed where they are read
 // (2026-11-24, from Agent settings' Disk space group): when an idle conversation's build output goes, how short the
@@ -37,12 +38,10 @@ const INCREMENTAL = computed<readonly PickerOption<`on` | `off`>[]>(() => [
         <template #title>
             <span class="inline-flex items-center gap-1.5">
                 {{ t(`sandbox.diskRules.title`) }}
-                <InfoHint :label="t(`sandbox.dataProtection.about`, { name: t(`sandbox.diskRules.title`) })">
-                    <span class="flex flex-col gap-2 text-xs text-content">
-                        <span>{{ t(`sandbox.agentDiskSpace.buildOutputIdleNote`) }}</span>
-                        <span>{{ t(`sandbox.agentDiskSpace.reapBelowNote`) }}</span>
-                    </span>
-                </InfoHint>
+                <DiskRulesExplainer
+                    :label="t(`sandbox.dataProtection.about`, { name: t(`sandbox.diskRules.title`) })"
+                    :reap-below="settings?.diskReapBelowPercent ?? 15"
+                />
             </span>
         </template>
         <template #below>
@@ -97,7 +96,9 @@ const INCREMENTAL = computed<readonly PickerOption<`on` | `off`>[]>(() => [
                             :aria-label="t(`sandbox.agentDiskSpace.rustIncrementalOff`)"
                             :header="t(`sandbox.agentDiskSpace.rustIncrementalOff`)"
                             data-disk-rule="rustIncrementalOff"
-                            @update:model-value="(incremental?: `on` | `off`) => incremental !== undefined && patch({ rustIncrementalOff: incremental === `off` })"
+                            @update:model-value="
+                                (incremental?: `on` | `off`) => incremental !== undefined && patch({ rustIncrementalOff: incremental === `off` })
+                            "
                         />
                     </template>
                 </i18n-t>

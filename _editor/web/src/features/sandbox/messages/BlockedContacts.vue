@@ -1,5 +1,5 @@
 <script setup lang="ts">
-import { Avatar, Button, InfoHint, Notice, Row, RowGroup, RowNote } from "@intentic/ui";
+import { Avatar, Button, Notice, Row, RowGroup, RowNote } from "@intentic/ui";
 import { noticeFrom } from "@intentic/ui/async";
 import { useT } from "@intentic/ui/i18n";
 import { computed, ref, shallowRef } from "vue";
@@ -7,6 +7,7 @@ import { useMessagesApi } from "../../../models/messages/messagesApi";
 import { sandboxFace } from "../../../models/messages/sandboxFace";
 import { contactSections } from "../../../models/messages/messagesView";
 import { contactsChanged, useContacts } from "../../../models/messages/useMessages";
+import BlockedExplainer from "./BlockedExplainer.vue";
 
 // SETTINGS ▸ MESSAGES ▸ BLOCKED: the sandboxes this one blocked, quietly, each by its face, name and address, to unblock.
 // A blocked sandbox is answered as if accepted and nothing it sends is kept, so it never learns of the block; unblocking
@@ -36,9 +37,7 @@ const unblock = async (id: string): Promise<void> => {
 <template>
     <RowGroup :label="t(`sandbox.messages.contacts.blocked`)" data-blocked>
         <template #info>
-            <InfoHint :label="t(`sandbox.messages.contacts.blocked`)">
-                <span class="block text-xs text-content">{{ t(`sandbox.messages.blocked.about`) }}</span>
-            </InfoHint>
+            <BlockedExplainer />
         </template>
         <template v-if="loaded.state === `ready`">
             <Row v-for="contact in blocked" :key="contact.id" lead="face" :title="contact.name" :description="contact.name === contact.address ? undefined : contact.address">

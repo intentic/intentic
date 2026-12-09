@@ -4,7 +4,6 @@ import {
     Button,
     ConfirmDialog,
     FilterBar,
-    InfoHint,
     Notice,
     type NoticeModel,
     Row,
@@ -22,6 +21,7 @@ import type { CapabilityKind } from "@intentic/sandbox-contract/schemas/capabili
 import { computed, onBeforeUnmount, onMounted, ref, watch } from "vue";
 import { useRoute, useRouter } from "vue-router";
 import LiveLinkRows from "./LiveLinkRows.vue";
+import RelayExplainer from "./kinds/RelayExplainer.vue";
 import { useExtensions } from "../../models/extensions/useExtensions";
 import { useRegistry } from "../extensions/useRegistry";
 import { useDevices } from "../../models/sandbox/devices/useDevices";
@@ -111,7 +111,21 @@ const error = ref<NoticeModel | null>(null);
 
 // Only an answered list can say a tile slug is unknown: a failed read leaves the address where it is.
 const page = useCapabilityRoute({ route, router, entries, capabilities, settled: computed(() => extensionsRead.value.state === `ready`) });
-const { selected, selectedInstances, soleInstance, editing, adding, search, walking, pick, back, openEdit, stopEditing, startAdding, openConnection } = page;
+const {
+    selected,
+    selectedInstances,
+    soleInstance,
+    editing,
+    adding,
+    search,
+    walking,
+    pick,
+    back,
+    openEdit,
+    stopEditing,
+    startAdding,
+    openConnection,
+} = page;
 
 const catalog = useCapabilityCatalog({ entries, capabilities, recommendationFor, scope: page.scope, search, sources, syncOnly, contributionOf });
 const { tiles, pinnedScopes, categoryScopes, activeScope, railScope, inCategory, groupedCatalog, connectionGroups } = catalog;
@@ -228,7 +242,9 @@ const draftOpen = computed(() => adding.value || (saving.submitting.value && edi
 // VPN tunnels and network disks list their live links too: their rows dial and mount from the list.
 const liveKind = computed(() => slotsOf(selected.value?.kind).liveLinks);
 // What the tile's own kind adds above its list (where extensions are found, on the tile people arrive at wanting one).
-const headerExtra = computed(() => slotsOf(selected.value?.kind).headerExtra?.({ publishedCount: publishedCount.value, verifiedCount: verifiedCount.value }));
+const headerExtra = computed(() =>
+    slotsOf(selected.value?.kind).headerExtra?.({ publishedCount: publishedCount.value, verifiedCount: verifiedCount.value }),
+);
 // What the tile does and how to get its credential: beside an open form on a wide pane, else folded under the list.
 const contextOpen = ref(false);
 watch(
@@ -333,7 +349,14 @@ onBeforeUnmount(() => {
                         />
 
                         <!-- A singleton tile has no list: its one connection is the tile, and its settings are the page. -->
-                        <CapabilitySetupForm v-if="selected.singleton" v-bind="formProps" :entry="selected" :editing="editing" :guide="true" v-on="formEvents" />
+                        <CapabilitySetupForm
+                            v-if="selected.singleton"
+                            v-bind="formProps"
+                            :entry="selected"
+                            :editing="editing"
+                            :guide="true"
+                            v-on="formEvents"
+                        />
 
                         <!-- Tunnels and disks: the same rows, each also dialling or mounting its live link from the list. -->
                         <LiveLinkRows
@@ -435,9 +458,9 @@ onBeforeUnmount(() => {
                         <!-- The gateway serving these connections, answering "is this still working" where the connector page is actually read. -->
                         <RowGroup v-if="cardProcesses.length > 0" :label="t(`capabilities.capabilities.backgroundProcess`)">
                             <template #info>
-                                <InfoHint :label="t(`sandbox.dataProtection.about`, { name: t(`capabilities.capabilities.backgroundProcess`) })">
-                                    <span class="block text-xs text-content">{{ t(`capabilities.capabilities.relaysEventsToAgent`) }}</span>
-                                </InfoHint>
+                                <RelayExplainer
+                                    :label="t(`sandbox.dataProtection.about`, { name: t(`capabilities.capabilities.backgroundProcess`) })"
+                                />
                             </template>
                             <Row v-for="row in cardProcesses" :key="row.id">
                                 <!-- State dot goes in `#lead`, where every other list in the app puts one. -->
@@ -652,7 +675,6 @@ onBeforeUnmount(() => {
                 :mode="profileMode"
                 @done="refetch()"
             />
-
         </template>
     </SplitView>
 </template>

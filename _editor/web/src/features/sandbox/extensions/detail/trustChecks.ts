@@ -5,7 +5,13 @@ import { checksOk, checksProblem, type DiscoverListing } from "../../../../model
 
 // What installing a listing would trust, one guarantee per line, each either held or not: the scanner, the agent gate,
 // a human's read, the pinned commit, the nightly load and the browser's lack of isolation, ordered by who answers for
-// each. A line is a title and a few words; the run that backs it and the longer account wait behind its (i).
+// each. A line is a title and a few words; what its (i) draws (TrustCheckExplainer.vue) rides along as `hint`.
+
+/** What a line's (i) draws: the commit and the run behind an automated check, or the page a bundle shares. */
+export type TrustHint =
+    | { readonly kind: `scan`; readonly commit: string; readonly scanner: string; readonly run: string }
+    | { readonly kind: `audit`; readonly commit: string; readonly policy: string; readonly run: string }
+    | { readonly kind: `isolation` };
 
 export interface TrustCheck {
     readonly id: `scan` | `audit` | `human` | `pinned` | `loads` | `isolation`;
@@ -13,8 +19,8 @@ export interface TrustCheck {
     readonly icon: IconName;
     readonly title: string;
     readonly detail?: string | undefined;
-    /** The longer account, for whoever opens the line's (i). */
-    readonly why?: string | undefined;
+    /** What the line's (i) draws; a line without one has no (i). */
+    readonly hint?: TrustHint | undefined;
     /** Counted toward the page's meter. False for a fact true of every extension, which says nothing about this one. */
     readonly counted: boolean;
 }
@@ -54,7 +60,12 @@ const auditChecks = (listing: DiscoverListing): TrustCheck[] => {
             icon: `shield`,
             title: t(`sandbox.discoverDetail.deterministicScan`),
             detail: t(`sandbox.discoverDetail.scanClean`, { scanner: `${review.deterministic.scanner} ${review.deterministic.version}` }),
-            why: t(`sandbox.discoverDetail.workflowRun`, { runId: review.deterministic.runId }),
+            hint: {
+                kind: `scan`,
+                commit: review.sha.slice(0, 7),
+                scanner: `${review.deterministic.scanner} ${review.deterministic.version}`,
+                run: review.deterministic.runId,
+            },
         },
         {
             id: `audit`,
@@ -63,7 +74,7 @@ const auditChecks = (listing: DiscoverListing): TrustCheck[] => {
             icon: `robot`,
             title: t(`sandbox.discoverDetail.agentSecurityAudit`),
             detail: `${review.reviewer} · ${review.policy}`,
-            why: t(`sandbox.discoverDetail.gateRun`, { runId: review.runId }),
+            hint: { kind: `audit`, commit: review.sha.slice(0, 7), policy: review.policy, run: review.runId },
         },
     ];
 };
@@ -135,7 +146,7 @@ export const trustChecksOf = (listing: DiscoverListing): TrustCheck[] => [
         icon: `window-maximize`,
         title: t(`sandbox.discoverDetail.notBrowserIsolated`),
         detail: t(`sandbox.discoverDetail.sharesPage`),
-        why: t(`sandbox.discoverDetail.isolationWhy`),
+        hint: { kind: `isolation` },
     },
 ];
 

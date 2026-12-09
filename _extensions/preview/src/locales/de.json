@@ -50,9 +50,7 @@
         "shareLivePreview": "Diese Live-Vorschau teilen"
     },
     "sharedConversations": {
-        "chatsYouvePublished": "Chats, die Sie veröffentlicht haben",
         "copyLink": "Link kopieren",
-        "eachReadOnlyPage": "Jede davon ist eine Nur-Lese-Seite, die jeder mit dem Link öffnen kann: ohne Anmeldung. Sie zeigt die Unterhaltung so, wie sie beim Teilen war, alles seither Gesagte bleibt also privat, bis Sie drücken",
         "hoursAgo": "vor {n} Std.",
         "linkStaysSame": "Gleicher Link",
         "messagesOnly": "nur Nachrichten",
@@ -64,7 +62,16 @@
         "stopSharing": "Teilen beenden",
         "summary": "geteilt {when} · {count} Nachricht · {detail} | geteilt {when} · {count} Nachrichten · {detail}",
         "update": "Aktualisieren",
-        "withAgentWork": "mit der Arbeit des Agenten"
+        "withAgentWork": "mit der Arbeit des Agenten",
+        "explainer": {
+            "title": "Fremde sehen sie, wie sie war",
+            "anyone": "Jeder mit dem Link",
+            "shared": "Geteilt",
+            "private": "Privat",
+            "readOnly": "Nur lesen, ohne Anmeldung",
+            "sameLink": "Aktualisieren behält den Link",
+            "shareFrom": "Teilen Sie einen Chat über sein Rechtsklickmenü in der Chatliste."
+        }
     },
     "common": {
         "actionFailed": "Die Aktion ist fehlgeschlagen.",

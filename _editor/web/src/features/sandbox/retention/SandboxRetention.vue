@@ -6,12 +6,13 @@ import {
     type RetentionSettings,
     RetentionSettingsSchema,
 } from "@intentic/sandbox-contract/schemas/data-protection";
-import { Await, type IconName, InfoHint, Notice, Row, RowGroup, RowNote, SkeletonRows, ui } from "@intentic/ui";
+import { Await, type IconName, Notice, Row, RowGroup, RowNote, SkeletonRows, ui } from "@intentic/ui";
 import { useT } from "@intentic/ui/i18n";
 import { computed } from "vue";
 import { commitCount } from "../agent-settings/models/numberInputs";
 import { useSandboxSettings } from "../../../models/sandbox/useSandboxSettings";
 import AuditKeeping from "../audit/AuditKeeping.vue";
+import RetentionExplainer from "./RetentionExplainer.vue";
 
 // Retention: how long this sandbox keeps each kind of record, in one table, so "how long do we keep it" has one answer.
 // The copies of what people and agents wrote (settings.retention) were Agent ▸ Finishing, beside the archive row, and
@@ -80,21 +81,9 @@ const setAuditDays = (event: Event): void => {
         </template>
         <div class="@container flex flex-col gap-6">
             <RowGroup data-setting="retention-periods" :label="t(`sandbox.retention.title`)">
-                <!-- How the numbers work, and the exceptions each row's one line leaves out: reference, so it sits behind the (i)
-                     and the rows stay one line each. -->
-                <template #info>
-                    <InfoHint :label="t(`sandbox.dataProtection.about`, { name: t(`sandbox.retention.title`) })">
-                        <span class="flex flex-col gap-2 text-xs text-content">
-                            <span>{{ t(`sandbox.retention.intro`) }}</span>
-                            <span class="flex flex-col gap-1 border-t border-line-subtle pt-2 text-muted">
-                                <span>{{ t(`sandbox.retention.introTranscripts`) }}</span>
-                                <span>{{ t(`sandbox.retention.introPrivacyVault`) }}</span>
-                                <span>{{ t(`sandbox.retention.introCaches`) }}</span>
-                                <span>{{ t(`sandbox.retention.introAudit`) }}</span>
-                            </span>
-                        </span>
-                    </InfoHint>
-                </template>
+                <!-- How the numbers work, and the exceptions each row's one line leaves out: drawn behind the (i), so the rows
+                     stay one line each. -->
+                <template #info><RetentionExplainer /></template>
                 <Row v-for="row in ROWS" :key="row.key" :icon="row.icon" :title="row.title" :description="row.description">
                     <template #control>
                         <span class="flex items-center gap-2">

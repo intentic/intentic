@@ -1,6 +1,6 @@
 <script setup lang="ts">
 import { S2S_CARD_DESCRIPTION_MAX, S2S_CARD_KEYWORDS_MAX, S2S_CARD_OFFERS, type S2sCardOffer, type SandboxIdentity } from "@intentic/sandbox-contract/schemas/s2s";
-import { Avatar, Button, CopyButton, InfoHint, RowGroup, RowNote, ui } from "@intentic/ui";
+import { Avatar, Button, CopyButton, RowGroup, RowNote, ui } from "@intentic/ui";
 import { useT } from "@intentic/ui/i18n";
 import Checkbox from "primevue/checkbox";
 import { computed, ref } from "vue";
@@ -12,6 +12,7 @@ import { grantLabel } from "../../../../models/messages/grantWords";
 import { messagesPath } from "../../../../models/sandbox/sandboxNav";
 import ProfileField from "./ProfileField.vue";
 import { useListingPatch } from "./useListingPatch";
+import ProfileExplainer from "./ProfileExplainer.vue";
 
 // THIS SANDBOX'S PROFILE, what another one sees of it: its face, its name and the address a contact adds, copied in one
 // press, then its card's words (what it is for, the keywords and languages it is found by, what it is open to from a
@@ -67,9 +68,7 @@ const left = computed(() => S2S_CARD_DESCRIPTION_MAX - (draft.value?.description
 <template>
     <RowGroup :label="t(`sandbox.messages.profile.title`)" data-profile>
         <template #info>
-            <InfoHint :label="t(`sandbox.messages.profile.about`)">
-                <span class="block text-xs text-content">{{ t(`sandbox.messages.profile.aboutBody`) }}</span>
-            </InfoHint>
+            <ProfileExplainer />
         </template>
         <template #actions>
             <Button :as="RouterLink" :to="messagesPath()" size="small" tier="quiet" :label="t(`sandbox.messages.settings.open`)" />

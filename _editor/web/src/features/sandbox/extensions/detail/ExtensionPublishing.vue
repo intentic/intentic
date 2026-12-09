@@ -1,13 +1,14 @@
 <script setup lang="ts">
 import { extensionIdOf } from "@intentic/extension-manifest";
 import type { ExtensionSummary } from "@intentic/sandbox-contract/schemas/extension-updates";
-import { Button, type IconName, InfoHint, Row, RowGroup, RowNote, type RowTone } from "@intentic/ui";
+import { Button, type IconName, Row, RowGroup, RowNote, type RowTone } from "@intentic/ui";
 import { messageOr } from "@intentic/ui/async";
 import { computed, onMounted, ref } from "vue";
 import { useSandboxScope } from "../../../../client/sandbox/scope/useSandboxScope";
 import { startAgent } from "../../../../models/fleet/agentActions";
 import { publishBrief } from "../../../../models/sandbox/extensionBrief";
 import { useT } from "@intentic/ui/i18n";
+import PublishingExplainer from "./PublishingExplainer.vue";
 
 // Whether a workspace extension is ready to publish, checked against its files, one check a line, with the way to
 // publish once nothing fails. Fetched when the page opens, since it reads the bundle off disk. Only facts answerable
@@ -59,13 +60,7 @@ const publish = (): void => {
 
 <template>
     <RowGroup v-if="readiness || readinessError" id="extension-publishing" :label="t(`sandbox.extensionRow.publishing`)">
-        <template #info>
-            <InfoHint :label="t(`sandbox.extensionRow.publishing`)">
-                <span class="block text-xs text-content"
-                    >{{ t(`sandbox.extensionRow.publishingCaption`) }}. {{ t(`sandbox.extensionRow.publishAgentPushesFiles`) }}</span
-                >
-            </InfoHint>
-        </template>
+        <template #info><PublishingExplainer /></template>
         <template v-if="publishable" #actions>
             <Button size="small" tier="boring" :label="t(`sandbox.extensionRow.publishWithAgent`)" @click="publish">
                 <template #icon><Icon name="sparkles" /></template>

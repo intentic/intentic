@@ -1,6 +1,6 @@
 <script setup lang="ts">
 import type { CheckoutPress, CheckoutUsage } from "@intentic/sandbox-contract/schemas/metrics";
-import { Button, ConfirmDialog, InfoHint, type Tip } from "@intentic/ui";
+import { Button, ConfirmDialog, type Tip } from "@intentic/ui";
 import { useNow } from "@intentic/ui/async";
 import { formatBytes, timeAgo } from "@intentic/ui/format";
 import { useT } from "@intentic/ui/i18n";
@@ -8,6 +8,7 @@ import { computed, ref } from "vue";
 import { mobileChatPath } from "../../../../lib/routes/phoneScreens";
 import { checkoutParts, checkoutTotal, LEADING_CHECKOUTS, landedReleasable } from "./checkoutsView";
 import { checkoutPartLabel, checkoutStateLabel } from "./checkoutLabels";
+import CheckoutsExplainer from "./CheckoutsExplainer.vue";
 import { PRESSING_MANY } from "./useSandboxStorage";
 
 // Every conversation's checkout on the history volume, on the Disk card's Conversation checkouts page, largest first,
@@ -45,7 +46,9 @@ const nameOf = (row: CheckoutUsage): string => row.title ?? (row.state === `left
 const detailOf = (row: CheckoutUsage): string =>
     [
         checkoutStateLabel(row.state),
-        ...(row.updatedAt === undefined ? [] : [t(`sandbox.storageCheckouts.active`, { when: timeAgo(row.updatedAt, { now: now.value, days: true }) })]),
+        ...(row.updatedAt === undefined
+            ? []
+            : [t(`sandbox.storageCheckouts.active`, { when: timeAgo(row.updatedAt, { now: now.value, days: true }) })]),
         ...checkoutParts(row).map(checkoutPartLabel),
     ].join(` · `);
 
@@ -72,9 +75,7 @@ const freeLanded = (): void => {
             <span class="text-xs tabular-nums text-muted">{{
                 t(`sandbox.storageCheckouts.summary`, { count: rows.length, bytes: formatBytes(total) }, rows.length)
             }}</span>
-            <InfoHint class="self-center" :label="t(`sandbox.dataProtection.about`, { name: t(`sandbox.storageCheckouts.heading`) })">
-                <span class="block text-xs text-content">{{ t(`sandbox.storageCheckouts.intro`) }}</span>
-            </InfoHint>
+            <CheckoutsExplainer class="self-center" :label="t(`sandbox.dataProtection.about`, { name: t(`sandbox.storageCheckouts.heading`) })" />
             <Button
                 v-if="landed.length > 1"
                 class="ml-auto"

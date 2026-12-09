@@ -352,12 +352,6 @@
     "background": {
         "title": "Działanie w tle",
         "about": "O działaniu w tle",
-        "info": {
-            "headline": "Silnik Intentic uruchamia sandboxy tego komputera w WSL. Tutaj decydujesz, kiedy działa.",
-            "vmmem": "Menedżer zadań pokazuje pamięć zajętą przez WSL jako VmmemWSL.",
-            "stop": "„Zatrzymaj teraz” zatrzymuje go, dopóki sam go nie uruchomisz, niezależnie od ustawienia „Uruchamiaj”.",
-            "tray": "To samo ustawienie jest w menu ikony w zasobniku systemowym."
-        },
         "keepRunning": "Uruchamiaj",
         "mode": {
             "always": "Zawsze",
@@ -411,7 +405,14 @@
             "start": "Nie uruchomił się: {reason}"
         },
         "startupOff": "Intentic jest wyłączony w Aplikacjach autostartu Windows, więc nie uruchomi się po zalogowaniu.",
-        "switchBackOn": "Włącz ponownie"
+        "switchBackOn": "Włącz ponownie",
+        "explainer": {
+            "title": "Ty decydujesz, kiedy działa silnik pod Twoimi sandboxami",
+            "sandbox": "Sandbox",
+            "engine": "Silnik Intentic",
+            "outranks": "„Zatrzymaj teraz” obowiązuje, dopóki go nie uruchomisz",
+            "tray": "To samo ustawienie jest w menu ikony w zasobniku systemowym."
+        }
     },
     "os": {
         "title": "Ten system",

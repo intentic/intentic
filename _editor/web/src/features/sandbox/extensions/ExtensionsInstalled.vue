@@ -1,7 +1,7 @@
 <script setup lang="ts">
 import { extensionIdOf } from "@intentic/extension-manifest";
 import type { ExtensionSummary, PendingWorkspaceExtension } from "@intentic/sandbox-contract/schemas/extension-updates";
-import { Await, Button, InfoHint, type NoticeModel, Section, ui } from "@intentic/ui";
+import { Await, Button, type NoticeModel, Section, ui } from "@intentic/ui";
 import { computed, ref, watch } from "vue";
 import { useRoute, useRouter } from "vue-router";
 import { type ExtensionSection, sectionsOf } from "../../extensions/extensionCategories";
@@ -17,6 +17,7 @@ import ExtensionRemoveDialog from "./ExtensionRemoveDialog.vue";
 import { openEntryOf } from "./extensionRoute";
 import ExtensionTile from "./ExtensionTile.vue";
 import { extensionBusy, ROWS } from "./extensionWork";
+import WaitingApprovalExplainer from "./WaitingApprovalExplainer.vue";
 import { useT } from "@intentic/ui/i18n";
 
 // Every extension this sandbox has (first-party, baked, git-installed, workspace), the half of the Extensions section
@@ -272,11 +273,7 @@ const confirmRemove = async (): Promise<void> => {
                  Why it waits is how the section works, so it is the (i)'s; what a yes allows is on each card, to be read
                  before the press. -->
             <Section v-if="waiting.length > 0" :label="t(`sandbox.extensionsInstalled.waitingForApproval`)" tone="warning">
-                <template #info>
-                    <InfoHint :label="t(`sandbox.dataProtection.about`, { name: t(`sandbox.extensionsInstalled.waitingForApproval`) })">
-                        <span class="text-xs text-content">{{ t(`sandbox.extensionsInstalled.waitingCaption`) }}</span>
-                    </InfoHint>
-                </template>
+                <template #info><WaitingApprovalExplainer /></template>
                 <div class="flex flex-col gap-2">
                     <ExtensionCard
                         v-for="extension in waiting"

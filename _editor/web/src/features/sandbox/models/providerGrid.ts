@@ -167,7 +167,7 @@ export const KEY_FILES_READ = [
     `~/.hermes/auth.json`,
     `~/.local/share/opencode/auth.json`,
     `~/.openclaw/agents/*/agent/auth-profiles.json`,
-].join(`, `);
+] as const;
 
 // The tool a found API key was read from, by its own name: product names, the same in every language.
 export const KEY_SOURCE_LABELS = {

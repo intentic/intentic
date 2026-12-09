@@ -352,12 +352,6 @@
     "background": {
         "title": "Runs in the background",
         "about": "About running in the background",
-        "info": {
-            "headline": "Intentic's engine runs the sandboxes on this computer, inside WSL. This is where you choose when it runs.",
-            "vmmem": "Task Manager shows the memory WSL holds as VmmemWSL.",
-            "stop": "“Stop now” keeps it stopped until you start it again, whatever “Keep running” says.",
-            "tray": "The same setting is in the tray menu."
-        },
         "keepRunning": "Keep running",
         "mode": {
             "always": "Always",
@@ -411,7 +405,14 @@
             "start": "It didn't start: {reason}"
         },
         "startupOff": "Intentic is switched off in Windows' Startup apps, so it won't start when you sign in.",
-        "switchBackOn": "Switch back on"
+        "switchBackOn": "Switch back on",
+        "explainer": {
+            "title": "You choose when the engine under your sandboxes runs",
+            "sandbox": "Sandbox",
+            "engine": "Intentic’s engine",
+            "outranks": "“Stop now” holds until you start it again",
+            "tray": "The same setting is in the tray menu."
+        }
     },
     "os": {
         "title": "This system",

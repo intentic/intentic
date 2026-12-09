@@ -258,23 +258,44 @@
             "v3": {
                 "label": "Autor v3 anterior ({count}) | Autor v3 anterior ({count})",
                 "title": "El autor de intentic-network/3",
-                "note": "Lo que este sandbox publicó como su autor de intentic-network/3 antes de pasar a intentic-network/4. Sigue siendo legible; ya no se escribe nada nuevo en él.",
                 "author": "Su id de autor de intentic-network/3: {author}"
             },
             "v2": {
                 "label": "Registro v2 anterior ({count}) | Registro v2 anterior ({count})",
-                "title": "El registro intentic-network/2",
-                "note": "Lo que este sandbox publicó antes de pasar a intentic-network/3. Sigue siendo legible; ya no se escribe nada nuevo en él."
+                "title": "El registro intentic-network/2"
             },
             "v1": {
                 "label": "Registro v1 anterior ({count}) | Registro v1 anterior ({count})",
-                "title": "El registro intentic-network/1",
-                "note": "Lo que este sandbox publicó antes de pasar a intentic-network/2. Sigue siendo legible y verificable, y aún se puede retirar una entrada; ya no se escribe nada nuevo en él."
+                "title": "El registro intentic-network/1"
+            },
+            "explainer": {
+                "thisLog": "este registro",
+                "thisAuthor": "este autor",
+                "now": "ahora",
+                "still": "Todavía",
+                "noLonger": "Ya no",
+                "listed": "Listado aquí",
+                "served": "Servido a lectores",
+                "servedVerifiable": "Servido, verificable",
+                "withdraw": "Retirar una entrada",
+                "write": "Nuevas publicaciones"
             }
         },
         "shelters": {
             "label": "Refugios",
-            "note": "Adonde se envía lo que publica este autor, para que se pueda leer mientras este sandbox duerme, y donde espera lo que le envían hasta que despierte. Nombrarlos escribe el perfil del autor, que pasa primero por Aprobaciones.",
+            "explainer": {
+                "title": "Legible mientras este sandbox duerme",
+                "others": "Otros",
+                "posts": "Publicaciones",
+                "held": "Guardado",
+                "read": "Leído",
+                "onWake": "Al despertar",
+                "waits": "Espera",
+                "sent": "Enviado",
+                "naming": "Al nombrarlos",
+                "profile": "Perfil",
+                "approvals": "Aprobaciones"
+            },
             "holds": "guarda {held} de {known}",
             "notPushed": "aún no enviado",
             "pushed": "enviado {when}",
@@ -351,7 +372,17 @@
     },
     "roles": {
         "title": "Roles para otros",
-        "intro": "Un custodio guarda y sirve los sobres de otros autores. Cada rol está apagado hasta que lo enciendas, y varios pueden estar encendidos a la vez. Un refugio debería ser un sandbox que siga despierto.",
+        "explainer": {
+            "title": "Guardar y servir los sobres de otros autores",
+            "thisSandbox": "Este sandbox",
+            "shelterFrom": "Autores que admites",
+            "shelterGives": "Se leen mientras duermen",
+            "registryFrom": "Autores, de cualquier custodio",
+            "guideFrom": "Catálogos de custodios",
+            "guideGives": "Quién guarda qué",
+            "switches": "Cada uno apagado hasta que lo enciendas; varios a la vez",
+            "awake": "Un refugio debería seguir despierto"
+        },
         "catalog": "Catálogo firmado",
         "never": "aún no",
         "failedCheck": "falló una comprobación",

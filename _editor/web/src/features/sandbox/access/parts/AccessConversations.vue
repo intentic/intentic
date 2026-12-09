@@ -5,12 +5,13 @@
      the sandbox runs on. -->
 <script setup lang="ts">
 import type { SealMode } from "@intentic/sandbox-contract/schemas/seal";
-import { InfoHint, Row, RowGroup, RowNote, SegmentedControl } from "@intentic/ui";
+import { Row, RowGroup, RowNote, SegmentedControl } from "@intentic/ui";
 import { messageOr } from "@intentic/ui/async";
 import { useT } from "@intentic/ui/i18n";
 import { computed, ref } from "vue";
 import { useTier } from "../../../../client/sandbox/useTier";
 import { useSealHouse } from "../../../../models/conversations/seal/useSealHouse";
+import SealExplainer from "./SealExplainer.vue";
 
 const t = useT();
 
@@ -52,14 +53,9 @@ const choose = async (mode: SealMode): Promise<void> => {
 
 <template>
     <RowGroup v-if="house !== undefined" data-setting="access-conversations" :label="t(`sandbox.sealHouse.title`)">
-        <!-- What private means here, said plainly: sealed in the app and from every agent, and on a machine of your own, not from its shell. -->
+        <!-- What private means here, drawn: sealed in the app and from every agent, and on a machine of your own, not from its shell. -->
         <template #info>
-            <InfoHint :label="t(`sandbox.dataProtection.about`, { name: t(`sandbox.sealHouse.title`) })">
-                <span class="flex flex-col gap-2 text-xs text-content">
-                    <span>{{ t(`sandbox.sealHouse.honest`) }}</span>
-                    <span v-if="!house.hosted" class="text-muted">{{ t(`sandbox.sealHouse.ownMachine`) }}</span>
-                </span>
-            </InfoHint>
+            <SealExplainer :hosted="house.hosted" />
         </template>
         <Row :title="t(`sandbox.sealHouse.rule`)" :description="t(`sandbox.sealHouse.hint.${house.mode}`)">
             <template #control>
@@ -67,7 +63,9 @@ const choose = async (mode: SealMode): Promise<void> => {
                 <span v-else class="text-sm text-content" data-seal-mode>{{ label(house.mode) }}</span>
             </template>
         </Row>
-        <RowNote v-if="failure !== undefined"><span role="alert" class="text-danger">{{ failure }}</span></RowNote>
+        <RowNote v-if="failure !== undefined"
+            ><span role="alert" class="text-danger">{{ failure }}</span></RowNote
+        >
         <RowNote v-if="note !== ``">{{ note }}</RowNote>
     </RowGroup>
 </template>

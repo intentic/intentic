@@ -22,6 +22,7 @@ import GuardrailItemPicker from "../../../../parts/sandbox/GuardrailItemPicker.v
 import type { CapabilityForm } from "../../capabilityForm";
 import { type HostAccessGroup, hostAccessGroups, rootsLine } from "../../model/hostAccess";
 import { matchHostPreset } from "../../model/previews";
+import HostAccessExplainer from "./HostAccessExplainer.vue";
 import HostGrantChips from "./HostGrantChips.vue";
 import HostPosture from "./HostPosture.vue";
 
@@ -86,7 +87,7 @@ const adminOn = computed(() => values[`admin`] === `on`);
                 <div class="flex items-center justify-between gap-4">
                     <h4 :id="`${headId}-${group.key}`" class="min-w-0 text-sm font-medium text-content">
                         {{ t(`capabilities.hostAccess.${group.key}`) }}
-                        <FieldHint :label="t(`capabilities.hostAccess.${group.key}`)" :text="t(`capabilities.hostAccess.${group.key}Hint`)" />
+                        <FieldHint :label="t(`capabilities.hostAccess.${group.key}`)"><HostAccessExplainer :group="group.key" /></FieldHint>
                     </h4>
                     <ToggleSwitch
                         v-if="group.key !== `agents`"

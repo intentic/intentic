@@ -3,8 +3,11 @@
 import { nextTick, onBeforeUnmount, reactive, ref } from "vue";
 import { placeAnchored } from "../../lib/anchorPlacement.js";
 
+// The card draws its idea rather than telling it: a headline of a few words, then a figure (a miniature of the thing, a
+// flow of tiles, a before and after) and at most a few icon-led words. A card of sentences is the shape the owner sends
+// back; RolesExplainer and the web app's explainerAtoms show the house way.
 // Visible label beside the icon; use when content shouldn't be discoverable only by hovering.
-// `wide` for a card that draws something (a diagram of how a setting works) rather than a sentence or two.
+// `wide` for a card that draws (which is nearly every card): a sentence wants none.
 const { label, text = ``, wide = false } = defineProps<{ label: string; text?: string; wide?: boolean }>();
 
 const NARROW = 288;

@@ -50,9 +50,7 @@
         "shareLivePreview": "Compartir esta vista previa en vivo"
     },
     "sharedConversations": {
-        "chatsYouvePublished": "Chats que has publicado",
         "copyLink": "Copiar el enlace",
-        "eachReadOnlyPage": "Cada uno de estos es una página de solo lectura que puede abrir cualquiera con el enlace: sin iniciar sesión. Muestra la conversación tal y como estaba cuando la compartiste, así que todo lo dicho desde entonces sigue siendo privado hasta que pulses",
         "hoursAgo": "hace {n} h",
         "linkStaysSame": "Mismo enlace",
         "messagesOnly": "solo mensajes",
@@ -64,7 +62,16 @@
         "stopSharing": "Dejar de compartir",
         "summary": "compartida {when} · {count} mensaje · {detail} | compartida {when} · {count} mensajes · {detail}",
         "update": "Actualizar",
-        "withAgentWork": "con el trabajo del agente"
+        "withAgentWork": "con el trabajo del agente",
+        "explainer": {
+            "title": "Los demás la ven como estaba",
+            "anyone": "Cualquiera con el enlace",
+            "shared": "Compartida",
+            "private": "Privado",
+            "readOnly": "Solo lectura, sin iniciar sesión",
+            "sameLink": "Actualizar mantiene el mismo enlace",
+            "shareFrom": "Comparte un chat desde su menú contextual en la lista de chats."
+        }
     },
     "common": {
         "actionFailed": "La acción falló.",

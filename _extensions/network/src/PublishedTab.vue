@@ -4,9 +4,11 @@
      it is sent waits), withdraw one, and what it published before: its intentic-network/3 author and intentic-network/2
      log, read-only, and the intentic-network/1 log, whose entries can still be withdrawn. -->
 <script setup lang="ts">
-import { Button, InfoHint, Row, RowGroup, RowNote, SegmentedControl, StatusBadge, timeAgo, ui, useNow } from "@intentic/extension-ui";
+import { Button, Row, RowGroup, RowNote, SegmentedControl, StatusBadge, timeAgo, ui, useNow } from "@intentic/extension-ui";
 import { computed, ref } from "vue";
+import EarlierExplainer from "./EarlierExplainer.vue";
 import { t } from "./i18n.js";
+import SheltersExplainer from "./SheltersExplainer.vue";
 import type { PublishedEntry, Publishing } from "./wire";
 
 type Kind = `SocialMediaPosting` | `Article` | `BlogPosting`;
@@ -154,9 +156,7 @@ const describeV1 = (row: V1Entry): string => {
 
         <RowGroup :label="t(`published.shelters.label`)">
             <template #info>
-                <InfoHint :label="t(`published.shelters.label`)">
-                    <span class="block text-xs text-muted">{{ t(`published.shelters.note`) }}</span>
-                </InfoHint>
+                <SheltersExplainer />
             </template>
             <Row v-for="shelter in publishing.shelters" :key="shelter.url" :title="hostOf(shelter.url)" :description="describeShelter(shelter)" :tone="shelter.error === null ? undefined : `danger`">
                 <template #meta>
@@ -192,10 +192,7 @@ const describeV1 = (row: V1Entry): string => {
 
         <RowGroup v-if="publishing.earlier.v3.size > 0" :label="t(`published.earlier.v3.label`, { count: publishing.earlier.v3.size }, publishing.earlier.v3.size)">
             <template #info>
-                <InfoHint :label="t(`published.earlier.v3.title`)">
-                    <span class="block text-sm font-medium text-content">{{ t(`published.earlier.v3.title`) }}</span>
-                    <span class="mt-1 block text-xs text-muted">{{ t(`published.earlier.v3.note`) }}</span>
-                </InfoHint>
+                <EarlierExplainer :version="3" />
             </template>
             <Row v-for="(row, index) in publishing.earlier.v3.published" :key="row.id" :title="titleOfEarlier(row)" :description="describeV3(index)">
                 <template #meta>
@@ -207,10 +204,7 @@ const describeV1 = (row: V1Entry): string => {
 
         <RowGroup v-if="publishing.earlier.v2.size > 0" :label="t(`published.earlier.v2.label`, { count: publishing.earlier.v2.size }, publishing.earlier.v2.size)">
             <template #info>
-                <InfoHint :label="t(`published.earlier.v2.title`)">
-                    <span class="block text-sm font-medium text-content">{{ t(`published.earlier.v2.title`) }}</span>
-                    <span class="mt-1 block text-xs text-muted">{{ t(`published.earlier.v2.note`) }}</span>
-                </InfoHint>
+                <EarlierExplainer :version="2" />
             </template>
             <Row v-for="(row, index) in publishing.earlier.v2.published" :key="row.seq" :title="titleOfEarlier(row)" :description="describeV2(index)">
                 <template #meta>
@@ -222,10 +216,7 @@ const describeV1 = (row: V1Entry): string => {
         <RowGroup v-if="publishing.earlier.v1.size > 0" :label="t(`published.earlier.v1.label`, { count: publishing.earlier.v1.size }, publishing.earlier.v1.size)">
             <template #info>
                 <span class="flex items-center gap-2">
-                    <InfoHint :label="t(`published.earlier.v1.title`)">
-                        <span class="block text-sm font-medium text-content">{{ t(`published.earlier.v1.title`) }}</span>
-                        <span class="mt-1 block text-xs text-muted">{{ t(`published.earlier.v1.note`) }}</span>
-                    </InfoHint>
+                    <EarlierExplainer :version="1" />
                     <a v-if="publishing.earlier.v1.catalogUrl" :href="publishing.earlier.v1.catalogUrl" target="_blank" rel="noopener" class="text-2xs text-muted underline">{{ t(`published.publicLink`) }}</a>
                 </span>
             </template>

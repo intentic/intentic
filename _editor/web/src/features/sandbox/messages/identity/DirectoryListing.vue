@@ -1,10 +1,11 @@
 <script setup lang="ts">
-import { InfoHint, Notice, Row, RowGroup, RowNote, StatusBadge } from "@intentic/ui";
+import { Notice, Row, RowGroup, RowNote, StatusBadge } from "@intentic/ui";
 import { useT } from "@intentic/ui/i18n";
 import ToggleSwitch from "primevue/toggleswitch";
 import { computed } from "vue";
 import { listingStateShown, listingStateWords } from "../../../../models/messages/directory";
 import { useListedSwitch } from "./useListingPatch";
+import DirectoryExplainer from "./DirectoryExplainer.vue";
 
 // WHETHER STRANGERS CAN FIND THIS SANDBOX (contract: schemas/s2s-directory.ts): one switch that lists its profile in the
 // platform's directory, saved at the press, and a sentence saying what that means now. The state the switch cannot say
@@ -22,9 +23,7 @@ const wordless = computed(() => view.value?.listing.listed === true && view.valu
 <template>
     <RowGroup v-if="view && state" :label="t(`sandbox.messages.listing.title`)" data-listing>
         <template #info>
-            <InfoHint :label="t(`sandbox.messages.listing.about`)">
-                <span class="block text-xs text-content">{{ t(`sandbox.messages.listing.aboutBody`) }}</span>
-            </InfoHint>
+            <DirectoryExplainer />
         </template>
 
         <Row as="label" :title="t(`sandbox.messages.listing.listed`)" :description="state.line" :data-listing-state="view.directory.state" data-listing-switch>

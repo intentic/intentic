@@ -134,7 +134,6 @@
             "imports": "{unit} importa",
             "importedBy": "Importado por",
             "upward": "Importaciones que suben de capa",
-            "upwardCaption": "La comprobación de límites del paquete las rechaza salvo que figuren en su línea base.",
             "cycle": "Ciclo {n}",
             "unplaced": "Ninguna capa incluye: {units}. Añádelos a layers.json.",
             "declareHint": "Añade un layers.json junto al package.json de este paquete para nombrar sus capas. Esta vista mostrará las importaciones que las incumplan.",
@@ -144,6 +143,16 @@
                 "imports": "Importaciones entre ellos",
                 "upward": "Hacia arriba",
                 "cycles": "Ciclos"
+            },
+            "explainer": {
+                "title": "Las importaciones bajan, no suben",
+                "higher": "más alta",
+                "lower": "más baja",
+                "importer": "importa desde aquí",
+                "refused": "rechazada",
+                "onBaseline": "en su línea base",
+                "allowed": "permitida",
+                "sample": "Capas de ejemplo."
             }
         }
     },

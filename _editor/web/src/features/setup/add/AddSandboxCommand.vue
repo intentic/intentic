@@ -3,7 +3,7 @@
      address the platform minted; and the wait for the machine that runs it, which says what it is doing and, when it
      fails, exactly what broke. The row opens by itself once that machine reports in (the registry watch). -->
 <script setup lang="ts">
-import { Button, Code, CopyButton, InfoHint, Notice, SegmentedControl, toneRim, ui } from "@intentic/ui";
+import { Button, Code, CopyButton, Notice, SegmentedControl, toneRim, ui } from "@intentic/ui";
 import { useT } from "@intentic/ui/i18n";
 import { computed, watch } from "vue";
 import { useAuth } from "../../../client/auth/useAuth";
@@ -13,6 +13,7 @@ import { lockedReasonOf } from "../flow/commandHandoff";
 import SetupCompose from "../SetupCompose.vue";
 import SetupHandoff from "../SetupHandoff.vue";
 import SetupNudge from "../SetupNudge.vue";
+import CloudflareTokenExplainer from "./CloudflareTokenExplainer.vue";
 import type { AddSandboxHere } from "./useAddSandboxHere";
 
 const { add } = defineProps<{ add: AddSandboxHere[`add`] }>();
@@ -66,10 +67,7 @@ const hostname = computed(() => (mode.value === `own` && cf.selectedZone.value !
 
         <!-- The reader's own Cloudflare zone: the token is read once for its zones, then rides the command, never kept by us. -->
         <template v-if="mode === `own`">
-            <InfoHint :label="t(`views.words.whyCloudflareApiToken`)">
-                <span class="block text-sm font-medium text-content">{{ t(`views.words.whyToken`) }}</span>
-                <span class="mt-2 block text-xs text-muted">{{ t(`views.words.noOpenPorts`) }}</span>
-            </InfoHint>
+            <CloudflareTokenExplainer />
             <CloudflareTokenField :cf="cf" :storage-note="t(`setup.addSandbox.ownZoneNote`)" />
         </template>
 
@@ -109,7 +107,8 @@ const hostname = computed(() => (mode.value === `own` && cf.selectedZone.value !
             <span class="min-w-0">
                 <template v-if="handoff === `claimed` && buildStage !== undefined">
                     <span class="font-medium text-success">{{ t(`setup.setup.machinePickedUp`) }}</span>
-                    {{ t(`setup.setup.rightNow`) }} <span data-replay="diagnostic">{{ buildStage }}</span>.
+                    {{ t(`setup.setup.rightNow`) }} <span data-replay="diagnostic">{{ buildStage }}</span
+                    >.
                 </template>
                 <template v-else-if="handoff === `claimed`">
                     <span class="font-medium text-success">{{ t(`setup.setup.machinePickedUp`) }}</span>
@@ -136,7 +135,14 @@ const hostname = computed(() => (mode.value === `own` && cf.selectedZone.value !
             </ul>
             <p class="text-2xs">{{ t(`setup.setup.fixAboveRunSame`) }}</p>
         </div>
-        <SetupNudge v-if="nudging && !stale" :variant="nudgeVariant" :stalled="stalled" :command="selectedCommand" :copyable="nudgeCopyable" @copied="onCopied" />
+        <SetupNudge
+            v-if="nudging && !stale"
+            :variant="nudgeVariant"
+            :stalled="stalled"
+            :command="selectedCommand"
+            :copyable="nudgeCopyable"
+            @copied="onCopied"
+        />
         <p v-if="slowBuild" class="flex items-start gap-2 text-xs text-warning">
             <Icon name="exclamation-circle" class="shrink-0" />
             <span class="min-w-0">{{ t(`setup.setup.pickedUpNoSandbox`, { where: t(`setup.setup.thatTerminal`) }) }}</span>

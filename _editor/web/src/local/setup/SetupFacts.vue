@@ -3,12 +3,13 @@
      runs; how long making it takes, before the press, by the setup's own plan; and who it is for. What to beware of is
      the page's, beside the press it is about. -->
 <script setup lang="ts">
-import { Icon, InfoHint } from "@intentic/ui";
+import { Icon } from "@intentic/ui";
 import { useT } from "@intentic/ui/i18n";
 import { computed } from "vue";
 import type { LocalProjectPreview } from "../../app/environments/localHost";
 import { spanWords } from "../../components/progress/progress";
 import { copyWeight } from "../projectWords";
+import CopyExplainer from "./CopyExplainer.vue";
 
 const { preview, name, path, account, signedIn, started } = defineProps<{
     preview: LocalProjectPreview | undefined;
@@ -30,7 +31,9 @@ const fresh = computed(() => (preview?.kind === `new` ? preview : undefined));
 const parent = computed(() => (path.endsWith(name) ? path.slice(0, path.length - name.length) : ``));
 const folder = computed(() => (path.endsWith(name) ? name : path));
 
-const takes = computed(() => (fresh.value === undefined || started ? undefined : t(`local.sandboxSetup.takes`, { span: spanWords(fresh.value.seconds * 1000) })));
+const takes = computed(() =>
+    fresh.value === undefined || started ? undefined : t(`local.sandboxSetup.takes`, { span: spanWords(fresh.value.seconds * 1000) }),
+);
 </script>
 
 <template>
@@ -51,9 +54,7 @@ const takes = computed(() => (fresh.value === undefined || started ? undefined :
                 <dt class="shrink-0 text-subtle">{{ t(`local.sandboxSetup.copy`) }}</dt>
                 <dd class="flex items-center gap-1.5 text-right tabular-nums text-content">
                     {{ copyWeight(fresh) }}
-                    <InfoHint :label="t(`local.project.staysHere`)">
-                        <span class="block text-xs text-content">{{ t(`local.project.staysHere`) }}</span>
-                    </InfoHint>
+                    <CopyExplainer :name="folder" />
                 </dd>
             </div>
             <div class="flex items-start justify-between gap-3">

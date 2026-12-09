@@ -50,9 +50,7 @@
         "shareLivePreview": "Partager cet aperçu en direct"
     },
     "sharedConversations": {
-        "chatsYouvePublished": "Chats que vous avez publiés",
         "copyLink": "Copier le lien",
-        "eachReadOnlyPage": "Chacun d'eux est une page en lecture seule que quiconque a le lien peut ouvrir : sans connexion. Elle montre la conversation telle qu'elle était au moment du partage : tout ce qui a été dit depuis reste privé jusqu'à ce que vous appuyiez sur",
         "hoursAgo": "il y a {n} h",
         "linkStaysSame": "Même lien",
         "messagesOnly": "messages seuls",
@@ -64,7 +62,16 @@
         "stopSharing": "Cesser de partager",
         "summary": "partagée {when} · {count} message · {detail} | partagée {when} · {count} messages · {detail}",
         "update": "Mettre à jour",
-        "withAgentWork": "avec le travail de l'agent"
+        "withAgentWork": "avec le travail de l'agent",
+        "explainer": {
+            "title": "Les autres la voient telle qu'elle était",
+            "anyone": "Quiconque a le lien",
+            "shared": "Partagée",
+            "private": "Privé",
+            "readOnly": "Lecture seule, sans connexion",
+            "sameLink": "Mettre à jour garde le même lien",
+            "shareFrom": "Partagez une discussion depuis son menu clic droit dans la liste des discussions."
+        }
     },
     "common": {
         "actionFailed": "L'action a échoué.",

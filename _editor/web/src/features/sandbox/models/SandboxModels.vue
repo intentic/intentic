@@ -3,7 +3,7 @@ import TourMark from "../../tour/TourMark.vue";
 import type { AgentProvider } from "@intentic/sandbox-contract/schemas/agent";
 import type { KeyedProvider } from "@intentic/sandbox-contract/schemas/providers/provider-subscriptions";
 import { type NativeProvider, providerSpec } from "@intentic/sandbox-contract/models/provider-specs";
-import { Button, Icon, InfoHint, Notice, type NoticeModel, Section } from "@intentic/ui";
+import { Button, Icon, Notice, type NoticeModel, Section } from "@intentic/ui";
 import { useT } from "@intentic/ui/i18n";
 import { useNow } from "@intentic/ui/async";
 import { lessMotion } from "@intentic/ui/motion";
@@ -32,7 +32,6 @@ import {
     arrivalTile,
     foundSignIns,
     isProviderTile,
-    KEY_FILES_READ,
     keysFoundFor,
     keyTile,
     type LandedCard,
@@ -45,6 +44,7 @@ import {
     tileLine,
     tileOf,
 } from "./providerGrid";
+import ProvidersExplainer from "./ProvidersExplainer.vue";
 import ProviderTile from "./ProviderTile.vue";
 import { useLocalModelFit } from "./useLocalModelFit";
 import { FOUND_KEYS, useFoundKeys } from "./useFoundKeys";
@@ -328,7 +328,9 @@ const landedLabel = (provider: AgentProvider): string =>
     endpointProviders.value.find((endpoint) => endpoint.id === provider)?.label ??
     provider;
 const landedFor = (tile: TileKey): string | undefined =>
-    landed.value === undefined || tileOf(landed.value, keyedBeside) !== tile ? undefined : landedLine(landedLabel(landed.value), activeSandbox.value?.name);
+    landed.value === undefined || tileOf(landed.value, keyedBeside) !== tile
+        ? undefined
+        : landedLine(landedLabel(landed.value), activeSandbox.value?.name);
 // What a sign-in's landing said about itself (who, replaced or new, a tab opened for it); none for a key or a local model.
 const arrival = ref<{ readonly who?: string; readonly refreshed: boolean; readonly tab: boolean } | undefined>(undefined);
 // The provider card's own arrival (ConnectLanded.vue): what connected, where, who, and which tab is now free to close.
@@ -415,10 +417,16 @@ provide(FOUND_KEYS, foundKeys);
 const { keyRows, keyLook, readKeys, keyNotice, failedKey } = foundKeys;
 // What the last look came to, beside its button: said only once there was a look.
 const keysFoundLine = computed(() =>
-    keyLook.value !== `looked` ? undefined : keyRows.value.length === 0 ? t(`connect.connect.foundKeysNone`) : t(`connect.connect.foundKeysCount`, { count: keyRows.value.length }, keyRows.value.length),
+    keyLook.value !== `looked`
+        ? undefined
+        : keyRows.value.length === 0
+          ? t(`connect.connect.foundKeysNone`)
+          : t(`connect.connect.foundKeysCount`, { count: keyRows.value.length }, keyRows.value.length),
 );
 // A failed copy is said at its key's row; one whose row is not listed (the look was on an earlier visit) under the grid.
-const keyNoticeUnplaced = computed(() => (keyNotice.value !== undefined && !keyRows.value.some((key) => key.id === failedKey.value) ? keyNotice.value : undefined));
+const keyNoticeUnplaced = computed(() =>
+    keyNotice.value !== undefined && !keyRows.value.some((key) => key.id === failedKey.value) ? keyNotice.value : undefined,
+);
 
 // A key pasted beside a provider's sign-in (keys/ApiKeyOption.vue) lands as a row of the card it was pasted in, said there
 // once the connection list names it (landedFor).
@@ -471,10 +479,7 @@ watch([accessKnown, () => route.query[`provider`]], settleArrival);
              How it works and where what you connect is kept sit behind its (i). -->
         <Section :label="t(`shared.allProviders`)">
             <template #info>
-                <InfoHint :label="t(`sandbox.dataProtection.about`, { name: t(`shared.allProviders`) })">
-                    <span class="block text-xs text-content">{{ t(`connect.providerGrid.intro`) }}</span>
-                    <span v-if="canShip" class="mt-2 block text-xs text-muted">{{ t(`connect.connect.foundKeysReads`, { files: KEY_FILES_READ }) }}</span>
-                </InfoHint>
+                <ProvidersExplainer :label="t(`sandbox.dataProtection.about`, { name: t(`shared.allProviders`) })" :can-ship="canShip" />
                 <!-- Getting started's mark for connecting a model: this page is where that step is done. -->
                 <TourMark step="models" place="models" :priority="3" side="bottom" />
             </template>

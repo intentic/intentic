@@ -352,12 +352,6 @@
     "background": {
         "title": "Tourne en arrière-plan",
         "about": "À propos de l'exécution en arrière-plan",
-        "info": {
-            "headline": "Le moteur d'Intentic fait tourner les sandboxes de cet ordinateur dans WSL. C'est ici que vous choisissez quand il tourne.",
-            "vmmem": "Le Gestionnaire des tâches affiche la mémoire occupée par WSL sous le nom VmmemWSL.",
-            "stop": "« Arrêter maintenant » le garde arrêté jusqu'à ce que vous le redémarriez, quel que soit le réglage « Laisser tourner ».",
-            "tray": "Le même réglage se trouve dans le menu de la zone de notification."
-        },
         "keepRunning": "Laisser tourner",
         "mode": {
             "always": "Toujours",
@@ -411,7 +405,14 @@
             "start": "N'a pas démarré : {reason}"
         },
         "startupOff": "Intentic est désactivé dans les Applications de démarrage de Windows, il ne démarrera donc pas à l'ouverture de session.",
-        "switchBackOn": "Le réactiver"
+        "switchBackOn": "Le réactiver",
+        "explainer": {
+            "title": "Vous choisissez quand tourne le moteur de vos sandboxes",
+            "sandbox": "Sandbox",
+            "engine": "Moteur d’Intentic",
+            "outranks": "« Arrêter maintenant » tient jusqu’à ce que vous redémarriez",
+            "tray": "Le même réglage se trouve dans le menu de la zone de notification."
+        }
     },
     "os": {
         "title": "Ce système",

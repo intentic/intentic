@@ -70,6 +70,7 @@ import {
 import Checkbox from "primevue/checkbox";
 import { useT } from "@intentic/ui/i18n";
 import { ref } from "vue";
+import { ARROW, BOX_FADED, BOX_GOOD } from "../../components/explainerAtoms";
 import DesignKitAssistants from "./DesignKitAssistants.vue";
 import DesignKitDock from "./DesignKitDock.vue";
 import { KIT_MASTHEAD, KIT_PAIRINGS, KIT_PORTS, KIT_SANDBOXES, kitFileVerbs } from "./designKitDevices";
@@ -620,9 +621,10 @@ const pickedTier = ref(`collaborator`);
                     <Avatar :size="28" name="Ada Lovelace" />
                     <BrandMark :size="28" name="GitHub" icon="github" />
                     <CopyButton text="copied from the design kit" label="Copy" />
-                    <InfoHint label="What this is">
-                        <span class="block text-xs text-content">A hover card. It holds a couple of sentences: more than that wants a dialog.</span>
-                    </InfoHint>
+                    <!-- A hover card draws its idea rather than telling it: a figure built with explainerAtoms, few words. -->
+                    <InfoHint label="What this is" wide
+                        ><span class="flex items-center gap-1.5 rounded-lg border border-line-subtle bg-canvas/60 p-3"><span :class="BOX_FADED"><Icon name="align-left" />A paragraph</span><Icon name="arrow-right" :class="ARROW" /><span :class="BOX_GOOD"><Icon name="sitemap" />A picture of it</span></span></InfoHint
+                    >
                     <InfoDialog title="The long version">
                         <p class="text-sm text-content">The click-to-open sibling of the hint: headings, lists, several paragraphs, selectable.</p>
                     </InfoDialog>

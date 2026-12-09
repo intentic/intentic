@@ -1,6 +1,6 @@
 <script setup lang="ts">
 import type { S2sAttestationRow, S2sClaims } from "@intentic/sandbox-contract/schemas/s2s";
-import { Avatar, Button, ConfirmDialog, DisclosureRow, InfoHint, Notice, RowGroup, RowNote } from "@intentic/ui";
+import { Avatar, Button, ConfirmDialog, DisclosureRow, Notice, RowGroup, RowNote } from "@intentic/ui";
 import { noticeFrom } from "@intentic/ui/async";
 import { formatDate } from "@intentic/ui/format";
 import { useT } from "@intentic/ui/i18n";
@@ -12,6 +12,7 @@ import { vouchFacts } from "../../../../models/messages/attestations";
 import { useMessagesApi } from "../../../../models/messages/messagesApi";
 import { identityChanged, useAttestations } from "../../../../models/messages/useMessages";
 import AskVouchForm from "./AskVouchForm.vue";
+import AttestationsExplainer from "./AttestationsExplainer.vue";
 
 // VOUCHED FOR BY: what other sandboxes signed about this one and a person here added to its identity, each the face and
 // name of the sandbox that vouched, who it says this one is (an organisation, its name) and until when; the rest of what
@@ -90,9 +91,7 @@ const remove = async (): Promise<void> => {
 <template>
     <RowGroup :label="t(`sandbox.messages.attestations.title`)" data-attestations>
         <template #info>
-            <InfoHint :label="t(`sandbox.messages.attestations.about`)">
-                <span class="block text-xs text-content">{{ t(`sandbox.messages.attestations.aboutBody`) }}</span>
-            </InfoHint>
+            <AttestationsExplainer />
         </template>
         <template #actions>
             <Button v-if="!asking" :label="t(`sandbox.messages.attestations.ask`)" size="small" tier="boring" @click="asking = true">

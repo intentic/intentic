@@ -134,7 +134,6 @@
             "imports": "{unit} importuje",
             "importedBy": "Importowany przez",
             "upward": "Importy sięgające warstwę wyżej",
-            "upwardCaption": "Kontrola granic pakietu je odrzuca, chyba że są w jej bazie.",
             "cycle": "Cykl {n}",
             "unplaced": "Bez warstwy: {units}. Dodaj je do layers.json.",
             "declareHint": "Dodaj layers.json obok package.json tego pakietu, aby nazwać jego warstwy. Wtedy ten widok pokaże każdy import, który je łamie.",
@@ -144,6 +143,16 @@
                 "imports": "Importy między nimi",
                 "upward": "Sięgające w górę",
                 "cycles": "Cykle"
+            },
+            "explainer": {
+                "title": "Importy idą w dół, nie w górę",
+                "higher": "wyżej",
+                "lower": "niżej",
+                "importer": "importuje stąd",
+                "refused": "odrzucony",
+                "onBaseline": "w jej bazie",
+                "allowed": "dozwolony",
+                "sample": "Przykładowe warstwy."
             }
         }
     },

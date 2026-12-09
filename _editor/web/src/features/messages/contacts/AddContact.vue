@@ -1,5 +1,5 @@
 <script setup lang="ts">
-import { Avatar, Button, InfoHint, Row, RowGroup, RowNote, SearchBar, ui, useDevice } from "@intentic/ui";
+import { Avatar, Button, Row, RowGroup, RowNote, SearchBar, ui, useDevice } from "@intentic/ui";
 import { useT } from "@intentic/ui/i18n";
 import { computed, nextTick, onMounted, ref, useTemplateRef } from "vue";
 import { useSandbox } from "../../../client/sandbox/useSandbox";
@@ -12,6 +12,7 @@ import { contactsChanged, useContacts } from "../../../models/messages/useMessag
 import DirectoryResults from "./DirectoryResults.vue";
 import OwnSandboxes from "./OwnSandboxes.vue";
 import RequestComposer from "./RequestComposer.vue";
+import AddContactExplainer from "./AddContactExplainer.vue";
 
 // ADDING A CONTACT, in the Messages page's document pane (`?add`), as a messenger starts a new chat: one field, which finds
 // one of the reader's own sandboxes by name (listed under it, each a press from being a contact, with nothing to wait
@@ -80,9 +81,7 @@ const onEnter = (): void => {
                 <Icon name="arrow-left" />
             </button>
             <h2 class="shrink-0 text-sm font-semibold text-content">{{ t(`sandbox.messages.view.add`) }}</h2>
-            <InfoHint :label="t(`sandbox.messages.view.add`)">
-                <span class="block text-xs text-content">{{ manages ? t(`sandbox.messages.add.how`) : t(`sandbox.messages.add.howOwn`) }}</span>
-            </InfoHint>
+            <AddContactExplainer :manages />
             <button
                 v-if="!compact"
                 type="button"
