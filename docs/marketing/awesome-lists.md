@@ -23,7 +23,7 @@ Every list matches on a different one of these, so the pitch changes per target:
 | MCP client | MCP servers wired in per agent as capabilities |
 | Sandbox / isolation layer | Docker sandbox per agent, editable Dockerfile the user approves |
 | Desktop app | Tauri app, shipped in releases (`Intentic-<version>-x64-setup.exe`, per-OS binaries) |
-| Free / open source alternative | MIT, no paid tier, runs on your own model subscriptions |
+| Free / open source alternative | MIT, free to run yourself (the only paid thing is an optional hosted sandbox), runs on your own model subscriptions |
 
 ## Tier 1: submit now (no gate we fail)
 
@@ -61,7 +61,7 @@ Notes that decide whether the PR survives review:
 | [hesreallyhim/awesome-claude-code](https://github.com/hesreallyhim/awesome-claude-code) | 51.9k | 14 days since first commit **or** 100 stars | **Submitted 2026-08-28**; validation passed |
 | [kyrolabs/awesome-ade](https://github.com/kyrolabs/awesome-ade) | 3 | ~50 stars, demonstrated traction | at 50 stars |
 | [e2b-dev/awesome-ai-agents](https://github.com/e2b-dev/awesome-ai-agents) | 29.3k | none stated; 904-item backlog | now, expect months |
-| [awesome-selfhosted/awesome-selfhosted](https://github.com/awesome-selfhosted/awesome-selfhosted) | 311k | first released > 4 months ago | **2026-12-05** |
+| [awesome-selfhosted/awesome-selfhosted](https://github.com/awesome-selfhosted/awesome-selfhosted) | 311k | first released > 4 months ago; **no AI-agent submissions** (CONTRIBUTING, re-checked 2026-12-08) | eligible since 2026-12-05; **the owner files it personally** |
 | [altstackHQ/altstack-data](https://github.com/altstackHQ/altstack-data) | 319 | evidence of real-world usage | when we have users to point at |
 | [tauri-apps/awesome-tauri](https://github.com/tauri-apps/awesome-tauri) | 8.0k | published app, Applications → Developer tools | now, weak fit |
 | [punkpeye/awesome-mcp-clients](https://github.com/punkpeye/awesome-mcp-clients) | 6.5k | per-client detail page in README | now, medium fit |
@@ -79,7 +79,9 @@ calendar, because an early submission is auto-closed and repeated attempts risk 
 **awesome-selfhosted (311k stars: the biggest self-hosting audience on GitHub).** The submission is a PR
 adding one YAML file to `awesome-selfhosted-data`, not an edit to the README. Requirements: actively
 maintained, working install instructions, and **first released more than 4 months ago** → earliest
-**2026-12-05**. Entry, exactly as written and filed once already, ready to repost as `software/intentic.yml`:
+**2026-12-05**. As of 2026-12-08 its CONTRIBUTING forbids AI agents from opening the PR or writing the entry, even on a
+user's behalf, and the PR template asks the submitter to attest that a human did it: the owner has to file this one
+by hand. Entry, exactly as written and filed once already, ready to repost as `software/intentic.yml`:
 
 ```yaml
 name: intentic
@@ -144,7 +146,7 @@ Recording these so nobody re-researches them:
 | List | Stars | Why not |
 | --- | --- | --- |
 | sourcegraph/awesome-code-ai | 1.7k | **Archived.** No longer accepts anything |
-| RunaCapital/awesome-oss-alternatives | 19.4k | Requires a private for-profit company behind the repo; we have no paid tier |
+| RunaCapital/awesome-oss-alternatives | 19.4k | Requires a private for-profit company behind the repo. Re-check: there is now an optional paid hosted sandbox |
 | Shubhamsaboo/awesome-llm-apps | 131k | Demo/tutorial apps built with LLM frameworks, not tools |
 | anderspitman/awesome-tunneling | 21.6k | About tunneling software; we use Cloudflare Tunnel, we are not one |
 | veggiemonk/awesome-docker | 36.6k | Docker ecosystem tooling, not apps that ship in a container |
@@ -205,6 +207,58 @@ that commit. #945 is `mergeable_state: clean` and unlabelled again.
    against the 4-month release rule and self-withdrawn with an apology the same minute: the right move, and it
    keeps the December resubmission welcome.
 
+## Re-checked 2026-12-08: state, and lists found since
+
+Repo at **104 stars**, so the 100-star gates are open. Live status of every submission is kept in
+`.intentic/local/marketing/listings.md`. Summary: **9 listed** (andyrewlee, ai-for-developers, bradAGI,
+awesome-opencode, Agent-Analytics, kyrolabs/awesome-ade, Piebald, awesome-paas, plus the auto-added ones below),
+awesome-claude-code still queued (about 1,370 open issues), and three PRs sitting on lists that have stopped
+merging (jamesmurdza, punkpeye, RoggeOhta). Leave those three alone.
+
+**Lists that have changed their rules:**
+
+- **awesome-selfhosted-data**: CONTRIBUTING now forbids AI agents from opening PRs, opening issues, writing the
+  entry or ticking the "submitted by a human" box, even on a user's behalf. Only the owner can file it.
+- **steven2358/awesome-generative-ai**: from 2026-11-20, new PRs are restricted to collaborators. #1191 is still
+  in the FIFO queue. Do not nudge it again.
+- **ikaijua/Awesome-AITools**: #782 was auto-closed as stale. The template now asks for an affiliation
+  disclosure, third-party comparisons, user/download numbers and pricing, and most PRs are closed. There is a new
+  "Agent Workspaces & Collaboration" section that fits. Resubmit only when there are real usage numbers to give.
+- **Spam guards.** dalisoft/awesome-ai-coding and kyrolabs/awesome-agents auto-close accounts that send the same
+  entry to many lists. bradAGI first closed #253 for "sixteen awesome-lists in a single run". Send no more than
+  two a week, each written in that list's own wording.
+
+**Already listing intentic without a PR from us:** arach/awesome-agent-clients (feeds agentlist.io),
+PierrunoYT/awesome-ai-dev-tools, jdoepfert/awesome-ranked-ai-orchestrators, ever-works/awesome-ai-tools,
+crazy54/awesome-agentic-atlas, gabrielmoreira/awesome-ai-rabbit-holes.
+
+**New targets, ranked.** Every one merged a PR in the last 60 days. Read its CONTRIBUTING for an AI-agent ban
+before filing.
+
+| # | List | Stars | Route | Gate | Section | Competitors already in it |
+| - | - | - | - | - | - | - |
+| 1 | [varun1505/awesome-software-factories](https://github.com/varun1505/awesome-software-factories) | 194 | PR, template, alphabetical | none | Parallel session managers and agent kanbans | vibe-kanban, Claude Squad, Crystal, Omnara, Sculptor, Terragon, Opcode |
+| 2 | [tonyzedginidze/awesome-opensource-ai](https://github.com/tonyzedginidze/awesome-opensource-ai) | 5.1k | PR, template | OSI licence, 30+ days, 25+ stars | Autonomous Coding Agents / Multi-Agent Orchestration | Claude Squad, Herdr, Nimbalyst |
+| 3 | [slavakurilyak/awesome-ai-agents](https://github.com/slavakurilyak/awesome-ai-agents) | 3.1k | issue form `project-submission.yml` | commit in the last 6 months | Coding agents | none |
+| 4 | [eltociear/awesome-AI-driven-development](https://github.com/eltociear/awesome-AI-driven-development) | 584 | PR, template | no marketing tone | Multi-Agent & Orchestration | vibe-kanban, Claude Squad, Crystal, Omnara, Opcode |
+| 5 | [QAInsights/awesome-ai-tools](https://github.com/QAInsights/awesome-ai-tools) | 38 | issue form `submit-tool.yml` | none | agent / orchestrator | Conductor, Omnara, vibe-kanban. Also feeds the ai.dosa.dev site |
+| 6 | [taskade/awesome-vibe-coding](https://github.com/taskade/awesome-vibe-coding) | 148 | issue form `add-tool.yml` | 30+ days, licence, no promo wording | Agent Orchestration | Claude Squad, vibe-kanban |
+| 7 | [ai-boost/awesome-harness-engineering](https://github.com/ai-boost/awesome-harness-engineering) | 5.3k | PR | none | Task Runners & Orchestration | weak |
+| 8 | [glincker/awesome-selfhosted-ai](https://github.com/glincker/awesome-selfhosted-ai) | 160 | issue form `submit.yml` | 100+ stars and under a year old ("Rising") | Rising / Agents | none yet |
+| 9 | [RyanAlberts/best-of-Agent-Harnesses](https://github.com/RyanAlberts/best-of-Agent-Harnesses) | 1.7k | issue "Add project: intentic" | name the harness layer | Coding agent products | vibe-kanban |
+| 10 | [dalisoft/awesome-ai-coding](https://github.com/dalisoft/awesome-ai-coding) | 48 | PR | 60+ days, 50+ stars, submitting account 180+ days old, disclose authorship, spam guard | Orchestrators | Conductor, Paseo, Herdr |
+| 11 | [kyrolabs/awesome-agents](https://github.com/kyrolabs/awesome-agents) | 3.0k | PR, at the bottom | a bot closes entries with no visible traction | Agent tools | Omnara |
+| 12 | [joylarkin/AI-Coding-Landscape](https://github.com/joylarkin/AI-Coding-Landscape) | 75 | PR | none | Agent orchestration / ADE | Conductor, Crystal, Opcode, Emdash |
+| 13 | [shahshrey/awesome-claude-code-mastery](https://github.com/shahshrey/awesome-claude-code-mastery) | 56 | PR | none | Tools | vibe-kanban, Claude Squad, Conductor |
+| 14 | [acvnace/awesome-vibe-coding-resources](https://github.com/acvnace/awesome-vibe-coding-resources) | 374 | PR | none | Tools | Herdr |
+| 15 | [Sami-Uysal/awesome-open-ai-developer-tools](https://github.com/Sami-Uysal/awesome-open-ai-developer-tools) | 91 | PR | none | Coding Agents | none |
+| 16 | [jellydn/awesome-ai-agent-orchestrators](https://github.com/jellydn/awesome-ai-agent-orchestrators) | 1 | PR, one sentence | none | orchestrators | vibe-kanban, Conductor, Superset, Emdash |
+
+Strong fits that are not merging, so skip them for now: Picrew/awesome-agent-harness (2.0k, no merges in 60
+days) and jqueryscript/awesome-claude-code (844 open PRs). Gated: 1shiharat/awesome-agent-clients needs 200 stars.
+Ruled out: jaywcjlove/awesome-mac (macOS only), mustbeperfect/definitive-opensource (1k stars, bans vibe-coded
+projects).
+
 ## Two facts to keep straight in all copy
 
 The submissions forced both. intentic's **native** providers are Claude Code, Codex, Grok, Kimi Code and
@@ -220,10 +274,9 @@ Codex list a legitimate target rather than a stretch.
   optional; the guide does not). Also a judgement risk: the app is deliberately a thin shell around the
   hosted SPA, and the Apps criteria say "original and not too simple". Decide, then it is a five-minute PR.
 - **e2b-dev/awesome-ai-agents**: submissions go through a Google Form, not a PR.
-- **kyrolabs/awesome-ade**: ~50 stars.
-- **awesome-selfhosted**: 2026-12-05, YAML above. Filed early on 2026-08-10 and withdrawn the same minute
-  ([#2883](https://github.com/awesome-selfhosted/awesome-selfhosted-data/pull/2883)), so the file is written and
-  the December repost is a two-minute job.
+- **awesome-selfhosted**: eligible since 2026-12-05, YAML above. Filed early on 2026-08-10 and withdrawn the same
+  minute ([#2883](https://github.com/awesome-selfhosted/awesome-selfhosted-data/pull/2883)). Since then the repo has
+  banned AI-agent submissions, so **the owner files the repost by hand** (see 2026-12-08 below).
 - **altstackHQ/altstack-data**: wants evidence of real-world usage.
 - **The Tier 3 sandbox micro-lists**: read on inspection as lists of *sandboxing libraries and cloud sandbox
   providers* (E2B, Daytona, microVM runtimes), not workspaces that use one. Submitting there would be a

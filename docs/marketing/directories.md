@@ -40,7 +40,7 @@ Reuse verbatim; do not re-invent per site. Voice rules are in [messaging.md](mes
 | Docs | https://intentic.dev/docs |
 | Discord | https://discord.gg/3veuzYp32T |
 | Founder | Artur Kurowski ([GitHub](https://github.com/radarsu), [LinkedIn](https://www.linkedin.com/in/radarsu/)) |
-| Pricing field | Free. MIT. No paid tier, no card, no trial. |
+| Pricing field | Free and MIT for everything you run yourself. Optional paid hosted sandbox, which also comes in a free size ([pricing](https://intentic.dev/pricing/)). Never write "no paid tier". Pick "Free" or "Open source" where a site offers categories |
 | License | MIT |
 | Platforms | Web (any browser), self-hosted via Docker on Linux/Windows/macOS, desktop app for Windows and Linux |
 
@@ -198,7 +198,49 @@ Two things unlock the whole page:
   radarsuspam@gmail.com. Anything filed from a different account from here on cannot claim them, so record
   which account filed what, in this file, at the time.
 
-## opensource.builders: prepared, awaiting a go-ahead
+## Re-checked 2026-12-08
+
+**Status of what was filed:** SaaSHub is still unclaimed and still shows the model's refusal under Features.
+OpenSourceAlternative.to is still "under review". LibHunt is still unclaimed. Nothing else from the ranked targets
+has been filed. One thing has changed: the `identity` (radarsuspam@gmail.com) now holds a signed-in Google
+session, so the targets that offer Google sign-in (OpenAlternative, Crunchbase, Peerlist) are no longer blocked.
+The `listings` automation is switched off in `config.override.json`.
+
+**New targets found 2026-12-08.** All free, all fetched live that day:
+
+| Target | Submit | Sign-in | Why |
+| --- | --- | --- | --- |
+| [vibecoding.app](https://vibecoding.app/submit) | form, weekly triage | no | Has review and compare pages for Vibe Kanban and Conductor. article-mentions.md already cites it |
+| [opensourcedex.com](https://opensourcedex.com/submit) | form, human review in days | no | Open-source registry; Paseo is listed there |
+| [selfh.st](https://selfh.st/submit) | form | no | Largest self-hosted newsletter and app directory |
+| [Made with Vue.js](https://madewithvuejs.com/submit) | form | no | The editor is Vue |
+| [Glama MCP clients](https://glama.ai/mcp/clients) | "Add Client" | yes | 168 clients; we run MCP servers per agent |
+| [db.fyi](https://db.fyi/submit) | form | unknown | Hand-reviewed AI tools for developers, free for open source |
+| [aiagentsdirectory.com](https://aiagentsdirectory.com/submit-agent) | form (needs JavaScript) | unknown | Has a "Coding Agents" category; price not shown |
+| [tools.cafe](https://tools.cafe/submit) | free queue plus a badge | yes | Same badge-for-link trade as Fazier |
+| ai.dosa.dev | GitHub issue on QAInsights/awesome-ai-tools | GitHub | One issue gets both the list and the site |
+| [Flathub](https://github.com/flathub/flathub) | PR with a Flatpak manifest | GitHub | Distribution for the Linux desktop app |
+
+Editorial only, no form: console.dev (hello@console.dev), ScriptByAI's Claude Code resource list, agentbox.ac.
+Paid now, so out of scope: aiagentslist.com, mcp.so, vibecodinghub.org. OSSInsight has shut down. Blocked to
+automated fetches, so a real browser has to check them: PulseMCP clients, terminaltrove, agentlist.io (we are
+already listed through arach/awesome-agent-clients), cursor.directory, madewithtauri.com.
+
+Vibe Kanban retired in April 2026, and several comparison pages now rank for "Vibe Kanban alternatives":
+orchestrator.inc, aq.dev, Plyloft, OrgSignals, Foxpit, dev.to. These are article-mention targets
+([article-mentions.md](article-mentions.md)), not directories.
+
+## Done 2026-12-08
+
+Filed as radarsuspam@gmail.com: Crunchbase and Indie Hackers are live, and Peerlist has a project page.
+AlternativeTo, Glama, vibecoding.app, opensourcedex, selfh.st, Made with Vue.js, Launching Next and the e2b Google
+Form are in review queues. Still blocked: SourceForge (needs SMS validation), StackShare (bot wall), OpenHunts (free
+weeks full). Skipped: BetaList (paid only), db.fyi (free path excludes products with any paid plan),
+aiagentsdirectory (requires a badge). Waiting on a date: Uneed reopens its free line on 2027-01-01, and
+OpenAlternative takes repos under 6 months old only at 250+ stars, so retry after 2027-02-04. Per-row status:
+`.intentic/local/marketing/listings.md`.
+
+## opensource.builders: filed 2026-12-08 as [issue #617](https://github.com/junaid33/opensource.builders/issues/617)
 
 The one target on this page that needs no sign-in, because it takes GitHub issues rather than a form. The
 maintainer closes anything that ignores the template (issues #573, #574, #578 are all "read the format"), and
