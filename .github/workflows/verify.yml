@@ -61,7 +61,11 @@ env:
 
 jobs:
   verify:
-    runs-on: [self-hosted, intentic]
+    # ONE VERIFY GROUP AT A TIME: `intentic-heavy` is on one runner process (radarsu-worker-1 on omen, since
+    # 2026-12-09), so verify-core and verify-platform take turns instead of running side by side. Each peaks at 6 to 11
+    # GB, and on omen's 22 GB WSL VM the two together, with the runner sandboxes, passed the memory guard's 18 GiB cap
+    # five times that day: every time one of them was killed (docs/ops/ci-runner.md). Moving the label moves the lane.
+    runs-on: [self-hosted, intentic, intentic-heavy]
     # The Actions default is 360 minutes. This is the job most likely to hang, and there are only six
     # runner processes to hang one of.
     timeout-minutes: 60

@@ -23,3 +23,7 @@ self-hosted-runner:
         # (`changes`, `preflight`) never queue behind the six shared runners' long jobs. Not `intentic`: a runner
         # carrying both would be handed any job and be busy when a root needs it.
         - intentic-light
+        # On ONE `intentic` runner process, so jobs that ask for it (verify.yml's groups, 6 to 11 GB each) run one at a
+        # time: two at once on omen passed its containers' memory cap (docs/ops/ci-runner.md). Added through the API
+        # (`POST /repos/intentic/intentic/actions/runners/<id>/labels`), not at registration.
+        - intentic-heavy
