@@ -3,7 +3,7 @@
 // trip.
 import "@intentic/testing/dom";
 import { humanizeModelId } from "@intentic/sandbox-contract/models/model-label";
-import { coreModelRoleEntries, type ModelRoleEntry } from "@intentic/sandbox-contract/models/model-roles";
+import { coreModelRoleEntries, type ModelRoleEntry, type PresetSetup } from "@intentic/sandbox-contract/models/model-roles";
 import type { ModelPin } from "@intentic/sandbox-contract/schemas/agent";
 import { type SandboxSettings, SandboxSettingsSchema } from "@intentic/sandbox-contract/schemas/settings";
 import PrimeVue from "primevue/config";
@@ -159,6 +159,13 @@ await router.isReady();
 
 let app: App | undefined;
 
+// What each hover would say, kept on its element so a test reads the card a press shows before it is pressed.
+const keepTip = (el: HTMLElement, binding: { readonly value: unknown }): void => {
+    el.dataset[`tip`] = JSON.stringify(binding.value ?? null);
+};
+const tipKept = { mounted: keepTip, updated: keepTip };
+const tipOn = (el: HTMLElement): { title: string; rows?: { label: string; value: string }[]; note?: string } => JSON.parse(el.dataset[`tip`] ?? `null`);
+
 const mount = (): HTMLElement => {
     const host = document.createElement(`div`);
     document.body.append(host);
@@ -166,7 +173,7 @@ const mount = (): HTMLElement => {
     app.use(PrimeVue);
     app.use(router);
     app.component(`Icon`, IconStub);
-    app.directive(`tooltip`, {});
+    app.directive(`tooltip`, tipKept);
     app.mount(host);
     return host;
 };
@@ -498,6 +505,33 @@ test("deleting a setup of the owner's lists its jobs as not assigned again", asy
     const { [COMMIT]: _gone, ...rest } = SUGGESTED_PLACES;
     expect(patch).toHaveBeenCalledWith({ modelSetups: [], roleSetups: rest });
     expect(jobsOf(tray(host))).toEqual([labelOf(COMMIT)]);
+});
+
+test("the page's way to the models every setup picks among is its own header link", async () => {
+    const host = await mountPage();
+    const link = [...host.querySelectorAll<HTMLAnchorElement>(`a[href]`)].find((anchor) => anchor.textContent?.trim() === `Models`);
+    expect(link?.getAttribute(`href`)).toMatch(/\/settings\/models$/);
+});
+
+test("placing the jobs says on its hover where each one goes", async () => {
+    const host = await mountPage();
+    const tip = tipOn(pressed(host, `Place on suggested setups`));
+    const PRESET = { low: `Low`, medium: `Medium`, high: `High` } satisfies Record<PresetSetup, string>;
+    expect(tip.rows).toEqual(MODEL_ROLES.map((role) => ({ label: role.label, value: PRESET[role.setup] })));
+});
+
+test("going back to suggested models says on its hover every change it makes to the list", async () => {
+    // Claude offers Haiku, so Low suggests it alone; Codex offers nothing to suggest.
+    providerModels.value = { claude: [{ value: `claude-haiku-4-5`, label: `Claude Haiku 4.5` }] };
+    settings.value = { ...settings.value, modelSetups: [{ id: `low`, pins: [luna] }] };
+    const host = await mountPage();
+
+    const tip = tipOn(button(card(host, `Low`), `Use suggested models`));
+    expect(tip.title).toBe(`Use suggested models`);
+    expect(tip.rows?.map((row) => row.label)).toEqual([`Runs first`, `Drops`, `Adds`]);
+    expect(tip.rows?.[0]?.value).toMatch(/→ Haiku 4\.5$/);
+    expect(tip.rows?.[2]?.value).toContain(`Haiku 4.5`);
+    expect(tip.note).toBe(`Then follows your accounts`);
 });
 
 test("a preset cannot be deleted, and an edited one can go back to suggested models", async () => {

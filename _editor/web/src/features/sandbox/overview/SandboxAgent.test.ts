@@ -114,8 +114,8 @@ afterEach(() => {
 it(`opens on the jobs category alone, and holds no accounts`, async () => {
     const { el } = await mount();
     expect(shown(el)).toEqual([`Jobs`]);
-    // The way to what the jobs choose among, since the accounts are not on this tab any more.
-    expect(el.querySelector(`a[href="/s/sbx-1/settings/models"]`)).not.toBeNull();
+    // The way to what the jobs choose among is the setups' own header link (agentModels.test.ts), not a line over the tab.
+    expect(el.querySelector(`a[href$="/settings/models"]`)).toBeNull();
 });
 
 it(`puts each group in exactly one category`, async () => {

@@ -1,7 +1,7 @@
 import { isPresetSetup, type ModelSetup, presetPins, roleSetupId, type SetupSettings, storedSetup } from "@intentic/sandbox-contract/models/model-setups";
 import { type ModelRole, type ModelRoleSpec, PRESET_SETUPS, type PresetSetup } from "@intentic/sandbox-contract/models/model-roles";
 import type { ModelPin } from "@intentic/sandbox-contract/schemas/agent";
-import type { ModelSource } from "@intentic/sandbox-contract/models/model-pins";
+import { modelPinKey, type ModelSource } from "@intentic/sandbox-contract/models/model-pins";
 
 // The Models page as data: every setup in the order the page draws it, the jobs on each, and the writes each press makes.
 // Nothing here is held between visits; it is all read off the two settings (modelSetups, roleSetups) through the
@@ -20,6 +20,8 @@ export interface SetupView {
     /** A preset still worked out from what is connected, rather than a list someone wrote. */
     readonly derived: boolean;
     readonly pins: readonly ModelPin[];
+    /** A preset's list as worked out from what is connected now, written or not; nothing on a setup of the owner's. */
+    readonly suggested: readonly ModelPin[] | undefined;
     /** In the catalog's order. */
     readonly roles: readonly ModelRole[];
 }
@@ -40,12 +42,14 @@ export function setupsView(settings: SetupSettings, sources: readonly ModelSourc
     const rolesOn = (id: string): ModelRole[] => ids.filter((role) => placed.get(role) === id);
     const presets = PRESET_SETUPS.map<SetupView>((preset) => {
         const stored = storedSetup(settings, preset);
+        const suggested = presetPins(preset, sources);
         return {
             id: preset,
             preset,
             name: stored?.name,
             derived: stored?.pins === undefined,
-            pins: stored?.pins ?? presetPins(preset, sources),
+            pins: stored?.pins ?? suggested,
+            suggested,
             roles: rolesOn(preset),
         };
     });
@@ -55,7 +59,7 @@ export function setupsView(settings: SetupSettings, sources: readonly ModelSourc
             return [];
         }
         seen.add(setup.id);
-        return [{ id: setup.id, preset: undefined, name: setup.name, derived: false, pins: setup.pins ?? [], roles: rolesOn(setup.id) }];
+        return [{ id: setup.id, preset: undefined, name: setup.name, derived: false, pins: setup.pins ?? [], suggested: undefined, roles: rolesOn(setup.id) }];
     });
     return { setups: [...presets, ...own], unassigned: ids.filter((role) => placed.get(role) === undefined) };
 }
@@ -103,6 +107,51 @@ export const withSetupName = (settings: SetupSettings, id: string, name: string)
             return isPresetSetup(id) && setup.pins === undefined ? undefined : setup;
         }),
     };
+};
+
+/** One way a list of models would change: what a press that replaces it says it will do before it is pressed. */
+export type PinChange =
+    | { readonly kind: `first`; readonly before: ModelPin; readonly after: ModelPin }
+    | { readonly kind: `drop`; readonly pin: ModelPin }
+    | { readonly kind: `add`; readonly pin: ModelPin }
+    | { readonly kind: `order`; readonly pins: readonly ModelPin[] }
+    | { readonly kind: `settings`; readonly before: ModelPin; readonly after: ModelPin };
+
+const sameKnobs = (a: ModelPin, b: ModelPin): boolean =>
+    a.effort === b.effort && a.thinking === b.thinking && a.fast === b.fast && a.harness === b.harness;
+
+/**
+ * Everything replacing `now` with `next` changes, most consequential first: which model a job runs on first, the
+ * models it loses and gains, a new order among the ones it keeps (only where the new first does not already explain
+ * it), and a kept model's settings. A model is its provider and id; how it is run is its settings. Empty when the two
+ * lists are the same.
+ */
+export const pinChanges = (now: readonly ModelPin[], next: readonly ModelPin[]): PinChange[] => {
+    const nowKeys = new Set(now.map(modelPinKey));
+    const nextKeys = new Set(next.map(modelPinKey));
+    const [firstNow] = now;
+    const [firstNext] = next;
+    const first: PinChange[] =
+        firstNow !== undefined && firstNext !== undefined && modelPinKey(firstNow) !== modelPinKey(firstNext)
+            ? [{ kind: `first`, before: firstNow, after: firstNext }]
+            : [];
+    // The kept models in each list's order. A kept model promoted to first is already said, so it leads `now` here too
+    // and only an order the first row does not explain is said again.
+    const keptNow = now.map(modelPinKey).filter((key) => nextKeys.has(key));
+    const keptNext = next.map(modelPinKey).filter((key) => nowKeys.has(key));
+    const promoted = first.length > 0 && firstNext !== undefined && nowKeys.has(modelPinKey(firstNext)) ? modelPinKey(firstNext) : undefined;
+    const expected = promoted === undefined ? keptNow : [promoted, ...keptNow.filter((key) => key !== promoted)];
+    const order: PinChange[] = expected.some((key, at) => keptNext[at] !== key) ? [{ kind: `order`, pins: next }] : [];
+    return [
+        ...first,
+        ...now.filter((pin) => !nextKeys.has(modelPinKey(pin))).map((pin): PinChange => ({ kind: `drop`, pin })),
+        ...next.filter((pin) => !nowKeys.has(modelPinKey(pin))).map((pin): PinChange => ({ kind: `add`, pin })),
+        ...order,
+        ...next.flatMap((after): PinChange[] => {
+            const before = now.find((pin) => modelPinKey(pin) === modelPinKey(after));
+            return before === undefined || sameKnobs(before, after) ? [] : [{ kind: `settings`, before, after }];
+        }),
+    ];
 };
 
 /** A preset back on what is connected: its written models dropped, its name kept. */

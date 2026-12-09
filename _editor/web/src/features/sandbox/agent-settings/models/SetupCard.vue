@@ -1,13 +1,17 @@
 <script setup lang="ts">
 import type { ModelRole } from "@intentic/sandbox-contract/models/model-roles";
 import type { ModelPin } from "@intentic/sandbox-contract/schemas/agent";
-import { type ActionItem, Button, InlineRename, OverflowActions } from "@intentic/ui";
+import { type ActionItem, Button, InlineRename, OverflowActions, type Tip, type TipRow } from "@intentic/ui";
 import { computed, inject, onMounted, useTemplateRef, watch } from "vue";
 import JobChip from "./JobChip.vue";
 import { JOB_STATE } from "./jobState";
 import { type PinnedList, pinKnobSummary, pinnedList } from "./modelPinList";
 import ModelPinList from "./ModelPinList.vue";
-import type { SetupView } from "./modelSetups";
+import { modelPinKey } from "@intentic/sandbox-contract/models/model-pins";
+import { modelChoiceLabel } from "../../../../models/providers/modelPins";
+import { modelLabelFor } from "../../../../models/providers/providerCatalog";
+import { shortModelLabel } from "../../../../models/providers/shortModelLabel";
+import { type PinChange, pinChanges, type SetupView } from "./modelSetups";
 import { setupName } from "./roleWords";
 import { useT } from "@intentic/ui/i18n";
 
@@ -110,9 +114,64 @@ watch(
     },
 );
 
+/* WHAT "USE SUGGESTED MODELS" WILL DO, said on its hover before it is pressed: every change to this list, row by row. */
+
+// A model referred back to (the new first, the new order) by its short name, or with its provider where two in play share
+// one (Opus from Claude Code and from an API key). A model gained, lost or re-run is named whole, as its row on the card
+// is, since the provider is which account it runs on.
+const nameOf = (pins: readonly ModelPin[]): ((pin: ModelPin) => string) => {
+    const short = (pin: ModelPin): string => shortModelLabel(modelLabelFor(pin.provider, pin.model));
+    const shared = new Set(
+        pins.filter((pin, at) => pins.some((other, before) => before < at && short(other) === short(pin) && modelPinKey(other) !== modelPinKey(pin))).map(short),
+    );
+    return (pin) => (shared.has(short(pin)) ? modelChoiceLabel(pin) : short(pin));
+};
+
+const changeRow = (change: PinChange, modelName: (pin: ModelPin) => string): TipRow => {
+    const how = (pin: ModelPin): string => pinKnobSummary(pin) ?? t(`sandbox.agentModels.changes.defaults`);
+    switch (change.kind) {
+        case `first`:
+            return { label: t(`sandbox.agentModels.changes.first`), value: `${modelName(change.before)} → ${modelName(change.after)}` };
+        case `drop`:
+            return { label: t(`sandbox.agentModels.changes.drop`), value: modelChoiceLabel(change.pin) };
+        case `add`:
+            return { label: t(`sandbox.agentModels.changes.add`), value: modelChoiceLabel(change.pin) };
+        case `order`:
+            return { label: t(`sandbox.agentModels.changes.order`), value: change.pins.map(modelName).join(`, `) };
+        case `settings`:
+            return { label: t(`sandbox.agentModels.changes.settings`), value: `${modelChoiceLabel(change.after)}: ${how(change.before)} → ${how(change.after)}` };
+    }
+};
+
+const suggestedRows = computed<readonly TipRow[]>(() => {
+    if (setup.suggested === undefined) {
+        return [];
+    }
+    const modelName = nameOf([...setup.pins, ...setup.suggested]);
+    const rows = pinChanges(setup.pins, setup.suggested).map((change) => changeRow(change, modelName));
+    // The same models as suggested still un-writes the list, so it follows the accounts from then on: the closing line.
+    return rows.length > 0 ? rows : [{ label: t(`sandbox.agentModels.changes.models`), value: t(`sandbox.agentModels.changes.unchanged`) }];
+});
+const suggestedTip = computed<Tip>(() => ({
+    title: t(`sandbox.agentModels.useSuggested`),
+    rows: suggestedRows.value,
+    note: t(`sandbox.agentModels.changes.thenFollows`),
+}));
+
 const actions = computed<readonly ActionItem[]>(() => [
     ...(setup.preset !== undefined && !setup.derived
-        ? [{ id: `suggested`, icon: `sparkles`, label: t(`sandbox.agentModels.useSuggested`), note: t(`sandbox.agentModels.useSuggestedNote`), disabled, run: () => emit(`suggested`) } satisfies ActionItem]
+        ? [
+              {
+                  id: `suggested`,
+                  icon: `sparkles`,
+                  label: t(`sandbox.agentModels.useSuggested`),
+                  hint: suggestedTip.value,
+                  // A phone has no hover: its sheet row carries the same changes as one line.
+                  note: suggestedRows.value.map((row) => `${row.label}: ${row.value}`).join(` · `),
+                  disabled,
+                  run: () => emit(`suggested`),
+              } satisfies ActionItem,
+          ]
         : []),
     ...(setup.preset === undefined
         ? [{ id: `remove`, icon: `trash`, label: t(`sandbox.agentModels.deleteSetup`), note: t(`sandbox.agentModels.deleteNote`), danger: true, disabled, run: () => emit(`remove`) } satisfies ActionItem]

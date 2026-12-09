@@ -7392,7 +7392,6 @@
             "chatModel": "Se abre con el modelo de tu chat",
             "thenMore": "{first} +{count}",
             "setups": "Configuraciones de modelos",
-            "setupsCaption": "Arrastra una tarea a una configuración, o púlsala para elegir. Cada tarea de una configuración se ejecuta con sus modelos, en orden.",
             "newSetup": "Nueva configuración",
             "setupN": "Configuración {n}",
             "setupName": "Nombre de la configuración",
@@ -7410,7 +7409,6 @@
             "addModelTo": "Añadir un modelo a {name}",
             "rename": "Cambiar nombre",
             "useSuggested": "Usar los modelos sugeridos",
-            "useSuggestedNote": "Vuelve a los modelos deducidos de tus cuentas conectadas.",
             "deleteSetup": "Eliminar configuración",
             "deleteNote": "Sus tareas vuelven a Sin asignar.",
             "jobsOn": "Tareas en {name}",
@@ -7419,12 +7417,34 @@
             "chipHint": "Arrástrala a otra configuración, o púlsala para ver opciones",
             "noModelsYet": "Aún no hay modelos",
             "notAssigned": "Sin asignar",
-            "notAssignedCaption": "Estas no se ejecutan en ninguna configuración: las tareas puntuales quedan desactivadas y las sesiones se abren con el modelo de tu chat.",
             "placeSuggested": "Colocar en las configuraciones sugeridas",
             "dropToUnassign": "Suelta una tarea aquí para quitarla de su configuración",
             "suggestedFor": "{name} (sugerida)",
             "startsEmpty": "Empieza sin modelos",
-            "inGuardrails": "en Salvaguardas."
+            "inGuardrails": "en Salvaguardas.",
+            "suggestedPlaces": "Lugares sugeridos",
+            "changes": {
+                "first": "Primero",
+                "drop": "Quita",
+                "add": "Añade",
+                "order": "Orden",
+                "settings": "Ajustes",
+                "models": "Modelos",
+                "unchanged": "Sin cambios",
+                "defaults": "predeterminados",
+                "thenFollows": "Luego sigue a tus cuentas"
+            },
+            "hint": {
+                "aboutSetups": "Sobre las configuraciones de modelos",
+                "setups": "Cada tarea se ejecuta con los modelos de su configuración: el primero que pueda responder.",
+                "move": "Arrastra una tarea a otra configuración, o púlsala para elegir una.",
+                "presets": "siguen a tus cuentas conectadas hasta que las edites.",
+                "aboutNotAssigned": "Sobre las tareas sin asignar",
+                "notAssigned": "Tareas sin configuración, a la espera de un lugar.",
+                "helpersOff": "Las tareas puntuales quedan desactivadas.",
+                "sessionsOnChat": "Las sesiones se abren con el modelo de tu chat."
+            },
+            "modelsLink": "Modelos"
         },
         "agentRecovery": {
             "consecutiveFailuresBeforeAutomation": "Fallos consecutivos antes de desactivar una automatización",
@@ -9558,8 +9578,6 @@
             "couldntReadSandboxsSettings": "No se pudieron leer los ajustes de este sandbox.",
             "finishing": "Al terminar",
             "jobs": "Tareas",
-            "jobsFromModels": "Cada tarea elige entre los modelos que este sandbox tiene conectados.",
-            "manageModels": "Modelos",
             "sandboxOfflineSettingsCant": "Tu sandbox está desconectado; sus ajustes no se pueden leer ni cambiar desde aquí.",
             "tools": "Herramientas"
         },

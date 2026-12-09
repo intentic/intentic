@@ -1,11 +1,13 @@
 <script setup lang="ts">
 import { AUTO_MODEL_GUIDANCE_MAX } from "@intentic/sandbox-contract/schemas/settings";
-import type { ModelRole, ModelRoleEntry } from "@intentic/sandbox-contract/models/model-roles";
+import { type ModelRole, type ModelRoleEntry, PRESET_SETUPS } from "@intentic/sandbox-contract/models/model-roles";
 import type { ModelPin } from "@intentic/sandbox-contract/schemas/agent";
 import type { SetupSettings } from "@intentic/sandbox-contract/models/model-setups";
-import { Button, MarkdownDocument, Modal, Notice, ResponsiveOverlay, RowGroup, Section } from "@intentic/ui";
+import { Button, MarkdownDocument, Modal, Notice, ResponsiveOverlay, Section, type Tip } from "@intentic/ui";
 import { computed, nextTick, provide, ref, shallowRef, watch } from "vue";
-import { useRoute, useRouter } from "vue-router";
+import { RouterLink, useRoute, useRouter } from "vue-router";
+import { modelsHref } from "../../../../lib/routes/modelsPath";
+import FactsHint, { type HintFact } from "../../../../components/FactsHint.vue";
 import { useTrimmedDraft } from "../../../../lib/useDraft";
 import { readConnectedCatalogs, roleSources } from "../../../../models/providers/roleModel";
 import { judgeOff } from "../../../../models/sandbox/guardrails/guardrailWords";
@@ -121,8 +123,31 @@ const move = (role: ModelRole, target: DropTarget): void => {
 };
 
 const drag = useJobDrag(move);
-const placeSuggested = (): void =>
-    write(withSuggestedPlaces(stored.value, known.value, shown.value.filter((role) => view.value.unassigned.includes(role.id))));
+const waiting = computed(() => shown.value.filter((role) => view.value.unassigned.includes(role.id)));
+const placeSuggested = (): void => write(withSuggestedPlaces(stored.value, known.value, waiting.value));
+// What the press will do, on its hover: each waiting job and the setup it lands on.
+const placesTip = computed<Tip>(() => ({
+    title: t(`sandbox.agentModels.suggestedPlaces`),
+    rows: waiting.value.map((role) => {
+        const setup = view.value.setups.find((candidate) => candidate.id === role.setup);
+        return { label: roleLabel(role), value: setup === undefined ? role.setup : setupName(setup) };
+    }),
+}));
+
+/* WHAT EACH SECTION IS FOR, said once, in its (i). The page under each heading starts with what it holds. */
+
+const setupFacts = computed<readonly HintFact[]>(() => [
+    { icon: `move`, text: t(`sandbox.agentModels.hint.move`) },
+    {
+        icon: `sparkles`,
+        term: PRESET_SETUPS.map((preset) => setupName({ preset, name: undefined })).join(`, `),
+        text: t(`sandbox.agentModels.hint.presets`),
+    },
+]);
+const waitingFacts = computed<readonly HintFact[]>(() => [
+    { icon: `ban`, text: t(`sandbox.agentModels.hint.helpersOff`) },
+    { icon: `comments`, text: t(`sandbox.agentModels.hint.sessionsOnChat`) },
+]);
 
 const jobOpen = shallowRef<{ readonly role: ModelRole; readonly anchor: HTMLElement } | undefined>(undefined);
 const openJob = (role: ModelRole, anchor: HTMLElement): void => {
@@ -229,18 +254,30 @@ const draggedName = computed(() => {
         <!-- The jobs on no setup: where a fresh sandbox's jobs all start, since nothing runs a job nobody placed. Shown while
              it holds any, and while a job is in flight as the place to take one off its setup. -->
         <!-- Not a <RowGroup>: what sits under these headings are cards and a drop zone, not rows on one surface. What a
-             section is for is its first line, under the header, never words beside it. -->
+             section is for and how it is worked is its (i), never a caption under the header (2026-12-09: the owner read the
+             page as text, a title and more text, and the drag caption showed with nothing left to drag). -->
         <Section v-if="view.unassigned.length > 0 || drag.dragging.value" :label="t(`sandbox.agentModels.notAssigned`)" :heading="2">
+            <template #info>
+                <FactsHint :label="t(`sandbox.agentModels.hint.aboutNotAssigned`)" :title="t(`sandbox.agentModels.hint.notAssigned`)" :facts="waitingFacts" />
+            </template>
             <template v-if="view.unassigned.length > 0" #actions>
-                <Button size="small" tier="boring" :label="t(`sandbox.agentModels.placeSuggested`)" :disabled="!loaded" @click="placeSuggested">
+                <Button
+                    size="small"
+                    tier="boring"
+                    :label="t(`sandbox.agentModels.placeSuggested`)"
+                    :disabled="!loaded"
+                    v-tooltip.bottom="placesTip"
+                    @click="placeSuggested"
+                >
                     <template #icon><Icon name="sparkles" /></template>
                 </Button>
             </template>
-            <p class="mb-2.5 text-2xs text-subtle">{{ t(`sandbox.agentModels.notAssignedCaption`) }}</p>
+            <!-- Outlined only while a job is in flight, as a setup's own jobs are: at rest the chips sit straight under the
+                 heading, pulled out by the zone's padding so they line up with it. -->
             <div
                 data-setup-drop="unassigned"
-                class="flex min-h-12 flex-wrap items-center gap-1.5 rounded-xl border border-dashed p-3 transition-colors"
-                :class="drag.isOver({ kind: `unassigned` }) ? `border-link bg-link/10` : `border-line`"
+                class="-mx-2 flex min-h-10 flex-wrap items-center gap-1.5 rounded-lg border border-dashed p-2 transition-colors"
+                :class="drag.isOver({ kind: `unassigned` }) ? `border-link bg-link/10` : drag.dragging.value ? `border-line` : `border-transparent`"
             >
                 <ul v-if="view.unassigned.length > 0" class="contents" :aria-label="t(`sandbox.agentModels.notAssigned`)">
                     <li v-for="role in view.unassigned" :id="`model-job-${role}`" :key="role">
@@ -253,17 +290,23 @@ const draggedName = computed(() => {
                         />
                     </li>
                 </ul>
-                <span v-else class="px-1 text-2xs text-subtle">{{ t(`sandbox.agentModels.dropToUnassign`) }}</span>
+                <span v-else class="text-2xs text-subtle">{{ t(`sandbox.agentModels.dropToUnassign`) }}</span>
             </div>
         </Section>
 
         <Section data-setting="agent-model-setups" :label="t(`sandbox.agentModels.setups`)" :heading="2">
+            <template #info>
+                <FactsHint :label="t(`sandbox.agentModels.hint.aboutSetups`)" :title="t(`sandbox.agentModels.hint.setups`)" :facts="setupFacts" />
+            </template>
             <template #actions>
+                <!-- What every setup picks among: the sandbox's connected models, a page of their own. -->
+                <Button :as="RouterLink" :to="modelsHref()" size="small" tier="quiet" :label="t(`sandbox.agentModels.modelsLink`)">
+                    <template #icon><Icon name="arrow-up-right" /></template>
+                </Button>
                 <Button size="small" tier="boring" :label="t(`sandbox.agentModels.newSetup`)" :disabled="!loaded" @click="makeSetup">
                     <template #icon><Icon name="plus" /></template>
                 </Button>
             </template>
-            <p class="mb-2.5 text-2xs text-subtle">{{ t(`sandbox.agentModels.setupsCaption`) }}</p>
             <div class="flex flex-col gap-3">
                 <SetupCard
                     v-for="setup in view.setups"

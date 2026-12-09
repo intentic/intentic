@@ -7392,7 +7392,6 @@
             "chatModel": "Öffnet auf dem Modell Ihres Chats",
             "thenMore": "{first} +{count}",
             "setups": "Modell-Setups",
-            "setupsCaption": "Ziehen Sie eine Aufgabe auf ein Setup oder klicken Sie sie zum Auswählen an. Jede Aufgabe eines Setups läuft auf dessen Modellen, der Reihe nach.",
             "newSetup": "Neues Setup",
             "setupN": "Setup {n}",
             "setupName": "Name des Setups",
@@ -7410,7 +7409,6 @@
             "addModelTo": "Modell zu {name} hinzufügen",
             "rename": "Umbenennen",
             "useSuggested": "Vorgeschlagene Modelle verwenden",
-            "useSuggestedNote": "Zurück zu den Modellen, die aus Ihren verbundenen Konten ermittelt wurden.",
             "deleteSetup": "Setup löschen",
             "deleteNote": "Seine Aufgaben kommen zurück zu „Nicht zugewiesen“.",
             "jobsOn": "Aufgaben auf {name}",
@@ -7419,12 +7417,34 @@
             "chipHint": "Auf ein anderes Setup ziehen oder für Optionen anklicken",
             "noModelsYet": "Noch keine Modelle",
             "notAssigned": "Nicht zugewiesen",
-            "notAssignedCaption": "Diese laufen auf keinem Setup: Einmalige Aufgaben bleiben aus, und Sessions öffnen auf dem Modell Ihres Chats.",
             "placeSuggested": "Auf vorgeschlagene Setups verteilen",
             "dropToUnassign": "Aufgabe hier ablegen, um sie von ihrem Setup zu nehmen",
             "suggestedFor": "{name} (vorgeschlagen)",
             "startsEmpty": "Beginnt ohne Modelle",
-            "inGuardrails": "unter „Leitplanken“."
+            "inGuardrails": "unter „Leitplanken“.",
+            "suggestedPlaces": "Vorgeschlagene Plätze",
+            "changes": {
+                "first": "Läuft zuerst",
+                "drop": "Entfernt",
+                "add": "Fügt hinzu",
+                "order": "Reihenfolge",
+                "settings": "Einstellungen",
+                "models": "Modelle",
+                "unchanged": "Unverändert",
+                "defaults": "Standard",
+                "thenFollows": "Folgt danach Ihren Konten"
+            },
+            "hint": {
+                "aboutSetups": "Über Modell-Setups",
+                "setups": "Jede Aufgabe läuft auf den Modellen ihres Setups: auf dem ersten, das antworten kann.",
+                "move": "Ziehen Sie eine Aufgabe auf ein anderes Setup oder klicken Sie sie an, um eines zu wählen.",
+                "presets": "folgen Ihren verbundenen Konten, bis Sie sie bearbeiten.",
+                "aboutNotAssigned": "Über nicht zugewiesene Aufgaben",
+                "notAssigned": "Aufgaben ohne Setup, die auf einen Platz warten.",
+                "helpersOff": "Einmalige Aufgaben bleiben aus.",
+                "sessionsOnChat": "Sessions öffnen auf dem Modell Ihres Chats."
+            },
+            "modelsLink": "Modelle"
         },
         "agentRecovery": {
             "consecutiveFailuresBeforeAutomation": "Aufeinanderfolgende Fehlschläge, bevor eine Automation abgeschaltet wird",
@@ -9558,8 +9578,6 @@
             "couldntReadSandboxsSettings": "Die Einstellungen dieser Sandbox ließen sich nicht lesen.",
             "finishing": "Abschließen",
             "jobs": "Aufgaben",
-            "jobsFromModels": "Jede Aufgabe wählt aus den Modellen, die diese Sandbox verbunden hat.",
-            "manageModels": "Modelle",
             "sandboxOfflineSettingsCant": "Ihre Sandbox ist offline, ihre Einstellungen lassen sich von hier aus nicht lesen oder ändern.",
             "tools": "Werkzeuge"
         },

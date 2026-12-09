@@ -7392,7 +7392,6 @@
             "chatModel": "S'ouvre sur le modèle de votre chat",
             "thenMore": "{first} +{count}",
             "setups": "Configurations de modèles",
-            "setupsCaption": "Faites glisser une tâche sur une configuration, ou appuyez dessus pour choisir. Chaque tâche d'une configuration tourne sur ses modèles, dans l'ordre.",
             "newSetup": "Nouvelle configuration",
             "setupN": "Configuration {n}",
             "setupName": "Nom de la configuration",
@@ -7410,7 +7409,6 @@
             "addModelTo": "Ajouter un modèle à {name}",
             "rename": "Renommer",
             "useSuggested": "Utiliser les modèles suggérés",
-            "useSuggestedNote": "Revenir aux modèles déduits de vos comptes connectés.",
             "deleteSetup": "Supprimer la configuration",
             "deleteNote": "Ses tâches retournent dans Non attribuées.",
             "jobsOn": "Tâches sur {name}",
@@ -7419,12 +7417,34 @@
             "chipHint": "Faites glisser sur une autre configuration, ou appuyez pour les options",
             "noModelsYet": "Aucun modèle pour l'instant",
             "notAssigned": "Non attribuées",
-            "notAssignedCaption": "Celles-ci ne tournent sur aucune configuration : les tâches ponctuelles restent désactivées, et les sessions s'ouvrent sur le modèle de votre chat.",
             "placeSuggested": "Placer sur les configurations suggérées",
             "dropToUnassign": "Déposez une tâche ici pour la retirer de sa configuration",
             "suggestedFor": "{name} (suggérée)",
             "startsEmpty": "Commence sans modèle",
-            "inGuardrails": "dans Garde-fous."
+            "inGuardrails": "dans Garde-fous.",
+            "suggestedPlaces": "Places suggérées",
+            "changes": {
+                "first": "En premier",
+                "drop": "Retire",
+                "add": "Ajoute",
+                "order": "Ordre",
+                "settings": "Réglages",
+                "models": "Modèles",
+                "unchanged": "Inchangés",
+                "defaults": "par défaut",
+                "thenFollows": "Suit ensuite vos comptes"
+            },
+            "hint": {
+                "aboutSetups": "À propos des configurations de modèles",
+                "setups": "Chaque tâche tourne sur les modèles de sa configuration : le premier qui peut répondre.",
+                "move": "Faites glisser une tâche sur une autre configuration, ou appuyez dessus pour en choisir une.",
+                "presets": "suivent vos comptes connectés jusqu'à ce que vous les modifiiez.",
+                "aboutNotAssigned": "À propos des tâches non attribuées",
+                "notAssigned": "Tâches sans configuration, en attente d'une place.",
+                "helpersOff": "Les tâches ponctuelles restent désactivées.",
+                "sessionsOnChat": "Les sessions s'ouvrent sur le modèle de votre chat."
+            },
+            "modelsLink": "Modèles"
         },
         "agentRecovery": {
             "consecutiveFailuresBeforeAutomation": "Échecs consécutifs avant qu'une automatisation ne soit désactivée",
@@ -9558,8 +9578,6 @@
             "couldntReadSandboxsSettings": "Impossible de lire les paramètres de ce sandbox.",
             "finishing": "Fin de tour",
             "jobs": "Tâches",
-            "jobsFromModels": "Chaque tâche choisit parmi les modèles connectés à ce sandbox.",
-            "manageModels": "Modèles",
             "sandboxOfflineSettingsCant": "Votre sandbox est hors ligne, ses paramètres ne peuvent être ni lus ni modifiés d'ici.",
             "tools": "Outils"
         },

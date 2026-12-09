@@ -3,6 +3,7 @@ import type { ModelPin } from "@intentic/sandbox-contract/schemas/agent";
 import type { ModelSource } from "@intentic/sandbox-contract/models/model-pins";
 import { rolePins, type SetupSettings } from "@intentic/sandbox-contract/models/model-setups";
 import {
+    pinChanges,
     setupsView,
     type SetupsWrite,
     withJobOn,
@@ -175,4 +176,63 @@ test(`a choice for a switched-off extension's job is kept through a move, and re
     expect(setupsView(moved, [CLAUDE], JOBS).setups.flatMap((setup) => setup.roles)).not.toContain(`nightly-audit`);
     const back = setupsView(moved, [CLAUDE], [...JOBS, { ...OFF_JOB, enabled: true }]);
     expect(back.setups.find((setup) => setup.id === `high`)?.roles).toContain(`nightly-audit`);
+});
+
+// (2026-12-09) "Use suggested models" says on hover exactly what it will do to the list it replaces.
+describe(`what replacing a list of models changes`, () => {
+    const sonnet: ModelPin = { provider: `claude`, model: `claude-sonnet-5` };
+    const gemini: ModelPin = { provider: `gemini`, model: `gemini-3-1-pro` };
+    const flash: ModelPin = { provider: `gemini`, model: `gemini-3-5-flash` };
+
+    test(`the same list changes nothing`, () => {
+        expect(pinChanges([haiku, gemini], [haiku, gemini])).toEqual([]);
+    });
+
+    test(`a new first model leads, then what goes and what comes`, () => {
+        expect(pinChanges([gemini, haiku], [haiku, flash])).toEqual([
+            { kind: `first`, before: gemini, after: haiku },
+            { kind: `drop`, pin: gemini },
+            { kind: `add`, pin: flash },
+        ]);
+    });
+
+    test(`a swap of two is said once, by the new first`, () => {
+        expect(pinChanges([gemini, haiku], [haiku, gemini])).toEqual([{ kind: `first`, before: gemini, after: haiku }]);
+    });
+
+    test(`an order the new first does not explain is said whole`, () => {
+        expect(pinChanges([haiku, gemini, sonnet, flash], [gemini, haiku, flash, sonnet])).toEqual([
+            { kind: `first`, before: haiku, after: gemini },
+            { kind: `order`, pins: [gemini, haiku, flash, sonnet] },
+        ]);
+        expect(pinChanges([haiku, gemini, sonnet], [haiku, sonnet, gemini])).toEqual([{ kind: `order`, pins: [haiku, sonnet, gemini] }]);
+    });
+
+    test(`a kept model run differently is a change of its settings, not a new model`, () => {
+        const plainOpus: ModelPin = { provider: `claude`, model: `claude-opus-5` };
+        expect(pinChanges([opus, haiku], [plainOpus, haiku])).toEqual([{ kind: `settings`, before: opus, after: plainOpus }]);
+    });
+
+    test(`a model is its provider and id: the same id from another provider is another model`, () => {
+        const routed: ModelPin = { provider: `openrouter`, model: `claude-haiku-4-5-20251001` };
+        expect(pinChanges([haiku], [routed])).toEqual([
+            { kind: `first`, before: haiku, after: routed },
+            { kind: `drop`, pin: haiku },
+            { kind: `add`, pin: routed },
+        ]);
+    });
+
+    test(`nothing suggested drops every model`, () => {
+        expect(pinChanges([gemini, haiku], [])).toEqual([
+            { kind: `drop`, pin: gemini },
+            { kind: `drop`, pin: haiku },
+        ]);
+    });
+
+    test(`a preset's view carries what it would be suggested, written or not; an owner's setup carries none`, () => {
+        const settings = { modelSetups: [{ id: `low`, pins: [opus] }, { id: `setup-1`, name: `Reviews`, pins: [haiku] }], roleSetups: {} };
+        const { setups } = setupsView(settings, [CLAUDE], JOBS);
+        expect(setups.find((setup) => setup.id === `low`)?.suggested).toEqual([haiku]);
+        expect(setups.find((setup) => setup.id === `setup-1`)?.suggested).toBeUndefined();
+    });
 });

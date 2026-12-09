@@ -1,8 +1,8 @@
 <script setup lang="ts">
-import { Await, Icon, Notice, type NoticeModel, SegmentedControl, ui } from "@intentic/ui";
+import { Await, Notice, type NoticeModel, SegmentedControl } from "@intentic/ui";
 import { computed, watch } from "vue";
-import { RouterLink, useRoute, useRouter } from "vue-router";
-import { modelsHref, modelsPath } from "../../../lib/routes/modelsPath";
+import { useRoute, useRouter } from "vue-router";
+import { modelsPath } from "../../../lib/routes/modelsPath";
 import { useSandbox } from "../../../client/sandbox/useSandbox";
 import { useSandboxSettings } from "../../../models/sandbox/useSandboxSettings";
 import AgentChangelog from "../agent-settings/behaviour/AgentChangelog.vue";
@@ -121,15 +121,6 @@ const settingsOffline = computed<NoticeModel | undefined>(() =>
              answered (as Guardrails and Retention wait). Each category is remembered as itself, and keyed so opening one
              waits again: under its own last look while the reads only it makes (instructions, memory, skills, repo
              checks) answer, rather than drawing an empty document and a "Reading…" line where they will be. -->
-        <!-- Every pick on Jobs chooses among what Models holds; said once, where the pick is made, with the way there. Ahead of
-             the wait, as it says the same whatever the settings hold. -->
-        <p v-if="section === `jobs`" class="flex flex-wrap items-center gap-x-1.5 text-xs text-muted">
-            {{ t(`sandbox.sandboxAgent.jobsFromModels`) }}
-            <RouterLink :to="modelsHref()" :class="ui.textButton()">
-                {{ t(`sandbox.sandboxAgent.manageModels`) }}<Icon name="arrow-right" class="text-2xs" />
-            </RouterLink>
-        </p>
-
         <Await :key="section" :of="settingsRead" :imprint="`sandbox.agent.${section}`">
             <template #fallback><SandboxAgentFallback :section /></template>
             <template #failed="{ error, retry }">

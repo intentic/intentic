@@ -5,7 +5,7 @@ import { useT } from "@intentic/ui/i18n";
 import ShelfSkeleton from "../agent-settings/skills/ShelfSkeleton.vue";
 
 // SandboxAgent's <Await> draws this until a category has been seen once; afterwards its remembered look stands instead.
-// Each category promises its first screen: the groups' titles, captions and fixed buttons drawn for real (disabled, as
+// Each category promises its first screen: the groups' titles and fixed buttons drawn for real (disabled, as
 // nothing can be done before the settings are read), and only what the settings decide as bars. Every row in these
 // groups is titled, described and ends in a control.
 
@@ -28,8 +28,7 @@ const SETUP_JOBS = [`w-32`, `w-28`, `w-36`];
                         <template #icon><Icon name="sparkles" /></template>
                     </Button>
                 </template>
-                <p class="mb-2.5 text-2xs text-subtle">{{ t(`sandbox.agentModels.notAssignedCaption`) }}</p>
-                <div class="flex min-h-12 flex-wrap items-center gap-1.5 rounded-xl border border-dashed border-line p-3" aria-hidden="true">
+                <div class="-mx-2 flex min-h-10 flex-wrap items-center gap-1.5 p-2" aria-hidden="true">
                     <span v-for="(width, index) in UNASSIGNED_CHIPS" :key="index" class="skeleton block h-6.5 rounded-full" :class="width" />
                 </div>
             </Section>
@@ -39,7 +38,6 @@ const SETUP_JOBS = [`w-32`, `w-28`, `w-36`];
                         <template #icon><Icon name="plus" /></template>
                     </Button>
                 </template>
-                <p class="mb-2.5 text-2xs text-subtle">{{ t(`sandbox.agentModels.setupsCaption`) }}</p>
                 <!-- SetupCard's frame: its name and model picker, its models in order, then the jobs it runs. -->
                 <div class="flex flex-col gap-3" aria-hidden="true">
                     <section v-for="card in 2" :key="card" class="flex flex-col gap-3 rounded-xl bg-card p-3 shadow-sm">

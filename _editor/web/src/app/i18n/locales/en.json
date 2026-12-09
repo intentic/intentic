@@ -7392,7 +7392,6 @@
             "chatModel": "Opens on your chat's model",
             "thenMore": "{first} +{count}",
             "setups": "Model setups",
-            "setupsCaption": "Drag a job onto a setup, or press it to choose. Every job on a setup runs on its models, in order.",
             "newSetup": "New setup",
             "setupN": "Setup {n}",
             "setupName": "Setup name",
@@ -7410,7 +7409,6 @@
             "addModelTo": "Add a model to {name}",
             "rename": "Rename",
             "useSuggested": "Use suggested models",
-            "useSuggestedNote": "Back to the models worked out from your connected accounts.",
             "deleteSetup": "Delete setup",
             "deleteNote": "Its jobs go back to Not assigned.",
             "jobsOn": "Jobs on {name}",
@@ -7419,12 +7417,34 @@
             "chipHint": "Drag onto another setup, or press for options",
             "noModelsYet": "No models yet",
             "notAssigned": "Not assigned",
-            "notAssignedCaption": "These don't run on any setup: one-shot jobs stay off, and sessions open on your chat's model.",
             "placeSuggested": "Place on suggested setups",
             "dropToUnassign": "Drop a job here to take it off its setup",
             "suggestedFor": "{name} (suggested)",
             "startsEmpty": "Starts with no models",
-            "inGuardrails": "in Guardrails."
+            "inGuardrails": "in Guardrails.",
+            "suggestedPlaces": "Suggested places",
+            "changes": {
+                "first": "Runs first",
+                "drop": "Drops",
+                "add": "Adds",
+                "order": "Order",
+                "settings": "Settings",
+                "models": "Models",
+                "unchanged": "Unchanged",
+                "defaults": "defaults",
+                "thenFollows": "Then follows your accounts"
+            },
+            "hint": {
+                "aboutSetups": "About model setups",
+                "setups": "Each job runs on its setup's models: the first one that can answer.",
+                "move": "Drag a job onto another setup, or press it to choose one.",
+                "presets": "follow your connected accounts until you edit them.",
+                "aboutNotAssigned": "About jobs not assigned",
+                "notAssigned": "Jobs on no setup, waiting to be placed.",
+                "helpersOff": "One-shot jobs stay off.",
+                "sessionsOnChat": "Sessions open on your chat's model."
+            },
+            "modelsLink": "Models"
         },
         "agentRecovery": {
             "consecutiveFailuresBeforeAutomation": "Consecutive failures before an automation is disabled",
@@ -9558,8 +9578,6 @@
             "couldntReadSandboxsSettings": "Couldn't read this sandbox's settings.",
             "finishing": "Finishing",
             "jobs": "Jobs",
-            "jobsFromModels": "Each job picks from the models this sandbox has connected.",
-            "manageModels": "Models",
             "sandboxOfflineSettingsCant": "Your sandbox is offline, its settings can't be read or changed from here.",
             "tools": "Tools"
         },
