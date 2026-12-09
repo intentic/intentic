@@ -157,3 +157,55 @@ test("a nearly full C: stops the idle runners, each busy one once its job ends, 
     expect(released.lines[0]).toMatch(/^started actions-runner-1/u);
     expect(existsSync(flag)).toBe(false);
 });
+
+test("a job container still running with no job on its runner is stopped on the second round it is seen, and one with a job is left", async () => {
+    const JOB = "4f5b9252210441968e8273e9923e04fc_ghcriointenticcibaselatest_3d553f";
+    const BUSY_JOB = "a58f1f1487dc4cb1ae664112f95435c5_ghcriointenticcibaselatest_88aa38";
+    const runners: FakeRunner[] = [
+        { unit: WORKER_1, dir: "/r/1", name: "z440-worker-1", state: "active" },
+        { unit: WORKER_2, dir: "/r/2", name: "z440-worker-2", state: "active", worker: 4102 },
+    ];
+    const docker = (command: string, args: readonly string[]) => {
+        if (command !== "docker") {
+            return undefined;
+        }
+        if (args[1] === "ls") {
+            return exec(`id1\t${JOB}\nid2\t${BUSY_JOB}\nid3\tintentic-turbo-cache-turbo-cache-1\n`);
+        }
+        if (args[1] === "inspect") {
+            return exec(`id1\t/${JOB}\t/r/1/externals|/r/1/_work|\nid2\t/${BUSY_JOB}\t/r/2/externals|\n`);
+        }
+        return exec("");
+    };
+    const sys = fakeSys({ programs: runnerPrograms(runners, docker), files: runnerFiles(runners), now: T0 });
+    const { context, lines } = await testContext(sys);
+    const state = newKeeperState();
+    const dockerStops = () => sys.calls.filter((call) => call[0] === "docker" && call[2] === "stop").map((call) => call.at(-1));
+    await keeperRound(context, state);
+    // only ever names job containers to docker inspect
+    expect(sys.calls.find((call) => call[0] === "docker" && call[2] === "inspect")?.slice(-2)).toEqual(["id1", "id2"]);
+    expect(dockerStops()).toEqual([]);
+    sys.computer.now = T0 + MIN;
+    const pass = await keeperRound(context, state);
+    expect(dockerStops()).toEqual(["id1"]);
+    expect(pass.lines).toEqual([`stopped ${JOB}, a job container of z440-worker-1 still running with no job on its runner`]);
+    expect(lines).toEqual([`keeper: stopped ${JOB}, a job container of z440-worker-1 still running with no job on its runner`]);
+});
+
+test("a job container whose runner takes a job between rounds is left running", async () => {
+    const JOB = "4f5b9252210441968e8273e9923e04fc_ghcriointenticcibaselatest_3d553f";
+    const runners: FakeRunner[] = [{ unit: WORKER_1, dir: "/r/1", name: "z440-worker-1", state: "active" }];
+    const docker = (command: string, args: readonly string[]) =>
+        command !== "docker" ? undefined : args[1] === "ls" ? exec(`id1\t${JOB}\n`) : args[1] === "inspect" ? exec(`id1\t/${JOB}\t/r/1/externals|\n`) : exec("");
+    const sys = fakeSys({ programs: runnerPrograms(runners, docker), files: runnerFiles(runners), now: T0 });
+    const { context } = await testContext(sys);
+    const state = newKeeperState();
+    await keeperRound(context, state);
+    runners[0] = { unit: WORKER_1, dir: "/r/1", name: "z440-worker-1", state: "active", worker: 4101 };
+    sys.computer.now = T0 + MIN;
+    await keeperRound(context, state);
+    runners[0] = { unit: WORKER_1, dir: "/r/1", name: "z440-worker-1", state: "active" };
+    sys.computer.now = T0 + 2 * MIN;
+    await keeperRound(context, state);
+    expect(sys.calls.filter((call) => call[0] === "docker" && call[2] === "stop")).toEqual([]);
+});
