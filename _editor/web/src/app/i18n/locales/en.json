@@ -1978,7 +1978,6 @@
             "fullControl": "Full control",
             "localModelMemory": "≈ {weights} GB weights + {window} GB window: needs {total} GB of free RAM.",
             "observe": "Observe",
-            "operate": "Operate",
             "walletSummary": "At most {perPayment} each · {daily} a day."
         },
         "refs": {
@@ -2186,7 +2185,6 @@
             "watchOnlyWhatYouAllow": ", and only in the apps you allow on the watch itself. The watch enforces that part, not this sandbox. Pause it from the watch's Intentic tile, or Revoke here, and it stops immediately."
         },
         "words": {
-            "access": "Access",
             "addAnyway": "Add anyway",
             "needsSandboxRebuild": "Needs a sandbox rebuild",
             "hideValue": "Hide value",
@@ -3336,6 +3334,24 @@
             "admin": "A run as administrator here",
             "allComputers": "all computers",
             "note": "Saved as soon as you pick, without the card's Save."
+        },
+        "hostAccess": {
+            "title": "Access",
+            "agents": "Agents",
+            "agentsHint": "Full control lets agents do everything here: run commands, as administrator too, change and delete files, use the screen, mouse and keyboard, run programs this sandbox sends and manage its sandboxes. Observe lets them only see the screen and read files. Advanced sets each on its own.",
+            "room": "Sound, microphone and cameras",
+            "roomHint": "The sandbox hears what this computer plays and its microphone, and sees through its cameras, only while an agent listens or looks. The computer shows it, and each session is in the audit log.",
+            "people": "Let people reach it from the editor",
+            "peopleHint": "A person in this sandbox's editor, never an agent, sees this computer's screen live, uses its mouse and keyboard, and opens terminals on it.",
+            "only": "Only: {list}",
+            "allBut": "All but: {list}",
+            "heldTo": "Only in {folders}",
+            "homeFolder": "Your home folder",
+            "short": {
+                "remoteView": "See the screen",
+                "remoteControl": "Use the mouse and keyboard",
+                "remoteTerminal": "Open terminals"
+            }
         }
     },
     "chat": {

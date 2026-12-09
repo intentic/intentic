@@ -12,7 +12,12 @@ import type { HubRowView } from "../../../models/hub/connectionHub";
 import { IconStub } from "@intentic/ui/testing";
 
 // Row reaches a router only through the rebuild hand-off, which none of these cases takes.
-jest.mock(`vue-router`, () => ({ useRouter: () => ({ push: () => undefined }), RouterLink: { template: `<a><slot /></a>` } }));
+jest.mock(`vue-router`, () => ({
+    useRouter: () => ({ push: () => undefined }),
+    RouterLink: { template: `<a><slot /></a>` },
+    // A computer's access form reads the address for a search landing (parts/sandbox/detailLevel.ts).
+    routeLocationKey: Symbol(`route`),
+}));
 
 const { default: CapabilityInstanceRow } = await import("./CapabilityInstanceRow.vue");
 
@@ -112,7 +117,7 @@ it("says where the hub keeps a connection, and says nothing of one it never held
     expect(render({ state: `active` }, connected, { hub: { saveTo: [`rog`], note: undefined, busy: false } })).not.toContain(`rog`);
 });
 
-// A computer as the devices extension contributes it, holding the switches the Operate posture sets.
+// A computer as the devices extension contributes it, holding the switches Full control sets.
 const LINUX = contributionEntry({
     id: `linux`,
     kind: `device`,
@@ -120,21 +125,21 @@ const LINUX = contributionEntry({
     fields: [],
     skill: `skills/linux/SKILL.md`,
 });
-const OPERATE = { platform: `linux`, shell: `on`, write: `off`, screen: `on`, control: `off`, sandboxes: `off`, destructive: `off`, programs: `off` };
+const FULL = { platform: `linux`, shell: `on`, write: `on`, screen: `on`, control: `on`, sandboxes: `on`, destructive: `on`, admin: `on`, programs: `on` };
 const SEEN: HostSummary = { id: `linux`, platform: `linux`, environments: [{ key: `linux`, online: true, lastSeen: 1 }], online: true, lastSeen: 1 };
 
 it("a working computer says what the agent may do there, and asks nothing until it is opened", () => {
     const online: ConnectionState = { label: `online`, tone: `success`, rank: 3 };
-    const closed = render({ state: `active` }, online, { entry: LINUX, config: OPERATE, peer: SEEN });
+    const closed = render({ state: `active` }, online, { entry: LINUX, config: FULL, peer: SEEN });
 
-    expect(closed).toContain(`Operate`);
+    expect(closed).toContain(`Full control`);
     // Its state is the dot; the word would only repeat what green already says.
     expect(closed).not.toContain(`>online<`);
     expect(closed).not.toContain(`Reconnect`);
     expect(closed).not.toContain(`the settings form`);
 
     // Open, its settings come first and its verbs after them, Reconnect among them, Remove apart.
-    const opened = render({ state: `active` }, online, { entry: LINUX, config: OPERATE, peer: SEEN, open: true });
+    const opened = render({ state: `active` }, online, { entry: LINUX, config: FULL, peer: SEEN, open: true });
     expect(opened.indexOf(`the settings form`)).toBeLessThan(opened.indexOf(`Reconnect`));
     for (const verb of [`Reconnect`, `Revoke access`, `Rename…`, `Remove`]) {
         expect(opened).toContain(verb);
@@ -143,7 +148,7 @@ it("a working computer says what the agent may do there, and asks nothing until 
 
 it("a broken computer says so beside its name and offers the fix on the row itself", () => {
     const offline: ConnectionState = { label: `offline`, tone: `danger`, rank: 0 };
-    const html = render({ state: `active` }, offline, { entry: LINUX, config: { ...OPERATE, write: `on` }, peer: { ...SEEN, online: false } });
+    const html = render({ state: `active` }, offline, { entry: LINUX, config: { ...FULL, write: `off` }, peer: { ...SEEN, online: false } });
 
     expect(html).toContain(`offline`);
     expect(html).toContain(`Reconnect`);

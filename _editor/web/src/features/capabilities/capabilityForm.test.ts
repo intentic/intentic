@@ -93,8 +93,9 @@ const addAgain = async (state: ReturnType<typeof formOn>[`state`]): Promise<void
     await nextTick();
 };
 
-// 2026-12-02: under Comfort a new computer opens with what an agent needs ticked; the schema's defaults stay off, so a
-// computer connected before, which never set a switch, never widens, and an open one keeps its own answers.
+// 2026-12-02: under Comfort a new computer opens with Full control ticked (all of it since 2026-12-09); the schema's
+// defaults stay off, so a computer connected before, which never set a switch, never widens, and an open one keeps its
+// own answers.
 describe(`a new computer's switches`, () => {
     const GRANTS = [`write`, `control`, `destructive`, `programs`] as const;
     const ticked = (values: Readonly<Record<string, string>>): string[] => GRANTS.map((key) => values[key] ?? ``);
@@ -102,8 +103,9 @@ describe(`a new computer's switches`, () => {
     it(`open ticked while the guardrails allow it, and off while they ask`, () => {
         expect(ticked(formOn(LINUX, { newDeviceGrants: true }).form.values)).toEqual([`on`, `on`, `on`, `on`]);
         expect(ticked(formOn(LINUX, { newDeviceGrants: false }).form.values)).toEqual([`off`, `off`, `off`, `off`]);
-        // The other switches keep the tile's own defaults either way.
-        expect(formOn(LINUX, { newDeviceGrants: true }).form.values[`sandboxes`]).toBe(`off`);
+        // Full control, then; the room's and the people's switches keep the tile's own defaults.
+        const opened = formOn(LINUX, { newDeviceGrants: true }).form.values;
+        expect([opened[`sandboxes`], opened[`admin`], opened[`hearMic`], opened[`remoteView`]]).toEqual([`on`, `on`, `off`, `off`]);
     });
 
     it(`leave an open computer's answers as they are, and a link's own answer as it said`, () => {
@@ -247,7 +249,9 @@ describe(`the name`, () => {
         form.name.value = `office`;
 
         expect(form.nameHeld.value).toEqual({ taken: true, elsewhere: undefined });
-        expect(takenNameWords(`office`, form.nameHeld.value, [VPN])).toBe(`"office" already exists: open its row in the list to change it, or pick another name.`);
+        expect(takenNameWords(`office`, form.nameHeld.value, [VPN])).toBe(
+            `"office" already exists: open its row in the list to change it, or pick another name.`,
+        );
     });
 
     // 2026-11-21: the daemon lists a connection once it is stored, before its add's stream ends, so the list read mid-add
@@ -458,13 +462,16 @@ describe(`the fold and what the answers add up to`, () => {
 describe(`what fills the form from elsewhere`, () => {
     it(`sets every access switch from a posture, and ignores one it does not know`, () => {
         const { form } = formOn(LINUX);
-        expect(form.hostPresetOptions.map((option) => option.value)).toEqual([`observe`, `operate`, `full`]);
+        expect(form.hostPresetOptions.map((option) => option.value)).toEqual([`observe`, `full`]);
 
+        const keys = [`shell`, `write`, `screen`, `control`, `sandboxes`, `destructive`, `admin`, `programs`, `hearMic`];
+        const switches = () => keys.map((key) => form.values[key]);
         form.applyHostPreset(`full`);
-        const switches = () => [`shell`, `write`, `screen`, `control`, `sandboxes`, `destructive`].map((key) => form.values[key]);
-        expect(switches()).toEqual([`on`, `on`, `on`, `on`, `on`, `off`]);
+        expect(switches()).toEqual([`on`, `on`, `on`, `on`, `on`, `on`, `on`, `on`, `off`]);
         form.applyHostPreset(`everything`);
-        expect(switches()).toEqual([`on`, `on`, `on`, `on`, `on`, `off`]);
+        expect(switches()).toEqual([`on`, `on`, `on`, `on`, `on`, `on`, `on`, `on`, `off`]);
+        form.applyHostPreset(`observe`);
+        expect(switches()).toEqual([`off`, `off`, `on`, `off`, `off`, `off`, `off`, `off`, `off`]);
     });
 
     it(`takes a registry pick whole, name included`, () => {
@@ -585,7 +592,13 @@ it(`offers GPU access on local machines and explains its absence on hosted machi
 test(`a card added by its own press hides Add until its fold is opened, a pairing filled it in, or it is an edit`, () => {
     const link = catalogEntry(`link`);
     const fleet = catalogEntry(`fleet`);
-    const editing: CapabilitySummary = { id: `ops`, kind: `link`, status: { state: `active` }, config: { url: `https://ops.test` }, secrets: [`token`] };
+    const editing: CapabilitySummary = {
+        id: `ops`,
+        kind: `link`,
+        status: { state: `active` },
+        config: { url: `https://ops.test` },
+        secrets: [`token`],
+    };
     expect([link, fleet].map((entry) => addsByItself(entry, undefined, false, {}))).toEqual([true, true]);
     expect(addsByItself(link, undefined, true, {})).toBe(false);
     expect(addsByItself(link, undefined, false, { token: `ilk_paired` })).toBe(false);

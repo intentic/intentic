@@ -22,10 +22,11 @@ export const walletPolicySummary = (values: Readonly<Record<string, string>>): s
     return t(`capabilities.previews.walletSummary`, { perPayment: formatMoney(perPayment), daily: formatMoney(daily) });
 };
 
-// A connected computer's grant: presets over the switches. No sentence restates them: the switches sit right below.
+// A connected computer's grant: presets over its agents' switches.
 
-// Switch keys a preset sets (a subset of HOST_SCOPE_FIELDS).
-const HOST_SWITCHES = [`shell`, `write`, `screen`, `control`, `sandboxes`, `destructive`, `programs`] as const;
+// Switch keys a preset sets: every agent switch (HOST_SCOPE_FIELDS), none of the room's or the people's, which are
+// questions of their own (model/hostAccess.ts).
+const HOST_SWITCHES = [`shell`, `write`, `screen`, `control`, `sandboxes`, `destructive`, `admin`, `programs`] as const;
 type HostSwitch = (typeof HOST_SWITCHES)[number];
 
 export interface HostPreset {
@@ -34,30 +35,30 @@ export interface HostPreset {
     readonly grants: Readonly<Record<HostSwitch, `on` | `off`>>;
 }
 
-// Even "Full control" leaves destructive and programs off: no preset hands over the machine's own files, only the
-// sandboxes on it, which `sandboxes` covers to the point of deleting them; nor runs a program the sandbox built.
+const every = (answer: `on` | `off`) =>
+    ({
+        shell: answer,
+        write: answer,
+        screen: answer,
+        control: answer,
+        sandboxes: answer,
+        destructive: answer,
+        admin: answer,
+        programs: answer,
+    }) satisfies HostPreset[`grants`];
+
+// Two postures, opinionated (2026-12-09): a computer connected here is most often one the sandbox works on as its own,
+// where deleting, running as administrator and starting what the sandbox built are the everyday job, so Full control is
+// all of it; Observe is for a computer the agent should only look at. Anything between is Advanced's.
 export const hostPresets = (): readonly HostPreset[] => [
-    {
-        key: `observe`,
-        label: t(`capabilities.previews.observe`),
-        grants: { shell: `off`, write: `off`, screen: `on`, control: `off`, sandboxes: `off`, destructive: `off`, programs: `off` },
-    },
-    {
-        key: `operate`,
-        label: t(`capabilities.previews.operate`),
-        grants: { shell: `on`, write: `off`, screen: `on`, control: `off`, sandboxes: `off`, destructive: `off`, programs: `off` },
-    },
-    {
-        key: `full`,
-        label: t(`capabilities.previews.fullControl`),
-        grants: { shell: `on`, write: `on`, screen: `on`, control: `on`, sandboxes: `on`, destructive: `off`, programs: `off` },
-    },
+    { key: `observe`, label: t(`capabilities.previews.observe`), grants: { ...every(`off`), screen: `on` } },
+    { key: `full`, label: t(`capabilities.previews.fullControl`), grants: every(`on`) },
 ];
 
 // (2026-12-02) The switches a NEW computer's form opens ticked while the guardrails' `capabilities.deviceDefaults` allows
-// it (Comfort): what a person would otherwise tick by hand before an agent can do the work. Only the form's opening
-// answers: the card's schema keeps its defaults off, so a computer connected before, which never set one, does not widen.
-const NEW_DEVICE_GRANTS = [`write`, `control`, `destructive`, `programs`] as const satisfies readonly HostSwitch[];
+// it (Comfort): Full control, the rest of what the tile's defaults leave off. Only the form's opening answers: the card's
+// schema keeps its defaults off, so a computer connected before, which never set one, does not widen.
+const NEW_DEVICE_GRANTS = HOST_SWITCHES.filter((key) => key !== `shell` && key !== `screen`);
 
 /** A new computer's opening answers with the switches Comfort ticks, leaving any a link named (`kept`) as it said. */
 export const withNewDeviceGrants = (values: Readonly<Record<string, string>>, kept: Readonly<Record<string, string>>) => ({

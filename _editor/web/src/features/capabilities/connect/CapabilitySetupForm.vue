@@ -79,7 +79,13 @@ const { submit, submitting, meter: submitMeter } = saving;
 const parts = computed(() => {
     const slots = slotsOf(entry.kind);
     const context: FormSlotContext = { entry, editing, sole, form, save, submit, hosted, notice: (notice) => emit(`notice`, notice) };
-    return { lead: slots.formLead?.(context), addLead: slots.addLead?.(context), extra: slots.formExtra?.(context), tail: slots.formTail?.(context) };
+    return {
+        lead: slots.formLead?.(context),
+        addLead: slots.addLead?.(context),
+        extra: slots.formExtra?.(context),
+        fields: slots.formFields?.(context),
+        tail: slots.formTail?.(context),
+    };
 });
 
 // Has an agent read the pinned code, or what an update changes, before the install is approved.
@@ -138,10 +144,12 @@ const offersCancel = computed(() => cancellable && (editing === undefined || cha
             </span>
         </label>
 
-        <!-- What the tile's kind adds before its fields: a device's access as a posture, a hosted machine's GPU note. -->
+        <!-- What the tile's kind adds before its fields: a hosted machine's GPU note. -->
         <component v-if="parts.extra" :is="parts.extra.is" v-bind="parts.extra.props" />
+        <!-- A kind that draws its own fields (a computer's switches, in groups) in place of the plain list. -->
+        <component v-if="parts.fields" :is="parts.fields.is" v-bind="parts.fields.props" />
         <!-- Main fields first, rarely-changed ones folded behind Advanced. -->
-        <template v-for="field in mainFields(entry)" :key="field.key">
+        <template v-for="field in parts.fields ? [] : mainFields(entry)" :key="field.key">
             <!-- An extension pins a commit, so that box is answered from the repository rather than typed into. -->
             <GitRefField
                 v-if="picksVersion(entry, field)"
@@ -173,7 +181,7 @@ const offersCancel = computed(() => cancellable && (editing === undefined || cha
                 @fix="applyUrlFix(field)"
             />
         </template>
-        <!-- What the tile's kind adds after them, saved on its own: a connected computer's guardrails. -->
+        <!-- What the tile's kind adds after them, saved on its own: whether an endpoint's models call tools. -->
         <component v-if="parts.tail" :is="parts.tail.is" v-bind="parts.tail.props" />
         <template v-if="advancedFields(entry).length > 0">
             <button type="button" :class="ui.textButton({ tone: `quiet` })" @click="advancedOpen = !advancedOpen">
@@ -230,7 +238,9 @@ const offersCancel = computed(() => cancellable && (editing === undefined || cha
         >
             <!-- The read sits beside the approval, since that's when it matters. -->
             <button v-if="auditable" type="button" :class="ui.textButton({ size: `xs` }, `mr-auto`)" @click="startAudit">
-                {{ updateFrom !== undefined ? t(`capabilities.capabilities.agentReadWhatChanged`) : t(`capabilities.capabilities.agentReadFirstWhat`) }}
+                {{
+                    updateFrom !== undefined ? t(`capabilities.capabilities.agentReadWhatChanged`) : t(`capabilities.capabilities.agentReadFirstWhat`)
+                }}
             </button>
             <Button v-if="offersCancel" :label="t(`ui.action.cancel`)" size="small" tier="quiet" @click="emit(`cancel`)" />
             <!-- Testing is optional and stays secondary to Save; hidden once a tile has answered that no test exists (canProbe). -->

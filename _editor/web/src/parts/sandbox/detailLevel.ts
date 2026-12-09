@@ -3,10 +3,10 @@ import { routeLocationKey } from "vue-router";
 import { z } from "zod";
 import { settingKey, storedJson, storeJson } from "@intentic/ui/storage";
 
-// How much of one Tools section is drawn: `simple` is its switches and one line of what each bought, `advanced` adds
-// the tuning behind them (measurement tables, comparison groups, per-cleaner and per-kind rows). One choice per section,
-// kept in this browser, so opening the cleaners does not also unfold every table on the page. Simple until asked: the
-// page's first reader is deciding whether to keep a switch on, not tuning how it is measured.
+// How much of one settings section is drawn: `simple` is the few choices most readers make, `advanced` adds the tuning
+// behind them (a Tools section's measurement tables and per-cleaner rows, a computer's every access switch). One choice
+// per section, kept in this browser, so opening one section's detail does not unfold every other. Simple until asked:
+// the first reader is deciding the broad answer, not tuning it.
 
 export type DetailLevel = `simple` | `advanced`;
 

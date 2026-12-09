@@ -8,8 +8,8 @@ import { numberSetting, commitCount } from "../models/numberInputs";
 import { useGuardrails } from "../../../../models/sandbox/guardrails/useGuardrails";
 import { ruleWord } from "../../../../models/sandbox/guardrails/guardrailWords";
 import { useT } from "@intentic/ui/i18n";
-import DetailSwitch from "./DetailSwitch.vue";
-import { useDetailLevel } from "./detailLevel";
+import DetailSwitch from "../../../../parts/sandbox/DetailSwitch.vue";
+import { useDetailLevel } from "../../../../parts/sandbox/detailLevel";
 import SubagentsExplainer from "./explainers/SubagentsExplainer.vue";
 import { here, page } from "../../../../lib/routes/links";
 

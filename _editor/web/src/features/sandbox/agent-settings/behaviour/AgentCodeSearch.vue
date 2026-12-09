@@ -7,8 +7,8 @@ import { useSandboxSettings } from "../../../../models/sandbox/useSandboxSetting
 import { asPercent } from "../models/numberInputs";
 import MeasurementPanel from "../models/MeasurementPanel.vue";
 import ResultChip from "../models/ResultChip.vue";
-import DetailSwitch from "./DetailSwitch.vue";
-import { useDetailLevel } from "./detailLevel";
+import DetailSwitch from "../../../../parts/sandbox/DetailSwitch.vue";
+import { useDetailLevel } from "../../../../parts/sandbox/detailLevel";
 import CodeSearchExplainer from "./explainers/CodeSearchExplainer.vue";
 import { type ResultTable, tableOf } from "../models/experimentReadings";
 import { useT } from "@intentic/ui/i18n";

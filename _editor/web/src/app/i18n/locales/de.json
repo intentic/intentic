@@ -1978,7 +1978,6 @@
             "fullControl": "Volle Kontrolle",
             "localModelMemory": "≈ {weights} GB Gewichte + {window} GB Kontextfenster: braucht {total} GB freien RAM.",
             "observe": "Beobachten",
-            "operate": "Bedienen",
             "walletSummary": "Höchstens {perPayment} pro Zahlung · {daily} pro Tag."
         },
         "refs": {
@@ -2186,7 +2185,6 @@
             "watchOnlyWhatYouAllow": ", und nur in den Apps, die du auf der Uhr selbst erlaubst. Das setzt die Uhr durch, nicht diese Sandbox. Pausiere ihn über die Intentic-Kachel der Uhr oder widerrufe ihn hier, dann hört er sofort auf."
         },
         "words": {
-            "access": "Zugriff",
             "addAnyway": "Trotzdem hinzufügen",
             "needsSandboxRebuild": "Braucht einen Sandbox-Neubau",
             "hideValue": "Wert verbergen",
@@ -3336,6 +3334,24 @@
             "admin": "Als Administrator hier",
             "allComputers": "alle Computer",
             "note": "Wird sofort beim Auswählen gespeichert, ohne das Speichern der Karte."
+        },
+        "hostAccess": {
+            "title": "Zugriff",
+            "agents": "Agenten",
+            "agentsHint": "Volle Kontrolle erlaubt Agenten hier alles: Befehle ausführen, auch als Administrator, Dateien ändern und löschen, Bildschirm, Maus und Tastatur nutzen, Programme starten, die diese Sandbox sendet, und ihre Sandboxes verwalten. Beobachten erlaubt nur, den Bildschirm zu sehen und Dateien zu lesen. Unter Erweitert lässt sich jedes einzeln setzen.",
+            "room": "Ton, Mikrofon und Kameras",
+            "roomHint": "Die Sandbox hört, was dieser Computer abspielt, und sein Mikrofon, und sieht durch seine Kameras, nur während ein Agent zuhört oder hinsieht. Der Computer zeigt es an, und jede Sitzung steht im Audit-Log.",
+            "people": "Personen aus dem Editor zugreifen lassen",
+            "peopleHint": "Eine Person im Editor dieser Sandbox, nie ein Agent, sieht den Bildschirm dieses Computers live, nutzt Maus und Tastatur und öffnet dort Terminals.",
+            "only": "Nur: {list}",
+            "allBut": "Alles außer: {list}",
+            "heldTo": "Nur in {folders}",
+            "homeFolder": "Dein Home-Ordner",
+            "short": {
+                "remoteView": "Den Bildschirm sehen",
+                "remoteControl": "Maus und Tastatur nutzen",
+                "remoteTerminal": "Terminals öffnen"
+            }
         }
     },
     "chat": {

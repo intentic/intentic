@@ -10,8 +10,8 @@ import { handoffLabel } from "../../../../models/conversations/endings/handoffCh
 import { useSandboxSettings } from "../../../../models/sandbox/useSandboxSettings";
 import { useT } from "@intentic/ui/i18n";
 import { clampCount, numberSetting } from "../models/numberInputs";
-import DetailSwitch from "./DetailSwitch.vue";
-import { useDetailLevel } from "./detailLevel";
+import DetailSwitch from "../../../../parts/sandbox/DetailSwitch.vue";
+import { useDetailLevel } from "../../../../parts/sandbox/detailLevel";
 
 // The standing answer to each ending's one question, in the same words the chat asks it in (models/conversations/endings/turnBreak.ts).
 // One answer per row, never a set of switches over the same wall: two independent booleans over a spent allowance

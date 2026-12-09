@@ -21,8 +21,7 @@ import type { CapabilityForm } from "../capabilityForm";
 import BrowseExtensionsLink from "../connect/BrowseExtensionsLink.vue";
 import FleetAllow from "../connect/FleetAllow.vue";
 import ForticlientImport from "../connect/ForticlientImport.vue";
-import DeviceGuardrails from "../connect/hosts/DeviceGuardrails.vue";
-import HostAccessPreset from "../connect/hosts/HostAccessPreset.vue";
+import HostAccessFields from "../connect/hosts/HostAccessFields.vue";
 import HostConnectDialog from "../connect/hosts/HostConnectDialog.vue";
 import PhoneConnectDialog from "../connect/PhoneConnectDialog.vue";
 import PluginRegistryBrowse from "../connect/PluginRegistryBrowse.vue";
@@ -103,6 +102,8 @@ export interface KindSlots {
     readonly addLead?: FormPart;
     /** After the name, before the fields. */
     readonly formExtra?: FormPart;
+    /** Draws the main fields itself, in place of the form's plain list of them (a computer's switches, in groups). */
+    readonly formFields?: FormPart;
     /** After the main fields: what is set for the connection apart from its own answers, saved on its own. */
     readonly formTail?: FormPart;
     /** Added by its own press (a pairing, an Allow): the form's by-hand Add waits until that way is taken. */
@@ -207,20 +208,18 @@ export const KIND_SLOTS = {
             stillPaired: machineAway,
             access: hostAccess,
         },
-        formExtra: ({ form }) => ({
-            is: HostAccessPreset,
-            props: { preset: matchHostPreset(form.values) ?? ``, options: form.hostPresetOptions, onApply: form.applyHostPreset },
-        }),
-        // What a command, or a run as administrator, answers on this computer (the guardrails' items for it), once it is
-        // connected and has the id they are kept under.
-        formTail: ({ editing, form }) =>
-            editing === undefined ? undefined : { is: DeviceGuardrails, props: { device: editing.id, admin: form.values[`admin`] === `on` } },
+        // Its switches in groups, with the presets that set a posture and the guardrails' answers for this computer
+        // (connect/hosts/HostAccessFields.vue).
+        formFields: ({ entry, form, editing }) => ({ is: HostAccessFields, props: { entry, form, editing } }),
     },
     webext: {
         // A browser of the user's own may be another browser at the far end, so it pairs by a pasted code, not a command.
         pairing: {
             dialog: WebExtConnectDialog,
-            props: (instance, { contributionOf }) => ({ install: installOf(contributionOf, instance, `webext`), permissions: browserGrants(instance) }),
+            props: (instance, { contributionOf }) => ({
+                install: installOf(contributionOf, instance, `webext`),
+                permissions: browserGrants(instance),
+            }),
         },
     },
     phone: {
@@ -266,7 +265,10 @@ export const KIND_SLOTS = {
             },
         }),
         addsByItself: true,
-        needLead: ({ target, paired, contacted, notice }) => ({ is: LinkPairing, props: { prefer: target, onPick: paired, onContact: contacted, onNotice: notice } }),
+        needLead: ({ target, paired, contacted, notice }) => ({
+            is: LinkPairing,
+            props: { prefer: target, onPick: paired, onContact: contacted, onNotice: notice },
+        }),
     },
 } as const satisfies Record<CapabilityKind, KindSlots>;
 

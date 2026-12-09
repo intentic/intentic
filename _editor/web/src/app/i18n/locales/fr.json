@@ -1978,7 +1978,6 @@
             "fullControl": "Contrôle total",
             "localModelMemory": "≈ {weights} Go de poids + {window} Go de fenêtre : nécessite {total} Go de RAM libre.",
             "observe": "Observer",
-            "operate": "Opérer",
             "walletSummary": "Au plus {perPayment} chacun · {daily} par jour."
         },
         "refs": {
@@ -2186,7 +2185,6 @@
             "watchOnlyWhatYouAllow": ", et seulement dans les applications que vous autorisez sur la montre elle-même. C'est la montre qui l'applique, pas ce sandbox. Mettez-le en pause depuis la carte Intentic de la montre, ou révoquez-le ici, et il s'arrête immédiatement."
         },
         "words": {
-            "access": "Accès",
             "addAnyway": "Ajouter quand même",
             "needsSandboxRebuild": "Nécessite une reconstruction du sandbox",
             "hideValue": "Masquer la valeur",
@@ -3336,6 +3334,24 @@
             "admin": "En administrateur ici",
             "allComputers": "tous les ordinateurs",
             "note": "Enregistré dès que tu choisis, sans l'Enregistrer de la carte."
+        },
+        "hostAccess": {
+            "title": "Accès",
+            "agents": "Agents",
+            "agentsHint": "Contrôle total laisse les agents tout faire ici : exécuter des commandes, aussi en administrateur, modifier et supprimer des fichiers, utiliser l'écran, la souris et le clavier, lancer les programmes envoyés par ce sandbox et gérer ses sandboxes. Observer ne leur laisse que voir l'écran et lire des fichiers. Avancé règle chacun séparément.",
+            "room": "Son, micro et caméras",
+            "roomHint": "Le sandbox entend ce que joue cet ordinateur et son micro, et voit par ses caméras, seulement pendant qu'un agent écoute ou regarde. L'ordinateur l'indique, et chaque session figure dans le journal d'audit.",
+            "people": "Laisser des personnes y accéder depuis l'éditeur",
+            "peopleHint": "Une personne dans l'éditeur de ce sandbox, jamais un agent, voit l'écran de cet ordinateur en direct, utilise sa souris et son clavier et y ouvre des terminaux.",
+            "only": "Seulement : {list}",
+            "allBut": "Tout sauf : {list}",
+            "heldTo": "Seulement dans {folders}",
+            "homeFolder": "Ton dossier personnel",
+            "short": {
+                "remoteView": "Voir l'écran",
+                "remoteControl": "Utiliser la souris et le clavier",
+                "remoteTerminal": "Ouvrir des terminaux"
+            }
         }
     },
     "chat": {

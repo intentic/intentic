@@ -5,8 +5,7 @@ import { PEER_KINDS } from "@intentic/sandbox-contract/policy/capabilities/capab
 import { type CapabilityKind, CapabilityKindSchema } from "@intentic/sandbox-contract/schemas/capabilities";
 import { KIND_SLOTS, type KindSlots, slotsOf } from "./kindSlots";
 
-const bearing = (slot: keyof KindSlots): CapabilityKind[] =>
-    CapabilityKindSchema.options.filter((kind) => slotsOf(kind)[slot] !== undefined);
+const bearing = (slot: keyof KindSlots): CapabilityKind[] => CapabilityKindSchema.options.filter((kind) => slotsOf(kind)[slot] !== undefined);
 
 it(`has an entry for every kind, in the enum's order, and none for a kind that is not one`, () => {
     expect(Object.keys(KIND_SLOTS)).toEqual(CapabilityKindSchema.options);
@@ -25,6 +24,7 @@ it(`gives each slot to the kinds that branched on it by name`, () => {
                     `formLead`,
                     `addLead`,
                     `formExtra`,
+                    `formFields`,
                     `formTail`,
                     `addsByItself`,
                     `needLead`,
@@ -43,8 +43,9 @@ it(`gives each slot to the kinds that branched on it by name`, () => {
         signsInByCommand: [`agent`],
         formLead: [`vpn`, `fleet`],
         addLead: [`plugin`, `link`],
-        formExtra: [`docker`, `device`],
-        formTail: [`device`, `endpoint`, `localmodel`],
+        formExtra: [`docker`],
+        formFields: [`device`],
+        formTail: [`endpoint`, `localmodel`],
         addsByItself: [`fleet`, `link`],
         needLead: [`fleet`, `link`],
         inlineInNeed: [`mcp`, `cli`, `ssh`, `endpoint`, `fleet`],

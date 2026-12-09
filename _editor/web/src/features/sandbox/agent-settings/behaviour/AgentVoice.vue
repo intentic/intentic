@@ -31,8 +31,8 @@ import {
     withProvider,
     withVoiceFor,
 } from "./agentVoice";
-import DetailSwitch from "./DetailSwitch.vue";
-import { useDetailLevel } from "./detailLevel";
+import DetailSwitch from "../../../../parts/sandbox/DetailSwitch.vue";
+import { useDetailLevel } from "../../../../parts/sandbox/detailLevel";
 
 // How the agent's replies are spoken (SandboxSettings.voice, schemas/voice.ts): whether a hands-free turn is answered
 // out loud, which voice speaks each language, and a speech provider of the owner's own. The daemon reads these on every

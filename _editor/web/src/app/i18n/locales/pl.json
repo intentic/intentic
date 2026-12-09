@@ -1974,7 +1974,6 @@
             "fullControl": "Pełna kontrola",
             "localModelMemory": "≈ {weights} GB wag + {window} GB okna: potrzeba {total} GB wolnej pamięci RAM.",
             "observe": "Obserwuj",
-            "operate": "Obsługuj",
             "walletSummary": "Najwyżej {perPayment} za każdą · {daily} dziennie."
         },
         "refs": {
@@ -2133,7 +2132,6 @@
             "watchOnlyWhatYouAllow": ", i tylko w aplikacjach, na które pozwolisz na samym zegarku. To pilnuje zegarek, nie ten sandbox. Wstrzymaj go z kafelka Intentic na zegarku albo cofnij dostęp tutaj, a zatrzyma się natychmiast."
         },
         "words": {
-            "access": "Dostęp",
             "addAnyway": "Dodaj mimo to",
             "needsSandboxRebuild": "Wymaga przebudowy sandboxa",
             "hideValue": "Ukryj wartość",
@@ -3336,6 +3334,24 @@
             "admin": "Jako administrator tutaj",
             "allComputers": "wszystkie komputery",
             "note": "Zapisuje się od razu po wyborze, bez Zapisz na karcie."
+        },
+        "hostAccess": {
+            "title": "Dostęp",
+            "agents": "Agenci",
+            "agentsHint": "Pełna kontrola pozwala agentom robić tu wszystko: uruchamiać polecenia, także jako administrator, zmieniać i usuwać pliki, używać ekranu, myszy i klawiatury, uruchamiać programy wysyłane przez ten sandbox i zarządzać jego sandboxami. Obserwuj pozwala tylko widzieć ekran i czytać pliki. W trybie Zaawansowane każde ustawia się osobno.",
+            "room": "Dźwięk, mikrofon i kamery",
+            "roomHint": "Sandbox słyszy to, co odtwarza ten komputer, i jego mikrofon, oraz widzi przez jego kamery tylko wtedy, gdy agent słucha lub patrzy. Komputer to pokazuje, a każda sesja trafia do dziennika audytu.",
+            "people": "Pozwól ludziom wejść z edytora",
+            "peopleHint": "Osoba w edytorze tego sandboxa, nigdy agent, widzi ekran tego komputera na żywo, używa jego myszy i klawiatury i otwiera na nim terminale.",
+            "only": "Tylko: {list}",
+            "allBut": "Wszystko oprócz: {list}",
+            "heldTo": "Tylko w {folders}",
+            "homeFolder": "Twój folder domowy",
+            "short": {
+                "remoteView": "Widzieć ekran",
+                "remoteControl": "Używać myszy i klawiatury",
+                "remoteTerminal": "Otwierać terminale"
+            }
         }
     },
     "chat": {

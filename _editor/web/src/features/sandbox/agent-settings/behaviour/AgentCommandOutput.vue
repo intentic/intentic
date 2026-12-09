@@ -10,8 +10,8 @@ import { asPercent } from "../models/numberInputs";
 import MeasurementPanel from "../models/MeasurementPanel.vue";
 import type { ResultTable } from "../models/experimentReadings";
 import { useT } from "@intentic/ui/i18n";
-import DetailSwitch from "./DetailSwitch.vue";
-import { useDetailLevel } from "./detailLevel";
+import DetailSwitch from "../../../../parts/sandbox/DetailSwitch.vue";
+import { useDetailLevel } from "../../../../parts/sandbox/detailLevel";
 import CommandOutputExplainer from "./explainers/CommandOutputExplainer.vue";
 import { here, page } from "../../../../lib/routes/links";
 
