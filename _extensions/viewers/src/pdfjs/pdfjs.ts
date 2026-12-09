@@ -25,7 +25,8 @@ export interface Pdfjs {
 }
 
 // Each bundled file's address, keyed `<pdf.js directory>/<file>`: the glob's keys are paths, and only the last two parts
-// name the file the way pdf.js asks for it.
+// name the file the way pdf.js asks for it. The options are plain string literals on purpose: Vite 8's glob transform
+// reads no template literal there, and drops every option it cannot read (the build then imports each .bcmap as code).
 const BUNDLED: ReadonlyMap<string, string> = new Map(
     Object.entries(
         import.meta.glob<string>(
@@ -34,7 +35,7 @@ const BUNDLED: ReadonlyMap<string, string> = new Map(
                 `../../node_modules/pdfjs-dist/standard_fonts/*.{pfb,ttf}`,
                 `../../node_modules/pdfjs-dist/wasm/*.wasm`,
             ],
-            { eager: true, query: `?url`, import: `default`, exhaustive: true },
+            { eager: true, query: "?url", import: "default", exhaustive: true },
         ),
     ).map(([path, url]) => [path.split(`/`).slice(-2).join(`/`), url]),
 );
