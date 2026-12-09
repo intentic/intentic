@@ -10,14 +10,17 @@
 import { errorMessage } from "@intentic/base/errors";
 import type { WindowInfo } from "@intentic/desktop-automation";
 import { existsSync } from "node:fs";
+import { readdir, readFile, stat } from "node:fs/promises";
+import { homedir } from "node:os";
 import { basename, join } from "node:path";
 import { setTimeout as delay } from "node:timers/promises";
 import { appExecutable, appRunning, installSilently, launchApp, quitApp, uninstallSilently } from "./app.js";
 import { APP_IDENTIFIER, CONFIRM_TITLE, PRODUCT_NAME, SCHEME, SETUP_LINK, WORKSPACE_TITLE } from "./constants.js";
 import type { Harness } from "./harness.js";
 import { prepareHermeticDesktop } from "./hermetic.js";
-import { type InstalledApp, ownedBy, pathHolds } from "./parse.js";
+import { type InstalledApp, ownedBy, pathHolds, prepareVerdict, transcriptsSince } from "./parse.js";
 import { answerConfirm, appWindowTitled, appWindows, findInstalledApp, openLink, schemeCommand, userPath, webView2, windows } from "./probe.js";
+import { run } from "./run.js";
 
 export interface InstallTierOptions {
     /** The Intentic-<version>-x64-setup.exe under test. */
@@ -64,6 +67,73 @@ const describeWindows = async (): Promise<string> => {
         return titleList(await windows());
     } catch (error) {
         return `(the windows could not be listed: ${errorMessage(error).split(`\n`)[0]!.trim()})`;
+    }
+};
+
+/* WHY A HANDED-OVER SETUP DID NOT START (2026-12-09), said under the row that waited for it. Runs 48151107086 and
+ * 48227866381 failed both setup rows with nothing but "waited 120s": the app's record of what it did stays on the
+ * runner. On Windows a confirmed setup reaches the CLI stand-in only through this PC's gate, which parks it behind this
+ * PC's own setup while the app's PC check says `needsSetup` and Docker does not answer (desktop-app
+ * src/device/pcSetup/pcGate.ts), writing `resume-setup.json` for a restart to bring back (commands.rs
+ * `park_setup_for_pc`), and that check is `ic docker prepare --dry-run`, asked of the runner as it stands. Past the gate
+ * the run can wait on the machine agent's download (commands.rs `setup_run`, agent_install.rs), or start and stop short
+ * of `ic`, each in a transcript of its own. Never throws: it only describes a failure already recorded. */
+const PREPARE_SECONDS = 60;
+const TRANSCRIPT_LINES = 15;
+const TRANSCRIPTS_SHOWN = 4;
+
+const tailOf = async (path: string): Promise<string> => {
+    const lines = (await readFile(path, `utf8`)).trimEnd().split(/\r?\n/);
+    return lines.slice(-TRANSCRIPT_LINES).join(`\n`);
+};
+
+// The parked setup's file, read against the link: one the cold link's section parked is still there for the next.
+const parkedSaid = async (parked: string, since: number): Promise<string> => {
+    if (!existsSync(parked)) {
+        return `no setup parked on disk`;
+    }
+    if ((await stat(parked)).mtimeMs >= since) {
+        return `the app parked this setup (${parked} written since the link): it waits behind this PC's own setup`;
+    }
+    return `a setup parked before this link is still on disk (${parked})`;
+};
+
+const whySetupDidNotStart = async (installLocation: string, since: number): Promise<string> => {
+    const said: string[] = [];
+    try {
+        said.push(await parkedSaid(join(process.env[`APPDATA`] ?? ``, APP_IDENTIFIER, `resume-setup.json`), since));
+        const ic = join(installLocation, `intentic-ic.exe`);
+        const check = await run(ic, [`docker`, `prepare`, `--dry-run`], { cwd: installLocation, timeoutMs: PREPARE_SECONDS * 1_000 });
+        const verdict = prepareVerdict(check.stdout);
+        said.push(
+            verdict === undefined
+                ? `this PC's check (ic docker prepare --dry-run) said no verdict within ${PREPARE_SECONDS}s, exit ${check.code}: ${check.stderr.trim().split(`\n`)[0] ?? ``}`
+                : `this PC's check (ic docker prepare --dry-run) says ${verdict}`,
+        );
+        const logs = join(process.env[`USERPROFILE`] ?? homedir(), `.intentic`, `logs`);
+        const listed = existsSync(logs) ? await readdir(logs) : [];
+        const files = await Promise.all(listed.map(async (name) => ({ name, modifiedMs: (await stat(join(logs, name))).mtimeMs })));
+        const runs = transcriptsSince(files, since);
+        said.push(runs.length === 0 ? `no run of the app's wrote a transcript in ${logs} since the link` : `its runs since the link: ${runs.join(`, `)}`);
+        for (const name of runs.slice(-TRANSCRIPTS_SHOWN)) {
+            said.push(`--- ${name}, last lines:\n${await tailOf(join(logs, name))}`);
+        }
+    } catch (error) {
+        said.push(`(the rest could not be read: ${errorMessage(error).split(`\n`)[0]!.trim()})`);
+    }
+    return said.join(`\n`);
+};
+
+// The run a confirmed link hands over, held to reaching the CLI stand-in, and under its row when it never did, why.
+const assertSetupStarted = async (
+    harness: Harness,
+    description: string,
+    started: () => boolean,
+    installLocation: string,
+    linkedAt: number,
+): Promise<void> => {
+    if (!(await harness.untilTrue(SETUP_START_SECONDS, description, started))) {
+        harness.detail(await whySetupDidNotStart(installLocation, linkedAt));
     }
 };
 
@@ -248,6 +318,7 @@ export const runInstallTier = async (harness: Harness, options: InstallTierOptio
         // 4. deep link, app not running (checked before any launch, so this is the installer's own registration, not
         //    the app's).
         harness.section(`deep link, app not running`);
+        const coldLinkAt = Date.now();
         await openLink(SETUP_LINK);
         if (
             await harness.untilTrue(LINK_SECONDS, `the link started the app, which asked before running it`, () =>
@@ -257,7 +328,7 @@ export const runInstallTier = async (harness: Harness, options: InstallTierOptio
             // No screen of its own to land on: the setup runs out of sight (_(2026-10-26) it swapped This device in),
             // so the run itself is what answering it is held to.
             answer(harness, await answerConfirm(app, CONFIRM_TITLE));
-            await harness.untilTrue(SETUP_START_SECONDS, `the setup ran only the local CLI stand-in`, () => hermetic.setupStarted());
+            await assertSetupStarted(harness, `the setup ran only the local CLI stand-in`, hermetic.setupStarted, installed.installLocation, coldLinkAt);
         } else {
             harness.detail(await describeWindows());
         }
@@ -289,6 +360,7 @@ export const runInstallTier = async (harness: Harness, options: InstallTierOptio
         // 6. deep link, app running (the OS handler, exercising registration and the single-instance forward together).
         harness.section(`deep link, app running`);
         await hermetic.forgetSetup();
+        const runningLinkAt = Date.now();
         await openLink(SETUP_LINK);
         if (
             await harness.untilTrue(LINK_SECONDS, `the link reached the running app, which asked before running it`, () =>
@@ -297,7 +369,7 @@ export const runInstallTier = async (harness: Harness, options: InstallTierOptio
         ) {
             await assertAskedOnce(harness, app);
             answer(harness, await answerConfirm(app, CONFIRM_TITLE));
-            await harness.untilTrue(SETUP_START_SECONDS, `answering it ran the setup`, () => hermetic.setupStarted());
+            await assertSetupStarted(harness, `answering it ran the setup`, hermetic.setupStarted, installed.installLocation, runningLinkAt);
         } else {
             harness.detail(await describeWindows());
         }

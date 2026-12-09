@@ -292,3 +292,41 @@ export const webView2Version = (entries: readonly { readonly pv?: string }[]): s
     const found = entries.find((entry) => (entry.pv ?? ``) !== ``);
     return found?.pv;
 };
+
+// ic's protocol lines are compact JSON (serde_json's default), so a field is read off the text of its line.
+const PREPARE_SUMMARY_STATE = /^intentic-prepare-summary: \{.*?"state":"([^"]+)"/;
+const PREPARE_REQUIREMENT_ID = /^intentic-requirement: \{.*?"id":"([^"]+)"/;
+
+/**
+ * What `ic docker prepare --dry-run` decided, read the way the app's PC check reads it (desktop-app onboarding.rs
+ * `parse_prepare_output`): the summary's state, with the ids of the requirements it found unmet, e.g.
+ * `needsSetup (engine-start)`. On Windows a handed-over setup waits behind this PC's own setup while that state is
+ * `needsSetup` and Docker does not answer (desktop-app src/device/pcSetup/pcGate.ts). Undefined when ic printed no
+ * summary. Pure.
+ */
+export const prepareVerdict = (stdout: string): string | undefined => {
+    const lines = stdout.split(/\r?\n/).map((line) => line.trim());
+    const state = lines.map((line) => PREPARE_SUMMARY_STATE.exec(line)?.[1]).findLast((found) => found !== undefined);
+    if (state === undefined) {
+        return undefined;
+    }
+    const unmet = lines.flatMap((line) => PREPARE_REQUIREMENT_ID.exec(line)?.[1] ?? []);
+    return unmet.length === 0 ? state : `${state} (${unmet.join(`, `)})`;
+};
+
+/** A file in the app's logs folder, as listed. */
+export interface LoggedFile {
+    readonly name: string;
+    readonly modifiedMs: number;
+}
+
+/**
+ * The app's run transcripts (`desktop-<run>-<stamp>.log`, desktop-app scripts.rs `log_path`) written to since `since`,
+ * oldest first: the runs a setup handed over at `since` started or waited behind (`setup`, `agent-install`, the image
+ * prefetch). A run still writing counts, however long ago it began. Pure.
+ */
+export const transcriptsSince = (files: readonly LoggedFile[], since: number): string[] =>
+    files
+        .filter((file) => /^desktop-.+\.log$/.test(file.name) && file.modifiedMs >= since)
+        .toSorted((a, b) => a.modifiedMs - b.modifiedMs)
+        .map((file) => file.name);
