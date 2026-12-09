@@ -11131,6 +11131,7 @@
                 "moveIn": "traslado (recepción)",
                 "moveOut": "traslado (envío)",
                 "movePrepare": "preparar traslado",
+                "apply": "aplicar",
                 "prepare": "prepare",
                 "prepareBackground": "prepare-background",
                 "rebuild": "rebuild",

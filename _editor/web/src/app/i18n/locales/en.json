@@ -11131,6 +11131,7 @@
                 "moveIn": "move-in",
                 "moveOut": "move-out",
                 "movePrepare": "move-prepare",
+                "apply": "apply",
                 "prepare": "prepare",
                 "prepareBackground": "prepare-background",
                 "rebuild": "rebuild",
