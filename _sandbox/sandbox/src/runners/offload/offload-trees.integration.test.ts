@@ -1,6 +1,7 @@
 import { existsSync, mkdirSync, mkdtempSync, readdirSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
+import { waitFor } from "@intentic/testing/bun";
 import { createDiskLedger } from "../../system/resources/storage/disk-room/disk-ledger.js";
 import type { DiskRoom } from "../../system/resources/storage/disk-room/disk-room.js";
 import type { GrowthBook, GrowthKind } from "../../system/resources/storage/disk-room/job-growth.js";
@@ -117,8 +118,8 @@ describe("a runner's offload trees and its disk", () => {
         mkdirSync(join(first.tree, ".git"), { recursive: true });
         const { lines, say } = said();
         const second = pool.acquire("root", never, say);
-        await new Promise((resolve) => setTimeout(resolve, 10));
-        expect(lines.join("\n")).toMatch(/has been measured yet.*waiting for one of the trees it already has here/u);
+        // The wait is said once the pool has looked at the disk, which a loaded machine takes longer than a fixed pause.
+        await waitFor(() => expect(lines.join("\n")).toMatch(/has been measured yet.*waiting for one of the trees it already has here/u), { timeout: 5_000 });
         await recordTreeBytes(first.tree, 81 * GB);
         first.release();
         expect((await second).tree).toBe(first.tree);
