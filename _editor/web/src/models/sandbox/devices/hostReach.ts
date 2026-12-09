@@ -7,6 +7,7 @@ import {
     type ReachImpact,
     reachFixable,
 } from "@intentic/sandbox-contract/schemas/host-reach";
+import type { IconName, Tip, TipTone } from "@intentic/ui";
 import { formatElapsed } from "@intentic/ui/format";
 import { t } from "@intentic/ui/i18n";
 import type { DeviceRow } from "./deviceRows";
@@ -31,6 +32,8 @@ export interface ReachRow {
     readonly title: string;
     readonly text: string;
     readonly status: string;
+    /** How long idle before a risk bites ("45m idle"), kept out of `text` so the sentence stays one short line. */
+    readonly after?: string | undefined;
     readonly action?: ReachAction | undefined;
 }
 
@@ -94,19 +97,50 @@ export const reachRow = (check: ReachCheck): ReachRow => {
     const title = known ? t(`${base}.title`) : check.text;
     let text = ``;
     if (known) {
-        const after = check.afterSeconds === undefined ? undefined : formatElapsed(check.afterSeconds);
         if (check.state === `unknown`) {
             text = t(`sandbox.deviceReach.unread`);
         } else if (check.id === REACH_CHECK.lid && check.state === `risk`) {
             text = lidRisk(check.value);
         } else {
             text = t(`${base}.${check.state}`);
-            if (check.state === `risk` && after !== undefined) {
-                text = `${text} ${t(`sandbox.deviceReach.afterIdle`, { after })}`;
-            }
         }
     }
-    return { check, title, text, status: t(`sandbox.deviceReach.state.${check.state}`), action: actionOf(check) };
+    const after =
+        known && check.state === `risk` && check.afterSeconds !== undefined
+            ? t(`sandbox.deviceReach.afterIdle`, { after: formatElapsed(check.afterSeconds) })
+            : undefined;
+    return { check, title, text, status: t(`sandbox.deviceReach.state.${check.state}`), after, action: actionOf(check) };
+};
+
+/** What a risk does to someone away, in a word or two ("Goes offline"); the state word where the agent gave no outcome. */
+export const reachOutcome = ({ check, status }: ReachRow): string =>
+    check.state === `risk` && check.impact !== undefined ? t(`sandbox.deviceReach.outcome.${check.impact}`) : status;
+
+const STATE_MARK = {
+    risk: { icon: `exclamation-circle`, tone: `warning` },
+    ok: { icon: `check-circle`, tone: `success` },
+    unknown: { icon: `question-circle`, tone: undefined },
+} satisfies Record<ReachCheck[`state`], { icon: IconName; tone: TipTone | undefined }>;
+
+/** The row's state as a glyph, and its one explaining sentence on hover: the list itself carries names only. */
+export interface ReachMark {
+    readonly icon: IconName;
+    readonly tone: TipTone | undefined;
+    readonly tip: Tip;
+}
+
+export const reachMark = (row: ReachRow): ReachMark => {
+    const { icon, tone } = STATE_MARK[row.check.state];
+    return {
+        icon,
+        tone,
+        tip: {
+            title: reachOutcome(row),
+            tone,
+            note: row.text || undefined,
+            rows: row.after === undefined ? undefined : [{ label: t(`sandbox.deviceReach.afterLabel`), value: row.after }],
+        },
+    };
 };
 
 export const reachRows = (reach: HostReach | undefined): ReachRow[] => (reach?.checks ?? []).toSorted((a, b) => rank(a) - rank(b)).map(reachRow);

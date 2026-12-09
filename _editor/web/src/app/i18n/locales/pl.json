@@ -12002,18 +12002,21 @@
             "failed": "Nie udało się zmienić ustawień dostępu zdalnego",
             "unchanged": "Komputer nie potwierdził tej zmiany.",
             "adminPrompt": "Windows może poprosić administratora o zatwierdzenie zmiany na tym komputerze.",
-            "driverNote": "Instaluje sterownik wirtualnego ekranu, aby można było udostępniać obraz przy zamkniętej pokrywie.",
+            "driverNote": "Instaluje wirtualny ekran.",
+            "needsAdmin": "Wymaga administratora",
             "restartNeeded": "Uruchom ponownie Windows lub wyloguj się, aby zastosować pozostałe zmiany.",
             "passwordTitle": "Włączyć logowanie automatyczne?",
             "password": "Hasło konta Windows",
             "confirm": "Zastosuj poprawki",
             "autoSignInNote": "Po ponownym uruchomieniu każdy, kto otworzy komputer, będzie mógł użyć tego konta. Wpisz jego hasło do Windows, aby włączyć logowanie automatyczne.",
-            "unread": "Agent nie mógł odczytać tego ustawienia.",
-            "afterIdle": "Ustawienie działa po upływie {after} bez aktywności.",
-            "lidSleep": "Zamknięcie pokrywy przy włączonym zasilaniu sieciowym usypia komputer.",
-            "lidHibernate": "Zamknięcie pokrywy przy włączonym zasilaniu sieciowym hibernuje komputer.",
-            "lidShutdown": "Zamknięcie pokrywy przy włączonym zasilaniu sieciowym wyłącza komputer.",
+            "unread": "Nie udało się odczytać ustawienia.",
+            "afterIdle": "{after} bezczynności",
+            "afterLabel": "Po",
+            "lidSleep": "Zamknięcie pokrywy go usypia.",
+            "lidHibernate": "Zamknięcie pokrywy go hibernuje.",
+            "lidShutdown": "Zamknięcie pokrywy go wyłącza.",
             "otherRisks": "{count} inne ryzyko | {count} inne ryzyka | {count} innych ryzyk",
+            "ready": "{count} ustawienie gotowe | {count} ustawienia gotowe | {count} ustawień gotowych",
             "outcome": {
                 "offline": "Rozłącza się",
                 "locked": "Blokuje się",
@@ -12028,58 +12031,58 @@
             "checks": {
                 "sleep": {
                     "title": "Uśpienie i hibernacja",
-                    "ok": "Komputer pozostaje aktywny przy zasilaniu sieciowym.",
-                    "risk": "Przy zasilaniu sieciowym komputer może przejść w stan uśpienia lub hibernacji."
+                    "ok": "Nie usypia na zasilaniu sieciowym.",
+                    "risk": "Może usnąć na zasilaniu sieciowym."
                 },
                 "lid": {
                     "title": "Zamknięcie pokrywy",
-                    "ok": "Zamknięcie pokrywy przy zasilaniu sieciowym pozostawia komputer aktywny.",
-                    "risk": "Zamknięcie pokrywy przy zasilaniu sieciowym może odciąć dostęp do komputera."
+                    "ok": "Działa przy zamkniętej pokrywie.",
+                    "risk": "Zamknięcie pokrywy może go rozłączyć."
                 },
                 "lid-screen": {
                     "title": "Ekran przy zamkniętej pokrywie",
-                    "ok": "Ekran pozostaje dostępny po zamknięciu pokrywy.",
-                    "risk": "Obraz zdalny może zniknąć, gdy zamkniesz pokrywę lub wyłączysz monitory."
+                    "ok": "Ekran działa przy zamkniętej pokrywie.",
+                    "risk": "Ekran gaśnie przy zamkniętej pokrywie."
                 },
                 "wake-lock": {
                     "title": "Logowanie po wyłączeniu ekranu",
-                    "ok": "Ekran można ponownie włączyć bez logowania.",
-                    "risk": "Po wyłączeniu ekranu komputer może wymagać ponownego logowania."
+                    "ok": "Ekran budzi się bez logowania.",
+                    "risk": "Prosi o logowanie po wybudzeniu ekranu."
                 },
                 "idle-lock": {
                     "title": "Blokada przy bezczynności",
-                    "ok": "Komputer pozostaje odblokowany podczas bezczynności.",
-                    "risk": "Komputer blokuje się przy bezczynności."
+                    "ok": "Nie blokuje się przy bezczynności.",
+                    "risk": "Blokuje się przy bezczynności."
                 },
                 "screen-saver-lock": {
                     "title": "Blokada wygaszacza ekranu",
-                    "ok": "Możesz zamknąć wygaszacz ekranu bez logowania.",
-                    "risk": "Po wyłączeniu wygaszacza ekranu trzeba się ponownie zalogować."
+                    "ok": "Wygaszacz nie wymaga logowania.",
+                    "risk": "Wygaszacz wymaga logowania."
                 },
                 "dynamic-lock": {
                     "title": "Blokada dynamiczna",
-                    "ok": "Komputer pozostaje odblokowany, gdy odejdziesz z telefonem.",
-                    "risk": "Komputer blokuje się, gdy sparowany telefon znajdzie się poza zasięgiem."
+                    "ok": "Nie blokuje się bez Twojego telefonu.",
+                    "risk": "Blokuje się, gdy telefon się oddali."
                 },
                 "lock-screen-service": {
                     "title": "Ekran blokady i monity administratora",
-                    "ok": "Możesz zdalnie używać ekranu blokady i odpowiadać na monity administratora.",
-                    "risk": "Skonfiguruj usługę, aby zdalnie używać ekranu blokady i odpowiadać na monity administratora."
+                    "ok": "Ekran blokady działa zdalnie.",
+                    "risk": "Potrzebne do zdalnego ekranu blokady."
                 },
                 "auto-sign-in": {
                     "title": "Logowanie automatyczne",
-                    "ok": "Po ponownym uruchomieniu komputer loguje się automatycznie, także po aktualizacjach.",
-                    "risk": "Po ponownym uruchomieniu komputer może czekać na PIN lub hasło, także po aktualizacjach."
+                    "ok": "Loguje się sam po restarcie.",
+                    "risk": "Wymaga hasła po restarcie."
                 },
                 "hello-only": {
                     "title": "Tylko Windows Hello",
-                    "ok": "Windows pozwala na logowanie hasłem, którego wymaga logowanie automatyczne.",
-                    "risk": "Logowanie wyłącznie przez Windows Hello może blokować logowanie automatyczne."
+                    "ok": "Logowanie hasłem jest dozwolone.",
+                    "risk": "Blokuje logowanie automatyczne."
                 },
                 "before-sign-in": {
                     "title": "Agent przed logowaniem",
-                    "ok": "Agent uruchamia się wraz z komputerem.",
-                    "risk": "Po ponownym uruchomieniu agent czeka, aż ktoś się zaloguje."
+                    "ok": "Agent startuje razem z systemem.",
+                    "risk": "Agent czeka na logowanie po restarcie."
                 }
             }
         },

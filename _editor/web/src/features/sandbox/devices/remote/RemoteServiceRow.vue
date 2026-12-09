@@ -18,6 +18,7 @@ import {
 } from "../../../../models/sandbox/devices/remote/remoteApi";
 import { type ServiceRead, serviceDeclined, serviceOperationKey, serviceView, serviceWanted } from "../../../../models/sandbox/devices/remote/remoteService";
 import { useOperation } from "../../../../workbench/operations/operations";
+import ReachStateMark from "./ReachStateMark.vue";
 
 const { row, machineName, editable, reach, blocked } = defineProps<{
     row: DeviceRow;
@@ -66,8 +67,11 @@ const act = (action: RemoteServiceChange, label: string): void => {
 </script>
 
 <template>
-    <Row :title="reach?.title ?? t(`sandbox.deviceRemote.serviceTitle`)" :description="reach?.text || t(`sandbox.deviceRemote.serviceNote`)">
-        <template #meta>
+    <!-- In the readiness list (`reach`) it reads like its neighbours: a name, its state as the lead glyph with the sentence on
+         hover, and a word on the right only for a wait or a reason the glyph cannot say. -->
+    <Row :title="reach?.title ?? t(`sandbox.deviceRemote.serviceTitle`)" :description="reach ? undefined : t(`sandbox.deviceRemote.serviceNote`)">
+        <template v-if="reach" #lead="{ iconClass }"><ReachStateMark :row="reach" :icon-class="iconClass" /></template>
+        <template v-if="!reach || view.muted" #meta>
             <span
                 v-tooltip.top="editable || view.muted ? undefined : maintainersOnly"
                 :class="{ 'text-warning': reach?.check.state === `risk` && !view.muted, 'text-content': !view.muted && reach?.check.state !== `risk` }"

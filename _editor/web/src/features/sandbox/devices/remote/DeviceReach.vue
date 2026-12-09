@@ -1,7 +1,7 @@
 <script setup lang="ts">
 import { errorMessage } from "@intentic/base/errors";
 import { REACH_CHECK, type ReachCheck, type ReachFixResult } from "@intentic/sandbox-contract/schemas/host-reach";
-import { Button, ConfirmDialog, CopyButton, InfoHint, type NoticeModel, Row, RowGroup, RowNote, ui } from "@intentic/ui";
+import { Button, ConfirmDialog, CopyButton, DisclosureRow, InfoHint, type NoticeModel, Row, RowGroup, RowNote, type Tip, ui } from "@intentic/ui";
 import { useT } from "@intentic/ui/i18n";
 import { computed, ref, useId, watch } from "vue";
 import { useSandboxScope } from "../../../../client/sandbox/scope/useSandboxScope";
@@ -21,6 +21,7 @@ import { useOperation } from "../../../../workbench/operations/operations";
 import AgentRunStrip from "../health/AgentRunStrip.vue";
 import { agentRunLive } from "../runners/agentRun";
 import type { DeviceOps } from "../runners/deviceOps";
+import ReachStateMark from "./ReachStateMark.vue";
 import RemoteServiceRow from "./RemoteServiceRow.vue";
 
 const { machine, ops, refetch } = defineProps<{ machine: MachineRow; ops: DeviceOps; refetch: () => void }>();
@@ -39,6 +40,12 @@ const reading = computed(() => {
     return answer !== undefined && (facts === undefined || answer.at > facts.at) ? answer : facts;
 });
 const rows = computed(() => reachRows(reading.value));
+const isService = (row: ReachRow): boolean => row.check.id === REACH_CHECK.lockScreenService || row.action?.kind === `service`;
+// What needs a look stays in the list; a setting that is fine folds into one line, since a column of "Ready" is noise.
+// The lock-screen service stays either way: it is a thing to set up or remove, not only a reading.
+const shown = computed(() => rows.value.filter((row) => row.check.state !== `ok` || isService(row)));
+const ready = computed(() => rows.value.filter((row) => row.check.state === `ok` && !isService(row)));
+const readyOpen = ref(false);
 const batch = computed(() => reachBatch(reading.value));
 const serviceReady = computed(() => reading.value?.checks.some(({ id, state }) => id === REACH_CHECK.lockScreenService && state === `ok`) === true);
 const agentRun = computed(() => (side.value === undefined ? undefined : ops.agentRun(side.value)));
@@ -133,6 +140,15 @@ const rowAgentRun = (check: ReachCheck) => {
     return agentRun.value?.op === op && !agentRunLive(agentRun.value) ? agentRun.value : undefined;
 };
 
+// Why a fix might stop at the computer, on its button rather than as a standing line under the row.
+const fixTip = (row: ReachRow): Tip | undefined => {
+    const admin = !serviceReady.value && reachNeedsAdmin([row.check]);
+    const driver = row.check.fix === `driver`;
+    return admin || driver
+        ? { title: admin ? t(`sandbox.deviceReach.needsAdmin`) : t(`sandbox.deviceReach.fix`), note: driver ? t(`sandbox.deviceReach.driverNote`) : undefined }
+        : undefined;
+};
+
 const rowWorking = ({ check }: ReachRow): boolean =>
     (change.busy.value && change.progress.value?.includes(check.id) === true) ||
     (check.op !== undefined && agentRun.value?.op === check.op && agentRunLive(agentRun.value));
@@ -158,21 +174,20 @@ const rowWorking = ({ check }: ReachRow): boolean =>
                 ><p role="status">{{ t(`sandbox.deviceReach.restartNeeded`) }}</p></RowNote
             >
 
-            <template v-for="row in rows" :key="row.check.id">
+            <template v-for="row in shown" :key="row.check.id">
                 <RemoteServiceRow
-                    v-if="row.check.id === REACH_CHECK.lockScreenService || row.action?.kind === `service`"
+                    v-if="isService(row)"
                     :row="side"
                     :machine-name="machine.label"
                     :editable="canShip"
                     :reach="row"
                     :blocked="change.busy.value || ops.working.value"
                 />
-                <Row v-else :title="row.title" :description="row.text || undefined">
-                    <template #meta>
-                        <span :class="row.check.state === `risk` ? `font-medium text-warning` : `text-muted`">{{ row.status }}</span>
-                    </template>
+                <Row v-else :title="row.title">
+                    <template #lead="{ iconClass }"><ReachStateMark :row="row" :icon-class="iconClass" /></template>
                     <template v-if="allowed && row.action && row.action.kind !== `manual`" #control>
                         <Button
+                            v-tooltip.top="fixTip(row)"
                             size="small"
                             tier="quiet"
                             :label="t(`sandbox.deviceReach.fix`)"
@@ -182,25 +197,11 @@ const rowWorking = ({ check }: ReachRow): boolean =>
                             @click="act(row)"
                         />
                     </template>
-                    <template
-                        v-if="
-                            row.action?.kind === `manual` ||
-                            (allowed && row.action && reachNeedsAdmin([row.check])) ||
-                            errorOf(row.check.id) ||
-                            rowAgentRun(row.check)
-                        "
-                        #below
-                    >
+                    <template v-if="row.action?.kind === `manual` || errorOf(row.check.id) || rowAgentRun(row.check)" #below>
                         <div v-if="row.action?.kind === `manual`" class="flex items-start gap-2">
                             <code class="min-w-0 break-all text-xs text-content">{{ row.action.command }}</code>
                             <CopyButton v-if="canShip" :text="row.action.command" />
                         </div>
-                        <p v-if="allowed && row.check.fix === `driver` && row.action" class="text-xs text-muted">
-                            {{ t(`sandbox.deviceReach.driverNote`) }}
-                        </p>
-                        <p v-if="allowed && !serviceReady && row.action && reachNeedsAdmin([row.check])" class="text-xs text-muted">
-                            {{ t(`sandbox.deviceReach.adminPrompt`) }}
-                        </p>
                         <p v-if="errorOf(row.check.id)" role="alert" class="text-xs text-danger">{{ errorOf(row.check.id) }}</p>
                         <AgentRunStrip
                             v-if="rowAgentRun(row.check)"
@@ -211,6 +212,20 @@ const rowWorking = ({ check }: ReachRow): boolean =>
                     </template>
                 </Row>
             </template>
+
+            <DisclosureRow
+                v-if="ready.length"
+                v-model:open="readyOpen"
+                icon="check-circle"
+                tone="success"
+                :title="t(`sandbox.deviceReach.ready`, { count: ready.length }, ready.length)"
+            >
+                <template #below>
+                    <ul class="flex flex-col gap-1.5 text-sm text-muted">
+                        <li v-for="row in ready" :key="row.check.id">{{ row.title }}</li>
+                    </ul>
+                </template>
+            </DisclosureRow>
         </RowGroup>
 
         <ConfirmDialog

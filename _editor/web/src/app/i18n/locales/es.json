@@ -12702,18 +12702,21 @@
             "failed": "No se pudieron cambiar los ajustes de acceso remoto",
             "unchanged": "El equipo no confirmó este cambio.",
             "adminPrompt": "Windows puede pedir a un administrador que apruebe el cambio en este equipo.",
-            "driverNote": "Instala un controlador de pantalla virtual para compartir una pantalla con la tapa cerrada.",
+            "driverNote": "Instala una pantalla virtual.",
+            "needsAdmin": "Requiere un administrador",
             "restartNeeded": "Reinicia Windows o cierra la sesión para que se apliquen los cambios pendientes.",
             "passwordTitle": "¿Activar el inicio de sesión automático?",
             "password": "Contraseña de la cuenta de Windows",
             "confirm": "Aplicar cambios",
             "autoSignInNote": "Cualquiera que abra el equipo tras un reinicio podrá usar la cuenta. Introduce su contraseña de Windows para activar el inicio de sesión automático.",
-            "unread": "El agente no pudo leer este ajuste.",
-            "afterIdle": "Se aplica tras {after} sin actividad.",
-            "lidSleep": "Al cerrar la tapa con el equipo enchufado, este entra en suspensión.",
-            "lidHibernate": "Al cerrar la tapa con el equipo enchufado, este entra en hibernación.",
-            "lidShutdown": "Al cerrar la tapa con el equipo enchufado, este se apaga.",
+            "unread": "No se pudo leer este ajuste.",
+            "afterIdle": "{after} sin actividad",
+            "afterLabel": "Tras",
+            "lidSleep": "Cerrar la tapa lo suspende.",
+            "lidHibernate": "Cerrar la tapa lo hiberna.",
+            "lidShutdown": "Cerrar la tapa lo apaga.",
             "otherRisks": "{count} riesgo más | {count} riesgos más",
+            "ready": "{count} ajuste listo | {count} ajustes listos",
             "outcome": {
                 "offline": "Se desconecta",
                 "locked": "Se bloquea",
@@ -12728,58 +12731,58 @@
             "checks": {
                 "sleep": {
                     "title": "Suspensión e hibernación",
-                    "ok": "El equipo permanece activo mientras está enchufado.",
-                    "risk": "El equipo puede suspenderse o hibernar mientras está enchufado."
+                    "ok": "Sigue activo mientras está enchufado.",
+                    "risk": "Puede suspenderse estando enchufado."
                 },
                 "lid": {
                     "title": "Cierre de la tapa",
-                    "ok": "Si el equipo está enchufado, permanece activo al cerrar la tapa.",
-                    "risk": "Cerrar la tapa con el equipo enchufado puede dejarlo inaccesible."
+                    "ok": "Sigue activo con la tapa cerrada.",
+                    "risk": "Cerrar la tapa puede desconectarlo."
                 },
                 "lid-screen": {
                     "title": "Pantalla con la tapa cerrada",
-                    "ok": "Hay una pantalla disponible con la tapa cerrada.",
-                    "risk": "La pantalla remota puede quedar en negro con la tapa cerrada o los monitores apagados."
+                    "ok": "Hay pantalla con la tapa cerrada.",
+                    "risk": "La pantalla queda negra con la tapa cerrada."
                 },
                 "wake-lock": {
                     "title": "Inicio de sesión al encender la pantalla",
-                    "ok": "La pantalla puede volver a encenderse sin pedir que inicies sesión.",
-                    "risk": "El equipo puede pedirte que vuelvas a iniciar sesión tras apagar la pantalla."
+                    "ok": "La pantalla se enciende sin iniciar sesión.",
+                    "risk": "Pide iniciar sesión al encender la pantalla."
                 },
                 "idle-lock": {
                     "title": "Bloqueo por inactividad",
-                    "ok": "El equipo no se bloquea por inactividad.",
-                    "risk": "El equipo se bloquea tras un periodo de inactividad."
+                    "ok": "No se bloquea por inactividad.",
+                    "risk": "Se bloquea por inactividad."
                 },
                 "screen-saver-lock": {
                     "title": "Bloqueo del protector de pantalla",
-                    "ok": "Puedes salir del protector de pantalla sin iniciar sesión.",
-                    "risk": "Al salir del protector de pantalla debes volver a iniciar sesión."
+                    "ok": "El protector no pide iniciar sesión.",
+                    "risk": "El protector pide iniciar sesión."
                 },
                 "dynamic-lock": {
                     "title": "Bloqueo dinámico",
-                    "ok": "El equipo sigue desbloqueado si te alejas con el teléfono.",
-                    "risk": "El equipo se bloquea cuando el teléfono vinculado sale del alcance."
+                    "ok": "No se bloquea al alejarse tu móvil.",
+                    "risk": "Se bloquea al alejarse tu móvil."
                 },
                 "lock-screen-service": {
                     "title": "Pantalla de bloqueo y avisos de administrador",
-                    "ok": "Puedes usar la pantalla de bloqueo y los avisos de administrador a distancia.",
-                    "risk": "Configura el servicio para usar la pantalla de bloqueo y los avisos de administrador a distancia."
+                    "ok": "La pantalla de bloqueo funciona en remoto.",
+                    "risk": "Necesario para la pantalla de bloqueo en remoto."
                 },
                 "auto-sign-in": {
                     "title": "Inicio de sesión automático",
-                    "ok": "El equipo inicia sesión automáticamente al reiniciar, también tras las actualizaciones.",
-                    "risk": "El equipo puede quedarse esperando un PIN o una contraseña al reiniciar, también tras las actualizaciones."
+                    "ok": "Inicia sesión solo tras reiniciar.",
+                    "risk": "Pide contraseña tras reiniciar."
                 },
                 "hello-only": {
                     "title": "Solo Windows Hello",
-                    "ok": "Windows permite usar la contraseña necesaria para el inicio de sesión automático.",
-                    "risk": "El uso exclusivo de Windows Hello puede impedir el inicio de sesión automático."
+                    "ok": "Se permite iniciar sesión con contraseña.",
+                    "risk": "Bloquea el inicio de sesión automático."
                 },
                 "before-sign-in": {
                     "title": "Agente antes del inicio de sesión",
-                    "ok": "El agente se inicia al arrancar el equipo.",
-                    "risk": "Tras reiniciar, el agente espera a que alguien inicie sesión."
+                    "ok": "El agente arranca con el equipo.",
+                    "risk": "El agente espera un inicio de sesión tras reiniciar."
                 }
             }
         },

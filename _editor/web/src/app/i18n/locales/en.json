@@ -12702,18 +12702,21 @@
             "failed": "Couldn’t change the remote access settings",
             "unchanged": "The computer did not confirm this change.",
             "adminPrompt": "Windows may ask an administrator at this computer to approve the change.",
-            "driverNote": "Installs a virtual display driver so there is a screen to share with the lid closed.",
+            "driverNote": "Installs a virtual display.",
+            "needsAdmin": "Asks an administrator",
             "restartNeeded": "Restart or sign out of Windows for the remaining changes to take effect.",
             "passwordTitle": "Enable automatic sign-in?",
             "password": "Windows account password",
             "confirm": "Apply fixes",
             "autoSignInNote": "Anyone who opens this computer after a restart can use the account. Enter its Windows password to turn on automatic sign-in.",
-            "unread": "The agent couldn’t read this setting.",
-            "afterIdle": "It takes effect after {after} without activity.",
-            "lidSleep": "Closing the lid while plugged in puts the computer to sleep.",
-            "lidHibernate": "Closing the lid while plugged in hibernates the computer.",
-            "lidShutdown": "Closing the lid while plugged in shuts the computer down.",
+            "unread": "Couldn't read this setting.",
+            "afterIdle": "{after} idle",
+            "afterLabel": "After",
+            "lidSleep": "Lid close puts it to sleep.",
+            "lidHibernate": "Lid close hibernates it.",
+            "lidShutdown": "Lid close shuts it down.",
             "otherRisks": "{count} more risk | {count} more risks",
+            "ready": "{count} setting ready | {count} settings ready",
             "outcome": {
                 "offline": "Goes offline",
                 "locked": "Locks",
@@ -12728,58 +12731,58 @@
             "checks": {
                 "sleep": {
                     "title": "Sleep and hibernation",
-                    "ok": "The computer stays awake while plugged in.",
-                    "risk": "The computer can sleep or hibernate while plugged in."
+                    "ok": "Stays awake while plugged in.",
+                    "risk": "Can sleep while plugged in."
                 },
                 "lid": {
                     "title": "Lid close",
-                    "ok": "Closing the lid while plugged in keeps the computer awake.",
-                    "risk": "Closing the lid while plugged in can take the computer offline."
+                    "ok": "Stays awake with the lid closed.",
+                    "risk": "Lid close can take it offline."
                 },
                 "lid-screen": {
                     "title": "Screen with the lid closed",
-                    "ok": "A display remains available when the lid is closed.",
-                    "risk": "The remote screen can go black when the lid is closed or the monitors are off."
+                    "ok": "Screen works with the lid closed.",
+                    "risk": "Screen goes black with the lid closed."
                 },
                 "wake-lock": {
                     "title": "Sign-in after the screen turns off",
-                    "ok": "The screen can turn back on without asking you to sign in.",
-                    "risk": "The computer can ask you to sign in again after the screen turns off."
+                    "ok": "Screen wakes without a sign-in.",
+                    "risk": "Asks for sign-in when the screen wakes."
                 },
                 "idle-lock": {
                     "title": "Inactivity lock",
-                    "ok": "The computer stays unlocked when left idle.",
-                    "risk": "The computer locks when left idle."
+                    "ok": "Stays unlocked when idle.",
+                    "risk": "Locks when idle."
                 },
                 "screen-saver-lock": {
                     "title": "Screen saver lock",
-                    "ok": "You can dismiss the screen saver without signing in.",
-                    "risk": "The screen saver asks you to sign in again."
+                    "ok": "Screen saver needs no sign-in.",
+                    "risk": "Screen saver asks for sign-in."
                 },
                 "dynamic-lock": {
                     "title": "Dynamic Lock",
-                    "ok": "Walking away with your phone leaves the computer unlocked.",
-                    "risk": "The computer locks when your paired phone goes out of range."
+                    "ok": "Doesn't lock when your phone leaves.",
+                    "risk": "Locks when your phone leaves."
                 },
                 "lock-screen-service": {
                     "title": "Lock screen and admin prompts",
-                    "ok": "You can use the lock screen and administrator prompts remotely.",
-                    "risk": "Set up the lock-screen service to use the lock screen and administrator prompts remotely."
+                    "ok": "Lock screen works remotely.",
+                    "risk": "Needed to use the lock screen remotely."
                 },
                 "auto-sign-in": {
                     "title": "Automatic sign-in",
-                    "ok": "The computer signs in automatically after a restart, including after updates.",
-                    "risk": "The computer can wait for a PIN or password after a restart, including after updates."
+                    "ok": "Signs in by itself after restarts.",
+                    "risk": "Needs a password after restarts."
                 },
                 "hello-only": {
                     "title": "Windows Hello only",
-                    "ok": "Windows allows password sign-in, which automatic sign-in needs.",
-                    "risk": "Windows Hello-only sign-in can block automatic sign-in."
+                    "ok": "Password sign-in is allowed.",
+                    "risk": "Blocks automatic sign-in."
                 },
                 "before-sign-in": {
                     "title": "Agent starts before sign-in",
-                    "ok": "The agent starts when the computer boots.",
-                    "risk": "The agent waits for someone to sign in after a restart."
+                    "ok": "Agent starts at boot.",
+                    "risk": "Agent waits for sign-in after a restart."
                 }
             }
         },

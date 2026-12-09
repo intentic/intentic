@@ -12702,18 +12702,21 @@
             "failed": "Impossible de modifier les réglages d’accès à distance",
             "unchanged": "L’ordinateur n’a pas confirmé cette modification.",
             "adminPrompt": "Windows peut demander l’accord d’un administrateur sur cet ordinateur.",
-            "driverNote": "Installe un pilote d’écran virtuel pour partager un écran lorsque le capot est fermé.",
+            "driverNote": "Installe un écran virtuel.",
+            "needsAdmin": "Demande un administrateur",
             "restartNeeded": "Redémarrez Windows ou fermez la session pour appliquer les modifications restantes.",
             "passwordTitle": "Activer l’ouverture automatique de session ?",
             "password": "Mot de passe du compte Windows",
             "confirm": "Appliquer les modifications",
             "autoSignInNote": "Toute personne qui ouvre cet ordinateur après un redémarrage peut utiliser le compte. Saisissez son mot de passe Windows pour activer l’ouverture automatique de session.",
-            "unread": "L’agent n’a pas pu lire ce réglage.",
-            "afterIdle": "Le réglage s’applique après {after} d’inactivité.",
-            "lidSleep": "Sur secteur, fermer le capot met l’ordinateur en veille.",
-            "lidHibernate": "Sur secteur, fermer le capot met l’ordinateur en veille prolongée.",
-            "lidShutdown": "Sur secteur, fermer le capot éteint l’ordinateur.",
+            "unread": "Réglage illisible.",
+            "afterIdle": "{after} d’inactivité",
+            "afterLabel": "Après",
+            "lidSleep": "Fermer le capot le met en veille.",
+            "lidHibernate": "Fermer le capot le met en veille prolongée.",
+            "lidShutdown": "Fermer le capot l’éteint.",
             "otherRisks": "{count} autre risque | {count} autres risques",
+            "ready": "{count} réglage prêt | {count} réglages prêts",
             "outcome": {
                 "offline": "Hors ligne",
                 "locked": "Se verrouille",
@@ -12728,58 +12731,58 @@
             "checks": {
                 "sleep": {
                     "title": "Veille et veille prolongée",
-                    "ok": "L’ordinateur reste actif sur secteur.",
-                    "risk": "L’ordinateur peut se mettre en veille ou en veille prolongée sur secteur."
+                    "ok": "Reste éveillé sur secteur.",
+                    "risk": "Peut se mettre en veille sur secteur."
                 },
                 "lid": {
                     "title": "Fermeture du capot",
-                    "ok": "Sur secteur, l’ordinateur reste actif quand le capot est fermé.",
-                    "risk": "Sur secteur, fermer le capot peut rendre l’ordinateur inaccessible."
+                    "ok": "Reste éveillé capot fermé.",
+                    "risk": "Fermer le capot peut le déconnecter."
                 },
                 "lid-screen": {
                     "title": "Écran avec le capot fermé",
-                    "ok": "Un écran reste disponible quand le capot est fermé.",
-                    "risk": "L’écran distant peut devenir noir si le capot est fermé ou si les moniteurs sont éteints."
+                    "ok": "L’écran reste disponible capot fermé.",
+                    "risk": "L’écran devient noir capot fermé."
                 },
                 "wake-lock": {
                     "title": "Ouverture de session après l’extinction de l’écran",
-                    "ok": "L’écran peut se rallumer sans demander d’ouvrir une session.",
-                    "risk": "L’ordinateur peut demander d’ouvrir à nouveau une session après l’extinction de l’écran."
+                    "ok": "L’écran se rallume sans connexion.",
+                    "risk": "Demande une connexion au réveil de l’écran."
                 },
                 "idle-lock": {
                     "title": "Verrouillage après inactivité",
-                    "ok": "L’ordinateur reste déverrouillé même s’il est inactif.",
-                    "risk": "L’ordinateur se verrouille après une période d’inactivité."
+                    "ok": "Reste déverrouillé en cas d’inactivité.",
+                    "risk": "Se verrouille en cas d’inactivité."
                 },
                 "screen-saver-lock": {
                     "title": "Verrouillage par l’écran de veille",
-                    "ok": "Vous pouvez quitter l’écran de veille sans ouvrir de session.",
-                    "risk": "L’écran de veille vous demande d’ouvrir à nouveau une session."
+                    "ok": "L’écran de veille ne demande rien.",
+                    "risk": "L’écran de veille demande une connexion."
                 },
                 "dynamic-lock": {
                     "title": "Verrouillage dynamique",
-                    "ok": "L’ordinateur reste déverrouillé quand vous vous éloignez avec votre téléphone.",
-                    "risk": "L’ordinateur se verrouille quand le téléphone associé est hors de portée."
+                    "ok": "Ne se verrouille pas sans votre téléphone.",
+                    "risk": "Se verrouille quand votre téléphone s’éloigne."
                 },
                 "lock-screen-service": {
                     "title": "Écran de verrouillage et demandes d’administrateur",
-                    "ok": "Vous pouvez utiliser l’écran de verrouillage et répondre aux demandes d’administrateur à distance.",
-                    "risk": "Configurez le service pour utiliser l’écran de verrouillage et répondre aux demandes d’administrateur à distance."
+                    "ok": "L’écran de verrouillage marche à distance.",
+                    "risk": "Requis pour l’écran de verrouillage à distance."
                 },
                 "auto-sign-in": {
                     "title": "Ouverture automatique de session",
-                    "ok": "La session s’ouvre automatiquement après un redémarrage, même après une mise à jour.",
-                    "risk": "L’ordinateur peut attendre un code PIN ou un mot de passe après un redémarrage, même après une mise à jour."
+                    "ok": "Ouvre la session seul après un redémarrage.",
+                    "risk": "Demande un mot de passe après un redémarrage."
                 },
                 "hello-only": {
                     "title": "Windows Hello uniquement",
-                    "ok": "Windows autorise la connexion par mot de passe, nécessaire à l’ouverture automatique de session.",
-                    "risk": "L’utilisation exclusive de Windows Hello peut bloquer l’ouverture automatique de session."
+                    "ok": "Connexion par mot de passe autorisée.",
+                    "risk": "Bloque l’ouverture automatique de session."
                 },
                 "before-sign-in": {
                     "title": "Agent avant l’ouverture de session",
                     "ok": "L’agent démarre avec l’ordinateur.",
-                    "risk": "Après un redémarrage, l’agent attend que quelqu’un ouvre une session."
+                    "risk": "L’agent attend une connexion après redémarrage."
                 }
             }
         },

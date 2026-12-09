@@ -12702,18 +12702,21 @@
             "failed": "Die Einstellungen für den Fernzugriff konnten nicht geändert werden",
             "unchanged": "Der Computer hat diese Änderung nicht bestätigt.",
             "adminPrompt": "Windows kann einen Administrator an diesem Computer um Zustimmung bitten.",
-            "driverNote": "Installiert einen virtuellen Bildschirmtreiber, damit bei geschlossenem Deckel ein Bildschirm geteilt werden kann.",
+            "driverNote": "Installiert einen virtuellen Bildschirm.",
+            "needsAdmin": "Fragt einen Administrator",
             "restartNeeded": "Starten Sie Windows neu oder melden Sie sich ab, damit die übrigen Änderungen wirksam werden.",
             "passwordTitle": "Automatische Anmeldung aktivieren?",
             "password": "Kennwort des Windows-Kontos",
             "confirm": "Änderungen anwenden",
             "autoSignInNote": "Nach einem Neustart kann jeder, der diesen Computer öffnet, das Konto verwenden. Geben Sie das Windows-Kennwort ein, um die automatische Anmeldung zu aktivieren.",
-            "unread": "Der Agent konnte diese Einstellung nicht lesen.",
-            "afterIdle": "Die Einstellung greift nach {after} ohne Aktivität.",
-            "lidSleep": "Am Netzstrom wechselt der Computer beim Schließen des Deckels in den Energiesparmodus.",
-            "lidHibernate": "Am Netzstrom wechselt der Computer beim Schließen des Deckels in den Ruhezustand.",
-            "lidShutdown": "Am Netzstrom fährt der Computer beim Schließen des Deckels herunter.",
+            "unread": "Einstellung nicht lesbar.",
+            "afterIdle": "{after} Inaktivität",
+            "afterLabel": "Nach",
+            "lidSleep": "Deckel zu: Energiesparmodus.",
+            "lidHibernate": "Deckel zu: Ruhezustand.",
+            "lidShutdown": "Deckel zu: fährt herunter.",
             "otherRisks": "{count} weiteres Risiko | {count} weitere Risiken",
+            "ready": "{count} Einstellung bereit | {count} Einstellungen bereit",
             "outcome": {
                 "offline": "Geht offline",
                 "locked": "Sperrt",
@@ -12728,58 +12731,58 @@
             "checks": {
                 "sleep": {
                     "title": "Energiesparmodus und Ruhezustand",
-                    "ok": "Am Netzstrom bleibt der Computer aktiv.",
-                    "risk": "Am Netzstrom kann der Computer in den Energiesparmodus oder Ruhezustand wechseln."
+                    "ok": "Bleibt am Netzstrom wach.",
+                    "risk": "Kann am Netzstrom in den Standby gehen."
                 },
                 "lid": {
                     "title": "Deckel schließen",
-                    "ok": "Am Netzstrom bleibt der Computer bei geschlossenem Deckel aktiv.",
-                    "risk": "Am Netzstrom kann der Computer beim Schließen des Deckels unerreichbar werden."
+                    "ok": "Bleibt bei geschlossenem Deckel wach.",
+                    "risk": "Geschlossener Deckel kann ihn trennen."
                 },
                 "lid-screen": {
                     "title": "Bildschirm bei geschlossenem Deckel",
-                    "ok": "Bei geschlossenem Deckel bleibt ein Bildschirm verfügbar.",
-                    "risk": "Der entfernte Bildschirm kann schwarz werden, wenn der Deckel geschlossen ist oder die Monitore ausgeschaltet sind."
+                    "ok": "Bild bleibt bei geschlossenem Deckel.",
+                    "risk": "Bild wird bei geschlossenem Deckel schwarz."
                 },
                 "wake-lock": {
                     "title": "Anmeldung nach Ausschalten des Bildschirms",
-                    "ok": "Der Bildschirm lässt sich ohne erneute Anmeldung einschalten.",
-                    "risk": "Nach dem Ausschalten des Bildschirms kann der Computer eine erneute Anmeldung verlangen."
+                    "ok": "Bildschirm wacht ohne Anmeldung auf.",
+                    "risk": "Fragt beim Aufwachen nach Anmeldung."
                 },
                 "idle-lock": {
                     "title": "Sperre bei Inaktivität",
-                    "ok": "Der Computer bleibt bei Inaktivität entsperrt.",
-                    "risk": "Der Computer sperrt sich bei Inaktivität."
+                    "ok": "Bleibt bei Inaktivität entsperrt.",
+                    "risk": "Sperrt bei Inaktivität."
                 },
                 "screen-saver-lock": {
                     "title": "Bildschirmschonersperre",
-                    "ok": "Sie können den Bildschirmschoner ohne Anmeldung beenden.",
-                    "risk": "Nach dem Bildschirmschoner ist eine erneute Anmeldung erforderlich."
+                    "ok": "Bildschirmschoner ohne Anmeldung.",
+                    "risk": "Bildschirmschoner verlangt Anmeldung."
                 },
                 "dynamic-lock": {
                     "title": "Dynamische Sperre",
-                    "ok": "Der Computer bleibt entsperrt, wenn Sie sich mit dem Telefon entfernen.",
-                    "risk": "Der Computer sperrt sich, wenn das gekoppelte Telefon außer Reichweite gerät."
+                    "ok": "Sperrt nicht ohne Ihr Handy.",
+                    "risk": "Sperrt, wenn Ihr Handy sich entfernt."
                 },
                 "lock-screen-service": {
                     "title": "Sperrbildschirm und Administratorabfragen",
-                    "ok": "Der Sperrbildschirm und Administratorabfragen sind aus der Ferne bedienbar.",
-                    "risk": "Richten Sie den Sperrbildschirmdienst ein, um den Sperrbildschirm und Administratorabfragen aus der Ferne zu bedienen."
+                    "ok": "Sperrbildschirm per Fernzugriff nutzbar.",
+                    "risk": "Nötig für den Sperrbildschirm aus der Ferne."
                 },
                 "auto-sign-in": {
                     "title": "Automatische Anmeldung",
-                    "ok": "Der Computer meldet sich nach einem Neustart automatisch an, auch nach Updates.",
-                    "risk": "Nach einem Neustart kann der Computer auf eine PIN oder ein Kennwort warten, auch nach Updates."
+                    "ok": "Meldet sich nach Neustarts selbst an.",
+                    "risk": "Braucht nach Neustarts ein Passwort."
                 },
                 "hello-only": {
                     "title": "Nur Windows Hello",
-                    "ok": "Windows erlaubt die für die automatische Anmeldung nötige Anmeldung mit Kennwort.",
-                    "risk": "Die Beschränkung auf Windows Hello kann die automatische Anmeldung blockieren."
+                    "ok": "Passwort-Anmeldung ist erlaubt.",
+                    "risk": "Blockiert die automatische Anmeldung."
                 },
                 "before-sign-in": {
                     "title": "Agent startet vor der Anmeldung",
-                    "ok": "Der Agent startet mit dem Computer.",
-                    "risk": "Nach einem Neustart wartet der Agent auf eine Anmeldung."
+                    "ok": "Agent startet beim Hochfahren.",
+                    "risk": "Agent wartet nach Neustart auf Anmeldung."
                 }
             }
         },

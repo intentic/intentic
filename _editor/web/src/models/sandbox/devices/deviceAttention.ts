@@ -7,7 +7,7 @@ import { timeAgo } from "@intentic/ui/format";
 import { deviceQuiet, deviceReconnecting, hostEntry, type ManageBlock } from "./deviceFacts";
 import type { DeviceRow } from "./deviceRows";
 import { powerLine, powerRow, worstFirst } from "./hostPower";
-import { REACH_SECTION, reachAttentionRows } from "./hostReach";
+import { REACH_SECTION, reachAttentionRows, reachOutcome } from "./hostReach";
 import { REACH_CHECK } from "@intentic/sandbox-contract/schemas/host-reach";
 import { t } from "@intentic/ui/i18n";
 
@@ -405,11 +405,7 @@ export const deviceAttention = (
                     : {
                           // Names and a two-word outcome only: the full sentences live in the section the jump opens.
                           title: t(`sandbox.deviceReach.otherRisks`, { count: others.length }, others.length),
-                          rows: others.map(({ title, check, status }) => ({
-                              label: title,
-                              value: check.impact === undefined ? status : t(`sandbox.deviceReach.outcome.${check.impact}`),
-                              tone: `warning` as const,
-                          })),
+                          rows: others.map((other) => ({ label: other.title, value: reachOutcome(other), tone: `warning` as const })),
                       },
             jump: { id: REACH_SECTION, label: t(`sandbox.deviceReach.review`) },
         });
