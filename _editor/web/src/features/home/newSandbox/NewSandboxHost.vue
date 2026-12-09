@@ -1,8 +1,9 @@
 <!-- THE NEW SANDBOX'S RUN, held where leaving its page does not end it (newSandbox.ts says why). Mounted by the shell on a
-     desktop while Home asks for the new sandbox or a run is under way, keyed by `newSandboxGeneration` so a run that
-     ended leaves nothing behind for the next. Draws nothing: the dialog, the page and the rail's tile draw what it
-     publishes. Once the press has gone somewhere it closes the dialog by taking the ask out of Home's address, so the
-     reader is back on the chat they were in; a first sandbox, with no chat to go back to, keeps its page. An address
+     desktop while Home's address or a press in place asks for the new sandbox, or a run is under way, keyed by
+     `newSandboxGeneration` so a run that ended leaves nothing behind for the next. Draws the dialog, over whatever screen
+     the reader is on; the page and the rail's tile draw what it publishes. Once the press has gone somewhere it closes
+     the dialog by answering the ask (taking it out of Home's address, or the in-place one), so the reader is where they
+     were; a first sandbox, with no screen of its own to go back to, is shown its page. An address
      asking to finish a setup left unfinished (`?finish=<id>`) is that press, made for the reader: no dialog, the row's
      own run. `?machine=hosted` (and its `tier=`) picks a machine of ours in the dialog; `?found=` is where its reader
      lands once it is open (lib/foundOnComputer.ts).
@@ -21,8 +22,10 @@ import { HOSTED } from "../../setup/add/useAddSandbox";
 import { useAddSandboxHere } from "../../setup/add/useAddSandboxHere";
 import { useSetupRunProgress } from "../../setup/progress/useSetupRunProgress";
 import { useT } from "@intentic/ui/i18n";
-import { ADD_SANDBOX_HOME_PATH } from "../../../models/sandbox/addSandbox";
+import { useDevice } from "@intentic/ui";
+import { ADD_SANDBOX_HOME_PATH, closeNewSandbox, newSandboxAsked } from "../../../models/sandbox/addSandbox";
 import { useNotifications } from "../../../workbench/notifications/notifications";
+import NewSandboxDialog from "./NewSandboxDialog.vue";
 import { desktopGauge, hostedGauge, machineGauge, type NewSandboxGauge } from "./newSandboxGauge";
 import {
     finishAskedBy,
@@ -30,6 +33,7 @@ import {
     markReady,
     newSandbox,
     newSandboxBusy,
+    newSandboxDialogShown,
     newSandboxGeneration,
     newSandboxShownBy,
     type NewSandboxRun,
@@ -62,6 +66,8 @@ const found = route.query[FOUND_QUERY];
 // Opened: into the new sandbox, on its own first screen, or on its Sandbox ▸ Models when the app found AI tools signed in
 // here (landingAfterSetup). Dismissed: Home's own chat again, where the one the reader had is selected.
 const leave = async (opened: boolean): Promise<void> => {
+    // Answered first, so the host the shell mounts after this one does not put the dialog straight back up.
+    closeNewSandbox();
     if (watching.value) {
         await router.replace(opened ? landingAfterSetup(here.add.created.value?.id, foundAfterSetup(found)) : HOME_PATH);
     }
@@ -125,19 +131,36 @@ watch(watching, (now) => {
     }
 });
 
-// Started: the dialog goes, and the reader with another sandbox is back on its chat while the tile carries the run. The
-// address is replaced, not pushed, so Back still leads where it led before the + was pressed.
+// Started: the dialog goes, and the reader with another sandbox stays on the screen they pressed it over (Home's chat when
+// the ask was Home's address) while the tile carries the run. A first sandbox has nothing else to show, so its reader is
+// shown its page. The address is replaced, not pushed, so Back still leads where it led before the + was pressed.
 const sandbox = useSandbox();
 watch(
     () => here.add.started.value !== undefined,
     (now, before) => {
+        if (!now || before) {
+            return;
+        }
+        const askedHere = newSandboxAsked.value;
+        closeNewSandbox();
         const id = here.add.created.value?.id;
         const others = switchableSandboxes(sandbox.sandboxes.value).some((box) => box.id !== id);
-        if (now && !before && watching.value && others) {
+        if (watching.value && others) {
             void router.replace(HOME_PATH);
+        } else if (askedHere && !watching.value && !others) {
+            void router.replace(ADD_SANDBOX_HOME_PATH);
         }
     },
 );
+// Add sandbox pressed again while this run is under way: one run at a time, so the press shows it rather than nothing.
+watch(newSandboxAsked, (now) => {
+    if (now && here.add.started.value !== undefined) {
+        closeNewSandbox();
+        if (!watching.value) {
+            void router.push(ADD_SANDBOX_HOME_PATH);
+        }
+    }
+});
 
 // HOW FAR IT HAS GOT, whichever way it runs (newSandboxGauge.ts), read here where the run lives so the tile, the cluster and
 // This computer's page say it while its own page is not on screen. A machine's lines are read by the engine its page
@@ -268,6 +291,8 @@ watch(
     },
     { immediate: true },
 );
+const { mobile } = useDevice();
+const dialogShown = computed(() => !mobile.value && newSandboxDialogShown(route, run));
 onUnmounted(() => {
     stopHolding();
     if (newSandbox.value === run) {
@@ -277,5 +302,6 @@ onUnmounted(() => {
 </script>
 
 <template>
-    <span hidden></span>
+    <NewSandboxDialog v-if="dialogShown" :run="run" />
+    <span v-else hidden></span>
 </template>

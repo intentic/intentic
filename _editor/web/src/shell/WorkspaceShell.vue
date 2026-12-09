@@ -26,6 +26,7 @@ import {
     askAddSandbox,
     closeAddSandbox,
     homeAskPath,
+    newSandboxAsked,
     setAddSandboxWarmer,
     useAddsOnHome,
 } from "../models/sandbox/addSandbox";
@@ -137,9 +138,12 @@ watch(
     },
     { immediate: true },
 );
-// The new sandbox's run is held here, above Home, so another tile pressed or a sandbox entered meanwhile leaves it going;
-// a fresh host for each run, and none once a run has ended and Home no longer asks for one.
-const newSandboxHosted = computed(() => user.value !== null && (newSandboxBusy.value || (!mobile.value && newSandboxShownBy(route))));
+// The new sandbox's run is held here, above Home, so another tile pressed or a sandbox entered meanwhile leaves it going,
+// and its dialog stands over whatever screen the press was made on; a fresh host for each run, and none once a run has
+// ended and nothing asks for one.
+const newSandboxHosted = computed(
+    () => user.value !== null && (newSandboxBusy.value || (!mobile.value && (newSandboxShownBy(route) || newSandboxAsked.value))),
+);
 // Home's own runs, told to the desktop app so This computer draws them beside its own (features/home/homeProcesses.ts).
 tellHomeRuns();
 

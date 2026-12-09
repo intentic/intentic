@@ -5,15 +5,17 @@ import type { DesktopSetupReport } from "../../../app/environments/desktopSetupR
 import { ref, shallowRef, type Ref } from "vue";
 import type { HistoryState, LocationQuery } from "vue-router";
 import { z } from "zod";
-import { ADD_SANDBOX_QUERY, ADD_SANDBOX_VALUE } from "../../../models/sandbox/addSandbox";
+import { ADD_SANDBOX_QUERY, ADD_SANDBOX_VALUE, newSandboxAsked } from "../../../models/sandbox/addSandbox";
 import { FINISH_QUERY } from "../../../models/sandbox/finishOnHome";
 import { toTop } from "../../../lib/routes/links";
 import type { AddSandboxHere } from "../../setup/add/useAddSandboxHere";
 import { gaugePercent, type NewSandboxGauge } from "./newSandboxGauge";
 
 // A NEW SANDBOX IS MADE ON HOME, IN A TILE OF ITS OWN (2026-10-26). The + on Home's rail, its first-run page, and every
-// other "Add sandbox" on a desktop (the switcher inside a sandbox, the palette, a folder window of the app) open Home
-// with a dialog over it asking for a name and where it runs (NewSandboxDialog.vue). Create closes it and leaves the
+// other "Add sandbox" on a desktop (the rail inside a sandbox, the palette, the OS bar) put a dialog up over the screen
+// the reader is on, asking for a name and where it runs (NewSandboxDialog.vue); nobody is taken to Home for it
+// (2026-12-09, the owner: a press inside a sandbox swapped the whole view for Home's). A link, a folder window of the
+// app and a sign-in coming back ask by Home's address instead, and land there with the same dialog. Create closes it and leaves the
 // reader on the chat they were in, with a tile at the end of the sandboxes wearing the rail's spinning mark: the sandbox
 // it will be. Pressing the tile shows the run's progress in the chat's place (HomeNewSandbox.vue), and any other tile
 // takes the reader back. Once it is ready, a reader watching is taken into it, onto its own first screen (the board,
@@ -138,9 +140,12 @@ type RunOnScreen = {
 /** Finishing a setup left unfinished, asked for or under way: it has a page from the press on, and never a dialog. */
 const finishing = (route: HomeAddress, run: RunOnScreen): boolean => run.resumed.value || finishAskedBy(route) !== undefined;
 
-/** Asked for and nothing started yet (a press still in flight, or one the platform refused): the dialog takes the name. */
+/**
+ * Asked for, by Home's address or in place over the reader's screen (models/sandbox/addSandbox.ts `askNewSandbox`), and
+ * nothing started yet (a press still in flight, or one the platform refused): the dialog takes the name.
+ */
 export const newSandboxDialogShown = (route: HomeAddress, run: RunOnScreen | undefined): boolean =>
-    newSandboxShownBy(route) && run !== undefined && run.here.add.started.value === undefined && !finishing(route, run);
+    (newSandboxShownBy(route) || newSandboxAsked.value) && run !== undefined && run.here.add.started.value === undefined && !finishing(route, run);
 
 /** Asked for once the press went somewhere: the run's progress stands in the chat's place, and its tile is the selected one. */
 export const newSandboxPageShown = (route: HomeAddress, run: RunOnScreen | undefined): boolean =>

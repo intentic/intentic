@@ -1,4 +1,5 @@
 import { ref } from "vue";
+import { askNewSandbox, closeNewSandbox } from "../../../models/sandbox/addSandbox";
 import { finishOnHome } from "../../../models/sandbox/finishOnHome";
 import {
     closesBackTo,
@@ -77,6 +78,21 @@ describe(`what Home shows of the new sandbox`, () => {
         const refused = runOf({ pressed: true });
         expect(newSandboxTileShown(chat, refused)).toBe(true);
         expect(newSandboxDialogShown(asked, refused)).toBe(true);
+    });
+});
+
+// A press inside a sandbox used to take the reader to Home before the dialog came up (2026-12-09, the owner).
+describe(`the dialog asked for in place`, () => {
+    const inSandbox = { name: `agents`, query: {} };
+    afterEach(() => closeNewSandbox());
+
+    it(`stands over whatever screen the reader is on, until the press has gone somewhere`, () => {
+        expect(newSandboxDialogShown(inSandbox, runOf({ pressed: false }))).toBe(false);
+        askNewSandbox();
+        expect(newSandboxDialogShown(inSandbox, runOf({ pressed: false }))).toBe(true);
+        expect(newSandboxPageShown(inSandbox, runOf({ pressed: false }))).toBe(false);
+        expect(newSandboxDialogShown(inSandbox, runOf({ pressed: true, started: `hosted` }))).toBe(false);
+        expect(newSandboxTileShown(inSandbox, runOf({ pressed: true, started: `hosted` }))).toBe(true);
     });
 });
 

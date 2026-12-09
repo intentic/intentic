@@ -10,11 +10,14 @@ import { localPath } from "@intentic/sandbox-contract/app-routes";
 import { toHome } from "../../lib/routes/links";
 import { signInAt } from "../../lib/routes/signIn";
 
-// ONE "ADD SANDBOX" ACTION, wherever it is pressed. On a desktop it is made on Home, from a dialog over it and then in a
-// tile of its own rail (features/home/newSandbox/newSandbox.ts), whatever the press was in; Home's address with the ask
-// in it is what puts the dialog up. Where there is no Home to make it on (a phone, which has no rail, and a guest's window, whose way in
-// is a box's chat) it is the dialog the shell mounts (features/setup/add/AddSandboxDialog.vue). Signing in is the only
-// detour: it returns to the home address whose query asks for either.
+// ONE "ADD SANDBOX" ACTION, wherever it is pressed. On a desktop it is Home's run (features/home/newSandbox/newSandbox.ts):
+// a dialog over whatever is on screen, then a tile on the rail. The press opens that dialog in place (`askNewSandbox`) and
+// moves nobody: it used to take the reader to Home first, so a press inside a sandbox swapped the whole view out from
+// under the dialog (2026-12-09, the owner). Home's address with the ask in it (`/home?add=sandbox`) still puts the same
+// dialog up, for a link, the folder window's hand-over and a sign-in coming back. Where there is no Home to make it on (a
+// phone, which has no rail, and a guest's window, whose way in is a box's chat) it is the dialog the shell mounts
+// (features/setup/add/AddSandboxDialog.vue). Signing in is the only detour: it returns to the home address whose query
+// asks for either.
 //
 // The ask lives here, below the features, so the switcher, the home rail and the phone's menu can raise a dialog that
 // is setup's without importing it (layers.json: no two features may form a cycle, and setup already reads sandbox's).
@@ -90,6 +93,22 @@ export const closeAddSandbox = (): void => {
     asked.value = false;
 };
 
+// allow(module-state): Home's new sandbox dialog asked for in place on a desktop, over whatever the reader is on
+const askedHere = ref(false);
+
+/** Whether a desktop press asked for Home's new sandbox dialog where the reader is (features/home/newSandbox/newSandbox.ts). */
+export const newSandboxAsked = readonly(askedHere);
+
+/** Puts Home's new sandbox dialog up over the screen the reader is on, without taking them anywhere. */
+export const askNewSandbox = (): void => {
+    askedHere.value = true;
+};
+
+/** The in-place ask is answered: the dialog was put away, or its press went somewhere and the rail's tile carries it. */
+export const closeNewSandbox = (): void => {
+    askedHere.value = false;
+};
+
 // WARMED BEFORE THE PRESS (2026-10-26). The dialog's run is a chunk of its own, fetched the first time it is asked for;
 // on a dev server that is hundreds of module requests, and the owner pressed Add sandbox in a sandbox, landed on Home and
 // saw no dialog for seconds. The shell, which owns the chunk, registers its fetch here; it runs once the shell is idle
@@ -108,14 +127,21 @@ export const warmAddSandbox = (): void => {
     void warmer?.().catch(() => undefined);
 };
 
-/** Whether a window adds on Home rather than through the dialog: a desktop shell, for anyone who has a Home. */
+/** Whether a window adds Home's way (its dialog, then a tile on the rail) rather than through the shell's dialog: a desktop shell, for anyone who has a Home. */
 export const addsOnHome = (input: { readonly mobile: boolean; readonly isGuest: boolean; readonly homeOnly: boolean }): boolean =>
     !input.mobile && (!input.isGuest || input.homeOnly);
 
-/** Adds on Home or in the dialog once signed in; otherwise asks for sign-in and returns to the same ask on home. */
+/**
+ * Once signed in, Home's dialog or the shell's, either opened in place over the screen the reader is on; signed out, the
+ * sign-in first, returning to the same ask on Home.
+ */
 export const requestAddSandbox = (authenticated: boolean, onHome: boolean, navigate: (destination: RouteLocationRaw) => void): void => {
-    if (!authenticated || onHome) {
-        navigate(authenticated ? ADD_SANDBOX_HOME_PATH : signInAt(ADD_SANDBOX_HOME_PATH));
+    if (!authenticated) {
+        navigate(signInAt(ADD_SANDBOX_HOME_PATH));
+        return;
+    }
+    if (onHome) {
+        askNewSandbox();
         return;
     }
     askAddSandbox();

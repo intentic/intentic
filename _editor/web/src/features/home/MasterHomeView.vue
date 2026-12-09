@@ -9,8 +9,7 @@ import HomeChat from "./HomeChat.vue";
 import HomeProcess from "./HomeProcess.vue";
 import { processAskedBy } from "../../models/processes/processAddress";
 import HomeNewSandbox from "./newSandbox/HomeNewSandbox.vue";
-import NewSandboxDialog from "./newSandbox/NewSandboxDialog.vue";
-import { newSandbox, newSandboxDialogShown, newSandboxPageShown } from "./newSandbox/newSandbox";
+import { newSandbox, newSandboxPageShown } from "./newSandbox/newSandbox";
 import { homeEntryPath } from "../../models/sandbox/sandboxScreen";
 import OsDesktop from "./OsDesktop.vue";
 import { onOsScreen, osSpacePath, useOsHome } from "./osDesktop";
@@ -19,10 +18,9 @@ const router = useRouter();
 const { mobile } = useDevice();
 const sandbox = useSandbox();
 const list = computed(() => mobile.value && route.params[`sandbox`] === undefined);
-// The new sandbox's dialog over the chat until its press went somewhere, then its run's page in the chat's place
-// (newSandbox.ts); a phone adds through the shell's dialog instead. The chat stays mounted underneath, hidden, so going
-// back to it finds its draft as it was.
-const asking = computed(() => !mobile.value && newSandboxDialogShown(route, newSandbox.value));
+// The new sandbox's run's page in the chat's place once its press went somewhere (newSandbox.ts); its dialog is the
+// host's (NewSandboxHost.vue), over whatever screen is up, and a phone adds through the shell's dialog instead. The chat
+// stays mounted underneath, hidden, so going back to it finds its draft as it was.
 const making = computed(() => !mobile.value && newSandboxPageShown(route, newSandbox.value));
 // A process's page (sign-in, this PC's setup, a sandbox's) in the chat's place while its tile is selected (HomeProcess.vue).
 const following = computed(() => !mobile.value && !making.value && processAskedBy(route) !== undefined);
@@ -67,7 +65,6 @@ watch(
                 <HomeProcess v-else-if="following" />
                 <HomeChat v-show="!making && !following" :key="sandbox.activeSandboxId.value" />
             </template>
-            <NewSandboxDialog v-if="asking && newSandbox" :run="newSandbox" />
         </template>
     </div>
 </template>

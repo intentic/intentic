@@ -5,14 +5,19 @@ import {
     addSandboxAsked,
     addsOnHome,
     closeAddSandbox,
+    closeNewSandbox,
     homeAskPath,
+    newSandboxAsked,
     newSandboxLink,
     requestAddSandbox,
     setAddSandboxWarmer,
     warmAddSandbox,
 } from "./addSandbox";
 
-afterEach(() => closeAddSandbox());
+afterEach(() => {
+    closeAddSandbox();
+    closeNewSandbox();
+});
 
 it(`asks a signed-out reader to sign in and return to the same ask on home`, () => {
     const navigate = jest.fn();
@@ -22,6 +27,7 @@ it(`asks a signed-out reader to sign in and return to the same ask on home`, () 
     expect(ADD_SANDBOX_HOME_PATH).toBe(`/home?add=sandbox`);
     expect(navigate).toHaveBeenCalledWith({ path: `/login`, query: { returnTo: `/home?add=sandbox` } });
     expect(addSandboxAsked.value).toBe(false);
+    expect(newSandboxAsked.value).toBe(false);
 });
 
 // Signed out on the way to a cloud sandbox, the sign-in used to come back to the bare ask, which had forgotten it.
@@ -31,12 +37,14 @@ it(`keeps everything Home's ask named for the sign-in to come back to, and nothi
     expect(homeAskPath({ add: `sandbox`, machine: [`hosted`, `mine`] })).toBe(ADD_SANDBOX_HOME_PATH);
 });
 
-it(`makes a desktop reader's sandbox on Home, in its own tile, whatever the press was in`, () => {
+// The press used to take the reader to Home first, swapping the sandbox they were in for Home's view (2026-12-09).
+it(`opens Home's dialog in place for a desktop reader, taking them nowhere`, () => {
     const navigate = jest.fn();
 
     requestAddSandbox(true, true, navigate);
 
-    expect(navigate).toHaveBeenCalledWith(`/home?add=sandbox`);
+    expect(navigate).not.toHaveBeenCalled();
+    expect(newSandboxAsked.value).toBe(true);
     expect(addSandboxAsked.value).toBe(false);
 });
 
@@ -46,6 +54,7 @@ it(`opens the dialog in place where there is no Home to make it on`, () => {
     requestAddSandbox(true, false, navigate);
 
     expect(addSandboxAsked.value).toBe(true);
+    expect(newSandboxAsked.value).toBe(false);
     expect(navigate).not.toHaveBeenCalled();
 });
 
