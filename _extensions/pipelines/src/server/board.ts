@@ -11,7 +11,7 @@ import {
     type PipelineJob,
 } from "@intentic/sandbox-contract/schemas/ci";
 import { z } from "zod";
-import { FIX_ROUTE, FORGET_ROUTE, JOBS_ROUTE, RUNS_ROUTE } from "../backendRoutes.js";
+import { type CiVerdictResponse, FIX_ROUTE, FORGET_ROUTE, JOBS_ROUTE, RUNS_ROUTE, VERDICT_ROUTE } from "../backendRoutes.js";
 import { ciFailureEvidence, jointEvidence, runOf, startCiFix, type WorkflowEvidence } from "./ci-fix.js";
 import { AttemptRefused } from "./fix-attempts.js";
 import { fixPressed, forgetFailure, mainFailures, streakFixerFor, streakRunsBeside } from "./main-fixer.js";
@@ -27,7 +27,7 @@ import { resolveRun, type RunJob } from "./workflow-graph.js";
    graph drawn here from the run's workflow file; a failure set aside; and Fix, which starts the turn as whoever pressed
    (`api.caller`, handed back to POST /agent). A refusal the daemon answered comes back with its status and words. */
 
-type Answer = CiRunsResponse | CiJobsResponse | CiFixResponse | { readonly ok: true } | { readonly error: string };
+type Answer = CiRunsResponse | CiJobsResponse | CiFixResponse | CiVerdictResponse | { readonly ok: true } | { readonly error: string };
 
 const json = (status: number, body: Answer): Response => new Response(JSON.stringify(body), { status, headers: { "content-type": "application/json" } });
 
@@ -91,7 +91,7 @@ export const fix = async (repair: Repair, input: CiFixParam, caller: ExtensionCa
     // agent opened on it would fix code that is fine, so it is refused with the reason unless forced.
     if (evidence.infra && input.force !== true) {
         return json(412, {
-            error: `Not a code failure: ${evidence.infraReasons.join("; ")}. Bring the runner back and re-run the failed jobs, or force the fix to put an agent on it anyway.`,
+            error: `Not a code failure: ${evidence.infraReasons.join("; ")}. Re-run it once the runner is back, or press Fix anyway on its row to put an agent on it.`,
         });
     }
     // A run of a failing main-line branch is its streak's: the press continues the one fix agent on it, which pushes its
@@ -121,6 +121,19 @@ export const fix = async (repair: Repair, input: CiFixParam, caller: ExtensionCa
     }
 };
 
+/** Whether a failed run is the code's, as a Fix press on it would read it (pressEvidence), asked before the press so the
+ *  board never offers an agent the press would refuse (2026-12-09: Fix with agent on a run cancelled under its jobs opened
+ *  the agents board on "Not a code failure", a card that never became an agent). The logs read here are kept, so the press
+ *  that follows reads them off disk. */
+const verdict = async (repair: Repair, repo: string, runId: number): Promise<Response> => {
+    const project = await projectOf(repair, repo);
+    if (project === undefined) {
+        return json(404, { error: `no CI project mapped for repo "${repo}"` });
+    }
+    const { evidence } = await pressEvidence(repair, project, runId);
+    return json(200, { notCode: evidence.infra ? evidence.infraReasons : [] });
+};
+
 // A request's JSON body read by `schema`, or the answer refusing it.
 const bodyOf = async <S extends z.ZodType>(request: Request, schema: S): Promise<z.output<S> | Response> => {
     // allow(silent-catch): a body that is not JSON is no request, which the schema below refuses
@@ -142,6 +155,10 @@ export const boardRoute = async (repair: Repair, request: Request, caller: Exten
         if (route === JOBS_ROUTE) {
             const input = await bodyOf(request, CiRunParamSchema);
             return input instanceof Response ? input : json(200, { jobs: await jobsOf(repair, input.repo, input.runId) });
+        }
+        if (route === VERDICT_ROUTE) {
+            const input = await bodyOf(request, CiRunParamSchema);
+            return input instanceof Response ? input : await verdict(repair, input.repo, input.runId);
         }
         if (route === FORGET_ROUTE) {
             const input = await bodyOf(request, CiForgetParamSchema);

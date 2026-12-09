@@ -28,6 +28,9 @@ import {
 } from "@intentic/extension-ui";
 import { type ComponentPublicInstance, computed, ref } from "vue";
 import type { CiFix } from "./fixes/ciFixes";
+import { compactAge, notCodeTipOf, stanceTone, type Tip } from "./fixes/fixChip";
+import { useRunVerdict } from "./fixes/useRunVerdict";
+import NotCodeNote from "./fixes/NotCodeNote.vue";
 import { host } from "./host";
 import PipelineDagGraph from "./graph/PipelineDagGraph.vue";
 import PipelineGraph from "./graph/PipelineGraph.vue";
@@ -68,7 +71,8 @@ const emit = defineEmits<{
     cancel: [run: PipelineRun];
     // `resume` is the verb the caret's panel was ended with over an attempt that already exists; absent is the plain press.
     // `booking` is the button's own (useAgentRunPick): its model's allowance is spent, so the fix waits for the reopen.
-    fix: [run: PipelineRun, pick: AgentRunChoice | undefined, resume: FixResume | undefined, booking: AgentRunBooking | undefined];
+    // `force` is Fix anyway: pressed over the verdict that nothing in the code failed (useRunVerdict).
+    fix: [run: PipelineRun, pick: AgentRunChoice | undefined, resume: FixResume | undefined, booking: AgentRunBooking | undefined, force: boolean];
 }>();
 
 // vue-query caches per queryKey; each row owns its own entry, so remounts are free.
@@ -166,15 +170,6 @@ const attemptOnOffer = computed<AgentRunAttempt | undefined>(() => {
     return { summary, continuable: state.retry };
 });
 
-// v-tooltip's card (`Tip` in @intentic/ui), spelled out here: this extension reaches the kit only through extension-ui.
-type TipTone = "info" | "success" | "warning" | "danger";
-interface Tip {
-    readonly title: string;
-    readonly tone?: TipTone | undefined;
-    readonly rows?: readonly { readonly label: string; readonly value: string | number; readonly tone?: TipTone | undefined }[];
-    readonly note?: string;
-}
-
 // Why the button is quiet: superseded (failure is over), behind a newer open failure (not the run to fix), or a branch
 // agent already exists. The caret, not this card, says what a fix will spend.
 const demoted = computed((): Tip | undefined => {
@@ -199,6 +194,18 @@ const loud = computed(() => props.open && props.branchFix === undefined);
 // Whether this row draws any of the fix controls: none under a failing-main banner, which holds them for the branch.
 const ownsFix = computed(() => props.ledByBanner !== true);
 
+// Whether nothing in the code failed (useRunVerdict), asked only of a failed row that would offer a fresh agent: one with an
+// attempt of its own, or a branch agent beside it, is past that question. Unknown reads as the code's, so the row offers
+// Fix as before until the verdict lands and the press says any refusal itself.
+const asksVerdict = computed(() => props.run.status === `failed` && ownsFix.value && props.fix === undefined && props.branchFix === undefined);
+const verdict = useRunVerdict(runRef, asksVerdict);
+const notCode = computed((): readonly string[] | undefined => {
+    const reasons = verdict.notCode.value;
+    return asksVerdict.value && reasons !== undefined && reasons.length > 0 ? reasons : undefined;
+});
+// The verdict as a card, on the chip and on both buttons it changes.
+const notCodeTip = computed((): Tip | undefined => (notCode.value === undefined ? undefined : notCodeTipOf(notCode.value)));
+
 // Precision matches the amount: a sub-cent turn still shows something.
 const spend = computed<string | undefined>(() => {
     const usd = props.fix?.costUsd;
@@ -210,16 +217,6 @@ const fixDiff = computed(() => {
     return diff === undefined || diff.files === 0 ? undefined : diff;
 });
 
-// Agent's age at chip width: one short token, not `timeAgo`'s sentence-length reading (which stays in the tooltip).
-const compactAge = (at: number): string => {
-    const minutes = Math.floor((Date.now() - at) / 60_000);
-    if (minutes < 60) {
-        // `<1m`, not `now`: 'Agent working now' reads redundant, 'Fix ready now' reads like an invitation.
-        return minutes < 1 ? t(`pipelineRunRow.age.underMinute`) : t(`pipelineRunRow.age.minutes`, { n: minutes });
-    }
-    const hours = Math.floor(minutes / 60);
-    return hours < 24 ? t(`pipelineRunRow.age.hours`, { n: hours }) : t(`pipelineRunRow.age.days`, { n: Math.floor(hours / 24) });
-};
 const fixAge = computed<string | undefined>(() => {
     const agent = props.fix;
     return agent === undefined ? undefined : compactAge(agent.startedAt ?? agent.updatedAt);
@@ -251,20 +248,6 @@ const fixFacts = computed<string | undefined>(() => {
 const showFixChipMeta = computed(() => fixState.value !== undefined && fixState.value.kind !== `landed`);
 // The chip spelled out as a card: its state, the facts behind its numbers, and the one next move. fixStance's own `hint`
 // is a sentence, so the card says its move in a few words instead.
-const stanceTone = (kind: string): TipTone | undefined => {
-    switch (kind) {
-        case `working`:
-        case `ready`:
-            return `info`;
-        case `needs-you`:
-        case `ended`:
-            return `warning`;
-        case `landed`:
-            return `success`;
-        default:
-            return undefined;
-    }
-};
 const fixDetail = computed((): Tip | undefined => {
     const state = fixState.value;
     const agent = props.fix;
@@ -325,10 +308,20 @@ const startHint = computed((): Tip | undefined => {
 
 // The press opens the agents board at once, where a card stands in for the agent while the sandbox reads the logs
 // (PipelinesView `fixRun`), so the button never has to name that wait itself.
-const fixLabel = computed(() => (fixState.value?.retry === true ? t(`pipelineRunRow.continue`) : t(`pipelineRunRow.fixAgent`)));
+// Over a verdict that the code did not fail, the press overrules it, and says so.
+const fixLabel = computed(() => {
+    if (fixState.value?.retry === true) {
+        return t(`pipelineRunRow.continue`);
+    }
+    return notCode.value === undefined ? t(`pipelineRunRow.fixAgent`) : t(`pipelineRunRow.fixAnyway`);
+});
+// Re-run is the way forward from a failure the code did not cause, as it is once an agent's step outside the repository
+// is taken (`proven`); never under a failing-main block, which holds the branch's controls.
+const rerunLeads = computed(() => proven.value || (notCode.value !== undefined && loud.value));
+const rerunTip = computed((): Tip | undefined => (proven.value ? { title: t(`pipelineRunRow.proveTheFix`), note: t(`pipelineRunRow.afterTheStep`) } : notCodeTip.value));
 
 const startFix = (): void => {
-    emit(`fix`, props.run, fixModel.overridden.value ? fixModel.model.value : undefined, fixModel.resume.value, fixModel.booking.value);
+    emit(`fix`, props.run, fixModel.overridden.value ? fixModel.model.value : undefined, fixModel.resume.value, fixModel.booking.value, notCode.value !== undefined);
     fixModel.clear();
 };
 
@@ -371,6 +364,14 @@ const openStartOver = (): void => {
                     {{ headline }}
                 </a>
                 <StatusBadge :variant="tone.variant" :label="tone.label" size="xs" class="shrink-0" />
+                <!-- Nothing in the code failed (useRunVerdict): said beside the status, since it changes what the row offers. -->
+                <span
+                    v-if="notCode"
+                    v-tooltip.top="notCodeTip"
+                    :class="toneTint(`warning`, `soft`, `shrink-0 rounded border px-2.5 py-1 text-2xs font-medium text-warning`)"
+                >
+                    {{ t(`pipelineRunRow.notCodeChip`) }}
+                </span>
                 <!-- The later successful run link verifies the failed job's recovery. -->
                 <a
                     v-if="superseded"
@@ -505,14 +506,16 @@ const openStartOver = (): void => {
                             </Button>
                             <!-- Only an unassigned branch failure gets the primary action: not beside a landed fix, which the
                                  next push measures, nor beside a step outside the repository, which no agent can take. -->
+                            <!-- Over a verdict that nothing in the code failed it stays, quiet, as Fix anyway: the reader may
+                                 know better, and the press then forces the agent the backend would refuse. -->
                             <AgentRunButton
                                 v-else-if="run.status === `failed` && !outside && fixState?.kind !== `landed`"
                                 :label="fixLabel"
                                 :picker="fixModel"
-                                :tier="loud ? `accent` : `quiet`"
+                                :tier="loud && !notCode ? `accent` : `quiet`"
                                 :loading="busy === actionKey"
                                 :disabled="busy !== undefined"
-                                :hint="startHint"
+                                :hint="notCodeTip ?? startHint"
                                 @run="startFix"
                             />
                         </template>
@@ -531,10 +534,10 @@ const openStartOver = (): void => {
                             v-else
                             :label="t(`pipelineRunRow.reRun`)"
                             size="small"
-                            :tier="proven ? `accent` : `quiet`"
+                            :tier="rerunLeads ? `accent` : `quiet`"
                             :loading="busy === actionKey"
                             :disabled="busy !== undefined"
-                            v-tooltip.top="proven ? { title: t(`pipelineRunRow.proveTheFix`), note: t(`pipelineRunRow.afterTheStep`) } : undefined"
+                            v-tooltip.top="rerunTip"
                             @click="emit(`rerun`, run)"
                         />
                     </div>
@@ -544,6 +547,8 @@ const openStartOver = (): void => {
 
         <!-- Expanded shows only the job graph: the agent facts it once repeated here now live entirely on the header chip. -->
         <template #below>
+            <!-- What is true now, in full where the row opens: an open failure arrives open, so this is read before any press. -->
+            <NotCodeNote v-if="notCode" :reasons="notCode" class="mb-3" />
             <Await :of="jobsLoaded" :imprint="jobsSkeleton" :label="t(`pipelineRunRow.loadingJobs`)">
                 <template #fallback>
                     <div

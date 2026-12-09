@@ -42,4 +42,10 @@ describe(`a Fix press`, () => {
             sendAtReopen: true,
         });
     });
+
+    // Fix anyway, pressed over a verdict that nothing in the code failed: the press says so, and the backend opens the agent.
+    it(`sends force only for Fix anyway`, () => {
+        expect(fixParams({ run, standing, force: true })).toMatchObject({ repo: `web`, runId: 41, force: true });
+        expect(fixParams({ run, standing, force: false })).not.toHaveProperty(`force`);
+    });
 });

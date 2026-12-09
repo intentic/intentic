@@ -25,9 +25,11 @@ import {
     ProjectChip,
 } from "@intentic/extension-ui";
 import { computed, ref } from "vue";
+import { z } from "zod";
 import { branchFixes, branchKey, fixesByRun, ownerStepOf } from "./fixes/ciFixes";
 import { arrivesOpen, openFailures, releaseFailures, supersededBy } from "./ciStreaks";
 import { useCiFixes } from "./fixes/useCiFixes";
+import { useVerdictRefresh } from "./fixes/useRunVerdict";
 import { useFailureHistory } from "./useFailureHistory";
 import MainFailureBanner from "./fixes/MainFailureBanner.vue";
 import { coveredRuns, dispatchKey, forgetKey, leadsRows, mainFailuresOf, type MainFailureView } from "./fixes/mainFailures";
@@ -121,6 +123,9 @@ const superseded = computed(() => supersededBy(runs.value));
 // Joined by the derived conversation id (ciFixes.ts); only fetched when a run has failed or a main line is failing.
 const fixesWanted = computed(() => runs.value.some((run) => run.status === `failed`) || failures.value.length > 0);
 const { agents, invalidate: refreshFixes } = useCiFixes(fixesWanted);
+const refreshVerdict = useVerdictRefresh();
+// The HTTP status a refused press carries, when the sandbox answered it.
+const AnsweredSchema = z.object({ status: z.number() });
 const fixByRun = computed(() => fixesByRun(runs.value, agents.value));
 
 // Failing main lines with their one fix agent each, joined by the fixer's own id rather than a run's (mainFailures.ts).
@@ -261,18 +266,23 @@ const fixRun = async (
     pick: AgentRunChoice | undefined,
     resume: FixResume | undefined,
     booking: AgentRunBooking | undefined,
+    force?: boolean,
 ): Promise<void> => {
     busy.value = actionKey(run);
     actionError.value = undefined;
     try {
         await api.chat.launchAgent({ title: ciFixTitle(run), note: t(`pipelinesView.readingLogs`) }, () =>
-            fix.mutateAsync({ run, pick, mode: resume, booking }),
+            fix.mutateAsync({ run, pick, mode: resume, booking, force }),
         );
         // Not awaited: the row reads 'Agent working' on the reader's way back without waiting for the next poll.
         void refreshFixes();
     } catch (failure) {
         // Said on the board's card already; here too, for a reader back on this board before it answered.
         actionError.value = errorMessage(failure);
+        // Refused as no code failure (412) before its row knew: asked again, the row turns to Re-run and Fix anyway.
+        if (AnsweredSchema.safeParse(failure).data?.status === 412) {
+            void refreshVerdict(run);
+        }
     } finally {
         busy.value = undefined;
     }

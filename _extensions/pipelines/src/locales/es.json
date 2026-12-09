@@ -156,7 +156,12 @@
         "ownerStepAria": "Paso para ti fuera del repositorio: {step} — abrir la conversación",
         "ownerStepChip": "Paso para ti",
         "ownerStepNote": "Hazlo y vuelve a ejecutar",
-        "ownerStepTitle": "Ningún commit arregla esto"
+        "ownerStepTitle": "Ningún commit arregla esto",
+        "fixAnyway": "Corregir igualmente",
+        "notCodeChip": "No es el código",
+        "notCodeTitle": "El código no falló",
+        "notCodeNote": "Mejor vuelve a ejecutarlo",
+        "notCodeStrip": "No falló nada en el código, así que un agente buscaría un error que no existe. Vuelve a ejecutarlo, o pulsa Corregir igualmente si sabes algo más."
     },
     "pipelinesSkeleton": {
         "loadingPipelines": "Cargando las pipelines"
@@ -224,7 +229,8 @@
         "runs": "Ejecuciones",
         "started": "Iniciado",
         "updated": "Actualizado",
-        "step": "Paso"
+        "step": "Paso",
+        "why": "Motivo"
     },
     "runners": {
         "title": "Runners en {device}",

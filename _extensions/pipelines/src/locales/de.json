@@ -156,7 +156,12 @@
         "ownerStepAria": "Schritt für Sie außerhalb des Repositorys: {step} — Unterhaltung öffnen",
         "ownerStepChip": "Schritt für Sie",
         "ownerStepNote": "Erledigen, dann neu starten",
-        "ownerStepTitle": "Kein Commit behebt das"
+        "ownerStepTitle": "Kein Commit behebt das",
+        "fixAnyway": "Trotzdem beheben",
+        "notCodeChip": "Nicht der Code",
+        "notCodeTitle": "Code nicht fehlgeschlagen",
+        "notCodeNote": "Stattdessen neu ausführen",
+        "notCodeStrip": "Im Code ist nichts fehlgeschlagen, ein Agent würde also einen Fehler suchen, den es nicht gibt. Führe den Lauf neu aus, oder drücke Trotzdem beheben, wenn du es besser weißt."
     },
     "pipelinesSkeleton": {
         "loadingPipelines": "Pipelines werden geladen"
@@ -224,7 +229,8 @@
         "runs": "Läufe",
         "started": "Gestartet",
         "updated": "Aktualisiert",
-        "step": "Schritt"
+        "step": "Schritt",
+        "why": "Grund"
     },
     "runners": {
         "title": "Runner auf {device}",

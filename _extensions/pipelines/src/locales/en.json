@@ -156,7 +156,12 @@
         "ownerStepAria": "Step for you outside the repository: {step} — open the conversation",
         "ownerStepChip": "Step for you",
         "ownerStepNote": "Do it, then Re-run",
-        "ownerStepTitle": "No commit fixes this"
+        "ownerStepTitle": "No commit fixes this",
+        "fixAnyway": "Fix anyway",
+        "notCodeChip": "Not the code",
+        "notCodeTitle": "Code didn't fail",
+        "notCodeNote": "Re-run it instead",
+        "notCodeStrip": "Nothing in the code failed, so an agent would hunt for a bug that isn't there. Re-run it, or press Fix anyway if you know better."
     },
     "pipelinesSkeleton": {
         "loadingPipelines": "Loading pipelines"
@@ -224,7 +229,8 @@
         "runs": "Runs",
         "started": "Started",
         "updated": "Updated",
-        "step": "Step"
+        "step": "Step",
+        "why": "Why"
     },
     "runners": {
         "title": "Runners on {device}",

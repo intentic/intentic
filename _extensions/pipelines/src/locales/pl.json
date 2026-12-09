@@ -156,7 +156,12 @@
         "ownerStepAria": "Krok dla Ciebie poza repozytorium: {step} — otwórz rozmowę",
         "ownerStepChip": "Krok dla Ciebie",
         "ownerStepNote": "Zrób to, potem uruchom ponownie",
-        "ownerStepTitle": "Żaden commit tego nie naprawi"
+        "ownerStepTitle": "Żaden commit tego nie naprawi",
+        "fixAnyway": "Napraw mimo to",
+        "notCodeChip": "To nie kod",
+        "notCodeTitle": "Kod nie zawiódł",
+        "notCodeNote": "Uruchom go ponownie",
+        "notCodeStrip": "W kodzie nic nie zawiodło, więc agent szukałby błędu, którego nie ma. Uruchom ponownie albo naciśnij Napraw mimo to, jeśli wiesz lepiej."
     },
     "pipelinesSkeleton": {
         "loadingPipelines": "Wczytywanie pipeline'ów"
@@ -224,7 +229,8 @@
         "runs": "Przebiegi",
         "started": "Start",
         "updated": "Zmiana",
-        "step": "Krok"
+        "step": "Krok",
+        "why": "Powód"
     },
     "runners": {
         "title": "Runnery na {device}",

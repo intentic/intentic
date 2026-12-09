@@ -1,6 +1,6 @@
 import { type FakeExtension, fakeExtensionApi, type FakeManifest, projectedOutsideSubset } from "@intentic/extension-api/testing";
 import type { AgentSummary } from "@intentic/sandbox-contract/schemas/agents";
-import type { CiFailure, CiRepairHandOver, PipelineRun } from "@intentic/sandbox-contract/schemas/ci";
+import type { CiFailedStep, CiFailure, CiRepairHandOver, PipelineRun } from "@intentic/sandbox-contract/schemas/ci";
 import { SETTLES, waitFor } from "@intentic/testing/bun";
 import manifestFile from "../../intentic-extension.json";
 import { resetMainFixer } from "./main-fixer.js";
@@ -46,6 +46,8 @@ interface Daemon {
     readonly claims: boolean[];
     readonly agents: Map<string, AgentSummary>;
     handedOver: Omit<CiRepairHandOver, "autoRepair"> | undefined;
+    // What POST /ci/runs/failed-steps answers; absent, one job that failed in a test step of its own.
+    failedSteps?: readonly CiFailedStep[];
 }
 
 const json = (body: unknown, status = 200): Response => Response.json(body, { status });
@@ -68,7 +70,7 @@ const daemonOf = (state: Daemon) => async (request: Request): Promise<Response |
         case "POST /ci/runs/list":
             return json({ runs: [] });
         case "POST /ci/runs/failed-steps":
-            return json({ steps: [{ job: "verify-core", id: 410, step: "Run tests", steps: ["Run tests"] }] });
+            return json({ steps: state.failedSteps ?? [{ job: "verify-core", id: 410, step: "Run tests", steps: ["Run tests"] }] });
         case "POST /ci/runs/passed-jobs":
             return json({ jobs: [] });
         case "POST /ci/jobs/log":
@@ -195,6 +197,26 @@ test("with autoRepair off, main's failure is only reported and main lines are no
         // Switched on again: claimed again.
         fake.setSettings({ autoRepair: true });
         await waitFor(() => expect(state.claims).toEqual([false, true]), SETTLES);
+    } finally {
+        await fake.dispose();
+    }
+});
+
+// The board asks before it offers Fix: a run cancelled under its jobs, no step of its own failing, is no code failure and
+// its reasons come back to say so, while a test that failed is the code's. A press without `force` on the first is refused
+// in the same words, naming the button that forces it.
+test("the verdict route tells a cancelled run from a code failure, as the press would", async () => {
+    const state = fresh();
+    const fake = await started(state);
+    const post = (route: string, body: object): Promise<Response> =>
+        fake.route(route, { method: "POST", headers: { "content-type": "application/json" }, body: JSON.stringify(body) });
+    try {
+        expect(await (await post("verdict", { repo: "web", runId: 41 })).json()).toEqual({ notCode: [] });
+        state.failedSteps = [{ job: "verify-core / verify", id: 411, step: "Run tests", steps: [], annotations: ["The operation was canceled."] }];
+        expect(await (await post("verdict", { repo: "web", runId: 42 })).json()).toEqual({
+            notCode: ["it was cancelled mid-run with no step of its own failing (verify-core / verify)"],
+        });
+        expect((await post("verdict", { repo: "nowhere", runId: 42 })).status).toBe(404);
     } finally {
         await fake.dispose();
     }

@@ -12,6 +12,16 @@ export const JOBS_ROUTE = `jobs`;
 export const FORGET_ROUTE = `forget`;
 // POST fix (`CiFixParam`): an agent put on a failed run, as whoever pressed (`CiFixResponse`).
 export const FIX_ROUTE = `fix`;
+// POST verdict { repo, runId }: whether a failed run is the code's to fix, read as a Fix press would read it, before anyone
+// presses (`CiVerdictResponse`). No daemon from before the backend answers it, and none is needed: unanswered, the row
+// offers Fix as it always did and the press says the refusal itself.
+export const VERDICT_ROUTE = `verdict`;
+
+/** Why a failed run is no code failure (a runner that died, a cancel no step of its own caused), each reason in words; empty
+ *  when the code is what failed, which is the one case an agent on it can fix. */
+export interface CiVerdictResponse {
+    readonly notCode: readonly string[];
+}
 
 // What a daemon from before the backend answers the same at, for the way back (backendCall.ts): the two it took off its
 // contract. The runs and a run's jobs are still the contract's, reached through its typed client.

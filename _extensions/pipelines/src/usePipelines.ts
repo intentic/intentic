@@ -43,12 +43,14 @@ export const fixParams = ({
     mode,
     standing,
     booking,
+    force,
 }: {
     readonly run: PipelineRun;
     readonly pick?: AgentRunChoice | undefined;
     readonly mode?: FixResume | undefined;
     readonly standing: AgentRunChoice;
     readonly booking?: AgentRunBooking | undefined;
+    readonly force?: boolean | undefined;
 }): CiFixParam => {
     const named = pick ?? (booking !== undefined && standing.model !== `` ? standing : undefined);
     const params: CiFixParam = {
@@ -59,6 +61,10 @@ export const fixParams = ({
         ...(named === undefined ? (standing.model === `` ? {} : { fallback: runPickOf(standing) }) : { pick: runPickOf(named) }),
         ...(mode === undefined ? {} : { mode }),
     };
+    // Fix anyway, on a run whose verdict says nothing in the code failed (useRunVerdict): the reader overrules it.
+    if (force === true) {
+        params.force = true;
+    }
     if (booking !== undefined) {
         params.sendAt = booking.sendAt;
         params.sendAtReopen = booking.sendAtReopen;
@@ -72,6 +78,8 @@ export interface FixPress {
     readonly pick?: AgentRunChoice | undefined;
     readonly mode?: FixResume | undefined;
     readonly booking?: AgentRunBooking | undefined;
+    // Pressed as Fix anyway, over a verdict that the code is not what failed.
+    readonly force?: boolean | undefined;
 }
 
 export function usePipelines() {
@@ -113,8 +121,8 @@ export function usePipelines() {
     // press, which the daemon reads by the contract's own rule (planFixAttempt).
     // `booking` holds it for a spent allowance's reopen, as the button that was pressed said it would.
     const fix = useMutation({
-        mutationFn: ({ run, pick, mode, booking }: FixPress): Promise<CiFixResponse> => {
-            const init = posting(fixParams({ run, pick, mode, booking, standing: api.models.agentRun(`pipeline-fix`) }));
+        mutationFn: ({ run, pick, mode, booking, force }: FixPress): Promise<CiFixResponse> => {
+            const init = posting(fixParams({ run, pick, mode, booking, force, standing: api.models.agentRun(`pipeline-fix`) }));
             return backendCall<CiFixResponse>(api, FIX_ROUTE, () => api.sandbox.json(LEGACY.fix, init), init);
         },
     });

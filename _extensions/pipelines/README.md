@@ -7,7 +7,7 @@ flowchart LR
     vendor["GitHub · GitLab CI"] -->|"webhooks · poller"| daemon["Daemon CI ingestion<br/>forge clients · feed"]
     daemon -->|"ci events"| backend["pipelines backend<br/>main's fix agent · board"]
     backend -->|"forge reads · POST /agent"| daemon
-    ext(["pipelines<br/>browser"]) -->|"runs · jobs · forget · fix"| backend
+    ext(["pipelines<br/>browser"]) -->|"runs · jobs · verdict · forget · fix"| backend
     ext -->|"rerun · cancel · dispatch"| daemon
     daemon -->|"turns"| agent["Fix conversation"]
     ext --> badge["Rail badge<br/>what CI owes you"]
@@ -145,6 +145,13 @@ flowchart LR
   a dashed card on the board stands in for the agent meanwhile: the title it will wear (the contract's `ciFixTitle`),
   "Reading the failed jobs' logs" and the seconds so far. The agent's own card takes its place once it exists, and a
   refusal (a runner failure, an attempt already in play) is said on that card, with the way back here.
+- A failed row that would offer a fresh agent first asks the backend's `verdict` route whether the code is what failed,
+  read as the press would read it (`src/fixes/useRunVerdict.ts`; its logs are kept, so the press reads them off disk).
+  When nothing in the code failed (a runner that died, a cancel no step of the repository caused), the row says "Not the
+  code" beside its status with the reasons in its drawer, Re-run takes the bright tier, and Fix becomes a quiet "Fix
+  anyway" that sends `force`. Until the verdict lands the row offers Fix as before; a press refused as no code failure
+  asks the verdict again (2026-12-09: until then the board offered Fix with agent on such a run and the press ended on
+  a card reading "Not a code failure").
 - When the button's model has no allowance left, the press shows the time the allowance comes back, by the same rule
   the composer's Send uses (`api.models.allowance`). Pressing it opens the fix conversation now and books its task for
   that time (`sendAt`, `sendAtReopen`), naming that model, so picking a model with no allowance schedules the fix for

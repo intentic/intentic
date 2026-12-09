@@ -156,7 +156,12 @@
         "ownerStepAria": "Étape pour vous hors du dépôt : {step} — ouvrir la conversation",
         "ownerStepChip": "Étape pour vous",
         "ownerStepNote": "Faites-la, puis relancez",
-        "ownerStepTitle": "Aucun commit ne corrige cela"
+        "ownerStepTitle": "Aucun commit ne corrige cela",
+        "fixAnyway": "Corriger quand même",
+        "notCodeChip": "Pas le code",
+        "notCodeTitle": "Code non fautif",
+        "notCodeNote": "Relancez-le plutôt",
+        "notCodeStrip": "Rien n'a échoué dans le code : un agent chercherait un bug qui n'existe pas. Relancez-le, ou appuyez sur Corriger quand même si vous en savez plus."
     },
     "pipelinesSkeleton": {
         "loadingPipelines": "Chargement des pipelines"
@@ -224,7 +229,8 @@
         "runs": "Exécutions",
         "started": "Démarré",
         "updated": "Mis à jour",
-        "step": "Étape"
+        "step": "Étape",
+        "why": "Raison"
     },
     "runners": {
         "title": "Runners sur {device}",
