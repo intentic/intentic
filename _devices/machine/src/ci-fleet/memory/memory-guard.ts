@@ -17,9 +17,11 @@ import type { MemoryConfig } from "./memory-config.js";
    - the guard: the ceiling alone is not enough. A cgroup at its limit with page cache left to evict re-reads it instead
      of killing anything: on 2026-12-09 the containers sat at the ceiling with 60 to 98% "full" memory pressure for 36
      minutes. So once the containers' full pressure has stayed at `pressurePercent` or more for `pressureSeconds`, the
-     guard kills the largest container whole (its cgroup.kill), as systemd-oomd does for the units it can see, then
-     waits a minute before judging again. The largest is a CI job's container in every case seen, and its job fails with
-     exit 137; a runner sandbox's would be killed the same way, since the host's CI comes first.
+     guard kills one container whole (its cgroup.kill), as systemd-oomd does for the units it can see, then waits a
+     minute before judging again: the largest that is not a CI job's when one holds 1 GiB or more (a runner sandbox,
+     another sandbox's image builder: on 2026-12-09 shinobi-society's builder held 3 to 12 GB beside a lone 12 GB
+     verify-core), since the host's CI comes first, as it does for the drive (host-reserve); else the largest CI job,
+     whose job fails with exit 137.
 
    Under the cgroupfs driver, Docker Desktop's, every container's cgroup is under `/docker`. That is the engine's
    cgroup, outside this distro's view, so the guard runs privileged in the engine's cgroup namespace, under a parent of
@@ -53,12 +55,34 @@ export const ceilingBytesFor = (engineBytes: number, config: MemoryConfig): numb
 export const swapBytesFor = (config: MemoryConfig): number => Math.floor((config.swapGb * GIB) / MIB) * MIB;
 
 /* The guard itself, busybox sh. Each pass: the ceiling written where it differs; the containers' full pressure read;
-   past the limit for HOLD seconds straight, the child cgroup using the most memory killed and one line printed,
-   "<time> killed <container id> <bytes> <full %>". ROUNDS ends it after that many passes (the tests'); CGROUP moves it
-   off the real tree (the tests' too). */
+   past the limit for HOLD seconds straight, one container killed and one line printed,
+   "<time> killed <container id> <bytes> <full %>". Which one: the largest that is not a CI job's and holds at least
+   SPARE bytes (a runner sandbox, another sandbox's image builder), since the host's CI comes first; only when none
+   does, the largest of all. A CI job's container is the one whose first process is "tail -f /dev/null", which is how
+   GitHub's runner starts every job container (so the guard needs the engine's pid namespace to read it). A group that
+   is not one container (`buildx`, every builder together) gives up its largest member, not all of them. ROUNDS ends
+   it after that many passes, and CGROUP and PROC move it off the real trees: the tests'. */
 export const GUARD_SCRIPT = String.raw`d=$CGROUP
 [ -n "$d" ] || d=/sys/fs/cgroup/docker
+[ -n "$PROC" ] || PROC=/proc
 [ -n "$ROUNDS" ] || ROUNDS=0
+[ -n "$SPARE" ] || SPARE=1073741824
+is_job() {
+  p=$(sort -n "$1/cgroup.procs" 2>/dev/null | head -n 1)
+  [ -n "$p" ] && [ "$(tr '\0' ' ' < "$PROC/$p/cmdline" 2>/dev/null)" = "tail -f /dev/null " ]
+}
+largest() {
+  pick=
+  most=0
+  for c in "$1"/*; do
+    [ -f "$c/memory.current" ] || continue
+    m=$(cat "$c/memory.current")
+    [ "$m" -ge "$2" ] && [ "$m" -gt "$most" ] || continue
+    if [ "$3" != all ] && is_job "$c"; then continue; fi
+    most=$m
+    pick=$c
+  done
+}
 over=0
 n=0
 while [ "$ROUNDS" -eq 0 ] || [ "$n" -lt "$ROUNDS" ]; do
@@ -70,15 +94,15 @@ while [ "$ROUNDS" -eq 0 ] || [ "$n" -lt "$ROUNDS" ]; do
     [ -n "$full" ] || full=0
     if [ "$full" -ge "$LIMIT" ]; then over=$((over + EVERY)); else over=0; fi
     if [ "$full" -ge "$LIMIT" ] && [ "$over" -ge "$HOLD" ]; then
-      victim=
-      most=0
-      for c in "$d"/*; do
-        [ -f "$c/memory.current" ] || continue
-        m=$(cat "$c/memory.current")
-        if [ "$m" -gt "$most" ]; then most=$m; victim=$c; fi
-      done
+      largest "$d" "$SPARE" others
+      [ -n "$pick" ] || largest "$d" 0 all
+      victim=$pick
+      bytes=$most
+      case $(basename "$victim") in
+        *[!0-9a-f]*) largest "$victim" 0 all; if [ -n "$pick" ]; then victim=$pick; bytes=$most; fi ;;
+      esac
       if [ -n "$victim" ]; then
-        echo "$(date -u +%Y-%m-%dT%H:%M:%SZ) killed $(basename "$victim") $most $full"
+        echo "$(date -u +%Y-%m-%dT%H:%M:%SZ) killed $(basename "$victim") $bytes $full"
         echo 1 > "$victim/cgroup.kill"
       fi
       over=0
@@ -121,6 +145,7 @@ const guardRunArgs = (env: GuardEnv): string[] => [
     "--restart=always",
     "--privileged",
     "--cgroupns=host",
+    "--pid=host",
     "--cgroup-parent=/intentic-guard",
     "--network=none",
     "--memory=64m",
@@ -195,7 +220,7 @@ const relayKills = async (context: FleetContext, state: GuardState): Promise<voi
     const kills = guardKills(await docker(context, "the memory guard's log", ["logs", "--since", "30m", GUARD_NAME])).filter((kill) => kill.at > state.relayedTo);
     for (const kill of kills) {
         const job = state.jobs.get(kill.container);
-        const what = job === undefined ? `the largest container, ${kill.container.slice(0, 12)},` : `the largest container, ${kill.container.slice(0, 12)}, the CI job ${job} (it fails with exit 137, not from its code),`;
+        const what = job === undefined ? `container ${kill.container.slice(0, 12)}, not a CI job,` : `the CI job ${job} (${kill.container.slice(0, 12)}; it fails with exit 137, not from its code),`;
         context.log(`ci-fleet memory: every process in the containers was waiting on memory (${kill.full}% full pressure) for ${context.config.memory.pressureSeconds}s: killed ${what} at ${gib(kill.bytes)}`);
         state.relayedTo = kill.at;
     }
@@ -237,7 +262,7 @@ export const lookAtGuard = async (context: FleetContext, state: GuardState): Pro
     say(
         context,
         state,
-        `guarding the containers: together at most ${gib(Number(env.CEILING))} of the engine's ${gib(engineBytes)} and ${gib(Number(env.SWAP))} of swap; the largest killed after ${context.config.memory.pressureSeconds}s at ${context.config.memory.pressurePercent}% full memory pressure or more`,
+        `guarding the containers: together at most ${gib(Number(env.CEILING))} of the engine's ${gib(engineBytes)} and ${gib(Number(env.SWAP))} of swap; after ${context.config.memory.pressureSeconds}s at ${context.config.memory.pressurePercent}% full memory pressure or more, the largest container that is not a CI job is killed, else the largest CI job`,
     );
     await relayKills(context, state);
     await noteJobs(context, state);
