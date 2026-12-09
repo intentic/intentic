@@ -5,8 +5,9 @@ import { z } from "zod";
 // wireguard: a pasted .conf, brought up with wg-quick.
 // fortinet: FortiGate SSL-VPN, dialled via openconnect --protocol=fortinet (needs tun + NET_ADMIN, not /dev/ppp).
 // ipsec: IKEv1/IKEv2 with a pre-shared key and optional XAuth, run by strongSwan.
+// tailscale: joins a tailnet through tailscaled, signed in by a link the dial prints or by an auth key.
 // Connecting is a live operation read from the OS, never stored; autoConnect is the only persisted intent.
-export const VpnProviderSchema = z.enum(["wireguard", "fortinet", "ipsec"]);
+export const VpnProviderSchema = z.enum(["wireguard", "fortinet", "ipsec", "tailscale"]);
 export type VpnProvider = z.infer<typeof VpnProviderSchema>;
 const autoConnect = z.enum(["on", "off"]).default("on");
 // FortiClient wraps stored credentials in "EncX <hex>" (or older "Enc <hex>") encryption keyed to the exporting
@@ -82,10 +83,52 @@ export const IpsecVpnConfigSchema = z.object({
         .optional(),
     autoConnect,
 });
-export const VpnConfigSchema = z.discriminatedUnion("provider", [WireguardVpnConfigSchema, FortinetVpnConfigSchema, IpsecVpnConfigSchema]);
+const onOff = (fallback: "on" | "off") => z.enum(["on", "off"]).default(fallback);
+// Tailscale makes a machine name a DNS label, lowercased: letters, digits and inner hyphens, at most 63.
+const TAILNET_NAME = /^[A-Za-z0-9](?:[A-Za-z0-9-]{0,61}[A-Za-z0-9])?$/;
+const TAILNET_TAG = /^tag:[A-Za-z0-9][A-Za-z0-9-]*$/;
+export const TailscaleVpnConfigSchema = z.object({
+    provider: z.literal("tailscale"),
+    // A key from the admin console (tskey-auth-…), for a sandbox nobody is at to open a sign-in link. Read only while
+    // the sandbox is not signed in yet, so it is this arm's secret field; absent, the dial prints the link instead.
+    authKey: z.string().min(1).optional(),
+    // The sandbox's name on the tailnet, and so its MagicDNS name; absent, `intentic-<this connection's id>`.
+    hostname: z
+        .string()
+        .regex(TAILNET_NAME, "A tailnet name is letters, digits and hyphens, like intentic-work, without a hyphen at either end.")
+        .optional(),
+    // A coordination server other than Tailscale's own: a Headscale, or a company's.
+    loginServer: z.url({ protocol: /^https?$/, message: "The login server is a URL, like https://headscale.example.com." }).optional(),
+    // Use the subnets other machines advertise (an office LAN behind a subnet router). Off, as Tailscale has it on Linux.
+    acceptRoutes: onOff("off"),
+    // Use the tailnet's DNS: MagicDNS names (`ssh my-server`) and any split DNS the admin set. It rewrites
+    // /etc/resolv.conf for the whole container while connected, and puts it back on disconnect.
+    acceptDns: onOff("on"),
+    // Let tailnet machines open connections to this sandbox. Off (shields up): a dev server listening on every address
+    // would otherwise answer the whole tailnet.
+    allowIncoming: onOff("off"),
+    // A tailnet machine to send all internet traffic through, by its name or tailnet address. The sandbox's own
+    // networks stay direct.
+    exitNode: z.string().min(1).optional(),
+    // Comma-separated ACL tags (tag:intentic-sandbox) to advertise; the signing-in user or the auth key must own them.
+    tags: z
+        .string()
+        .refine(
+            (value) =>
+                value
+                    .split(",")
+                    .map((entry) => entry.trim())
+                    .every((entry) => TAILNET_TAG.test(entry)),
+            { message: "Tags are a comma-separated list, each spelled tag:<name>, like tag:intentic-sandbox." },
+        )
+        .optional(),
+    autoConnect,
+});
+export const VpnConfigSchema = z.discriminatedUnion("provider", [WireguardVpnConfigSchema, FortinetVpnConfigSchema, IpsecVpnConfigSchema, TailscaleVpnConfigSchema]);
 export type WireguardVpnConfig = z.infer<typeof WireguardVpnConfigSchema>;
 export type FortinetVpnConfig = z.infer<typeof FortinetVpnConfigSchema>;
 export type IpsecVpnConfig = z.infer<typeof IpsecVpnConfigSchema>;
+export type TailscaleVpnConfig = z.infer<typeof TailscaleVpnConfigSchema>;
 export type VpnConfig = z.infer<typeof VpnConfigSchema>;
 // Manifest says which VPNs exist; this says which are up. Every field reads live from the OS, never remembered, so a
 // restart loses nothing.
@@ -93,7 +136,8 @@ export type VpnConfig = z.infer<typeof VpnConfigSchema>;
 export const VpnStateSchema = z.enum([
     // The tunnel is up and carrying traffic.
     "connected",
-    // Dialling: openconnect authenticated but the interface has no address yet, or strongSwan is negotiating.
+    // Dialling: openconnect authenticated but the interface has no address yet, strongSwan is negotiating, or a
+    // tailnet sign-in link is waiting to be opened.
     "connecting",
     // Configured and idle, the normal resting state for a tunnel nobody asked for.
     "disconnected",
@@ -109,7 +153,8 @@ export const VpnLinkSchema = z.object({
     state: VpnStateSchema.describe(
         "Whether it is up, dialling, resting, failed, or not installable yet because its client needs a rebuild to arrive.",
     ),
-    // The gateway dialled: host:port, a wireguard peer, or an ipsec peer. Display only, never a secret.
+    // The gateway dialled: host:port, a wireguard peer, an ipsec peer, or a tailnet's coordination server. Display only,
+    // never a secret.
     gateway: z.string().optional().describe("What it dials. For display only, and never a credential."),
     // The tun/wg interface carrying the tunnel, once it exists.
     interface: z.string().optional().describe("The network interface carrying it, once one exists."),

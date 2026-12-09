@@ -2311,7 +2311,7 @@
                 }
             },
             "vpn": {
-                "description": "WireGuard, FortiGate oder IPsec.",
+                "description": "WireGuard, FortiGate, IPsec oder Tailscale.",
                 "hint": "Verbinden und trennen Sie direkt hier, an der hinzugefügten Verbindung (der Agent kann das auch).",
                 "guide": {
                     "steps": {
@@ -2319,16 +2319,45 @@
                         "1": "WireGuard: Fügen Sie die vollständige `.conf` ein (`[Interface]` + `[Peer]`).",
                         "2": "FortiGate: Host und Port des Gateways, das FortiClient anwählt.",
                         "3": "IPsec: Pre-Shared Key, dazu XAuth, falls das Gateway danach fragt.",
-                        "4": "Gateway mit 2FA? Drücken Sie `Verbinden` in seiner Zeile unten und geben Sie dort den Code ein."
+                        "4": "Tailscale: Nichts auszufüllen. Drücken Sie `Verbinden` in seiner Zeile unten und öffnen Sie den Anmeldelink.",
+                        "5": "Gateway mit 2FA? Drücken Sie `Verbinden` in seiner Zeile unten und geben Sie dort den Code ein."
                     }
                 },
                 "fields": {
+                    "acceptDns": {
+                        "hint": "MagicDNS-Namen und die DNS-Einstellungen des Tailnets, für die ganze Sandbox, solange sie verbunden ist.",
+                        "label": "Tailnet-DNS nutzen",
+                        "options": {
+                            "off": "Aus",
+                            "on": "An"
+                        }
+                    },
+                    "acceptRoutes": {
+                        "hint": "Die Netze erreichen, die ein Subnet-Router ankündigt, etwa ein Büro-LAN.",
+                        "label": "Angekündigte Subnetze nutzen",
+                        "options": {
+                            "off": "Aus",
+                            "on": "An"
+                        }
+                    },
                     "aggressive": {
                         "label": "Aggressive Mode",
                         "options": {
                             "off": "Aus",
                             "on": "An"
                         }
+                    },
+                    "allowIncoming": {
+                        "hint": "Aus verhindert, dass andere Geräte im Tailnet sich hierher verbinden, damit ein Entwicklungsserver hier nicht für das ganze Tailnet offen ist.",
+                        "label": "Eingehende Verbindungen erlauben",
+                        "options": {
+                            "off": "Aus",
+                            "on": "An"
+                        }
+                    },
+                    "authKey": {
+                        "hint": "Leer lassen, um sich über einen Link anzumelden: Verbinden in seiner Zeile zeigt ihn an. Ein Schlüssel eignet sich für eine Sandbox, die niemand beobachtet; er wird einmal verwendet, bei der ersten Anmeldung.",
+                        "label": "Auth-Schlüssel"
                     },
                     "autoConnect": {
                         "label": "Automatisch verbinden",
@@ -2344,12 +2373,25 @@
                     "dhGroup": {
                         "label": "DH-Gruppe"
                     },
+                    "exitNode": {
+                        "hint": "Den Internetverkehr dieser Sandbox über dieses Gerät im Tailnet leiten.",
+                        "label": "Exit-Node",
+                        "placeholder": "Gerätename oder 100.x.y.z"
+                    },
+                    "hostname": {
+                        "hint": "Der Name dieser Sandbox im Tailnet und ihr MagicDNS-Name.",
+                        "label": "Gerätename"
+                    },
                     "ikeVersion": {
                         "label": "IKE-Version"
                     },
                     "localId": {
                         "label": "Lokale ID",
                         "placeholder": "der Gruppenname, den Ihr Gateway erwartet"
+                    },
+                    "loginServer": {
+                        "hint": "Nur für Headscale oder einen anderen selbst betriebenen Koordinationsserver.",
+                        "label": "Anmeldeserver"
                     },
                     "mtu": {
                         "hint": "Legen Sie diesen Wert fest, wenn kleine Anfragen funktionieren, aber Pushes und Uploads hängen bleiben. Er gibt die maximale Paketgröße im Tunnel an.",
@@ -2390,6 +2432,10 @@
                     },
                     "server-ipsec": {
                         "label": "Gateway"
+                    },
+                    "tags": {
+                        "hint": "ACL-Tags, die angekündigt werden. Wer sich anmeldet, oder der Auth-Schlüssel, muss sie besitzen.",
+                        "label": "Tags"
                     },
                     "trustedCert": {
                         "label": "Vertrauenswürdiges Zertifikat",

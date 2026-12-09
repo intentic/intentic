@@ -2311,7 +2311,7 @@
                 }
             },
             "vpn": {
-                "description": "WireGuard, FortiGate or IPsec.",
+                "description": "WireGuard, FortiGate, IPsec or Tailscale.",
                 "hint": "Connect and disconnect right here, on the connection you added (the agent can too).",
                 "guide": {
                     "steps": {
@@ -2319,16 +2319,45 @@
                         "1": "WireGuard: paste the full `.conf` (`[Interface]` + `[Peer]`).",
                         "2": "FortiGate: the gateway host and port FortiClient dials.",
                         "3": "IPsec: pre-shared key, plus XAuth if the gateway asks.",
-                        "4": "2FA gateway? Press `Connect` on its row below and enter the code there."
+                        "4": "Tailscale: nothing to fill in. Press `Connect` on its row below and open the sign-in link.",
+                        "5": "2FA gateway? Press `Connect` on its row below and enter the code there."
                     }
                 },
                 "fields": {
+                    "acceptDns": {
+                        "hint": "MagicDNS names and the tailnet's DNS settings, for the whole sandbox while connected.",
+                        "label": "Use tailnet DNS",
+                        "options": {
+                            "off": "Off",
+                            "on": "On"
+                        }
+                    },
+                    "acceptRoutes": {
+                        "hint": "Reach the networks a subnet router advertises, like an office LAN.",
+                        "label": "Use advertised subnets",
+                        "options": {
+                            "off": "Off",
+                            "on": "On"
+                        }
+                    },
                     "aggressive": {
                         "label": "Aggressive mode",
                         "options": {
                             "off": "Off",
                             "on": "On"
                         }
+                    },
+                    "allowIncoming": {
+                        "hint": "Off keeps other tailnet machines from connecting in, so a dev server here is not open to the whole tailnet.",
+                        "label": "Allow incoming connections",
+                        "options": {
+                            "off": "Off",
+                            "on": "On"
+                        }
+                    },
+                    "authKey": {
+                        "hint": "Leave it empty to sign in with a link: Connect on its row shows one. A key suits a sandbox nobody is watching; it is used once, at the first sign-in.",
+                        "label": "Auth key"
                     },
                     "autoConnect": {
                         "label": "Connect automatically",
@@ -2344,12 +2373,25 @@
                     "dhGroup": {
                         "label": "DH group"
                     },
+                    "exitNode": {
+                        "hint": "Send this sandbox's internet traffic out through that tailnet machine.",
+                        "label": "Exit node",
+                        "placeholder": "machine name or 100.x.y.z"
+                    },
+                    "hostname": {
+                        "hint": "This sandbox's name on the tailnet, and its MagicDNS name.",
+                        "label": "Machine name"
+                    },
                     "ikeVersion": {
                         "label": "IKE version"
                     },
                     "localId": {
                         "label": "Local ID",
                         "placeholder": "the group name your gateway expects"
+                    },
+                    "loginServer": {
+                        "hint": "Only for Headscale or another self-hosted coordination server.",
+                        "label": "Login server"
                     },
                     "mtu": {
                         "hint": "Set it when small requests work but pushes and uploads hang: the largest packet the tunnel carries.",
@@ -2390,6 +2432,10 @@
                     },
                     "server-ipsec": {
                         "label": "Gateway"
+                    },
+                    "tags": {
+                        "hint": "ACL tags to advertise. Whoever signs in, or the auth key, has to own them.",
+                        "label": "Tags"
                     },
                     "trustedCert": {
                         "label": "Trusted certificate",

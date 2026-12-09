@@ -175,8 +175,9 @@ export const vpnKeepAliveDeps = (capabilities: Pick<CapabilitiesStore, "list">):
         const { state } = await vpnDrivers[entry.config.provider].probe(entry.id, entry.config);
         return state === "disconnected" || state === "failed";
     },
+    // Nobody watches a redial: one that stops at a sign-in link ends there, and stops being wanted (connectVpn).
     dial: async (entry) => {
-        for await (const line of connectVpn(entry)) {
+        for await (const line of connectVpn(entry, { unattended: true })) {
             void line;
         }
     },

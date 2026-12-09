@@ -80,7 +80,8 @@ const suggestion = (
 };
 
 // What a VPN gateway is dialled over: WireGuard is UDP to its endpoint, IPsec UDP 500 and 4500 (NAT traversal), a
-// Fortinet SSL VPN TCP to its HTTPS port.
+// Fortinet SSL VPN TCP to its HTTPS port, Tailscale TCP to its coordination server (a self-hosted Headscale on the LAN;
+// Tailscale's own is public and needs nothing).
 const vpnSuggestion = (card: Extract<Capability, { kind: "vpn" }>): EgressAllow | undefined => {
     const gateway = vpnDrivers[card.config.provider].gateway(card.config);
     if (gateway === undefined) {

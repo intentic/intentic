@@ -70,7 +70,7 @@ const text = (instance: CapabilitySummary, key: string): string | undefined => {
     return typeof value === `string` && value !== `` ? value : undefined;
 };
 
-const PROVIDER_LABEL: Record<VpnLink[`provider`], string> = { wireguard: `WireGuard`, fortinet: `FortiGate SSL-VPN`, ipsec: `IPsec` };
+const PROVIDER_LABEL: Record<VpnLink[`provider`], string> = { wireguard: `WireGuard`, fortinet: `FortiGate SSL-VPN`, ipsec: `IPsec`, tailscale: `Tailscale` };
 
 const access = (writable: boolean): string => (writable ? t(`common.netdiskMounts.readWrite`) : t(`common.netdiskMounts.readOnly`));
 
@@ -168,6 +168,16 @@ const progressOf = (id: string): string | undefined => {
     return operation?.state === `running` ? operation.progress : undefined;
 };
 const failureOf = (id: string): string | undefined => ops.at(id)?.failure?.said;
+// A progress line carrying a link (a tailnet's sign-in, which the dial then waits on) offers it as one to open.
+interface ProgressPart {
+    readonly text: string;
+    readonly url: boolean;
+}
+const progressParts = (line: string): ProgressPart[] =>
+    line
+        .split(/(https?:\/\/[^\s)]+)/u)
+        .filter((piece) => piece !== ``)
+        .map((piece) => ({ text: piece, url: /^https?:\/\//u.test(piece) }));
 // Which tunnel's code field is open, and its value; never stored, it goes straight into the dial.
 const otpFor = ref<string>();
 const otp = ref(``);
@@ -308,7 +318,12 @@ const wantsCode = (id: string): boolean => spec.value.otp && /one-time code|2FA|
                 </p>
                 <p v-else-if="row.note === 'drifted'" class="text-2xs text-danger">{{ t(`common.netdiskMounts.mountedWritableThoughReadOnly`) }}</p>
                 <p v-else-if="row.note === 'auto'" class="text-2xs text-muted">{{ spec.autoNote() }}</p>
-                <p v-if="progressOf(row.id)" class="font-mono text-2xs text-subtle">{{ progressOf(row.id) }}</p>
+                <p v-if="progressOf(row.id)" class="break-all font-mono text-2xs text-subtle">
+                    <template v-for="(part, index) in progressParts(progressOf(row.id) ?? ``)" :key="index">
+                        <a v-if="part.url" :href="part.text" target="_blank" rel="noopener noreferrer" class="text-link hover:underline">{{ part.text }}</a>
+                        <template v-else>{{ part.text }}</template>
+                    </template>
+                </p>
                 <!-- The client's own text (a --servercert digest, mount.cifs's advice); preserved verbatim and wrapped, not truncated. -->
                 <Notice v-if="failureOf(row.id)" tone="danger">
                     <pre class="max-h-32 overflow-auto whitespace-pre-wrap font-mono text-2xs">{{ failureOf(row.id) }}</pre>

@@ -19,6 +19,15 @@ export interface VpnProbe {
 export interface VpnDialOptions {
     // A one-time 2FA code, supplied per dial and never stored.
     readonly otp?: string | undefined;
+    // Nobody is watching this dial (boot restore, the keepalive's redial, a capability apply), so a step only a person
+    // can take ends it with SignInNeeded instead of waiting minutes for them.
+    readonly unattended?: boolean | undefined;
+}
+
+// An unattended dial stopped where a person has to act (open a sign-in link). Not a failure of the tunnel: it rests
+// disconnected until somebody presses Connect, and nothing redials it on its own until then.
+export class SignInNeeded extends Error {
+    override readonly name = "SignInNeeded";
 }
 
 export interface VpnDriver {
@@ -28,6 +37,8 @@ export interface VpnDriver {
     readonly write: (id: string, config: VpnConfig) => Promise<void>;
     // Undo `write`. Called after the tunnel is already down.
     readonly erase: (id: string, config: VpnConfig) => Promise<void>;
+    // Carry what `write` and a dial left under one id to another, for a rename; absent, a rename erases the old id.
+    readonly move?: (from: string, to: string, config: VpnConfig) => Promise<void>;
     // The executable missing from PATH, if any; reads as unavailable, not an error, pre-rebuild.
     readonly missingTool: () => Promise<string | undefined>;
     // Dials the tunnel, streaming progress; throws with the client's own message on failure.

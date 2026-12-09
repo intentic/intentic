@@ -177,6 +177,12 @@ export const HISTORY_FILES_WITHOUT_DOCUMENT: readonly StateFile[] = [
     // in after a container restart. Bound to this sandbox's netd: the target mints a pair the first time a screen opens.
     { path: "remote-keys/", portability: "identity", note: "Open a computer's screen once on the target to start its remote access again." },
     { path: "local-cert/", portability: "identity" },
+    // A Tailscale VPN's tailscaled state, the node's keys among it (vpn/tailscale.ts): a machine on the owner's tailnet.
+    {
+        path: "tailscale/",
+        portability: "secret",
+        note: "Press Connect on each Tailscale VPN and sign it in to the tailnet again; the old machine can be removed from the admin console.",
+    },
 
     /* ---- the state engine's own bookkeeping (the daemon's store/evolution/state-journal.ts) ---- */
 

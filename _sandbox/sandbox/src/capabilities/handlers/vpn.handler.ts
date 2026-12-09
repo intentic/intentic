@@ -1,5 +1,7 @@
-import type { FortinetVpnConfig, IpsecVpnConfig, VpnConfig } from "@intentic/sandbox-contract/schemas/vpn";
+import type { FortinetVpnConfig, IpsecVpnConfig, TailscaleVpnConfig, VpnConfig } from "@intentic/sandbox-contract/schemas/vpn";
+import { opt } from "../../opt.js";
 import { tunnelHandler, tunnelStatus } from "../../tunnel/tunnel-handler.js";
+import { SignInNeeded } from "../../vpn/vpn-driver.js";
 import { vpnDrivers } from "../../vpn/vpn-drivers.js";
 import { connectVpn, disconnectVpn, vpnLink } from "../../vpn/vpn-links.js";
 import { TUN_PRIVILEGES_FRAGMENT } from "./net-privileges.js";
@@ -8,7 +10,8 @@ import { TUN_PRIVILEGES_FRAGMENT } from "./net-privileges.js";
 // Tooling and container privileges arrive via this capability's fragment, applied by an owner rebuild; until then a
 // link reads unavailable.
 
-// One fragment for every provider, so a new kind costs no rebuild; privileges live in net-privileges.ts.
+// One fragment for the three gateway protocols, so moving between them costs no rebuild; Tailscale's client has a
+// fragment of its own (below). Privileges live in net-privileges.ts.
 const VPN_FRAGMENT = `# vpn capability: clients for all three supported protocols.
 # WireGuard: wg-quick and the resolvconf its DNS= handling shells out to.
 # FortiGate SSL-VPN: openconnect with its vpnc routing script. openconnect routes over tun rather than spawning
@@ -26,6 +29,19 @@ RUN --mount=type=cache,target=/var/cache/apt,sharing=locked \\
         wireguard-tools openresolv openconnect vpnc-scripts \\
         strongswan-starter strongswan-charon libcharon-extra-plugins libcharon-extauth-plugins`;
 
+// Apart from the others: it comes from Tailscale's own repository (Debian's lags behind the minimum client version the
+// coordination server accepts), and a block of its own keeps the gateway protocols' users from rebuilding for it.
+const TAILSCALE_FRAGMENT = `# vpn capability (tailscale): tailscaled and its CLI, from Tailscale's own apt repository for this Debian
+# release. Debian's package trails the client versions the coordination server keeps accepting.
+RUN --mount=type=cache,target=/var/cache/apt,sharing=locked \\
+    --mount=type=cache,target=/var/lib/apt/lists,sharing=locked \\
+    . /etc/os-release \\
+    && curl -fsSL "https://pkgs.tailscale.com/stable/debian/$VERSION_CODENAME.noarmor.gpg" \\
+        -o /usr/share/keyrings/tailscale-archive-keyring.gpg \\
+    && curl -fsSL "https://pkgs.tailscale.com/stable/debian/$VERSION_CODENAME.tailscale-keyring.list" \\
+        -o /etc/apt/sources.list.d/tailscale.list \\
+    && apt-get update && apt-get install -y --no-install-recommends tailscale`;
+
 // Agent drives VPNs through the `vpn` CLI, never the clients directly, so agent and UI state can't drift apart.
 const VPN_SKILL = `---
 name: vpn
@@ -34,8 +50,8 @@ description: Inspect, connect and disconnect this sandbox's VPN tunnels. Use whe
 
 # VPN tunnels
 
-This sandbox's VPNs are configured by the user (WireGuard, FortiGate SSL-VPN, or IPsec). Use the \`vpn\` command:
-it goes through the daemon, so what you do here is what the user sees in the UI, and vice versa.
+This sandbox's VPNs are configured by the user (WireGuard, FortiGate SSL-VPN, IPsec, or Tailscale). Use the \`vpn\`
+command: it goes through the daemon, so what you do here is what the user sees in the UI, and vice versa.
 
 \`\`\`sh
 vpn list                  # every configured VPN, its state, gateway, assigned address and routed networks
@@ -65,6 +81,20 @@ Notes:
   rather than trying to install a VPN client yourself.
 - A tunnel the user set to auto-connect comes back on its own after a sandbox restart, and the daemon redials it
   within a minute or so when it drops mid-session (\`vpn disconnect\` keeps it down): only toggle it when asked.
+
+## Tailscale
+
+A Tailscale connection makes this sandbox a machine on the user's tailnet. \`vpn list\` shows its tailnet address
+and its MagicDNS name.
+- While it is up, the plain \`tailscale\` CLI works for looking: \`tailscale status\` lists the tailnet's machines,
+  \`tailscale ping <machine>\` checks one is reachable, and \`ssh <machine>\` or \`curl http://<machine>:<port>\` reach
+  them by name. Bring it up and down only with \`vpn\`, never \`tailscale up\`, \`down\`, \`login\` or \`logout\`.
+- Not signed in yet, \`vpn connect <name>\` prints \`To authenticate, visit: <link>\` and waits up to 10 minutes. Give
+  the user that link to open; it connects as soon as they approve. Run it in the background if your shell would
+  time out first.
+- One tailnet at a time: connecting a second Tailscale connection fails until the first is down.
+- Other machines cannot open connections to this sandbox unless the user turned on "Allow incoming connections"
+  on it: a server you start here is not reachable from the tailnet otherwise.
 `;
 
 type Echo = Record<string, string | number | boolean>;
@@ -100,12 +130,31 @@ const echoIpsec = (vpn: IpsecVpnConfig): Echo =>
         { username: vpn.username, localId: vpn.localId, remoteId: vpn.remoteId, mtu: vpn.mtu },
     );
 
+// Everything but the auth key.
+const echoTailscale = (vpn: TailscaleVpnConfig) => ({
+    provider: vpn.provider,
+    autoConnect: vpn.autoConnect,
+    acceptRoutes: vpn.acceptRoutes,
+    acceptDns: vpn.acceptDns,
+    allowIncoming: vpn.allowIncoming,
+    ...opt("hostname", vpn.hostname),
+    ...opt("loginServer", vpn.loginServer),
+    ...opt("exitNode", vpn.exitNode),
+    ...opt("tags", vpn.tags),
+});
+
 // A wireguard tunnel's whole config is its secret, so only the intent is echoed.
 const echoVpn = (vpn: VpnConfig) => {
-    if (vpn.provider === "wireguard") {
-        return { provider: vpn.provider, autoConnect: vpn.autoConnect };
+    switch (vpn.provider) {
+        case "wireguard":
+            return { provider: vpn.provider, autoConnect: vpn.autoConnect };
+        case "fortinet":
+            return echoFortinet(vpn);
+        case "ipsec":
+            return echoIpsec(vpn);
+        case "tailscale":
+            return echoTailscale(vpn);
     }
-    return vpn.provider === "fortinet" ? echoFortinet(vpn) : echoIpsec(vpn);
 };
 
 export const vpnHandler = tunnelHandler<VpnConfig>({
@@ -121,6 +170,10 @@ export const vpnHandler = tunnelHandler<VpnConfig>({
         if (vpn.provider === "fortinet") {
             return "password";
         }
+        // A tailnet signed in by link holds no credential here at all.
+        if (vpn.provider === "tailscale") {
+            return vpn.authKey === undefined ? undefined : "authKey";
+        }
         // Not a ternary: that exact string adjacency trips Open VSX's secret scanner and blocks the publish.
         if (vpn.username !== undefined && vpn.password !== undefined) {
             return "password";
@@ -131,11 +184,24 @@ export const vpnHandler = tunnelHandler<VpnConfig>({
     // rest must stay complete too, or a left-out field like `pfs` fails schema and drops the whole tunnel.
     echo: (config) => echoVpn(config as VpnConfig),
     // Two blocks: this kind's clients, and the tun privilege shared byte-for-byte with `exit`.
-    fragment: () => [VPN_FRAGMENT, TUN_PRIVILEGES_FRAGMENT],
+    fragment: (config) => {
+        // SAFETY: the registry hands this handler only `vpn` capabilities, whose config the manifest parsed as VpnConfig.
+        const vpn = config as VpnConfig;
+        return [vpn.provider === "tailscale" ? TAILSCALE_FRAGMENT : VPN_FRAGMENT, TUN_PRIVILEGES_FRAGMENT];
+    },
     driverOf: (config) => vpnDrivers[config.provider],
     wanted: (config) => config.autoConnect === "on",
-    // Wrapped: the handler passes its context second, and connectVpn takes its dial options there.
-    up: (entry) => connectVpn(entry),
+    // An apply's progress is not shown to anyone, so it never waits on a sign-in link: the row's Connect shows that.
+    async *up (entry) {
+        try {
+            yield* connectVpn(entry, { unattended: true });
+        } catch (error) {
+            if (!(error instanceof SignInNeeded)) {
+                throw error;
+            }
+            yield { kind: "log", message: `Stored ${entry.id}. Press Connect on its row and open the sign-in link it shows, or set an auth key on it.` };
+        }
+    },
     down: disconnectVpn,
     status: async (entry) => tunnelStatus(await vpnLink(entry), { active: "connected", pending: "connecting" }),
     stored: (id) => `Stored ${id}. Connect it from its row on the VPN entry, or ask the agent to.`,

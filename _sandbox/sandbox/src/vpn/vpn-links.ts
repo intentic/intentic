@@ -5,6 +5,7 @@ import type { CapabilitiesStore } from "../capabilities/capabilities-store.js";
 import { restoreTunnels, type TunnelEntry, tunnelEntries, tunnelUp } from "../tunnel/tunnel-links.js";
 import { upSince } from "../tunnel/tunnel-state.js";
 import { enableTcpMtuProbing } from "./tcp-mtu-probing.js";
+import { SignInNeeded, type VpnDialOptions } from "./vpn-driver.js";
 import { vpnDrivers } from "./vpn-drivers.js";
 import { upMarkerPath, vpnDir } from "./vpn-paths.js";
 
@@ -54,13 +55,23 @@ export const vpnLinks = async (capabilities: CapabilitiesStore): Promise<VpnLink
     Promise.all(tunnelEntries(await capabilities.list(), "vpn").map((entry) => vpnLink(entry)));
 
 // Dials one tunnel, streaming progress. Every dial (first, boot restore, keepalive redial) also turns on TCP's MTU
-// black-hole detection, since a tunnel's real packet ceiling is something no driver can read off the gateway.
-export async function* connectVpn(entry: VpnEntry, options: { readonly otp?: string | undefined } = {}): AsyncGenerator<IntenticLine> {
+// black-hole detection, since a tunnel's real packet ceiling is something no driver can read off the gateway. An
+// unattended dial that stopped at a sign-in takes the tunnel's up marker with it: nothing can bring it back until a
+// person signs it in, so the keepalive stops trying (vpn-keepalive.ts).
+export async function* connectVpn(entry: VpnEntry, options: VpnDialOptions = {}): AsyncGenerator<IntenticLine> {
     const driver = vpnDrivers[entry.config.provider];
-    yield* tunnelUp("vpn", await driver.missingTool(), () => driver.connect(entry.id, entry.config, options), {
-        dir: vpnDir(),
-        path: upMarkerPath(entry.id),
-    });
+    try {
+        yield* tunnelUp("vpn", await driver.missingTool(), () => driver.connect(entry.id, entry.config, options), {
+            dir: vpnDir(),
+            path: upMarkerPath(entry.id),
+        });
+    } catch (error) {
+        if (error instanceof SignInNeeded) {
+            await rm(upMarkerPath(entry.id), { force: true });
+            intentMoved();
+        }
+        throw error;
+    }
     intentMoved();
     const probing = await enableTcpMtuProbing();
     if (probing !== undefined) {
@@ -89,6 +100,6 @@ export const reconnectVpns = (
             const { state } = await vpnDrivers[entry.config.provider].probe(entry.id, entry.config);
             return state === "connected" || state === "connecting";
         },
-        up: (entry) => connectVpn(entry),
+        up: (entry) => connectVpn(entry, { unattended: true }),
         words: { done: "reconnected", failed: "could not reconnect" },
     });

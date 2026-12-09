@@ -12,6 +12,8 @@ import type { TunnelEntry, TunnelKindName } from "./tunnel-links.js";
 export interface TunnelDriverFiles<Config> {
     readonly write: (id: string, config: Config) => Promise<void>;
     readonly erase: (id: string, config: Config) => Promise<void>;
+    // A rename's carry for a driver whose files hold something re-applying cannot remake (a tailnet's sign-in).
+    readonly move?: (from: string, to: string, config: Config) => Promise<void>;
     readonly missingTool: () => Promise<string | undefined>;
 }
 
@@ -60,12 +62,14 @@ export const tunnelHandler = <Config>(spec: TunnelKind<Config>): CapabilityHandl
     echo: spec.echo,
     fragment: spec.fragment,
     // Files are written per name by the driver; a rename only takes the old name down and erases it, since re-apply
-    // writes fresh ones under the new name. A `down` that fails stops the move: its files are how the tunnel is found.
+    // writes fresh ones under the new name, unless the driver moves what re-applying cannot remake. A `down` that fails
+    // stops the move: its files are how the tunnel is found.
     rename: {
-        carry: async (ctx, from, _to, raw) => {
+        carry: async (ctx, from, to, raw) => {
             const config = raw as Config;
             await spec.down({ id: from, config }, ctx);
-            await spec.driverOf(config).erase(from, config);
+            const driver = spec.driverOf(config);
+            await (driver.move === undefined ? driver.erase(from, config) : driver.move(from, to, config));
         },
     },
     async *apply(ctx, id, raw) {

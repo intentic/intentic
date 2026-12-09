@@ -2311,7 +2311,7 @@
                 }
             },
             "vpn": {
-                "description": "WireGuard, FortiGate o IPsec.",
+                "description": "WireGuard, FortiGate, IPsec o Tailscale.",
                 "hint": "Conecta y desconecta aquí mismo, en la conexión que añadiste (el agente también puede).",
                 "guide": {
                     "steps": {
@@ -2319,16 +2319,45 @@
                         "1": "WireGuard: pega el `.conf` completo (`[Interface]` + `[Peer]`).",
                         "2": "FortiGate: el host y el puerto de la pasarela a los que llama FortiClient.",
                         "3": "IPsec: clave precompartida, más XAuth si la pasarela lo pide.",
-                        "4": "¿Pasarela con 2FA? Pulsa `Connect` en su fila de abajo e introduce allí el código."
+                        "4": "Tailscale: no hay nada que rellenar. Pulsa `Connect` en su fila de abajo y abre el enlace de inicio de sesión.",
+                        "5": "¿Pasarela con 2FA? Pulsa `Connect` en su fila de abajo e introduce allí el código."
                     }
                 },
                 "fields": {
+                    "acceptDns": {
+                        "hint": "Los nombres de MagicDNS y los ajustes de DNS de la tailnet, para todo el sandbox mientras está conectado.",
+                        "label": "Usar el DNS de la tailnet",
+                        "options": {
+                            "off": "Desactivado",
+                            "on": "Activado"
+                        }
+                    },
+                    "acceptRoutes": {
+                        "hint": "Llega a las redes que anuncia un router de subred, como la LAN de una oficina.",
+                        "label": "Usar subredes anunciadas",
+                        "options": {
+                            "off": "Desactivado",
+                            "on": "Activado"
+                        }
+                    },
                     "aggressive": {
                         "label": "Modo agresivo",
                         "options": {
                             "off": "Desactivado",
                             "on": "Activado"
                         }
+                    },
+                    "allowIncoming": {
+                        "hint": "Desactivado impide que otras máquinas de la tailnet se conecten aquí, así que un servidor de desarrollo de este sandbox no queda abierto a toda la tailnet.",
+                        "label": "Permitir conexiones entrantes",
+                        "options": {
+                            "off": "Desactivado",
+                            "on": "Activado"
+                        }
+                    },
+                    "authKey": {
+                        "hint": "Déjala vacía para iniciar sesión con un enlace: Connect en su fila lo muestra. Una clave conviene a un sandbox que nadie está mirando; se usa una vez, en el primer inicio de sesión.",
+                        "label": "Clave de autenticación"
                     },
                     "autoConnect": {
                         "label": "Conectar automáticamente",
@@ -2344,12 +2373,25 @@
                     "dhGroup": {
                         "label": "Grupo DH"
                     },
+                    "exitNode": {
+                        "hint": "Envía el tráfico de internet de este sandbox a través de esa máquina de la tailnet.",
+                        "label": "Nodo de salida",
+                        "placeholder": "nombre de la máquina o 100.x.y.z"
+                    },
+                    "hostname": {
+                        "hint": "El nombre de este sandbox en la tailnet, y su nombre en MagicDNS.",
+                        "label": "Nombre de la máquina"
+                    },
                     "ikeVersion": {
                         "label": "Versión de IKE"
                     },
                     "localId": {
                         "label": "ID local",
                         "placeholder": "el nombre de grupo que espera tu pasarela"
+                    },
+                    "loginServer": {
+                        "hint": "Solo para Headscale u otro servidor de coordinación autoalojado.",
+                        "label": "Servidor de inicio de sesión"
                     },
                     "mtu": {
                         "hint": "Ajusta este valor si las solicitudes pequeñas funcionan, pero los envíos con git push y las subidas de archivos se bloquean. Es el tamaño máximo de paquete que admite el túnel.",
@@ -2390,6 +2432,10 @@
                     },
                     "server-ipsec": {
                         "label": "Pasarela"
+                    },
+                    "tags": {
+                        "hint": "Etiquetas ACL que anunciar. Quien inicia sesión, o la clave de autenticación, tiene que ser su propietario.",
+                        "label": "Etiquetas"
                     },
                     "trustedCert": {
                         "label": "Certificado de confianza",

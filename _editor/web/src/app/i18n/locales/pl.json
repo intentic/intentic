@@ -2258,7 +2258,7 @@
                 }
             },
             "vpn": {
-                "description": "WireGuard, FortiGate albo IPsec.",
+                "description": "WireGuard, FortiGate, IPsec albo Tailscale.",
                 "hint": "Łącz i rozłączaj tutaj, przy połączeniu, które dodałeś (agent też to potrafi).",
                 "guide": {
                     "steps": {
@@ -2266,16 +2266,45 @@
                         "1": "WireGuard: wklej cały plik `.conf` (`[Interface]` + `[Peer]`).",
                         "2": "FortiGate: host i port bramy, z którą łączy się FortiClient.",
                         "3": "IPsec: klucz współdzielony (pre-shared key), a do tego XAuth, jeśli brama o to prosi.",
-                        "4": "Brama z 2FA? Naciśnij `Połącz` w jej wierszu poniżej i wpisz tam kod."
+                        "4": "Tailscale: nic nie trzeba wypełniać. Naciśnij `Połącz` w jego wierszu poniżej i otwórz link do logowania.",
+                        "5": "Brama z 2FA? Naciśnij `Połącz` w jej wierszu poniżej i wpisz tam kod."
                     }
                 },
                 "fields": {
+                    "acceptDns": {
+                        "hint": "Nazwy MagicDNS i ustawienia DNS tailnetu, dla całego sandboksa, dopóki połączenie trwa.",
+                        "label": "Używaj DNS tailnetu",
+                        "options": {
+                            "off": "Wyłączone",
+                            "on": "Włączone"
+                        }
+                    },
+                    "acceptRoutes": {
+                        "hint": "Dostęp do sieci ogłaszanych przez router podsieci, np. sieci LAN w biurze.",
+                        "label": "Używaj ogłaszanych podsieci",
+                        "options": {
+                            "off": "Wyłączone",
+                            "on": "Włączone"
+                        }
+                    },
                     "aggressive": {
                         "label": "Tryb agresywny",
                         "options": {
                             "off": "Wyłączone",
                             "on": "Włączone"
                         }
+                    },
+                    "allowIncoming": {
+                        "hint": "Wyłączone nie pozwala innym maszynom z tailnetu łączyć się tutaj, więc serwer deweloperski w tym sandboksie nie jest otwarty dla całego tailnetu.",
+                        "label": "Zezwalaj na połączenia przychodzące",
+                        "options": {
+                            "off": "Wyłączone",
+                            "on": "Włączone"
+                        }
+                    },
+                    "authKey": {
+                        "hint": "Zostaw puste, aby zalogować się przez link: pokaże go przycisk Połącz w wierszu tego połączenia. Klucz przydaje się w sandboksie, którego nikt nie pilnuje; używany jest raz, przy pierwszym logowaniu.",
+                        "label": "Klucz uwierzytelniający"
                     },
                     "autoConnect": {
                         "label": "Łącz automatycznie",
@@ -2291,12 +2320,25 @@
                     "dhGroup": {
                         "label": "Grupa DH"
                     },
+                    "exitNode": {
+                        "hint": "Kieruj ruch internetowy tego sandboksa przez tę maszynę z tailnetu.",
+                        "label": "Węzeł wyjściowy",
+                        "placeholder": "nazwa maszyny albo 100.x.y.z"
+                    },
+                    "hostname": {
+                        "hint": "Nazwa tego sandboksa w tailnecie i jego nazwa w MagicDNS.",
+                        "label": "Nazwa maszyny"
+                    },
                     "ikeVersion": {
                         "label": "Wersja IKE"
                     },
                     "localId": {
                         "label": "Lokalny identyfikator (Local ID)",
                         "placeholder": "nazwa grupy, której oczekuje Twoja brama"
+                    },
+                    "loginServer": {
+                        "hint": "Tylko dla Headscale albo innego własnego serwera koordynacyjnego.",
+                        "label": "Serwer logowania"
                     },
                     "mtu": {
                         "hint": "Ustaw tę wartość, gdy małe żądania działają, ale operacje git push i przesyłanie plików się zawieszają. To maksymalny rozmiar pakietu przesyłanego przez tunel.",
@@ -2337,6 +2379,10 @@
                     },
                     "server-ipsec": {
                         "label": "Brama"
+                    },
+                    "tags": {
+                        "hint": "Tagi ACL do ogłoszenia. Osoba, która się loguje, albo klucz uwierzytelniający musi być ich właścicielem.",
+                        "label": "Tagi"
                     },
                     "trustedCert": {
                         "label": "Zaufany certyfikat",

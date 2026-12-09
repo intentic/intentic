@@ -38,9 +38,9 @@ export const interfaceAddress = async (name: string): Promise<string | undefined
 };
 
 // CIDRs routed into the tunnel; iproute2's "default" route is renamed to 0.0.0.0/0 so a full tunnel reads from the data
-// alone.
-export const interfaceRoutes = async (name: string): Promise<string[]> => {
-    const entries = await ipJson<IpRouteEntry>(["route", "show", "dev", name]);
+// alone. `table` for a client that routes in a table of its own (tailscaled's 52) rather than main.
+export const interfaceRoutes = async (name: string, table?: string): Promise<string[]> => {
+    const entries = await ipJson<IpRouteEntry>(["route", "show", ...(table === undefined ? [] : ["table", table]), "dev", name]);
     return entries.flatMap((entry) => (entry.dst === undefined ? [] : [entry.dst === "default" ? "0.0.0.0/0" : entry.dst]));
 };
 

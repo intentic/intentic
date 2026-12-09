@@ -150,6 +150,7 @@ const PATH_RULES: readonly StoragePathRule[] = [
     { root: "history", prefix: "local-cert/", category: "state", depth: 0, protected: true },
     { root: "history", prefix: "translator/", category: "state", depth: 0, protected: true },
     { root: "history", prefix: "remote-keys/", category: "state", depth: 0, protected: true },
+    { root: "history", prefix: "tailscale/", category: "state", depth: 0, protected: true },
     { root: "workspace", prefix: ".pnpm-store/", category: "packageStores", depth: 0 },
     { root: "workspace", prefix: folder(STATE_DIR), category: "state", depth: 1 },
     // Named by what the state table declares inside them, so a renamed folder is a type error here rather than a silent miss.

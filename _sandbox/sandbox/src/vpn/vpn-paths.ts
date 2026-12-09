@@ -1,4 +1,5 @@
 import { join } from "node:path";
+import { HISTORY_ROOT } from "@intentic/constants";
 import { interfaceNameOf } from "../tunnel/tunnel-paths.js";
 import { homeDir } from "../system/home-dir.js";
 
@@ -18,6 +19,15 @@ export const pidPath = (id: string): string => join(vpnDir(), `${interfaceName(i
 export const logPath = (id: string): string => join(vpnDir(), `${interfaceName(id)}.log`);
 // Touched on dial success, removed on disconnect; a missing marker costs the uptime label, not the state.
 export const upMarkerPath = (id: string): string => join(vpnDir(), `${interfaceName(id)}.up`);
+
+// A tailnet sign-in has to outlive a rebuild, which HOME does not: tailscaled's state (the node's keys) lives on the
+// history volume, one directory per connection. HISTORY_ROOT as the daemon's config reads it, at call time like HOME.
+export const tailscaleStateDir = (id: string): string => {
+    const historyRoot = process.env["HISTORY_ROOT"] ?? HISTORY_ROOT;
+    return join(historyRoot, "tailscale", interfaceName(id));
+};
+// Why the last dial failed, for the probe once the daemon is gone; removed by the next dial and by a disconnect.
+export const failedNotePath = (id: string): string => join(vpnDir(), `${interfaceName(id)}.failed`);
 
 // strongSwan is a system daemon with system-wide config, so per-connection files live under /etc, included by
 // /etc/ipsec.conf and /etc/ipsec.secrets so one connection can be rewritten without regenerating the others.
