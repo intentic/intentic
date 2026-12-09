@@ -165,6 +165,9 @@ export DBUS_SESSION_BUS_ADDRESS DBUS_SESSION_BUS_PID
 CONFIG_DIR="${XDG_CONFIG_HOME:-$HOME/.config}/dev.intentic.desktop"
 mkdir -p "$CONFIG_DIR"
 printf '"workspace"\n' >"$CONFIG_DIR/last-face.json"
+# Since 2026-12-08 that face opens only where the workspace last listed a sandbox (state.rs `opening`); otherwise the
+# launch lands on This computer's Agents. So a roster with one is pinned, as smoke.sh and the Windows tier do.
+printf '%s\n' '{"sandboxes":[{"id":"smoke-sandbox","name":"Smoke sandbox","place":"cloud","shared":false}]}' >"$CONFIG_DIR/roster.json"
 
 # 1. it downloads without being asked
 setsid "$INSTALLED" >/tmp/intentic-app.log 2>&1 &

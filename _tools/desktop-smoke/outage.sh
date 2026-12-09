@@ -130,6 +130,8 @@ fresh_home() {
     mkdir -p "$config" "$XDG_DATA_HOME" "$XDG_CACHE_HOME"
     printf '{\n  "appUrl": "%s",\n  "platformUrl": "%s"\n}\n' "$app_url" "$PLATFORM_URL" >"$config/settings.json"
     printf '"workspace"' >"$config/last-face.json"
+    # The workspace face opens only where the workspace last listed a sandbox (state.rs `opening`), as smoke.sh pins.
+    printf '%s\n' '{"sandboxes":[{"id":"smoke-sandbox","name":"Smoke sandbox","place":"cloud","shared":false}]}' >"$config/roster.json"
     printf 'false' >"$config/hosts-sandboxes.json"
     # A test launch sends no analytics (the Dockerfile's analytics-consent says why); exactly `deny`, no newline.
     printf 'deny' >"$config/analytics-consent"
