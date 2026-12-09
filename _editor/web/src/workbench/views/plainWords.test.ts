@@ -24,7 +24,7 @@ const DEVELOPER_WORDS: readonly DeveloperWord[] = [
     { word: `diff`, pattern: whole(`diffs?|diff(?:a|y|ie|em|ów)`) },
     { word: `merge`, pattern: whole(`merg\\p{L}*|scal\\p{L}*`) },
     { word: `worktree`, pattern: whole(`worktree\\p{L}*`) },
-    { word: `repo`, pattern: whole(`repo\\p{L}*`) },
+    { word: `repo`, pattern: whole(`repo(?!rt)\\p{L}*`) }, // not "report"
     { word: `token`, pattern: whole(`token\\p{L}*`) },
     { word: `MCP`, pattern: whole(`MCP`) },
     { word: `role`, pattern: whole(`person(?:a|as|y|ę|ie|ą|om|ami)`) },
