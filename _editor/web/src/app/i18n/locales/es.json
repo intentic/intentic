@@ -13187,10 +13187,17 @@
                     "languages": "Los idiomas son hasta 8 códigos como en o pt-BR, separados por comas.",
                     "other": "Algo de la entrada no se puede guardar tal como está."
                 },
-                "noDescription": "Quien busca aún no ve ninguna descripción. Añade una en Perfil para que sepan qué preguntarle."
+                "noDescription": "Quien busca aún no ve ninguna descripción. Añade una en Perfil para que sepan qué preguntarle.",
+                "invite": {
+                    "title": "Deja que otros encuentren este sandbox",
+                    "line": "Listado, aparece aquí para quien busque con quién conectar.",
+                    "noDescription": "Quien busca aún no ve ninguna descripción, así que no sabe qué preguntarle.",
+                    "describe": "Escribe una"
+                }
             },
             "directory": {
                 "title": "En el directorio",
+                "recent": "Listados recientemente",
                 "failed": "No se pudo buscar en el directorio",
                 "confirmed": "Comprobado",
                 "unconfirmed": "Sin confirmar",
@@ -13199,6 +13206,7 @@
                 "add": "Añadir",
                 "searching": "Buscando en el directorio…",
                 "noMatch": "Ningún sandbox listado coincide con «{query}»",
+                "noneListed": "Aún no hay ningún sandbox listado en el directorio.",
                 "dropped": "{count} tarjeta omitida: su dirección la contradice. | {count} tarjetas omitidas: sus direcciones las contradicen.",
                 "vouches": "Avalado una vez | Avalado {count} veces",
                 "trusted": "{count} por emisores de tu confianza",

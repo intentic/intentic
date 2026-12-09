@@ -1,7 +1,7 @@
-import { draftChanged, draftOf, draftProblem, listingOf, listingStateShown, listingStateWords, vouchLine, wordsOf } from "./directory";
+import { draftChanged, draftOf, draftProblem, listingOf, listingStateShown, listingStateWords, searchWords, vouchLine, wordsOf } from "./directory";
 
 // THE DIRECTORY in words: where this sandbox's listing stands, the profile's comma-separated fields read both ways, why a
-// draft cannot be saved, and a search hit's vouches as a trust hint.
+// draft cannot be saved, a search hit's vouches as a trust hint, and the words a search asks by.
 
 describe(`listingStateWords`, () => {
     const view = (state: `off` | `announcing` | `listed` | `hidden` | `failed` | `no-platform`, error?: string) => ({
@@ -64,5 +64,14 @@ describe(`vouchLine`, () => {
         expect(vouchLine({ vouches: 0, trustedVouches: 0 })).toBeUndefined();
         expect(vouchLine({ vouches: 1, trustedVouches: 0 })).toBe(`Vouched for once`);
         expect(vouchLine({ vouches: 3, trustedVouches: 1 })).toBe(`Vouched for 3 times · 1 by issuers you trust`);
+    });
+});
+
+describe(`searchWords`, () => {
+    it(`asks by no words, the recent cards, until there are two letters, then by the words trimmed`, () => {
+        expect(searchWords(``)).toBe(``);
+        expect(searchWords(`  a `)).toBe(``);
+        expect(searchWords(` ad `)).toBe(`ad`);
+        expect(searchWords(`legal translation`)).toBe(`legal translation`);
     });
 });

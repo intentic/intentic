@@ -13187,10 +13187,17 @@
                     "languages": "Languages are up to 8 tags such as en or pt-BR, separated by commas.",
                     "other": "Something in the listing can't be saved as it is."
                 },
-                "noDescription": "Searchers see no description yet. Add one under Profile, so they know what to ask it."
+                "noDescription": "Searchers see no description yet. Add one under Profile, so they know what to ask it.",
+                "invite": {
+                    "title": "Let others find this sandbox",
+                    "line": "Listed, it shows up here for anyone looking to connect.",
+                    "noDescription": "Searchers see no description yet, so they don't know what to ask it.",
+                    "describe": "Write one"
+                }
             },
             "directory": {
                 "title": "In the directory",
+                "recent": "Recently listed",
                 "failed": "Couldn't search the directory",
                 "confirmed": "Checked",
                 "unconfirmed": "Unconfirmed",
@@ -13199,6 +13206,7 @@
                 "add": "Add",
                 "searching": "Searching the directory…",
                 "noMatch": "No listed sandbox matches “{query}”",
+                "noneListed": "No sandbox is listed in the directory yet.",
                 "dropped": "{count} card left out: its address contradicts it. | {count} cards left out: their addresses contradict them.",
                 "vouches": "Vouched for once | Vouched for {count} times",
                 "trusted": "{count} by issuers you trust",

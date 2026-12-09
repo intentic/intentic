@@ -13187,10 +13187,17 @@
                     "languages": "Les langues sont jusqu'à 8 codes comme en ou pt-BR, séparés par des virgules.",
                     "other": "Quelque chose dans l'inscription ne peut pas être enregistré tel quel."
                 },
-                "noDescription": "Les chercheurs ne voient pas encore de description. Ajoutez-en une dans Profil pour qu'ils sachent quoi lui demander."
+                "noDescription": "Les chercheurs ne voient pas encore de description. Ajoutez-en une dans Profil pour qu'ils sachent quoi lui demander.",
+                "invite": {
+                    "title": "Laisser les autres trouver cette sandbox",
+                    "line": "Inscrite, elle apparaît ici pour tous ceux qui cherchent des contacts.",
+                    "noDescription": "Les chercheurs ne voient pas encore de description et ne savent pas quoi lui demander.",
+                    "describe": "En écrire une"
+                }
             },
             "directory": {
                 "title": "Dans l'annuaire",
+                "recent": "Inscrites récemment",
                 "failed": "Impossible de chercher dans l'annuaire",
                 "confirmed": "Vérifiée",
                 "unconfirmed": "Non confirmée",
@@ -13199,6 +13206,7 @@
                 "add": "Ajouter",
                 "searching": "Recherche dans l'annuaire…",
                 "noMatch": "Aucune sandbox inscrite ne correspond à « {query} »",
+                "noneListed": "Aucune sandbox n'est encore inscrite à l'annuaire.",
                 "dropped": "{count} fiche écartée : son adresse la contredit. | {count} fiches écartées : leurs adresses les contredisent.",
                 "vouches": "Recommandée une fois | Recommandée {count} fois",
                 "trusted": "{count} par des émetteurs de confiance",

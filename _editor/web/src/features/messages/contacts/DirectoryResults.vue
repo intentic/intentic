@@ -6,13 +6,16 @@ import { useT } from "@intentic/ui/i18n";
 import { computed } from "vue";
 import { sandboxFace } from "../../../models/messages/sandboxFace";
 import DirectoryCardBody from "../../../parts/messages/DirectoryCardBody.vue";
-import { SEARCH_MIN, useDirectorySearch, vouchLine } from "../../../models/messages/directory";
+import { listingServed, useDirectorySearch, vouchLine } from "../../../models/messages/directory";
+import ListingInvite from "./ListingInvite.vue";
 
-// THE DIRECTORY'S CARDS for what the reader types in the add-contact pane (AddContact.vue), under their own sandboxes:
-// sandboxes that chose to be listed, found by name, description or keyword. The daemon checked every one at its own
-// address before it reached here; one whose address did not answer is shown unconfirmed, with why, and one it
-// contradicted is left out and only counted. Own domain and vouches are trust hints beside it. Add puts its address in
-// the pane's field, which opens the same request a typed address does: nothing is sent until the person sends it.
+// THE DIRECTORY'S CARDS in the add-contact pane (AddContact.vue), under the reader's own sandboxes: sandboxes that chose
+// to be listed. With nothing typed yet (or a single letter) the most recently listed ones, who there is to connect with
+// before the reader knows a name, headed by an invitation to list this sandbox too when it is not (ListingInvite.vue);
+// with words, the cards they find by name, description or keyword. The daemon checked every one at its own address
+// before it reached here; one whose address did not answer is shown unconfirmed, with why, and one it contradicted is
+// left out and only counted. Own domain and vouches are trust hints beside it. Add puts its address in the pane's
+// field, which opens the same request a typed address does: nothing is sent until the person sends it.
 
 const props = defineProps<{
     query: string;
@@ -22,7 +25,7 @@ const props = defineProps<{
 const emit = defineEmits<{ pick: [address: string]; open: [contact: string] }>();
 
 const t = useT();
-const { settled, results, searching, error } = useDirectorySearch(() => props.query);
+const { settled, browsing, results, searching, error } = useDirectorySearch(() => props.query);
 const failed = computed(() => (error.value === null ? undefined : noticeFrom(error.value, t(`sandbox.messages.directory.failed`))));
 const hits = computed(() => results.value?.hits ?? []);
 const dropped = computed(() => results.value?.dropped ?? 0);
@@ -32,10 +35,11 @@ const contactLine = (hit: S2sDirectoryHit): string | undefined =>
 </script>
 
 <template>
-    <RowGroup v-if="query.trim().length >= SEARCH_MIN" :label="t(`sandbox.messages.directory.title`)" data-directory>
+    <RowGroup :label="browsing ? t(`sandbox.messages.directory.recent`) : t(`sandbox.messages.directory.title`)" :data-directory="browsing ? `recent` : `search`">
         <template v-if="failed" #lead>
             <Notice :of="failed" />
         </template>
+        <ListingInvite v-if="browsing && manages && listingServed()" />
         <Row
             v-for="hit in hits"
             :key="hit.card.address"
@@ -81,7 +85,9 @@ const contactLine = (hit: S2sDirectoryHit): string | undefined =>
             </template>
         </Row>
         <RowNote v-if="searching && hits.length === 0" variant="empty">{{ t(`sandbox.messages.directory.searching`) }}</RowNote>
-        <RowNote v-else-if="results && hits.length === 0" variant="empty">{{ t(`sandbox.messages.directory.noMatch`, { query: settled }) }}</RowNote>
+        <RowNote v-else-if="results && hits.length === 0" variant="empty" data-directory-none>
+            {{ browsing ? t(`sandbox.messages.directory.noneListed`) : t(`sandbox.messages.directory.noMatch`, { query: settled }) }}
+        </RowNote>
         <RowNote v-if="dropped > 0" icon="exclamation-triangle" tone="warning" data-directory-dropped>{{ t(`sandbox.messages.directory.dropped`, { count: dropped }, dropped) }}</RowNote>
     </RowGroup>
 </template>

@@ -17,8 +17,10 @@ import { useMessagesApi } from "./messagesApi";
 
 // THE DIRECTORY as the editor draws it (contract: schemas/s2s-directory.ts): this sandbox's listing, whose words Settings ▸
 // Messages edits as its profile and whose switch it shows apart (features/sandbox/messages/identity/), and a search of it, which the add-contact pane
-// runs on what the reader types (features/messages/contacts/DirectoryResults.vue). Listing is off by default and a
-// maintainer's; a search is anyone's, and every hit was checked by the daemon at the card's own address first.
+// runs on what the reader types (features/messages/contacts/DirectoryResults.vue), and with nothing typed yet asks with
+// no words, which the platform answers with the most recently listed cards: who there is to connect with, before the
+// reader knows a name. Listing is off by default and a maintainer's; a search is anyone's, and every hit was checked by
+// the daemon at the card's own address first.
 
 /** Whether the daemon serves the listing: an older one leaves the section out. */
 export const listingServed = (): boolean => supportsRoute(`GET /s2s/me/listing`);
@@ -28,9 +30,15 @@ export const directoryServed = (): boolean => supportsRoute(`GET /s2s/directory`
 // While the directory has not answered an announce yet, the listing is read again when it does (the daemon's `directory`
 // push), or this often from a daemon that does not push it, so its state moves on by itself.
 const ANNOUNCING_REFRESH_MS = 5000;
-// A search waits for the typing to stop, and asks nothing for fewer letters than this.
+// A search waits for the typing to stop; fewer letters than this search by nothing, and browse the recent cards instead.
 const SEARCH_DEBOUNCE_MS = 300;
-export const SEARCH_MIN = 2;
+const SEARCH_MIN = 2;
+
+/** The words a search asks by: none (the directory's most recently listed cards) until there are enough to narrow it. */
+export const searchWords = (typed: string): string => {
+    const words = typed.trim();
+    return words.length < SEARCH_MIN ? `` : words;
+};
 
 /** This sandbox's listing and where it stands with the directory, read only by a maintainer, whom the daemon answers it to. */
 export const useListing = (enabled: MaybeRefOrGetter<boolean>) => {
@@ -45,13 +53,13 @@ export const useListing = (enabled: MaybeRefOrGetter<boolean>) => {
     return { loaded, view: computed(() => query.data.value) };
 };
 
-/** The directory's cards for what the reader typed, once they stop typing; nothing is asked for a word or two letters. */
+/** The directory's cards for what the reader typed, once they stop typing; for a letter or none, its most recently listed. */
 export const useDirectorySearch = (words: MaybeRefOrGetter<string>, enabled: MaybeRefOrGetter<boolean> = true) => {
     const api = useMessagesApi();
-    const settled = ref(toValue(words).trim());
+    const settled = ref(searchWords(toValue(words)));
     let timer: ReturnType<typeof setTimeout> | undefined;
     watch(
-        () => toValue(words).trim(),
+        () => searchWords(toValue(words)),
         (now) => {
             clearTimeout(timer);
             timer = setTimeout(() => {
@@ -60,16 +68,18 @@ export const useDirectorySearch = (words: MaybeRefOrGetter<string>, enabled: May
         },
     );
     onScopeDispose(() => clearTimeout(timer));
-    const asking = computed(() => toValue(enabled) && directoryServed() && settled.value.length >= SEARCH_MIN);
+    const asking = computed(() => toValue(enabled) && directoryServed());
     const { query } = useSandboxQuery({
         queryKey: computed(() => S2S_DIRECTORY.of(settled.value)),
-        queryFn: () => api.directory({ q: settled.value }),
+        queryFn: () => api.directory(settled.value === `` ? {} : { q: settled.value }),
         enabled: asking,
         staleTime: 30_000,
     });
     return {
-        /** The words the shown results answer, which trail the field by the debounce. */
+        /** The words the shown results answer, which trail the field by the debounce; empty while they are the recent cards. */
         settled,
+        /** Whether the shown results are the recent cards rather than a search's. */
+        browsing: computed(() => settled.value === ``),
         results: computed(() => (asking.value ? query.data.value : undefined)),
         searching: computed(() => asking.value && query.isFetching.value),
         error: computed(() => (asking.value ? query.error.value : null)),

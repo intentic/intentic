@@ -12487,10 +12487,17 @@
                     "languages": "Języki to do 8 kodów, np. en lub pt-BR, rozdzielonych przecinkami.",
                     "other": "Czegoś we wpisie nie da się zapisać w tej postaci."
                 },
-                "noDescription": "Szukający nie widzą jeszcze opisu. Dodaj go w Profilu, żeby wiedzieli, o co pytać."
+                "noDescription": "Szukający nie widzą jeszcze opisu. Dodaj go w Profilu, żeby wiedzieli, o co pytać.",
+                "invite": {
+                    "title": "Pozwól innym znaleźć ten sandbox",
+                    "line": "Wpisany pojawia się tutaj dla każdego, kto szuka kontaktów.",
+                    "noDescription": "Szukający nie widzą jeszcze opisu, więc nie wiedzą, o co pytać.",
+                    "describe": "Napisz go"
+                }
             },
             "directory": {
                 "title": "W katalogu",
+                "recent": "Ostatnio wpisane",
                 "failed": "Nie udało się przeszukać katalogu",
                 "confirmed": "Sprawdzony",
                 "unconfirmed": "Niepotwierdzony",
@@ -12499,6 +12506,7 @@
                 "add": "Dodaj",
                 "searching": "Przeszukiwanie katalogu…",
                 "noMatch": "Żaden wpisany sandbox nie pasuje do „{query}”",
+                "noneListed": "W katalogu nie ma jeszcze żadnego sandboxa.",
                 "dropped": "Pominięto {count} wizytówkę: jej adres jej przeczy. | Pominięto {count} wizytówki: ich adresy im przeczą. | Pominięto {count} wizytówek: ich adresy im przeczą.",
                 "vouches": "Poręczony raz | Poręczony {count} razy | Poręczony {count} razy",
                 "trusted": "{count} od zaufanych wystawców",

@@ -2,37 +2,20 @@
 import { InfoHint, Notice, Row, RowGroup, RowNote, StatusBadge } from "@intentic/ui";
 import { useT } from "@intentic/ui/i18n";
 import ToggleSwitch from "primevue/toggleswitch";
-import { computed, ref } from "vue";
+import { computed } from "vue";
 import { listingStateShown, listingStateWords } from "../../../../models/messages/directory";
-import { useListingPatch } from "./useListingPatch";
+import { useListedSwitch } from "./useListingPatch";
 
 // WHETHER STRANGERS CAN FIND THIS SANDBOX (contract: schemas/s2s-directory.ts): one switch that lists its profile in the
 // platform's directory, saved at the press, and a sentence saying what that means now. The state the switch cannot say
 // (announcing, hidden, refused, nowhere to list) is a badge beside it, and what a refused announce was told a toned line
 // under it. What the card says is the Profile's (ProfileCard); listed with no description, a line says so. Off by
-// default; a maintainer's, as the daemon floors the route.
+// default; a maintainer's, as the daemon floors the route. The add-contact pane offers the same switch to a sandbox
+// that is not listed (features/messages/contacts/ListingInvite.vue).
 
 const t = useT();
-const { view, busy, notice, save } = useListingPatch();
+const { view, busy, notice, listed, setListed } = useListedSwitch();
 const state = computed(() => (view.value === undefined ? undefined : listingStateWords(view.value)));
-
-// The switch moves at the press and stays there while the save is in flight, then shows what the daemon answered.
-const pending = ref<boolean>();
-const listed = computed(() => pending.value ?? view.value?.listing.listed ?? false);
-const setListed = async (on: boolean): Promise<void> => {
-    if (busy.value !== undefined) {
-        return;
-    }
-    pending.value = on;
-    await save(
-        `listed`,
-        (draft) => {
-            draft.listed = on;
-        },
-        t(`sandbox.messages.listing.saveFailed`),
-    );
-    pending.value = undefined;
-};
 const wordless = computed(() => view.value?.listing.listed === true && view.value.listing.description.trim() === ``);
 </script>
 

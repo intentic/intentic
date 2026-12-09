@@ -17,9 +17,10 @@ import RequestComposer from "./RequestComposer.vue";
 // one of the reader's own sandboxes by name (listed under it, each a press from being a contact, with nothing to wait
 // for) or takes someone else's address, which opens a request to it right there, written as the first message to them.
 // An address that already is a contact offers its conversation instead, and one of the reader's own sandboxes is found
-// in the list rather than sent a request it does not need. Words that are no address also search the platform's directory
-// (DirectoryResults.vue), below the reader's own sandboxes; a card's Add puts its address in the field, which opens the
-// same request box, so a person still writes and sends it. Done opens the conversation with the new contact.
+// in the list rather than sent a request it does not need. Below the reader's own sandboxes is the platform's directory
+// (DirectoryResults.vue): its most recently listed sandboxes as the pane opens, with an invitation to list this one too,
+// and what the words find once they are no address; a card's Add puts its address in the field, which opens the same
+// request box, so a person still writes and sends it. Done opens the conversation with the new contact.
 
 const props = defineProps<{
     /** The reader may add by address: a maintainer, as the daemon floors the handshake. */

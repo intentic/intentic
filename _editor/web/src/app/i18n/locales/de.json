@@ -13187,10 +13187,17 @@
                     "languages": "Sprachen sind bis zu 8 Kürzel wie en oder pt-BR, durch Kommas getrennt.",
                     "other": "Etwas im Eintrag kann so nicht gespeichert werden."
                 },
-                "noDescription": "Suchende sehen noch keine Beschreibung. Füge unter Profil eine hinzu, damit sie wissen, was sie fragen können."
+                "noDescription": "Suchende sehen noch keine Beschreibung. Füge unter Profil eine hinzu, damit sie wissen, was sie fragen können.",
+                "invite": {
+                    "title": "Diese Sandbox auffindbar machen",
+                    "line": "Eingetragen erscheint sie hier für alle, die Kontakte suchen.",
+                    "noDescription": "Suchende sehen noch keine Beschreibung und wissen nicht, was sie fragen können.",
+                    "describe": "Eine schreiben"
+                }
             },
             "directory": {
                 "title": "Im Verzeichnis",
+                "recent": "Zuletzt eingetragen",
                 "failed": "Verzeichnis konnte nicht durchsucht werden",
                 "confirmed": "Geprüft",
                 "unconfirmed": "Unbestätigt",
@@ -13199,6 +13206,7 @@
                 "add": "Hinzufügen",
                 "searching": "Verzeichnis wird durchsucht…",
                 "noMatch": "Keine eingetragene Sandbox passt zu „{query}“",
+                "noneListed": "Im Verzeichnis ist noch keine Sandbox eingetragen.",
                 "dropped": "{count} Karte ausgelassen: Ihre Adresse widerspricht ihr. | {count} Karten ausgelassen: Ihre Adressen widersprechen ihnen.",
                 "vouches": "Einmal bestätigt | {count}-mal bestätigt",
                 "trusted": "{count} von Ausstellern, denen du vertraust",
