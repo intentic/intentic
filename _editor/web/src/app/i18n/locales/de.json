@@ -3384,14 +3384,16 @@
         "hostAccess": {
             "title": "Zugriff",
             "agents": "Agenten",
-            "agentsHint": "Volle Kontrolle erlaubt Agenten hier alles: Befehle ausführen, auch als Administrator, Dateien ändern und löschen, Bildschirm, Maus und Tastatur nutzen, Programme starten, die diese Sandbox sendet, und ihre Sandboxes verwalten. Beobachten erlaubt nur, den Bildschirm zu sehen und Dateien zu lesen. Unter Erweitert lässt sich jedes einzeln setzen.",
-            "room": "Ton, Mikrofon und Kameras",
+            "agentsHint": "Was die Agenten dieser Sandbox auf diesem Computer tun dürfen. Volle Kontrolle und Beobachten setzen jeweils alle Schalter auf einmal; unter Erweitert lässt sich jeder einzeln setzen.",
+            "fullNote": "Alles, wie auf einem eigenen Computer.",
+            "observeNote": "Sieht den Bildschirm und liest Dateien.",
+            "custom": "Eigene",
+            "customNote": "Schalter für Schalter, unter Erweitert.",
+            "customNoteBelow": "Schalter für Schalter, unten.",
+            "room": "Ton und Kameras",
             "roomHint": "Die Sandbox hört, was dieser Computer abspielt, und sein Mikrofon, und sieht durch seine Kameras, nur während ein Agent zuhört oder hinsieht. Der Computer zeigt es an, und jede Sitzung steht im Audit-Log.",
-            "people": "Personen aus dem Editor zugreifen lassen",
+            "people": "Personen im Editor",
             "peopleHint": "Eine Person im Editor dieser Sandbox, nie ein Agent, sieht den Bildschirm dieses Computers live, nutzt Maus und Tastatur und öffnet dort Terminals.",
-            "only": "Nur: {list}",
-            "allBut": "Alles außer: {list}",
-            "heldTo": "Nur in {folders}",
             "homeFolder": "Dein Home-Ordner",
             "short": {
                 "remoteView": "Den Bildschirm sehen",
@@ -13953,7 +13955,8 @@
                 "projectsNote": "Deine anderen Sandboxen melden hier die Probleme, die sie in {projects} sehen.",
                 "fleetTitle": "Erstellt Sandboxes",
                 "fleetYours": "In deinem Konto",
-                "fleetOwner": "Im Konto des Inhabers"
+                "fleetOwner": "Im Konto des Inhabers",
+                "admin": "Als Administrator ausführen"
             }
         },
         "explainers": {

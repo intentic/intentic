@@ -1,26 +1,29 @@
-<!-- A connected computer's access as three answers (model/hostAccess.ts): what its agents may do, Observe or Full
-     control; whether the sandbox may hear and see its room; whether a person in the editor may reach in. Simple draws
-     only those, and says under one what a hand-tuned mix of its switches allows. Advanced, the same Simple | Advanced
-     pair a Tools section carries, draws every switch under the answer it belongs to, with the folders the agents are
-     held to and the guardrails' answers for this computer, which save on their own. -->
+<!-- A connected computer's access as three answers (model/hostAccess.ts), each under a heading of its own: what its
+     agents may do, as a posture (HostPosture.vue); whether the sandbox may hear and see its room; whether a person in the
+     editor may reach in. In Simple each answer has what it grants under it as chips (HostGrantChips.vue), lit or dim, so
+     a press shows its consequence where it is made. Advanced, the Simple | Advanced pill a Tools section carries, draws
+     every switch under its answer instead, by the same glyph, with the folders the agents are held to and the
+     guardrails' answers for this computer, which save on their own. -->
 <script setup lang="ts">
 import type { CapabilityCatalogEntry } from "@intentic/capability-catalog";
 import type { CapabilityField } from "@intentic/extension-manifest";
 import type { CapabilitySummary } from "@intentic/sandbox-contract/schemas/capabilities";
-import { SegmentedControl, Section, ui } from "@intentic/ui";
-import { formatList } from "@intentic/ui/format";
+import { Section, ui } from "@intentic/ui";
 import { useT } from "@intentic/ui/i18n";
 import ToggleSwitch from "primevue/toggleswitch";
-import { computed, ref } from "vue";
+import { computed, ref, useId } from "vue";
 import { inlineField } from "../../../../models/capabilities/form";
+import { deviceSwitchGlyph } from "../../../../models/sandbox/devices/deviceSwitches";
 import CapabilityFieldRow from "../../../../parts/capabilities/CapabilityFieldRow.vue";
 import FieldHint from "../../../../parts/capabilities/FieldHint.vue";
 import DetailSwitch from "../../../../parts/sandbox/DetailSwitch.vue";
 import { useDetailLevel } from "../../../../parts/sandbox/detailLevel";
 import GuardrailItemPicker from "../../../../parts/sandbox/GuardrailItemPicker.vue";
 import type { CapabilityForm } from "../../capabilityForm";
-import { type HostAccessGroup, hostAccessGroups, mixOf, rootsLine } from "../../model/hostAccess";
+import { type HostAccessGroup, hostAccessGroups, rootsLine } from "../../model/hostAccess";
 import { matchHostPreset } from "../../model/previews";
+import HostGrantChips from "./HostGrantChips.vue";
+import HostPosture from "./HostPosture.vue";
 
 const t = useT();
 
@@ -38,9 +41,13 @@ const level = useDetailLevel(`computer-access`);
 const advanced = computed(() => level.value === `advanced`);
 
 const layout = computed(() => hostAccessGroups(form.mainFields(entry), values));
-const preset = computed(() => matchHostPreset(values) ?? ``);
+const preset = computed({
+    get: () => matchHostPreset(values) ?? ``,
+    set: (key: string) => applyHostPreset(key),
+});
+const headId = useId();
 
-// The room's and the people's one switch sets all of theirs; it reads on while any of them is, its line saying which.
+// The room's and the people's one switch sets all of theirs; it reads on while any of them is, the chips saying which.
 const setGroup = (group: HostAccessGroup, on: boolean): void => {
     for (const field of group.switches) {
         values[field.key] = on ? `on` : `off`;
@@ -49,22 +56,17 @@ const setGroup = (group: HostAccessGroup, on: boolean): void => {
 
 // The answer's heading says who acts, so a people's switch drops the "Let people" its catalog label opens with.
 const PEOPLE = new Set([`remoteView`, `remoteControl`, `remoteTerminal`]);
-const shown = (field: CapabilityField): CapabilityField =>
-    PEOPLE.has(field.key) ? { ...field, label: t(`capabilities.hostAccess.short.${field.key}`) } : field;
-
-// What a hand-tuned mix allows, said under its answer in Simple, where its switches are not drawn.
-const mixLine = (group: HostAccessGroup): string | undefined => {
-    const mix = mixOf(group, values);
-    return mix === undefined
-        ? undefined
-        : t(`capabilities.hostAccess.${mix.kind}`, { list: formatList(mix.fields.map((field) => shown(field).label)) });
+const labelOf = (field: CapabilityField): string => (PEOPLE.has(field.key) ? t(`capabilities.hostAccess.short.${field.key}`) : field.label);
+const isOn = (field: CapabilityField): boolean => values[field.key] === `on`;
+const flip = (field: CapabilityField, on: boolean): void => {
+    values[field.key] = on ? `on` : `off`;
+    onFieldInput(field);
 };
-const heldTo = computed(() => rootsLine(values[`roots`]));
 
 // The folder list reads as one line ("Your home folder"), its box drawn only once pressed or while it holds a problem.
 const rootsOpen = ref(false);
 const rootsShown = (field: CapabilityField): boolean => rootsOpen.value || fieldAlarm(field) !== undefined;
-const rootsValue = computed(() => heldTo.value ?? t(`capabilities.hostAccess.homeFolder`));
+const rootsValue = computed(() => rootsLine(values[`roots`]) ?? t(`capabilities.hostAccess.homeFolder`));
 
 const adminOn = computed(() => values[`admin`] === `on`);
 </script>
@@ -72,37 +74,47 @@ const adminOn = computed(() => values[`admin`] === `on`);
 <template>
     <Section :label="t(`capabilities.hostAccess.title`)" data-host-access>
         <template #actions><DetailSwitch v-model="level" :label="t(`capabilities.hostAccess.title`)" /></template>
-        <div :class="[`flex flex-col`, advanced ? `gap-6` : `gap-4`]">
-            <div v-for="group in layout.groups" :key="group.key" class="flex flex-col gap-3" :data-host-access-group="group.key">
-                <!-- The answer: a posture for the agents, one switch for the room and one for the people. -->
+        <div class="flex flex-col divide-y divide-line">
+            <section
+                v-for="group in layout.groups"
+                :key="group.key"
+                class="flex flex-col gap-3 py-5 first:pt-1 last:pb-1"
+                :aria-labelledby="`${headId}-${group.key}`"
+                :data-host-access-group="group.key"
+            >
+                <!-- The answer's heading; the room's and the people's carry their one switch on the same line. -->
                 <div class="flex items-center justify-between gap-4">
-                    <span class="min-w-0">
-                        <span class="ui-field-label">{{ t(`capabilities.hostAccess.${group.key}`) }}</span>
+                    <h4 :id="`${headId}-${group.key}`" class="min-w-0 text-sm font-medium text-content">
+                        {{ t(`capabilities.hostAccess.${group.key}`) }}
                         <FieldHint :label="t(`capabilities.hostAccess.${group.key}`)" :text="t(`capabilities.hostAccess.${group.key}Hint`)" />
-                    </span>
-                    <SegmentedControl
-                        v-if="group.key === `agents`"
-                        class="shrink-0"
-                        :model-value="preset"
-                        :options="hostPresetOptions"
-                        @update:model-value="applyHostPreset"
-                    />
+                    </h4>
                     <ToggleSwitch
-                        v-else
+                        v-if="group.key !== `agents`"
                         class="ui-switch-sm shrink-0"
                         :model-value="group.answer !== `none`"
                         :aria-label="t(`capabilities.hostAccess.${group.key}`)"
                         @update:model-value="(on: boolean) => setGroup(group, on)"
                     />
                 </div>
-                <template v-if="!advanced">
-                    <p v-if="mixLine(group)" class="-mt-2 text-2xs text-subtle">{{ mixLine(group) }}</p>
-                    <p v-if="group.key === `agents` && heldTo" class="-mt-2 text-2xs text-subtle">
-                        {{ t(`capabilities.hostAccess.heldTo`, { folders: heldTo }) }}
-                    </p>
-                </template>
-                <!-- Advanced: each switch under its answer. -->
-                <div v-else class="flex flex-col gap-3 pl-4">
+                <HostPosture
+                    v-if="group.key === `agents`"
+                    v-model="preset"
+                    :options="hostPresetOptions"
+                    :labelled-by="`${headId}-${group.key}`"
+                    :advanced="advanced"
+                    @custom="level = `advanced`"
+                />
+
+                <!-- Simple: what the answer grants, lit or dim. -->
+                <HostGrantChips
+                    v-if="!advanced"
+                    :switches="group.switches"
+                    :values="values"
+                    :where="group.key === `agents` ? rootsValue : undefined"
+                />
+
+                <!-- Advanced: each switch by the same glyph, with what qualifies it under it. -->
+                <div v-else class="flex flex-col gap-2.5">
                     <template v-for="field in group.fields" :key="field.key">
                         <template v-if="field.key === `roots`">
                             <CapabilityFieldRow
@@ -116,8 +128,9 @@ const adminOn = computed(() => values[`admin`] === `on`);
                                 @pasted="onFieldPaste(field, $event)"
                                 @left="finishField(field)"
                             />
-                            <div v-else class="flex items-center justify-between gap-4">
-                                <span class="ui-field-label min-w-0">{{ field.label }}</span>
+                            <div v-else class="flex items-center gap-3">
+                                <Icon name="folder" class="shrink-0 text-sm text-subtle" />
+                                <span class="min-w-0 flex-1 text-sm text-content">{{ field.label }}</span>
                                 <button
                                     type="button"
                                     :class="ui.textButton({ tone: `quiet` }, `min-w-0 truncate`)"
@@ -128,25 +141,33 @@ const adminOn = computed(() => values[`admin`] === `on`);
                                 </button>
                             </div>
                         </template>
-                        <CapabilityFieldRow
-                            v-else
-                            :field="shown(field)"
-                            :values="values"
-                            :inline="inlineField(field)"
-                            :alarm="fieldAlarm(field)"
-                            :quiet="fieldQuiet(field)"
-                            @edited="onFieldInput(field)"
-                            @left="finishField(field)"
-                        />
+                        <label v-else-if="field.boolean" class="flex items-center gap-3" :data-switch="field.key">
+                            <Icon
+                                :name="deviceSwitchGlyph(field.key)"
+                                class="shrink-0 text-sm"
+                                :class="isOn(field) ? `text-accent` : `text-subtle`"
+                            />
+                            <span class="min-w-0 flex-1 text-sm text-content">
+                                {{ labelOf(field) }}
+                                <FieldHint v-if="field.hint" :label="labelOf(field)" :text="field.hint" />
+                            </span>
+                            <ToggleSwitch
+                                class="ui-switch-sm shrink-0"
+                                :model-value="isOn(field)"
+                                :aria-label="labelOf(field)"
+                                @update:model-value="(on: boolean) => flip(field, on)"
+                            />
+                        </label>
                         <!-- What a command here answers (ask, allow, refuse), under the switch that lets commands run at all. -->
-                        <div v-if="field.key === `shell` && editing" class="flex flex-col gap-1 pl-4">
+                        <div v-if="field.key === `shell` && editing" class="flex flex-col gap-1 pl-7">
                             <div class="flex flex-wrap items-center justify-between gap-x-4 gap-y-1">
-                                <span class="ui-field-label min-w-0">{{ t(`capabilities.deviceGuardrails.commands`) }}</span>
+                                <span class="min-w-0 text-xs text-muted">{{ t(`capabilities.deviceGuardrails.commands`) }}</span>
                                 <GuardrailItemPicker
                                     use-case="devices.commands"
                                     :item="editing.id"
                                     :from="t(`capabilities.deviceGuardrails.allComputers`)"
                                     :label="t(`capabilities.deviceGuardrails.commands`)"
+                                    variant="ghost"
                                 />
                             </div>
                             <p class="text-2xs text-subtle">{{ t(`capabilities.deviceGuardrails.note`) }}</p>
@@ -154,23 +175,25 @@ const adminOn = computed(() => values[`admin`] === `on`);
                         <!-- Only while the switch is on: with it off, no run as administrator happens here to answer. -->
                         <div
                             v-if="field.key === `admin` && editing && adminOn"
-                            class="flex flex-wrap items-center justify-between gap-x-4 gap-y-1 pl-4"
+                            class="flex flex-wrap items-center justify-between gap-x-4 gap-y-1 pl-7"
                         >
-                            <span class="ui-field-label min-w-0">{{ t(`capabilities.deviceGuardrails.admin`) }}</span>
+                            <span class="min-w-0 text-xs text-muted">{{ t(`capabilities.deviceGuardrails.admin`) }}</span>
                             <GuardrailItemPicker
                                 use-case="devices.admin"
                                 :item="editing.id"
                                 :from="t(`capabilities.deviceGuardrails.allComputers`)"
                                 :label="t(`capabilities.deviceGuardrails.admin`)"
+                                variant="ghost"
                             />
                         </div>
                     </template>
                 </div>
-            </div>
+            </section>
             <!-- A switch no group names yet, drawn rather than lost. -->
             <CapabilityFieldRow
                 v-for="field in layout.rest"
                 :key="field.key"
+                class="py-3"
                 :field="field"
                 :values="values"
                 :inline="inlineField(field)"

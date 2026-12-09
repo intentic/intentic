@@ -3384,14 +3384,16 @@
         "hostAccess": {
             "title": "Acceso",
             "agents": "Agentes",
-            "agentsHint": "Control total deja a los agentes hacer de todo aquí: ejecutar comandos, también como administrador, cambiar y borrar archivos, usar la pantalla, el ratón y el teclado, ejecutar programas que envíe este sandbox y gestionar sus sandboxes. Observar solo les deja ver la pantalla y leer archivos. En Avanzado se fija cada uno por separado.",
-            "room": "Sonido, micrófono y cámaras",
+            "agentsHint": "Lo que los agentes de este sandbox pueden hacer en este ordenador. Control total y Observar fijan cada uno todos los interruptores a la vez; en Avanzado se fijan uno a uno.",
+            "fullNote": "Todo, como en un ordenador propio.",
+            "observeNote": "Ve la pantalla y lee archivos.",
+            "custom": "Personalizado",
+            "customNote": "Interruptor a interruptor, en Avanzado.",
+            "customNoteBelow": "Interruptor a interruptor, abajo.",
+            "room": "Sonido y cámaras",
             "roomHint": "El sandbox oye lo que reproduce este ordenador y su micrófono, y ve por sus cámaras, solo mientras un agente escucha o mira. El ordenador lo muestra, y cada sesión queda en el registro de auditoría.",
-            "people": "Dejar que otras personas entren desde el editor",
+            "people": "Personas en el editor",
             "peopleHint": "Una persona en el editor de este sandbox, nunca un agente, ve la pantalla de este ordenador en directo, usa su ratón y teclado y abre terminales en él.",
-            "only": "Solo: {list}",
-            "allBut": "Todo menos: {list}",
-            "heldTo": "Solo en {folders}",
             "homeFolder": "Tu carpeta personal",
             "short": {
                 "remoteView": "Ver la pantalla",
@@ -13953,7 +13955,8 @@
                 "projectsNote": "Tus otros sandboxes informan aquí los problemas que ven en {projects}.",
                 "fleetTitle": "Crea sandboxes",
                 "fleetYours": "En tu cuenta",
-                "fleetOwner": "En la cuenta de su dueño"
+                "fleetOwner": "En la cuenta de su dueño",
+                "admin": "Como administrador"
             }
         },
         "explainers": {

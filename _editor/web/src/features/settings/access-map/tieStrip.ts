@@ -1,5 +1,6 @@
 import { REACH_DEVICE_GRANTS, type ReachDeviceGrant } from "@intentic/sandbox-contract/schemas/sandbox-reach";
 import type { IconName } from "@intentic/ui/icons";
+import { deviceSwitchGlyph } from "../../../models/sandbox/devices/deviceSwitches";
 import type { GraphEdge } from "./accountGraph";
 
 // WHAT ONE TIE LETS ITS HOLDER DO, AS A ROW OF GLYPHS. Drawn where the tie lands (on the computer, the server or the
@@ -45,27 +46,6 @@ export interface TieStrip {
     readonly yours: boolean;
 }
 
-// Partial, so a switch the contract gains before it has a glyph here is still drawn, as a plug, in its place.
-const DEVICE_GLYPHS = {
-    shell: `terminal`,
-    write: `pencil`,
-    screen: `screen`,
-    control: `pointer`,
-    sandboxes: `boxes`,
-    destructive: `trash`,
-    programs: `play`,
-    // The glyphs the computer's Sound section draws its sources with (models/sandbox/audio/hearing.ts).
-    hearOutput: `volume-up`,
-    hearMic: `microphone`,
-    // A camera the computer lends (schemas/device-camera.ts).
-    seeCamera: `camera`,
-    remoteView: `eye`,
-    remoteControl: `pointer`,
-    remoteTerminal: `terminal`,
-} as const satisfies Partial<Record<ReachDeviceGrant, IconName>>;
-const hasGlyph = (grant: string): grant is keyof typeof DEVICE_GLYPHS => Object.hasOwn(DEVICE_GLYPHS, grant);
-const glyphOf = (grant: string): IconName => (hasGlyph(grant) ? DEVICE_GLYPHS[grant] : `plug`);
-
 const PEOPLE: ReadonlySet<ReachDeviceGrant> = new Set([`remoteView`, `remoteControl`, `remoteTerminal`]);
 const KNOWN: ReadonlySet<string> = new Set(REACH_DEVICE_GRANTS);
 
@@ -75,7 +55,7 @@ const LINK_SLOTS: readonly LinkSlot[] = [`tasks`, `records`, `operate`, `approve
 
 const deviceGroups = (grants: readonly string[]): StripGroup[] => {
     const on = new Set(grants);
-    const slot = (grant: ReachDeviceGrant): StripSlot => ({ key: grant, icon: glyphOf(grant), on: on.has(grant) });
+    const slot = (grant: ReachDeviceGrant): StripSlot => ({ key: grant, icon: deviceSwitchGlyph(grant), on: on.has(grant) });
     // A switch a newer daemon added has no glyph here yet: it is still said, after the ones this build knows.
     const unknown = grants.filter((grant) => !KNOWN.has(grant)).map((grant): StripSlot => ({ key: grant, icon: `plug`, on: true }));
     return [
@@ -107,7 +87,12 @@ export const stripOf = (edge: GraphEdge): TieStrip | undefined => {
         case `device`:
             return { ...base, groups: deviceGroups(edge.grants ?? []), names: [], admin: false };
         case `server`:
-            return { ...base, groups: [], names: edge.user === undefined ? [] : [{ key: `user`, icon: `user`, name: edge.user }], admin: edge.admin === true };
+            return {
+                ...base,
+                groups: [],
+                names: edge.user === undefined ? [] : [{ key: `user`, icon: `user`, name: edge.user }],
+                admin: edge.admin === true,
+            };
         case `link`:
             return { ...base, ...linkStrip(edge), admin: false };
         default:

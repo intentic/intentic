@@ -1,9 +1,7 @@
 import { coreFields } from "@intentic/capability-catalog";
-import { hostAccessGroups, mixOf, rootsLine } from "./hostAccess";
+import { hostAccessGroups, rootsLine } from "./hostAccess";
 
 /* A computer's switches under the three answers its form draws. */
-
-const words = (mix: ReturnType<typeof mixOf>) => (mix === undefined ? undefined : { kind: mix.kind, labels: mix.fields.map((field) => field.label) });
 
 const group = (key: string, values: Readonly<Record<string, string>>) => {
     const found = hostAccessGroups(coreFields(`device`), values).groups.find((candidate) => candidate.key === key);
@@ -25,17 +23,6 @@ test(`answers all, none or some for a group's switches, a folder list not being 
     expect(group(`room`, {}).answer).toBe(`none`);
     expect(group(`room`, { hearMic: `on` }).answer).toBe(`some`);
     expect(group(`agents`, {}).switches.map((field) => field.key)).not.toContain(`roots`);
-});
-
-test(`says a mix in the fewer words: what is on, or what is off`, () => {
-    expect(words(mixOf(group(`room`, { hearMic: `on` }), { hearMic: `on` }))).toEqual({ kind: `only`, labels: [`Hear its microphone`] });
-    // A computer set to the old Full control, before deleting, administrator runs and programs joined it.
-    const old = { shell: `on`, write: `on`, screen: `on`, control: `on`, sandboxes: `on` };
-    expect(words(mixOf(group(`agents`, old), old))).toEqual({
-        kind: `allBut`,
-        labels: [`Run destructive commands`, `Run commands as administrator`, `Run programs this sandbox sends`],
-    });
-    expect(mixOf(group(`people`, {}), {})).toBeUndefined();
 });
 
 test(`keeps a field no group names, in its own order`, () => {

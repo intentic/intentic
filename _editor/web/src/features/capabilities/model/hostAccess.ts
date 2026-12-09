@@ -2,8 +2,9 @@ import type { CapabilityField } from "@intentic/extension-manifest";
 
 // A connected computer's access as three answers, the way a reader decides it: what its agents may do (Observe or Full
 // control, since a computer connected here is most often one the sandbox works on as its own), whether the sandbox may
-// hear and see its room, and whether a person in the editor may reach in. Simple draws those three; Advanced draws every
-// switch under the answer it belongs to. The fourteen switches read as one flat list before (2026-12-09).
+// hear and see its room, and whether a person in the editor may reach in. Simple draws those three answers with what
+// each grants lit beneath it; Advanced draws every switch under its answer. The fourteen switches read as one flat list
+// before (2026-12-09).
 
 export type HostAccessGroupKey = `agents` | `room` | `people`;
 
@@ -49,24 +50,6 @@ export const hostAccessGroups = (fields: readonly CapabilityField[], values: Rea
     }).filter((group) => group.fields.length > 0);
     const grouped = new Set(GROUPS.flatMap((group) => group.keys));
     return { groups, rest: fields.filter((field) => !grouped.has(field.key)) };
-};
-
-export interface GroupMix {
-    readonly kind: `only` | `allBut`;
-    readonly fields: readonly CapabilityField[];
-}
-
-/**
- * What a mixed group allows, in the fewer words: the switches that are on ("Only …") when they are fewer, else the ones
- * that are off ("All but …"). Undefined when the group is all on or all off, which its one control already says.
- */
-export const mixOf = (group: HostAccessGroup, values: Readonly<Record<string, string>>): GroupMix | undefined => {
-    if (group.answer !== `some`) {
-        return undefined;
-    }
-    const on = group.switches.filter((field) => values[field.key] === `on`);
-    const off = group.switches.filter((field) => values[field.key] !== `on`);
-    return on.length <= off.length ? { kind: `only`, fields: on } : { kind: `allBut`, fields: off };
 };
 
 /** The folders a computer's agents are held to, as one line: undefined when none is named (the home folder). */

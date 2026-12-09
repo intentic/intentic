@@ -3384,14 +3384,16 @@
         "hostAccess": {
             "title": "Accès",
             "agents": "Agents",
-            "agentsHint": "Contrôle total laisse les agents tout faire ici : exécuter des commandes, aussi en administrateur, modifier et supprimer des fichiers, utiliser l'écran, la souris et le clavier, lancer les programmes envoyés par ce sandbox et gérer ses sandboxes. Observer ne leur laisse que voir l'écran et lire des fichiers. Avancé règle chacun séparément.",
-            "room": "Son, micro et caméras",
+            "agentsHint": "Ce que les agents de ce sandbox peuvent faire sur cet ordinateur. Contrôle total et Observer règlent chacun tous les interrupteurs d'un coup ; Avancé les règle un par un.",
+            "fullNote": "Tout, comme sur un ordinateur à lui.",
+            "observeNote": "Voit l'écran et lit les fichiers.",
+            "custom": "Personnalisé",
+            "customNote": "Interrupteur par interrupteur, dans Avancé.",
+            "customNoteBelow": "Interrupteur par interrupteur, ci-dessous.",
+            "room": "Son et caméras",
             "roomHint": "Le sandbox entend ce que joue cet ordinateur et son micro, et voit par ses caméras, seulement pendant qu'un agent écoute ou regarde. L'ordinateur l'indique, et chaque session figure dans le journal d'audit.",
-            "people": "Laisser des personnes y accéder depuis l'éditeur",
+            "people": "Personnes dans l'éditeur",
             "peopleHint": "Une personne dans l'éditeur de ce sandbox, jamais un agent, voit l'écran de cet ordinateur en direct, utilise sa souris et son clavier et y ouvre des terminaux.",
-            "only": "Seulement : {list}",
-            "allBut": "Tout sauf : {list}",
-            "heldTo": "Seulement dans {folders}",
             "homeFolder": "Ton dossier personnel",
             "short": {
                 "remoteView": "Voir l'écran",
@@ -13953,7 +13955,8 @@
                 "projectsNote": "Vos autres sandboxes signalent ici les problèmes qu'ils voient dans {projects}.",
                 "fleetTitle": "Crée des sandboxes",
                 "fleetYours": "Sur votre compte",
-                "fleetOwner": "Sur le compte du propriétaire"
+                "fleetOwner": "Sur le compte du propriétaire",
+                "admin": "En administrateur"
             }
         },
         "explainers": {

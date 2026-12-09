@@ -3384,14 +3384,16 @@
         "hostAccess": {
             "title": "Access",
             "agents": "Agents",
-            "agentsHint": "Full control lets agents do everything here: run commands, as administrator too, change and delete files, use the screen, mouse and keyboard, run programs this sandbox sends and manage its sandboxes. Observe lets them only see the screen and read files. Advanced sets each on its own.",
-            "room": "Sound, microphone and cameras",
+            "agentsHint": "What this sandbox's agents may do on this computer. Full control and Observe each set every switch at once; Advanced sets them one by one.",
+            "fullNote": "Everything, as on a computer of its own.",
+            "observeNote": "Sees the screen and reads files.",
+            "custom": "Custom",
+            "customNote": "Switch by switch, in Advanced.",
+            "customNoteBelow": "Switch by switch, below.",
+            "room": "Sound and cameras",
             "roomHint": "The sandbox hears what this computer plays and its microphone, and sees through its cameras, only while an agent listens or looks. The computer shows it, and each session is in the audit log.",
-            "people": "Let people reach it from the editor",
+            "people": "People in the editor",
             "peopleHint": "A person in this sandbox's editor, never an agent, sees this computer's screen live, uses its mouse and keyboard, and opens terminals on it.",
-            "only": "Only: {list}",
-            "allBut": "All but: {list}",
-            "heldTo": "Only in {folders}",
             "homeFolder": "Your home folder",
             "short": {
                 "remoteView": "See the screen",
@@ -13953,7 +13955,8 @@
                 "projectsNote": "Your other sandboxes report the problems they see in {projects} here.",
                 "fleetTitle": "Makes sandboxes",
                 "fleetYours": "On your account",
-                "fleetOwner": "On its owner's account"
+                "fleetOwner": "On its owner's account",
+                "admin": "Run as administrator"
             }
         },
         "explainers": {

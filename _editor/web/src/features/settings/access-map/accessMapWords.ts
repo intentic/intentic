@@ -2,6 +2,7 @@ import type { MemberTier } from "@intentic/sandbox-contract/schemas/shared";
 import { timeAgo } from "@intentic/ui/format";
 import { t } from "@intentic/ui/i18n";
 import type { AccountGraph, Exposure, GraphEdge, GraphMachine, GraphSandbox, ReadState } from "./accountGraph";
+import { deviceSwitchWord } from "../../../models/sandbox/devices/deviceSwitches";
 import type { Tie } from "./ties";
 import type { StripGroupKey, StripName } from "./tieStrip";
 
@@ -43,7 +44,9 @@ export const readWords = (state: ReadState | undefined, readAt: number | undefin
         case `asleep`:
             return readAt === undefined ? t(`settings.accessMap.state.asleep`) : t(`settings.accessMap.state.asleepAsOf`, { ago: ago(readAt, now) });
         case `unreachable`:
-            return readAt === undefined ? t(`settings.accessMap.state.unreachable`) : t(`settings.accessMap.state.unreachableAsOf`, { ago: ago(readAt, now) });
+            return readAt === undefined
+                ? t(`settings.accessMap.state.unreachable`)
+                : t(`settings.accessMap.state.unreachableAsOf`, { ago: ago(readAt, now) });
         case `signin`:
             return t(`settings.accessMap.state.signin`);
         case `old`:
@@ -61,7 +64,9 @@ export const readWords = (state: ReadState | undefined, readAt: number | undefin
 
 /** A sandbox's second line on its card: the reader's tier where it is not theirs, and the organisation it is held to. */
 export const sandboxLine = (sandbox: GraphSandbox): string =>
-    [sandbox.standing === `shared` ? tierWord(sandbox.tier) : undefined, sandbox.org?.name].filter((part) => part !== undefined && part !== ``).join(` · `);
+    [sandbox.standing === `shared` ? tierWord(sandbox.tier) : undefined, sandbox.org?.name]
+        .filter((part) => part !== undefined && part !== ``)
+        .join(` · `);
 
 // Each switch's words, as a call so the language is read when it is said and the key stays where the checks can find it.
 const GRANT_WORDS = {
@@ -109,7 +114,12 @@ const termWords = (edge: GraphEdge): string[] => {
 const tieDetails = (edge: GraphEdge): string[] => {
     switch (edge.kind) {
         case `link`: {
-            const answer = edge.answer === `revoked` ? t(`settings.accessMap.answer.revoked`) : edge.answer === `silent` ? t(`settings.accessMap.answer.silent`) : undefined;
+            const answer =
+                edge.answer === `revoked`
+                    ? t(`settings.accessMap.answer.revoked`)
+                    : edge.answer === `silent`
+                      ? t(`settings.accessMap.answer.silent`)
+                      : undefined;
             return [...termWords(edge), ...(answer === undefined ? [] : [answer])];
         }
         case `device`: {
@@ -190,21 +200,9 @@ export const exposureWords = (graph: AccountGraph, exposure: Exposure): string =
     }
 };
 
-// The glyphs a tie's row draws (tieStrip.ts), each named in a word or two for its tooltip.
+// The glyphs a tie's row draws (tieStrip.ts) beyond a computer's switches (models/sandbox/devices/deviceSwitches.ts), each
+// named in a word or two for its tooltip.
 const SLOT_WORDS = {
-    shell: () => t(`settings.accessMap.glyph.shell`),
-    write: () => t(`settings.accessMap.glyph.write`),
-    screen: () => t(`settings.accessMap.glyph.screen`),
-    control: () => t(`settings.accessMap.glyph.control`),
-    sandboxes: () => t(`settings.accessMap.glyph.sandboxes`),
-    destructive: () => t(`settings.accessMap.glyph.destructive`),
-    programs: () => t(`settings.accessMap.glyph.programs`),
-    hearOutput: () => t(`settings.accessMap.glyph.hearOutput`),
-    hearMic: () => t(`settings.accessMap.glyph.hearMic`),
-    seeCamera: () => t(`settings.accessMap.glyph.seeCamera`),
-    remoteView: () => t(`settings.accessMap.glyph.remoteView`),
-    remoteControl: () => t(`settings.accessMap.glyph.remoteControl`),
-    remoteTerminal: () => t(`settings.accessMap.glyph.remoteTerminal`),
     tasks: () => t(`settings.accessMap.glyph.tasks`),
     records: () => t(`settings.accessMap.glyph.records`),
     operate: () => t(`settings.accessMap.glyph.shell`),
@@ -214,7 +212,7 @@ const SLOT_WORDS = {
 const isSlot = (key: string): key is keyof typeof SLOT_WORDS => Object.hasOwn(SLOT_WORDS, key);
 
 /** One glyph's name; a switch a newer daemon added reads as its own name. */
-export const slotLabel = (key: string): string => (isSlot(key) ? SLOT_WORDS[key]() : key);
+export const slotLabel = (key: string): string => deviceSwitchWord(key) ?? (isSlot(key) ? SLOT_WORDS[key]() : key);
 
 /** Who a group of glyphs speaks for, said by the mark before it. */
 export const groupLabel = (key: StripGroupKey): string | undefined => {

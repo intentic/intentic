@@ -3384,14 +3384,16 @@
         "hostAccess": {
             "title": "Dostęp",
             "agents": "Agenci",
-            "agentsHint": "Pełna kontrola pozwala agentom robić tu wszystko: uruchamiać polecenia, także jako administrator, zmieniać i usuwać pliki, używać ekranu, myszy i klawiatury, uruchamiać programy wysyłane przez ten sandbox i zarządzać jego sandboxami. Obserwuj pozwala tylko widzieć ekran i czytać pliki. W trybie Zaawansowane każde ustawia się osobno.",
-            "room": "Dźwięk, mikrofon i kamery",
+            "agentsHint": "Co agenci tego sandboxa mogą robić na tym komputerze. Pełna kontrola i Obserwuj ustawiają każde wszystkie przełączniki naraz; w trybie Zaawansowane ustawia się je po jednym.",
+            "fullNote": "Wszystko, jak na własnym komputerze.",
+            "observeNote": "Widzi ekran i czyta pliki.",
+            "custom": "Własne",
+            "customNote": "Przełącznik po przełączniku, w Zaawansowanych.",
+            "customNoteBelow": "Przełącznik po przełączniku, poniżej.",
+            "room": "Dźwięk i kamery",
             "roomHint": "Sandbox słyszy to, co odtwarza ten komputer, i jego mikrofon, oraz widzi przez jego kamery tylko wtedy, gdy agent słucha lub patrzy. Komputer to pokazuje, a każda sesja trafia do dziennika audytu.",
-            "people": "Pozwól ludziom wejść z edytora",
+            "people": "Ludzie w edytorze",
             "peopleHint": "Osoba w edytorze tego sandboxa, nigdy agent, widzi ekran tego komputera na żywo, używa jego myszy i klawiatury i otwiera na nim terminale.",
-            "only": "Tylko: {list}",
-            "allBut": "Wszystko oprócz: {list}",
-            "heldTo": "Tylko w {folders}",
             "homeFolder": "Twój folder domowy",
             "short": {
                 "remoteView": "Widzieć ekran",
@@ -13253,7 +13255,8 @@
                 "projectsNote": "Twoje inne sandboxy zgłaszają tutaj problemy, które widzą w {projects}.",
                 "fleetTitle": "Tworzy sandboksy",
                 "fleetYours": "Na twoim koncie",
-                "fleetOwner": "Na koncie właściciela"
+                "fleetOwner": "Na koncie właściciela",
+                "admin": "Jako administrator"
             }
         },
         "explainers": {
