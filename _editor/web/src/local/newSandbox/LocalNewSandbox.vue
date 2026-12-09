@@ -41,7 +41,15 @@ const options = computed<readonly AddOption[]>(() => [
         ? [{ value: `here`, label: t(`setup.setupOnMachine.thisComputer`), icon: `desktop` as const, note: t(`setup.addSandbox.hereNote`) }]
         : []),
     ...(offers.value?.hosted === true
-        ? [{ value: `hosted`, label: t(`setup.addSandbox.intenticMachine`), icon: `cloud` as const, note: t(`setup.addSandbox.hostedNote`) }]
+        ? [
+              {
+                  value: `hosted`,
+                  label: t(`setup.addSandbox.intenticMachine`),
+                  icon: `cloud` as const,
+                  tag: t(`setup.addSandbox.alwaysOn`),
+                  note: t(`setup.addSandbox.hostedNote`),
+              },
+          ]
         : []),
 ]);
 const runsOnId = useId();

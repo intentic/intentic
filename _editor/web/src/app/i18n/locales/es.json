@@ -12660,12 +12660,14 @@
                 "setMyself": "Ajustarlo yo"
             },
             "handsOff": {
-                "note": "Automático. El trabajo terminado se incorpora solo, se guarda como versión y se respalda, con palabras sencillas.",
+                "note": "Automático: se incorpora solo",
+                "tag": "Lo más fácil",
                 "summary": "Automático · Intentic se encarga del código",
                 "title": "Intentic se encarga"
             },
             "handsOn": {
-                "note": "Manual. Revisas cada cambio y decides qué se publica, con los términos propios de git.",
+                "note": "Manual: revisas cada cambio",
+                "tag": "Control total",
                 "summary": "Manual · tú te encargas del código",
                 "title": "Yo"
             },
@@ -12678,7 +12680,7 @@
                 "version": "Cada trabajo incorporado se guarda como versión.",
                 "words": "Quien no haya elegido sus propias palabras aquí verá palabras sencillas."
             },
-            "question": "¿Quién se encarga del código aquí?"
+            "question": "¿Quién se encarga del código?"
         },
         "roleAccess": {
             "tab": "Acceso",
@@ -14300,7 +14302,7 @@
             "waitingOnInstaller": "Esperando al instalador."
         },
         "setupOnMachine": {
-            "runsOn": "Se ejecuta en",
+            "runsOn": "Dónde se ejecuta",
             "thisComputer": "Este ordenador",
             "byEmail": "Por enlace de correo",
             "settingUpOn": "Configurándolo en {machine}",
@@ -14386,10 +14388,11 @@
             "codeRenewing": "Tu código de instalación caducó; estás recibiendo uno nuevo…",
             "codeRenewRetry": "Obtener un código nuevo",
             "title": "Añadir sandbox",
-            "description": "Su propio espacio de trabajo, agentes y herramientas.",
             "lookingForMachines": "Buscando dónde puede ejecutarse…",
             "nothingInOnePress": "Nada conectado puede iniciar uno con un clic.",
+            "noneConnected": "Aún no hay ningún ordenador conectado.",
             "intenticMachine": "Máquina de Intentic",
+            "alwaysOn": "Siempre activo",
             "keepsGoing": "Puedes cerrar esto. La configuración de {name} continúa, y aparecerá en tu lista de sandboxes cuando esté listo.",
             "moreWays": "Más opciones",
             "nameNeeded": "Ponle un nombre.",
@@ -14409,8 +14412,8 @@
             "machineNote": "Máquina conectada",
             "hostedNote": "Funciona en nuestra nube",
             "hostedHoursNote": "En nuestra nube · queda {hours} hora este mes | En nuestra nube · quedan {hours} horas este mes",
-            "wayCommandNote": "Muestra una línea para ejecutar en tu servidor",
-            "wayAttachNote": "Conéctalo por la dirección en la que responde"
+            "wayCommandNote": "Ejecuta un comando en tu servidor",
+            "wayAttachNote": "Conéctalo por su dirección"
         }
     },
     "shared": {

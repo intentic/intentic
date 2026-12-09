@@ -126,7 +126,8 @@ describe(`what it offers`, () => {
         });
     });
 
-    it(`says what each place is: a machine's OS and engine, the hours a machine of ours has left, and what the other ways do`, async () => {
+    // A machine's OS is its mark, its words the hover's: they wrapped every row onto two lines (2026-12-09).
+    it(`says what each place is: a machine's engine under its OS mark, the hours a machine of ours has left, and what the other ways do`, async () => {
         const described = listedDevice({
             key: `omen`,
             label: `omen`,
@@ -137,12 +138,14 @@ describe(`what it offers`, () => {
         });
         const { add } = stage({ machines: [described, rog], hosted: { enabled: true, remaining: 1, hours: { allowance: 40, remaining: 12 } } });
         await add.read();
-        expect([...add.options.value, ...add.moreOptions.value].map((option) => [option.label, option.note, option.mark?.icon])).toEqual([
-            [`omen`, `Windows 11 Pro · 32 GiB · 16 cores`, `windows`],
-            [`rog`, `Connected machine`, `desktop`],
-            [`Intentic machine`, `In our cloud · 12 hours left this month`, undefined],
-            [`A command for a server`, `Shows one line to run on your server`, undefined],
-            [`One already running`, `Connect it by the address it answers on`, undefined],
+        expect(
+            [...add.options.value, ...add.moreOptions.value].map((option) => [option.label, option.tag, option.note, option.hint, option.mark?.icon]),
+        ).toEqual([
+            [`omen`, undefined, `32 GiB · 16 cores`, `Windows 11 Pro`, `windows`],
+            [`rog`, undefined, `Connected machine`, undefined, `desktop`],
+            [`Intentic machine`, `Always on`, `In our cloud · 12 hours left this month`, undefined, undefined],
+            [`A command for a server`, undefined, `Run one command on your server`, undefined, undefined],
+            [`One already running`, undefined, `Connect it by its address`, undefined, undefined],
         ]);
     });
 

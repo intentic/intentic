@@ -85,23 +85,31 @@ export interface AddOption {
     readonly value: string;
     readonly label: string;
     readonly icon: `desktop` | `server` | `cloud` | `terminal` | `link`;
-    /** The line under the label: what the pick IS (a machine's OS and engine, the free hours left) or what it does. */
+    /** The line under the label: what the pick IS (a machine's engine, the free hours left) or what it does, in a few words. */
     readonly note?: string;
+    /** What sets it apart, in a word or two beside the label ("Always on"): what a glance compares between rows. */
+    readonly tag?: string;
+    /** More than the row shows, on hover: a connected machine's OS in words, which its mark already draws. */
+    readonly hint?: string;
     /** The OS a connected machine runs, in its own colour, in place of `icon`. */
     readonly mark?: OsMark | undefined;
 }
 
-// A connected machine as the pick says it: its OS and the engine every sandbox there shares ("Arch Linux on WSL · 32 GiB
-// · 16 cores"), both read off the side a new sandbox is made on; a machine that never described itself is just connected.
+// A connected machine as the pick says it: its OS as its mark, and the size of the engine every sandbox there shares
+// ("32 GiB · 16 cores") as its line, so two machines compare at a glance; the OS in words ("Arch Linux on WSL") is the
+// hover's, since the mark already draws it and the words wrapped every row onto two lines (2026-12-09). Without an
+// engine reading the OS words are the line; a machine that never described itself is just connected.
 const machineOption = (door: MachineDoor): AddOption => {
     const side = door.side;
     const engine = side?.facts?.engine;
-    const note = [side === undefined ? undefined : osLabel(side), engine === undefined ? undefined : engineCapacity(engine)].filter(Boolean).join(` · `);
+    const os = side === undefined ? undefined : osLabel(side);
+    const note = engine === undefined ? os : engineCapacity(engine);
     return {
         value: door.machineKey,
         label: door.machineLabel,
         icon: `server`,
-        note: note === `` ? t(`setup.addSandbox.machineNote`) : note,
+        note: note === undefined || note === `` ? t(`setup.addSandbox.machineNote`) : note,
+        hint: engine === undefined ? undefined : os,
         mark: side === undefined ? undefined : osMark(side),
     };
 };
@@ -186,6 +194,8 @@ const useAddOffers = ({ host, row, hosted, setup }: Flows) => {
                       value: HOSTED,
                       label: t(`setup.addSandbox.intenticMachine`),
                       icon: `cloud` as const,
+                      // What a machine of ours has that the reader's own may not: it runs while their computer sleeps.
+                      tag: t(`setup.addSandbox.alwaysOn`),
                       // The free hours left say what a new one starts on only where Free is all there is; the plan says it otherwise.
                       note: hostedNote(plansSold(host.plans) ? undefined : hosted.hostedOffer.value?.hours),
                   },

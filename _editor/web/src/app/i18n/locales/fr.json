@@ -12660,12 +12660,14 @@
                 "setMyself": "Régler moi-même"
             },
             "handsOff": {
-                "note": "Automatique. Le travail terminé est intégré tout seul, enregistré comme version et sauvegardé, avec des mots simples.",
+                "note": "Automatique : intégré tout seul",
+                "tag": "Le plus simple",
                 "summary": "Automatique · Intentic s'occupe du code",
                 "title": "Intentic s'en charge"
             },
             "handsOn": {
-                "note": "Manuel. Vous relisez chaque modification et décidez de ce qui part, avec le vocabulaire de git.",
+                "note": "Manuel : vous relisez tout",
+                "tag": "Contrôle total",
                 "summary": "Manuel · vous vous occupez du code",
                 "title": "Moi"
             },
@@ -12678,7 +12680,7 @@
                 "version": "Chaque travail intégré est enregistré comme version.",
                 "words": "Toute personne qui n'a pas choisi son propre vocabulaire ici voit des mots simples."
             },
-            "question": "Qui s'occupe du code ici ?"
+            "question": "Qui s'occupe du code ?"
         },
         "roleAccess": {
             "tab": "Accès",
@@ -14300,7 +14302,7 @@
             "waitingOnInstaller": "En attente de l'installateur."
         },
         "setupOnMachine": {
-            "runsOn": "S'exécute sur",
+            "runsOn": "Où elle tourne",
             "thisComputer": "Cet ordinateur",
             "byEmail": "Par lien e-mail",
             "settingUpOn": "Installation sur {machine}",
@@ -14386,10 +14388,11 @@
             "codeRenewing": "Votre code d'installation a expiré, vous en recevez un nouveau…",
             "codeRenewRetry": "Obtenir un nouveau code",
             "title": "Ajouter une sandbox",
-            "description": "Son propre espace de travail, ses agents et ses outils.",
             "lookingForMachines": "Recherche de l'endroit où elle peut tourner…",
             "nothingInOnePress": "Rien de connecté ne peut en démarrer une en un clic.",
+            "noneConnected": "Aucun ordinateur connecté pour l'instant.",
             "intenticMachine": "Machine Intentic",
+            "alwaysOn": "Toujours allumé",
             "keepsGoing": "Vous pouvez fermer ceci. L'installation de {name} continue, et elle apparaît dans votre liste de sandboxes dès qu'elle est prête.",
             "moreWays": "Autres moyens",
             "nameNeeded": "Donnez-lui un nom.",
@@ -14409,8 +14412,8 @@
             "machineNote": "Machine connectée",
             "hostedNote": "Tourne dans notre cloud",
             "hostedHoursNote": "Dans notre cloud · {hours} heure restante ce mois-ci | Dans notre cloud · {hours} heures restantes ce mois-ci",
-            "wayCommandNote": "Affiche une ligne à lancer sur votre serveur",
-            "wayAttachNote": "La connecter par l'adresse où elle répond"
+            "wayCommandNote": "Lancez une commande sur votre serveur",
+            "wayAttachNote": "La connecter par son adresse"
         }
     },
     "shared": {

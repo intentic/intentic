@@ -54,7 +54,6 @@ const close = (): void => {
         :open="true"
         size="md"
         :header="t(`home.newSandbox.title`)"
-        :description="t(`setup.addSandbox.description`)"
         :dismissable="!creating"
         data-new-sandbox-dialog
         @update:open="(open: boolean) => open || close()"

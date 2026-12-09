@@ -12660,12 +12660,14 @@
                 "setMyself": "Set these myself"
             },
             "handsOff": {
-                "note": "Hands-off. Finished work goes in by itself, is saved as a version and backed up, in plain words.",
+                "note": "Hands-off: ships by itself",
+                "tag": "Easiest",
                 "summary": "Hands-off · Intentic handles the code",
                 "title": "Intentic does"
             },
             "handsOn": {
-                "note": "Hands-on. You review each change and decide what ships, in git's own words.",
+                "note": "Hands-on: you review changes",
+                "tag": "Full control",
                 "summary": "Hands-on · you handle the code",
                 "title": "I do"
             },
@@ -12678,7 +12680,7 @@
                 "version": "Each piece of work that goes in is saved as a version.",
                 "words": "Everyone who hasn't picked their own words here sees plain ones."
             },
-            "question": "Who handles the code here?"
+            "question": "Who handles the code?"
         },
         "roleAccess": {
             "tab": "Access",
@@ -14300,7 +14302,7 @@
             "waitingOnInstaller": "Waiting on the installer."
         },
         "setupOnMachine": {
-            "runsOn": "Runs on",
+            "runsOn": "Where it runs",
             "thisComputer": "This computer",
             "byEmail": "By email link",
             "settingUpOn": "Setting it up on {machine}",
@@ -14386,10 +14388,11 @@
             "codeRenewing": "Your setup code ran out, so you're getting a fresh one…",
             "codeRenewRetry": "Get a new code",
             "title": "Add sandbox",
-            "description": "Its own workspace, agents and tools.",
             "lookingForMachines": "Looking for where it can run…",
             "nothingInOnePress": "Nothing connected can start one in a press.",
+            "noneConnected": "No computer connected yet.",
             "intenticMachine": "Intentic machine",
+            "alwaysOn": "Always on",
             "keepsGoing": "You can close this. Setting up {name} carries on, and it shows up in your sandbox list once it's ready.",
             "moreWays": "More ways",
             "nameNeeded": "Give it a name.",
@@ -14409,8 +14412,8 @@
             "machineNote": "Connected machine",
             "hostedNote": "Runs in our cloud",
             "hostedHoursNote": "In our cloud · {hours} hour left this month | In our cloud · {hours} hours left this month",
-            "wayCommandNote": "Shows one line to run on your server",
-            "wayAttachNote": "Connect it by the address it answers on"
+            "wayCommandNote": "Run one command on your server",
+            "wayAttachNote": "Connect it by its address"
         }
     },
     "shared": {

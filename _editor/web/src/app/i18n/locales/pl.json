@@ -11960,12 +11960,14 @@
                 "setMyself": "Ustaw samodzielnie"
             },
             "handsOff": {
-                "note": "Automatycznie. Gotowa praca trafia do projektu sama, jest zapisywana jako wersja i wysyłana, prostymi słowami.",
+                "note": "Automatycznie: trafia dalej sam",
+                "tag": "Najprościej",
                 "summary": "Automatycznie · Intentic zajmuje się kodem",
                 "title": "Intentic się tym zajmie"
             },
             "handsOn": {
-                "note": "Ręcznie. Przeglądasz każdą zmianę i decydujesz, co trafia dalej, w języku gita.",
+                "note": "Ręcznie: przeglądasz każdą zmianę",
+                "tag": "Pełna kontrola",
                 "summary": "Ręcznie · Ty zajmujesz się kodem",
                 "title": "Ja"
             },
@@ -11978,7 +11980,7 @@
                 "version": "Każda przyjęta praca jest zapisywana jako wersja.",
                 "words": "Każdy, kto nie wybrał tu własnych słów, zobaczy proste."
             },
-            "question": "Kto zajmuje się tutaj kodem?"
+            "question": "Kto zajmuje się kodem?"
         },
         "roleAccess": {
             "tab": "Dostęp",
@@ -13600,7 +13602,7 @@
             "waitingOnInstaller": "Czekamy na instalator."
         },
         "setupOnMachine": {
-            "runsOn": "Działa na",
+            "runsOn": "Gdzie działa",
             "thisComputer": "Ten komputer",
             "byEmail": "Link e-mailem",
             "settingUpOn": "Konfiguruję ją na {machine}",
@@ -13686,10 +13688,11 @@
             "codeRenewing": "Twój kod konfiguracyjny wygasł, dostajesz nowy…",
             "codeRenewRetry": "Pobierz nowy kod",
             "title": "Dodaj sandbox",
-            "description": "Własna przestrzeń robocza, agenci i narzędzia.",
             "lookingForMachines": "Szukam, gdzie może działać…",
             "nothingInOnePress": "Żadne podłączone urządzenie nie uruchomi go jednym kliknięciem.",
+            "noneConnected": "Nie podłączono jeszcze żadnego komputera.",
             "intenticMachine": "Maszyna Intentic",
+            "alwaysOn": "Zawsze włączony",
             "keepsGoing": "Możesz to zamknąć. Konfiguracja {name} trwa dalej, a sandbox pojawi się na liście, gdy będzie gotowy.",
             "moreWays": "Więcej sposobów",
             "nameNeeded": "Nadaj mu nazwę.",
@@ -13709,8 +13712,8 @@
             "machineNote": "Połączona maszyna",
             "hostedNote": "Działa w naszej chmurze",
             "hostedHoursNote": "W naszej chmurze · została {hours} godzina w tym miesiącu | W naszej chmurze · zostały {hours} godziny w tym miesiącu | W naszej chmurze · zostało {hours} godzin w tym miesiącu",
-            "wayCommandNote": "Pokazuje jedną linię do uruchomienia na serwerze",
-            "wayAttachNote": "Połącz przez adres, pod którym odpowiada"
+            "wayCommandNote": "Uruchom jedno polecenie na serwerze",
+            "wayAttachNote": "Połącz przez jego adres"
         }
     },
     "shared": {

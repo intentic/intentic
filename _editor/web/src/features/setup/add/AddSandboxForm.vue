@@ -2,7 +2,9 @@
      (AddSandboxDialog.vue) and by Home's new sandbox dialog (features/home/newSandbox/NewSandboxDialog.vue); each puts its
      own buttons in the slot or its footer. Enter in the name field submits, through `submit` rather than straight to the run, so each place
      takes the press its own way. "More ways" folds the two that are not one press (a command to run on a server, an
-     address a sandbox already answers on) under the picks, in the same form: there is no other page to go to for them. -->
+     address a sandbox already answers on) under the picks, in the same form: there is no other page to go to for them.
+     SCANNED, NOT READ (2026-12-09, the owner: "too much text instead of icons/visuals"): no lead sentence under the
+     title, each answer a face or a mark, a tag where one sets it apart, and a line of a few words. -->
 <script setup lang="ts">
 import { Notice, ui } from "@intentic/ui";
 import { SANDBOX_NAME_MAX } from "@intentic/constants";
@@ -101,7 +103,7 @@ const notice = computed(() => (pick.value === ATTACH ? attach.notice.value : err
                 {{ t(`setup.addSandbox.lookingForMachines`) }}
             </p>
             <template v-else>
-                <p v-if="nothingOffered" class="text-xs text-muted">{{ t(`setup.addSandbox.nothingInOnePress`) }}</p>
+                <p v-if="nothingOffered" class="text-xs text-muted">{{ t(`setup.addSandbox.noneConnected`) }}</p>
                 <fieldset :disabled="busy" class="min-w-0">
                     <AddSandboxWays v-model="pick" :options="options" :more="moreShown ? moreOptions : undefined" :labelled-by="runsOnId">
                         <template #fold>

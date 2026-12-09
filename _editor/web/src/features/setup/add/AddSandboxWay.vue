@@ -1,9 +1,10 @@
-<!-- ONE PLACE A NEW SANDBOX CAN RUN, as a row of the form's "Runs on" list (AddSandboxForm.vue): what it is (a machine's
-     OS in its own colour, the cloud, this computer), its name, and the line that says what it is or does ("Windows 11 ·
-     32 GiB · 16 cores", "In our cloud · 40 hours left this month"). A row on the dialog's ground rather than a pill or a
+<!-- ONE PLACE A NEW SANDBOX CAN RUN, as a row of the form's "Where it runs" list (AddSandboxForm.vue): what it is (a
+     machine's OS in its own colour, the cloud, this computer), its name with a tag where one sets it apart ("Always
+     on"), and a line of a few words ("32 GiB · 16 cores", "40 hours left this month"), the OS in words on hover. One line
+     each, so the list is scanned rather than read (2026-12-09). A row on the dialog's ground rather than a pill or a
      boxed tile: the pick is the tint and the filled circle, as the share dialog's choices are. -->
 <script setup lang="ts">
-import { BrandMark } from "@intentic/ui";
+import { BrandMark, CHOICE_MARK, StatusBadge } from "@intentic/ui";
 import { computed } from "vue";
 import type { AddOption } from "./useAddSandbox";
 
@@ -25,11 +26,15 @@ const parts = computed(() => option.note?.split(SEPARATOR) ?? []);
         class="ui-row-select flex w-full min-w-0 items-center gap-3 rounded-lg px-2.5 py-2 text-left max-md:py-2.5"
         :class="{ 'ui-row-select-on': on }"
         :data-add-sandbox-way="option.value"
+        v-tooltip="option.hint"
         @click="emit(`pick`)"
     >
-        <BrandMark :size="28" :name="option.label" :icon="option.mark?.icon ?? option.icon" :tint="option.mark?.tint" />
+        <BrandMark :size="CHOICE_MARK" :name="option.label" :icon="option.mark?.icon ?? option.icon" :tint="option.mark?.tint" />
         <span class="flex min-w-0 flex-1 flex-col">
-            <span class="truncate text-sm font-medium text-content">{{ option.label }}</span>
+            <span class="flex min-w-0 items-center gap-2">
+                <span class="truncate text-sm font-medium text-content">{{ option.label }}</span>
+                <StatusBadge v-if="option.tag" variant="neutral" size="xs" :label="option.tag" class="shrink-0" data-add-sandbox-tag />
+            </span>
             <span v-if="parts.length > 0" class="text-xs leading-snug text-muted">
                 <template v-for="(part, index) in parts" :key="index"
                     ><span :class="parts.length > 1 ? `whitespace-nowrap` : ``">{{ part }}{{ index < parts.length - 1 ? SEPARATOR.trimEnd() : `` }}</span

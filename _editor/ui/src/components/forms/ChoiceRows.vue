@@ -4,10 +4,14 @@
      each title to choose. A SegmentedControl's pills are for how a surface is SHOWN (Simple / Advanced, Preview / Source,
      a filter) or a short value whose words say it all; drawing an answer of this kind as pills left it looking the same as
      the view switch beside it (2026-12-09). Side by side once its own width has room, stacked under it; arrows move the
-     pick, as in any radio group. -->
+     pick, as in any radio group.
+     A row may lead with a face (`#lead`, given the row) where the answer is a WHO (Intentic or the reader), and carry a
+     `tag` beside its title saying who it suits, so the rows can be told apart at a glance before their lines are read
+     (2026-12-09, the owner: the new sandbox dialog was "too much text instead of visuals"). -->
 <script setup lang="ts" generic="T extends string">
-import { computed, ref } from "vue";
-import type { ChoiceRow } from "./choiceRows.js";
+import { computed, ref, type VNode } from "vue";
+import StatusBadge from "../feedback/StatusBadge.vue";
+import { CHOICE_MARK, type ChoiceRow } from "./choiceRows.js";
 
 const {
     options,
@@ -32,6 +36,7 @@ const ACROSS = { sm: `@sm:auto-cols-fr @sm:grid-flow-col @sm:gap-x-1`, lg: `@lg:
 /** A row pressed (a click, Enter or Space), the current pick's included, which the model alone does not report: for a row
  *  that does something when pressed, as a Custom row opening the switches it stands for. An arrow only moves the pick. */
 const emit = defineEmits<{ press: [value: T] }>();
+const slots = defineSlots<{ lead?(props: { readonly option: ChoiceRow<T>; readonly on: boolean; readonly mark: number }): VNode[] }>();
 
 const usable = computed(() => options.filter((option) => option.disabled !== true));
 // One tab stop: the pick, or the first usable row while nothing usable is picked.
@@ -93,8 +98,12 @@ const step = (event: KeyboardEvent): void => {
                 :data-choice="option.value"
                 @click="press(option)"
             >
+                <span v-if="slots.lead" class="flex shrink-0 self-center"><slot name="lead" :option="option" :on="pick === option.value" :mark="CHOICE_MARK" /></span>
                 <span class="flex min-w-0 flex-1 flex-col">
-                    <span class="text-sm font-medium text-content">{{ option.title }}</span>
+                    <span class="flex min-w-0 flex-wrap items-center gap-x-2 gap-y-0.5">
+                        <span class="text-sm font-medium text-content">{{ option.title }}</span>
+                        <StatusBadge v-if="option.tag" variant="neutral" size="xs" :label="option.tag" data-choice-tag />
+                    </span>
                     <span v-if="option.note" class="text-xs leading-snug text-muted">{{ option.note }}</span>
                 </span>
                 <Icon
