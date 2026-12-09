@@ -58,8 +58,11 @@ export const swapBytesFor = (config: MemoryConfig): number => Math.floor((config
    past the limit for HOLD seconds straight, one container killed and one line printed,
    "<time> killed <container id> <bytes> <full %>". Which one: the largest that is not a CI job's and holds at least
    SPARE bytes (a runner sandbox, another sandbox's image builder), since the host's CI comes first; only when none
-   does, the largest of all. A CI job's container is the one whose first process is "tail -f /dev/null", which is how
-   GitHub's runner starts every job container (so the guard needs the engine's pid namespace to read it). A group that
+   does, the largest of all. A CI job's container is one with a process running "tail -f /dev/null", which is how GitHub's
+   runner starts every job container (so the guard needs the engine's pid namespace to read it). Any of its processes,
+   not the lowest-numbered: omen's pid_max is 99999, CI wraps it within hours, and after a wrap a job's lowest pid is a
+   step's. Read that way on 2026-12-09, a 12 GB verify-core passed for a sandbox and was killed ahead of the runner
+   sandbox beside it. A group that
    is not one container (`buildx`, every builder together) gives up its largest member, not all of them. ROUNDS ends
    it after that many passes, and CGROUP and PROC move it off the real trees: the tests'. */
 export const GUARD_SCRIPT = String.raw`d=$CGROUP
@@ -68,8 +71,11 @@ export const GUARD_SCRIPT = String.raw`d=$CGROUP
 [ -n "$ROUNDS" ] || ROUNDS=0
 [ -n "$SPARE" ] || SPARE=1073741824
 is_job() {
-  p=$(sort -n "$1/cgroup.procs" 2>/dev/null | head -n 1)
-  [ -n "$p" ] && [ "$(tr '\0' ' ' < "$PROC/$p/cmdline" 2>/dev/null)" = "tail -f /dev/null " ]
+  [ -f "$1/cgroup.procs" ] || return 1
+  while read -r p; do
+    [ "$(tr '\0' ' ' < "$PROC/$p/cmdline" 2>/dev/null)" = "tail -f /dev/null " ] && return 0
+  done < "$1/cgroup.procs"
+  return 1
 }
 largest() {
   pick=

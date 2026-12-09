@@ -29,8 +29,8 @@ test("a kill line reads back; anything else the guard printed is left out", () =
     expect(guardKills(logs)).toEqual([{ at: "2026-12-09T04:00:10Z", container: "a86bc2da07ba", bytes: 10_389_704_704, full: 92 }]);
 });
 
-// A /docker made of files, and a /proc beside it: each container's first process and what it runs. A CI job's runs
-// "tail -f /dev/null"; `buildx` is a group of builders, not one container.
+// A /docker made of files, and a /proc beside it: each container's processes and what they run. A CI job's has one
+// running "tail -f /dev/null", never its lowest pid; `buildx` is a group of builders, not one container.
 interface FakeContainer {
     readonly bytes: number;
     readonly job?: boolean;
@@ -54,10 +54,17 @@ const fakeTree = (full: number, containers: Readonly<Record<string, FakeContaine
         mkdirSync(dir, { recursive: true });
         writeFileSync(join(dir, "memory.current"), `${bytes}\n`);
         writeFileSync(join(dir, "cgroup.kill"), "");
+        // Its own process, and a step's started after the host's pids wrapped: lower-numbered, listed first.
         pid += 1;
-        writeFileSync(join(dir, "cgroup.procs"), `${pid + 5}\n${pid}\n`);
-        mkdirSync(join(proc, String(pid)));
-        writeFileSync(join(proc, String(pid), "cmdline"), `${cmdline.split(" ").join("\0")}\0`);
+        const step = pid - 90;
+        writeFileSync(join(dir, "cgroup.procs"), `${step}\n${pid}\n`);
+        for (const [each, line] of [
+            [pid, cmdline],
+            [step, "node step.js"],
+        ] as const) {
+            mkdirSync(join(proc, String(each)));
+            writeFileSync(join(proc, String(each), "cmdline"), `${line.split(" ").join("\0")}\0`);
+        }
     };
     for (const [id, container] of Object.entries(containers)) {
         cgroup(join(root, id), container.bytes, container.job === true ? "tail -f /dev/null" : "node server.js");
