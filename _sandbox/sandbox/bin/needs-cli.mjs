@@ -30,8 +30,20 @@ export const die = (command, message) => {
     process.exit(2);
 };
 
+// A command pointed at another workspace (INTENTIC_ENVIRONMENT_ROOT, set only by suites) that is not told which daemon to
+// ask must not fall back to this sandbox's own: on 2026-12-09 a suite's `environment propose nix-rust` and `propose broken`
+// went to the live daemon on its defaults, the owner's guardrails approved both, and the next rebuild failed on
+// `cargo install nix-rust`. The token is what names a daemon: every shell here carries SANDBOX_PORT=8787 from the
+// container, so only a suite's own token (INTENTIC_AGENT_TOKEN_PATH, beside its stub's port) says it means another.
+const refuseStrayDaemon = (command) => {
+    if (process.env.INTENTIC_ENVIRONMENT_ROOT !== undefined && process.env.INTENTIC_AGENT_TOKEN_PATH === undefined) {
+        die(command, "pointed at another workspace (INTENTIC_ENVIRONMENT_ROOT) without a daemon of its own (INTENTIC_AGENT_TOKEN_PATH): refusing to ask this sandbox's daemon.");
+    }
+};
+
 // Read lazily: `--help` must work in a shell where the daemon is not running yet.
 const token = (command) => {
+    refuseStrayDaemon(command);
     try {
         return readFileSync(TOKEN_PATH, "utf8").trim();
     } catch {

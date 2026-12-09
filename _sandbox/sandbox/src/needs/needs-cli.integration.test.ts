@@ -331,6 +331,27 @@ describe("the asking commands speak the needs contract", () => {
         }
     });
 
+    // A command pointed at another workspace without a daemon token of its own asks no daemon at all: on 2026-12-09 a
+    // suite's `environment propose` went to the live one on its defaults and the owner's guardrails approved what it
+    // filed. The port alone names nothing (every shell here carries SANDBOX_PORT), so even a reachable one hears nothing.
+    it("environment propose pointed at another workspace without its own token refuses to ask this sandbox's daemon", async () => {
+        const root = mkdtempSync(join(tmpdir(), "needs-cli-stray-"));
+        const draft = join(root, "stray.Dockerfile");
+        writeFileSync(draft, "RUN true\n");
+        const { INTENTIC_AGENT_TOKEN_PATH: _token, ...inherited } = process.env;
+        const child = spawn(process.execPath.endsWith("bun") ? "node" : process.execPath, [join(BIN, "environment"), "propose", "stray", "--file", draft, "--overlay"], {
+            env: { ...inherited, SANDBOX_PORT: String(server.port), INTENTIC_ENVIRONMENT_ROOT: root, INTENTIC_NIX_ROOT: join(root, "no-nix") },
+        });
+        let stdout = "";
+        child.stdout.on("data", (chunk: Buffer) => {
+            stdout += chunk.toString();
+        });
+        const code = await new Promise<number | null>((resolve) => child.on("close", resolve));
+        expect(code).toBe(2);
+        expect(stdout).toContain("refusing to ask this sandbox's daemon");
+        expect(server.seen).toEqual([]);
+    });
+
     // An app by name: apt runs in the shell's own container first (stubbed here, recording what it was asked), then one
     // ask whose steps the daemon writes, answered at once rather than held, since the app already works.
     describe("environment install, remove and list", () => {
