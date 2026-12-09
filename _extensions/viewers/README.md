@@ -1,6 +1,6 @@
 # viewers
 
-Read-only viewers for the workspace files that are not source text: images, SVG, PDF, audio and video, Word, spreadsheets, slides, RTF and EPUB.
+Read-only viewers for the workspace files that are not source text: images (TIFF and HEIC included), SVG, PDF, audio and video, Word, spreadsheets, slides, RTF and EPUB.
 
 ```mermaid
 flowchart LR
@@ -22,6 +22,15 @@ flowchart LR
   pages, so the pane has no second toolbar. Only the pages near the screen are drawn; parsing runs in pdf.js's worker
   and drawing in its renderer worker. A password-protected PDF asks for its password. Print still hands the PDF's own
   bytes to the browser's PDF printing.
+- TIFF and HEIC, which only Safari's own `<img>` decodes, open in `src/picture/PictureViewer.vue`, which tries one way of
+  drawing them after another (`src/picture/pictureSteps.ts`). A TIFF is decoded in JavaScript first (UTIF.js in a
+  worker, `src/picture/tiff.ts`: LZW, deflate, PackBits, JPEG and CCITT fax scans, CMYK, 16-bit), so it draws in every
+  webview, offline and in a folder on this computer too. Then the file as it is, which Safari draws, then a WebP the
+  daemon makes of it (`GET /workspace/media?playable`, where the sandbox has the tools). A HEIC skips the first step:
+  its HEVC decoders are LGPL and the codec patent-encumbered, so none ships in the app. A multi-page TIFF shows its
+  first page.
+- A picture nothing could draw (a format this webview lacks, damaged bytes) says so over a Download button instead of
+  leaving the pane empty.
 - Word files also compare: the file diff draws both versions as one document with insertions and deletions marked
   (`src/docxRedline.ts`).
 - A PowerPoint deck also presents: Present shows one slide at a time on the whole screen, moved by arrow keys, Space,
@@ -42,6 +51,7 @@ flowchart LR
 - [src/sheetWorker.ts](src/sheetWorker.ts) — spreadsheet parsing off the main thread.
 - [src/docxRedline.ts](src/docxRedline.ts) — two Word documents merged into one marked-up document.
 - [src/pptx/deck.ts](src/pptx/deck.ts) — a PowerPoint file read into drawable slides.
+- [src/picture/tiff.ts](src/picture/tiff.ts) — the TIFF decoder, and what it refuses rather than draw wrong.
 - [src/pdfjs/pdfjs.ts](src/pdfjs/pdfjs.ts) — pdf.js loaded once per window, its workers, and the fonts, character maps
   and decoders it fetches on demand, bundled as assets.
 

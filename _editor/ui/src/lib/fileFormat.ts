@@ -50,8 +50,10 @@ const BY_EXT: Readonly<Record<string, Entry>> = {
     ico: picture(() => t(`ui.fileFormat.icon`)),
     // Markup, so it reads and diffs as text, though an <img> paints it too.
     svg: { category: `image`, label: () => t(`ui.fileFormat.svgDrawing`) },
+    // Pictures only Safari's <img> paints, so not `image` to the rest of the app; the viewers draw them their own way.
     heic: BYTES,
     heif: BYTES,
+    tif: BYTES,
     tiff: BYTES,
     psd: BYTES,
     sketch: BYTES,

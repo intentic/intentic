@@ -36,7 +36,8 @@
         "docx-preview": "catalog:",
         "fflate": "catalog:",
         "pdfjs-dist": "catalog:",
-        "read-excel-file": "catalog:"
+        "read-excel-file": "catalog:",
+        "utif2": "catalog:"
     },
     "devDependencies": {
         "@intentic/testing": "workspace:*",

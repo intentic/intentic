@@ -458,6 +458,9 @@ catalog:
   # fileq's pdf deriver: a serverless pdf.js build that extracts text layers in plain Node — no worker, no
   # canvas, no DOM shims — at a fraction of pdfjs-dist's install.
   unpdf: 1.9.1
+  # The viewers' TIFF decoder (photopea's UTIF.js): LZW, deflate, PackBits, JPEG and CCITT fax scans, 1 to 32 bits, CMYK,
+  # so a .tif draws in every webview rather than only in Safari, the one browser that decodes TIFF itself.
+  utif2: 4.1.0
   # QR codes drawn in the browser (the phone pairing dialog): the code carries a live pairing token, so it is never
   # rendered by a third-party service. Zero dependencies.
   uqr: 0.1.3

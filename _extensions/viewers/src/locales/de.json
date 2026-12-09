@@ -84,6 +84,10 @@
         "zoomIn": "Vergrößern",
         "zoomOut": "Verkleinern"
     },
+    "pictureViewer": {
+        "cannotShow": "Dieses Bild kann hier nicht angezeigt werden. Laden Sie es herunter, um es in einer anderen App zu öffnen.",
+        "download": "Herunterladen"
+    },
     "pptxViewer": {
         "couldNotRead": "Diese Präsentation konnte nicht gelesen werden.",
         "pictureOnSlide": "Bild auf Folie {number}",

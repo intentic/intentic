@@ -6,6 +6,9 @@ export const activate = (api: IntenticApi, context: ExtensionContext): void => {
     context.subscriptions.push(
         api.viewers.register({ id: `image`, component: async () => (await import(`./ImageFileViewer.vue`)).default }),
         api.viewers.register({ id: `svg`, component: async () => (await import(`./SvgViewer.vue`)).default }),
+        // The pictures only Safari decodes, one viewer for both: a TIFF is decoded here, a HEIC converted by the daemon.
+        api.viewers.register({ id: `tiff`, component: async () => (await import(`./picture/PictureViewer.vue`)).default }),
+        api.viewers.register({ id: `heic`, component: async () => (await import(`./picture/PictureViewer.vue`)).default }),
         api.viewers.register({ id: `pdf`, component: async () => (await import(`./PdfViewer.vue`)).default }),
         api.viewers.register({ id: `media`, component: async () => (await import(`./MediaViewer.vue`)).default }),
         // A Word document also compares: both versions as one, the words that moved marked in place.

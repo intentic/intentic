@@ -228,6 +228,7 @@
     },
     "imageView": {
         "actualSize": "Taille réelle",
+        "cannotShow": "Impossible d'afficher cette image ici.",
         "doubleClick": "Double-clic",
         "drag": "Glisser",
         "fit": "Ajuster",

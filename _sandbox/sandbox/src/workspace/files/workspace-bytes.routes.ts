@@ -229,9 +229,10 @@ const createWorkspaceBytesRoutes = (services: WorkspaceBytesRoutesDeps) => ({
     },
 
     // GET /workspace/media: range-streamed reads for a `<video>`, unlike /workspace/raw's whole-file answer; no byte
-    // cap since nothing is buffered. `playable` streams a recording or video the browser couldn't decode as an MP4 every
-    // engine plays instead, rendered once by ffmpeg (workspace-playable.ts); 415 where there is no such rendition to make,
-    // 503 with Retry-After while it is still being made.
+    // cap since nothing is buffered. `playable` streams a rendition instead, made once per version of the file
+    // (workspace-playable.ts): a recording or video the browser couldn't decode as an MP4 every engine plays (ffmpeg), a
+    // HEIC or TIFF picture only Safari draws as a WebP every engine draws (ImageMagick, or sharp for a TIFF without it);
+    // 415 where there is no such rendition to make, 503 with Retry-After while it is still being made.
     // Auth is a query-string ticket (minted via workspace.mediaTicket, bound to one path) since a media element can't
     // send a bearer; loopback has none.
     media: async (c: Context<AppEnv>): Promise<Response> => {

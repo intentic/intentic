@@ -84,6 +84,10 @@
         "zoomIn": "Zoom in",
         "zoomOut": "Zoom out"
     },
+    "pictureViewer": {
+        "cannotShow": "This picture can't be shown here. Download it to open it in another app.",
+        "download": "Download"
+    },
     "pptxViewer": {
         "couldNotRead": "Could not read this presentation.",
         "pictureOnSlide": "Picture on slide {number}",

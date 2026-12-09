@@ -26,7 +26,7 @@ describe(`ext-viewers`, () => {
         const ids = activateAndCaptureViewers()
             .map((viewer) => viewer.id)
             .toSorted();
-        expect(ids).toEqual([`docx`, `epub`, `image`, `media`, `odf-slides`, `odf-text`, `pdf`, `pptx`, `rtf`, `svg`, `xlsx`]);
+        expect(ids).toEqual([`docx`, `epub`, `heic`, `image`, `media`, `odf-slides`, `odf-text`, `pdf`, `pptx`, `rtf`, `svg`, `tiff`, `xlsx`]);
     });
 
     it(`declares each viewer in the manifest with its file extensions and fetch kind`, () => {
@@ -39,6 +39,10 @@ describe(`ext-viewers`, () => {
         // SVG is fetched as TEXT: it is markup, and one read serves both the picture and the Source toggle.
         expect(declared.get(`svg`)).toEqual({ id: `svg`, extensions: [`svg`], fetch: `text` });
         expect(declared.get(`pdf`)).toEqual({ id: `pdf`, extensions: [`pdf`], fetch: `blob` });
+        // The pictures only Safari decodes stream like media: the viewer reads a TIFF itself, and a HEIC's converted copy is
+        // the same address with `playable` added.
+        expect(declared.get(`tiff`)).toEqual({ id: `tiff`, extensions: [`tif`, `tiff`], fetch: `url` });
+        expect(declared.get(`heic`)).toEqual({ id: `heic`, extensions: [`heic`, `heif`], fetch: `url` });
         // The one format with a compare reading: its diff is drawn as one marked document, not two sides.
         // With macros or as a template it is the same package, read the same way.
         expect(declared.get(`docx`)).toEqual({ id: `docx`, extensions: [`docx`, `docm`, `dotx`, `dotm`], fetch: `blob`, compare: true });
@@ -66,8 +70,8 @@ describe(`ext-viewers`, () => {
         }
     });
 
-    // Media is the only `url` viewer: a blob fetch would download the whole file before the first frame, and hold all of
-    // a film in the tab.
+    // Media streams from an address: a blob fetch would download the whole file before the first frame, and hold all of a
+    // film in the tab.
     // Audio and video share one entry because the player decides which it is from the decoded track, not the extension.
     it(`declares audio and video as one streaming viewer`, () => {
         const media = (viewers.manifest.contributes?.viewers ?? []).find((viewer) => viewer.id === `media`);

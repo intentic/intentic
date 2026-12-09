@@ -84,6 +84,10 @@
         "zoomIn": "Acercar",
         "zoomOut": "Alejar"
     },
+    "pictureViewer": {
+        "cannotShow": "Esta imagen no se puede mostrar aquí. Descárgala para abrirla en otra aplicación.",
+        "download": "Descargar"
+    },
     "pptxViewer": {
         "couldNotRead": "No se ha podido leer esta presentación.",
         "pictureOnSlide": "Imagen en la diapositiva {number}",

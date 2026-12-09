@@ -10,6 +10,8 @@
         "viewers": [
             { "id": "image", "extensions": ["png", "jpg", "jpeg", "gif", "webp", "avif", "bmp", "ico"], "fetch": "blob" },
             { "id": "svg", "extensions": ["svg"], "fetch": "text" },
+            { "id": "tiff", "extensions": ["tif", "tiff"], "fetch": "url" },
+            { "id": "heic", "extensions": ["heic", "heif"], "fetch": "url" },
             { "id": "pdf", "extensions": ["pdf"], "fetch": "blob" },
             {
                 "id": "media",

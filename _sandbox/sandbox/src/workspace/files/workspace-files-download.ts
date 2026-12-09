@@ -29,8 +29,12 @@ const MIME_BY_EXT: Record<string, string> = {
     m4a: "audio/mp4",
     m4b: "audio/mp4",
     aac: "audio/aac",
-    // From here on, formats only some browsers decode (AIFF and CAF in Safari, Matroska outside it) or none do (WMA,
-    // AMR, AVI, WMV, MPEG, FLV); typed anyway so the player tries, and reports its own error where it can't.
+    // From here on, formats only some browsers decode (HEIC, TIFF, AIFF and CAF in Safari, Matroska outside it) or none
+    // do (WMA, AMR, AVI, WMV, MPEG, FLV); typed anyway so the viewer or player tries, and falls back where it can't.
+    heic: "image/heic",
+    heif: "image/heif",
+    tif: "image/tiff",
+    tiff: "image/tiff",
     aif: "audio/aiff",
     aiff: "audio/aiff",
     caf: "audio/x-caf",

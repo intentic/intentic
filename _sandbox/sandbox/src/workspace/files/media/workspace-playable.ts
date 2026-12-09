@@ -1,21 +1,27 @@
 import { createHash, randomBytes } from "node:crypto";
-import { mkdir, readdir, rename, rm, stat } from "node:fs/promises";
-import { join } from "node:path";
+import { mkdir, open, readdir, rename, rm, stat, symlink } from "node:fs/promises";
+import { extname, join } from "node:path";
+import sharp from "sharp";
 import { SingleFlight } from "@intentic/base/async";
 import { runCheck } from "../../../workload/run-check.js";
 import { statePath } from "../../../state-paths.js";
 import { contentTypeForPath } from "../workspace-files-download.js";
 import { isVideo, videoToolsPresent } from "./workspace-video.js";
 
-// A recording or a video the reader's browser can't decode, made playable: ffmpeg renders it once into an MP4 box every
-// engine plays, and the rendition is kept per version of the file so a reopen streams it at once. A recording (AIFF and
-// CAF outside Safari, WMA, AMR, a WAV holding ADPCM or 64-bit floats) becomes AAC. A video (AVI, WMV, FLV, MPEG, a
-// Matroska or a phone's HEVC outside the browsers that decode it) becomes H.264 and AAC; one whose picture is already
-// H.264 is only moved into the new box, which takes seconds however long it runs. The player asks for it only after the
-// original failed to decode (MediaViewer), so a file the browser plays is never touched.
+// What the reader's browser can't show, made so it can, once, and kept per version of the file so a reopen streams it at
+// once. A recording or a video goes through ffmpeg into an MP4 box every engine plays. A recording (AIFF and CAF outside
+// Safari, WMA, AMR, a WAV holding ADPCM or 64-bit floats) becomes AAC. A video (AVI, WMV, FLV, MPEG, a Matroska or a
+// phone's HEVC outside the browsers that decode it) becomes H.264 and AAC; one whose picture is already H.264 is only
+// moved into the new box, which takes seconds however long it runs. A picture only Safari draws (HEIC, TIFF) becomes a
+// WebP every engine draws: its first page or primary image, turned upright, fitted inside 8192 px. ImageMagick reads both
+// where it is installed (HEIC through libheif, which assembles an iPhone's tiled picture; TIFF through libtiff, every
+// compression); without it sharp reads a TIFF, and a HEIC has none: sharp's libheif decodes AV1 only, and ffmpeg decodes
+// just the first tile of a tiled HEIC. ffmpeg is no reader for TIFF either: it draws a tiled or JPEG-compressed one black
+// and ignores its orientation. The viewer asks for a rendition only after the original failed (MediaViewer, the picture
+// viewer after its own decoder), so a file the browser shows is never touched.
 
-// What this renders: anything the media route types as audio, which is the set the editor files under audio too, and the
-// formats the editor files under video.
+// What this renders: anything the media route types as audio, which is the set the editor files under audio too, the
+// formats the editor files under video, and the pictures below.
 const isAudio = (path: string): boolean => contentTypeForPath(path).startsWith("audio/");
 
 // An hour of speech renders in well under a minute; a video is re-encoded at a fraction of real time on a few cores.
@@ -29,8 +35,8 @@ const READY_WAIT_MS = 20_000;
 // ffmpeg's own complaints are a line or two; a bound, not a budget.
 const CAPTURE_BYTES = 64 * 1024;
 const PROBE_TIMEOUT_MS = 10_000;
-// Renditions kept before the cache is emptied. A recording is about 1.4 MB a minute and a video tens of megabytes, so
-// this bounds it at a few gigabytes, and the price of forgetting is one render.
+// Renditions kept before the cache is emptied. A recording is about 1.4 MB a minute, a picture a few megabytes and a video
+// tens of megabytes, so this bounds it at a few gigabytes, and the price of forgetting is one render.
 const MAX_CACHED = 64;
 // The largest box a re-encoded picture keeps, either way up: what a viewer pane shows, and a 4K source re-encoded in
 // full would take as long again for nothing the reader sees.
@@ -41,18 +47,54 @@ interface Rendering {
     readonly encoding: string;
     readonly extension: string;
     readonly type: string;
-    readonly timeoutMs: number;
-    // ffmpeg's arguments between its input and its output, as ways to try in order: the first that ffmpeg finishes wins.
-    readonly attempts: (target: string) => Promise<readonly (readonly string[])[]>;
+    // Writes the rendition of `target` to `output`, answering whether it did; render removes whatever a failure left.
+    readonly make: (target: string, output: string) => Promise<boolean>;
 }
+
+// One command line, run to its end or its deadline: whether it finished.
+const finishes = async (argv: readonly string[], timeoutMs: number): Promise<boolean> => {
+    const ran = await runCheck({ argv, timeoutMs, workload: { class: "command" }, kind: "media-probe", captureBytes: CAPTURE_BYTES });
+    return ran.exitCode === 0;
+};
+
+// Command lines as ways to try in order: the first that finishes wins, and a failed one's scratch file goes before the
+// next one writes it.
+const firstThatFinishes = async (attempts: readonly (readonly string[])[], output: string, timeoutMs: number): Promise<boolean> => {
+    for (const argv of attempts) {
+        if (await finishes(argv, timeoutMs)) {
+            return true;
+        }
+        // allow(silent-catch): the scratch file may never have been written
+        await rm(output, { force: true }).catch(() => undefined);
+    }
+    return false;
+};
+
+// ffmpeg making an MP4 of `target` at `output`, `args` between them.
+const intoMp4 = (target: string, args: readonly string[], output: string): readonly string[] => [
+    "ffmpeg",
+    "-v",
+    "error",
+    "-nostdin",
+    "-y",
+    "-i",
+    target,
+    ...args,
+    // The index up front, so the player can start and seek before it has read to the end.
+    "-movflags",
+    "+faststart",
+    "-f",
+    "mp4",
+    output,
+];
 
 const AUDIO: Rendering = {
     encoding: "aac-192k-v1",
     extension: "m4a",
     type: "audio/mp4",
-    timeoutMs: AUDIO_TIMEOUT_MS,
     // The first audio stream only: no cover art (an attached picture would make the box a video), no subtitles.
-    attempts: async () => [["-map", "0:a:0", "-vn", "-sn", "-dn", "-c:a", "aac", "-b:a", "192k"]],
+    make: (target, output) =>
+        firstThatFinishes([intoMp4(target, ["-map", "0:a:0", "-vn", "-sn", "-dn", "-c:a", "aac", "-b:a", "192k"], output)], output, AUDIO_TIMEOUT_MS),
 };
 
 // Whether the first video stream is a picture every browser decodes as it stands: H.264 in 8-bit 4:2:0. Asked so a file
@@ -90,20 +132,161 @@ const VIDEO: Rendering = {
     encoding: "h264-aac-v1",
     extension: "mp4",
     type: "video/mp4",
-    timeoutMs: VIDEO_TIMEOUT_MS,
     // A picture that decodes as it stands is moved first; a box that can't hand it over whole (an AVI without timestamps)
     // falls back to the re-encode every other picture gets.
-    attempts: async (target) => [
-        ...((await decodesAsItStands(target)) ? [[...VIDEO_STREAMS, "-c:v", "copy", ...VIDEO_SOUND]] : []),
-        [...VIDEO_STREAMS, ...REENCODED, ...VIDEO_SOUND],
-    ],
+    make: async (target, output) =>
+        firstThatFinishes(
+            [
+                ...((await decodesAsItStands(target)) ? [intoMp4(target, [...VIDEO_STREAMS, "-c:v", "copy", ...VIDEO_SOUND], output)] : []),
+                intoMp4(target, [...VIDEO_STREAMS, ...REENCODED, ...VIDEO_SOUND], output),
+            ],
+            output,
+            VIDEO_TIMEOUT_MS,
+        ),
 };
 
-const renderingFor = (path: string): Rendering | undefined => (isVideo(path) ? VIDEO : isAudio(path) ? AUDIO : undefined);
+// The longest side a picture keeps, never enlarged: more than a screen shows whole, well inside WebP's own 16383, and a
+// scan or a stitched panorama past it is shrunk to fit rather than refused.
+const PICTURE_EDGE = 8192;
+const PICTURE_QUALITY = 90;
+// A hundred-megapixel TIFF decodes and encodes in seconds; past this the file isn't one a person is waiting on.
+const PICTURE_TIMEOUT_MS = 2 * 60_000;
+
+type PictureCoder = "heic" | "tiff";
+
+// ImageMagick's coder for each picture this renders, named outright so a file wearing the wrong extension never reaches
+// another coder, or a delegate one would hand it to.
+const PICTURE_CODERS: ReadonlyMap<string, PictureCoder> = new Map([
+    [".heic", "heic"],
+    [".heif", "heic"],
+    [".tif", "tiff"],
+    [".tiff", "tiff"],
+]);
+
+let magickHere: Promise<boolean> | undefined;
+
+// Whether ImageMagick 7 runs here; asked once, as ffmpeg is (workspace-video.ts).
+const magickPresent = (): Promise<boolean> => {
+    magickHere ??= finishes(["magick", "-version"], PROBE_TIMEOUT_MS);
+    return magickHere;
+};
+
+// ImageMagick reads the first page or primary image, turns it upright (libheif applies a HEIC's own rotation and the
+// coder then calls it upright, so only a TIFF's orientation tag is left to -auto-orient), keeps an RGB colour profile and
+// drops every other piece of metadata, and fits it inside the edge.
+const byMagick =
+    (coder: PictureCoder) =>
+    async (target: string, output: string): Promise<boolean> => {
+        // It reads meaning into a file name (a glob, a %d, a trailing [n]), so it opens the file through a link whose
+        // name has none. Ends in .part so a sweep leaves it.
+        const source = `${output}.source.part`;
+        await symlink(target, source);
+        try {
+            return await finishes(
+                [
+                    "magick",
+                    // Its pixel cache in memory, then mapped, then on disk, each bounded (the system's policy may bound
+                    // them lower): a picture past them fails here rather than taking the machine's memory.
+                    "-limit",
+                    "memory",
+                    "512MiB",
+                    "-limit",
+                    "map",
+                    "1GiB",
+                    "-limit",
+                    "disk",
+                    "2GiB",
+                    `${coder}:${source}[0]`,
+                    "-auto-orient",
+                    "+profile",
+                    "!icc,*",
+                    "-resize",
+                    `${PICTURE_EDGE}x${PICTURE_EDGE}>`,
+                    "-quality",
+                    String(PICTURE_QUALITY),
+                    `webp:${output}`,
+                ],
+                PICTURE_TIMEOUT_MS,
+            );
+        } finally {
+            // allow(silent-catch): a link left behind is only a name in the cache, pointing at the file it was made for
+            await rm(source, { force: true }).catch(() => undefined);
+        }
+    };
+
+// TIFF's signature in either byte order, classic and BigTIFF. sharp picks its reader from the bytes, so a file that
+// isn't a TIFF never reaches it under a TIFF's name (an SVG renamed .tif would otherwise be drawn as one).
+const TIFF_SIGNATURES: ReadonlySet<string> = new Set(["49492a00", "4d4d002a", "49492b00", "4d4d002b"]);
+
+const isTiff = async (target: string): Promise<boolean> => {
+    const file = await open(target);
+    try {
+        const head = Buffer.alloc(4);
+        const { bytesRead } = await file.read(head, 0, head.length, 0);
+        return bytesRead === head.length && TIFF_SIGNATURES.has(head.toString("hex"));
+    } finally {
+        await file.close();
+    }
+};
+
+// sharp renders in the daemon's own memory and on libuv's threads, which every file read shares: one at a time.
+let sharpTurn: Promise<unknown> = Promise.resolve();
+const inSharpTurn = <T>(work: () => Promise<T>): Promise<T> => {
+    const turn = sharpTurn.then(work);
+    // allow(silent-catch): the caller hears the failure through `turn`; the queue only waits for it to end
+    sharpTurn = turn.catch(() => undefined);
+    return turn;
+};
+
+// sharp reads a TIFF through its own libtiff: the first page, turned upright, refused past about 268 megapixels (its
+// default input limit), and failing on a decode error rather than drawing what it got of a broken file.
+const bySharp = async (target: string, output: string): Promise<boolean> => {
+    if (!(await isTiff(target))) {
+        return false;
+    }
+    await inSharpTurn(() =>
+        sharp(target, { failOn: "error" })
+            .rotate()
+            .resize(PICTURE_EDGE, PICTURE_EDGE, { fit: "inside", withoutEnlargement: true })
+            .webp({ quality: PICTURE_QUALITY })
+            .timeout({ seconds: PICTURE_TIMEOUT_MS / 1000 })
+            .toFile(output),
+    );
+    return true;
+};
+
+// Which tool made it is part of the encoding: a rendition sharp made is made again by ImageMagick once it is installed.
+const pictureBy = (tool: string, make: Rendering["make"]): Rendering => ({
+    encoding: `webp-q${PICTURE_QUALITY}-${PICTURE_EDGE}-${tool}-v1`,
+    extension: "webp",
+    type: "image/webp",
+    make,
+});
+
+const HEIC_BY_MAGICK = pictureBy("magick", byMagick("heic"));
+const TIFF_BY_MAGICK = pictureBy("magick", byMagick("tiff"));
+const TIFF_BY_SHARP = pictureBy("sharp", bySharp);
+
+const pictureRendering = async (coder: PictureCoder): Promise<Rendering | undefined> => {
+    if (await magickPresent()) {
+        return coder === "heic" ? HEIC_BY_MAGICK : TIFF_BY_MAGICK;
+    }
+    return coder === "tiff" ? TIFF_BY_SHARP : undefined;
+};
+
+// How `path` is rendered here, or undefined where it is nothing this renders or the tool it needs isn't here.
+const renderingFor = async (path: string): Promise<Rendering | undefined> => {
+    const coder = PICTURE_CODERS.get(extname(path).toLowerCase());
+    if (coder !== undefined) {
+        return pictureRendering(coder);
+    }
+    const rendering = isVideo(path) ? VIDEO : isAudio(path) ? AUDIO : undefined;
+    return rendering !== undefined && (await videoToolsPresent()) ? rendering : undefined;
+};
 
 const cacheDir = (root: string): string => statePath(root, ".intentic/local/cache/", "playable");
 
-// Renders in flight, keyed by their cache file: a player's first range requests all land on one ffmpeg.
+// Renders in flight, keyed by their cache file: a player's first range requests all land on one render.
 const inFlight = new SingleFlight<string, string | undefined>();
 
 // Empties the cache once it holds more than it should, the thumbnails' rule (workspace-thumbnail.ts): a cache may forget.
@@ -116,51 +299,20 @@ const sweep = async (dir: string): Promise<void> => {
     }
 };
 
-// One way of making it: ffmpeg writes beside the final name, so a second reader never streams a half-made file, and the
-// result is moved into place whole.
-const attempt = async (target: string, file: string, args: readonly string[], timeoutMs: number): Promise<boolean> => {
-    const partial = `${file}.${randomBytes(6).toString("hex")}.part`;
-    const ran = await runCheck({
-        argv: [
-            "ffmpeg",
-            "-v",
-            "error",
-            "-nostdin",
-            "-y",
-            "-i",
-            target,
-            ...args,
-            // The index up front, so the player can start and seek before it has read to the end.
-            "-movflags",
-            "+faststart",
-            "-f",
-            "mp4",
-            partial,
-        ],
-        timeoutMs,
-        workload: { class: "command" },
-        kind: "media-probe",
-        captureBytes: CAPTURE_BYTES,
-    });
-    if (ran.exitCode !== 0) {
-        // allow(silent-catch): the scratch file may never have been written
-        await rm(partial, { force: true }).catch(() => undefined);
-        return false;
-    }
-    await rename(partial, file);
-    return true;
-};
-
 const render = async (target: string, file: string, rendering: Rendering): Promise<string | undefined> => {
     const dir = join(file, "..");
     await sweep(dir);
     await mkdir(dir, { recursive: true });
-    for (const args of await rendering.attempts(target)) {
-        if (await attempt(target, file, args, rendering.timeoutMs)) {
-            return file;
-        }
+    // Written beside the final name, so a second reader never streams a half-made file, and moved into place whole.
+    const partial = `${file}.${randomBytes(6).toString("hex")}.part`;
+    // allow(silent-catch): a maker that throws (a link it could not make, a picture sharp refused) made no rendition
+    if (!(await rendering.make(target, partial).catch(() => false))) {
+        // allow(silent-catch): the scratch file may never have been written
+        await rm(partial, { force: true }).catch(() => undefined);
+        return undefined;
     }
-    return undefined;
+    await rename(partial, file);
+    return file;
 };
 
 export interface Playable {
@@ -169,16 +321,17 @@ export interface Playable {
 }
 
 /**
- * A rendition of `target` every browser plays, made now if this version of the file has none yet: its path and type, or
- * "rendering" when it is still being made after `waitMs` (the render goes on, and asking again later finds it).
- * Undefined when it is no recording or video, ffmpeg isn't here, or ffmpeg can't read it.
+ * A rendition of `target` every browser plays or draws, made now if this version of the file has none yet: its path and
+ * type, or "rendering" when it is still being made after `waitMs` (the render goes on, and asking again later finds it).
+ * Undefined when it is no recording, video or picture this renders, the tool it needs isn't here, or that tool can't
+ * read it.
  */
 export const playableMedia = async (root: string, target: string, waitMs: number = READY_WAIT_MS): Promise<Playable | "rendering" | undefined> => {
-    const rendering = renderingFor(target);
-    if (rendering === undefined || !(await videoToolsPresent())) {
+    const rendering = await renderingFor(target);
+    if (rendering === undefined) {
         return undefined;
     }
-    // allow(silent-catch): a file gone since the route sized it is no recording to render, which undefined says
+    // allow(silent-catch): a file gone since the route sized it is nothing to render, which undefined says
     const version = await stat(target).catch(() => undefined);
     if (version === undefined) {
         return undefined;

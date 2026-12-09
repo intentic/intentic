@@ -228,6 +228,7 @@
     },
     "imageView": {
         "actualSize": "Actual size",
+        "cannotShow": "This picture can't be shown here.",
         "doubleClick": "Double-click",
         "drag": "Drag",
         "fit": "Fit",

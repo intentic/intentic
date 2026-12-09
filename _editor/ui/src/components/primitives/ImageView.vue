@@ -14,7 +14,9 @@ const t = useT();
 
 const { src, view } = defineProps<{ src: string; view?: ImageViewState }>();
 // Shared view for panes that must sync zoom (e.g. a diff); only deliberate moves publish, not internal ones.
-const emit = defineEmits<{ "update:view": [ImageViewState] }>();
+// `error` is the picture this webview can't decode (a format it lacks, damaged bytes): the pane says so in place, and a
+// viewer with another way to draw it (a converted copy) can swap `src` instead.
+const emit = defineEmits<{ "update:view": [ImageViewState]; error: [] }>();
 
 // Zoom range and the stops the +/- controls and keyboard step through, chosen to land exactly on ½, 1:1, 2×.
 const MIN_SCALE = 0.02;
@@ -38,6 +40,8 @@ const offset = ref({ x: 0, y: 0 });
 // True while the view is the automatic fit; any deliberate zoom clears it, so a later resize re-fits it.
 const fitted = ref(true);
 const dragging = ref(false);
+// The current `src` failed to decode; cleared with the next `src`.
+const failed = ref(false);
 
 // The zoom readout's hover: each pointer gesture beside what it does. ⌘ on a Mac, where a trackpad pinch zooms too.
 const zoomKey = isApplePlatform() ? `⌘` : t(`ui.keys.ctrl`);
@@ -245,10 +249,17 @@ const onLoad = (event: Event): void => {
     place(view.scale, view.x, view.y, false);
 };
 
+const onError = (): void => {
+    natural.value = undefined;
+    failed.value = true;
+    emit(`error`);
+};
+
 // A new file resets the view; otherwise it would inherit the previous image's magnification.
 watch(
     () => src,
     () => {
+        failed.value = false;
         natural.value = undefined;
         fitted.value = true;
         scale.value = 1;
@@ -331,7 +342,10 @@ const showDimensions = computed(() => natural.value !== undefined && box.value.w
         @dblclick="onDoubleClick"
         @keydown="onKeyDown"
     >
-        <img :src="src" alt="" draggable="false" class="absolute left-0 top-0 max-w-none origin-top-left" :style="imageStyle" @load="onLoad" />
+        <img :src="src" alt="" draggable="false" class="absolute left-0 top-0 max-w-none origin-top-left" :style="imageStyle" @load="onLoad" @error="onError" />
+        <p v-if="failed" role="status" class="absolute inset-0 flex items-center justify-center px-6 text-center text-xs text-muted">
+            {{ t(`ui.imageView.cannotShow`) }}
+        </p>
 
         <!-- Dimmed until the pointer is in the pane, so the controls never compete with the picture. -->
         <div v-if="natural" class="pointer-events-none absolute inset-x-0 bottom-0 flex justify-center p-2">
