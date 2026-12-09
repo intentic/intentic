@@ -176,12 +176,14 @@ jobs:
       #
       # No `cache: pnpm` either. It never once saved here: its post step tars the store through Git's tar, which
       # finds no gzip on this machine and exits 127, so every restore missed. The store lives on this disk instead.
-      - uses: pnpm/action-setup@ea17c68df8912ef543352723c149a84f56e3d413 # v6.1.0
-        with:
-          dest: ${{ runner.temp }}/setup-pnpm
+      # Node first: pnpm/action-setup's self-installer runs `npm`, and the box need carry no Node of its own (jurek has
+      # none since 2026-12-09, and nightly 48360804837 stopped here on "'npm' is not recognized").
       - uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1 # v7.1.0
         with:
           node-version-file: package.json
+      - uses: pnpm/action-setup@ea17c68df8912ef543352723c149a84f56e3d413 # v6.1.0
+        with:
+          dest: ${{ runner.temp }}/setup-pnpm
 
       # Scoped to the smoke tier's own subtree rather than the whole workspace: this box carries Node, pnpm and
       # Git and nothing else (docs/ops/ci-runner-windows.md), while the workspace at large pulls native packages
