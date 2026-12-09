@@ -60,8 +60,29 @@
         "presentationNoSlides": "Ta prezentacja nie ma slajdów."
     },
     "pdfViewer": {
+        "closeFind": "Zamknij wyszukiwanie",
+        "couldNotRead": "Nie udało się odczytać tego PDF-a.",
+        "ctrl": "Ctrl",
+        "document": "Dokument PDF",
         "download": "Pobierz",
-        "pdfCantDisplayedInline": "Tego PDF-a nie da się wyświetlić w miejscu."
+        "find": "Szukaj w dokumencie",
+        "findPlaceholder": "Szukaj w dokumencie",
+        "fitPage": "Dopasuj stronę",
+        "fitWidth": "Dopasuj szerokość",
+        "matchPosition": "{current} z {total}",
+        "nextMatch": "Następne trafienie",
+        "noMatches": "Brak trafień",
+        "notAPdf": "Ten plik nie jest czytelnym PDF-em.",
+        "open": "Otwórz",
+        "page": "Strona",
+        "password": "Hasło",
+        "passwordIncorrect": "To hasło go nie otworzyło. Spróbuj ponownie.",
+        "passwordNeeded": "Ten PDF jest chroniony hasłem.",
+        "previousMatch": "Poprzednie trafienie",
+        "wholePage": "Strona",
+        "width": "Szerokość",
+        "zoomIn": "Powiększ",
+        "zoomOut": "Pomniejsz"
     },
     "pptxViewer": {
         "couldNotRead": "Nie udało się odczytać tej prezentacji.",

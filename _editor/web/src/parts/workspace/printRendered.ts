@@ -151,9 +151,10 @@ export const printRendered = async (host: HTMLElement): Promise<void> => {
         await printDocument(await pageSnapshot(host), true);
         return;
     }
-    const pdf = host.querySelector<HTMLObjectElement>(`object[type="application/pdf"]`);
-    if (pdf !== null) {
-        await printPdf(pdf.data);
+    // The PDF reader (the viewers extension's PdfViewer) names its document's own bytes on its root once it has opened.
+    const pdf = host.querySelector<HTMLElement>(`[data-print-pdf]`)?.dataset[`printPdf`];
+    if (pdf !== undefined && pdf !== ``) {
+        await printPdf(pdf);
         return;
     }
     const styles = [...document.querySelectorAll(`style,link[rel="stylesheet"]`)].map((node) => node.outerHTML).join(``);

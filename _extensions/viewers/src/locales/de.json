@@ -60,8 +60,29 @@
         "presentationNoSlides": "Diese Präsentation hat keine Folien."
     },
     "pdfViewer": {
+        "closeFind": "Suche schließen",
+        "couldNotRead": "Dieses PDF ließ sich nicht lesen.",
+        "ctrl": "Strg",
+        "document": "PDF-Dokument",
         "download": "Herunterladen",
-        "pdfCantDisplayedInline": "Dieses PDF lässt sich nicht eingebettet anzeigen."
+        "find": "Im Dokument suchen",
+        "findPlaceholder": "Im Dokument suchen",
+        "fitPage": "Seite einpassen",
+        "fitWidth": "Breite einpassen",
+        "matchPosition": "{current} von {total}",
+        "nextMatch": "Nächster Treffer",
+        "noMatches": "Keine Treffer",
+        "notAPdf": "Diese Datei ist kein lesbares PDF.",
+        "open": "Öffnen",
+        "page": "Seite",
+        "password": "Passwort",
+        "passwordIncorrect": "Mit diesem Passwort ließ es sich nicht öffnen. Bitte erneut versuchen.",
+        "passwordNeeded": "Dieses PDF ist durch ein Passwort geschützt.",
+        "previousMatch": "Vorheriger Treffer",
+        "wholePage": "Seite",
+        "width": "Breite",
+        "zoomIn": "Vergrößern",
+        "zoomOut": "Verkleinern"
     },
     "pptxViewer": {
         "couldNotRead": "Diese Präsentation konnte nicht gelesen werden.",

@@ -52,7 +52,7 @@ const POLICY: Readonly<Record<string, readonly string[]>> = {
     "media-src": [`'self'`, `data:`, `blob:`, LOOPBACK],
     "font-src": [`'self'`, `data:`],
     "style-src": [`'self'`, `'unsafe-inline'`],
-    // The office editor, and a PDF in the browser's own viewer (the viewers extension's PdfViewer is an <object>).
+    // The office editor, and a PDF printed through the browser's own viewer in a hidden frame (printRendered.ts).
     "frame-src": [`'self'`, `blob:`, LOOPBACK],
     "object-src": [`'self'`, `blob:`, LOOPBACK],
     "worker-src": [`'self'`, `blob:`],
@@ -79,7 +79,8 @@ const contentPolicy = (): Plugin => ({
         order: `post`,
         handler: (html, context) => {
             const inline = [...html.matchAll(INLINE_SCRIPT)].map(([, body = ``]) => `'sha256-${createHash(`sha256`).update(body).digest(`base64`)}'`);
-            // WebAssembly compiles under 'wasm-unsafe-eval' (the syntax highlighter's engine), which is not eval.
+            // WebAssembly compiles under 'wasm-unsafe-eval' (the syntax highlighter's engine, the PDF reader's image
+            // decoders), which is not eval.
             const directives = { ...policyOf(context.filename), "script-src": [`'self'`, `'wasm-unsafe-eval'`, ...inline] };
             const content = Object.entries(directives)
                 .map(([directive, sources]) => `${directive} ${sources.join(` `)}`)

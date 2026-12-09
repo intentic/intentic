@@ -96,7 +96,7 @@ watch([open, () => props.path, () => props.conversationId], load, { immediate: t
 
 // What each kind's surface draws once it has its document: a Word or OpenDocument page, a slide, a sheet's table, a
 // PDF, a picture, or a web page's frame that has loaded. Not just any element: a spinner is an svg too.
-const DRAWN = `.docx-wrapper, .odf-page, .odf-deck > *, .pptx-frame, table, object[type="application/pdf"], img, iframe[data-print-ready]`;
+const DRAWN = `.docx-wrapper, .odf-page, .odf-deck > *, .pptx-frame, table, [data-print-pdf], img, iframe[data-print-ready]`;
 
 // How long a drawn surface has to stay still before a Print asked for on opening goes: a document renderer lays its
 // pages out in steps, and a web page's frame may be replaced once or twice as it settles.

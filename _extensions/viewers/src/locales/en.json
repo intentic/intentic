@@ -60,8 +60,29 @@
         "presentationNoSlides": "This presentation has no slides."
     },
     "pdfViewer": {
+        "closeFind": "Close find",
+        "couldNotRead": "Could not read this PDF.",
+        "ctrl": "Ctrl",
+        "document": "PDF document",
         "download": "Download",
-        "pdfCantDisplayedInline": "This PDF can't be displayed inline."
+        "find": "Find in document",
+        "findPlaceholder": "Find in document",
+        "fitPage": "Fit page",
+        "fitWidth": "Fit width",
+        "matchPosition": "{current} of {total}",
+        "nextMatch": "Next match",
+        "noMatches": "No matches",
+        "notAPdf": "This file is not a readable PDF.",
+        "open": "Open",
+        "page": "Page",
+        "password": "Password",
+        "passwordIncorrect": "That password did not open it. Try again.",
+        "passwordNeeded": "This PDF is protected by a password.",
+        "previousMatch": "Previous match",
+        "wholePage": "Page",
+        "width": "Width",
+        "zoomIn": "Zoom in",
+        "zoomOut": "Zoom out"
     },
     "pptxViewer": {
         "couldNotRead": "Could not read this presentation.",

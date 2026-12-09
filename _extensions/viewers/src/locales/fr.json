@@ -60,8 +60,29 @@
         "presentationNoSlides": "Cette présentation n'a aucune diapositive."
     },
     "pdfViewer": {
+        "closeFind": "Fermer la recherche",
+        "couldNotRead": "Impossible de lire ce PDF.",
+        "ctrl": "Ctrl",
+        "document": "Document PDF",
         "download": "Télécharger",
-        "pdfCantDisplayedInline": "Ce PDF ne peut pas être affiché en ligne."
+        "find": "Rechercher dans le document",
+        "findPlaceholder": "Rechercher dans le document",
+        "fitPage": "Ajuster page",
+        "fitWidth": "Ajuster largeur",
+        "matchPosition": "{current} sur {total}",
+        "nextMatch": "Occurrence suivante",
+        "noMatches": "Aucune occurrence",
+        "notAPdf": "Ce fichier n'est pas un PDF lisible.",
+        "open": "Ouvrir",
+        "page": "Page",
+        "password": "Mot de passe",
+        "passwordIncorrect": "Ce mot de passe ne l'a pas ouvert. Réessayez.",
+        "passwordNeeded": "Ce PDF est protégé par un mot de passe.",
+        "previousMatch": "Occurrence précédente",
+        "wholePage": "Page",
+        "width": "Largeur",
+        "zoomIn": "Zoom avant",
+        "zoomOut": "Zoom arrière"
     },
     "pptxViewer": {
         "couldNotRead": "Impossible de lire cette présentation.",

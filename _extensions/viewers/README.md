@@ -16,7 +16,12 @@ flowchart LR
   renders it.
 - All parsing happens client-side. Word goes through `docx-preview`; PowerPoint, OpenDocument, RTF and EPUB have
   parsers of their own under `src/pptx`, `src/odf`, `src/rtf` and `src/epub`. Spreadsheets parse in a Web Worker that
-  reads the format from the bytes, so a misnamed file still opens. PDF uses the browser's own plugin.
+  reads the format from the bytes, so a misnamed file still opens.
+- PDF is drawn by pdf.js (`src/PdfViewer.vue`), not the browser's plugin, so it reads the same in every webview,
+  WebKitGTK and Android included, which have no plugin. Its controls (page, zoom, fit, find) sit in one bar over the
+  pages, so the pane has no second toolbar. Only the pages near the screen are drawn; parsing runs in pdf.js's worker
+  and drawing in its renderer worker. A password-protected PDF asks for its password. Print still hands the PDF's own
+  bytes to the browser's PDF printing.
 - Word files also compare: the file diff draws both versions as one document with insertions and deletions marked
   (`src/docxRedline.ts`).
 - A PowerPoint deck also presents: Present shows one slide at a time on the whole screen, moved by arrow keys, Space,
@@ -37,6 +42,8 @@ flowchart LR
 - [src/sheetWorker.ts](src/sheetWorker.ts) — spreadsheet parsing off the main thread.
 - [src/docxRedline.ts](src/docxRedline.ts) — two Word documents merged into one marked-up document.
 - [src/pptx/deck.ts](src/pptx/deck.ts) — a PowerPoint file read into drawable slides.
+- [src/pdfjs/pdfjs.ts](src/pdfjs/pdfjs.ts) — pdf.js loaded once per window, its workers, and the fonts, character maps
+  and decoders it fetches on demand, bundled as assets.
 
 ## Commands
 

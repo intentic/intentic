@@ -35,6 +35,7 @@
         "@intentic/extension-ui": "workspace:*",
         "docx-preview": "catalog:",
         "fflate": "catalog:",
+        "pdfjs-dist": "catalog:",
         "read-excel-file": "catalog:"
     },
     "devDependencies": {

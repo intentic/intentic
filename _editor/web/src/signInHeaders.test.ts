@@ -36,13 +36,22 @@ describe(`deployed web headers`, () => {
         expect(directive(`frame-src`)).toBe(`frame-src 'self' https: blob:`);
     });
 
-    // The viewers extension's PdfViewer is an <object> on a blob URL, and Chromium's PDF viewer loads that blob again
-    // in a frame: refuse either and every PDF shows "This PDF can't be displayed inline".
-    it(`lets the browser's own PDF viewer show a blob`, () => {
+    // Print sends a PDF to the browser's own PDF viewer in a hidden frame on a blob URL, and Chromium's viewer loads that
+    // blob again in a frame of its own: refuse either and a PDF prints nothing.
+    it(`lets the browser's own PDF viewer print a blob`, () => {
         const csp = valueOf(`Content-Security-Policy`);
         const sources = (name: string): string[] => (new RegExp(`${name} ([^;]*)`).exec(csp)?.[1] ?? ``).split(` `);
         expect(sources(`object-src`)).toContain(`blob:`);
         expect(sources(`frame-src`)).toContain(`blob:`);
+    });
+
+    // The PDF reader's JPEG 2000 and JBIG2 decoders are WebAssembly: without it a scanned PDF opens with blank pages.
+    // Compiling WebAssembly is all this allows; eval stays refused.
+    it(`lets the PDF reader compile its image decoders, and nothing evaluates strings`, () => {
+        const csp = valueOf(`Content-Security-Policy`);
+        const sources = (name: string): string[] => (new RegExp(`${name} ([^;]*)`).exec(csp)?.[1] ?? ``).split(` `);
+        expect(sources(`script-src`)).toContain(`'wasm-unsafe-eval'`);
+        expect(sources(`script-src`)).not.toContain(`'unsafe-eval'`);
     });
 
     // A video or recording streams straight from the sandbox (GET /workspace/media, a shown page's GET /pages/media):

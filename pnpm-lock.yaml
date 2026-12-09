@@ -508,6 +508,9 @@ catalogs:
     parse5:
       specifier: 8.0.1
       version: 8.0.1
+    pdfjs-dist:
+      specifier: 6.5.438
+      version: 6.5.438
     pg:
       specifier: 8.23.1
       version: 8.23.1
@@ -2436,6 +2439,9 @@ importers:
       fflate:
         specifier: 'catalog:'
         version: 0.8.3
+      pdfjs-dist:
+        specifier: 'catalog:'
+        version: 6.5.438
       read-excel-file:
         specifier: 'catalog:'
         version: 9.3.12
@@ -11219,6 +11225,10 @@ packages:
   pathe@2.0.3:
     resolution: {integrity: sha512-WUjGcAqP1gQacoQe+OBJsFA7Ld4DyXuUIjZ5cc75cLHvJ7dtNsTugphxIADwspS+AraAUePCKrSVtPLFj/F88w==}
 
+  pdfjs-dist@6.5.438:
+    resolution: {integrity: sha512-vg8Pw1x+AFKy4AMDvhuWl5cOYV8d698UoEANoFFhc79hqXDnZQqnOXoxw3HG907WHOg1JYOvLhP756boddFxpA==}
+    engines: {node: '>=22.13.0 || >=24'}
+
   peberminta@0.10.0:
     resolution: {integrity: sha512-80B2AsU+I4Qdb0ZAPSfe9UwvGzwkM37IKIFEvdS3D/3Ndgv2bsuJ0bfG1+iEYO+l7Gfd4EUJmuRyq7efLgRMzQ==}
 
@@ -12985,6 +12995,9 @@ packages:
   zwitch@2.0.4:
     resolution: {integrity: sha512-bXE4cR/kVZhKZX/RjPEflHaKVhUVl85noU3v6b8apfQEc1x4A+zBxjZ4lN8LqGd6WZ3dl98pY4o717VFmoPp+A==}
 
+ignoredOptionalDependencies:
+  - '@napi-rs/canvas'
+
 snapshots:
 
   '@actions/core@3.0.1':
@@ -14553,6 +14566,7 @@ snapshots:
       '@intentic/extension-ui': file:_shared/extension-ui(vue@3.5.44(typescript@6.0.3))
       docx-preview: 0.4.1
       fflate: 0.8.3
+      pdfjs-dist: 6.5.438
       read-excel-file: 9.3.12
       vue: 3.5.44(typescript@6.0.3)
     transitivePeerDependencies:
@@ -20178,6 +20192,8 @@ snapshots:
   path-type@4.0.0: {}
 
   pathe@2.0.3: {}
+
+  pdfjs-dist@6.5.438: {}
 
   peberminta@0.10.0: {}
 
