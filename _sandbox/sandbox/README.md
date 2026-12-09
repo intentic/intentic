@@ -2033,6 +2033,12 @@ environment, and any change recreates the container. `environment nix add|remove
   generation carries the declaration it was built from (`share/intentic-environment/`), so `rollback`
   (`nix-env --rollback`) puts it back in the config folder too and the next switch builds what runs. The generation links
   are the GC roots. Mutations run one at a time under `flock`.
+- **The store is a cache of the declaration**: a start that finds packages declared and either no profile for them (a
+  new volume, a store left behind by a move) or a store whose Nix is another processor's (read off its ELF header) runs
+  `environment nix restore` in the background, logged to `/history/logs/environment-nix-restore.log`: it empties a
+  foreign store, then switches. A move to a computer whose engine reports another architecture leaves the
+  `intentic-nix-<slug>` volume out of the stream and makes it empty there (`_hosts/ic` `device_move/mod.rs`); a move
+  between computers of one architecture carries it, so the tools are there on arrival.
 - **PATH**: the profile's `bin/` (and Nix's own after it) go after Intentic's dirs and before Debian's, so a Nix toolchain
   wins over the image's Debian one but never shadows an Intentic CLI in `/usr/local/bin`. A turn's PATH gets them there
   (`src/agent/run/harness/turn-env.ts` through `src/environment/nix/nix-profile.ts`, read per turn, while `/nix` exists);

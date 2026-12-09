@@ -17,22 +17,25 @@
 // No owner card: like a runtime `apt-get install`, this runs as the container's own root and changes nothing outside the
 // container and its own volumes.
 
-import { spawnSync } from "node:child_process";
-import { copyFileSync, existsSync, mkdirSync, readdirSync, readFileSync, readlinkSync, writeFileSync } from "node:fs";
+import { spawn, spawnSync } from "node:child_process";
+import { closeSync, copyFileSync, existsSync, mkdirSync, openSync, readdirSync, readFileSync, readlinkSync, writeFileSync } from "node:fs";
 import { dirname, join } from "node:path";
 import {
     boot,
     ensureNix,
     ensureStore,
     FALLBACK,
+    foreignStore,
     mountAt,
     nixError,
     NIX_BIN,
     PROFILE,
+    RESTORE_LOG,
     ROOT,
     run,
     runOrDie,
     storeKind,
+    wipeStore,
 } from "./environment-nix-store.mjs";
 import { die as dieAs } from "./needs-cli.mjs";
 import { followImage, INTENTIC_FLAKE, keepingLock, upgradeFlake } from "./environment-nix-intentic.mjs";
@@ -119,7 +122,11 @@ const USAGE = `environment nix — CLIs and toolchains from nixpkgs, kept across
 The profile is ${PROFILE}; its bin/ is on PATH in every shell and turn, after Intentic's own commands and before
 Debian's, so a switch reaches them at once. The first use installs Nix into the sandbox's own store at /nix (a few
 minutes, once). No owner approval: it changes nothing outside this sandbox. Prefer it over the overlay for CLIs and
-toolchains; GPU drivers, system services and vendor .debs stay in the overlay (the environment skill says why).`;
+toolchains; GPU drivers, system services and vendor .debs stay in the overlay (the environment skill says why).
+
+The store is a cache of the declaration: when the sandbox starts with packages declared and no profile to run them
+(it moved to another computer, its store was lost, or the store was built for another kind of processor), the profile
+is rebuilt from the declaration in the background, and ${RESTORE_LOG} follows it.`;
 
 // ---- the declaration -------------------------------------------------------------------------------------------------
 
@@ -323,6 +330,78 @@ const switchCommand = async (config) => {
     process.stdout.write(`The profile is generation ${switched.generation ?? "?"}, built from ${dir}.${pathHint()}\n`);
 };
 
+// ---- a store that does not match its declaration -----------------------------------------------------------------------
+
+// The declaration asks for something: a declared attribute, or an expression of someone's own after the end marker (an
+// Android SDK composed with androidenv). A packages.nix without the markers is someone's own file, taken as asking.
+export const declaresSomething = (text) => {
+    const attrs = declaredPackages(text);
+    if (attrs === undefined || attrs.length > 0) {
+        return true;
+    }
+    const lines = text.split("\n");
+    const end = lines.findIndex((line) => line.trim() === END);
+    return lines.slice(end + 1).some((line) => !["", "]"].includes(line.replace(/#.*$/, "").trim()));
+};
+
+// Whether this sandbox has a store to put a profile in, without making one: the volume ic mounts, a store kept on
+// /history, or a root a suite gave.
+const storeAvailable = () => (ROOT === "/nix" ? mountAt("/nix") !== undefined || existsSync(join(FALLBACK, "store")) : existsSync(ROOT));
+
+// Why the profile must be built again from the declaration, undefined when it need not: the store is a cache of the
+// workspace's declaration, so a store that arrived empty (a move that left it behind, a volume made again) or holding
+// another processor's binaries (a move between an x86 computer and an ARM one) is rebuilt rather than left without the
+// tools the declaration names.
+const restoreReason = (config) => {
+    const path = join(definitionDir(config), "packages.nix");
+    if (!existsSync(path) || !declaresSomething(readFileSync(path, "utf8")) || !storeAvailable()) {
+        return undefined;
+    }
+    if (foreignStore()) {
+        return "its store was built for another kind of processor";
+    }
+    if (currentGeneration() === undefined || !existsSync(PROFILE)) {
+        return "the store holds no profile for the packages it declares";
+    }
+    return undefined;
+};
+
+// At every start (docker-entrypoint.sh): the store bound and configured (`boot`), then, when the profile must be built
+// again, the rebuild started in the background so the daemon does not wait minutes of downloads for it. It takes the same
+// lock as `add`, so an agent's change made meanwhile waits for it rather than racing it.
+const bootCommand = (config) => {
+    boot();
+    const reason = restoreReason(config);
+    if (reason === undefined) {
+        return;
+    }
+    mkdirSync(dirname(RESTORE_LOG), { recursive: true });
+    const fd = openSync(RESTORE_LOG, "a");
+    const child = spawn(process.execPath, [process.argv[1], "nix", "restore"], { detached: true, stdio: ["ignore", fd, fd] });
+    closeSync(fd);
+    child.unref();
+    process.stderr.write(
+        `intentic: rebuilding the Nix profile from the workspace's declaration in the background, because ${reason}; ${RESTORE_LOG} follows it\n`,
+    );
+};
+
+const restore = async (config) => {
+    process.stdout.write(`${new Date().toISOString()} environment nix restore\n`);
+    // Asked again under the lock: an agent's `add` that ran first may have built the profile already.
+    const reason = restoreReason(config);
+    if (reason === undefined) {
+        process.stdout.write("The profile matches its declaration: nothing to rebuild.\n");
+        return;
+    }
+    if (foreignStore()) {
+        wipeStore();
+        process.stdout.write(
+            "Emptied the store: it was built for another kind of processor, so nothing in it ran here. Its generations went with it.\n",
+        );
+    }
+    await switchCommand(config);
+};
+
 const rollback = async (config) => {
     ensureStore();
     const before = currentGeneration();
@@ -387,7 +466,7 @@ const generations = async () => {
 
 // Mutations run one at a time across the sandbox: two agents adding at once would each rewrite the list and race on the
 // profile. The command runs again under flock(1) and the second waits for the first.
-const MUTATING = new Set(["add", "remove", "switch", "rollback", "suggest"]);
+const MUTATING = new Set(["add", "remove", "switch", "rollback", "suggest", "restore"]);
 
 // NIX BEFORE THE OVERLAY. `environment propose <tool>` asks this first (bin/environment): the nixpkgs package named like
 // the tool, at the workspace's pinned nixpkgs, as "<attr>\t<version>\t<description>" on stdout and exit 0; exit 1 where
@@ -399,8 +478,7 @@ const MUTATING = new Set(["add", "remove", "switch", "rollback", "suggest"]);
 const OVERLAY_ONLY = /^(docker|podman|containerd|nvidia|cuda|rocm|systemd|vulkan)/i;
 const suggest = async (config, tool) => {
     const attr = attrOf(String(tool ?? "").toLowerCase());
-    const store = ROOT === "/nix" ? mountAt("/nix") !== undefined || existsSync(join(FALLBACK, "store")) : existsSync(ROOT);
-    if (attr === undefined || OVERLAY_ONLY.test(attr) || !store) {
+    if (attr === undefined || OVERLAY_ONLY.test(attr) || !storeAvailable()) {
         process.exit(1);
     }
     const dir = await prepared(config);
@@ -443,9 +521,9 @@ export const nixCommand = async (args, config) => {
         process.exit(verb === undefined || verb.startsWith("-") || verb === "help" ? 0 : 2);
     }
     if (verb === "boot") {
-        return boot();
+        return bootCommand(config);
     }
-    if (!["add", "remove", "switch", "rollback", "list", "generations", "suggest"].includes(verb)) {
+    if (!["add", "remove", "switch", "rollback", "list", "generations", "suggest", "restore"].includes(verb)) {
         process.stdout.write(`${USAGE}\n`);
         process.exit(2);
     }
@@ -462,6 +540,8 @@ export const nixCommand = async (args, config) => {
             return list(config);
         case "suggest":
             return suggest(config, rest[0]);
+        case "restore":
+            return restore(config);
         default:
             return generations();
     }

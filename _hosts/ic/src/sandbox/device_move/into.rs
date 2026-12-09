@@ -125,7 +125,14 @@ pub fn run(args: InArgs) -> Result<()> {
 fn receive(move_id: &str, plan: &Plan, manager: Manager, log: &Log) -> Result<()> {
     let slug = &plan.slug;
     say(slug, "checking", json!({}));
-    let need_image = prepare(plan, log)?;
+    let fresh_nix = super::leaves_nix_behind(plan, super::engine_arch(&here_target()).as_deref());
+    if fresh_nix {
+        log.line(&format!(
+            "the source runs {}, this computer another processor: its Nix store stays there and is rebuilt here",
+            plan.arch.as_deref().unwrap_or("?")
+        ));
+    }
+    let need_image = prepare(plan, fresh_nix, log)?;
     let keys = Keys::generate()?;
     let listener = TcpListener::bind(("0.0.0.0", 0))?;
     let port = listener.local_addr()?.port();
@@ -140,11 +147,11 @@ fn receive(move_id: &str, plan: &Plan, manager: Manager, log: &Log) -> Result<()
         session.send.send(
             &mut connection,
             Kind::Ack,
-            json!({ "ready": true, "needImage": need_image })
+            json!({ "ready": true, "needImage": need_image, "freshNix": fresh_nix })
                 .to_string()
                 .as_bytes(),
         )?;
-        let carried = take_stream(&mut session, &mut connection, move_id, plan)?;
+        let carried = take_stream(&mut session, &mut connection, move_id, plan, fresh_nix)?;
         make(move_id, plan, &carried, manager, log)
     })();
     match made {
@@ -182,8 +189,8 @@ fn receive(move_id: &str, plan: &Plan, manager: Manager, log: &Log) -> Result<()
 /* ——— Before anything stops on the source. ——— */
 
 /// Every check and download that can happen while the source still runs. Answers whether the image must ride the
-/// stream after all.
-fn prepare(plan: &Plan, log: &Log) -> Result<bool> {
+/// stream after all. `fresh_nix`: the Nix store will not arrive, so its bytes need no room here.
+fn prepare(plan: &Plan, fresh_nix: bool, log: &Log) -> Result<bool> {
     let slug = &plan.slug;
     let on = here_target();
     for name in [container_of(slug), parked_of(slug)] {
@@ -240,7 +247,16 @@ fn prepare(plan: &Plan, log: &Log) -> Result<bool> {
     }
     if let Some(helper) = &helper {
         if let Some(free) = free_bytes(&on, helper) {
-            let needed = plan.bytes.saturating_add(moves::SPARE_BYTES);
+            let left_behind: u64 = plan
+                .volumes
+                .iter()
+                .filter(|volume| fresh_nix && super::is_nix_store(slug, &volume.name))
+                .map(|volume| volume.bytes)
+                .sum();
+            let needed = plan
+                .bytes
+                .saturating_sub(left_behind)
+                .saturating_add(moves::SPARE_BYTES);
             if free < needed {
                 bail!(
                     "this computer has {:.1} GB free where docker keeps volumes, and {slug} needs about {:.1} GB. Free some space, then move again.",
@@ -455,6 +471,7 @@ fn take_stream(
     connection: &mut TcpStream,
     move_id: &str,
     plan: &Plan,
+    fresh_nix: bool,
 ) -> Result<Carried> {
     let slug = &plan.slug;
     let on = here_target();
@@ -592,6 +609,21 @@ fn take_stream(
     let Some(manifest) = manifest else {
         bail!("the stream ended without saying what it carried.");
     };
+    // The Nix store the source left behind, made empty here with its labels (a source from before `freshNix` sent it).
+    for volume in plan
+        .volumes
+        .iter()
+        .filter(|v| fresh_nix && super::is_nix_store(slug, &v.name))
+    {
+        let arrived = super::load()
+            .attempts
+            .iter()
+            .any(|a| a.move_id == move_id && a.volumes.contains(&volume.name));
+        if !arrived {
+            create_volume(&on, &volume.name, &volume.labels)?;
+            update(move_id, |attempt| attempt.volumes.push(volume.name.clone()))?;
+        }
+    }
     for volume in &plan.volumes {
         if !super::load()
             .attempts

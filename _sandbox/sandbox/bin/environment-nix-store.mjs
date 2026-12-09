@@ -11,6 +11,8 @@ import {
     openSync,
     readdirSync,
     readFileSync,
+    readSync,
+    realpathSync,
     renameSync,
     rmdirSync,
     rmSync,
@@ -28,6 +30,8 @@ const die = (message) => dieAs(COMMAND, message);
 // root other than /nix is taken as given: no mount is checked or made for it, and Nix is never installed into it.
 export const ROOT = process.env.INTENTIC_NIX_ROOT ?? "/nix";
 export const FALLBACK = process.env.INTENTIC_NIX_FALLBACK ?? "/history/nix";
+// Where a rebuild started at boot writes what it did (environment-nix.mjs `restore`): no shell watches it.
+export const RESTORE_LOG = process.env.INTENTIC_NIX_RESTORE_LOG ?? "/history/logs/environment-nix-restore.log";
 const CONF = process.env.INTENTIC_NIX_CONF ?? "/etc/nix/nix.conf";
 // The profile the packages are in: the one every shell and turn has on PATH.
 export const PROFILE = join(ROOT, "var/nix/profiles/intentic");
@@ -299,4 +303,50 @@ export const boot = () => {
     if (existsSync(join(NIX_BIN, "nix"))) {
         writeConf();
     }
+};
+
+// THE STORE'S ARCHITECTURE. A store is a volume, and a volume moves with its sandbox: one copied from an x86 computer to an
+// ARM one (or back) holds binaries this one cannot run, Nix's own first. Read off the ELF header of the store's nix
+// (e_machine, two bytes at offset 18), since nothing else in the store says which machine it was built for. Undefined for
+// a file that is not an ELF executable of a known machine (a suite's stand-in script), which is never taken as foreign.
+const ELF_MACHINES = { 62: "x64", 183: "arm64" };
+export const elfArch = (path) => {
+    let fd;
+    try {
+        fd = openSync(realpathSync(path), "r");
+        const header = Buffer.alloc(20);
+        if (readSync(fd, header, 0, 20, 0) < 20 || header.readUInt32BE(0) !== 0x7f454c46) {
+            return undefined;
+        }
+        return ELF_MACHINES[header[5] === 2 ? header.readUInt16BE(18) : header.readUInt16LE(18)];
+    } catch {
+        // allow(silent-catch): no nix to read is no architecture to compare, which is what undefined says.
+        return undefined;
+    } finally {
+        if (fd !== undefined) {
+            closeSync(fd);
+        }
+    }
+};
+
+// The store holds a Nix built for another machine, so nothing in it runs here. Overridable so a suite can say which
+// machine this is.
+export const foreignStore = (here = process.env.INTENTIC_NIX_ARCH ?? arch()) => {
+    const built = elfArch(join(NIX_PROFILE, "bin", "nix"));
+    return built !== undefined && built !== here;
+};
+
+// Empties a store that holds nothing this machine can run: what is in it is downloaded again from the declaration
+// (`restore`, environment-nix.mjs). The store's own folders only, never the mount itself, and its paths are read-only
+// as Nix leaves them, so they are made writable first.
+export const wipeStore = () => {
+    for (const entry of ["store", "var"]) {
+        const path = join(ROOT, entry);
+        if (existsSync(path)) {
+            spawnSync("chmod", ["-R", "u+w", path]);
+            rmSync(path, { recursive: true, force: true });
+        }
+    }
+    mkdirSync(join(ROOT, "store"), { recursive: true });
+    mkdirSync(join(ROOT, "var/nix/profiles"), { recursive: true });
 };

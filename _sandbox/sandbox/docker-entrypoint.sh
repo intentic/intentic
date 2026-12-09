@@ -156,9 +156,12 @@ if [ -f /etc/resolv.conf ] && ! grep -q 'timeout:' /etc/resolv.conf 2>/dev/null;
 fi
 
 # THE SANDBOX'S NIX STORE (bin/environment-nix.mjs): a store kept on /history is bound onto /nix again, since a container's
-# mounts do not outlive it, and Nix's config in /etc (the container's own layer) is written again. Skipped, node and all,
-# in a sandbox that never used Nix, and never a reason not to start.
-if [ -d /history/nix ] || [ -d /nix/var/nix ]; then
+# mounts do not outlive it, and Nix's config in /etc (the container's own layer) is written again. A workspace that
+# declares packages over a store without their profile (moved to another computer, a new volume, a store built for
+# another processor) has it rebuilt in the background. Skipped, node and all, in a sandbox that never used Nix, and
+# never a reason not to start.
+if [ -d /history/nix ] || [ -d /nix/var/nix ] || [ -f /mnt/intentic-main/.intentic/config/nix/packages.nix ] \
+    || [ -f /work/.intentic/config/nix/packages.nix ]; then
     /usr/local/bin/environment nix boot || true
 fi
 

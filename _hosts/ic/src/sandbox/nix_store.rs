@@ -13,11 +13,13 @@ What follows the other volumes and what does not:
 - labelled `volume-nix` and named `intentic-nix-<slug>`, made by `make` the way connect.rs makes the run contract's three;
 - removed with the sandbox and swept as its leftover (trash.rs data_volumes, tidy.rs, uninstall), counted as its disk
   (engine/disk_consumers.rs);
-- carried by a move to another device like every named volume the container mounts (device_move reads the mounts);
+- carried by a move to another device like every named volume the container mounts (device_move reads the mounts),
+  except to a computer of another processor, which makes it empty instead (device_move/mod.rs, "THE NIX STORE…");
 - NOT in a backup (backup.rs reads /work and /history only) and NOT held by the swap's storage check (storage.rs): the
-  store is rebuilt from the workspace's own declaration (.intentic/config/nix/, pinned by its flake.lock) by one
-  `environment nix switch`, so losing it costs a download, never data. A rollback onto an image whose run line lacks it
-  is therefore never refused for it. */
+  store is rebuilt from the workspace's own declaration (.intentic/config/nix/, pinned by its flake.lock), so losing it
+  costs a download, never data. The sandbox does that by itself: a start that finds packages declared and no profile for
+  them, or a store built for another processor, rebuilds it in the background (`environment nix boot`). A rollback onto
+  an image whose run line lacks it is therefore never refused for it. */
 
 pub const MOUNT: &str = "/nix";
 pub const PREFIX: &str = "intentic-nix-";

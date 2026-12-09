@@ -95,6 +95,10 @@ pub struct Plan {
     pub ic_version: String,
     /// The source's label, for the target's words and the journal.
     pub from: String,
+    /// The source engine's processor architecture (`docker info`'s: x86_64, aarch64), when it answered. A target of
+    /// another one asks for the sandbox's Nix store to stay behind (`leaves_nix_behind`).
+    #[serde(default)]
+    pub arch: Option<String>,
 }
 
 #[derive(Serialize, Deserialize, Clone, Debug, PartialEq, Eq)]
@@ -157,6 +161,46 @@ pub fn same_sandbox(planned: &Plan, arrived: &Plan) -> Option<String> {
         ));
     }
     None
+}
+
+/* THE NIX STORE ACROSS PROCESSORS. The sandbox's Nix store (nix_store.rs) is a volume like the others, and a move carries
+it, so its tools are there on arrival without a download. Between an x86 computer and an ARM one, though, every binary in
+it is the wrong machine's, and copying gigabytes nothing can run only delays the move. So a target of another architecture
+says `freshNix` in its go-ahead: the source leaves that volume out of the stream, the target makes it empty, and the
+sandbox's first start rebuilds its profile from the workspace's declaration (the sandbox image's `environment nix boot`).
+A source from before this ignores the word and sends the store anyway, and that boot empties a foreign store before it
+rebuilds, so either way it ends the same. */
+
+/// The engine's processor architecture, as `docker info` names it.
+pub fn engine_arch(on: &Target) -> Option<String> {
+    docker::capture_on(
+        on,
+        &["info", "--format", "{{.Architecture}}"],
+        docker::READ_LIMIT,
+    )
+    .ok()
+    .filter(|ran| ran.code == Some(0))
+    .map(|ran| ran.stdout.trim().to_string())
+    .filter(|arch| !arch.is_empty())
+}
+
+/// One name per architecture: engines say x86_64 or aarch64, a few amd64 or arm64. Pure.
+fn same_machine(arch: &str) -> &str {
+    match arch {
+        "amd64" | "x86-64" => "x86_64",
+        "arm64" => "aarch64",
+        other => other,
+    }
+}
+
+/// The source's Nix store holds binaries this computer cannot run: both architectures known and different. Pure.
+pub fn leaves_nix_behind(plan: &Plan, here: Option<&str>) -> bool {
+    matches!((plan.arch.as_deref(), here), (Some(there), Some(here)) if same_machine(there) != same_machine(here))
+}
+
+/// The plan's volume that is the sandbox's Nix store. Pure.
+pub fn is_nix_store(slug: &str, volume: &str) -> bool {
+    volume == crate::sandbox::nix_store::volume(slug)
 }
 
 /// A move id: what names the peer file, so nothing but letters, digits and dashes. Pure.
@@ -462,7 +506,30 @@ mod tests {
             reachable: true,
             ic_version: "1".into(),
             from: "rog".into(),
+            arch: Some("x86_64".into()),
         }
+    }
+
+    #[test]
+    fn the_nix_store_stays_behind_only_between_known_and_different_processors() {
+        assert!(!leaves_nix_behind(&plan(), Some("x86_64")));
+        assert!(!leaves_nix_behind(&plan(), Some("amd64")));
+        assert!(leaves_nix_behind(&plan(), Some("aarch64")));
+        assert!(leaves_nix_behind(&plan(), Some("arm64")));
+        assert!(!leaves_nix_behind(&plan(), None));
+        let mut older = plan();
+        older.arch = None;
+        assert!(!leaves_nix_behind(&older, Some("aarch64")));
+        assert!(is_nix_store("sandbox-1", "intentic-nix-sandbox-1"));
+        assert!(!is_nix_store("sandbox-1", "intentic-work-sandbox-1"));
+        assert!(!is_nix_store("sandbox-1", "intentic-nix-sandbox-10"));
+    }
+
+    #[test]
+    fn a_plan_from_before_the_architecture_reads_as_none() {
+        let mut text = serde_json::to_value(plan()).unwrap();
+        text.as_object_mut().unwrap().remove("arch");
+        assert_eq!(serde_json::from_value::<Plan>(text).unwrap().arch, None);
     }
 
     #[test]

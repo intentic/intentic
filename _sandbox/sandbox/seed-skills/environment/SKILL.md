@@ -141,6 +141,10 @@ What to know first:
   through ic after this arrived. Before that, a privileged container binds `/history/nix` onto `/nix` instead, at once
   and at every boot. An unprivileged container without the volume says Nix is unavailable: use the overlay meanwhile.
   `environment nix list` says which one this is.
+- **After a move or a lost store**: when the sandbox starts with packages declared but no profile for them, or with a
+  store built for another kind of processor (moved between an x86 and an ARM computer), it rebuilds the profile from the
+  declaration in the background; `/history/logs/environment-nix-restore.log` follows it, and a tool from the profile is
+  missing until it finishes. `environment nix add` meanwhile waits for it rather than racing it.
 - **Disk**: the first profile costs about 0.8 GB (Nix, nixpkgs' source, the build tools a profile needs); each package
   then costs its own closure. Measured on an 8-thread machine (2026-12): Rust, Tauri's libraries, clang, a JDK, Flutter
   and an Android SDK with an emulator and one system image came to a 17.5 GB closure and a 20-minute first switch (the

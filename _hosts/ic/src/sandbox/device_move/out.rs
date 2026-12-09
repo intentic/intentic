@@ -137,6 +137,7 @@ pub fn build_plan(slug: &str, measure: bool, log: &Log) -> Result<(Plan, Value)>
         reachable,
         ic_version: crate::VERSION.to_string(),
         from: crate::sandbox::connect::machine_label(),
+        arch: super::engine_arch(&on),
     };
     log.line(&format!(
         "plan: {}",
@@ -337,7 +338,11 @@ fn send(args: &OutArgs, peer: &MoveKey, log: &Log) -> Result<()> {
         bail!("the other computer did not say it was ready. {slug} was not touched.");
     }
     let ready: Value = serde_json::from_slice(&ready).unwrap_or(Value::Null);
-    let need_image = ready["needImage"].as_bool() == Some(true);
+    let asked = Asked {
+        image: ready["needImage"].as_bool() == Some(true),
+        // The target runs another processor: the Nix store stays here and is rebuilt there (mod.rs, "THE NIX STORE…").
+        fresh_nix: ready["freshNix"].as_bool() == Some(true),
+    };
     connection.set_read_timeout(Some(moves::STALL))?;
 
     let _held = lock::hold_for_person(slug)?;
@@ -361,7 +366,7 @@ fn send(args: &OutArgs, peer: &MoveKey, log: &Log) -> Result<()> {
             &args.move_id,
             &plan,
             inspect,
-            need_image,
+            asked,
             log,
         )?;
         update(&args.move_id, |attempt| attempt.awaiting_verdict = true)?;
@@ -415,6 +420,15 @@ fn send(args: &OutArgs, peer: &MoveKey, log: &Log) -> Result<()> {
     bail!("{slug} was not moved: {outcome} It is back as it was on this computer.");
 }
 
+/// What the target's go-ahead asked of the stream.
+#[derive(Clone, Copy)]
+struct Asked {
+    /// The image rides along: the target could not make it.
+    image: bool,
+    /// The Nix store stays here.
+    fresh_nix: bool,
+}
+
 /// Everything after the go-ahead: the manifest, the keys, the image when asked, each volume, the end.
 fn send_all(
     session: &mut Session,
@@ -422,7 +436,7 @@ fn send_all(
     move_id: &str,
     plan: &Plan,
     inspect: Value,
-    need_image: bool,
+    asked: Asked,
     log: &Log,
 ) -> Result<()> {
     let slug = &plan.slug;
@@ -452,7 +466,7 @@ fn send_all(
             .send(connection, Kind::Key, &[&[2u8][..], &key].concat())?;
     }
     // The image first, when it rides along: the volumes' helpers on the other side run from it.
-    if need_image {
+    if asked.image {
         let total = moves::image_bytes(&on, &plan.image).unwrap_or(0);
         say(
             slug,
@@ -471,6 +485,13 @@ fn send_all(
         )?;
     }
     for volume in &plan.volumes {
+        if asked.fresh_nix && super::is_nix_store(slug, &volume.name) {
+            log.line(&format!(
+                "{}: left here, the other computer runs another processor and rebuilds it",
+                volume.name
+            ));
+            continue;
+        }
         let total = moves::volume_bytes(&on, &volume.name, &plan.image).unwrap_or(0);
         say(
             slug,

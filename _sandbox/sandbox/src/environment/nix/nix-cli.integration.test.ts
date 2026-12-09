@@ -3,6 +3,7 @@ import { chmodSync, existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, wr
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { packageRoot } from "@intentic/constants/node";
+import { waitFor } from "@intentic/testing/bun";
 
 // `environment nix` (bin/environment-nix.mjs) against a stand-in for nix: what the command does to the declaration and
 // the profile, with no store, no network and no mount. The stand-in builds a "generation" as Nix would lay it out: a
@@ -99,10 +100,14 @@ describe("environment nix", () => {
     let root = "";
     const config = (): string => join(root, "workspace/.intentic/config");
     const packages = (): string => readFileSync(join(config(), "nix/packages.nix"), "utf8");
-    const environment = (...args: string[]): { status: number | null; stdout: string } =>
+    // The machine `environment nix` takes itself for, so a store "built elsewhere" can be staged.
+    let here = process.arch;
+    const environment = (...args: string[]): { status: number | null; stdout: string; stderr: string } =>
         spawnSync(process.execPath, [CLI, ...args], {
             encoding: "utf8",
             env: {
+                INTENTIC_NIX_ARCH: here,
+                INTENTIC_NIX_RESTORE_LOG: join(root, "logs/restore.log"),
                 PATH: process.env["PATH"] ?? "",
                 INTENTIC_NIX_ROOT: join(root, "nix"),
                 INTENTIC_NIX_BIN: join(root, "stub"),
@@ -116,9 +121,27 @@ describe("environment nix", () => {
                 INTENTIC_PACK_STAMPS_DIR: join(root, "stamps"),
             },
         });
-    const nix = (...args: string[]): { status: number | null; stdout: string } => environment("nix", ...args);
+    const nix = (...args: string[]): { status: number | null; stdout: string; stderr: string } => environment("nix", ...args);
+    const declare = (...attrs: string[]): void => {
+        nix("add", ...attrs);
+        // The store as a move that left it behind delivers it: empty, the declaration still in the workspace.
+        rmSync(join(root, "nix"), { recursive: true, force: true });
+        mkdirSync(join(root, "nix/store"), { recursive: true });
+        mkdirSync(join(root, "nix/var/nix/profiles"), { recursive: true });
+    };
+    const profileBin = (name: string): string => join(root, "nix/var/nix/profiles/intentic/bin", name);
+    // The first bytes of an ELF executable for `machine` (e_machine at offset 18), enough for the store's check.
+    const elfHeader = (machine: number): Buffer => {
+        const header = Buffer.alloc(64);
+        header.writeUInt32BE(0x7f454c46, 0);
+        header[4] = 2;
+        header[5] = 1;
+        header.writeUInt16LE(machine, 18);
+        return header;
+    };
 
     beforeEach(() => {
+        here = process.arch;
         root = mkdtempSync(join(tmpdir(), "nix-cli-"));
         mkdirSync(join(root, "stub"));
         mkdirSync(join(root, "nix/store"), { recursive: true });
@@ -208,6 +231,43 @@ describe("environment nix", () => {
         expect(confFor({ url: "https://nix-cache.intentic.dev", publicKey: key })).toBe(
             `extra-substituters = https://nix-cache.intentic.dev?priority=50\nextra-trusted-public-keys = ${key}\n`,
         );
+    });
+
+    it("rebuilds the declared profile into a store that arrived without it, and leaves a store with nothing declared alone", () => {
+        expect(nix("restore").stdout).toContain("nothing to rebuild");
+        declare("ripgrep", "jq");
+        expect(existsSync(profileBin("jq"))).toBe(false);
+        const restored = nix("restore");
+        expect(restored.status).toBe(0);
+        expect(restored.stdout).toContain("The profile is generation 1");
+        expect(existsSync(profileBin("ripgrep"))).toBe(true);
+        expect(existsSync(profileBin("jq"))).toBe(true);
+        expect(nix("restore").stdout).toContain("nothing to rebuild");
+    });
+
+    it("rebuilds at boot in the background, logging it, and starts nothing when the profile is there", async () => {
+        declare("ripgrep");
+        const booted = nix("boot");
+        expect(booted.status).toBe(0);
+        expect(booted.stderr).toContain("rebuilding the Nix profile from the workspace's declaration in the background");
+        await waitFor(() => expect(existsSync(profileBin("ripgrep"))).toBe(true), { timeout: 20_000 });
+        expect(readFileSync(join(root, "logs/restore.log"), "utf8")).toContain("environment nix restore");
+        expect(nix("boot").stderr).toBe("");
+    });
+
+    it("empties a store built for another processor before rebuilding into it, and keeps one built for this one", () => {
+        nix("add", "ripgrep");
+        const nixBin = join(root, "nix/var/nix/profiles/intentic-nix/bin");
+        mkdirSync(nixBin, { recursive: true });
+        writeFileSync(join(nixBin, "nix"), elfHeader(process.arch === "arm64" ? 183 : 62));
+        expect(nix("restore").stdout).toContain("nothing to rebuild");
+        here = process.arch === "arm64" ? "x64" : "arm64";
+        const restored = nix("restore");
+        expect(restored.status).toBe(0);
+        expect(restored.stdout).toContain("Emptied the store: it was built for another kind of processor");
+        expect(existsSync(nixBin)).toBe(false);
+        expect(restored.stdout).toContain("The profile is generation 1");
+        expect(existsSync(profileBin("ripgrep"))).toBe(true);
     });
 
     it("rolls back to the previous generation and puts that generation's declaration back", () => {
