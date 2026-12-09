@@ -145,9 +145,10 @@ test("the hot arm's always-loaded tools cost under two fifths of the control's",
 // Each loaded tool's description is paid on every request of every turn. Budgets in characters of the tool's JSON as the
 // Messages API is sent it, set a little above where the cut of 2026-11-30 left each one on this fixture (spawn 7,058 to
 // 4,544 with `more` added and the child brief kept whole, wait 4,721 to 2,541, show_page 4,969 to 2,763, workflow 3,112 to
-// 2,012), so a description grows back only on purpose.
+// 2,012), so a description grows back only on purpose. 2026-12-09: spawn to 5,350, on purpose: every optional field
+// takes null as left out (each one's schema gains a null branch) and `quoteTask` was added (spawn-args.ts, ADEMark C1).
 const BUDGETS = {
-    "subagents.spawn": 4_700,
+    "subagents.spawn": 5_350,
     "subagents.wait": 2_700,
     "subagents.workflow": 2_150,
     "ui.show_page": 2_900,

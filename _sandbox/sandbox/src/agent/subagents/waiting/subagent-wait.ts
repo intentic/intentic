@@ -195,7 +195,7 @@ const spawnWords = (own: OwnLane | undefined): string =>
     "edits. Returns its id at once: `wait` on it; if your turn ends first, its report or question wakes this conversation. " +
     `Write a self-contained prompt: it sees none of this conversation. ${CHILD_BRIEF_WORDS} ${ownLaneWords(own)} ` +
     "When the task already names the items, spawn them first, before surveying the repository or the sandbox: each " +
-    "child reads the code it needs, and `quoteTask` hands it the task's own words for its item. Merge held work as each child finishes; where items share a file, chain them with " +
+    "child reads the code it needs, and `quoteTask` hands it the task's words. Merge held work as each child finishes; where items share a file, chain them with " +
     "`after` or merge in the order they build on each other.";
 
 // One child started, or why not, as the answer names it.

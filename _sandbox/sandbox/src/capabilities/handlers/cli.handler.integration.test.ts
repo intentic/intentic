@@ -132,14 +132,14 @@ test("whatsapp pends until a phone links: silence, waiting, the live code, a ref
     // Covers both a fresh add and a gateway that has since stopped; neither means a paired phone.
     expect(await cliHandler.status(ctx, "whatsapp", whatsapp.config)).toEqual({
         state: "pending",
-        detail: "starting the WhatsApp connection…",
+        detail: "starting the WhatsApp number connection…",
         settling: true,
     });
     // Socket is up but no code has arrived yet, or the code died with the socket that minted it.
     setListenerStatus("whatsapp", { connections: [], pairing: { whatsapp: { state: "waiting" } } }, Date.now());
     expect(await cliHandler.status(ctx, "whatsapp", whatsapp.config)).toEqual({
         state: "pending",
-        detail: "waiting for WhatsApp to issue a pairing code…",
+        detail: "waiting for WhatsApp number to issue a pairing code…",
         settling: true,
     });
     // The code has its own field so the entry can show it big and copyable, not buried in a sentence.
@@ -154,7 +154,7 @@ test("whatsapp pends until a phone links: silence, waiting, the live code, a ref
     setListenerStatus("whatsapp", { connections: [], pairing: { whatsapp: { state: "failed", detail: "Not a WhatsApp account" } } }, Date.now());
     expect(await cliHandler.status(ctx, "whatsapp", whatsapp.config)).toEqual({
         state: "pending",
-        detail: "WhatsApp refused it: Not a WhatsApp account",
+        detail: "WhatsApp number refused it: Not a WhatsApp account",
     });
     // Paired: nothing left to do, and the gateway reports the session ready.
     setListenerStatus("whatsapp", { connections: [ready], pairing: { other: { state: "waiting" } } }, Date.now());
@@ -167,7 +167,7 @@ test("whatsapp pends while a paired session is reconnecting: a dropped socket is
     setListenerStatus("whatsapp", { connections: [{ ...ready, gateway: "connecting" }], pairing: {} }, Date.now());
     expect(await cliHandler.status(ctx, "whatsapp", whatsapp.config)).toEqual({
         state: "pending",
-        detail: "reconnecting to WhatsApp…",
+        detail: "reconnecting to WhatsApp number…",
         settling: true,
     });
 });
