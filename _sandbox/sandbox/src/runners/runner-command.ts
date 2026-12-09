@@ -9,7 +9,7 @@ import { errorMessage, undefinedIfMissing } from "@intentic/base/errors";
 import type { RunnerCommand, RunnerCommandFrame } from "@intentic/sandbox-contract/protocol/doors/runner-protocol";
 import { endSession } from "../seams/session-processes.js";
 import { opt } from "../opt.js";
-import { createTreePool, measureTree, offloadTreeRoom, recordTreeBytes, treeSlotPath, treesFor, type TreeLease, type TreePool } from "./offload/offload-trees.js";
+import { createTreePool, measureTree, offloadTreeRoom, treeSlotPath, treesFor, type TreeLease, type TreePool } from "./offload/offload-trees.js";
 import { expandOutputs, type OutputFile, outputFrames } from "./offload/runner-outputs.js";
 import { watchSessionPeak } from "./offload/session-memory.js";
 
@@ -284,6 +284,7 @@ const endingOf = async (
     scratch: string,
     exported: Readonly<Record<string, string>>,
     line: LineRun,
+    lease: Pick<TreeLease, "measured">,
     say: (text: string) => void,
     signal: AbortSignal,
 ): Promise<Ending> => {
@@ -300,10 +301,11 @@ const endingOf = async (
         say(`the line changed ${String(Math.round(Buffer.byteLength(patch) / 1024 / 1024))} MB of tracked files; too much to be an edit, so it stays on this runner`);
     }
     const outputs = input.outputs.length === 0 ? { files: [], missing: [] } : await expandOutputs(tree, input.outputs);
-    // What another tree of this work would grow to, kept for the next new tree here and sent to the parent's profile.
+    // What another tree of this work would grow to, kept for the next job here (offload-trees.ts) and sent to the
+    // parent's profile.
     const treeBytes = await measureTree(tree);
     if (treeBytes !== undefined) {
-        await recordTreeBytes(tree, treeBytes);
+        await lease.measured(treeBytes);
     }
     const stopped = signal.aborted ? `stopped: ${String((signal.reason as Error | undefined)?.message ?? "cancelled")}` : undefined;
     const exit: ExitFrame = {
@@ -337,9 +339,11 @@ export const createRunnerCommands = (deps: RunnerCommandDeps): RunningCommands =
     const execute = async (input: RunnerCommand, scratch: string, holder: LeaseHolder, push: (frame: RunnerCommandFrame) => void, signal: AbortSignal): Promise<Ending> => {
         const say = (text: string): void => push({ kind: "status", text });
         let tree: string;
+        let lease: TreeLease;
         try {
-            holder.lease = await trees.acquire(input.repo, signal, say, input.diskMb === undefined ? undefined : input.diskMb * MB);
-            tree = await prepareTree(deps, holder.lease.tree, input, say, signal);
+            lease = await trees.acquire(input.repo, signal, say, input.diskMb === undefined ? undefined : input.diskMb * MB);
+            holder.lease = lease;
+            tree = await prepareTree(deps, lease.tree, input, say, signal);
         } catch (error) {
             const failure = signal.aborted ? `stopped: ${errorMessage(signal.reason)}` : errorMessage(error);
             return ended({ kind: "exit", code: 1, failure, ran: false, files: {} });
@@ -349,7 +353,7 @@ export const createRunnerCommands = (deps: RunnerCommandDeps): RunningCommands =
             const line = await deps.queue(input.command);
             say(`running \`${input.label}\` here`);
             const result = await runLine(line, join(tree, input.cwd), { ...process.env, ...input.env, ...exported }, push, signal);
-            return await endingOf(deps, input, tree, scratch, exported, result, say, signal);
+            return await endingOf(deps, input, tree, scratch, exported, result, lease, say, signal);
         } catch (error) {
             return ended({ kind: "exit", code: 1, failure: errorMessage(error), ran: true, files: {} });
         }

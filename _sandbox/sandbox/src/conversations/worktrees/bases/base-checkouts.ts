@@ -10,7 +10,8 @@ import type { Services } from "../../../composition.js";
 import { mainLineSha } from "../../../git/main-line-tip.js";
 import { commonDirOf, gitDirOf } from "../../../store/git/git-dir.js";
 import { readHistorySpace } from "../../../system/resources/storage/checkout-admission.js";
-import { checkoutRefusal, checkoutSpace, type HistorySpace } from "../../../system/resources/storage/checkout-space.js";
+import { checkoutRefusal, type HistorySpace } from "../../../system/resources/storage/checkout-space.js";
+import { judgeDisk, readDiskRoom } from "../../../system/resources/storage/disk-room/disk-room.js";
 import { namedByProgram, readRunningPrograms, type RunningProgram } from "../../../system/resources/storage/running-programs.js";
 import { removeQuietly } from "../build-outputs/build-outputs.js";
 import { warmCheckout, type WarmRequest } from "../build-outputs/warm-checkout.js";
@@ -197,9 +198,11 @@ const standUp = async (ctx: Context, base: Located): Promise<boolean> => {
     if ((await stat(base.dir).catch(undefinedIfMissing)) !== undefined) {
         await removeBase(ctx, base);
     }
-    const space = await (ctx.deps.space ?? (() => readHistorySpace(ctx.deps.historyRoot)))();
-    if (!checkoutSpace(space, 0).allowed) {
-        throw new BaseRefused(checkoutRefusal(space.freeBytes, 0, space.limitedBy));
+    // By the rule the disk is judged by (disk-room.ts): its own floor, or on a runner its host's reserve.
+    const room = await readDiskRoom(ctx.deps.space ?? (() => readHistorySpace(ctx.deps.historyRoot)));
+    const verdict = judgeDisk(room, 0, 0);
+    if (!verdict.allowed) {
+        throw new BaseRefused(room.kind === "own" ? checkoutRefusal(room.space.freeBytes, 0, room.space.limitedBy) : `No base is checked out on this runner now: ${verdict.reason.replace(/\.$/u, "")}.`);
     }
     await mkdir(dirname(base.dir), { recursive: true });
     await ctx.deps.withRepoLock(base.repo, () => ctx.git(ctx.deps.mainDir(base.repo), ["worktree", "add", "--detach", "-q", base.dir, base.commit]));

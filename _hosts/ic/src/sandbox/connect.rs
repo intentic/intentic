@@ -1019,12 +1019,8 @@ fn stamped_run(slug: &str, here: &crate::sandbox::side::Side) -> Vec<String> {
         extra.extend(["-e".to_string(), format!("HOST_ENV={env}")]);
     }
     // The engine it runs on, which the daemon announces with its host (system/boot/announce.ts): how outages and setups
-    // are told apart by engine on the platform's side.
-    extra.extend([
-        "-e".to_string(),
-        format!("HOST_ENGINE={}", crate::engine::stamp()),
-    ]);
-    extra.extend(crate::engine::host_disk::mount_args());
+    // are told apart by engine on the platform's side. Its slug and the host hint folder beside it (engine::run_stamps).
+    extra.extend(crate::engine::run_stamps(slug));
     extra
 }
 
@@ -1724,6 +1720,10 @@ mod tests {
         assert!(extra
             .windows(2)
             .any(|pair| pair == ["-e", &format!("HOST_ENGINE={}", crate::engine::stamp())]));
+        // Its own slug, as the host's reserve file names it.
+        assert!(extra
+            .windows(2)
+            .any(|pair| pair == ["-e", "HOST_SANDBOX_SLUG=sandbox-abc"]));
         #[cfg(windows)]
         assert!(extra
             .windows(2)

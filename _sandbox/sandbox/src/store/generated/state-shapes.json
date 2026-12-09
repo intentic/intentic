@@ -1013,6 +1013,12 @@
       "since": "v1.431.0"
     }
   ],
+  "history:runner-growth.json": [
+    {
+      "type": "{ entries?: ({ kind: \"tree\" | \"tree-run\" | \"checkout\"; lastAt: number; repo: string; sizes: number[] })[] }",
+      "since": "unreleased"
+    }
+  ],
   "history:runner-identity.json": [
     {
       "type": "{ enrolledAt: number; id: string; parentUrl: string; token: string }",

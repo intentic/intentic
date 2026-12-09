@@ -674,12 +674,18 @@ fn create_volume(
 
 /* ——— Making it, as this computer's own. ——— */
 
-/// The source's inspect as this machine's: its side stamps (HOST_PLATFORM, HOST_ENV, HOST_ENGINE) and ic's side label
-/// dropped, so the recreate stamps this side as it does for a container that names none, and its HOST_LABEL this
-/// machine's. Pure.
+/// The source's inspect as this machine's: its side stamps (HOST_PLATFORM, HOST_ENV, HOST_ENGINE, HOST_SANDBOX_SLUG) and
+/// ic's side label dropped, so the recreate stamps this side as it does for a container that names none (stamp_args:
+/// the engine and slug of this computer's run), and its HOST_LABEL this machine's. Pure.
 pub fn restamped(inspect: &Value, label: &str) -> Value {
     let mut inspect = inspect.clone();
-    let dropped = ["HOST_PLATFORM=", "HOST_ENV=", "HOST_ENGINE=", "HOST_LABEL="];
+    let dropped = [
+        "HOST_PLATFORM=",
+        "HOST_ENV=",
+        "HOST_ENGINE=",
+        "HOST_SANDBOX_SLUG=",
+        "HOST_LABEL=",
+    ];
     if let Some(env) = inspect["Config"]["Env"].as_array_mut() {
         env.retain(|pair| {
             !pair
@@ -889,7 +895,7 @@ mod tests {
     fn a_moved_container_is_stamped_as_this_machines() {
         let inspect = json!({
             "Config": {
-                "Env": ["CONNECT_TOKEN=t", "HOST_PLATFORM=windows", "HOST_ENV=x", "HOST_ENGINE=docker-desktop", "HOST_LABEL=rog"],
+                "Env": ["CONNECT_TOKEN=t", "HOST_PLATFORM=windows", "HOST_ENV=x", "HOST_ENGINE=docker-desktop", "HOST_SANDBOX_SLUG=s", "HOST_LABEL=rog"],
                 "Labels": { "dev.intentic.side": "windows", "dev.intentic.sandbox": "s" }
             }
         });

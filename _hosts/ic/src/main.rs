@@ -528,7 +528,8 @@ enum EngineCommand {
         json: bool,
     },
     /// How full the engine's disk is, its level (ok, low, critical, full) and what takes the space, each named by
-    /// whose it is; `--relieve` clears the build cache and dangling images, and at full the ballast. Never a volume
+    /// whose it is; `--relieve` clears the build cache and dangling images, and at full the ballast. Never a volume.
+    /// `--trim` then hands the freed blocks back to the drive
     Disk {
         /// One line of JSON (the machine agent reads this)
         #[arg(long)]
@@ -546,6 +547,14 @@ enum EngineCommand {
         /// cache when critical, and the ballast the engine holds back when full
         #[arg(long)]
         relieve: bool,
+        /// With --relieve: clear at least what this level clears, even where the disk is not that short (the machine
+        /// agent's when the drive is under the host's reserve)
+        #[arg(long = "relieve-level", value_enum, requires = "relieve")]
+        relieve_level: Option<ReliefLevel>,
+        /// After any relief, trim the engine's disk (fstrim) so a sparse virtual disk hands its freed blocks back to
+        /// the drive, then read it again
+        #[arg(long)]
+        trim: bool,
     },
     /// Return free space from the engine's Windows VHDX (Windows only)
     Compact {
@@ -1272,6 +1281,24 @@ enum SandboxCommand {
     },
 }
 
+/// The least `ic engine disk --relieve` clears at (disk.rs `relief_level`).
+#[derive(Clone, Copy, PartialEq, Debug, ValueEnum)]
+enum ReliefLevel {
+    Low,
+    Critical,
+    Full,
+}
+
+impl ReliefLevel {
+    fn level(self) -> engine::DiskLevel {
+        match self {
+            ReliefLevel::Low => engine::DiskLevel::Low,
+            ReliefLevel::Critical => engine::DiskLevel::Critical,
+            ReliefLevel::Full => engine::DiskLevel::Full,
+        }
+    }
+}
+
 /// Who runs `ic sandbox fix`: the report's `source`.
 #[derive(Clone, Copy, PartialEq, Debug, ValueEnum)]
 enum FixSource {
@@ -1813,12 +1840,16 @@ fn execute(mut cli: Cli) -> i32 {
                 max_age,
                 kept,
                 relieve,
+                relieve_level,
+                trim,
             }) => engine::run_disk(engine::DiskArgs {
                 json,
                 consumers,
                 max_age_minutes: max_age,
                 kept,
                 relieve,
+                relieve_level: relieve_level.map(ReliefLevel::level),
+                trim,
             }),
             Some(EngineCommand::Compact {
                 force,
@@ -2010,7 +2041,11 @@ fn allowed_during_a_move(command: &Command) -> bool {
             None | Some(EngineCommand::Status { .. })
                 | Some(EngineCommand::Mode { mode: None, .. })
                 | Some(EngineCommand::Fetch)
-                | Some(EngineCommand::Disk { relieve: false, .. })
+                | Some(EngineCommand::Disk {
+                    relieve: false,
+                    trim: false,
+                    ..
+                })
         ),
         Command::Image(_) | Command::Features { .. } => true,
         // Reading what is here changes nothing; an uninstall waits for the move like every other change.
@@ -2643,6 +2678,8 @@ mod tests {
                             max_age,
                             kept,
                             relieve,
+                            relieve_level,
+                            trim,
                         }),
                 },
         }) = parse(&["engine", "disk", "--json", "--consumers", "--kept"])
@@ -2652,7 +2689,8 @@ mod tests {
         assert!(json && consumers && kept);
         assert_eq!(max_age, 60);
         // Clearing is never implied: a read is what runs during a move between engines.
-        assert!(!relieve);
+        assert!(!relieve && !trim);
+        assert_eq!(relieve_level, None);
         let Ok(cli) = parse(&["engine", "disk", "--json", "--relieve", "--max-age", "360"]) else {
             panic!("engine disk --relieve did not parse")
         };
@@ -2671,6 +2709,42 @@ mod tests {
             panic!("engine disk did not parse")
         };
         assert!(allowed_during_a_move(&read.command));
+    }
+
+    #[test]
+    fn engine_disk_relieves_at_a_level_only_with_relieve_and_trims_only_when_asked() {
+        // What the machine agent runs when the drive is under the host's reserve.
+        let Ok(cli) = parse(&[
+            "engine",
+            "disk",
+            "--json",
+            "--relieve",
+            "--relieve-level",
+            "critical",
+            "--trim",
+        ]) else {
+            panic!("engine disk --relieve-level did not parse")
+        };
+        assert!(matches!(
+            cli.command,
+            Command::Engine {
+                command: Some(EngineCommand::Disk {
+                    relieve: true,
+                    relieve_level: Some(ReliefLevel::Critical),
+                    trim: true,
+                    ..
+                })
+            }
+        ));
+        assert_eq!(ReliefLevel::Full.level(), engine::DiskLevel::Full);
+        // A level without relief would read as clearing nothing; refused, so the mistake is seen.
+        assert!(parse(&["engine", "disk", "--relieve-level", "critical"]).is_err());
+        assert!(parse(&["engine", "disk", "--relieve", "--relieve-level", "ok"]).is_err());
+        // A trim is the disk's, not a read: not while a move between engines is under way.
+        let Ok(trim) = parse(&["engine", "disk", "--trim"]) else {
+            panic!("engine disk --trim did not parse")
+        };
+        assert!(!allowed_during_a_move(&trim.command));
     }
 
     #[test]

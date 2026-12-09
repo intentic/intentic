@@ -14,7 +14,7 @@ import { icFile } from "../ic-binary.js";
    CPU audit measured 182 ms of CPU for one `ic sandbox list --json`). So the resident agent keeps one `ic serve --stdio`
    (_hosts/ic/src/serve.rs) and sends it the argv it would have spawned; each answer is what that verb prints, byte for
    byte, with its exit code. Nothing about what is asked or how it is read changes: the callers (sandboxes.ts fleet,
-   ic-swaps.ts, engine-disk.ts) ask here first and spawn as before whenever this has no answer for them.
+   ic-swaps.ts, host-reserve.ts) ask here first and spawn as before whenever this has no answer for them.
 
    - Started lazily, on the first ask, and only in the resident agent (enableIcServe): a one-shot command would be held
      open by it.

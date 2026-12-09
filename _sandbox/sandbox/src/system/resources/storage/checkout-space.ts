@@ -17,7 +17,8 @@ export const historySpaceFloor = (totalBytes: number): number => Math.min(20 * G
 // marta's reached 0 under a subagent fan-out, Windows dropped its restore points and the engine's disk stayed unreadable
 // until WSL was restarted. Under 5% of what the engine can still hold there, nothing checks out, a second press included.
 // Only a host-limited reading: a native disk keeps the 20 GiB-capped floor alone (2026-10-30, a 1 TiB volume with 62 GB
-// free refusing a 0.6 GB checkout).
+// free refusing a 0.6 GB checkout). Only a disk judged as its own (disk-room.ts): a runner whose host keeps a reserve is
+// judged by that reserve instead, which is the owner's own figure for what the drive keeps.
 export const hostDriveCritical = (space: HistorySpace): boolean =>
     space.limitedBy !== undefined && space.totalBytes > 0 && space.freeBytes / space.totalBytes < 0.05;
 
@@ -26,7 +27,7 @@ export const checkoutSpace = (space: HistorySpace, checkoutBytes: number) => {
     return { floorBytes, allowed: !hostDriveCritical(space) && space.freeBytes >= floorBytes && space.freeBytes - checkoutBytes >= floorBytes };
 };
 
-const gigabytes = (bytes: number): string => `${Number((bytes / 1_000_000_000).toFixed(1))} GB`;
+export const gigabytes = (bytes: number): string => `${Number((bytes / 1_000_000_000).toFixed(1))} GB`;
 
 export const checkoutRefusal = (
     freeBytes: number,
@@ -37,9 +38,10 @@ export const checkoutRefusal = (
     return `The sandbox's disk has ${gigabytes(freeBytes)} free, too little to give this conversation its own copy of the workspace (about ${gigabytes(checkoutBytes)}).${limit} Free space in Settings → Storage, or send again to check it out anyway.`;
 };
 
+// `reason`, where given, is the whole message: a runner refused by its host's reserve says why in the host's words.
 export class CheckoutSpaceRefused extends Error {
-    constructor(freeBytes: number, checkoutBytes: number, limitedBy?: HistorySpace["limitedBy"]) {
-        super(checkoutRefusal(freeBytes, checkoutBytes, limitedBy));
+    constructor(freeBytes: number, checkoutBytes: number, limitedBy?: HistorySpace["limitedBy"], reason?: string) {
+        super(reason ?? checkoutRefusal(freeBytes, checkoutBytes, limitedBy));
         this.name = "CheckoutSpaceRefused";
     }
 }

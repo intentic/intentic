@@ -7,6 +7,7 @@ import { filePeerStore } from "../peers/peer-store.js";
 import { type CommandProfiles, fileCommandProfiles } from "../offload/command-profiles.js";
 import { createRemoteTurns, type RemoteTurns } from "./held-turns/remote-turns.js";
 import { createTreePool, offloadTreeRoom, treesFor, type TreePool } from "./offload/offload-trees.js";
+import { growthBookAt } from "../system/resources/storage/disk-room/job-growth.js";
 import type { ParentCredentials } from "./runner-credentials.js";
 import { RUNNER_PEER, type RunnerAnnounced, type RunnerClient, type RunnerHub, type RunnerStore } from "./runner-peer.js";
 
@@ -38,7 +39,7 @@ const createRunnersSlice = ({ historyRoot, logger, peerTools }: PeerDoorDeps): R
     runnerParent: {},
     remoteTurns: createRemoteTurns(),
     commandProfiles: fileCommandProfiles(historyRoot),
-    offloadTrees: createTreePool(offloadRootOf(historyRoot), treesFor(), offloadTreeRoom(offloadRootOf(historyRoot))),
+    offloadTrees: createTreePool(offloadRootOf(historyRoot), treesFor(), offloadTreeRoom(offloadRootOf(historyRoot), growthBookAt(historyRoot))),
 });
 
 export const runnersSlice = defineSlice<RunnersSlice>({

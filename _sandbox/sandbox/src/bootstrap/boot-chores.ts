@@ -25,7 +25,8 @@ import { busySessions, coldSessionsChore, type ColdSessionsDeps, sweepColdSessio
 import { sharedClaudeStore } from "../sessions/session-store.js";
 import { listedSessionIds } from "../sessions/sessions.js";
 import { readHistorySpace } from "../system/resources/storage/checkout-admission.js";
-import { startDiskPressureWatch } from "../system/resources/storage/disk-pressure.js";
+import { hostRejection } from "../system/resources/storage/disk-room/disk-room.js";
+import { type PressureRelief, startDiskPressureWatch } from "../system/resources/storage/disk-pressure.js";
 import { readLastStorageScan, resolveStorageRoots } from "../system/resources/storage/disk-storage.js";
 import { expireLeftovers, leftoversRelief } from "../system/resources/storage/pressure-reliefs.js";
 import { handedBack, runnerReclaimChore } from "../runners/reclaim/runner-reclaim.js";
@@ -268,7 +269,8 @@ const coldSessionsDepsOf = ({ logger, services }: BootPhase): ColdSessionsDeps =
     logger,
 });
 
-// While this daemon is a runner its parent has stopped using, its own disk given back (runners/reclaim/runner-reclaim.ts).
+// While this daemon is a runner its parent has stopped using, or whose host wants its disk back, its own disk given back
+// (runners/reclaim/runner-reclaim.ts).
 const runnerReclaimChoreOf = (phase: BootPhase): Chore => {
     const { config, logger, services } = phase;
     const runningJobs = (id: string): number => runningJobsOf(services.conversations, id).length;
@@ -291,6 +293,9 @@ const runnerReclaimChoreOf = (phase: BootPhase): Chore => {
             expireLeftovers({ roots: () => resolveStorageRoots(services.workspace.root, config.historyRoot), now: Date.now }, keepMs, async () => false),
         sessions: async (coldMs) => void (await sweepColdSessions({ ...coldSessionsDepsOf(phase), coldMs }, Date.now())),
         docker: () => pruneRunnerDocker({ processes: services.processes, conversations: services.conversations, logger }),
+        rejected: () => hostRejection(),
+        // What the pressure watch would free on the drive's behalf, which on such a runner it no longer watches (below).
+        reliefs: [buildOutputRelief(phase), ...regenerableReliefs(phase)],
         logger,
     });
 };
@@ -312,26 +317,39 @@ const runnerReleaseChore = ({ logger, services }: BootPhase): Chore =>
         now: Date.now,
     });
 
+// Settled checkouts' build output, the disk-pressure watch's first relief: landed first, then the longest idle.
+const buildOutputRelief = (phase: BootPhase): PressureRelief => ({
+    name: "settled checkouts' build output",
+    free: async (enough) => {
+        const swept = (await reaperOf(phase).reapUnderPressure(Date.now(), enough)).length;
+        await retireUnpinned(phase, swept);
+        return swept;
+    },
+});
+
+// What a short disk gives up besides settled checkouts' build output and child checkouts and leftovers, which the runner
+// reclaim has steps of its own for: the main checkout's Cargo incremental caches, and unused bases, made again by the next
+// `base` that asks for one, warm where a build already ran. Shared by the pressure watch and a runner's host trigger.
+const regenerableReliefs = ({ config, services }: BootPhase): PressureRelief[] => [
+    mainIncrementalRelief({ workspaceRoot: services.workspace.root, historyRoot: config.historyRoot }),
+    { name: "base checkouts", free: (enough) => baseCheckoutsOf(services).relieve(enough) },
+];
+
 // The history volume looked at once a minute; short of room, settled checkouts' build output goes and the owner is told
-// (system/resources/storage/disk-pressure.ts).
+// (system/resources/storage/disk-pressure.ts). The volume as readHistorySpace reads it: on a runner whose host keeps a
+// reserve, without the Windows drive's cap, since that drive is the host's to keep (disk-room.ts driveKeptByHost).
 const startDiskPressure = (phase: BootPhase): (() => void) => {
     const { config, logger, services } = phase;
     const read = () => readHistorySpace(config.historyRoot);
     return startDiskPressureWatch({
         read,
         reapBelow: async () => (await services.sandboxSettings.get()).diskReapBelowPercent / 100,
-        reap: async (enough) => {
-            const swept = (await reaperOf(phase).reapUnderPressure(Date.now(), enough)).length;
-            await retireUnpinned(phase, swept);
-            return swept;
-        },
+        reap: buildOutputRelief(phase).free,
         reliefs: [
             // A settled child's checkout is safe on its branch and can be restored; return this space before deleting
             // regenerable build caches or old artifacts, starting with the child that has been idle longest.
             idleChildCheckoutsRelief(services),
-            mainIncrementalRelief({ workspaceRoot: services.workspace.root, historyRoot: config.historyRoot }),
-            // Made again by the next `base` that asks for one, warm where a build already ran.
-            { name: "base checkouts", free: (enough) => baseCheckoutsOf(services).relieve(enough) },
+            ...regenerableReliefs(phase),
             leftoversRelief({ roots: () => resolveStorageRoots(services.workspace.root, config.historyRoot), historyRoot: config.historyRoot, now: Date.now }),
         ],
         lastScan: () => readLastStorageScan(config.historyRoot),

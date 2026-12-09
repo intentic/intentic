@@ -15,12 +15,21 @@ pub struct HostDisk {
     pub backing_path: String,
     /// What the VHDX takes on the drive: its allocated clusters, not its length ([`allocated_bytes`]).
     pub backing_bytes: u64,
+    /// Whether the VHDX is a sparse file (FILE_ATTRIBUTE_SPARSE_FILE): a sparse one hands the blocks a trim frees back to
+    /// the drive at once (`ic engine disk --trim`), a dense one keeps them until it is compacted (compact.rs). None where
+    /// it was not read.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub sparse: Option<bool>,
 }
 
 #[cfg(windows)]
 pub fn measure(engine: super::Kind) -> Option<HostDisk> {
+    use std::os::windows::fs::MetadataExt as _;
+    const FILE_ATTRIBUTE_SPARSE_FILE: u32 = 0x200;
     let backing = backing_path(engine)?;
-    let length = std::fs::metadata(&backing).ok()?.len();
+    let metadata = std::fs::metadata(&backing).ok()?;
+    let length = metadata.len();
+    let sparse = metadata.file_attributes() & FILE_ATTRIBUTE_SPARSE_FILE != 0;
     let backing_bytes = allocated_bytes(&backing).unwrap_or(length);
     let text = backing.to_string_lossy();
     let drive = drive_of(&text)?;
@@ -31,6 +40,7 @@ pub fn measure(engine: super::Kind) -> Option<HostDisk> {
         total_bytes,
         backing_path: text.into_owned(),
         backing_bytes,
+        sparse: Some(sparse),
     })
 }
 
@@ -226,6 +236,7 @@ mod tests {
             total_bytes: 1_000_000_000_000,
             backing_path: r"C:\Users\me\AppData\Local\Intentic\engine\ext4.vhdx".into(),
             backing_bytes: 376_000_000_000,
+            sparse: None,
         };
         let (total, available, drive_limited) =
             effective(1_000_000_000_000, 624_000_000_000, Some(&host));
@@ -267,6 +278,7 @@ mod tests {
             total_bytes: 1_000 * GIB,
             backing_path: "C:\\disk.vhdx".into(),
             backing_bytes: 376 * GIB,
+            sparse: None,
         };
         let (total, available, limited) = effective(1_000 * GIB, 700 * GIB, Some(&host));
         assert_eq!(available, 94 * GIB);
@@ -283,6 +295,7 @@ mod tests {
             total_bytes: 951 * GIB,
             backing_path: "C:\\docker_data.vhdx".into(),
             backing_bytes: 240 * GIB,
+            sparse: Some(true),
         };
         let (total, available, limited) = effective(1_007 * GIB, 754 * GIB, Some(&host));
         assert_eq!(available, 136 * GIB);

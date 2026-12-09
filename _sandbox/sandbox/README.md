@@ -1699,7 +1699,34 @@ flowchart LR
   while no sccache server runs, removes artifacts and browser captures older than the window (each turn's went home as
   it ended), compresses Claude sessions untouched for the window, and prunes its engine of every image, volume and
   build cache no container uses, buildx builders' caches included. After three windows it keeps no tree and no sccache.
-  Nothing used within the window goes, and on a sandbox that is no runner the chore never runs.
+  Nothing used within the window goes, and on a sandbox that is no runner the chore never runs. The same reclaim has a
+  second trigger, its host (below): a runner its host names `rejected` gives back within a minute, without waiting for the
+  window, everything the long idle stage gives back (every tree no line holds, every settled checkout whose work the
+  parent holds, the whole sccache while no server runs), and the steps that cannot tell what a running turn needs
+  (leftover files, sessions, the engine) once nothing runs; again every ten minutes while the host still names it. It
+  also runs what the disk-pressure watch would have freed on the drive's behalf and the reclaim has no step for (the
+  watch's own reliefs, each taking all it may: settled checkouts' build output through the build-output reaper, the main
+  checkout's Cargo incremental caches, unused bases), since on such a runner the watch no longer watches that drive.
+- A computer that lends itself as a runner keeps a reserve of its drive for its owner and CI, one setting per machine
+  (2026-12-08, `@intentic/sandbox-contract/schemas/host-reserve`: omen's 952 GB C: held the owner's CI and two runners of
+  191 and 103 GB, and runners grew without a budget until the CI keeper stopped CI). The machine agent writes
+  `reserve.json` every minute into the folder ic binds at `/run/intentic/host`: what runners there may still add
+  (`roomBytes`) and which of them it wants disk back from. One place says which rule a disk is judged by
+  (`system/resources/storage/disk-room/disk-room.ts`): a runner (runner mode sets its slug, `HOST_SANDBOX_SLUG` or
+  `runner-<id>`) under a fresh reserve admits a job only where its expected growth fits that room less what it already
+  promised, and nothing while rejected; every other disk, the owner's own sandbox and a runner whose host writes no fresh
+  reserve, keeps the checkout floor and the Windows drive's 5% line. The drive is then the host's to keep alone
+  (`driveKeptByHost`): `readHistorySpace` drops ic's drive cap there, so the disk-pressure watch reaps, relieves and warns
+  by the runner's own volume only, and a low C: is answered once, by the host's rejection, not also by the watch. Every job that writes the disk promises in one
+  ledger (`disk-room/disk-ledger.ts`): a first checkout until it stands, and on a runner until its turn ends and its checkouts are
+  measured (`runners/held-turns/turn-growth.ts`); an offload tree's run until it is measured and given back; a promise let go still
+  counts against a host reading taken before it. Expected growth comes from what jobs really grew on that runner
+  (`disk-room/job-growth.ts`, `/history/runner-growth.json`: the 90th percentile of the last dozen new trees, warm tree runs and
+  checkouts after a turn, per repo), else the parent's figure, else a cautious default (20 GiB a new tree, 2 GiB a warm
+  run, a checkout's files and main's build output). The runner tells its parent its room and why it refuses disk work
+  (`RunnerFacts` `freeDiskMb`, `diskRefusal`), and the parent's placement (`runners/fleet-advice.ts`,
+  `child-placement.ts`, the offload target) reads a refusing runner as full on disk with that reason, a runner short of
+  one job's estimate as full and of three as busy, and ranks runners by room as part of headroom, until the host lifts it.
 - Build output leaves a settled checkout (`conversations/worktrees/build-outputs/build-outputs.ts`, `conversations/registry/build-output-sweep/build-output-reaper.ts`): a
   landed one's an hour after the land, any other's after the settings' `buildOutputIdleHours` (6 by default), swept
   every 15 minutes; Cargo's `incremental/` caches go after an hour (2026-11-03: 16 GB of one shinobi checkout's 32 GB
@@ -2176,7 +2203,9 @@ Cold Claude Code follow-ups can resume a trimmed session copy under the `coldTri
 are measured on opening prompt size and failed calls. The cache clock includes keep-warm refreshes, and after a
 daemon restart it is read back off the session file and the usage ledger; unknown clocks leave sessions whole.
 
-New conversation checkouts reserve room on the history filesystem before any repository is written. The free-space
+New conversation checkouts reserve room on the history filesystem before any repository is written, promised in the
+one ledger every disk job promises in (`system/resources/storage/disk-room/disk-ledger.ts`), offload trees included. On a runner
+whose host keeps a reserve the reserve alone decides (above, `disk-room/disk-room.ts`); everywhere else the free-space
 floor is 2% of that volume, clamped to 5–20 GiB; the estimated checkout must leave that floor free. Free space is what
 the daemon's own writes can take, so a root daemon counts the filesystem's reserved blocks. The floor is said once per
 conversation: its next try checks out past it (Send anyway), though never past a checkout the disk cannot hold at all;
@@ -2184,7 +2213,8 @@ a critically full volume under 5% free refuses checkouts until space returns. A 
 On Windows-hosted engines (2026-11-22), `readHistorySpace` also reads the optional, 30-minute host disk hint at
 `/run/intentic/host/disk-$HOST_ENGINE.json` (or `INTENTIC_HOST_DISK_DIR`), caps free space by the backing VHDX's room
 to grow on its Windows drive, and names that drive in checkout and disk-pressure warnings. No hint means statfs alone,
-as before. Existing checkouts and workspace conversations keep running. Storage reports current history space and each live repository's tracked
+as before; so does a runner whose host keeps a fresh reserve, whose drive its host watches (`disk-room/disk-room.ts`
+`driveKeptByHost`). Existing checkouts and workspace conversations keep running. Storage reports current history space and each live repository's tracked
 blob sizes at HEAD, cached per repository and commit, so a large repository's cost is visible before another copy.
 A Cargo repository (a `Cargo.toml` at its top or one folder below) is priced at what its checkouts grow to as well
 (`conversations/worktrees/build-outputs/build-output-estimate.ts`, 2026-11-03): main's own build output, measured in the background

@@ -17,7 +17,7 @@ const DOCKER_ASK_MS = 20_000;
 const STOP_GRACE_SECONDS = "10";
 
 export const RUNNING_LS_ARGS: readonly string[] = ["container", "ls", "--no-trunc", "--filter", "status=running", "--format", "{{.ID}}\t{{.Names}}"];
-const INSPECT_FORMAT = "{{.Id}}\t{{.Name}}\t{{range .Mounts}}{{.Source}}|{{end}}";
+export const INSPECT_FORMAT = "{{.Id}}\t{{.Name}}\t{{range .Mounts}}{{.Source}}|{{end}}";
 
 // The runner's own name for a job (or service) container: the job's guid without dashes, the image, six hex digits.
 const JOB_CONTAINER = /^\/?[0-9a-f]{32}_[^\s/]+_[0-9a-f]{6}$/u;

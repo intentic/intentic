@@ -8,6 +8,9 @@ import { branchSha } from "../../git/agent-refs.js";
 import { checkoutCost } from "../../system/resources/storage/checkout-cost.js";
 import { buildOutputEstimate } from "./build-outputs/build-output-estimate.js";
 import { reserveCheckoutSpace } from "../../system/resources/storage/checkout-admission.js";
+import { lentDiskSlug } from "../../system/resources/storage/disk-room/disk-room.js";
+import { growthBookAt } from "../../system/resources/storage/disk-room/job-growth.js";
+import { opt } from "../../opt.js";
 import { CheckoutSpaceRefused, type HistorySpace } from "../../system/resources/storage/checkout-space.js";
 
 interface CompositionRepo {
@@ -77,6 +80,12 @@ export const estimateCompositionCosts = async (
         if (files === undefined) {
             return undefined;
         }
+        // A runner sizes a checkout by what checkouts of the repo grew to in its own turns, builds included
+        // (job-growth.ts), once it has seen one; before that, and anywhere else, by the files and main's build outputs.
+        const grown = buildsHere && lentDiskSlug() !== undefined ? await growthBookAt(options.historyRoot).expected("checkout", repo) : undefined;
+        if (grown !== undefined) {
+            return { repo, files, buildOutput: Math.max(0, grown - files), bytes: Math.max(files, grown) };
+        }
         const buildOutput = buildsHere ? await buildOutputs(mainDir(repo)) : 0;
         return { repo, files, buildOutput, bytes: files + buildOutput };
     }));
@@ -96,12 +105,11 @@ export const reserveCompositionSpace = async (
     const costs = await estimateCompositionCosts(id, recorded, live, options, fence, scope);
     if (costs.length > 0) {
         try {
-            return await reserveCheckoutSpace(
-                historyRoot,
-                costs.reduce((total, cost) => total + cost.bytes, 0),
-                historySpace,
-                options.admissionOwner === undefined ? id : options.admissionOwner ?? undefined,
-            );
+            return await reserveCheckoutSpace(historyRoot, costs.reduce((total, cost) => total + cost.bytes, 0), {
+                ...opt("read", historySpace),
+                owner: options.admissionOwner === undefined ? id : options.admissionOwner ?? undefined,
+                job: id,
+            });
         } catch (error) {
             if (error instanceof CheckoutSpaceRefused) {
                 throw error;

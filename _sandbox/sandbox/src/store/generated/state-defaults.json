@@ -261,6 +261,14 @@
       }
     ]
   },
+  "history:runner-growth.json": {
+    "entries": [
+      {
+        "value": [],
+        "since": "unreleased"
+      }
+    ]
+  },
   "history:s2s/listing.json": {
     "misses": [
       {

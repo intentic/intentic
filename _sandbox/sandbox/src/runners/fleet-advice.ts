@@ -48,12 +48,16 @@ const CPU_FULL_PRESSURE = 80;
 // The share of a machine's slots in use from which it reads busy.
 const AGENTS_BUSY_SHARE = 0.75;
 /* DISK IS ROOM TOO (2026-11-24). Placement weighed memory and CPU alone, so omen took ten subagents at 02:06 while its C:
-   drive was filling (each a checkout and a Rust build), and at 05:12 Docker Desktop died with all of them on it. What one
-   more agent's checkout and build take, a few gigabytes and a good deal more for a compiled workspace: below the full
-   line a machine takes none, below the busy line it takes one only when nothing calmer has room. */
+   drive was filling (each a checkout and a Rust build), and at 05:12 Docker Desktop died with all of them on it.
+   ROOM AGAINST THE JOB (2026-12-08). Fixed lines (full under 10 GB, busy under 30) said nothing of what the machine's
+   owner keeps for himself: a machine that lends itself keeps a reserve of its drive for its owner and CI, and its runner
+   reports the room above it less what it already promised (machine-facts.ts, storage/disk-room/disk-room.ts). So a machine is full
+   on disk while it refuses disk work (RunnerFacts `diskRefusal`: its host wants its disk back, or no room is left), or
+   when its room is short of one more job (AGENT_DISK_MB, a few gigabytes for a checkout and its build, unless the caller
+   knows better); busy under room for BUSY_JOBS_OF_DISK of them, so it takes one only when nothing calmer has room. Its
+   room in jobs is part of its headroom, so of two runners the one with more room is the better off. */
 const AGENT_DISK_MB = 5 * 1024;
-const DISK_FULL_MB = 10 * 1024;
-const DISK_BUSY_MB = 30 * 1024;
+const BUSY_JOBS_OF_DISK = 3;
 
 const RANK = { calm: 0, busy: 1, full: 2 } as const satisfies Readonly<Record<MachineStanding, number>>;
 
@@ -103,7 +107,7 @@ export const shortOfMemory = async (budget: Pick<Services["resources"], "snapsho
     // allow(silent-catch): an unreadable budget measures nothing, and nothing measured is never "short" (host-room.ts fails open the same way).
     memoryStrained(budgetFigures(await budget.snapshot().catch(() => undefined)));
 
-const strainsOf = (facts: RunnerFacts, agents: number, slots: number): Strains => {
+const strainsOf = (facts: RunnerFacts, agents: number, slots: number, diskNeedMb: number): Strains => {
     const { full, busy } = memoryStrainsOf(facts);
     const pressure = facts.cpuPressure ?? 0;
     if (facts.load >= CPU_FULL_LOAD || pressure >= CPU_FULL_PRESSURE) {
@@ -116,20 +120,25 @@ const strainsOf = (facts: RunnerFacts, agents: number, slots: number): Strains =
     } else if (agents >= Math.ceil(slots * AGENTS_BUSY_SHARE)) {
         busy.push("agents");
     }
-    if (facts.freeDiskMb < DISK_FULL_MB) {
+    if (facts.diskRefusal !== undefined || facts.freeDiskMb < diskNeedMb) {
         full.push("disk");
-    } else if (facts.freeDiskMb < DISK_BUSY_MB) {
+    } else if (facts.freeDiskMb < BUSY_JOBS_OF_DISK * diskNeedMb) {
         busy.push("disk");
     }
     return { full, busy };
 };
 
+// Its disk room in jobs of `diskNeedMb` against its slots, 0 while it refuses disk work: what of it is still free on disk.
+const diskRoomOf = (facts: RunnerFacts, slots: number, diskNeedMb: number): number =>
+    facts.diskRefusal === undefined ? Math.floor(facts.freeDiskMb / Math.max(1, diskNeedMb)) / slots : 0;
+
 // One machine's verdict from its facts and the conversations running there. Slots are sized by the memory its budget
 // is limited to where it says, else the machine's, the same ceiling the fan-out scheduler places by. `host` is the
 // computer under it where that computer said what memory it has (machine-facts.ts hostOf), said beside the verdict.
-export const machineLoad = (facts: RunnerFacts, agents: number, host?: MachineHost): MachineLoad => {
+// `diskNeedMb`: what the job being placed is expected to grow its disk by.
+export const machineLoad = (facts: RunnerFacts, agents: number, host?: MachineHost, diskNeedMb: number = AGENT_DISK_MB): MachineLoad => {
     const slots = runnerSlots({ ...facts, memoryMb: facts.memoryLimitMb ?? facts.memoryMb });
-    const { full, busy } = strainsOf(facts, agents, slots);
+    const { full, busy } = strainsOf(facts, agents, slots, diskNeedMb);
     const standing: MachineStanding = full.length > 0 ? "full" : busy.length > 0 ? "busy" : "calm";
     const slotRoom = Math.max(0, slots - agents) / slots;
     // Free memory in agents beyond a person's own reserve, against the slots, so a big idle machine reads as roomy.
@@ -143,9 +152,10 @@ export const machineLoad = (facts: RunnerFacts, agents: number, host?: MachineHo
         ...opt("memoryFreeMb", facts.memoryFreeMb),
         ...opt("memoryLimitMb", facts.memoryLimitMb),
         diskFreeMb: facts.freeDiskMb,
+        ...opt("diskRefusal", facts.diskRefusal?.reason),
         agents,
         slots,
-        headroom: round2(clamp01(Math.min(slotRoom, memoryRoom, cpuRoom))),
+        headroom: round2(clamp01(Math.min(slotRoom, memoryRoom, cpuRoom, diskRoomOf(facts, slots, diskNeedMb)))),
         ...opt("host", host),
     };
 };
@@ -340,6 +350,10 @@ export const fitsNeeds = (facts: RunnerFacts, needs: OffloadNeeds, room: "size" 
     if (needs.gpu === true && (facts.gpus ?? []).length === 0) {
         return false;
     }
+    // A runner refusing disk work takes no line: it would refuse the tree the line needs (offload-trees.ts).
+    if (room === "now" && facts.diskRefusal !== undefined) {
+        return false;
+    }
     if (needs.memoryMb === undefined) {
         return true;
     }
@@ -360,6 +374,12 @@ const bestOf = (candidates: readonly { readonly machine: FleetMachine; readonly 
             left.load.load - right.load.load ||
             left.machine.name.localeCompare(right.machine.name),
     )[0];
+
+/** Why the runners that refuse disk work refuse it, as a clause to end a sentence with; empty where none does. */
+const refusalsInWords = (runners: readonly RunnerReading[]): string => {
+    const refusing = runners.flatMap((runner) => (runner.online && runner.facts?.diskRefusal !== undefined ? [`${runner.name}: ${runner.facts.diskRefusal.reason}`] : []));
+    return refusing.length === 0 ? "" : ` (${refusing.join("; ")})`;
+};
 
 /**
  * The machine a heavy line should run on (settings `offload.commands` set to "any machine with room", or `remote-run`).
@@ -389,7 +409,7 @@ export const placeCommand = async (deps: FleetReadDeps, ask: CommandAsk): Promis
         return { why: `no machine has ${needsInWords(ask.needs)} for it right now` };
     }
     if (ask.eager) {
-        return { why: runners.length === 0 ? "no runner is set up on another machine" : "no runner with room fits it right now" };
+        return { why: runners.length === 0 ? "no runner is set up on another machine" : `no runner with room fits it right now${refusalsInWords(runners)}` };
     }
     return {};
 };

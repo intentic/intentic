@@ -1,37 +1,48 @@
 #Requires -Version 5.1
-<# Trim/prune WSL CI disks as their owning interactive user, elevated from an admin-only install; see docs/ops/ci-runner.md.
-Sparse TRIM avoids downtime; compaction observes idle/quiet-hour/backoff guards. Panic overrides them and can remove unused intentic-* volumes.
-Always preserve dev.intentic.kind containers and their referenced images/volumes, including stopped sandboxes and runners.
+<# Trim, prune and compact the WSL CI disks as their owning interactive user, elevated from an admin-only install; see
+docs/ops/ci-runner.md. CI's own hygiene and the disks' upkeep only: C:'s free space is the machine agent's reserve keeper's
+(_devices/machine/README.md), which relieves Docker, trims it and rejects runner sandboxes while C: is under the reserve.
+This script is the one thing that compacts a disk, only in its quiet hours and with no CI job running.
+Always preserve dev.intentic.kind containers and their referenced images/volumes, including stopped sandboxes and
+runners, and every intentic-* volume.
 #>
 [CmdletBinding()]
 param(
+    # guard: hourly. routine: daily. 'panic' is retired (2026-12-08) and runs as routine; it stays in the set so an
+    # installed task, or an older copy re-running this one through its self-update, still binds.
     [ValidateSet('guard', 'routine', 'panic')][string]$Mode = 'guard',
-    # Below this much free space on C:, prune every unused image, container and build cache.
-    [int]$PanicFreeGB = 50,
-    # Below this much free space on C:, a qualifying compaction may run outside -QuietHours.
-    [int]$CompactFreeGB = 80,
     # A disk that is not sparse is compacted once it holds this much freed space.
     [int]$CompactSlackGB = 50,
-    # No second compaction within this many hours, unless C: is below -CompactFreeGB.
+    # No second compaction within this many hours, unless the host's reserve keeper asked for it.
     [int]$CompactBackoffHours = 20,
     # Local hours in which a compaction may run: "start-end", end exclusive.
     [string]$QuietHours = '1-7',
-    # The hourly guard prunes images older than a day once docker's disk holds more than this.
-    [int]$DockerBudgetGB = 120,
     [int]$BuildCacheGB = 20,
     [int]$ImageMaxAgeHours = 48,
     # Per ghcr.io/intentic repository, how many of the newest release images stay whatever their age.
     [int]$KeepReleases = 3,
     [string]$JanitorFlag = '/var/lib/intentic-ci/compact-requested',
-    [string]$JanitorUnit = 'intentic-ci-janitor.service',
-    # The machine agent's CI fleet service, which runs the janitor in a distro moved to it, and the root-owned binary it runs.
-    [string]$FleetUnit = 'intentic-ci-fleet.service',
-    [string]$FleetBinary = '/usr/local/lib/intentic-ci/intentic-machine',
+    # The machine agent's reserve keeper (_devices/machine, device/sandbox-rounds/host-reserve/host-reserve.ts) writes this when C:
+    # stays under the reserve after it relieved and trimmed Docker, and Docker's disk is not sparse and holds a lot of
+    # freed space: one line, its time and why. This runs elevated as the user the agent runs as, so it is that user's.
+    [string]$ReserveFlag = $(if ($env:USERPROFILE) { Join-Path $env:USERPROFILE '.intentic\host\compact-requested' } else { '' }),
     [switch]$NoCompact,
     [switch]$NoSparse,
     # Where each run looks for a newer copy of this script; empty turns it off. The installed copy is one somebody
     # copied by hand, and omen ran a month-old one on 2026-11-17, without the release, volume and swap sweeps.
-    [string]$SelfUpdateUrl = 'https://raw.githubusercontent.com/intentic/intentic/main/_tools/scripts/ci/wsl-maintenance.ps1'
+    [string]$SelfUpdateUrl = 'https://raw.githubusercontent.com/intentic/intentic/main/_tools/scripts/ci/wsl-maintenance.ps1',
+    # RETIRED (2026-12-08), declared only so an installed task, or an older copy re-running this one with its own
+    # parameters through the self-update, still binds: each is ignored, and a run that is passed one says so once.
+    # C:'s free space is the reserve keeper's now, which these thresholds raced: -PanicFreeGB (prune everything below
+    # it), -CompactFreeGB (compact outside quiet hours below it), -DockerBudgetGB (the hourly prune over it, which
+    # counted the runner sandboxes' volumes and so ran every hour freeing nothing), and the janitor that low C: started
+    # (-JanitorUnit, -FleetUnit, -FleetBinary).
+    [int]$PanicFreeGB,
+    [int]$CompactFreeGB,
+    [int]$DockerBudgetGB,
+    [string]$JanitorUnit,
+    [string]$FleetUnit,
+    [string]$FleetBinary
 )
 
 $ErrorActionPreference = 'Continue'
@@ -41,6 +52,8 @@ $Root = 'C:\ProgramData\wsl-maintenance'
 $LogFile = Join-Path $Root 'maintenance.log'
 $LockFile = Join-Path $Root '.lock'
 $LastCompactFile = Join-Path $Root 'last-compact'
+# Left by a daily pass that met a CI job and so pruned no image; the next guard pass with none does it.
+$ImagesPendingFile = Join-Path $Root 'images-pending'
 $SysDrive = 'C:'
 $DockerExe = 'C:\Program Files\Docker\Docker\Docker Desktop.exe'
 $DockerDisk = Join-Path $env:LOCALAPPDATA 'Docker\wsl\disk\docker_data.vhdx'
@@ -333,15 +346,15 @@ function Test-SparseRecentlyFailed {
 # Unused volumes, except an Intentic sandbox's (intentic-*): a trashed sandbox keeps its data in
 # them for `ic sandbox restore`. A stopped sandbox's own volumes are in use and never listed.
 # -AnonymousOnly: only volumes docker made for a container's VOLUME line, which nothing can name or mount again once
-# their container is gone, so every guard pass takes them whatever docker's budget. A drill's throwaway Docker host
-# left one per run, 8 GB each: three of them held 24 GB on 2026-11-12, the morning C: ran out.
+# their container is gone, so every guard pass takes them. A drill's throwaway Docker host left one per run, 8 GB each:
+# three of them held 24 GB on 2026-11-12, the morning C: ran out.
 function Remove-UnusedVolumes {
-    param([switch]$IncludeIntentic, [switch]$AnonymousOnly)
+    param([switch]$AnonymousOnly)
     $filter = @('volume', 'ls', '-q', '--filter', 'dangling=true')
     if ($AnonymousOnly) { $filter += @('--filter', 'label=com.docker.volume.anonymous') }
     $out = Invoke-Docker $filter -TimeoutSec 120 -Quiet
     if ($null -eq $out) { return }
-    $names = @($out -split "`r?`n" | ForEach-Object { $_.Trim() } | Where-Object { $_ -and ($IncludeIntentic -or $_ -notlike 'intentic-*') })
+    $names = @($out -split "`r?`n" | ForEach-Object { $_.Trim() } | Where-Object { $_ -and $_ -notlike 'intentic-*' })
     if ($names.Count -eq 0) { if (-not $AnonymousOnly) { Write-Log 'volumes: none unused' }; return }
     for ($i = 0; $i -lt $names.Count; $i += 50) {
         $batch = $names[$i..([math]::Min($i + 49, $names.Count - 1))]
@@ -352,8 +365,8 @@ function Remove-UnusedVolumes {
 
 # Release images (ghcr.io/intentic/*: the sandbox in each variant, api, web, ingress, ci-*), which CI pulls and
 # publishes several times a day, a sandbox image about 12 GB a release. The age rules never reached them: on 2026-10-18
-# docker's disk held 140-150 GB against its 120 GB budget while every hourly prune freed 0 B, every release image being
-# younger than the 24h the guard waits. Per repository the newest -KeepReleases images stay (`docker image ls` lists
+# docker's disk held 140-150 GB while every prune by age freed 0 B, every release image being younger than the
+# prune's cut. Per repository the newest -KeepReleases images stay (`docker image ls` lists
 # newest first) and the tags of older ones go, never an image a container (a sandbox, a runner, a job) is made from.
 # Removing a tag frees only the layers nothing else holds: ic's rollback pins (versions.rs) are tags of their own.
 function Remove-SupersededReleases {
@@ -388,49 +401,35 @@ function Invoke-BuilderPrune {
     }
 }
 
-# light: the guard over docker's budget. routine: the daily sweep. aggressive: C: is low.
-function Invoke-Prune {
-    param([ValidateSet('light', 'routine', 'aggressive', 'panic')][string]$Level)
+# The images half of the daily sweep: superseded release tags, then unused images past -ImageMaxAgeHours.
+function Invoke-ImagePrune {
+    Remove-SupersededReleases
+    Invoke-Docker @('image', 'prune', '-af', '--filter', "until=${ImageMaxAgeHours}h") | Out-Null
+    Remove-Item -LiteralPath $ImagesPendingFile -Force -ErrorAction SilentlyContinue
+}
 
+# The daily sweep of what CI leaves in Docker, whatever docker's disk holds: when C: runs short, what goes is the reserve
+# keeper's call (_devices/machine/README.md), not a threshold here. Until 2026-12-08 an hourly prune also ran once
+# docker's disk held more than 120 GB, but that disk holds the runner sandboxes' volumes too (omen's: 397 GB), so it ran
+# every hour and freed nothing, and below 50 GB free on C: an aggressive prune took every unused image.
+function Invoke-Prune {
     if (-not (Test-EngineUp)) { Write-Log 'docker engine not responding; skipping prune' 'WARN'; return }
     $keepSandboxes = "label!=$IntenticKindLabel"
+    Write-Log "pruning: routine (stopped containers > 24h, superseded release images, unused images > ${ImageMaxAgeHours}h, build cache capped at ${BuildCacheGB}GB, unused volumes)"
+    Invoke-Docker @('container', 'prune', '-f', '--filter', 'until=24h', '--filter', $keepSandboxes) | Out-Null
     # `image prune -a --filter until=` reads an image's BUILD time, not when it was pulled, so an image a running job
     # pulled a second ago (postgres, ghcr.io/intentic/sandbox:stable) is already past it and goes before that job creates
     # its container: "No such image" in e2e-platform and compat-stable on radarsu-omen17, hour after hour on 2026-12-03/04
-    # (runs 47229451688, 47349896076, 47367879509), each pass of this guard over docker's budget. While a job runs, the
-    # light and routine levels leave images for the next pass. A LOW C: (aggressive, panic) prunes them anyway: omen's
-    # fleet is busy most of the day, and a disk left to fill wedges Docker Desktop for every job at once, which costs
-    # more than one job's re-pull.
-    $imagesWait = $Level -in @('light', 'routine') -and (Test-RunnerBusy)
-    if ($imagesWait) { Write-Log "pruning: a CI job is running, so images are left for a pass with none (build cache and volumes go as usual)" }
-    switch ($Level) {
-        'light' {
-            Write-Log 'pruning: light (superseded release images, unused images older than 24h, build cache capped, unused volumes)'
-            if (-not $imagesWait) {
-                Remove-SupersededReleases
-                Invoke-Docker @('image', 'prune', '-af', '--filter', 'until=24h') | Out-Null
-            }
-            Invoke-BuilderPrune ($BuildCacheGB * 1GB)
-            Remove-UnusedVolumes
-        }
-        'routine' {
-            Write-Log "pruning: routine (stopped containers > 24h, unused images > ${ImageMaxAgeHours}h, build cache capped at ${BuildCacheGB}GB, unused volumes)"
-            Invoke-Docker @('container', 'prune', '-f', '--filter', 'until=24h', '--filter', $keepSandboxes) | Out-Null
-            if (-not $imagesWait) {
-                Remove-SupersededReleases
-                Invoke-Docker @('image', 'prune', '-af', '--filter', "until=${ImageMaxAgeHours}h") | Out-Null
-            }
-            Invoke-BuilderPrune ($BuildCacheGB * 1GB)
-            Remove-UnusedVolumes
-        }
-        default {
-            Write-Log "pruning: $Level (every stopped container but Intentic sandboxes and runners, every unused image, all build cache, unused volumes)" 'WARN'
-            Invoke-Docker @('container', 'prune', '-f', '--filter', $keepSandboxes) | Out-Null
-            if (-not $imagesWait) { Invoke-Docker @('image', 'prune', '-af') | Out-Null }
-            Invoke-BuilderPrune 0
-            Remove-UnusedVolumes -IncludeIntentic:($Level -eq 'panic')
-        }
+    # (runs 47229451688, 47349896076, 47367879509). So while a job runs, images are left for the first guard pass that
+    # finds none (the images-pending file); omen's fleet is busy most of the day, and a daily pass that met a job would
+    # otherwise leave them a whole day more.
+    if (Test-RunnerBusy) {
+        Write-Log 'pruning: a CI job is running, so images are left for the first guard pass with none (build cache and volumes go as usual)'
+        Set-Content -LiteralPath $ImagesPendingFile -Value (Get-Date -Format o) -Force
     }
+    else { Invoke-ImagePrune }
+    Invoke-BuilderPrune ($BuildCacheGB * 1GB)
+    Remove-UnusedVolumes
 }
 
 function Clear-WindowsTemp {
@@ -465,7 +464,7 @@ function Remove-LeakedWslSwap {
 # Why a compaction is wanted, one line per disk; nothing when none is. A sparse disk never
 # needs one: trim already gave its space back.
 function Get-CompactReasons {
-    param($Disks, [double]$Free, [string[]]$Requests)
+    param($Disks, [string[]]$Requests, [string]$ReserveRequest)
     $reasons = @()
     foreach ($d in $Disks) {
         if ($d.Sparse) {
@@ -473,7 +472,7 @@ function Get-CompactReasons {
             # it does not use (omen's archlinux: 56 GB on 2026-12-06). A compaction cannot get them: diskpart refuses a
             # sparse VHDX ("must not be sparse"), and clearing the flag first would write out every hole, over a hundred
             # GB on a drive that is short already. Asking for one anyway shut WSL and Docker down every hour C: sat under
-            # -CompactFreeGB, failing every CI job and runner session on the box, and freed nothing (2026-12-05/06).
+            # 80 GB free, failing every CI job and runner session on the box, and freed nothing (2026-12-05/06).
             # So it is only said; what returns the space is emptying the disk's caches, or rebuilding the distro.
             if ($null -ne $d.SlackGB -and $d.SlackGB -ge $CompactSlackGB) {
                 Write-Log ("{0} is sparse but takes {1}GB more on C: than it uses after a trim (fragmented blocks); no compaction can return it" -f $d.Name, $d.SlackGB) 'WARN'
@@ -481,7 +480,7 @@ function Get-CompactReasons {
             continue
         }
         if ($null -ne $d.SlackGB -and $d.SlackGB -ge $CompactSlackGB) { $reasons += ("{0} holds {1}GB of freed space" -f $d.Name, $d.SlackGB) }
-        elseif ($Free -lt $CompactFreeGB -and ($null -eq $d.SlackGB -or $d.SlackGB -ge 5)) { $reasons += ("C: is below {0}GB and {1} is not sparse" -f $CompactFreeGB, $d.Name) }
+        elseif ($ReserveRequest) { $reasons += ("the host's reserve keeper asked and {0} is not sparse ({1})" -f $d.Name, $ReserveRequest) }
         elseif ($Requests.Count -gt 0 -and $d.Kind -eq 'distro') { $reasons += ("the CI fleet janitor asked ({0})" -f ($Requests -join ' | ')) }
         elseif (-not $NoSparse -and -not (Test-SparseRecentlyFailed $d) -and $null -ne $d.SlackGB -and $d.SlackGB -ge 10) { $reasons += ("{0} is not sparse yet ({1}GB to reclaim)" -f $d.Name, $d.SlackGB) }
     }
@@ -500,15 +499,15 @@ function Get-HoursSinceCompact {
     ((Get-Date) - (Get-Item -LiteralPath $LastCompactFile).LastWriteTime).TotalHours
 }
 
-# Returns the reason a compaction may not run now, or nothing when it may.
+# Returns the reason a compaction may not run now, or nothing when it may. Nothing lifts the quiet hours or the busy
+# runner: a compaction takes WSL and Docker down for every CI job and runner sandbox on the box. -ReserveAsked (the host's
+# reserve keeper wants the space back) is only exempt from the backoff.
 function Get-CompactBlocker {
-    param([double]$Free)
+    param([switch]$ReserveAsked)
     if ($NoCompact) { return 'suppressed by -NoCompact' }
-    if ($Mode -eq 'panic') { return $null }
-    $critical = $Free -lt $CompactFreeGB
     $since = Get-HoursSinceCompact
-    if (-not $critical -and $since -lt $CompactBackoffHours) { return ("the last one was {0:N1}h ago (backoff {1}h)" -f $since, $CompactBackoffHours) }
-    if (-not $critical -and -not (Test-QuietHour)) { return "outside quiet hours $QuietHours" }
+    if (-not $ReserveAsked -and $since -lt $CompactBackoffHours) { return ("the last one was {0:N1}h ago (backoff {1}h)" -f $since, $CompactBackoffHours) }
+    if (-not (Test-QuietHour)) { return "outside quiet hours $QuietHours" }
     if (Test-RunnerBusy) { return 'a CI job is running' }
     return $null
 }
@@ -583,7 +582,7 @@ function Restore-DockerIntegration {
     else { Write-Log ("compact: STILL no docker inside {0}; the CI fleet watchdog will keep trying" -f ($broken -join ', ')) 'WARN' }
 }
 
-# ---- the CI fleet janitor ---------------------------------------------------------------------
+# ---- compaction requests ----------------------------------------------------------------------
 
 # The CI fleet janitor (intentic-ci-fleet.service's, or the fleet-janitor.sh a distro not yet moved to it still runs)
 # leaves -JanitorFlag in its distro after a pass that freed a lot. Only RUNNING
@@ -605,21 +604,22 @@ function Clear-CompactRequests {
     }
 }
 
-# Low on space: have the janitor take its caps now rather than at its next hourly slot. A distro running the fleet
-# service is asked through it (one janitor pass at a time, whoever asks); the old timer's unit is only for a distro the
-# service is not installed in yet, since on one it is, that unit is disabled and runs the retired script.
-function Start-Janitor {
-    foreach ($d in (Get-WslDistros -Running)) {
-        if ($d -like 'docker-desktop*') { continue }
-        $fleet = ((& wsl.exe -d $d -e systemctl is-active $FleetUnit 2>$null | ForEach-Object { ($_ -replace "`0", '').Trim() }) -join '')
-        if ($fleet -eq 'active') {
-            & wsl.exe -d $d -u root -e systemd-run --no-block --collect $FleetBinary ci-fleet janitor 2>$null | Out-Null
-            if ($LASTEXITCODE -eq 0) { Write-Log "asked $FleetUnit in $d for a janitor pass" }
-            continue
-        }
-        & wsl.exe -d $d -u root -e systemctl start --no-block $JanitorUnit 2>$null | Out-Null
-        if ($LASTEXITCODE -eq 0) { Write-Log "started $JanitorUnit in $d" }
-    }
+# The host's reserve keeper (the machine agent) leaves -ReserveFlag when C: stays under the reserve after it relieved
+# and trimmed Docker, and only a compaction can return the rest. It never compacts itself: a compaction stops Docker
+# Desktop and WSL, which needs this task's elevation and its guards. Returns the request's text, or nothing.
+function Get-ReserveRequest {
+    if (-not $ReserveFlag -or -not (Test-Path -LiteralPath $ReserveFlag)) { return $null }
+    $text = ((Get-Content -LiteralPath $ReserveFlag -ErrorAction SilentlyContinue) -join '; ').Trim()
+    if (-not $text) { $text = 'no reason given' }
+    return $text
+}
+
+# One line either way: what became of the request, and whether the flag is gone.
+function Clear-ReserveRequest {
+    param([string]$Said)
+    Remove-Item -LiteralPath $ReserveFlag -Force -ErrorAction SilentlyContinue
+    if (Test-Path -LiteralPath $ReserveFlag) { Write-Log "$Said; could NOT remove $ReserveFlag" 'WARN' }
+    else { Write-Log "$Said; removed $ReserveFlag" }
 }
 
 # ---- self-update ------------------------------------------------------------------------------
@@ -676,29 +676,29 @@ Set-Content -LiteralPath $LockFile -Value $PID -Force
 
 try {
     $free = Get-FreeGB
+    $asked = $Mode
+    if ($Mode -eq 'panic') { $Mode = 'routine' }
     Write-Log "=== mode=$Mode free=${free}GB ==="
+    # Said here, after the self-update, so a run that re-ran as main's copy says it once.
+    if ($asked -eq 'panic') { Write-Log '-Mode panic is retired (2026-12-08) and runs as routine: C:''s free space is the machine agent''s reserve keeper''s now' 'WARN' }
+    $bound = $PSBoundParameters
+    $retired = @('PanicFreeGB', 'CompactFreeGB', 'DockerBudgetGB', 'JanitorUnit', 'FleetUnit', 'FleetBinary') | Where-Object { $bound.ContainsKey($_) }
+    if ($retired) { Write-Log ("retired parameter(s) ignored: -{0} (2026-12-08; C:'s free space is the machine agent's reserve keeper's now). Drop them from the scheduled task." -f ($retired -join ', -')) 'WARN' }
 
-    $low = ($Mode -eq 'panic') -or ($free -lt $PanicFreeGB)
-    if ($low -and $Mode -ne 'panic') { Write-Log "free space below ${PanicFreeGB}GB - escalating" 'WARN' }
-    if ($low) { Start-Janitor }
+    if ($Mode -eq 'routine') {
+        Invoke-Prune
+        Clear-WindowsTemp
+    }
+    elseif ((Test-Path -LiteralPath $ImagesPendingFile) -and (Test-EngineUp) -and -not (Test-RunnerBusy)) {
+        Write-Log 'pruning: the images the daily pass left while a CI job ran'
+        Invoke-ImagePrune
+    }
+    Remove-LeakedWslSwap
+    if ($Mode -eq 'guard' -and (Test-EngineUp)) { Remove-UnusedVolumes -AnonymousOnly }
 
     $disks = @(Get-Disks)
-    if ($low) { Invoke-Prune -Level $(if ($Mode -eq 'panic') { 'panic' } else { 'aggressive' }) }
-    elseif ($Mode -eq 'routine') { Invoke-Prune -Level routine }
-    else {
-        $docker = $disks | Where-Object { $_.Kind -eq 'docker' } | Select-Object -First 1
-        if ($docker -and $null -ne $docker.UsedGB -and $docker.UsedGB -gt $DockerBudgetGB) {
-            Write-Log ("docker's disk holds {0}GB (budget {1}GB)" -f $docker.UsedGB, $DockerBudgetGB)
-            Invoke-Prune -Level light
-        }
-    }
-    if ($Mode -ne 'guard') { Clear-WindowsTemp }
-    Remove-LeakedWslSwap
-    if (-not $low -and $Mode -ne 'routine' -and (Test-EngineUp)) { Remove-UnusedVolumes -AnonymousOnly }
-
     Invoke-Trim $disks
     $disks = @(Get-Disks)
-    $free = Get-FreeGB
     # Every pass, the guard too: an hourly line per disk is what tells which one a swing of C: came from.
     foreach ($d in $disks) { Write-Log ('disk ' + (Format-Disk $d)) }
 
@@ -709,14 +709,18 @@ try {
         Clear-CompactRequests
         $requests = @()
     }
+    $reserveAsk = Get-ReserveRequest
+    if ($reserveAsk -and -not ($disks | Where-Object { -not $_.Sparse })) {
+        Clear-ReserveRequest ("the host's reserve keeper asked for a compaction ({0}); every disk is sparse, so the trim returned it" -f $reserveAsk)
+        $reserveAsk = $null
+    }
 
-    $reasons = @(Get-CompactReasons -Disks $disks -Free $free -Requests $requests)
-    if ($Mode -eq 'panic' -and $reasons.Count -eq 0) { $reasons = @('-Mode panic') }
+    $reasons = @(Get-CompactReasons -Disks $disks -Requests $requests -ReserveRequest $reserveAsk)
     if ($reasons.Count -eq 0) {
         if ($Mode -ne 'guard') { Write-Log 'no disk needs a compaction' }
     }
     else {
-        $blocker = Get-CompactBlocker -Free $free
+        $blocker = Get-CompactBlocker -ReserveAsked:([bool]$reserveAsk)
         if ($blocker) {
             Write-Log ("compaction wanted ({0}), not now: {1}" -f ($reasons -join '; '), $blocker)
         }
@@ -725,6 +729,7 @@ try {
             Invoke-Compact -Disks $disks
             # Restore-DockerIntegration booted the integrated distros again, so the flag is reachable.
             if ($requests.Count -gt 0) { Clear-CompactRequests }
+            if ($reserveAsk) { Clear-ReserveRequest ("compaction: done for the host's reserve keeper ({0})" -f $reserveAsk) }
             foreach ($d in @(Get-Disks)) { Write-Log ('disk ' + (Format-Disk $d)) }
         }
     }

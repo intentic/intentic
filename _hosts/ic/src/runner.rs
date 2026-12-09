@@ -38,15 +38,10 @@ fn slug_of(name: &str) -> Result<String> {
     Ok(format!("{SLUG_PREFIX}{name}"))
 }
 
-/// The engine a runner runs on and, on Windows, the read-only mount of the host-disk hints (engine/host_disk.rs), as
-/// `docker run` options.
-fn engine_stamp() -> Vec<String> {
-    let mut args = vec![
-        "-e".to_string(),
-        format!("HOST_ENGINE={}", crate::engine::stamp()),
-    ];
-    args.extend(crate::engine::host_disk::mount_args());
-    args
+/// The engine a runner runs on, its own slug (how it finds itself in the host's reserve file) and, on Windows, the
+/// read-only mount of the host-disk hints (engine/host_disk.rs), as `docker run` options.
+fn engine_stamp(slug: &str) -> Vec<String> {
+    crate::engine::run_stamps(slug)
 }
 
 /// Everything `runner up` takes. A struct (connect::Args' shape) because the optional shape files pushed the
@@ -252,8 +247,8 @@ pub fn up(args: Up) -> Result<()> {
     // (connect.rs stamped_run, recreate.rs): a runner's free disk is read through them (machine-facts.ts), since inside
     // Docker Desktop's growing disk a statfs reads hundreds of gigabytes free while the drive under it is at 0
     // (2026-11-24, omen, its runner taking ten subagents as C: filled). A recreate stamped these already; a fresh
-    // `runner up` did not.
-    stamped.extend(engine_stamp());
+    // `runner up` did not. Its slug too, which the host's reserve file names it by (HOST_SANDBOX_SLUG).
+    stamped.extend(engine_stamp(&slug));
     crate::engine::host_disk::refresh_hints();
     let argv = crate::os::policy::sandbox_run(sandbox::labels::into_run(
         &contract::run_command(&request, &env_pairs, true, &unsupported, &[], &log)?,
@@ -362,11 +357,15 @@ mod tests {
 
     // Without these a runner reads its free disk off the engine's growing disk, never the drive under it.
     #[test]
-    fn a_runner_run_carries_its_engine_and_the_host_disk_hints() {
-        let stamp = engine_stamp();
+    fn a_runner_run_carries_its_engine_its_slug_and_the_host_disk_hints() {
+        let stamp = engine_stamp("runner-omen");
         assert!(stamp
             .windows(2)
             .any(|pair| pair == ["-e", &format!("HOST_ENGINE={}", crate::engine::stamp())]));
+        // How it finds itself in the host's reserve file (`rejected[].slug`).
+        assert!(stamp
+            .windows(2)
+            .any(|pair| pair == ["-e", "HOST_SANDBOX_SLUG=runner-omen"]));
         #[cfg(windows)]
         assert!(stamp
             .windows(2)

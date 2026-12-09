@@ -66,12 +66,17 @@ const anyTarget = async (deps: OffloadDeps, input: OffloadTargetInput): Promise<
 
 // A runner named outright is still checked against what the line needs: a build that needs a GPU is not sent to a
 // machine without one because the setting named it.
+// And a runner refusing disk work (its host wants its disk back, or it has no room: RunnerFacts `diskRefusal`) takes no
+// line until that lifts, since it would refuse the tree the line runs in.
 const shortOf = async (deps: OffloadDeps, input: OffloadTargetInput, runner: string, name: string): Promise<string | undefined> => {
+    const facts = deps.runnerHub.state(runner).facts;
+    if (facts?.diskRefusal !== undefined) {
+        return `${name} takes no offloaded work right now: ${facts.diskRefusal.reason}`;
+    }
     const { needs } = await askOf(deps, input);
     if (needs.memoryMb === undefined && needs.gpu !== true) {
         return undefined;
     }
-    const facts = deps.runnerHub.state(runner).facts;
     if (facts === undefined || fitsNeeds(facts, needs, "now")) {
         return undefined;
     }

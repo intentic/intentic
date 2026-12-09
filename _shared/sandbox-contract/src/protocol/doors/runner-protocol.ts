@@ -232,13 +232,26 @@ export type RunnerCredentialRefreshRequest = z.infer<typeof RunnerCredentialRefr
 export const RunnerCredentialRefreshSchema = z.object({ accessToken: z.string().optional() });
 export type RunnerCredentialRefresh = z.infer<typeof RunnerCredentialRefreshSchema>;
 
+export const RunnerDiskRefusalSchema = z.object({
+    code: z.enum(["host-rejected", "no-room"]),
+    reason: z.string().min(1),
+});
+export type RunnerDiskRefusal = z.infer<typeof RunnerDiskRefusalSchema>;
+
 // What a runner is, hardware-wise, and how full it is right now: what the placement picker shows and the fleet advice
 // (runners/fleet-advice.ts) weighs. Re-asked on demand rather than only at connect, so the live half stays live.
 export const RunnerFactsSchema = z.object({
     cpus: z.number().int().positive(),
     memoryMb: z.number().int().positive(),
-    // Free where its workspace lives, clamped by the host drive under its engine where ic tells it (machine-facts.ts).
+    // What work may still add to its disk (storage/disk-room.ts). On a machine that lends itself under a host reserve
+    // (schemas/host-reserve.ts), the room its host leaves runners less what this runner already promised its own jobs;
+    // anywhere else, free where its workspace lives, clamped by the host drive under its engine where ic tells it.
     freeDiskMb: z.number().int().nonnegative(),
+    // (2026-12-08) Why it takes no work that writes its disk now (a checkout, an offload tree): its host told it to give
+    // its disk back (`host-rejected`), or it has no room left for one more job (`no-room`). `reason` is one sentence for
+    // the parent's people. Its parent places no such work there while it is present; it goes once the host lifts it and
+    // room returns. Absent from a runner that predates it, which is then judged by `freeDiskMb` alone.
+    diskRefusal: RunnerDiskRefusalSchema.optional(),
     // 0..1 over the last minute; a coarse busy signal for a picker, not a metrics feed.
     load: z.number().nonnegative(),
     // The runner's own resource budget, the figures its turn door admits by: what is free under its memory limit, and

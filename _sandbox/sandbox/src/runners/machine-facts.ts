@@ -6,6 +6,8 @@ import type { MachineHost } from "@intentic/sandbox-contract/schemas/offload";
 import { GPU_LIBRARY_ENV, gpuHere, WSL_GPU_LIBRARY_PATH } from "../hosts/gpu/gpu-state.js";
 import { type Pressure, readPressure } from "../system/resources/cgroup.js";
 import { readHistorySpace } from "../system/resources/storage/checkout-admission.js";
+import { diskLedger } from "../system/resources/storage/disk-room/disk-ledger.js";
+import { type DiskFacts, diskFactsOf, readDiskRoom } from "../system/resources/storage/disk-room/disk-room.js";
 import { runCheck } from "../workload/run-check.js";
 import { opt } from "../opt.js";
 import type { BudgetSnapshot, ResourceBudget } from "../workload/resource-budget.js";
@@ -29,7 +31,7 @@ export interface MachineFactsSources {
     // Injected for tests; the real ones read procfs, cgroup files and the os module.
     readonly pressure?: () => Promise<Pressure>;
     readonly os?: () => OsReading;
-    readonly disk?: (path: string) => Promise<{ readonly freeBytes: number } | undefined>;
+    readonly disk?: (path: string) => Promise<DiskFacts | undefined>;
     readonly gpus?: () => Promise<GpuFacts>;
 }
 
@@ -46,11 +48,16 @@ const realOs = (): OsReading => ({
    kept reading hundreds of gigabytes free while C: went to 0: ten subagents were placed there at 02:06, Docker Desktop
    died at 05:12 and took the runner and every one of their turns with it. Read through the host drive's hint, as the
    sandbox's own checkouts are (checkout-admission.ts readHistorySpace); where ic gives none, the statfs stands. The
-   unprivileged figure, as before: what any writer there can still use. */
-const realDisk = async (path: string): Promise<{ freeBytes: number } | undefined> => {
+   unprivileged figure, as before: what any writer there can still use.
+
+   AND ON A MACHINE THAT LENDS ITSELF, ITS HOST'S RESERVE (2026-12-08). Where the host keeps a share of its drive for its
+   owner and CI and says what runners may still add (storage/disk-room/disk-room.ts), a runner reports that room less what it has
+   already promised its own jobs, and whether it refuses disk work (its host wants its disk back, or no room is left):
+   the same verdict its own admissions reach, so its parent stops placing there exactly while it would refuse. */
+const realDisk = async (path: string): Promise<DiskFacts | undefined> => {
     // allow(silent-catch): a disk that can't be read reports nothing free, the answer a host should plan around.
-    const space = await readHistorySpace(path, false).catch(() => undefined);
-    return space === undefined ? undefined : { freeBytes: space.freeBytes };
+    const room = await readDiskRoom(() => readHistorySpace(path, false)).catch(() => undefined);
+    return room === undefined ? undefined : diskFactsOf(room, diskLedger.promised(room.at));
 };
 
 const GPU_QUERY_MS = 5_000;
@@ -191,6 +198,7 @@ const measured = async (
         cpus: cores,
         memoryMb: Math.max(1, Math.round(os.totalMemoryBytes / MB)),
         freeDiskMb: disk === undefined ? 0 : Math.round(disk.freeBytes / MB),
+        ...opt("diskRefusal", disk?.refusal),
         // Normalised to core count, so "1" means saturated on any machine size; answers "is it busy right now".
         load: Math.round((os.loadOne / cores) * 100) / 100,
         ...budgetFigures(snapshot),

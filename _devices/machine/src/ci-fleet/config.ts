@@ -3,6 +3,7 @@ import { errorMessage } from "@intentic/base/errors";
 import { z } from "zod";
 import { JanitorConfigSchema } from "./janitor/janitor-config.js";
 import { KeeperConfigSchema } from "./keeper/keeper-config.js";
+import { MemoryConfigSchema } from "./memory/memory-config.js";
 import { FLEET_CONFIG_PATH } from "./paths.js";
 import { PruneConfigSchema } from "./prune/prune-config.js";
 import { SlotsConfigSchema } from "./slots/slots-config.js";
@@ -22,6 +23,7 @@ export const FleetConfigSchema = z.object({
     janitor: JanitorConfigSchema.default(JanitorConfigSchema.parse({})),
     prune: PruneConfigSchema.default(PruneConfigSchema.parse({})),
     slots: SlotsConfigSchema.default(SlotsConfigSchema.parse({})),
+    memory: MemoryConfigSchema.default(MemoryConfigSchema.parse({})),
 });
 export type FleetConfig = z.infer<typeof FleetConfigSchema>;
 

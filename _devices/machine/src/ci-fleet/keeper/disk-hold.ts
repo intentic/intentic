@@ -10,11 +10,18 @@ import type { KeeperDiskConfig } from "./keeper-config.js";
    with it. Its runners live in a WSL distro whose own disk is a 1 TB virtual one kept ON C:, so the janitor read "752.3 GB
    free on /" all day while C: went from 70 GB to nothing, and the runners kept taking jobs until it was full. The keeper
    now reads the drive the runners' work lands on every round: C: through its drvfs mount inside WSL, `/` on a native
-   host (`keeper.disk.path` names another). Under the floor (5% of the drive, never under 25 GB) the hold stands: an idle
+   host (`keeper.disk.path` names another). Under the floor (5% of the drive, never under 25 GiB) the hold stands: an idle
    runner that is up is stopped so it takes no new job, a busy one is stopped once its job ends, and the keeper starts
    none. It lifts at twice the floor free, so a few GB freed do not start the fleet into the same wall. While it stands,
    DISK_HOLD_FLAG carries it across a restart of the service (a self-update) and to setup-wsl-fleet.ps1's reconciler,
-   which starts runner units while the service is down. A drive that cannot be read holds nothing new and lifts nothing. */
+   which starts runner units while the service is down. A drive that cannot be read holds nothing new and lifts nothing.
+   THE LAST RESORT, UNDER THE HOST'S RESERVE (2026-12-08). The hold used to be the only answer to a short C:, so CI, the
+   one thing the owner wants guaranteed, was what got evicted while the runner sandboxes on the same Docker kept growing.
+   The machine agent on the Windows host now keeps a reserve free for the owner and CI (`diskReserveGb`, by default 10%
+   of the drive and never under 50 GiB, @intentic/sandbox-contract/schemas/host-reserve) and rejects runner sandboxes,
+   heaviest first, when C: falls under it (_devices/machine/README.md). The floor's defaults are half that reserve and
+   the hold lifts at the reserve itself (keeper-config.ts), so it fires only once the owner or CI ate the reserve
+   themselves. The reserve is the Windows host's alone for now: on a native Linux host this floor is still the only one. */
 
 // The Windows drive inside WSL, and where WSL says it runs: its interop entry, which a systemd service sees as well as a
 // shell does (`WSLInterop-late` where systemd-binfmt cleared WSL's first registration).

@@ -11,8 +11,9 @@ import { cachedAsync } from "@intentic/base/held";
 
 // The `ic` verbs that only read, by their leading words: running one changes nothing a reading holds. Everything else
 // (start, stop, sleep, fix, swaps of an image, move, remove, egress, shape, watch, wakes, runners) drops what is held.
-// `engine disk --json` is the disk round's own per-minute read, and dropping the listing on it would undo the sharing;
-// its act form (`--consumers`) may stop sandboxes and drops everything like any other run.
+// `engine disk --json` is the host reserve's own per-minute read, and dropping the listing on it would undo the sharing,
+// as is its first read with ic's kept measurement (`--consumers --kept`, which measures nothing); its act forms
+// (`--relieve`, `--trim`, a measurement) drop everything like any other run.
 const READ_VERBS: readonly (readonly string[])[] = [
     ["sandbox", "list"],
     ["sandbox", "swaps"],
@@ -23,7 +24,7 @@ const READ_VERBS: readonly (readonly string[])[] = [
     ["--version"],
 ];
 // Reads only as spelled whole.
-const READ_ARGVS: ReadonlySet<string> = new Set([["engine", "disk", "--json"].join("\0")]);
+const READ_ARGVS: ReadonlySet<string> = new Set([["engine", "disk", "--json"].join("\0"), ["engine", "disk", "--json", "--consumers", "--kept"].join("\0")]);
 
 /** Whether an `ic` run with these arguments can change what a held reading says. Pure. */
 export const icRunChanges = (args: readonly string[]): boolean =>

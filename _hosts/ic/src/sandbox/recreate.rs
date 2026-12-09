@@ -2044,12 +2044,8 @@ pub(crate) fn stamp_args(slug: &str, stamp: &Restamp) -> Vec<String> {
         extra.extend(["-e".to_string(), format!("HOST_ENV={env}")]);
     }
     // Stamped afresh on every recreate rather than replayed: a move between engines is a recreate, and the sandbox then
-    // runs on the other one (engine::stamp).
-    extra.extend([
-        "-e".to_string(),
-        format!("HOST_ENGINE={}", crate::engine::stamp()),
-    ]);
-    extra.extend(crate::engine::host_disk::mount_args());
+    // runs on the other one (engine::run_stamps: the engine, its slug, the host hint folder).
+    extra.extend(crate::engine::run_stamps(slug));
     extra
 }
 
@@ -2495,6 +2491,13 @@ mod tests {
                 "-e".to_string(),
                 format!("HOST_ENGINE={}", crate::engine::stamp())
             ]));
+        // Its slug, stamped by this recreate so an update or a move keeps it (the contract replays no such name).
+        assert!(args
+            .windows(2)
+            .any(|pair| pair == ["-e", "HOST_SANDBOX_SLUG=x"]));
+        assert!(stamp_args("runner-omen", &theirs)
+            .windows(2)
+            .any(|pair| pair == ["-e", "HOST_SANDBOX_SLUG=runner-omen"]));
         assert!(
             !stamp_args("x", &restamp(Some(&Side::new("windows", None)), &here))
                 .iter()

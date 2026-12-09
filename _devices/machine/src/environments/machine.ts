@@ -29,8 +29,13 @@ export interface MachineConfig {
     readonly sandboxBackups?: boolean;
     readonly sandboxTidy?: boolean;
     readonly sandboxKeeper?: boolean;
-    // The engine's disk cleared by itself when it runs short (device/sandbox-rounds/engine-disk.ts); the Windows side's.
+    // What nobody needs cleared by itself when the engine's disk or the drive under it runs short
+    // (device/sandbox-rounds/host-reserve/host-reserve.ts); the Windows side's.
     readonly engineDiskRelief?: boolean;
+    // GiB of the drive under the engine's disk kept free for this computer's owner and CI: runner sandboxes may use only
+    // what is free above it (device/sandbox-rounds/host-reserve/host-reserve.ts). Absent is the default, a tenth of the drive and
+    // 50 GiB at least (sandbox-contract schemas/host-reserve.ts); the Windows side's.
+    readonly diskReserveGb?: number;
     // Minutes a sandbox this environment keeps goes unneeded before the keeper puts it to sleep (sandbox-rounds/sleep.ts);
     // absent is the default, 0 never.
     readonly sandboxSleepMinutes?: number;

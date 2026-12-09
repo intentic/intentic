@@ -21,9 +21,15 @@
 //!   taking Docker Desktop and every sandbox and runner on it down, while the machine agent logged "engine disk: not
 //!   watched — this PC's sandboxes run on Docker Desktop" once every ten minutes. Docker Desktop's data disk is read
 //!   the same way, through its own `docker-desktop` distro, and relieved through the same Docker prunes.
+//! - THE HOST'S RESERVE (2026-12-08). A computer lending itself as a runner keeps a share of its drive free for its owner
+//!   and CI (`_shared/sandbox-contract` schemas/host-reserve.ts). The machine agent keeps it: the drive's pressure is its
+//!   call now, so the answer also says `diskLevel`, the engine's own disk's level alone, uncapped by the drive. When the
+//!   drive is under the reserve it asks for relief at least at a level ([`relief_level`], `--relieve-level`), which the
+//!   drive's own lines may not call short yet, and for a trim (`--trim`): the blocks a prune frees inside stay on the
+//!   drive until the guest discards them, and only then does a sparse VHDX (`host.sparse`) give them back.
 //!
 //! The machine agent asks every minute and tells the owner once per level crossed
-//! (`_devices/machine/src/device/sandbox-rounds/engine-disk.ts`).
+//! (`_devices/machine/src/device/sandbox-rounds/host-reserve/host-reserve.ts`).
 #![cfg_attr(not(windows), allow(dead_code))]
 
 use std::time::Duration;
@@ -74,6 +80,60 @@ pub fn docker_desktop_disk_script() -> String {
 const READ_LIMIT: Duration = Duration::from_secs(20);
 /// How long one prune gets: a cache of 80 GB is gone in a minute or two.
 const PRUNE_LIMIT: Duration = Duration::from_secs(600);
+/// How long a trim gets: the first on a disk of a terabyte with hundreds of gigabytes never discarded takes minutes, every
+/// later one seconds.
+const TRIM_LIMIT: Duration = Duration::from_secs(300);
+/// The image that trims Docker Desktop's data disk ([`docker_trim_args`]).
+pub const TRIM_IMAGE: &str = "alpine:3";
+
+/// How Docker Desktop's data disk is trimmed: Docker's data root bound into a privileged helper, whose `fstrim` discards
+/// the disk's free blocks, as `_tools/scripts/ci/wsl-maintenance.ps1` (Invoke-Trim) has trimmed omen's every hour since
+/// 2026-11. Not `fstrim` in the `docker-desktop` distro, beside its `df` above: that distro's busybox is Docker's to
+/// build and need not carry the applet. Pure.
+pub fn docker_trim_args() -> [&'static str; 11] {
+    [
+        "run",
+        "--rm",
+        "--privileged",
+        "--network",
+        "none",
+        "-v",
+        "/var/lib/docker:/t",
+        TRIM_IMAGE,
+        "fstrim",
+        "-v",
+        "/t",
+    ]
+}
+
+/// What a trim came to, from its exit and its output: fstrim's own line (`/: 12.3 GiB (13207024640 bytes) trimmed`), or
+/// why not. wsl.exe reads a run cut short at `limit` as exit -1 with nothing said. Pure.
+pub fn trim_said(
+    code: i32,
+    stdout: &str,
+    stderr: &str,
+    limit: Duration,
+) -> std::result::Result<String, String> {
+    let last = |text: &str| {
+        text.lines()
+            .map(str::trim)
+            .rfind(|line| !line.is_empty())
+            .map(str::to_string)
+    };
+    if code == 0 {
+        return Ok(last(stdout).unwrap_or_else(|| "trimmed".to_string()));
+    }
+    Err(last(stderr).or_else(|| last(stdout)).unwrap_or_else(|| {
+        if code == -1 {
+            format!(
+                "fstrim did not finish within {} minutes",
+                limit.as_secs() / 60
+            )
+        } else {
+            format!("fstrim ended with {code} and said nothing")
+        }
+    }))
+}
 
 /// One reading of the engine's disk.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -201,6 +261,12 @@ pub fn lines(total: u64) -> Lines {
     }
 }
 
+/// The engine's own virtual disk's level, off the guest's `df` alone: neither capped by the drive under it nor the
+/// drive's own (`diskLevel`). Pure.
+pub fn disk_level(reading: &Reading) -> Level {
+    level_of(reading.disk_total_bytes, reading.disk_available_bytes)
+}
+
 /// The disk's level, and the Windows drive's under it when that was read: the worse of the two. Pure.
 pub fn level(reading: &Reading) -> Level {
     let disk = level_of(reading.total_bytes, reading.available_bytes);
@@ -275,6 +341,13 @@ pub fn relief_for(level: Level, ballast: u64) -> Vec<Relief> {
     }
 }
 
+/// The level relief clears at: the reading's own, or `at_least` where that is worse (`--relieve-level`, the machine
+/// agent's when the drive is under its reserve). Pure.
+pub fn relief_level(before: &Reading, at_least: Option<Level>) -> Level {
+    let own = level(before);
+    at_least.map_or(own, |given| given.max(own))
+}
+
 /// What a prune says it reclaimed: its last `Total` line's size (`Total:\t1.2GB` from buildx, `Total reclaimed space:
 /// 1.2GB` from the engine's own). Pure.
 pub fn reclaimed(said: &str) -> Option<u64> {
@@ -315,6 +388,7 @@ pub fn reading_json(
         "engine": reading.engine.id(),
         "state": "measured",
         "level": level(reading).id(),
+        "diskLevel": disk_level(reading).id(),
         "totalBytes": reading.total_bytes,
         "availableBytes": reading.available_bytes,
         "diskTotalBytes": reading.disk_total_bytes,
@@ -338,6 +412,9 @@ pub fn reading_json(
             "backingPath": host.backing_path,
             "backingBytes": host.backing_bytes,
         });
+        if let Some(sparse) = host.sparse {
+            answer["host"]["sparse"] = json!(sparse);
+        }
     }
     answer
 }
@@ -364,8 +441,8 @@ pub fn unmeasured_json(seen: &Seen) -> Value {
     }
 }
 
-/// Relief's outcome in the answer: what went, and what would not. Pure.
-pub fn relief_json(done: &[Done], before: &Reading) -> Value {
+/// Relief's outcome in the answer: what went, what would not, and the level it cleared at. Pure.
+pub fn relief_json(done: &[Done], before: &Reading, at: Level) -> Value {
     let relieved: Vec<Value> = done
         .iter()
         .filter_map(|step| match step {
@@ -383,8 +460,17 @@ pub fn relief_json(done: &[Done], before: &Reading) -> Value {
     json!({
         "relieved": relieved,
         "failed": failed,
+        "reliefLevel": at.id(),
         "before": { "level": level(before).id(), "availableBytes": before.available_bytes },
     })
+}
+
+/// A trim's outcome in the answer: `{"ok": true, "said": …}` or `{"ok": false, "reason": …}`. Pure.
+pub fn trim_json(trim: &std::result::Result<String, String>) -> Value {
+    match trim {
+        Ok(said) => json!({ "ok": true, "said": said }),
+        Err(why) => json!({ "ok": false, "reason": why }),
+    }
 }
 
 /// A count of bytes as a person reads it, in decimal units as Docker prints them: `462.0 GB`. Pure.
@@ -549,9 +635,39 @@ fn release_ballast() -> std::result::Result<(), String> {
     Err("the ballast is on the intentic engine, which runs only on Windows".to_string())
 }
 
-/// Relieve the disk at its level, then read it again.
-fn relieve(before: &Reading) -> (Vec<Done>, Reading) {
-    let steps = relief_for(level(before), before.ballast_bytes);
+/// Discard the free blocks of an engine's disk, so a sparse VHDX gives them back to the drive. Only an engine whose disk
+/// ic reads: a Linux host's own Docker is the host's disk, which is nobody's here to trim.
+fn trim(engine: Kind) -> std::result::Result<String, String> {
+    match engine {
+        Kind::Intentic => trim_engine(),
+        Kind::DockerDesktop => {
+            match crate::docker::capture_bounded(&docker_trim_args(), TRIM_LIMIT) {
+                Ok(ran) if ran.timed_out => Err(format!(
+                    "fstrim did not finish within {} minutes",
+                    TRIM_LIMIT.as_secs() / 60
+                )),
+                Ok(ran) => trim_said(ran.code.unwrap_or(-1), &ran.stdout, &ran.stderr, TRIM_LIMIT),
+                Err(Fail(why)) => Err(why),
+            }
+        }
+        Kind::Native => Err(format!("{}'s disk is not ic's to trim", engine.name())),
+    }
+}
+
+#[cfg(windows)]
+fn trim_engine() -> std::result::Result<String, String> {
+    let record = super::EngineRecord::load().ok_or("the engine has no record on this PC")?;
+    super::compact::fstrim_said(&record.distro, TRIM_LIMIT)
+}
+
+#[cfg(not(windows))]
+fn trim_engine() -> std::result::Result<String, String> {
+    Err("the intentic engine runs only on Windows".to_string())
+}
+
+/// Relieve the disk at `at` ([`relief_level`]), then read it again.
+fn relieve(before: &Reading, at: Level) -> (Vec<Done>, Reading) {
+    let steps = relief_for(at, before.ballast_bytes);
     if steps.is_empty() {
         return (Vec::new(), *before);
     }
@@ -574,6 +690,10 @@ pub struct DiskArgs {
     /// With `consumers`: the kept measurement however old, never one made now.
     pub kept: bool,
     pub relieve: bool,
+    /// With `relieve`: clear at least as much as this level does, however much room the disk has.
+    pub relieve_level: Option<Level>,
+    /// After any relief, discard the disk's free blocks and read it again.
+    pub trim: bool,
 }
 
 pub fn run(args: DiskArgs) -> Result<()> {
@@ -599,16 +719,33 @@ pub fn run(args: DiskArgs) -> Result<()> {
             }
         };
     };
+    let at = relief_level(&before, args.relieve_level);
     if args.relieve && !args.json {
         ui::act(&format!(
-            "Clearing what is nobody's data on {}'s disk",
-            before.engine.name()
+            "Clearing what is nobody's data on {}'s disk{}",
+            before.engine.name(),
+            match args.relieve_level {
+                Some(_) if at != level(&before) => format!(", as much as at {}", at.id()),
+                _ => String::new(),
+            }
         ));
     }
     let (done, reading) = if args.relieve {
-        relieve(&before)
+        relieve(&before, at)
     } else {
         (Vec::new(), before)
+    };
+    // After the relief, so the blocks the prunes freed are among those discarded; read again, so the answer's reading and
+    // drive are what the trim left.
+    let trimmed = args.trim.then(|| {
+        if !args.json {
+            ui::act("Trimming the disk's free blocks (fstrim)");
+        }
+        trim(reading.engine)
+    });
+    let reading = match trimmed.is_some().then(look) {
+        Some(Seen::Measured(after)) => after,
+        _ => reading,
     };
     let breakdown = args.consumers.then(|| {
         if !args.json && !args.kept {
@@ -623,7 +760,10 @@ pub fn run(args: DiskArgs) -> Result<()> {
         let host = super::host_disk::measure(reading.engine);
         let mut answer = reading_json(&reading, now, host.as_ref());
         if args.relieve {
-            merge(&mut answer, relief_json(&done, &before));
+            merge(&mut answer, relief_json(&done, &before, at));
+        }
+        if let Some(trimmed) = &trimmed {
+            answer["trim"] = trim_json(trimmed);
         }
         if let Some(breakdown) = &breakdown {
             merge(&mut answer, disk_consumers::breakdown_json(breakdown));
@@ -635,6 +775,7 @@ pub fn run(args: DiskArgs) -> Result<()> {
     print_human(
         &reading,
         args.relieve.then_some(&done[..]),
+        trimmed.as_ref(),
         breakdown.as_ref(),
     );
     Ok(())
@@ -649,6 +790,7 @@ fn merge(into: &mut Value, from: Value) {
 fn print_human(
     reading: &Reading,
     done: Option<&[Done]>,
+    trimmed: Option<&std::result::Result<String, String>>,
     breakdown: Option<&std::result::Result<Breakdown, String>>,
 ) {
     let level = level(reading);
@@ -669,6 +811,11 @@ fn print_human(
             }
             ui::done("Cleared what is nobody's data. Volumes are never touched.");
         }
+    }
+    match trimmed {
+        Some(Ok(said)) => ui::detail(&format!("trim: {said}")),
+        Some(Err(why)) => ui::note(&format!("The disk was not trimmed: {why}")),
+        None => {}
     }
     ui::report("intentic · engine disk", None);
     let ballast = if reading.ballast_bytes > 0 {
@@ -879,6 +1026,7 @@ mod tests {
         );
         assert_eq!(answer["state"], "measured");
         assert_eq!(answer["level"], "critical");
+        assert_eq!(answer["diskLevel"], "critical");
         assert_eq!(answer["availableBytes"], 40_000_000_000u64);
         assert_eq!(answer["diskTotalBytes"], TB);
         assert_eq!(answer["diskAvailableBytes"], 40_000_000_000u64);
@@ -905,12 +1053,87 @@ mod tests {
             Done::Failed(Relief::DanglingImages, "busy".into()),
         ];
         assert_eq!(
-            relief_json(&done, &before),
+            relief_json(&done, &before, Level::Full),
             json!({
                 "relieved": [{ "what": "ballast", "bytes": 10 * GIB }],
                 "failed": [{ "what": "dangling images", "reason": "busy" }],
+                "reliefLevel": "full",
                 "before": { "level": "full", "availableBytes": 9 * GIB },
             })
+        );
+    }
+
+    #[test]
+    fn relief_clears_at_the_level_asked_for_or_the_disks_own_where_that_is_worse() {
+        // A disk with room: nothing is cleared, unless the drive under it is under the host's reserve.
+        let roomy = reading(TB, 500_000_000_000);
+        assert_eq!(relief_level(&roomy, None), Level::Ok);
+        assert_eq!(relief_level(&roomy, Some(Level::Critical)), Level::Critical);
+        assert_eq!(
+            relief_for(relief_level(&roomy, Some(Level::Critical)), 10 * GIB),
+            vec![Relief::BuildCache { all: true }, Relief::DanglingImages]
+        );
+        // Never less than the disk's own: a full disk is relieved as full, ballast first, whatever was asked.
+        let full = Reading {
+            ballast_bytes: 10 * GIB,
+            ..reading(TB, 9 * GIB)
+        };
+        assert_eq!(relief_level(&full, Some(Level::Low)), Level::Full);
+        assert_eq!(
+            relief_for(
+                relief_level(&full, Some(Level::Critical)),
+                full.ballast_bytes
+            )[0],
+            Relief::Ballast
+        );
+    }
+
+    #[test]
+    fn a_trim_answers_fstrims_own_line_or_why_not() {
+        let limit = Duration::from_secs(300);
+        assert_eq!(
+            trim_said(0, "/: 12.3 GiB (13207024640 bytes) trimmed\n", "", limit),
+            Ok("/: 12.3 GiB (13207024640 bytes) trimmed".to_string())
+        );
+        // busybox's, in the helper that trims Docker Desktop's disk, after a pull's chatter on stderr.
+        assert_eq!(
+            trim_said(
+                0,
+                "/t: 52613349376 bytes trimmed",
+                "Unable to find image 'alpine:3' locally",
+                limit
+            ),
+            Ok("/t: 52613349376 bytes trimmed".to_string())
+        );
+        assert_eq!(
+            trim_said(
+                1,
+                "",
+                "fstrim: /: the discard operation is not supported\n",
+                limit
+            ),
+            Err("fstrim: /: the discard operation is not supported".to_string())
+        );
+        assert_eq!(
+            trim_said(-1, "", "", limit),
+            Err("fstrim did not finish within 5 minutes".to_string())
+        );
+        assert_eq!(
+            trim_said(2, "", "", limit),
+            Err("fstrim ended with 2 and said nothing".to_string())
+        );
+        assert_eq!(
+            trim_json(&Ok("/: 1 GiB trimmed".into())),
+            json!({ "ok": true, "said": "/: 1 GiB trimmed" })
+        );
+        assert_eq!(
+            trim_json(&Err("busy".into())),
+            json!({ "ok": false, "reason": "busy" })
+        );
+        // Docker Desktop's disk: its data root in a privileged helper with no network, as wsl-maintenance.ps1 trims it.
+        assert_eq!(
+            docker_trim_args().join(" "),
+            "run --rm --privileged --network none -v /var/lib/docker:/t alpine:3 fstrim -v /t"
         );
     }
 
@@ -967,6 +1190,7 @@ mod tests {
             total_bytes: 952_700_000_000,
             backing_path: r"C:\Users\radar\AppData\Local\Docker\wsl\disk\docker_data.vhdx".into(),
             backing_bytes: 320_130_000_000,
+            sparse: Some(true),
         }
     }
 
@@ -1010,6 +1234,17 @@ mod tests {
         assert_eq!(answer["engine"], "dockerDesktop");
         assert_eq!(answer["level"], "critical");
         assert_eq!(answer["limitedBy"], "drive");
+        // The engine's own disk, off the guest's df alone: 762 GB of 1.08 TB left is ok, whatever the drive says.
+        assert_eq!(disk_level(&read), Level::Ok);
+        assert_eq!(answer["diskLevel"], "ok");
+        assert_eq!(answer["host"]["sparse"], true);
+        let unknown = crate::engine::host_disk::HostDisk {
+            sparse: None,
+            ..drive.clone()
+        };
+        assert!(reading_json(&read, 1, Some(&unknown))["host"]
+            .get("sparse")
+            .is_none());
         // The drive's own lines: low under 10% (95 GB), full under 10 GiB, the ballast's cap.
         assert_eq!(
             level(&capped(guest, Some(&omen_drive(90_000_000_000)))),

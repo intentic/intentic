@@ -17,7 +17,7 @@
         "build": "vite build",
         "docker:release": "bash ../../_tools/scripts/platform/docker-release.sh web",
         "test": "suites --worker-gib=3",
-        "typecheck": "node ../../_tools/scripts/verify/whole-run-guard.mjs vue-typecheck && node ../../_tools/scripts/lib/seed-buildinfo.mjs .cache/tsbuildinfo && node --max-old-space-size=12288 ./node_modules/vue-tsc/bin/vue-tsc.js --noEmit -p tsconfig.app.json && node ../../_tools/scripts/lib/seed-buildinfo.mjs --save .cache/tsbuildinfo",
+        "typecheck": "node ../../_tools/scripts/verify/whole-run-guard.mjs vue-typecheck && node ../../_tools/scripts/lib/seed-buildinfo.mjs .cache/tsbuildinfo && node ../../_tools/scripts/lib/with-test-slots.mjs 7 -- node --max-old-space-size=12288 ./node_modules/vue-tsc/bin/vue-tsc.js --noEmit -p tsconfig.app.json && node ../../_tools/scripts/lib/seed-buildinfo.mjs --save .cache/tsbuildinfo",
         "wallpaper:art": "node scripts/wallpaper-art.mjs"
     },
     "dependencies": {

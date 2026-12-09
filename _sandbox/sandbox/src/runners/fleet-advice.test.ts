@@ -4,6 +4,7 @@ import { unstubbed } from "@intentic/testing";
 import {
     type FleetAdviceDeps,
     type FleetReadDeps,
+    fitsNeeds,
     fleetAdvice,
     fleetMachine,
     fleetPressure,
@@ -89,11 +90,37 @@ describe("how full a machine is", () => {
     });
 
     // 2026-11-24: omen took ten subagents while its C: drive filled, and Docker Desktop died with all of them on it.
-    test("a disk without room for another agent's checkout and build is full; a little more than that is busy", () => {
+    test("a disk without room for one more job's checkout and build is full; room for fewer than three of them is busy", () => {
         expect(machineLoad(idle({ freeDiskMb: 0 }), 0)).toMatchObject({ standing: "full", strain: ["disk"], diskFreeMb: 0 });
-        expect(machineLoad(idle({ freeDiskMb: 8_000 }), 0)).toMatchObject({ standing: "full", strain: ["disk"] });
-        expect(machineLoad(idle({ freeDiskMb: 20_000 }), 0)).toMatchObject({ standing: "busy", strain: ["disk"] });
+        expect(machineLoad(idle({ freeDiskMb: 4_000 }), 0)).toMatchObject({ standing: "full", strain: ["disk"] });
+        expect(machineLoad(idle({ freeDiskMb: 12_000 }), 0)).toMatchObject({ standing: "busy", strain: ["disk"] });
         expect(machineLoad(idle({ freeDiskMb: 40_000 }), 0)).toMatchObject({ standing: "calm", diskFreeMb: 40_000 });
+        // A job known to grow more is judged by its own estimate, not one agent's.
+        expect(machineLoad(idle({ freeDiskMb: 40_000 }), 0, undefined, 50_000)).toMatchObject({ standing: "full", strain: ["disk"] });
+    });
+
+    test("a runner refusing disk work is full on disk whatever it reads, says why, and is suggested again once it stops", () => {
+        const reason = "omen's C: drive is under the 95 GB it keeps for its owner.";
+        const refusing = idle({ freeDiskMb: 400_000, diskRefusal: { code: "host-rejected", reason } });
+        expect(machineLoad(refusing, 0)).toMatchObject({ standing: "full", strain: ["disk"], diskRefusal: reason, headroom: 0 });
+        const here = machineLoad(idle({ load: 1.0 }), 0);
+        expect(suggestionFor("auto", here, machines(["omen", refusing]))).toBeUndefined();
+        expect(suggestionFor("auto", here, machines(["omen", idle({ freeDiskMb: 400_000 })]))).toEqual({ runner: "omen", name: "omen" });
+    });
+
+    test("a heavy line goes to no runner refusing disk work, however it fits otherwise", () => {
+        const refusing = idle({ diskRefusal: { code: "no-room", reason: "C:\\ keeps 95 GB free for its owner and CI, and runners there may add 2 GB more" } });
+        expect(fitsNeeds(refusing, {}, "now")).toBe(false);
+        expect(fitsNeeds(idle(), {}, "now")).toBe(true);
+        // Here, a line that fits waits in its own queue: this sandbox's own disk is judged where the line writes it.
+        expect(fitsNeeds(refusing, {}, "size")).toBe(true);
+    });
+
+    test("of two runners otherwise alike, the one with more room on its disk is the better off", () => {
+        const here = machineLoad(idle({ load: 1.0 }), 0);
+        const tight = idle({ freeDiskMb: 16_000 });
+        expect(machineLoad(tight, 0).standing).toBe("calm");
+        expect(suggestionFor("auto", here, machines(["a-omen", tight], ["z440", idle({ freeDiskMb: 200_000 })]))).toEqual({ runner: "z440", name: "z440" });
     });
 
     test("a disk-full runner is never suggested, however idle the rest of it reads", () => {

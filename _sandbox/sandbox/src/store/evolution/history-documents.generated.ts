@@ -70,6 +70,7 @@ export const HISTORY_DOCUMENT_FILES: readonly StateFile[] = [
     { path: "restart-resume.json", portability: "derived" },
     { path: "run-outs.json", portability: "carry" },
     { path: "runner-enrollments.json", portability: "identity" },
+    { path: "runner-growth.json", portability: "derived" },
     { path: "runner-identity.json", portability: "identity" },
     { path: "runner-pair-consumed.json", portability: "identity" },
     { path: "s2s-outbox/", portability: "derived" },

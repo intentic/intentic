@@ -78,6 +78,10 @@ const unmet = (ask: ChildPlacementAsk, runner: string, runners: readonly RunnerS
     if (!summary.online || summary.facts === undefined) {
         return `The runner "${runner}" is offline. ${capitalised(LEAVE_IT_OUT)}, or wake that machine and spawn again.`;
     }
+    // Its checkout would be refused there: the machine wants its disk back, or has no room for one (storage/disk-room/disk-room.ts).
+    if (summary.facts.diskRefusal !== undefined) {
+        return `The runner "${runner}" takes no new work that needs its disk: ${summary.facts.diskRefusal.reason} ${capitalised(LEAVE_IT_OUT)}, or spawn it there again once that machine has room.`;
+    }
     if (ask.shieldHolds) {
         return (
             `The privacy shield keeps ${ask.providerLabel} in this sandbox: on "${runner}" it would call ${ask.providerLabel} from that machine, ` +
@@ -104,6 +108,12 @@ const fleetPick = (fleet: ChildFleet): { readonly machine: FleetMachine; readonl
 
 // "Running on omen (runner "irt_…")": the machine first, since that is the word the owner knows; the id for a later `on`.
 const runnerWords = (machine: FleetMachine): string => (machine.name === machine.runner ? `the runner "${machine.runner}"` : `${machine.name} (runner "${machine.runner}")`);
+
+// The runners that refuse disk work and why, as a clause: the reason a child stayed here that its parent can act on.
+const diskRefusals = (fleet: ChildFleet): string => {
+    const refusing = fleet.machines.flatMap((machine) => (machine.load?.diskRefusal === undefined ? [] : [`${machine.name} takes no new work: ${machine.load.diskRefusal}`]));
+    return refusing.length === 0 ? "" : ` (${refusing.join("; ")})`;
+};
 
 /**
  * Whether the room a child would take is contested: this sandbox is busy but not full, so a light child still runs here,
@@ -139,7 +149,7 @@ export const placeChild = (ask: ChildPlacementAsk, runners: readonly RunnerSumma
     }
     const pick = fleetPick(fleet);
     if (pick === undefined) {
-        const why = fleet.here.standing === "calm" ? "which has room" : "since no runner had more room";
+        const why = fleet.here.standing === "calm" ? "which has room" : `since no runner had more room${diskRefusals(fleet)}`;
         return anyOnline ? { kind: "here", note: `Running here, in this sandbox, ${why}.` } : { kind: "here" };
     }
     if (ask.weight === "light" && roomContested(ask, fleet)) {

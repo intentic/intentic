@@ -22,6 +22,8 @@ import { offloadRootOf } from "./runners-slice.js";
 import { materializeFiles } from "./files/runner-files.js";
 import { opt } from "../opt.js";
 import { machineFacts } from "./machine-facts.js";
+import { holdTurnGrowth, type TurnGrowthDeps } from "./held-turns/turn-growth.js";
+import { growthBookAt } from "../system/resources/storage/disk-room/job-growth.js";
 import type { RemoteTurns } from "./held-turns/remote-turns.js";
 import type { RunnerIdentity } from "./runner-identity.js";
 import { keepRunnerPresentation } from "./naming/runner-presentation.js";
@@ -117,6 +119,17 @@ async function* refusedPull(): AsyncGenerator<RunnerSyncLine> {
     yield { kind: "done", ok: false, code: "busy", detail: "this conversation's previous turn is still running on the runner, so its checkout was left alone" };
 }
 
+// What a turn here measures its checkouts with as it ends (turn-growth.ts).
+const turnGrowthDeps = (services: Services): TurnGrowthDeps => ({
+    growth: growthBookAt(services.config.historyRoot),
+    repos: (conversationId) => {
+        const placement = services.agents.entry(conversationId)?.placement;
+        return placement?.kind === "worktree" ? placement.repos.map((entry) => entry.repo) : [];
+    },
+    worktreeDir: (conversationId, repo) => services.agentWorktrees.worktreeDir(conversationId, repo),
+    logger: services.logger,
+});
+
 // The turn runs held (remote-turns.ts), not pulled through this socket: it carries on to its end if the parent goes,
 // and the parent reads on with `attachTurn` once it is back. This stream is only its first follower.
 async function* runHeldTurn(services: Services, input: RunnerTurn): AsyncGenerator<AgentEvent> {
@@ -135,9 +148,16 @@ async function* runHeldTurn(services: Services, input: RunnerTurn): AsyncGenerat
     // Read as the turn is planned (child-preamble.ts, harness-servers.ts): this runner has no record of the child.
     fileDispatchedChild(services.conversations, input);
     const followed = services.remoteTurns.start(input.conversationId, async function* (signal) {
-        // The parent's own `begin` already judged who sent it; this mirror reopens for whatever the parent dispatched.
-        await services.agents.clearArchived([input.conversationId]);
-        yield* services.turns.stream(turn, signal);
+        // What its checkout is promised stands until the turn's builds are measured in it (turn-growth.ts).
+        const grown = holdTurnGrowth(turnGrowthDeps(services), input.conversationId);
+        try {
+            // The parent's own `begin` already judged who sent it; this mirror reopens for whatever the parent dispatched.
+            await services.agents.clearArchived([input.conversationId]);
+            yield* services.turns.stream(turn, signal);
+        } finally {
+            // Measured after the turn, never holding up its end: a big checkout takes du a while.
+            void grown();
+        }
     });
     if (followed === undefined) {
         yield* stillRunning();

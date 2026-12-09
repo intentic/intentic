@@ -1,10 +1,16 @@
+import { join } from "node:path";
+import { sizeLabel } from "@intentic/base/format";
+import { readTextIfExists } from "@intentic/base/fs";
+import { parseJsonWith } from "@intentic/base/json";
 import { execBounded } from "@intentic/base/process";
+import { HOST_RESERVE_FILE, HOST_RESERVE_STALE_MS, type HostReserve, HostReserveSchema } from "@intentic/sandbox-contract/schemas/host-reserve";
 import { explain, type Footnote, type Item, type Log } from "@intentic/local-agent";
 import { buildRouteMap, type CommandContext } from "@stricli/core";
 import { buildCommand, machineUi } from "../cli-ui.js";
 import { ensureResident } from "../resident/resident.js";
 import { listDistros, WINDOWS_SIDE } from "./wsl.js";
 import { handToWindows, heldDistros, type MachineConfig, readMachineConfig, updateMachineConfig, windowsRoot, withChild } from "./machine.js";
+import { hostHintDir, reserveGbOf, reserveSaid, runnerName, withReserveGb } from "../device/sandbox-rounds/host-reserve/host-reserve-plan.js";
 
 // The commands that act on the PC as a whole rather than on this one environment of it.
 
@@ -69,6 +75,18 @@ const onOff = (value: string): "on" | "off" => {
     throw new Error(`${value} is not on or off.`);
 };
 
+// The host reserve in GiB, or "default" for a tenth of the drive (sandbox-rounds/host-reserve/host-reserve-plan.ts).
+const reserveGbWord = (value: string): number | "default" => {
+    if (value === "default") {
+        return value;
+    }
+    const gb = Number(value);
+    if (value.trim() === "" || !Number.isFinite(gb) || gb < 0) {
+        throw new Error(`${value} is not a number of GB, or default.`);
+    }
+    return gb;
+};
+
 export interface UpdatesFlags {
     readonly agent?: "on" | "off";
     readonly sandboxes?: "on" | "off";
@@ -76,6 +94,7 @@ export interface UpdatesFlags {
     readonly tidy?: "on" | "off";
     readonly disk?: "on" | "off";
     readonly memory?: "on" | "off";
+    readonly reserve?: number | "default";
 }
 
 // On is the resting state and is stored as the key's absence; only an explicit off is written down.
@@ -112,19 +131,19 @@ export const withSwitches = (config: MachineConfig, flags: UpdatesFlags): Machin
     if (memory !== undefined) {
         next.memorySleep = memory;
     }
-    return next;
+    return flags.reserve === undefined ? next : withReserveGb(next, flags.reserve === "default" ? undefined : flags.reserve);
 };
 
 const updatesArgs = (flags: UpdatesFlags): string[] =>
-    (["agent", "sandboxes", "backups", "tidy", "disk", "memory"] as const).flatMap((flag) => {
+    (["agent", "sandboxes", "backups", "tidy", "disk", "memory", "reserve"] as const).flatMap((flag) => {
         const value = flags[flag];
-        return value === undefined ? [] : [`--${flag}`, value];
+        return value === undefined ? [] : [`--${flag}`, String(value)];
     });
 
 // Every switch is the PC's, kept on its root: a distro hands the command to its Windows side rather than keeping a copy.
 export const updates = buildCommand<UpdatesFlags>({
     docs: {
-        brief: "What this device does by itself: update its agent (the whole PC at once), download each sandbox's next image, back each sandbox up daily, tidy what swaps leave behind, clear the engine's disk when it runs short and put a sandbox nobody uses to sleep when memory runs short",
+        brief: "What this device does by itself: update its agent (the whole PC at once), download each sandbox's next image, back each sandbox up daily, tidy what swaps leave behind, clear the engine's disk when it runs short, keep a reserve of its drive free from runner sandboxes and put a sandbox nobody uses to sleep when memory runs short",
     },
     parameters: {
         flags: {
@@ -151,7 +170,13 @@ export const updates = buildCommand<UpdatesFlags>({
                 kind: "parsed",
                 parse: onOff,
                 optional: true,
-                brief: "When the intentic engine's disk runs short, clear its build cache and dangling images, and when it is all but full its ballast; volumes are never touched, and the disk is watched and told either way (on by default)",
+                brief: "When the engine's disk, or the drive under it, runs short, clear its build cache and dangling images, and when the disk is all but full its ballast; volumes are never touched, and the disk is watched and told either way (on by default)",
+            },
+            reserve: {
+                kind: "parsed",
+                parse: reserveGbWord,
+                optional: true,
+                brief: "GB of the drive under the engine's disk kept free for you and CI: runner sandboxes here take work only while it fits above it, and the heaviest is told to give back its disk when the drive falls under it (default: a tenth of the drive, 50 GB at least; Windows only for now)",
             },
             memory: {
                 kind: "parsed",
@@ -178,7 +203,7 @@ export const updates = buildCommand<UpdatesFlags>({
         }
         const config = await readMachineConfig();
         ui.report("intentic · what this device does by itself");
-        const rows = switchRows(config);
+        const rows = [...switchRows(config), reserveRow(config, await lastReserve(), Date.now())];
         ui.items(rows.map((row) => row.item));
         ui.later(rows.map((row) => row.later));
     },
@@ -194,6 +219,32 @@ const switchRow = (name: keyof UpdatesFlags, on: boolean, saidOn: string, saidOf
     item: { tone: on ? "ok" : "skip", name, meta: on ? saidOn : saidOff },
     later: [`turn ${name} ${on ? "off" : "on"}`, `intentic-machine updates --${name} ${on ? "off" : "on"}`],
 });
+
+// The reserve's last file, as the keeper wrote it; undefined where there is none (not Windows, or not written yet).
+const lastReserve = async (): Promise<HostReserve | undefined> => {
+    // allow(silent-catch): a file that will not read leaves the report with the setting alone, which is all it then has.
+    const text = await readTextIfExists(join(hostHintDir(), HOST_RESERVE_FILE)).catch(() => undefined);
+    return text === undefined ? undefined : parseJsonWith(text, HostReserveSchema);
+};
+
+// The reserve's row: how much of the drive is kept, and by the keeper's last file, the runners' room and who is rejected.
+// A file older than the contract's staleness is no reading. Pure.
+export const reserveRow = (config: MachineConfig, file: HostReserve | undefined, now: number): SwitchRow => {
+    const gb = reserveGbOf(config);
+    const fresh = file !== undefined && now - file.at <= HOST_RESERVE_STALE_MS ? file : undefined;
+    const { amount, how } = reserveSaid(gb, fresh?.driveTotalBytes);
+    const kept = `${amount} of ${fresh?.drive ?? "the drive under the engine's disk"} kept free for you and CI (${how})`;
+    const state =
+        fresh === undefined
+            ? "; runner sandboxes use only what is above it"
+            : `; ${sizeLabel(fresh.driveFreeBytes)} free now, room for runners ${sizeLabel(fresh.roomBytes)}${
+                  fresh.rejected.length === 0 ? "" : `; rejected: ${fresh.rejected.map((rejection) => runnerName(rejection.slug)).join(", ")}`
+              }`;
+    return {
+        item: { tone: fresh !== undefined && fresh.driveFreeBytes < fresh.reserveBytes ? "warn" : "ok", name: "reserve", meta: `${kept}${state}` },
+        later: ["set the drive's reserve", "intentic-machine updates --reserve <GB|default>"],
+    };
+};
 
 // Every switch, in the words of what it does while on and what happens instead while off. Pure.
 export const switchRows = (config: MachineConfig): readonly SwitchRow[] => [

@@ -2,7 +2,9 @@ import type { StatsFs } from "node:fs";
 import { readFile, statfs } from "node:fs/promises";
 import { join } from "node:path";
 import { z } from "zod";
-import { checkoutSpace, CheckoutSpaceRefused, hostDriveCritical, type HistorySpace } from "./checkout-space.js";
+import { CheckoutSpaceRefused, gigabytes, type HistorySpace, hostDriveCritical } from "./checkout-space.js";
+import { diskLedger, type DiskLedger } from "./disk-room/disk-ledger.js";
+import { type DiskRoom, type DiskVerdict, driveKeptByHost, hostDiskDir, judgeWithLedger, readDiskRoom } from "./disk-room/disk-room.js";
 
 const HOST_DISK_HINT_MAX_AGE_MS = 30 * 60_000;
 const HOST_DISK_HINT_CACHE_MS = 3_000;
@@ -62,7 +64,8 @@ export const limitHistorySpaceByHostDisk = (space: HistorySpace, hint: HostDiskH
     };
 };
 
-// Root's writes may fill the reserved blocks an unprivileged writer is kept out of (checkout-space.ts).
+// Root's writes may fill the reserved blocks an unprivileged writer is kept out of (checkout-space.ts). Capped by the
+// Windows drive under the engine where ic hints at it, except where that drive is the host's to keep (disk-room.ts).
 export const readHistorySpace = async (
     root: string,
     privileged = process.geteuid?.() === 0,
@@ -77,44 +80,60 @@ export const readHistorySpace = async (
     if (engine === undefined || !HostEngineSchema.safeParse(engine).success) {
         return space;
     }
-    const hint = await readHostDiskHint(engine, process.env["INTENTIC_HOST_DISK_DIR"] ?? "/run/intentic/host", Date.now());
-    return hint === undefined ? space : limitHistorySpaceByHostDisk(space, hint);
+    const hint = await readHostDiskHint(engine, hostDiskDir(), Date.now());
+    // The drive is its host's to keep on a runner under a fresh reserve (disk-room.ts driveKeptByHost): the volume alone.
+    return hint === undefined || (await driveKeptByHost()) ? space : limitHistorySpaceByHostDisk(space, hint);
 };
 
-// A first turn reserves its estimate until its checkouts stand, so concurrent turns cannot all spend the same room.
-// Written bytes may also be in statfs by now; counting those twice is conservative until that checkout finishes.
-const reservations = new Map<string, number>();
 // The floor is said once per conversation, as a low-memory hold is (resource-budget.ts): the next try for it goes ahead,
 // since the person told knows what else this disk is about to hold. Never past a checkout that cannot fit at all, which
 // would only fail half-written. A reading with room again forgets the warning (2026-10-30: before this, a short disk
-// refused every press, and Send again could only be refused again).
+// refused every press, and Send again could only be refused again). Only on a disk judged as its own: a runner's host
+// reserve is the owner's figure, and a second press does not move it.
 const warned = new Set<string>();
-export const reserveCheckoutSpace = async (
-    root: string,
-    bytes: number,
-    read: () => Promise<HistorySpace> = () => readHistorySpace(root),
-    owner?: string,
-): Promise<() => void> => {
-    const space = await read();
-    const pending = reservations.get(root) ?? 0;
-    const key = owner === undefined ? undefined : `${root}\0${owner}`;
-    if (checkoutSpace(space, bytes + pending).allowed) {
+
+export interface CheckoutAdmission {
+    // This disk's own reading; readHistorySpace at the root by default.
+    readonly read?: () => Promise<HistorySpace>;
+    // Whose second press goes past the floor (above); absent, none does.
+    readonly owner?: string | undefined;
+    // The conversation the checkout is for: on a runner its turn holds the promise until what it grew is measured.
+    readonly job?: string | undefined;
+    readonly ledger?: DiskLedger;
+    // The rule the disk is judged by (disk-room.ts readDiskRoom); swapped in tests.
+    readonly room?: (readOwn: () => Promise<HistorySpace>) => Promise<DiskRoom>;
+}
+
+const reserveRefusal = (verdict: Exclude<DiskVerdict, { allowed: true }>, bytes: number): string =>
+    verdict.code === "host-rejected"
+        ? `This runner takes no new checkout while its machine wants its disk back: ${verdict.reason}`
+        : `This runner has no room for this conversation's own copy of the workspace (about ${gigabytes(bytes)}): ${verdict.reason}.`;
+
+// A first turn promises its estimate until its checkouts stand (on a runner, until its turn's growth is measured), in the
+// one ledger every disk job promises in (disk-ledger.ts), so concurrent turns and offload trees cannot spend the same room.
+export const reserveCheckoutSpace = async (root: string, bytes: number, admission: CheckoutAdmission = {}): Promise<() => void> => {
+    const readOwn = admission.read ?? (() => readHistorySpace(root));
+    const ledger = admission.ledger ?? diskLedger;
+    const room = await (admission.room ?? ((own) => readDiskRoom(own)))(readOwn);
+    const verdict = judgeWithLedger(room, bytes, ledger);
+    const what = admission.job === undefined ? "a checkout" : `the checkout of ${admission.job}`;
+    if (room.kind === "reserve") {
+        if (!verdict.allowed) {
+            throw new CheckoutSpaceRefused(verdict.code === "no-room" ? verdict.leftBytes : 0, bytes, undefined, reserveRefusal(verdict, bytes));
+        }
+        return ledger.promise(bytes, what, admission.job);
+    }
+    const { space } = room;
+    const key = admission.owner === undefined ? undefined : `${root}\0${admission.owner}`;
+    if (verdict.allowed) {
         if (key !== undefined) {
             warned.delete(key);
         }
-    } else if (hostDriveCritical(space) || key === undefined || !warned.has(key) || space.freeBytes < bytes + pending) {
+    } else if (hostDriveCritical(space) || key === undefined || !warned.has(key) || space.freeBytes < bytes + ledger.promised(room.at)) {
         if (key !== undefined) {
             warned.add(key);
         }
         throw new CheckoutSpaceRefused(space.freeBytes, bytes, space.limitedBy);
     }
-    reservations.set(root, pending + bytes);
-    return () => {
-        const remaining = (reservations.get(root) ?? 0) - bytes;
-        if (remaining === 0) {
-            reservations.delete(root);
-        } else {
-            reservations.set(root, remaining);
-        }
-    };
+    return ledger.promise(bytes, what, admission.job);
 };

@@ -102,7 +102,12 @@ at `/run/intentic/host`. The effective Available count is the smaller of ext4's 
 plus space the already allocated VHDX can reuse; this prevents a dense VHDX from appearing to have more writable space
 than its Windows drive does, and the level is the worse of the disk's and the drive's own. The same hint is written for
 Docker Desktop when one of its supported VHDX paths exists, and since 2026-12-05 `ic engine disk` reads and relieves
-Docker Desktop's disk too, on a PC whose sandboxes run there.
+Docker Desktop's disk too, on a PC whose sandboxes run there. The same folder holds `reserve.json` (2026-12-08), the
+share of the drive a computer lending itself as a runner keeps free for its owner and CI, written by the machine agent
+and read by its runners through the same bind (Windows-only for now: Linux and macOS hosts add no bind). The agent
+keeps it with `ic engine disk --relieve --relieve-level critical --trim`; the trim gives the drive back what the prunes
+freed only where the VHDX is sparse (`host.sparse` in the answer), which this engine's is not (a disk that is never
+sparse, [ic README](../README.md)): here it lets the VHDX reuse those blocks instead of growing.
 The VHDX counts by what it takes on the drive (its allocated clusters, `GetCompressedFileSizeW`), not its length
 (2026-11-24): a sparse VHDX's length includes its holes, and refilling a hole takes new space from the drive. On omen
 Docker Desktop's `docker_data.vhdx` was 379 GiB long with 240 GiB allocated, so its length put 262 GiB within reach

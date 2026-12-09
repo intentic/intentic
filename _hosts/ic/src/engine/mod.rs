@@ -44,6 +44,7 @@ pub use compact::Args as CompactArgs;
 /// What a docker prune says it reclaimed; tidy's build cache step reads its prune by the same rule.
 pub use disk::reclaimed as prune_reclaimed;
 pub use disk::DiskArgs;
+pub use disk::Level as DiskLevel;
 pub use moves::CopyArgs;
 pub use record::EngineRecord;
 
@@ -176,6 +177,22 @@ pub fn stamp() -> &'static str {
         return "own";
     }
     Kind::DockerDesktop.id()
+}
+
+/// The options every sandbox's and runner's run line gets from this side, beside its labels (connect.rs `stamped_run`,
+/// recreate.rs `stamp_args`, runner.rs `up`): the engine it runs on (`HOST_ENGINE`), its own slug as this computer names
+/// it (`HOST_SANDBOX_SLUG`: how a runner finds itself in the host's reserve file, reserve.json beside the hints), and on
+/// Windows the read-only mount of the host hint folder (host_disk.rs). Stamped afresh on every run, never replayed: a
+/// move between engines or computers is a recreate, and the sandbox then runs on the other one.
+pub fn run_stamps(slug: &str) -> Vec<String> {
+    let mut args = vec![
+        "-e".to_string(),
+        format!("HOST_ENGINE={}", stamp()),
+        "-e".to_string(),
+        format!("HOST_SANDBOX_SLUG={slug}"),
+    ];
+    args.extend(host_disk::mount_args());
+    args
 }
 
 /// Whether the engine this device's sandboxes run on is the person's own to keep running (choice.rs `bring_your_own`):

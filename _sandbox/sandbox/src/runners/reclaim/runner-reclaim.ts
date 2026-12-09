@@ -1,11 +1,14 @@
 import { access, lstat, readdir, rm } from "node:fs/promises";
 import { basename, join } from "node:path";
 import type { RunnerHeldTurn } from "@intentic/sandbox-contract/protocol/doors/runner-protocol";
+import type { HostReserveRejection } from "@intentic/sandbox-contract/schemas/host-reserve";
 import type { Logger } from "pino";
 import { type Chore, HOUR_MS } from "../../system/chore-clock.js";
+import type { PressureRelief } from "../../system/resources/storage/disk-pressure.js";
 import { readRunningPrograms, type RunningProgram } from "../../system/resources/storage/running-programs.js";
 import type { TreePool, TreeState } from "../offload/offload-trees.js";
 import { workHandedBack } from "../runner-sync.js";
+import { opt } from "../../opt.js";
 
 /* A RUNNER GIVES ITS DISK BACK WHEN ITS PARENT STOPS USING IT (2026-12-06). A runner holds nothing that must persist:
    it exists to take its parent's offloaded lines and delegated conversations, and everything it keeps for them is a
@@ -27,10 +30,33 @@ import { workHandedBack } from "../runner-sync.js";
      (held-turns/runner-artifacts.ts), and its Claude sessions compressed rather than plain
    - what its Docker engine no longer uses, where it runs one (capabilities/handlers/docker-prune.ts)
    Never a tree a line holds, a conversation with a turn or anything else under way, or anything used within the window;
-   and only on a runner, never on the parent sandbox. */
+   and only on a runner, never on the parent sandbox.
+
+   AND WHEN ITS HOST WANTS ITS DISK BACK, AT ONCE (2026-12-08). A machine that lends itself keeps a reserve of its drive
+   for its owner and CI (schemas/host-reserve.ts); when the drive falls under it, the machine agent names the runners it
+   wants disk back from. A runner named there gives back, within a minute and without waiting for the idle window,
+   everything this reclaim gives back on its longest idle: every tree no line holds, every checkout whose work the parent
+   holds and whose conversation runs nothing, the whole compiler cache while no sccache server runs. The files turns left,
+   the sessions and the engine's unused images follow once nothing runs here, since those steps cannot tell what a turn
+   under way still needs. The same steps by the same mechanisms: a second trigger of this reclaim, not another cleaner.
+   Meanwhile it admits nothing new (storage/disk-room/disk-room.ts), and tells its parent so.
+
+   The drive is its host's to keep there, so the disk-pressure watch reads only this runner's own volume
+   (disk-room.ts driveKeptByHost) and no longer reaps when C: runs low: what it would have freed on that drive's behalf,
+   and this reclaim covers nowhere else, goes on the host's trigger instead (`reliefs`, the watch's own reliefs: settled
+   checkouts' build output, the main checkout's Cargo incremental caches, unused bases), each taking all it may. Its other
+   two, idle child checkouts and the files turns left, are this reclaim's own checkout and leftover steps. */
 
 // Past this many idle windows the runner keeps no offload tree and no compiler cache at all.
 const LONG_IDLE_WINDOWS = 3;
+
+// How often the runner looks whether its host wants its disk back (the host writes once a minute), and how soon, while it
+// still does, it gives back again what came free since (a turn that ended, a tree a line let go).
+const HOST_LOOK_MS = 60_000;
+const HOST_AGAIN_MS = 10 * 60_000;
+// The quiet a checkout needs when the host wants the disk back: none to speak of. archive.ts runnerCheckoutByAge reads 0 as
+// "never", the idle setting's off switch, so the shortest spell it takes instead.
+const AT_ONCE_MS = 1;
 
 // What the compiler cache keeps once the runner is idle: its most recently used crates, a few builds' worth.
 export const SCCACHE_IDLE_CAP_BYTES = 2 * 1024 ** 3;
@@ -186,22 +212,32 @@ export interface RunnerReclaimDeps {
     readonly sessions: (coldMs: number) => Promise<void>;
     // Prunes the engine's unused images, volumes and caches; false where no engine runs to prune.
     readonly docker: () => Promise<boolean>;
+    // Whether the runner's host wants its disk back now, and why (storage/disk-room/disk-room.ts hostRejection); absent never.
+    readonly rejected?: () => Promise<HostReserveRejection | undefined>;
+    // What the disk-pressure watch frees on a short disk that no step above covers (disk-pressure.ts PressureRelief), run on
+    // the host's trigger only, each until it has nothing left it may take.
+    readonly reliefs?: readonly PressureRelief[];
     readonly logger: Pick<Logger, "info" | "warn">;
     readonly now?: () => number;
 }
 
-// The quiet spell (by when the parent last used the runner) the engine was last pruned in.
+// The quiet spell (by when the parent last used the runner), or the host's request (by when it began), the engine was last
+// pruned in.
 export interface PruneMemo {
     at?: number;
 }
 
-// What one pass did, for its log line and for tests.
+// What one pass did, for its log line and for tests. `trigger`: the parent stopped using the runner, or its host wants
+// its disk back.
 export interface ReclaimPass {
+    readonly trigger: "idle" | "host";
     readonly stage: ReclaimStage;
     readonly trees: readonly string[];
     readonly checkouts: readonly string[];
     readonly cacheBytes: number;
     readonly leftovers: number;
+    // What the watch's reliefs removed on the host's trigger, items of every relief together.
+    readonly relieved: number;
 }
 
 // Runs one step, logging a failure so the steps after it still run; answers `fallback` for a failed one.
@@ -225,57 +261,130 @@ const dropTrees = async (deps: RunnerReclaimDeps, trees: readonly TreeState[], s
     return dropped;
 };
 
+const NOTHING = { trees: [], checkouts: [], cacheBytes: 0, leftovers: 0, relieved: 0 } as const;
+
+// Each relief with nothing ever enough: all it may take, in order, a failing one logged and the rest still run.
+const relieveAll = async (deps: RunnerReclaimDeps): Promise<number> => {
+    let removed = 0;
+    for (const relief of deps.reliefs ?? []) {
+        removed += await step(deps, relief.name, () => relief.free(async () => false), 0);
+    }
+    return removed;
+};
+
+// What a pass gave back, said once in the log.
+const logPass = (deps: RunnerReclaimDeps, pass: ReclaimPass, idleHours: number, reason?: string): void => {
+    if (pass.trees.length === 0 && pass.checkouts.length === 0 && pass.cacheBytes === 0 && pass.leftovers === 0 && pass.relieved === 0) {
+        return;
+    }
+    deps.logger.info(
+        {
+            trigger: pass.trigger,
+            stage: pass.stage,
+            idleHours,
+            ...opt("reason", reason),
+            trees: pass.trees.map((tree) => basename(tree)),
+            checkouts: pass.checkouts,
+            cacheMb: Math.round(pass.cacheBytes / 1024 ** 2),
+            leftovers: pass.leftovers,
+            relieved: pass.relieved,
+        },
+        pass.trigger === "host" ? "runner reclaim: its host wants its disk back, gave back what nothing uses" : "runner reclaim: gave back what an idle runner does not need",
+    );
+};
+
 /**
- * One pass: where the runner stands, then every rule its stage allows. `pruned` remembers the quiet spell the engine was
- * last pruned in, so an idle runner prunes it once per spell rather than every hour.
+ * The host's trigger: the longest idle stage's rules at once, with no window. Steps that guard what is in use themselves
+ * (busy trees, running conversations and work not handed back, a running sccache) go now; the ones that cannot tell
+ * wait until nothing runs here.
+ */
+const giveBackNow = async (deps: RunnerReclaimDeps, pruned: PruneMemo, rejection: HostReserveRejection, now: number): Promise<ReclaimPass> => {
+    const stage: ReclaimStage = "long";
+    const trees = await deps.trees.trees();
+    const programs = await (deps.programs ?? readRunningPrograms)();
+    const idle = !deps.working() && !trees.some((tree) => tree.busy);
+    const pass: ReclaimPass = {
+        trigger: "host",
+        stage,
+        trees: await step(deps, "offload trees", () => dropTrees(deps, trees, stage, now, 0), []),
+        checkouts: await step(deps, "checkouts", () => deps.checkouts(now, AT_ONCE_MS), []),
+        cacheBytes: await step(deps, "compiler cache", () => trimCompilerCache(deps.sccacheDir, stage, now, 0, programs), 0),
+        // Each relief keeps what is in use itself: a checkout something runs in, a Cargo build anywhere, a held base.
+        relieved: await relieveAll(deps),
+        leftovers: idle ? await step(deps, "leftover files", () => deps.leftovers(0), 0) : 0,
+    };
+    if (idle) {
+        await step(deps, "sessions", () => deps.sessions(0), undefined);
+        if (pruned.at !== rejection.since && (await step(deps, "docker", deps.docker, true))) {
+            pruned.at = rejection.since;
+        }
+    }
+    logPass(deps, pass, 0, rejection.reason);
+    return pass;
+};
+
+/**
+ * One pass: whether its host wants its disk back, else where the runner stands and every rule its stage allows. `pruned`
+ * remembers the quiet spell (or the host's request) the engine was last pruned in, so the runner prunes it once per spell
+ * rather than every pass.
  */
 export const reclaimRunner = async (deps: RunnerReclaimDeps, pruned: PruneMemo = {}): Promise<ReclaimPass> => {
     const now = (deps.now ?? Date.now)();
     if (!deps.isRunner()) {
-        return { stage: "recent", trees: [], checkouts: [], cacheBytes: 0, leftovers: 0 };
+        return { trigger: "idle", stage: "recent", ...NOTHING };
+    }
+    const rejection = await deps.rejected?.();
+    if (rejection !== undefined) {
+        return await giveBackNow(deps, pruned, rejection, now);
     }
     const idleMs = (await deps.idleHours()) * HOUR_MS;
     const trees = await deps.trees.trees();
     const lastUsedAt = Math.max(deps.lastConversationAt(), ...trees.map((tree) => usedAt(tree, now)));
     const stage = reclaimStage({ working: deps.working() || trees.some((tree) => tree.busy), lastUsedAt, now, idleMs });
     if (!reclaiming(stage)) {
-        return { stage, trees: [], checkouts: [], cacheBytes: 0, leftovers: 0 };
+        return { trigger: "idle", stage, ...NOTHING };
     }
     const programs = await (deps.programs ?? readRunningPrograms)();
     const pass: ReclaimPass = {
+        trigger: "idle",
         stage,
         trees: await step(deps, "offload trees", () => dropTrees(deps, trees, stage, now, idleMs), []),
         checkouts: await step(deps, "checkouts", () => deps.checkouts(now, idleMs), []),
         cacheBytes: await step(deps, "compiler cache", () => trimCompilerCache(deps.sccacheDir, stage, now, idleMs, programs), 0),
         leftovers: await step(deps, "leftover files", () => deps.leftovers(idleMs), 0),
+        relieved: 0,
     };
     await step(deps, "sessions", () => deps.sessions(idleMs), undefined);
     if (pruned.at !== lastUsedAt && (await step(deps, "docker", deps.docker, true))) {
         pruned.at = lastUsedAt;
     }
-    if (pass.trees.length > 0 || pass.checkouts.length > 0 || pass.cacheBytes > 0 || pass.leftovers > 0) {
-        deps.logger.info(
-            {
-                stage,
-                idleHours: Math.round((now - lastUsedAt) / HOUR_MS),
-                trees: pass.trees.map((tree) => basename(tree)),
-                checkouts: pass.checkouts,
-                cacheMb: Math.round(pass.cacheBytes / 1024 ** 2),
-                leftovers: pass.leftovers,
-            },
-            "runner reclaim: gave back what an idle runner does not need",
-        );
-    }
+    logPass(deps, pass, Math.round((now - lastUsedAt) / HOUR_MS));
     return pass;
 };
 
-// Hourly, on a runner only, while no turn runs there.
+// On a runner only: every minute it looks whether its host wants its disk back, and gives back at once when it does (again
+// every HOST_AGAIN_MS while it still does); otherwise the idle pass, hourly, while no turn runs there.
 export const runnerReclaimChore = (deps: RunnerReclaimDeps): Chore => {
     const pruned: PruneMemo = {};
+    let idleAt = Number.NEGATIVE_INFINITY;
+    let hostAt = Number.NEGATIVE_INFINITY;
     return {
         name: "runner-reclaim",
-        everyMs: HOUR_MS,
-        when: () => deps.isRunner() && !deps.working(),
-        run: async () => void (await reclaimRunner(deps, pruned)),
+        everyMs: HOST_LOOK_MS,
+        when: () => deps.isRunner(),
+        run: async () => {
+            const now = (deps.now ?? Date.now)();
+            const host = (await deps.rejected?.()) !== undefined;
+            if (host ? now - hostAt < HOST_AGAIN_MS : deps.working() || now - idleAt < HOUR_MS) {
+                return;
+            }
+            if (host) {
+                hostAt = now;
+            } else {
+                hostAt = Number.NEGATIVE_INFINITY;
+                idleAt = now;
+            }
+            await reclaimRunner(deps, pruned);
+        },
     };
 };

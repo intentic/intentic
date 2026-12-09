@@ -9,6 +9,7 @@ import { readFleetConfig } from "./config.js";
 import { createFleetContext, type FleetContext, keptPass } from "./context.js";
 import { runJanitorPass, startJanitor } from "./janitor/janitor.js";
 import { startKeeper } from "./keeper/fleet-keeper.js";
+import { startMemoryGuard } from "./memory/memory-guard.js";
 import { FLEET_RUN_DIR, FLEET_SOCKET } from "./paths.js";
 import { type FleetAnswer, type FleetRequest, FleetRequestSchema, MAX_REQUEST_BYTES } from "./protocol.js";
 import { runPrunePass, startPrune } from "./prune/prune.js";
@@ -19,7 +20,7 @@ import { createUpdater, type Updater } from "./update.js";
 import { DRAIN_LOOK_MS, drainLook, runnerLogs, runnerOp } from "./units.js";
 
 /* THE CI FLEET SERVICE, `intentic-machine ci-fleet serve` as root under intentic-ci-fleet.service: the rounds that keep
-   this computer's runners (the keeper, the drains, the janitor, the host prune, the slot holder) and the socket the
+   this computer's runners (the keeper, the drains, the janitor, the host prune, the slot holder, the memory guard) and the socket the
    person's agent asks over. One process, so the host runs one root daemon for its fleet where it ran two timers and a
    slot-holding service. A round that throws costs that round alone (startRounds); a request that throws answers
    `ok: false` with the reason. */
@@ -160,6 +161,7 @@ export const serveFleet = async (log: Log): Promise<void> => {
         startJanitor(context),
         startPrune(context),
         startSlots(context),
+        startMemoryGuard(context),
     );
     log(`ci-fleet: v${MACHINE_VERSION} serving ${FLEET_SOCKET} for ${config.user}`);
     await stopped;

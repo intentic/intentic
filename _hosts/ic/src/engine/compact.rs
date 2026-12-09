@@ -295,23 +295,23 @@ fn guest_used_reading(distro: &str) -> Result<u64> {
 
 #[cfg(windows)]
 fn fstrim(distro: &str) -> Result<()> {
-    use std::time::Duration;
+    let said = fstrim_said(distro, std::time::Duration::from_secs(120)).map_err(Fail)?;
+    crate::ui::detail(&said);
+    Ok(())
+}
 
+/// `fstrim -v /` in the intentic engine's running distro, within `limit`: what it said (`/: 12.3 GiB (…) trimmed`), or
+/// why it did not. Also `ic engine disk --trim`'s (disk.rs).
+#[cfg(windows)]
+pub(super) fn fstrim_said(
+    distro: &str,
+    limit: std::time::Duration,
+) -> std::result::Result<String, String> {
     let (code, stdout, stderr) = super::wsl::run_wsl(
         &["-d", distro, "-u", "root", "--exec", "fstrim", "-v", "/"],
-        Duration::from_secs(120),
-    )
-    .map_err(Fail)?;
-    if code == 0 {
-        crate::ui::detail(stdout.trim());
-        Ok(())
-    } else {
-        Err(Fail(if stderr.trim().is_empty() {
-            stdout
-        } else {
-            stderr
-        }))
-    }
+        limit,
+    )?;
+    super::disk::trim_said(code, &stdout, &stderr, limit)
 }
 
 #[cfg(windows)]

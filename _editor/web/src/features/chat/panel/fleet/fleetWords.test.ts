@@ -1,6 +1,6 @@
 import type { MemoryReclaimResult } from "@intentic/sandbox-contract/schemas/metrics";
 import type { MachineHost, MachineLoad } from "@intentic/sandbox-contract/schemas/offload";
-import { hostTip, movedLine, noRoomForThisLine, offersReclaim, reclaimWords, statusLine, suggestLine } from "./fleetWords";
+import { hostTip, loadLine, movedLine, noRoomForThisLine, offersReclaim, reclaimWords, statusLine, suggestLine } from "./fleetWords";
 
 // The composer's "this machine is busy" line names what is short in figures its owner can check (2026-11-26). On rog the
 // old line said "only 1.9 GB of memory free": Windows' Available less a 3.1 GB line nobody could see, while the sandbox
@@ -159,5 +159,17 @@ describe(`what a press came to`, () => {
     it(`says why nothing was tried`, () => {
         expect(reclaimWords({ outcome: `refused`, why: `stalling` })).toBe(`Not now: this sandbox is short of memory itself.`);
         expect(reclaimWords({ outcome: `refused`, why: `no-host` })).toBe(`Nothing to free from here: this computer doesn't say what memory it has.`);
+    });
+});
+
+describe(`a machine that refuses disk work`, () => {
+    const refusing = load({ standing: `full`, strain: [`disk`], diskFreeMb: 400 * MB, diskRefusal: `omen's C: drive is under the 95 GB it keeps for its owner.` });
+
+    it(`says why in its own words, not a free figure that reads roomy`, () => {
+        expect(statusLine(refusing)).toBe(`This machine is busy: omen's C: drive is under the 95 GB it keeps for its owner.`);
+    });
+
+    it(`says it under its name in the placement menu`, () => {
+        expect(loadLine(refusing)).toContain(`omen's C: drive is under the 95 GB it keeps for its owner`);
     });
 });

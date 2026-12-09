@@ -207,4 +207,66 @@ describe("one reclaim pass", () => {
         expect(done).toContain("leftovers 24h");
         expect(done).toContain("docker");
     });
+
+    describe("when its host wants its disk back", () => {
+        const rejection = { slug: "runner-omen", since: NOW - 60_000, reason: "omen's C: drive is under the 95 GB it keeps for its owner." };
+
+        test("gives back at once everything a long idle runner does, without waiting for the window", async () => {
+            const { done } = calls();
+            const pruned = {};
+            // Used an hour ago: well within the idle window, which the host's trigger does not wait for.
+            const deps = depsOf({ rejected: async () => rejection, lastConversationAt: () => NOW - HOUR_MS }, done);
+            const pass = await reclaimRunner(deps, pruned);
+            expect(pass).toMatchObject({ trigger: "host", stage: "long", trees: ["/history/offload/intentic", "/history/offload/intentic~2"], checkouts: ["sub-a"], leftovers: 3 });
+            expect(done).toEqual(["drop /history/offload/intentic", "drop /history/offload/intentic~2", `checkouts ${String(1 / HOUR_MS)}h`, "leftovers 0h", "sessions 0h", "docker"]);
+            await reclaimRunner(deps, pruned);
+            expect(done.filter((what) => what === "docker")).toHaveLength(1);
+        });
+
+        test("never what is in use: a tree a line holds stays, and what cannot tell waits while a turn runs", async () => {
+            const { done } = calls();
+            const held = {
+                trees: async () => [tree("intentic", "intentic", 0, true), tree("intentic~2", "intentic", 0)],
+                drop: async (path: string) => {
+                    done.push(`drop ${path}`);
+                    return true;
+                },
+            };
+            const pass = await reclaimRunner(depsOf({ rejected: async () => rejection, working: () => true, trees: held }, done));
+            expect(pass.trees).toEqual(["/history/offload/intentic~2"]);
+            // Checkouts are still swept: the sweep itself skips a conversation that runs, and work the parent lacks.
+            expect(done).toEqual(["drop /history/offload/intentic~2", `checkouts ${String(1 / HOUR_MS)}h`]);
+        });
+
+        test("frees what the disk-pressure watch would have on the drive's behalf, all it may, and only on the host's trigger", async () => {
+            const ran: Array<[string, boolean]> = [];
+            const relief = (name: string, removed: number) => ({
+                name,
+                free: async (enough: () => Promise<boolean>) => {
+                    ran.push([name, await enough()]);
+                    return removed;
+                },
+            });
+            const reliefs = [relief("settled checkouts' build output", 4), relief("base checkouts", 1)];
+            const { done } = calls();
+            // While a turn runs too: each relief keeps what is in use itself.
+            const pass = await reclaimRunner(depsOf({ rejected: async () => rejection, working: () => true, reliefs }, done));
+            expect(pass.relieved).toBe(5);
+            expect(ran).toEqual([
+                ["settled checkouts' build output", false],
+                ["base checkouts", false],
+            ]);
+            // The idle trigger leaves them to the pressure watch, which still watches this runner's own volume.
+            ran.length = 0;
+            expect((await reclaimRunner(depsOf({ reliefs }, calls().done))).relieved).toBe(0);
+            expect(ran).toEqual([]);
+        });
+
+        test("goes back to the idle rules once the host lifts it", async () => {
+            const { done } = calls();
+            const pass = await reclaimRunner(depsOf({ rejected: async () => undefined, lastConversationAt: () => NOW - HOUR_MS }, done));
+            expect(pass).toMatchObject({ trigger: "idle", stage: "recent" });
+            expect(done).toEqual([]);
+        });
+    });
 });

@@ -5,7 +5,8 @@ import { undefinedIfMissing } from "@intentic/base/errors";
 import { defaultGit, type GitRunner } from "@intentic/base/git";
 import type { Logger } from "pino";
 import { readHistorySpace } from "../../../system/resources/storage/checkout-admission.js";
-import { checkoutSpace, GIB, type HistorySpace } from "../../../system/resources/storage/checkout-space.js";
+import { GIB, type HistorySpace } from "../../../system/resources/storage/checkout-space.js";
+import { judgeDisk, readDiskRoom } from "../../../system/resources/storage/disk-room/disk-room.js";
 import { walkDirs } from "../../../workspace/layout/dir-walk.js";
 import { cargoTagged } from "./build-outputs.js";
 import { linksAcross, localPackages, profilesOf, type SeedOutcome, seedTarget, warmSeedsRoot } from "./warm-seed.js";
@@ -191,7 +192,8 @@ const seedRepo = async (deps: WarmCheckoutDeps, request: RepoSeed, deadline: num
                 local,
                 stagingRoot: warmSeedsRoot(deps.historyRoot),
                 limits: { copyBytes: COPY_CAP, deadline },
-                roomFor: async (bytes) => checkoutSpace(await space(), bytes).allowed,
+                // By the rule the disk is judged by (disk-room.ts); the checkout's own promise already counts its build.
+                roomFor: async (bytes) => judgeDisk(await readDiskRoom(space), 0, bytes).allowed,
             }),
         );
     }

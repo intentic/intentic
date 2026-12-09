@@ -139,11 +139,12 @@ test("which ic runs change what a reading holds", () => {
         ["sandbox", "egress", "work", "--set", "open"],
         ["sandbox", "watch", "--json"],
         ["engine", "disk", "--consumers", "--kept", "--relieve"],
+        ["engine", "disk", "--json", "--relieve", "--relieve-level", "critical", "--trim", "--consumers", "--kept"],
         ["runner", "up", "https://x", "--pair", "p", "--name", "r"],
     ]) {
         expect({ changing, says: icRunChanges(changing) }).toEqual({ changing, says: true });
     }
-    for (const reading of [["sandbox", "list", "--json"], ["sandbox", "swaps", "--json"], ["sandbox", "doctor", "work", "--json"], ["engine", "disk", "--json"], ["--version"]]) {
+    for (const reading of [["sandbox", "list", "--json"], ["sandbox", "swaps", "--json"], ["sandbox", "doctor", "work", "--json"], ["engine", "disk", "--json"], ["engine", "disk", "--json", "--consumers", "--kept"], ["--version"]]) {
         expect({ reading, says: icRunChanges(reading) }).toEqual({ reading, says: false });
     }
 });

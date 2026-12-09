@@ -237,7 +237,7 @@ flowchart LR
   over the `aws-lc-rs` rustls already builds). Only after the target says it is ready does the source stop the sandbox (held), then send the manifest (the
   whole inspect, env included, and the channel record), the keys, the image when asked, and each volume as a tar
   checked against `engine/moves.rs`'s file manifest. The target makes it with this machine's side stamps (HOST_PLATFORM,
-  HOST_ENV, HOST_ENGINE and the side label dropped, HOST_LABEL this machine's), through the run contract (a stopped
+  HOST_ENV, HOST_ENGINE, HOST_SANDBOX_SLUG and the side label dropped, HOST_LABEL this machine's), through the run contract (a stopped
   placeholder and a reshape, as an engine move does) or as a Compose folder (`compose_out::write_folder_as` and
   `docker compose up -d`), writes the takeover marker (`takeover.rs`, `/history/.ic/takeover.json`, shared with the
   one-active-host work) before its first boot, starts it and waits for its tunnel. Only its verdict lets the source
@@ -354,7 +354,9 @@ flowchart LR
   (`windows`, the distro's name, `linux`, `macos`), and only that side's unattended verbs act on it. (2026-10-05)
   `HOST_ENV` is put on the run line by ic itself, since the published run contract replays only the names it lists; a
   container stamped with the platform alone is compared on the platform alone, and one with no stamp is stamped by the
-  side that next recreates it. Ownership is a lease: the keeper's `ic sandbox fix --auto` (and its backup and prepare
+  side that next recreates it. Beside it, connect, every recreate and `runner up` stamp afresh (`engine::run_stamps`)
+  `HOST_ENGINE`, the engine it runs on, and (2026-12-08) `HOST_SANDBOX_SLUG`, its own slug as this computer names it,
+  by which a runner finds itself in the host's reserve file. Ownership is a lease: the keeper's `ic sandbox fix --auto` (and its backup and prepare
   rounds) writes `/history/.ic/keeper.json` (`{side, env, machineId, at}`, the container's clock), and when it is
   missing or 30 minutes old, `fix --auto`, `prepare --auto`, `backup --auto`, the watch sweep, tidy and `list --json`
   treat the sandbox as this side's for that run and say `adopted: …` (in `--json`: `adopted`, or `adoptedFrom` and
@@ -905,18 +907,33 @@ flowchart LR
     with room can sit on a drive the CI distro and everything else have filled. When that drive is the limit,
     the total and level use the capped figures and human output names the drive; JSON keeps the effective
     `totalBytes`/`availableBytes`, adds raw `diskTotalBytes`/`diskAvailableBytes`, `limitedBy`, and the `host` drive and
-    backing file details. Each reading refreshes `~/.intentic/host/disk-<engine>.json` atomically. Windows sandbox
-    containers and generated Compose files bind that folder read-only at `/run/intentic/host`; Linux and macOS hosts do
-    not add the bind. A missing or failed hint leaves the guest disk reading usable.
+    backing file details (`sparse`, 2026-12-08: whether the VHDX is a sparse file). `diskLevel` (2026-12-08) is the
+    engine's own disk's level off the guest's `df` alone, uncapped by the drive: the drive's pressure is the host
+    reserve keeper's now (below), and `level` stays the worse of the two. Each reading refreshes
+    `~/.intentic/host/disk-<engine>.json` atomically. Windows sandbox containers and generated Compose files bind that
+    folder read-only at `/run/intentic/host`; Linux and macOS hosts do not add the bind. A missing or failed hint leaves
+    the guest disk reading usable. The same folder holds `reserve.json`, the share of the drive a computer lending
+    itself as a runner keeps free for its owner and CI (`_shared/sandbox-contract` schemas/host-reserve.ts), written
+    by the machine agent and read by its runners through the same bind; with no bind off Windows, the reserve is
+    Windows-only for now.
     `--consumers` names what takes the space and whose it is
     ([src/engine/disk_consumers.rs](src/engine/disk_consumers.rs)): ic's labels and volume and image families name a
     sandbox, `com.docker.compose.project` a compose project, images count only the space no other image shares. It is
     one `docker system df -v`, which sizes every volume by walking it (a minute once on rog, not done after ten minutes
     under load the next time), so it is kept in `~/.intentic/engine/disk-consumers.json` for `--max-age` minutes and
-    bounded at thirty; `--kept` answers from the kept one at any age and never measures. `--relieve` clears what is
+    bounded at thirty; `--kept` answers from the kept one at any age and never measures. Its `owners` sums every
+    consumer by whose it is (`runner`, `sandbox` or `compose`) before the answer is cut to its twelve biggest, heaviest
+    first: what the reserve keeper chooses runners to give their disk back by. `--relieve` clears what is
     nobody's data, more at each level: dangling build cache and dangling images when low, all unused build cache when
-    critical, and when full first the ballast, then the same. Never a volume, never an image with a name (tidy decides
-    those), and never during a move between engines (the read still runs). Rejected: telling from the sandboxes alone.
+    critical, and when full first the ballast, then the same. `--relieve-level low|critical|full` clears at least what
+    that level clears (the worse of it and the disk's own): the machine agent passes `critical` while the drive is under
+    the reserve, which the drive's own lines may not call short. `--trim`, after any relief, discards the disk's free
+    blocks so a sparse VHDX hands them back to the drive, and reads again (the answer's reading and `host` are after
+    it; `trim` is `{ok, said}` with fstrim's line, or `{ok: false, reason}`). In the intentic engine's distro it is
+    `fstrim -v /`; Docker Desktop's data root is trimmed through a privileged `alpine:3` helper with no network, as
+    `_tools/scripts/ci/wsl-maintenance.ps1` has trimmed omen's hourly, since its distro's busybox need not carry
+    fstrim. Five minutes at most. Never a volume, never an image with a name (tidy decides those), and neither relief
+    nor a trim during a move between engines (the read still runs). Rejected: telling from the sandboxes alone.
     Each one sees this disk through its own volume and says low, but it can neither name the owner's compose database
     nor clear the engine's cache.
   - **A network of its own.** WSL's distros share one network namespace, and Docker Desktop keeps its engine in its

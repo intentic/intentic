@@ -10,6 +10,11 @@
 //! and image families (tidy.rs) name a sandbox, `com.docker.compose.project` names a compose project, and anything else
 //! is named by its own name. Images are counted by the space only they hold (Docker's unique size), so a base layer two
 //! images share is not counted twice.
+//!
+//! EACH OWNER'S WHOLE (2026-12-08). The answer names the [`NAMED`] biggest consumers, which can leave out a runner's
+//! smaller pieces (its images, its container); `owners` sums every consumer by whose it is before that cut, heaviest
+//! first, which is what the machine agent's reserve keeper chooses runners to give their disk back by
+//! (`_shared/sandbox-contract` schemas/host-reserve.ts).
 
 use std::collections::BTreeMap;
 use std::time::Duration;
@@ -38,6 +43,15 @@ pub enum Owner {
 }
 
 impl Owner {
+    /// The owner a sandbox slug names: a runner's (`runner-<name>`, runner.rs) or a person's sandbox. Pure.
+    fn of_slug(slug: String) -> Owner {
+        if crate::runner::is_runner(&slug) {
+            Owner::Runner(slug)
+        } else {
+            Owner::Sandbox(slug)
+        }
+    }
+
     /// How a person reads the owner: `sandbox a4ba63bf2aa5`, `compose project shop`. Pure.
     pub fn name(&self) -> String {
         match self {
@@ -73,14 +87,27 @@ pub struct Totals {
     pub containers: u64,
 }
 
+/// Everything one owner takes on the disk: `{"kind": "runner", "id": "runner-omen", "bytes": 61000000000}`.
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
+pub struct OwnerTotal {
+    #[serde(flatten)]
+    pub owner: Owner,
+    pub bytes: u64,
+}
+
 /// One measurement, as kept and as answered.
 #[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase")]
 pub struct Breakdown {
     /// When Docker measured it, in epoch milliseconds.
     pub at: u64,
+    /// The [`NAMED`] biggest, biggest first.
     pub consumers: Vec<Consumer>,
     pub totals: Totals,
+    /// Every owner's sum over ALL consumers, before the cut to [`NAMED`], heaviest first. Empty in a measurement kept
+    /// before owners were summed, which [`fresh`] then no longer counts as fresh.
+    #[serde(default)]
+    pub owners: Vec<OwnerTotal>,
 }
 
 /// Docker's `k=v,k=v` label list as a map. A value holding a comma is cut there, which no label this reads does. Pure.
@@ -114,12 +141,7 @@ fn intentic_volume(name: &str, labels: &BTreeMap<&str, &str>) -> Option<(Owner, 
             .filter(|_| kind == Some(*wire))
             .or_else(|| name.strip_prefix(prefix))
             .filter(|slug| !slug.is_empty())?;
-        let owner = if slug.starts_with("runner-") {
-            Owner::Runner(slug.to_string())
-        } else {
-            Owner::Sandbox(slug.to_string())
-        };
-        Some((owner, *what))
+        Some((Owner::of_slug(slug.to_string()), *what))
     })
 }
 
@@ -147,10 +169,11 @@ pub fn volume(name: &str, labels: &str, bytes: u64) -> Consumer {
     }
 }
 
-/// Whose an image is: a sandbox's rollback pin or environment build (tidy.rs `owner_of`), or nobody's in particular.
+/// Whose an image is: a sandbox's or a runner's rollback pin or environment build (tidy.rs `owner_of`), or nobody's in
+/// particular.
 fn image_owner(repository: &str, tag: &str) -> Option<Owner> {
     let (slug, _) = crate::sandbox::tidy::owner_of(&format!("{repository}:{tag}"))?;
-    Some(Owner::Sandbox(slug))
+    Some(Owner::of_slug(slug))
 }
 
 /// A container's owner: its compose project, ic's label, or its name (`intentic-sandbox-<slug>`).
@@ -170,11 +193,7 @@ fn container_owner(names: &str, labels: &BTreeMap<&str, &str>) -> Option<Owner> 
                 })
                 .map(str::to_string)
         })?;
-    Some(if slug.starts_with("runner-") {
-        Owner::Runner(slug)
-    } else {
-        Owner::Sandbox(slug)
-    })
+    Some(Owner::of_slug(slug))
 }
 
 /// A size as `docker system df -v` prints it (`462GB`, `1.2GB (virtual 9GB)`, `N/A`). Pure.
@@ -302,17 +321,46 @@ pub fn from_system_df(said: &str, at: u64) -> Option<Breakdown> {
     consumers.extend(grouped.into_values());
     consumers.retain(|consumer| consumer.bytes > 0);
     consumers.sort_by(|a, b| b.bytes.cmp(&a.bytes).then_with(|| a.what.cmp(&b.what)));
+    let owners = owners_of(&consumers);
     consumers.truncate(NAMED);
     Some(Breakdown {
         at,
         consumers,
         totals,
+        owners,
     })
 }
 
-/// A kept measurement young enough for `max_age_minutes`, against `now`. Pure.
+/// Each owner's sum over `consumers`, heaviest first (by name where two weigh the same). Pure.
+pub fn owners_of(consumers: &[Consumer]) -> Vec<OwnerTotal> {
+    let mut sums: Vec<OwnerTotal> = Vec::new();
+    for consumer in consumers {
+        let Some(owner) = &consumer.owner else {
+            continue;
+        };
+        match sums.iter_mut().find(|sum| &sum.owner == owner) {
+            Some(sum) => sum.bytes += consumer.bytes,
+            None => sums.push(OwnerTotal {
+                owner: owner.clone(),
+                bytes: consumer.bytes,
+            }),
+        }
+    }
+    sums.sort_by(|a, b| {
+        b.bytes
+            .cmp(&a.bytes)
+            .then_with(|| a.owner.name().cmp(&b.owner.name()))
+    });
+    sums
+}
+
+/// A kept measurement young enough for `max_age_minutes`, against `now`. One kept before owners were summed (it names
+/// owned consumers but no owners) is measured again, or the reserve keeper would read no runner's footprint for up to
+/// an hour after an update. Pure.
 pub fn fresh(kept: &Breakdown, now: u64, max_age_minutes: u64) -> bool {
-    kept.at <= now && now - kept.at <= max_age_minutes.saturating_mul(60_000)
+    let from_before_owners =
+        kept.owners.is_empty() && kept.consumers.iter().any(|c| c.owner.is_some());
+    !from_before_owners && kept.at <= now && now - kept.at <= max_age_minutes.saturating_mul(60_000)
 }
 
 /// What takes the space: the kept measurement while it is young enough (or at any age, `kept_only`, which never
@@ -375,6 +423,7 @@ pub fn breakdown_json(breakdown: &std::result::Result<Breakdown, String>) -> Val
     match breakdown {
         Ok(breakdown) => json!({
             "consumers": breakdown.consumers,
+            "owners": breakdown.owners,
             "totals": breakdown.totals,
             "consumersAt": breakdown.at,
         }),
@@ -535,11 +584,100 @@ mod tests {
             at: 1_000_000,
             consumers: Vec::new(),
             totals: Totals::default(),
+            owners: Vec::new(),
         };
         assert!(fresh(&kept, 1_000_000 + 60 * 60_000, 60));
         assert!(!fresh(&kept, 1_000_000 + 60 * 60_000 + 1, 60));
         // A clock set back makes it no younger.
         assert!(!fresh(&kept, 999_999, 60));
+    }
+
+    #[test]
+    fn a_measurement_kept_before_owners_were_summed_still_reads_and_is_measured_again() {
+        // What an older ic kept: no `owners`.
+        let older = r#"{"at":5,"consumers":[{"kind":"volume","bytes":9,"owner":{"kind":"runner","id":"runner-omen"},"what":"runner omen's workspace volume"}],"totals":{"volumes":9,"images":0,"buildCache":0,"containers":0}}"#;
+        let kept: Breakdown = serde_json::from_str(older).expect("an older kept file reads");
+        assert!(kept.owners.is_empty());
+        assert!(!fresh(&kept, 5, 60));
+        // Kept with its owners: young enough, it is used.
+        let now = from_system_df(SYSTEM_DF, 5).expect("docker's answer reads");
+        let text = serde_json::to_string(&now).expect("kept");
+        assert_eq!(
+            serde_json::from_str::<Breakdown>(&text).ok(),
+            Some(now.clone())
+        );
+        assert!(fresh(&now, 5, 60));
+    }
+
+    #[test]
+    fn each_owner_is_summed_over_everything_it_takes_before_the_answer_is_cut_short() {
+        let breakdown = from_system_df(SYSTEM_DF, 42).expect("docker's answer reads");
+        assert_eq!(
+            breakdown.owners,
+            vec![
+                OwnerTotal {
+                    owner: Owner::Sandbox("sandbox-a4ba63bf2aa5".to_string()),
+                    bytes: 462_000_000_000 + 4_390_000_000 + 1_500_000_000,
+                },
+                OwnerTotal {
+                    owner: Owner::Compose("00-canonical-repo".to_string()),
+                    bytes: 3_000_000_063,
+                },
+            ]
+        );
+        // Twelve sandboxes' volumes bigger than anything of the runner's: the named list drops its images and its
+        // container, and its whole is still counted.
+        let mut volumes: Vec<String> = (0..NAMED)
+            .map(|n| {
+                format!(
+                    r#"{{"Name":"intentic-history-sandbox-{n:02}","Labels":"","Size":"{}GB"}}"#,
+                    100 + n
+                )
+            })
+            .collect();
+        volumes.push(
+            r#"{"Name":"intentic-workspace-runner-omen","Labels":"","Size":"50GB"}"#.to_string(),
+        );
+        let said = format!(
+            r#"{{"Images":[{{"Repository":"intentic-sandbox-env-runner-omen","Tag":"5479fba670d4","Size":"9GB","UniqueSize":"3GB"}}],
+                "Containers":[{{"Names":"intentic-sandbox-runner-omen","Labels":"","Size":"2GB (virtual 11GB)"}}],
+                "Volumes":[{}],"BuildCache":[]}}"#,
+            volumes.join(",")
+        );
+        let crowded = from_system_df(&said, 1).expect("docker's answer reads");
+        assert_eq!(crowded.consumers.len(), NAMED);
+        let omen = Owner::Runner("runner-omen".to_string());
+        assert!(!crowded
+            .consumers
+            .iter()
+            .any(|c| c.owner.as_ref() == Some(&omen)));
+        let whole = crowded
+            .owners
+            .iter()
+            .find(|sum| sum.owner == omen)
+            .expect("the runner is among the owners");
+        assert_eq!(whole.bytes, 55_000_000_000);
+        assert_eq!(crowded.owners.len(), NAMED + 1);
+        assert_eq!(
+            crowded.owners[0].owner,
+            Owner::Sandbox("sandbox-11".to_string())
+        );
+        assert!(crowded
+            .owners
+            .windows(2)
+            .all(|pair| pair[0].bytes >= pair[1].bytes));
+    }
+
+    #[test]
+    fn a_runners_images_are_the_runners() {
+        assert_eq!(
+            image_owner("intentic-sandbox-rollback-runner-omen", "9d7fad203971"),
+            Some(Owner::Runner("runner-omen".to_string()))
+        );
+        assert_eq!(
+            image_owner("intentic-sandbox-env-sandbox-a4ba63bf2aa5", "5479fba670d4"),
+            Some(Owner::Sandbox("sandbox-a4ba63bf2aa5".to_string()))
+        );
     }
 
     #[test]
@@ -556,6 +694,11 @@ mod tests {
             })
         );
         assert_eq!(answer["totals"]["buildCache"], 88_590_000_000u64);
+        // Each owner's whole, in the shape the machine agent reads: kind, id, bytes.
+        assert_eq!(
+            answer["owners"][1],
+            json!({ "kind": "compose", "id": "00-canonical-repo", "bytes": 3_000_000_063u64 })
+        );
         assert_eq!(answer["consumersAt"], 42);
         assert_eq!(
             breakdown_json(&Err("slow".into())),

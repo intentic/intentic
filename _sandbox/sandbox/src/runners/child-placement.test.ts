@@ -92,6 +92,28 @@ describe("a child its parent placed", () => {
     });
 });
 
+describe("a runner whose host wants its disk back", () => {
+    const reason = "omen's C: drive is under the 95 GB it keeps for its owner.";
+    const refusing: RunnerFacts = quiet({ freeDiskMb: 400_000, diskRefusal: { code: "host-rejected", reason } });
+
+    it("refuses a child named onto it before it takes a seat, with the host's reason and the spawn that works", () => {
+        const verdict = placeChild(ask(), [{ ...omen, facts: refusing }], undefined);
+        expect(verdict.kind).toBe("refused");
+        expect(verdict.kind === "refused" ? verdict.message : "").toBe(
+            `The runner "omen" takes no new work that needs its disk: ${reason} Leave \`on\` out and it is placed where it can run, or spawn it there again once that machine has room.`,
+        );
+    });
+
+    it("is never picked for a child nobody placed, and the note says why it stayed here", () => {
+        expect(placeChild(ask({ on: undefined }), [{ ...omen, facts: refusing }], fleet(BUSY_HERE, ["omen", refusing]))).toEqual({
+            kind: "here",
+            note: `Running here, in this sandbox, since no runner had more room (omen takes no new work: ${reason}).`,
+        });
+        // Lifted, with room again: picked as before.
+        expect(placeChild(ask({ on: undefined }), [omen], fleet(BUSY_HERE, ["omen", quiet({ freeDiskMb: 400_000 })]))).toMatchObject({ kind: "runner", runner: "omen" });
+    });
+});
+
 describe("a child nobody placed", () => {
     it("stays here while this sandbox is calm, since moving it would cost a sync for nothing", () => {
         expect(placeChild(ask({ on: undefined }), [omen], fleet(CALM_HERE, ["omen", quiet()]))).toEqual({

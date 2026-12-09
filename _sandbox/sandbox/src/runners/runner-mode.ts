@@ -10,6 +10,7 @@ import { parentFleetCall } from "./fleet/parent-fleet.js";
 import { parentSubagentCall } from "./fleet/parent-subagents.js";
 import { seedRunnerPresentation } from "./naming/runner-presentation.js";
 import { filePresentationStore } from "../system/presentation/presentation-store.js";
+import { lendDiskAs, runnerSlugOf } from "../system/resources/storage/disk-room/disk-room.js";
 
 // The same image, told at container creation that it's a parent's execution container, not a person's. A posture, not a
 // fork: the daemon boots as any loopback sandbox, then adds the one thing a runner has, an outbound link to its parent.
@@ -43,6 +44,8 @@ export const startRunnerMode = async (services: Services, env: RunnerModeEnv | u
     if (identity === undefined) {
         return;
     }
+    // From here its disk is lent: judged by its host's reserve where the host keeps one (storage/disk-room/disk-room.ts).
+    lendDiskAs(runnerSlugOf(identity.id));
     // Named on its machine before the link is up: by its id and its parent's address until the parent says more
     // (runner-presentation.ts). Never fatal: a runner that cannot write it is still a runner, listed by its slug.
     await seedRunnerPresentation(filePresentationStore(services.config.historyRoot), identity).catch((err: Error) =>

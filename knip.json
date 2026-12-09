@@ -105,13 +105,16 @@
             "ignore": ["public/**"],
             // Its config reads the localhost cert as it loads, so knip cannot load it; the entries above stand in for it.
             "vite": false,
-            // Declared for @intentic/ui, which this app bundles from source and which imports it.
-            "ignoreDependencies": ["vue-i18n"]
+            // Declared for @intentic/ui, which this app bundles from source and which imports it. vue-tsc runs from `typecheck`
+            // behind with-test-slots.mjs, whose command knip does not read.
+            "ignoreDependencies": ["vue-i18n", "vue-tsc"]
         },
         "_site/demo": {
             // Vite serves the worker by path at the service worker scope, outside the import graph.
             "entry": ["src/main.ts", "src/world/element-worker.js", "index.html", "vite.config.ts", "scripts/*.mjs"],
-            "ignore": ["vendor/**"]
+            "ignore": ["vendor/**"],
+            // vue-tsc runs from `typecheck` behind with-test-slots.mjs, whose command knip does not read.
+            "ignoreDependencies": ["vue-tsc"]
         },
         "_editor/desktop-app": {
             "entry": [

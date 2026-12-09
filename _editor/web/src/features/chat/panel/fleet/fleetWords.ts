@@ -61,6 +61,9 @@ const memoryPhrase = (load: MachineLoad): string => {
     return load.host === undefined ? t(`chat.fleetAdvice.strainMemory`, { free }) : t(`chat.fleetAdvice.strainMemorySandbox`, { free });
 };
 
+// A machine's refusal of disk work as a clause: its sentence without the stop, to sit inside one of ours.
+const refusalWords = (refusal: string): string => refusal.replace(/\.$/u, ``);
+
 // One strain in a few words, the figure that shows it where there is one.
 const strainPhrase = (strain: MachineStrain, load: MachineLoad): string => {
     switch (strain) {
@@ -73,6 +76,10 @@ const strainPhrase = (strain: MachineStrain, load: MachineLoad): string => {
         case `agents`:
             return t(`chat.fleetAdvice.strainAgents`, { count: load.agents }, load.agents);
         case `disk`:
+            // The machine's own words where it refuses disk work (its host wants its disk back, or no room is left).
+            if (load.diskRefusal !== undefined) {
+                return refusalWords(load.diskRefusal);
+            }
             return load.diskFreeMb === undefined
                 ? t(`chat.fleetAdvice.strainDiskShort`)
                 : t(`chat.fleetAdvice.strainDisk`, { free: formatBytes(load.diskFreeMb * 1_048_576) });
@@ -98,6 +105,7 @@ export const loadLine = (load: MachineLoad): string => {
         standingWord(load.standing),
         t(`chat.fleetAdvice.agentsOfSlots`, { agents: load.agents, slots: load.slots }, load.slots),
         ...(free === undefined ? [] : [t(`chat.fleetAdvice.memoryFree`, { free })]),
+        ...(load.diskRefusal === undefined ? [] : [refusalWords(load.diskRefusal)]),
     ].join(` · `);
 };
 

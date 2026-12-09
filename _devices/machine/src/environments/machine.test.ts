@@ -1,4 +1,4 @@
-import { switchRows, withSwitches } from "./commands.js";
+import { reserveRow, switchRows, withSwitches } from "./commands.js";
 import { profileFromBase64, supervisedByWindows, withChild, withoutChild } from "./machine.js";
 
 describe("the children registry", () => {
@@ -42,7 +42,7 @@ describe("withSwitches", () => {
         expect(withSwitches(off, { backups: "on" })).toEqual({ sandboxUpdates: false, sandboxTidy: false });
     });
 
-    // The engine's disk is cleared by itself when it runs short (sandbox-rounds/engine-disk.ts) unless this is off.
+    // The engine's disk is cleared by itself when it runs short (sandbox-rounds/host-reserve/host-reserve.ts) unless this is off.
     it("stores the engine disk's clearing off under its own key, and on as its absence", () => {
         const off = withSwitches({ sandboxTidy: false }, { disk: "off" });
         expect(off).toEqual({ sandboxTidy: false, engineDiskRelief: false });
@@ -57,6 +57,36 @@ describe("withSwitches", () => {
         expect(withSwitches(off, { memory: "on" })).toEqual({ engineDiskRelief: false });
         expect(switchRows({}).find((row) => row.item.name === "memory")?.later).toEqual(["turn memory off", "intentic-machine updates --memory off"]);
         expect(switchRows(off).find((row) => row.item.name === "memory")?.item.tone).toBe("skip");
+    });
+
+    // The drive's reserve for the owner and CI (sandbox-rounds/host-reserve/host-reserve.ts): a number of GB, the default as its absence.
+    it("stores the reserve in GB, the default as its absence, and shows it with the keeper's last reading while that is fresh", () => {
+        const set = withSwitches({ engineDiskRelief: false }, { reserve: 120 });
+        expect(set).toEqual({ engineDiskRelief: false, diskReserveGb: 120 });
+        expect(withSwitches(set, { reserve: "default" })).toEqual({ engineDiskRelief: false });
+        expect(withSwitches(set, { tidy: "off" })).toEqual({ ...set, sandboxTidy: false });
+        const file = {
+            v: 1 as const,
+            at: 1_000,
+            drive: "C:\\",
+            driveTotalBytes: 1000 * 1024 ** 3,
+            driveFreeBytes: 60 * 1024 ** 3,
+            reserveBytes: 100 * 1024 ** 3,
+            roomBytes: 0,
+            rejected: [{ slug: "runner-omen", since: 1, reason: "C: is short" }],
+        };
+        const row = reserveRow({}, file, 2_000);
+        expect(row.item).toEqual({
+            tone: "warn",
+            name: "reserve",
+            meta: "100.0 GB of C:\\ kept free for you and CI (the default: 10% of the drive, 50 GB at least); 60.0 GB free now, room for runners 0 B; rejected: runner omen",
+        });
+        expect(row.later).toEqual(["set the drive's reserve", "intentic-machine updates --reserve <GB|default>"]);
+        expect(reserveRow({ diskReserveGb: 30 }, file, 1_000 + 11 * 60_000).item).toEqual({
+            tone: "ok",
+            name: "reserve",
+            meta: "30 GB of the drive under the engine's disk kept free for you and CI (your setting); runner sandboxes use only what is above it",
+        });
     });
 });
 

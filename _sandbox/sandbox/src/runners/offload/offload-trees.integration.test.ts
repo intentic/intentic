@@ -1,11 +1,18 @@
 import { existsSync, mkdirSync, mkdtempSync, readdirSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
-import { createTreePool, measureTree, recordTreeBytes, treeBytesOf, TreeSpaceRefused, treeSlotPath } from "./offload-trees.js";
+import { createDiskLedger } from "../../system/resources/storage/disk-room/disk-ledger.js";
+import type { DiskRoom } from "../../system/resources/storage/disk-room/disk-room.js";
+import type { GrowthBook, GrowthKind } from "../../system/resources/storage/disk-room/job-growth.js";
+import { percentile } from "../../system/resources/storage/disk-room/job-growth.js";
+import { opt } from "../../opt.js";
+import { createTreePool, DEFAULT_TREE_BYTES, DEFAULT_TREE_RUN_BYTES, measureTree, recordTreeBytes, treeBytesOf, TreeSpaceRefused, treeSlotPath } from "./offload-trees.js";
 
 // A new offload tree is a whole new build, so a runner makes one only where its disk holds what the same work grew to
-// before, above the floor a checkout keeps; short of that a line takes a tree its repo already has, and with none it
-// goes back to its parent. A warm tree is never refused.
+// before: above the floor a checkout keeps on its own disk, within the room its host leaves runners under a reserve.
+// Short of that a line takes a tree its repo already has, and with none it goes back to its parent. On its own disk a
+// warm tree is never refused; under a reserve a warm run is judged too, and nothing is leased while the host wants the
+// disk back.
 
 const GB = 1_000_000_000;
 const never = new AbortController().signal;
@@ -22,8 +29,35 @@ const rootWith = (made: Readonly<Record<number, number | undefined>> = {}): stri
     return root;
 };
 
-// A disk of `totalGb` with `freeGb` free: its floor is 2% of the total between 5 and 20 GiB (checkout-space.ts).
-const disk = (freeGb: number, totalGb = 1000) => ({ space: async () => ({ freeBytes: freeGb * GB, totalBytes: totalGb * GB }) });
+// A disk of `totalGb` with `freeGb` free, judged as its own: its floor is 2% of the total between 5 and 20 GiB
+// (checkout-space.ts). Each pool its own ledger; the daemon's is one for the whole process.
+const disk = (freeGb: number, totalGb = 1000) => ({
+    room: async (): Promise<DiskRoom> => ({ kind: "own", space: { freeBytes: freeGb * GB, totalBytes: totalGb * GB }, at: Date.now() }),
+    ledger: createDiskLedger(),
+});
+
+// A runner whose host leaves runners `roomGb` above its reserve (storage/disk-room/disk-room.ts), as of now.
+const reserve = (roomGb: number, reason?: string) => ({
+    room: async (): Promise<DiskRoom> => ({
+        kind: "reserve",
+        roomBytes: roomGb * GB,
+        reserveBytes: 95 * GB,
+        drive: "C:\\",
+        at: Date.now() + 60_000,
+        ...opt("rejection", reason === undefined ? undefined : { slug: "runner-omen", since: 1, reason }),
+    }),
+    ledger: createDiskLedger(),
+});
+
+// The runner's book of what its jobs grew, in memory.
+const book = (seeded: Partial<Record<GrowthKind, number[]>> = {}) => {
+    const kept: Array<{ kind: GrowthKind; repo: string; bytes: number }> = [];
+    const growth: GrowthBook = {
+        expected: async (kind, repo) => percentile([...(seeded[kind] ?? []), ...kept.filter((entry) => entry.kind === kind && entry.repo === repo).map((entry) => entry.bytes)]),
+        record: async (kind, repo, bytes) => void kept.push({ kind, repo, bytes }),
+    };
+    return { kept, growth };
+};
 
 const said = () => {
     const lines: string[] = [];
@@ -42,7 +76,7 @@ describe("a runner's offload trees and its disk", () => {
         const pool = createTreePool(rootWith(), 3, disk(90));
         const refused = pool.acquire("root", never, said().say, 80 * GB);
         await expect(refused).rejects.toBeInstanceOf(TreeSpaceRefused);
-        await expect(refused).rejects.toThrow(/90 GB free, too little for another tree of root \(about 80 GB/u);
+        await expect(refused).rejects.toThrow(/no room for another tree of root \(about 80 GB\): its disk has 90 GB free, keeping 20 GB free/u);
     });
 
     test("judges a new tree by the biggest one the repo already has here, and waits for that warm one instead", async () => {
@@ -54,29 +88,13 @@ describe("a runner's offload trees and its disk", () => {
         const second = pool.acquire("root", never, say);
         await Promise.resolve();
         await new Promise((resolve) => setTimeout(resolve, 10));
-        expect(lines.join("\n")).toMatch(/too little for another tree of root \(about 81 GB.*waiting for one of the trees it already has here/u);
+        // The warm tree's run is promised what a warm run is taken to grow, out of the 90 GB.
+        expect(lines.join("\n")).toMatch(/no room for another tree of root \(about 81 GB\): its disk has 87\.9 GB free.*waiting for one of the trees it already has here/u);
         first.release();
         expect((await second).tree).toBe(treeSlotPath(root, "root", 0));
     });
 
-    test("on a Windows drive, keeps a twentieth of the drive free, so omen's 1 TB C: refuses another 81 GB tree at 100 GB of room", async () => {
-        // The reading as omen's runner took it on 2026-12-05: 100.8 GB of room, C: 1 TB. The checkout floor alone is 8 GB.
-        const omen = {
-            space: async () => ({
-                freeBytes: 100.8 * GB,
-                totalBytes: 404.9 * GB,
-                limitedBy: { drive: "C:\\", driveFreeBytes: 70.1 * GB },
-                hostDriveTotalBytes: 1023 * GB,
-            }),
-        };
-        const refused = createTreePool(rootWith(), 3, omen).acquire("root", never, said().say, 81 * GB);
-        await expect(refused).rejects.toThrow(/100\.8 GB free \(Windows drive C:\\ under it has 70\.1 GB free\), too little for another tree of root \(about 81 GB, keeping 51\.1 GB free\)/u);
-        // 40 GB leaves 60.8, above the 51.1 GB the drive keeps.
-        const roomy = rootWith();
-        expect((await createTreePool(roomy, 3, omen).acquire("root", never, said().say, 40 * GB)).tree).toBe(treeSlotPath(roomy, "root", 0));
-    });
-
-    test("never refuses a warm tree, however full the disk", async () => {
+    test("on its own disk, never refuses a warm tree, however full the disk", async () => {
         const root = rootWith({ 0: 81 * GB });
         const lease = await createTreePool(root, 3, disk(1)).acquire("root", never, said().say, 81 * GB);
         expect(lease.tree).toBe(treeSlotPath(root, "root", 0));
@@ -115,9 +133,62 @@ describe("a runner's offload trees and its disk", () => {
 
     test("makes trees as memory allows where it cannot read its disk, as it did before it looked", async () => {
         const root = rootWith({ 0: 81 * GB });
-        const pool = createTreePool(root, 3, { space: async () => await Promise.reject(new Error("statfs failed")) });
+        const pool = createTreePool(root, 3, { room: async () => await Promise.reject(new Error("statfs failed")) });
         await pool.acquire("root", never, said().say);
         expect((await pool.acquire("root", never, said().say)).tree).toBe(treeSlotPath(root, "root", 1));
+    });
+});
+
+describe("a runner's offload trees under its host's reserve", () => {
+    test("makes a new tree only within the room its host leaves, less what the trees being made were promised", async () => {
+        const pool = createTreePool(rootWith(), 3, reserve(60));
+        await pool.acquire("root", never, said().say, 30 * GB);
+        // No floor of its own under a reserve: 30 of 60 left takes a 30 GB tree, and nothing more.
+        await pool.acquire("other", never, said().say, 30 * GB);
+        const refused = pool.acquire("third", never, said().say, GB);
+        await expect(refused).rejects.toBeInstanceOf(TreeSpaceRefused);
+        await expect(refused).rejects.toThrow(/no room for another tree of third \(about 1 GB\): C:\\ keeps 95 GB free for its owner and CI, and runners there may add 0 GB more/u);
+    });
+
+    test("sizes a tree of a repo never seen by a cautious default, and one seen by what its trees really grew here", async () => {
+        const unseen = createTreePool(rootWith(), 3, { ...reserve(15), ...book() });
+        await expect(unseen.acquire("root", never, said().say)).rejects.toThrow(`about ${String(Math.round((DEFAULT_TREE_BYTES / GB) * 10) / 10)} GB`);
+        // Eight light trees and two of 81 GB: the high percentile keeps the heavy ones in view.
+        const seen = { ...reserve(70), ...book({ tree: [5, 5, 5, 5, 5, 5, 5, 5, 81, 81].map((gb) => gb * GB) }) };
+        await expect(createTreePool(rootWith(), 3, seen).acquire("root", never, said().say)).rejects.toThrow("about 81 GB");
+    });
+
+    test("judges a warm run by what warm runs of the repo grew, and sends the line home when even that does not fit", async () => {
+        const root = rootWith({ 0: 30 * GB });
+        const { growth } = book({ "tree-run": [3 * GB] });
+        expect((await createTreePool(root, 3, { ...reserve(4), growth }).acquire("root", never, said().say)).tree).toBe(treeSlotPath(root, "root", 0));
+        const refused = createTreePool(root, 3, { ...reserve(2), growth }).acquire("root", never, said().say);
+        await expect(refused).rejects.toThrow(/no room for another run in its tree of root \(about 3 GB\)/u);
+    });
+
+    test("leases nothing, a warm tree included, while the host wants the disk back", async () => {
+        const root = rootWith({ 0: 30 * GB });
+        const refused = createTreePool(root, 3, reserve(500, "omen's C: drive is under what it keeps for its owner.")).acquire("root", never, said().say);
+        await expect(refused).rejects.toThrow("this runner takes no offloaded work while its machine wants its disk back: omen's C: drive is under what it keeps for its owner.");
+        await expect(createTreePool(rootWith(), 3, reserve(500, "full")).acquire("root", never, said().say, GB)).rejects.toBeInstanceOf(TreeSpaceRefused);
+    });
+
+    test("keeps what a new tree grew to, and what a run grew a warm one by, and lets its promise go only once given back", async () => {
+        const root = rootWith({ 1: 10 * GB });
+        const { kept, growth } = book();
+        const room = { ...reserve(25), growth };
+        const pool = createTreePool(root, 3, room);
+        const warm = await pool.acquire("root", never, said().say);
+        await warm.measured(12 * GB);
+        expect(kept).toEqual([
+            { kind: "tree", repo: "root", bytes: 12 * GB },
+            { kind: "tree-run", repo: "root", bytes: 2 * GB },
+        ]);
+        expect(await treeBytesOf(warm.tree)).toBe(12 * GB);
+        // The warm run's promise (the default, no warm run of it measured before) stands until the lease is given back.
+        expect(room.ledger.promised(0)).toBe(DEFAULT_TREE_RUN_BYTES);
+        warm.release();
+        expect(room.ledger.standing()).toEqual([]);
     });
 });
 

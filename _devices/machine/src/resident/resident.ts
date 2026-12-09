@@ -9,7 +9,7 @@ import { MACHINE_AUTOSTART } from "../autostart/autostart.js";
 import { baseDir, memoryLogPath, runLogPath, runPidPath } from "../config.js";
 import { startAutoBackup } from "../device/sandbox-rounds/auto-backup.js";
 import { startAutoPrepare } from "../device/sandbox-rounds/auto-prepare.js";
-import { startEngineDiskWatch } from "../device/sandbox-rounds/engine-disk.js";
+import { startHostReserve } from "../device/sandbox-rounds/host-reserve/host-reserve.js";
 import { enableIcServe } from "../device/tools/ic-serve/ic-serve.js";
 import { type HostLink, LINK_STAMP_MS, linkStatePath, readLinks, stampLinkStates } from "../device/config.js";
 import { connect, type DeviceLink, linkReading, reachedOverLoopback } from "../device/connection.js";
@@ -328,7 +328,8 @@ const sessionRounds = (supervised: boolean, connections: ReadonlyMap<string, Con
     const upkeep = startUpkeep(log, lease.supervisor);
     // The egress follower fences a sandbox as docker starts it, while this environment's ic advertises `egress`
     // (device/egress/follower.ts); the probation watch's minute round is its backstop, where ic reasserts the rules.
-    // The engine's disk is the PC's, one for both sides, so only the Windows side watches it (sandbox-rounds/engine-disk.ts).
+    // The engine's disk and the drive under it are the PC's, one for both sides, so only the Windows side keeps them and
+    // the reserve runners on it read (sandbox-rounds/host-reserve/host-reserve.ts).
     return [
         watch,
         keeper,
@@ -337,7 +338,7 @@ const sessionRounds = (supervised: boolean, connections: ReadonlyMap<string, Con
         upkeep,
         startLogRoll(runLogPath, log),
         startEgressFollower(log),
-        ...(WINDOWS_SIDE ? [startEngineDiskWatch(log)] : []),
+        ...(WINDOWS_SIDE ? [startHostReserve(log)] : []),
     ];
 };
 
