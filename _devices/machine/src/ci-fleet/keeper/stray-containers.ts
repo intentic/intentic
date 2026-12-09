@@ -54,7 +54,7 @@ export const jobContainersOf = (inspected: string, runners: readonly CiRunner[])
 
 /** The containers to stop this round: those whose runner has no job now and that were already such last round.
  *  `seen` is rewritten to this round's strays. */
-export const straysToStop = (containers: readonly JobContainer[], runners: readonly CiRunner[], seen: Set<string>): JobContainer[] => {
+const straysToStop = (containers: readonly JobContainer[], runners: readonly CiRunner[], seen: Set<string>): JobContainer[] => {
     const idle = new Set(runners.filter((runner) => !runner.busy).map((runner) => runner.name));
     const strays = containers.filter((container) => idle.has(container.runner));
     const due = strays.filter((container) => seen.has(container.id));
