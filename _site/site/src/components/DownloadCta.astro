@@ -301,8 +301,12 @@ const pickerId = menu ? nextPickerId() : undefined;
     .split-main::before {
         border-image-width: 13px 0 13px 13px;
     }
+    /* The two halves meet at whatever fractional x the label's width lands on, and each clip-path antialiases its own
+       edge there: the shared pixel ends up part-covered twice and the backdrop bleeds through as a pale full-height
+       line beside the seam. Laying the chevron a pixel over the main half puts its soft edge on solid gold instead. */
     .split-toggle {
         flex: none;
+        margin-inline-start: -1px;
         padding-inline: 1.05rem;
         cursor: pointer;
         clip-path: polygon(0 0, calc(100% - var(--cut)) 0, 100% var(--cut), 100% calc(100% - var(--cut)), calc(100% - var(--cut)) 100%, 0 100%);
@@ -317,6 +321,11 @@ const pickerId = menu ? nextPickerId() : undefined;
     .split-main.btn-primary,
     .split-toggle.btn-primary {
         background-origin: border-box;
+    }
+    /* The diagonal sweep is drawn across each half's own width: the main half's has faded out before its right end, the
+       narrow chevron's would start bright again at the join and read as an edge. Without it the gold runs on. */
+    .split-toggle.btn-primary {
+        background-image: var(--house-bronze-grain), var(--house-bronze-body);
     }
     .split-main.btn-primary {
         box-shadow:
