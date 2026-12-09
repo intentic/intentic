@@ -18,7 +18,11 @@ flowchart LR
   call. Every assertion reads a real window, so the runner must run in a logged-in desktop session
   ([docs/ops/ci-runner-windows.md](../../docs/ops/ci-runner-windows.md)); `doctor` names that and other machine
   faults before any tier runs.
-- Tier 1 needs no Docker and no credentials, so it gates every release. Tiers 2 and 3 need a Windows Docker daemon
+- Tier 1 needs no Docker and no credentials, so it gates every release. Its deep-link setups still pass the app's
+  gate for this PC (desktop-app `pcGate.ts`), which holds a confirmed setup back while the app's check
+  (`ic docker prepare --dry-run`) says the PC needs setting up and Docker does not answer. So a setup that never starts
+  is followed by what the app did: whether it parked the setup, what that check says on the runner now, and the app's
+  run transcripts since the link. Tiers 2 and 3 need a Windows Docker daemon
   and a shared agent-auth volume, so they run nightly. The daemon can be Docker Desktop or Intentic's engine. On a
   runner with only the engine, the workflow points `docker` at it, and tier 2 sets up there (`IC_ENGINE=intentic`)
   rather than on Docker Desktop.

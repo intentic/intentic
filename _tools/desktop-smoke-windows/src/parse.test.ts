@@ -14,12 +14,14 @@ import {
     nonEmpty,
     ownedBy,
     pathHolds,
+    prepareVerdict,
     publishedPort,
     runnerSupervision,
     sameStore,
     sandboxContainerName,
     sandboxSlug,
     titled,
+    transcriptsSince,
     webView2Version,
 } from "./parse.js";
 
@@ -284,4 +286,34 @@ test("the terminal command's folder is on a PATH only as a whole entry, whatever
     expect(pathHolds(`C:\\x;${bin}\\extra`, bin)).toBe(false);
     expect(pathHolds(``, bin)).toBe(false);
     expect(pathHolds(`;;`, bin)).toBe(false);
+});
+
+// What the app's PC check reads, as ic prints it: its requirement lines with serde_json's sorted keys, and the summary.
+test("ic's dry run reads as its state and the requirements it left unmet", () => {
+    const stopped = [
+        `Checking this PC`,
+        `intentic-requirement: {"action":"fix","admin":false,"detail":null,"id":"engine-start","ours":true,"problem":"the intentic engine is installed but not running.","remedy":"We will start it and wait until it answers.","title":"the intentic engine running"}`,
+        `intentic-prepare-summary: {"state":"needsSetup","engine":"intentic","restart":false,"admin":false,"downloadBytes":0,"minutes":1,"met":[{"id":"wsl","title":"WSL2","detail":null}]}`,
+    ].join(`\r\n`);
+    expect(prepareVerdict(stopped)).toBe(`needsSetup (engine-start)`);
+    expect(prepareVerdict(`intentic-prepare-summary: {"state":"ready","met":[]}\n`)).toBe(`ready`);
+    // A dry run cut short, or one that never got as far as its summary, decides nothing.
+    expect(prepareVerdict(`intentic-requirement: {"id":"wsl"}\n`)).toBeUndefined();
+    expect(prepareVerdict(``)).toBeUndefined();
+});
+
+test("the transcripts a handed-over setup could have started or waited on are the ones written since, oldest first", () => {
+    const since = 1_000;
+    expect(
+        transcriptsSince(
+            [
+                { name: `desktop-setup-20261209-050210.log`, modifiedMs: 1_900 },
+                { name: `desktop-agent-install-20261209-050207.log`, modifiedMs: 1_200 },
+                { name: `desktop-setup-20261208-210000.log`, modifiedMs: 999 },
+                { name: `desktop-setup-20261209-050210.out`, modifiedMs: 1_900 },
+                { name: `machine-agent.log`, modifiedMs: 1_500 },
+            ],
+            since,
+        ),
+    ).toEqual([`desktop-agent-install-20261209-050207.log`, `desktop-setup-20261209-050210.log`]);
 });
