@@ -1437,6 +1437,8 @@
             "stay": "Zostań",
             "othersWaiting": "{count} inne okno czeka na Ciebie | {count} inne okna czekają na Ciebie | {count} innych okien czeka na Ciebie",
             "pageCount": "{count} karta | {count} karty | {count} kart",
+            "agentsWindows": "{count} przeglądarka agenta | {count} przeglądarki agentów | {count} przeglądarek agentów",
+            "agentsWindowsNote": "Otwiera je w Przeglądarkach",
             "switchWindow": "Przełącz okno",
             "connectionSecure": "Połączenie jest bezpieczne",
             "connectionNotSecure": "Niezabezpieczona",

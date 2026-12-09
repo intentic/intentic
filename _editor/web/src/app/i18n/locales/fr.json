@@ -1437,6 +1437,8 @@
             "stay": "Rester",
             "othersWaiting": "{count} autre fenêtre vous attend | {count} autres fenêtres vous attendent",
             "pageCount": "{count} onglet | {count} onglets",
+            "agentsWindows": "{count} navigateur d'agent | {count} navigateurs d'agents",
+            "agentsWindowsNote": "Les ouvre dans Navigateurs",
             "switchWindow": "Changer de fenêtre",
             "connectionSecure": "La connexion est sécurisée",
             "connectionNotSecure": "Non sécurisé",

@@ -4,16 +4,27 @@ import { errorMessage } from "@intentic/base/errors";
 import { noticeOf } from "@intentic/ui/async";
 import { AnchoredOverlay, Button, EmptyState, Icon, Picker, ui, useDevice } from "@intentic/ui";
 import { computed, nextTick, onBeforeUnmount, onMounted, ref, shallowReactive, shallowRef, watch } from "vue";
+import { useRouter } from "vue-router";
 import { activePageOf, freshestWindow, settledPick } from "../../features/browsers/activePage";
 import { toUrl } from "../../features/browsers/address";
 import { useHeldAddress } from "../../features/browsers/heldAddress";
-import { browsersFront, browsersOpened, browsersPinned, browsersWantPreview, showTab, unpinTab } from "../../workbench/browsers/browsersSurface";
+import {
+    browsersFront,
+    browsersOpened,
+    browsersPersonal,
+    browsersPinned,
+    browsersWantPreview,
+    openBrowsers,
+    showTab,
+    unpinTab,
+} from "../../workbench/browsers/browsersSurface";
 import { cycleTab } from "../../workbench/side/sideTabs";
 import { shownSideTabs } from "../../workbench/side/sideViews";
 import { addressLabel, BLANK, pageLabel, publishTabNames } from "./tabNames";
 import { parseTabKey, sameTab, tabKey, type LiveTab, type PinnedTab } from "../../workbench/browsers/browsersPaths";
 import { toggleBrowsersFloating, useBrowsersFloating } from "../../workbench/browsers/browsersFloating";
 import LiveTabStrip from "../../features/browsers/LiveTabStrip.vue";
+import StripWindows from "../../features/browsers/StripWindows.vue";
 import LiveLauncher, { type LaunchGroup } from "./LiveLauncher.vue";
 import { initialOf, pageTabLook, type GroupMark, type StripGroup, type StripTab } from "../../features/browsers/stripTab";
 import { closeBrowser, openBrowser, useBrowsersQuery } from "../../features/browsers/browsersQuery";
@@ -79,6 +90,12 @@ import PointToggle from "../../features/browsers/pointing/PointToggle.vue";
 // Stop, the hand on a desktop, an agent's window's Take over), a phone frame where a page has a layout to frame, and the
 // menu. The web windows are the person's own to use: their own window takes every click and key, an agent's window does
 // too once its turn is over, and only while that agent's turn runs is it watched instead, with Take over to step in.
+//
+// YOUR BROWSER (2026-12-09) is the same view drawn for the person alone (`browsersPersonal`, `/browsers/yours`, what
+// Intentic OS's bar opens): their own window's tabs and the +, nothing else on the strip and no launcher behind it. The
+// agents' windows are one chip at the strip's end, which opens this full view on them; a live app's address typed there
+// stays a web page of theirs. On the OS the full view had opened on a live app the editor pinned on a first visit, and
+// the agents' windows and the person's own shared one strip.
 
 const { parked = false, beside = false } = defineProps<{
     // In the parking stage, out of sight: nothing streams, framed apps keep running.
@@ -90,6 +107,9 @@ const { parked = false, beside = false } = defineProps<{
 
 const t = useT();
 const { canShip } = useTier();
+const router = useRouter();
+// Drawn as the person's own browser alone: the route asked, and the view is not beside the section.
+const personal = computed(() => browsersPersonal.value && !beside);
 
 const front = browsersFront;
 const pinned = browsersPinned;
@@ -102,8 +122,9 @@ const seen = computed(() => !parked);
 
 const { sessions } = useBrowsersQuery();
 
-// Only what is open: a closed window has nothing left to show or do.
-const windows = computed(() => sessions.value.filter((session) => session.running));
+// Only what is open: a closed window has nothing left to show or do. The person's own browser sees their window alone.
+const openWindows = computed(() => sessions.value.filter((session) => session.running));
+const windows = computed(() => (personal.value ? openWindows.value.filter((session) => session.own === true) : openWindows.value));
 const ownWindow = computed(() => windows.value.find((session) => session.own === true));
 
 // Whether an agent may act in this window at any moment: its turn is running and it isn't parked waiting on the person.
@@ -220,6 +241,14 @@ const markOf = (session: BrowserSession): GroupMark => {
     }
     const letter = initialOf((session.owner === undefined ? undefined : agentTitle(session.owner)) ?? ``);
     return letter === undefined ? { kind: `icon`, icon: `robot` } : { kind: `initial`, letter };
+};
+
+// The agents' windows the person's own browser leaves out, and the full view on them: the one asking for a hand, else
+// the one that moved last.
+const agentWindows = computed(() => (personal.value ? openWindows.value.filter((session) => session.own !== true) : []));
+const openAgents = (): void => {
+    const pick = agentWindows.value.find((session) => session.help !== undefined) ?? agentWindows.value.toSorted((left, right) => right.activityAt - left.activityAt)[0];
+    openBrowsers(router, { kind: `web`, session: pick?.name });
 };
 
 // Yours first, then the agents' by who moved last.
@@ -507,7 +536,7 @@ const webTabs = computed<readonly StripTab[]>(() => {
     if (current.value === undefined) {
         // With no web window, the start page has its tab only while it is in front; behind a pin it is nothing at all. It
         // carries the key the open it starts will give its tab, and loads as that tab does once an address is sent.
-        return webInFront.value || pinned.value.length === 0
+        return webInFront.value || pinned.value.length === 0 || personal.value
             ? [
                   {
                       id: START_ID,
@@ -533,12 +562,14 @@ const webTabs = computed<readonly StripTab[]>(() => {
     return openingTab.value === undefined ? tabs : [...tabs, openingTab.value];
 });
 // The pins whose bodies stay mounted behind the one in front: each app keeps its frame, each desktop tab its socket.
-const previewPins = computed(() => pinned.value.flatMap((pin) => (pin.kind === `preview` ? [pin] : [])));
-const deskPins = computed(() => pinned.value.flatMap((pin) => (pin.kind === `desktop` || pin.kind === `app` ? [pin] : [])));
+// None in the person's own browser, which never brings one to front.
+const shownPins = computed(() => (personal.value ? [] : pinned.value));
+const previewPins = computed(() => shownPins.value.flatMap((pin) => (pin.kind === `preview` ? [pin] : [])));
+const deskPins = computed(() => shownPins.value.flatMap((pin) => (pin.kind === `desktop` || pin.kind === `app` ? [pin] : [])));
 // In front and seen: what lets a tab stream and put its verbs in the toolbar.
 const live = (pin: PinnedTab): boolean => seen.value && isFront(pin);
 
-const stripTabs = computed<readonly StripTab[]>(() => [...pinned.value.map(pinTab), ...webTabs.value]);
+const stripTabs = computed<readonly StripTab[]>(() => [...shownPins.value.map(pinTab), ...webTabs.value]);
 
 // Every tab's name, for the side tabs that stand for them beside the section.
 publishTabNames({ current, pickedPage, newTabPage, windows, pinned, pinTab, windowName });
@@ -804,7 +835,7 @@ const submitAddress = (text: string): void => {
     if (front.value.kind === `preview` && frontPreview.value?.navigate(url) === true) {
         return;
     }
-    const app = loopbackPreviewTarget(url, offered.value);
+    const app = personal.value ? undefined : loopbackPreviewTarget(url, offered.value);
     if (app !== undefined) {
         showTab({ kind: `preview`, id: app });
         return;
@@ -884,7 +915,7 @@ const launchGroups = computed<readonly LaunchGroup[]>(() => [
     ...(deskItems.value.length === 0 ? [] : [{ label: t(`shared.desktop`), items: deskItems.value }]),
 ]);
 // The start page's own offer: everything but a web tab, which its search box already is.
-const startGroups = computed<readonly LaunchGroup[]>(() => launchGroups.value.slice(1));
+const startGroups = computed<readonly LaunchGroup[]>(() => (personal.value ? [] : launchGroups.value.slice(1)));
 
 const launch = (key: string): void => {
     launcherOpen.value = false;
@@ -1010,8 +1041,6 @@ const queuedHelp = computed(() => windows.value.filter((session) => session.help
 // Any window asking while a pin is in front: the window list's chip says so, since no card is on screen to.
 const helpBehind = computed(() => queuedHelp.value.length > 0 || (!webInFront.value && current.value?.help !== undefined));
 
-const switcherOpen = ref(false);
-const switcherTrigger = ref<HTMLElement | undefined>();
 const menuOpen = ref(false);
 const menuTrigger = ref<HTMLElement | undefined>();
 const queueOpen = ref(false);
@@ -1025,7 +1054,6 @@ watch(selected, () => {
     helpNote.value = ``;
     helpOpen.value = true;
     watchHint.value = false;
-    switcherOpen.value = false;
     menuOpen.value = false;
     queueOpen.value = false;
 });
@@ -1176,6 +1204,7 @@ const { floats } = useBrowsersFloating();
             <LiveTabStrip
                 :tabs="stripTabs"
                 :active-id="activeStripId"
+                :launcher="!personal"
                 @pick="pickStrip"
                 @close="closeStrip"
                 @pick-group="pickGroup"
@@ -1186,64 +1215,20 @@ const { floats } = useBrowsersFloating();
                 @move="verbs.moveTab"
             >
                 <template #end>
-                    <template v-if="windowList.length > 1">
-                        <button
-                            ref="switcherTrigger"
-                            type="button"
-                            :class="ui.chip({ on: switcherOpen }, `mb-1 mr-1.5 shrink-0 self-center text-content`)"
-                            aria-haspopup="menu"
-                            :aria-expanded="switcherOpen"
-                            :aria-label="t(`browsers.browsers.switchWindow`)"
-                            v-tooltip.bottom="{
-                                title: t(`browsers.browsers.switchWindow`),
-                                rows: [{ label: t(`browsers.browsers.openCount`), value: windowList.length }],
-                            }"
-                            @click="switcherOpen = !switcherOpen"
-                        >
-                            <!-- A window is parked on an ask out of sight: this is what opens it. -->
-                            <Icon v-if="helpBehind" name="exclamation-triangle" class="shrink-0 text-3xs text-warning" />
-                            <Icon name="browsers" class="shrink-0 text-2xs" />
-                            <span class="tabular-nums">{{ windowList.length }}</span>
-                            <Icon name="chevron-down" class="shrink-0 text-3xs text-muted" />
-                        </button>
-                        <AnchoredOverlay v-model="switcherOpen" :anchor="switcherTrigger" side="bottom" cross="end">
-                            <div class="flex w-72 flex-col gap-0.5 p-1">
-                                <button
-                                    v-for="session in windowList"
-                                    :key="session.name"
-                                    type="button"
-                                    class="ui-row-select flex items-center gap-2 rounded-md px-2 py-1.5 text-left"
-                                    :class="{ 'ui-row-select-on': session.name === selected && webInFront }"
-                                    @click="
-                                        switcherOpen = false;
-                                        showWindow(session.name);
-                                    "
-                                >
-                                    <span class="size-1.5 shrink-0 rounded-full" :class="dotOf(session)" />
-                                    <img v-if="activePageOf(session.pages, undefined)?.favicon" :src="activePageOf(session.pages, undefined)?.favicon" alt="" class="size-4 shrink-0" />
-                                    <span class="min-w-0 flex-1">
-                                        <span class="block truncate text-xs" :class="session.name === selected && webInFront ? 'text-link' : 'text-content'">{{
-                                            windowName(session)
-                                        }}</span>
-                                        <span class="block truncate text-3xs text-muted">{{ windowMeta(session) }}</span>
-                                    </span>
-                                    <Icon v-if="session.help !== undefined" name="exclamation-triangle" class="shrink-0 text-2xs text-warning" />
-                                </button>
-                            </div>
-                        </AnchoredOverlay>
-                    </template>
-                    <!-- One window, asking for help behind a pin: the strip still says so, and goes to it. -->
-                    <button
-                        v-else-if="helpBehind && current"
-                        type="button"
-                        class="ui-chip mb-1 mr-1.5 shrink-0 self-center text-content"
-                        :aria-label="t(`browsers.browsers.help`)"
-                        v-tooltip.bottom="current.help?.message"
-                        @click="showWindow(current.name)"
-                    >
-                        <Icon name="exclamation-triangle" class="shrink-0 text-3xs text-warning" />
-                        <Icon name="browsers" class="shrink-0 text-2xs" />
-                    </button>
+                    <StripWindows
+                        :windows="windowList"
+                        :selected="selected"
+                        :web-in-front="webInFront"
+                        :help-behind="helpBehind"
+                        :current="current"
+                        :name-of="windowName"
+                        :meta-of="windowMeta"
+                        :dot-of="dotOf"
+                        :personal="personal"
+                        :agents="agentWindows"
+                        @show="showWindow"
+                        @agents="openAgents"
+                    />
                 </template>
             </LiveTabStrip>
             <AnchoredOverlay v-model="launcherOpen" :anchor="launcherAnchor" side="bottom" cross="start">

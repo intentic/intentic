@@ -32,7 +32,7 @@
         "linux": {
             "deb": {
                 "depends": ["libc6 (>= 2.39)", "curl"],
-                "recommends": ["gstreamer1.0-pipewire", "gstreamer1.0-pulseaudio", "gstreamer1.0-plugins-good"],
+                "recommends": ["gstreamer1.0-pipewire", "gstreamer1.0-pulseaudio", "gstreamer1.0-plugins-good", "gstreamer1.0-plugins-bad", "gstreamer1.0-libav"],
                 "desktopTemplate": "main.desktop",
                 "postRemoveScript": "linux/after-remove.sh",
                 "files": {
@@ -41,7 +41,7 @@
             },
             "rpm": {
                 "depends": ["libc.so.6(GLIBC_2.39)(64bit)", "curl"],
-                "recommends": ["pipewire-gstreamer", "gstreamer1-plugins-good"],
+                "recommends": ["pipewire-gstreamer", "gstreamer1-plugins-good", "gstreamer1-plugins-bad-free", "gstreamer1-plugin-openh264"],
                 "desktopTemplate": "main.desktop",
                 "postRemoveScript": "linux/after-remove.sh",
                 "files": {

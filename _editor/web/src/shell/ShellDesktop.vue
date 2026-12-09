@@ -127,12 +127,14 @@ const connects = useHeldDoor(`capabilities.list`);
 const isNavActive = (to: string): boolean => routeShows(route, to);
 
 // Opens the seeded starter site on a box's very first landing (browsersSurface.ts's once-only flag), waiting
-// for /panels to actually name it rather than a timer. Desktop only: a phone has one surface to give up.
+// for /panels to actually name it rather than a timer. Desktop only: a phone has one surface to give up. Only while the
+// starter's are the box's only panels: the flag is this browser's, so a sandbox long in use, opened on a new screen
+// (Intentic OS's app), had the starter site pinned and brought to front in its Browsers view (2026-12-09).
 watch(
     panels,
     (list) => {
         // Only from the landing route: a reader who opened a different link asked to be there.
-        if (isPage(route, `workspace`) && list.some((panel) => panel.repo === STARTER_REPO)) {
+        if (isPage(route, `workspace`) && list.length > 0 && list.every((panel) => panel.repo === STARTER_REPO)) {
             openPreviewOnFirstVisit(router, appTargetId(STARTER_REPO, STARTER_APP));
         }
     },

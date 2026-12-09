@@ -172,3 +172,21 @@ describe(`dragging a tab along its window's run`, () => {
         expect(tabOf(host, `p1`).style.transform).toBe(``);
     });
 });
+
+describe(`the new-tab pair`, () => {
+    test(`has the launcher's chevron beside the + unless the caller says a web tab is all there is to open`, async () => {
+        const counts: number[] = [];
+        for (const launcher of [true, false]) {
+            const host = document.createElement(`div`);
+            document.body.append(host);
+            const app = createApp({ render: () => h(LiveTabStrip, { tabs: [tab(`p1`)], activeId: `p1`, launcher }) });
+            app.use(PrimeVue);
+            app.directive(`tooltip`, {});
+            app.mount(host);
+            mounted.push(app);
+            await settle();
+            counts.push(host.querySelectorAll(`button[aria-haspopup="menu"]`).length);
+        }
+        expect(counts).toEqual([1, 0]);
+    });
+});

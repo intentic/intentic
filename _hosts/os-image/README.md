@@ -123,6 +123,15 @@ flowchart LR
   Xwayland: a web link out of the app opens as a new tab in the browser of the sandbox kept in the dock, else on a card
   of the app's own, and signing in on this screen is by emailed code, since Google refuses to sign in inside an embedded webview. Chromium was 440 MB of the 1.5 GB the desktop added. A
   sandbox may still show a browser of its own, from its own image.
+- **The screen fetches its H.264 decoder.** A sandbox's browser reaches the app as H.264, which WebKitGTK decodes
+  through GStreamer's openh264 plugin, and that needs Cisco's OpenH264 library. Cisco's licence covers a copy each
+  machine downloads from Cisco, not one passed on in an image, so the image carries Fedora's stub (`noopenh264`, which
+  decodes nothing) and installs with Fedora's openh264 repository off. `intentic-openh264.timer` runs
+  `/usr/libexec/intentic-os/openh264` 30 s after each boot and daily: it downloads the newest `openh264` package from
+  that repository (Cisco serves it), checks it against Fedora's key alone, and puts its library in
+  `/var/lib/intentic-os/openh264`, which the session puts first on `LD_LIBRARY_PATH`; offline, it tries again every
+  10 minutes. The library is looked up when a process first decodes, so one fetched after login counts without a
+  restart. Until 2026-12-09 the image had no H.264 decoder at all and the browser pane could only say so.
 - **The app draws the bar; swaybar is its fallback.** The page draws the sandboxes, the day, this computer's state, and
   the apps of the sandbox the owner pins at its right end (docs/architecture/os.md, "The screen"), and the app hides swaybar (`bar mode invisible`) once the page
   drawing the bar says hello. `kiosk-app` runs `swaymsg bar mode dock` whenever the app exits, so a crashed app leaves swaybar on screen. swaybar

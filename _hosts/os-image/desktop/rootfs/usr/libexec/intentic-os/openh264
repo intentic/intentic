@@ -1,0 +1,35 @@
+#!/bin/sh
+# Fetches Cisco's OpenH264 onto this machine: the H.264 decoder the app's web engine shows a sandbox's browser through
+# (WebKitGTK's WebCodecs, by GStreamer's openh264 plugin). intentic-openh264.service says why the image carries only a
+# stub of it. The package comes from Fedora's openh264 repository, which Cisco serves, and must carry Fedora's signature
+# before its library goes to /var/lib/intentic-os/openh264, which the session puts ahead of the stub (session). Nothing
+# is fetched while the newest build the repository offers is here already.
+set -eu
+dir=/var/lib/intentic-os/openh264
+repo=fedora-cisco-openh264
+arch=$(uname -m)
+want=$(dnf -q repoquery --repo="$repo" --arch="$arch" --latest-limit=1 --qf '%{evr}\n' openh264 | tail -n 1)
+if [ -z "$want" ]; then
+    echo "openh264: $repo offers no openh264 for $arch" >&2
+    exit 1
+fi
+if [ -f "$dir/libopenh264.so.8" ] && [ "$(cat "$dir/version" 2>/dev/null || true)" = "$want" ]; then
+    exit 0
+fi
+work=$(mktemp -d)
+trap 'rm -rf "$work"' EXIT
+dnf -q download --repo="$repo" --arch="$arch" --destdir="$work" "openh264-$want"
+package=$(find "$work" -maxdepth 1 -name 'openh264-*.rpm' | head -n 1)
+# Checked against Fedora's key alone, in a keyring of its own: whatever else the system's rpm trusts is not asked.
+rpmkeys --dbpath "$work/keys" --import "/etc/pki/rpm-gpg/RPM-GPG-KEY-fedora-$(rpm -E %fedora)-$arch"
+rpmkeys --dbpath "$work/keys" --checksig "$package" >/dev/null
+mkdir "$work/root"
+rpm2archive -n - <"$package" | tar -x -C "$work/root" ./usr/lib64/libopenh264.so.8 './usr/lib64/libopenh264.so.*.*'
+mkdir -p "$dir"
+# Copied whole beside the one in use and renamed over it, so a process loading it never reads half a library.
+cp -L "$work/root/usr/lib64/libopenh264.so.8" "$dir/.libopenh264.so.8.new"
+chmod 0644 "$dir/.libopenh264.so.8.new"
+chcon -t lib_t "$dir/.libopenh264.so.8.new" 2>/dev/null || true
+mv -f "$dir/.libopenh264.so.8.new" "$dir/libopenh264.so.8"
+printf '%s\n' "$want" >"$dir/version"
+echo "openh264: $want from $repo"

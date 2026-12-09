@@ -6,11 +6,11 @@
 <script setup lang="ts">
 import { Button, EmptyState, useDevice } from "@intentic/ui";
 import { useT } from "@intentic/ui/i18n";
-import { useTemplateRef, watch } from "vue";
+import { onUnmounted, useTemplateRef, watch } from "vue";
 import { useRoute, useRouter } from "vue-router";
 import { isPage } from "../../lib/routes/links";
-import { browsersFront, markBrowsersOpened, requestDefaultPreview, showTab } from "../../workbench/browsers/browsersSurface";
-import { browsersPath, parseTabKey, tabKey } from "../../workbench/browsers/browsersPaths";
+import { browsersFront, browsersPersonal, markBrowsersOpened, requestDefaultPreview, showTab } from "../../workbench/browsers/browsersSurface";
+import { browsersPath, parseTabKey, tabKey, WEB_FRONT, YOUR_BROWSER_KEY } from "../../workbench/browsers/browsersPaths";
 import { useBrowsersFloating } from "../../workbench/browsers/browsersFloating";
 import LiveBrowser from "./LiveBrowser.vue";
 import { browsersSlot, publishSlot } from "../../workbench/window/panelSlots";
@@ -35,10 +35,16 @@ const routeKey = (): string => {
 };
 
 // Arriving: a named tab comes to front; a bare /browsers keeps whatever was in front and says so in the URL; `?preview`
-// (the old /preview address, the palette) asks the view for the app most worth seeing.
+// (the old /preview address, the palette) asks the view for the app most worth seeing; `/browsers/yours` (Intentic OS's
+// bar) draws the person's own browser alone, on their own window, whatever tab the full view had in front.
 watch(
     () => [routeKey(), route.query[`preview`] !== undefined] as const,
     ([key, wantsPreview]) => {
+        browsersPersonal.value = key === YOUR_BROWSER_KEY && !wantsPreview;
+        if (browsersPersonal.value) {
+            showTab(WEB_FRONT);
+            return;
+        }
         if (wantsPreview) {
             requestDefaultPreview();
             void router.replace(browsersPath(browsersFront.value));
@@ -53,11 +59,20 @@ watch(
     { immediate: true },
 );
 
-// Picking a tab rewrites the address in place: a tab is a look, not a step the back button should walk through.
+// Picking a tab rewrites the address in place: a tab is a look, not a step the back button should walk through. The
+// person's own browser stays at its address while its own tabs change; a pin brought to front leaves it for the full view.
 watch(browsersFront, (tab) => {
+    if (browsersPersonal.value && tab.kind === `web`) {
+        return;
+    }
     if (isPage(route, `browsers`) && tabKey(tab) !== routeKey()) {
         void router.replace(browsersPath(tab));
     }
+});
+
+// Off this page the view is the full one again: beside the section, or in a window of its own, nothing asked otherwise.
+onUnmounted(() => {
+    browsersPersonal.value = false;
 });
 
 const slot = useTemplateRef(`slot`);

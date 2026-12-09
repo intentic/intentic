@@ -1,0 +1,16 @@
+# The app's web engine (WebKitGTK) decodes a sandbox's browser, an H.264 stream, through GStreamer's openh264 plugin,
+# and that plugin needs Cisco's OpenH264 library. Cisco's licence covers a copy each machine downloads from Cisco, not
+# one passed on, so the image carries Fedora's stub of it (noopenh264, which decodes nothing) and this fetches the real
+# one from Fedora's openh264 repository, which Cisco serves, as Fedora Workstation does after an install. It retries
+# while offline; the timer looks for a newer build once a day.
+[Unit]
+Description=Fetch Cisco's OpenH264 for the screen's video
+Wants=network-online.target
+After=network-online.target
+StartLimitIntervalSec=0
+
+[Service]
+Type=oneshot
+ExecStart=/usr/libexec/intentic-os/openh264
+Restart=on-failure
+RestartSec=10min

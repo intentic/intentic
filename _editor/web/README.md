@@ -713,6 +713,13 @@ flowchart LR
   (`features/browsers/activePage.ts`). The tab in front is the window's word for every viewer: a picked tab is brought
   in front for all of them, and the pick lasts only until the window says so, after which an agent switching tabs moves
   the strip with the picture.
+  `/browsers/yours` draws the same view as the person's own browser alone (`browsersPersonal`, what Intentic OS's bar
+  opens a sandbox's browser at): their own window's tabs and the + with no launcher, no pins, and the agents' windows as
+  one chip at the strip's end that opens the full view on them (`features/browsers/StripWindows.vue`).
+  _2026-12-09: the owner found the browsers agents run and the one meant for them "mixed up and presented in one view";
+  the bar had opened a bare `/browsers`, which brought back whatever tab was in front, the starter site the editor pins
+  on a first visit among them. Split by who the browser is for rather than by redrawing the full view, which stays the
+  place to watch everything live in a sandbox._
   The address bar (`features/browsers/Omnibox.vue`, and the start page's box, its twin) ranks its suggestions here on
   every keystroke, from what the editor already holds: the profile's history (fetched whole once, then only what
   changed since, `omnibox/useBrowsingHistory.ts`), the open tabs, past searches and the engine's own suggestions, which

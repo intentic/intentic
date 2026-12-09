@@ -4,6 +4,10 @@ export XDG_SESSION_TYPE=wayland
 export XDG_CURRENT_DESKTOP=sway
 export MOZ_ENABLE_WAYLAND=1
 export INTENTIC_KIOSK=1
+# Cisco's OpenH264 once intentic-openh264.service has fetched it, ahead of the image's stub, so the app's web engine can
+# decode a sandbox's browser. Read when a process first decodes, so a library fetched after login still counts; while
+# the folder is empty the stub answers and the browser says it cannot decode.
+export LD_LIBRARY_PATH=/var/lib/intentic-os/openh264${LD_LIBRARY_PATH:+:$LD_LIBRARY_PATH}
 # NVIDIA's own driver, on the NVIDIA image once it holds a card (Containerfile.nvidia; on nouveau, its fallback, none of
 # this applies). sway refuses to start on nvidia-drm without --unsupported-gpu, which would leave no session at all.
 # WebKitGTK's DMA-BUF renderer has drawn blank windows on NVIDIA's driver, so the app draws without it there: a

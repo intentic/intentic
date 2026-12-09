@@ -106,6 +106,10 @@ if [ "$(on_box 'jq -r .edition /usr/lib/intentic-os/release.json')" = desktop ];
         'grep -qw preempt=full /proc/cmdline &&
          { grep -q "(full)" /sys/kernel/debug/sched/preempt 2>/dev/null ||
            journalctl -k -b --no-pager | grep -q "Dynamic Preempt: full"; }'
+    # The app's web engine decodes a sandbox's browser with Cisco's OpenH264, which each machine fetches for itself
+    # (intentic-openh264.service); started here too, so a box checked before its timer fired still answers.
+    check "the screen has Cisco's OpenH264 for a sandbox's browser" on_box \
+        'systemctl start intentic-openh264.service && [ -s /var/lib/intentic-os/openh264/libopenh264.so.8 ]'
 else
     check "the server's kernel keeps its default preemption" on_box '! grep -q "preempt=" /proc/cmdline'
 fi

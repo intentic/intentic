@@ -1437,6 +1437,8 @@
             "stay": "Stay",
             "othersWaiting": "{count} other window waiting for you | {count} other windows waiting for you",
             "pageCount": "{count} tab | {count} tabs",
+            "agentsWindows": "{count} agent's browser | {count} agents' browsers",
+            "agentsWindowsNote": "Opens them in Browsers",
             "switchWindow": "Switch window",
             "connectionSecure": "Connection is secure",
             "connectionNotSecure": "Not secure",

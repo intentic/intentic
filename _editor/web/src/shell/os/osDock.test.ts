@@ -1,7 +1,7 @@
 import type { ScreenApp } from "@intentic/sandbox-contract/schemas/screen-apps";
 import { desktopRosterLink } from "../../app/environments/desktopRoster";
 import { dockedSandbox, dockSandbox, justDocked, undockSandbox } from "../../models/home/dockedSandbox";
-import { ADD_BROWSER_BRIEF, dockAppsOf, dockBrowserOf, dockPlaceOf, dockViewsOf, overDock, streamedPage } from "./osDock";
+import { ADD_BROWSER_BRIEF, dockAppsOf, dockBrowserOf, dockPlaceOf, dockViewsOf, overDock, STREAMED_PAGE } from "./osDock";
 import { opensCard, thisComputerLink } from "./osShell";
 
 /* The dock's own rules: where its sandbox runs, the order of its apps, where a carried sandbox lands, the pick kept, and
@@ -48,12 +48,10 @@ describe(`dockBrowserOf`, () => {
     });
 });
 
-describe(`streamedPage`, () => {
-    it(`opens the window a tab opened in, and the view's own pick for none or a name the app would refuse`, () => {
-        expect(streamedPage(`browser-own`)).toBe(`browsers/browser-own`);
-        expect(streamedPage(undefined)).toBe(`browsers`);
-        expect(streamedPage(`rog~browser-own`)).toBe(`browsers`);
-        expect(streamedPage(`../x`)).toBe(`browsers`);
+describe(`STREAMED_PAGE`, () => {
+    it(`opens the person's own browser alone, a page path the app takes (one to four view keys)`, () => {
+        expect(STREAMED_PAGE).toBe(`browsers/yours`);
+        expect(STREAMED_PAGE.split(`/`).every((segment) => /^[A-Za-z0-9][A-Za-z0-9._-]{0,99}$/u.test(segment))).toBe(true);
     });
 });
 

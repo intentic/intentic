@@ -1437,6 +1437,8 @@
             "stay": "Quedarse",
             "othersWaiting": "{count} ventana más te espera | {count} ventanas más te esperan",
             "pageCount": "{count} pestaña | {count} pestañas",
+            "agentsWindows": "{count} navegador de un agente | {count} navegadores de agentes",
+            "agentsWindowsNote": "Los abre en Navegadores",
             "switchWindow": "Cambiar de ventana",
             "connectionSecure": "La conexión es segura",
             "connectionNotSecure": "No es seguro",

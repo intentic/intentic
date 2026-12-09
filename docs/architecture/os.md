@@ -279,8 +279,9 @@ Its apps depend on where the sandbox runs:
   owner approves. A browser installed by hand was the other way, and the environment skill forbids it.
 - Anywhere else (on the platform, on another machine): no apps, since they would open on the screen of the computer it
   runs on, and the bar says "On another computer" in words beside its rail's tiles. Its browser stays a press away: the
-  person's own window of its Chromium (the Browsers view's "Your browser"), drawn as a live picture on its Browsers page
-  in its Space (`osDock.ts` `dockBrowserOf`, `openStreamed`). Before this (2026-12-08) such a sandbox showed its mark and
+  person's own window of its Chromium, drawn as a live picture in its Space on the page that shows that window alone
+  (`/browsers/yours`: no live apps, desktop or agents' windows, which are one chip away; `osDock.ts` `dockBrowserOf`,
+  `openStreamed`). Until 2026-12-09 it opened the full Browsers view, on whatever tab was in front there. Before this (2026-12-08) such a sandbox showed its mark and
   tiles alone, the reason in a tooltip, and the owner, with their own sandbox on another computer, found "no browser
   icon nor ability to install browser". An app from before opens only agents and app pages in a Space, so it gets the
   words and no browser.

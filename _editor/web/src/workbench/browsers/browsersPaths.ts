@@ -70,3 +70,8 @@ const browsersLink = (tab: LiveTab = WEB_FRONT): PageLink<`browsers`> => {
 
 // The address of a tab, in the frame and the sandbox the reader is in.
 export const browsersPath = (tab: LiveTab = WEB_FRONT): string => here(browsersLink(tab));
+
+// The person's own browser alone (browsersSurface.ts `browsersPersonal`): what Intentic OS's bar opens a sandbox's
+// browser at. Not a tab but a way of drawing the view, so it is a route of its own rather than a key parseTabKey reads;
+// a session is always `browser-…`, so no window is ever called this.
+export const YOUR_BROWSER_KEY = `yours`;

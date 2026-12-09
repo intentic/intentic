@@ -553,7 +553,10 @@ flowchart LR
   request answered the moment the window came up, and after the × the track stayed live and the audio kept arriving.
   WebView2 leaves the page visible in a hidden window (`webview_sync.rs`), so Windows has no such wait. The deb and rpm
   recommend the GStreamer plugins WebKitGTK records the microphone through (PipeWire's, PulseAudio's, plugins-good), as
-  recommends rather than depends, since a desktop without them only loses the wake word.
+  recommends rather than depends, since a desktop without them only loses the wake word. They also recommend what
+  WebKitGTK decodes a sandbox's browser with, an H.264 stream: the bad plugins' `h264parse`, without which WebKitGTK
+  calls H.264 unsupported, and a decoder (FFmpeg's on Debian and Ubuntu, the openh264 plugin on Fedora, whose Cisco
+  library Fedora Workstation installs). Without them the browser pane says it cannot decode the stream.
 
   "Start Intentic at login" in the tray (`autostart.rs`) is off until ticked. On Windows it is the `HKCU\…\Run` value
   `Intentic`, which the uninstaller takes away; on Linux an XDG autostart entry,

@@ -12,6 +12,7 @@ import { swallowClick } from "../../lib/swallowClick";
 import { startAgent } from "../../models/fleet/agentActions";
 import { dockedSandbox, dockSandbox } from "../../models/home/dockedSandbox";
 import { switchableSandboxes } from "../../models/sandbox/live/roster";
+import { YOUR_BROWSER_KEY } from "../../workbench/browsers/browsersPaths";
 import { type RailTile, railKey } from "../rail/railMemory";
 import { type LauncherApp, type LauncherReading, type LauncherSandbox, mayLaunch, useOsLauncher } from "./osLauncher";
 import { openSandboxSpace, opensPages, type SandboxSpot, sandboxSpotQuery } from "./osShell";
@@ -72,13 +73,11 @@ export const dockBrowserOf = (place: DockPlace | undefined, browser: string | nu
     return place === `here` && browser === null ? `add` : undefined;
 };
 
-// A window's name as the app takes one page segment (its setup_link.rs `is_view_key`).
-const VIEW_KEY = /^[A-Za-z0-9][A-Za-z0-9._-]{0,99}$/u;
-
-/** The Browsers page a sandbox's Space opens at: that window when one is named and the app can be asked for it, else
- *  the view's own pick (the window asking for help, else the person's own, else the start page). Pure. */
-export const streamedPage = (window: string | undefined): string =>
-    window !== undefined && VIEW_KEY.test(window) ? `browsers/${window}` : `browsers`;
+/** The Browsers page a sandbox's Space opens its browser at: the person's own browser alone (`/browsers/yours`,
+ *  BrowsersArea.vue), on their own window, which holds the tab a link just opened. It was `browsers`, or that window by
+ *  name, until 2026-12-09: a bare `browsers` opened on whatever tab the full view had in front, a live app the editor
+ *  pinned on a first visit among them, and drew the agents' windows on the same strip as the person's own. */
+export const STREAMED_PAGE = `browsers/${YOUR_BROWSER_KEY}`;
 
 /** The agent's brief behind Add a browser: the image's pack, which the owner approves, never a browser of its own
  *  installing. The brief is the agent's prompt, so it stays English whatever the reader's language. */
@@ -328,8 +327,10 @@ function useDockBrowser(
             return undefined;
         }
         return async (url?: string): Promise<void> => {
-            const window = url === undefined ? undefined : (await calls.openOwnTab(id, url)).name;
-            openSandboxSpace(id, { page: streamedPage(window) });
+            if (url !== undefined) {
+                await calls.openOwnTab(id, url);
+            }
+            openSandboxSpace(id, { page: STREAMED_PAGE });
         };
     });
     const addBrowser = (): void => {

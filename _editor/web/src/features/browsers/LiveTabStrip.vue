@@ -17,11 +17,18 @@ import { slotAt } from "../../components/sortable/sortableDrag";
 import { swallowClick } from "../../lib/swallowClick";
 import { runOf, stripItems, type StripGroup, type StripTab } from "./stripTab";
 
-const { tabs, activeId, menuOf } = defineProps<{
+const {
+    tabs,
+    activeId,
+    menuOf,
+    launcher = true,
+} = defineProps<{
     tabs: readonly StripTab[];
     activeId: string | undefined;
     // A tab's own menu, read when it is right-clicked; none for a tab that has nothing to offer.
     menuOf?: ((tab: StripTab) => MenuItem[]) | undefined;
+    // The launcher's chevron beside the +; none where a web tab is all there is to open (the person's own browser).
+    launcher?: boolean;
 }>();
 
 // `quickOpen` is a web tab straight away, what a browser's + and a double-click on its strip both do; `open` is the
@@ -390,6 +397,7 @@ const carrying = (id: string): boolean => carry.value?.ids !== undefined && carr
             <Icon name="plus" class="text-xs" />
         </button>
         <button
+            v-if="launcher"
             type="button"
             :class="ui.iconButton({ size: coarse ? `lg` : `xs`, round: true }, coarse ? `self-center` : `-ml-1 self-center`)"
             aria-haspopup="menu"

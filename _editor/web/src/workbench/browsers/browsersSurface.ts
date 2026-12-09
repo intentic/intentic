@@ -82,11 +82,17 @@ const front = computed<LiveTab>({
 // Asked for "the live app" without naming one (the palette, the status bar's chip): the view picks the app most worth
 // seeing once it knows which apps there are, since only it reads that list.
 const wantsPreview = sandboxRef(() => false);
+// Drawn as the person's own browser alone (2026-12-09, the owner: the browsers agents run and the one meant for them
+// were "mixed up and presented in one view" on Intentic OS, whose bar opened the view on a live app's tab). Their own
+// window's tabs and nothing else: no live apps, no desktop, no agent's window, which are a press away on the full
+// view. Set by the route (BrowsersArea.vue, `/browsers/yours`), never beside the section.
+const personal = sandboxRef(() => false);
 
 export const browsersOpened = opened;
 export const browsersPinned = pinned;
 export const browsersFront = front;
 export const browsersWantPreview = wantsPreview;
+export const browsersPersonal = personal;
 
 // What each tab is called, by key, as the view itself names them (it alone reads the apps, windows and pages): what a
 // side tab standing for one says, since a side tab's words are a lookup, never a fetch. A web window's key names its page

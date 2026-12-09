@@ -25,13 +25,20 @@ FROM ${BASE}
 #   firmware for the screen and the speakers: AMD's and Intel's GPUs, Intel's audio DSP (the server edition carries
 #     the network's); not NVIDIA's 100 MB of GSP firmware, as this image has no NVIDIA driver to speak of
 #   an English spelling dictionary for WebKitGTK's spellcheck in the app's text fields
+#   H.264 decoding for a sandbox's browser, which streams as H.264 and which WebKitGTK decodes through GStreamer:
+#     the openh264 plugin, GStreamer's bad plugins for the h264parse WebKitGTK puts before it (19 MB with their
+#     libraries, Vulkan's loader among them; without it WebKitGTK calls H.264 unsupported), and noopenh264, Fedora's
+#     stub of Cisco's library. Cisco's licence covers only a copy each machine fetches itself, so the image never carries
+#     the real one: Fedora's openh264 repository is off for this install, and intentic-openh264.service fetches it on the
+#     machine (measured 2026-12-09 in Fedora 44's WebKitGTK 2.54: 30 of 30 frames once fetched, a decode error on the stub)
 # The rpm is BIND-mounted, not COPY'd: a COPY committed it as a 62 MB layer of its own that the RUN then deleted, so
 # every pull of this image carried the app twice. No `dnf clean all` either: it emptied the cache mount keepcache=1
 # exists to fill, and a mount is never committed, so it saved the image nothing. The transaction's history and
 # ldconfig's cache go, as in the server edition (Containerfile says why).
 RUN --mount=type=bind,source=desktop/rpm,target=/tmp/intentic-rpm \
     --mount=type=cache,target=/var/cache/libdnf5,sharing=locked \
-    dnf -y --setopt=keepcache=1 --setopt=install_weak_deps=False --setopt=tsflags=nodocs install \
+    dnf -y --setopt=keepcache=1 --setopt=install_weak_deps=False --setopt=tsflags=nodocs \
+        --disablerepo=fedora-cisco-openh264 install \
         sway sway-config-upstream swaybg swayidle swaylock greetd greetd-selinux mako \
         grim xdg-desktop-portal-wlr \
         google-noto-sans-vf-fonts google-noto-emoji-fonts \
@@ -40,6 +47,7 @@ RUN --mount=type=bind,source=desktop/rpm,target=/tmp/intentic-rpm \
         pipewire-utils \
         amd-gpu-firmware intel-gpu-firmware intel-audio-firmware \
         hunspell-en-US \
+        gstreamer1-plugin-openh264 gstreamer1-plugins-bad-free noopenh264 \
         /tmp/intentic-rpm/*.rpm \
     && rm -rf /var/log/dnf5.log* /var/lib/dnf /run/dnf /run/selinux-policy \
         /var/cache/ldconfig /usr/lib/sysimage/libdnf5/transaction_history.sqlite*
@@ -58,7 +66,7 @@ RUN --mount=type=bind,source=desktop/rootfs,target=/tmp/rootfs \
     rm /usr/lib/systemd/system/intentic-pair.service.d/50-console.conf \
     && chmod 0755 /usr/libexec/intentic-os/* \
     && visudo -cf /etc/sudoers.d/intentic-os \
-    && systemctl enable greetd.service intentic-lock-migrate.service \
+    && systemctl enable greetd.service intentic-lock-migrate.service intentic-openh264.timer \
     && systemctl set-default graphical.target \
     && printf '{"name":"Intentic OS","edition":"desktop","version":"%s","channel":"%s","repository":"%s"}\n' \
         "$VERSION" "$CHANNEL" "$REPOSITORY" > /usr/lib/intentic-os/release.json \

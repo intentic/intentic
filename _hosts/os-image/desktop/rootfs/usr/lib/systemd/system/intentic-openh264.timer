@@ -1,0 +1,10 @@
+[Unit]
+Description=Fetch Cisco's OpenH264 at boot and look for a newer build daily
+
+[Timer]
+OnBootSec=30s
+OnUnitActiveSec=1d
+Persistent=true
+
+[Install]
+WantedBy=timers.target
