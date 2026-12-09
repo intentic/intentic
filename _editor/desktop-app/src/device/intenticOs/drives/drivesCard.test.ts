@@ -1,6 +1,6 @@
-import type { OsDriveImportEnd } from "../../osSettings";
+import type { OsDriveImportEnd } from "../../../osSettings";
 import { copyEndOf, copySaidOf, copyTargetsOf, driveNameOf, foldCopy, folderOf, folderRefused, placeOf, shareOf } from "./drivesCard";
-import { example, GOLDEN } from "./golden.testing";
+import { example, GOLDEN } from "../golden.testing";
 
 // The drives as the card reads them: what a person calls each, the sandboxes it can go into, the folder typed for it, a
 // copy's progress as every window hears it, where it went and how it ended. The drives are the contract's own example of
@@ -91,6 +91,14 @@ describe(`a copy`, () => {
         const going = { device: `/dev/sdb1`, sandbox: `photos`, bytes: 1, total: 4 };
         // A refused copy of another drive ends, and this one goes on.
         expect(foldCopy(going, { kind: `exit`, ...END, outcome: `busy`, ran: false })).toEqual(going);
+    });
+
+    it(`keeps the one folder or file this window asked for through the copy's progress, and drops it for another drive's`, () => {
+        const asked = { device: `/dev/mmcblk0p1`, sandbox: `work`, bytes: 0, total: 0, from: `DCIM/100CANON` };
+        const started = foldCopy(asked, { kind: `started`, device: `/dev/mmcblk0p1`, sandbox: `work` });
+        expect(started?.from).toBe(`DCIM/100CANON`);
+        expect(foldCopy(started, { kind: `progress`, device: `/dev/mmcblk0p1`, sandbox: `work`, bytes: 3, total: 9 })?.from).toBe(`DCIM/100CANON`);
+        expect(foldCopy(started, { kind: `started`, device: `/dev/sda1`, sandbox: `work` })?.from).toBeUndefined();
     });
 
     it(`ended says it was copied, did not fit, failed, or was refused; a stop says nothing`, () => {

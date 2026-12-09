@@ -1,15 +1,11 @@
 import { existsSync } from "node:fs";
-import { plural, sizeLabel } from "@intentic/base/format";
+import { plural } from "@intentic/base/format";
 import type { DeviceScopes } from "@intentic/sandbox-contract/schemas/capabilities";
 import {
-    IC_OS_DRIVE_NO_ROOM_EXIT,
     IC_OS_NO_SCREEN_EXIT,
     IC_OS_WIFI_PASSWORD_EXIT,
     icOsDisplayListArgs,
     icOsDisplaySetArgs,
-    icOsDriveEjectArgs,
-    icOsDriveImportArgs,
-    icOsDrivesListArgs,
     icOsKeyboardLayoutsArgs,
     icOsKeyboardSetArgs,
     icOsKeyboardStatusArgs,
@@ -23,16 +19,12 @@ import {
     icOsWifiListArgs,
     icOsWifiRadioArgs,
     INTENTIC_OS_RELEASE_PATH,
-    IntenticOsBlockDeviceSchema,
     type IntenticOsDisplayList,
     IntenticOsDisplayListSchema,
     type IntenticOsDisplayMode,
     IntenticOsDisplayModeSchema,
     IntenticOsDisplayNameSchema,
-    IntenticOsDriveImportSchema,
     type IntenticOsDrives,
-    IntenticOsDrivesSchema,
-    IntenticOsImportPathSchema,
     type IntenticOsKeyboardLayout,
     type IntenticOsKeyboardLayouts,
     IntenticOsKeyboardLayoutsSchema,
@@ -40,7 +32,6 @@ import {
     IntenticOsKeyboardStatusSchema,
     type IntenticOsNetworkStatus,
     IntenticOsNetworkStatusSchema,
-    IntenticOsSandboxSlugSchema,
     IntenticOsScaleSchema,
     type IntenticOsSoundOutputs,
     IntenticOsSoundOutputsSchema,
@@ -54,8 +45,9 @@ import {
 import { type McpTool, textResult, tool } from "@intentic/sandbox-contract/peer-mcp-server";
 import { z } from "zod";
 import { assertScope } from "../../policy.js";
-import { holdIcFlow, type IcRun } from "../sandboxes.js";
-import { answerOf, assertSeeing, notIntenticOs, OS_DEPS, type OsDeps, said } from "./os.js";
+import { answerOf, OS_DEPS, type OsDeps, said } from "./os.js";
+import { driveTools } from "./drives.js";
+import { answerJson, icOs, MANAGING, readOs, type Refusal, SEEING } from "./verb.js";
 
 // THE MACHINE'S OWN SETTINGS, on Intentic OS (2026-10-16): its network, its sound, its screens, its keyboard and the
 // drives a person plugs into it. Every setting a person can change at the machine (the Devices page, on its own screen) is a
@@ -65,60 +57,12 @@ import { answerOf, assertSeeing, notIntenticOs, OS_DEPS, type OsDeps, said } fro
 // WirePlumber, sway or udisks spoken here. A read takes either seeing switch; a change takes "Manage sandboxes on this
 // device", the switch that already says a sandbox may look after this box.
 
-// A read of what the machine has now: seconds on a machine that is well.
-const READ_DEADLINE_MS = 30_000;
 // The Wi-Fi list rescans first, which takes a few seconds, longer with many networks in reach.
 const SCAN_DEADLINE_MS = 60_000;
 // Joining a network: NetworkManager gives one 90 seconds to answer, then the machine asks it for an address.
 const JOIN_DEADLINE_MS = 2 * 60_000;
 // A change that applies at once: a volume, a screen's mode, a layout, a network forgotten, the radio.
 const CHANGE_DEADLINE_MS = 60_000;
-// Ejecting first writes out whatever the drive still has pending, which on a slow stick takes minutes.
-const EJECT_DEADLINE_MS = 5 * 60_000;
-// An import has none: a big drive takes many minutes, and like an OS update it is left to finish.
-
-// A verb's own exit code, said in words from what ic printed.
-interface Refusal {
-    readonly code: number;
-    readonly says: (output: string) => string;
-}
-
-interface IcAsk {
-    readonly args: string[];
-    readonly deadlineMs: number | undefined;
-    // Written to ic's stdin: a Wi-Fi password, the one secret any of these verbs takes.
-    readonly input?: string | undefined;
-    // What did not happen, for a failure ic has no exit code of its own for.
-    readonly failed: string;
-    readonly refusal?: Refusal;
-}
-
-// One `ic os` verb, already allowed. What went to ic's stdin is cut out of what comes back, so even an ic that echoed
-// it could not put it into an answer, the chat or the audit log's failure line.
-const icOs = async (deps: OsDeps, ask: IcAsk): Promise<IcRun> => {
-    const ran = await deps.ic(ask.args, { deadlineMs: ask.deadlineMs, input: ask.input });
-    const run = ask.input === undefined || ask.input === "" ? ran : { ...ran, output: ran.output.replaceAll(ask.input, "<the password>") };
-    notIntenticOs(run);
-    if (ask.refusal !== undefined && run.code === ask.refusal.code) {
-        throw new Error(ask.refusal.says(run.output));
-    }
-    if (run.code !== 0) {
-        throw new Error(`${ask.failed}\n\n${run.output}`);
-    }
-    return run;
-};
-
-// A read: either seeing switch, behind a deadline, ic's one line of JSON read as the contract's.
-const readOs = async <T>(
-    scopes: DeviceScopes,
-    deps: OsDeps,
-    ask: Omit<IcAsk, "deadlineMs"> & { readonly deadlineMs?: number },
-    schema: z.ZodType<T>,
-): Promise<T> => {
-    assertSeeing(scopes);
-    const run = await icOs(deps, { deadlineMs: READ_DEADLINE_MS, ...ask });
-    return answerOf(run.output, schema, ask.args.join(" "));
-};
 
 // What the reads answer with: ic's JSON as the contract reads it, passed on as JSON, as os_status is, since a model reads
 // keys as well as prose.
@@ -131,7 +75,7 @@ type Answer =
     | IntenticOsKeyboardStatus
     | IntenticOsKeyboardLayouts
     | IntenticOsDrives;
-const json = (answer: Answer): string => JSON.stringify(answer, undefined, 2);
+const json = (answer: Answer): string => answerJson(answer);
 
 const NO_SCREEN: Refusal = {
     code: IC_OS_NO_SCREEN_EXIT,
@@ -150,19 +94,6 @@ const wifiPassword = (ssid: string, given: boolean): Refusal => ({
         given
             ? `"${ssid}" did not accept that password, so this machine did not join it. ${PASSWORD_FROM}\n\n${output}`
             : `"${ssid}" needs a password this machine does not know, so it did not join it. ${PASSWORD_FROM}\n\n${output}`,
-});
-
-// ic's own sentence for a refusal: its last line that is not one of its JSON lines.
-const sentenceOf = (output: string): string =>
-    output
-        .split(/\r?\n/)
-        .map((line) => line.trim())
-        .findLast((line) => line !== "" && !line.startsWith("{")) ?? "";
-
-const noRoom = (device: string, sandbox: string): Refusal => ({
-    code: IC_OS_DRIVE_NO_ROOM_EXIT,
-    says: (output) =>
-        `There is not enough room in the sandbox "${sandbox}" for what is on ${device}, so nothing was copied. ${sentenceOf(output)}`.trim(),
 });
 
 export const networkStatus = async (scopes: DeviceScopes, deps: OsDeps = OS_DEPS): Promise<string> =>
@@ -375,55 +306,6 @@ export const keyboardSet = async (layout: string, variant: string | undefined, s
     return `${said(run, `The keyboard layout is ${named} now.`)}\n\nos_keyboard_status names it.`;
 };
 
-export const drivesList = async (scopes: DeviceScopes, deps: OsDeps = OS_DEPS): Promise<string> =>
-    json(
-        await readOs(
-            scopes,
-            deps,
-            { args: icOsDrivesListArgs(), failed: "ic could not list the drives plugged into this device." },
-            IntenticOsDrivesSchema,
-        ),
-    );
-
-export interface DriveImportAsk {
-    readonly device: string;
-    readonly sandbox: string;
-    // A folder inside the sandbox's /work; ic's own `/work/Imports/<label>-<date>` when unset.
-    readonly path?: string | undefined;
-}
-
-// A copy that can take many minutes: no deadline, and the sandbox it lands in is marked in flight for its whole length,
-// as any ic flow on a sandbox is, so no background round starts an update under it. ic prints a progress line every few
-// seconds and the result last; only the result is read.
-export const driveImport = async ({ device, sandbox, path }: DriveImportAsk, scopes: DeviceScopes, deps: OsDeps = OS_DEPS): Promise<string> => {
-    assertScope(scopes, "sandboxes");
-    const args = icOsDriveImportArgs(device, sandbox, path);
-    const release = holdIcFlow(sandbox, { moves: false });
-    let run: IcRun;
-    try {
-        run = await icOs(deps, {
-            args,
-            deadlineMs: undefined,
-            failed: `Nothing more was copied from ${device} into "${sandbox}".`,
-            refusal: noRoom(device, sandbox),
-        });
-    } finally {
-        release();
-    }
-    const copied = answerOf(run.output, IntenticOsDriveImportSchema, args.join(" "));
-    return `Copied ${plural(copied.files, "file")} (${sizeLabel(copied.bytes)}) from ${copied.device} into the sandbox "${copied.sandbox}", at ${copied.path}.\n\nThe drive is still plugged in: os_drive_eject before it is pulled out.`;
-};
-
-export const driveEject = async (device: string, scopes: DeviceScopes, deps: OsDeps = OS_DEPS): Promise<string> => {
-    assertScope(scopes, "sandboxes");
-    const run = await icOs(deps, {
-        args: icOsDriveEjectArgs(device),
-        deadlineMs: EJECT_DEADLINE_MS,
-        failed: `${device} could not be ejected. Do not pull it out yet.`,
-    });
-    return `${said(run, `Ejected ${device}.`)}\n\nIt can be pulled out now.`;
-};
-
 // A Wi-Fi password is one line, and reaches ic on stdin and nowhere else. A refusal of it names the rule broken, never
 // the value (zod's messages do not quote a string's input), and the audit log records only its length (mcp.ts).
 const WifiPasswordSchema = z
@@ -431,9 +313,6 @@ const WifiPasswordSchema = z
     .min(1)
     .max(128)
     .refine((password) => !/[\r\n]/.test(password), "a Wi-Fi password is one line");
-
-const SEEING = "Requires 'Run commands' or 'Manage sandboxes on this device'.";
-const MANAGING = "Requires the 'Manage sandboxes on this device' permission.";
 
 // The tools, in the voice of the OS tools beside them: what each reads or changes, what to call first, and, for the two
 // that can take this machine off its network, that the caller's own link goes with it. Grouped by what they change,
@@ -562,42 +441,11 @@ const SCREEN_TOOLS = (deps: OsDeps): McpTool<DeviceScopes>[] => [
     }),
 ];
 
-// USB drives and memory cards.
-const DRIVE_TOOLS = (deps: OsDeps): McpTool<DeviceScopes>[] => [
-    tool({
-        name: "os_drives_list",
-        description: `The removable drives plugged into this device (USB sticks and disks, memory cards), as JSON from its \`ic os drives list\`: each filesystem's \`device\` (what os_drive_import and os_drive_eject take), \`label\`, \`size\` in bytes, \`filesystem\`, where it is open (\`mountedAt\`, null while it is not), \`readOnly\`, \`model\` and \`kind\`. The machine's own disks are never listed. Changes nothing. ${SEEING}`,
-        effect: "read",
-        input: z.object({}),
-        run: async (_args, scopes) => textResult(await drivesList(scopes, deps)),
-    }),
-    tool({
-        name: "os_drive_import",
-        description: `Copy everything on a removable drive into a sandbox on this device, through its \`ic os drives import\`: it lands in that sandbox's /work/Imports/<label>-<date>, or in \`path\` inside its /work, and nothing on the drive is changed. A big drive takes many minutes, and the call returns when the copy is done, with how many files and bytes it copied and where. When it would not fit nothing is copied, and it says so. The sandbox is usually the one asking ("copy the stick into my sandbox"); confirm with the owner in chat before copying into any other. ${MANAGING}`,
-        effect: "write",
-        input: z.object({
-            device: IntenticOsBlockDeviceSchema.describe("The drive's device, from os_drives_list, like /dev/sdb1."),
-            sandbox: IntenticOsSandboxSlugSchema.describe("The slug of the sandbox to copy into, from list_sandboxes."),
-            path: IntenticOsImportPathSchema.optional().describe(
-                "A folder inside the sandbox's /work, like Photos/2026. Leave it out for /work/Imports/<label>-<date>.",
-            ),
-        }),
-        run: async ({ device, sandbox, path }, scopes) => textResult(await driveImport({ device, sandbox, path }, scopes, deps)),
-    }),
-    tool({
-        name: "os_drive_eject",
-        description: `Eject a removable drive so it can be pulled out safely, through this device's \`ic os drives eject\`: whatever is still being written to it is finished first, then it is closed. Confirm with the owner in chat first unless they asked for it: a program or a copy still reading from it loses it. ${MANAGING}`,
-        effect: "write",
-        input: z.object({ device: IntenticOsBlockDeviceSchema.describe("The drive's device, from os_drives_list, like /dev/sdb1.") }),
-        run: async ({ device }, scopes) => textResult(await driveEject(device, scopes, deps)),
-    }),
-];
-
 const SETTINGS_TOOLS = (deps: OsDeps): McpTool<DeviceScopes>[] => [
     ...NETWORK_TOOLS(deps),
     ...SOUND_TOOLS(deps),
     ...SCREEN_TOOLS(deps),
-    ...DRIVE_TOOLS(deps),
+    ...driveTools(deps),
 ];
 
 /** The settings tools, on a machine that is Intentic OS (its release.json exists) and nowhere else, like osTools. */

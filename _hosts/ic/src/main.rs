@@ -422,6 +422,18 @@ enum OsDrivesCommand {
         #[arg(long)]
         json: bool,
     },
+    /// One folder of a drive (its top, or --path), folders first, at most 5,000 entries. Opens the drive read-only when
+    /// it is not open and leaves it open; eject closes it
+    Files {
+        /// The drive, as `ic os drives list` names it (/dev/sdb1)
+        device: String,
+        /// A folder on the drive, from its top (DCIM/100CANON)
+        #[arg(long)]
+        path: Option<String>,
+        /// One line of JSON: {"device","mountedAt","path","entries":[{"name","kind","size","modified","hidden"}],"truncated"}
+        #[arg(long)]
+        json: bool,
+    },
     /// Copy what is on a drive into a sandbox's /work/Imports/<label>-<date>/ (or --path), opening it read-only first.
     /// Exit 6, with nothing copied, when it would not fit
     Import {
@@ -433,6 +445,10 @@ enum OsDrivesCommand {
         /// A folder inside the sandbox's /work to copy into instead (Photos/2026)
         #[arg(long)]
         path: Option<String>,
+        /// Copy only this folder or file on the drive, from its top (DCIM/100CANON), into the folder under its own name
+        /// (or <name>-2 when that is taken there)
+        #[arg(long)]
+        from: Option<String>,
         /// Progress as {"progress":{"bytes","total"}} lines, then the result as the last line of JSON
         #[arg(long)]
         json: bool,
@@ -2196,15 +2212,20 @@ fn run_os(command: OsCommand) -> util::Result<()> {
         },
         OsCommand::Drives(command) => match command {
             OsDrivesCommand::List { json } => os::drives::list(json),
+            OsDrivesCommand::Files { device, path, json } => {
+                os::drives::files(&device, path.as_deref(), json)
+            }
             OsDrivesCommand::Import {
                 device,
                 to,
                 path,
+                from,
                 json,
             } => os::drives::import(os::drives::Import {
                 device,
                 to,
                 path,
+                from,
                 json,
             }),
             OsDrivesCommand::Eject { device } => os::drives::eject(&device),
@@ -3167,9 +3188,23 @@ mod tests {
             OsCommand::Drives(OsDrivesCommand::List { json: true })
         ));
         assert!(matches!(
+            os(&["drives", "files", "/dev/sda1", "--json"]),
+            OsCommand::Drives(OsDrivesCommand::Files { device, path: None, json: true }) if device == "/dev/sda1"
+        ));
+        assert!(matches!(
+            os(&["drives", "files", "/dev/mmcblk0p1", "--path", "DCIM/100CANON"]),
+            OsCommand::Drives(OsDrivesCommand::Files { device, path: Some(path), json: false })
+                if device == "/dev/mmcblk0p1" && path == "DCIM/100CANON"
+        ));
+        assert!(matches!(
             os(&["drives", "import", "/dev/sda1", "--to", "work", "--path", "Photos/2026", "--json"]),
-            OsCommand::Drives(OsDrivesCommand::Import { device, to, path: Some(path), json: true })
+            OsCommand::Drives(OsDrivesCommand::Import { device, to, path: Some(path), from: None, json: true })
                 if device == "/dev/sda1" && to == "work" && path == "Photos/2026"
+        ));
+        assert!(matches!(
+            os(&["drives", "import", "/dev/mmcblk0p1", "--to", "work", "--from", "DCIM/100CANON", "--json"]),
+            OsCommand::Drives(OsDrivesCommand::Import { device, to, path: None, from: Some(from), json: true })
+                if device == "/dev/mmcblk0p1" && to == "work" && from == "DCIM/100CANON"
         ));
         assert!(matches!(
             os(&["drives", "eject", "/dev/sdb1"]),
@@ -3206,6 +3241,17 @@ mod tests {
             &["os", "display", "set"],
             &["os", "keyboard", "set"],
             &["os", "drives", "import", "/dev/sda1"],
+            &[
+                "os",
+                "drives",
+                "import",
+                "/dev/sda1",
+                "--to",
+                "work",
+                "--from",
+            ],
+            &["os", "drives", "files"],
+            &["os", "drives", "files", "/dev/sda1", "--path"],
             &["os", "drives", "eject"],
         ] {
             assert!(parse(refused).is_err(), "{refused:?} must be refused");

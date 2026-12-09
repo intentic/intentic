@@ -632,7 +632,7 @@
             "title": "USB drives and memory cards",
             "nothing": "Nothing plugged in",
             "count": "{count} drive plugged in | {count} drives plugged in",
-            "none": "Plug in a USB drive or a memory card to copy what's on it into a sandbox.",
+            "none": "Plug in a USB drive or a memory card to see what's on it, or copy it into a sandbox.",
             "kind": {
                 "usb": "USB drive",
                 "card": "Memory card",
@@ -673,6 +673,26 @@
                 "otherNamed": "Drive {name} plugged in",
                 "other": "Drive plugged in",
                 "body": "Choose where it goes"
+            },
+            "files": {
+                "show": "Show files",
+                "hide": "Hide files",
+                "where": "Where you are on {name}",
+                "up": "Parent folder",
+                "hidden": "Hidden files",
+                "count": "{count} item | {count} items",
+                "hiddenCount": "{count} hidden | {count} hidden",
+                "truncated": "only the first {count} are listed",
+                "readOnly": "read-only, nothing here changes the drive",
+                "empty": "This folder is empty.",
+                "opening": "Opening {name}…",
+                "couldNotRead": "“{name}” couldn't be read",
+                "link": "A link: it isn't followed or copied.",
+                "copyThis": "Copy “{name}” into a sandbox",
+                "copyInto": "Copy into…",
+                "copyFolder": "Copy this folder",
+                "copyOnly": "Copies “{name}” from {drive}, not the rest of it.",
+                "noRoom": "There isn't enough room in {sandbox} for “{name}”, so nothing was copied."
             }
         }
     },

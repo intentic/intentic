@@ -185,6 +185,7 @@ const COMMANDS: &[&str] = &[
     "os_drives_list",
     "os_drives_seen",
     "os_drive_words",
+    "os_drive_files",
     "os_drive_import",
     "os_drive_eject",
 ];

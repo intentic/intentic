@@ -334,14 +334,17 @@ flowchart LR
   the same card, and `ic os devices deny` and `status` stay the agent's. A hint for an agent that means well, not a
   boundary: "Run commands" already reaches what the machine's user can. The input tools already refuse
   Ctrl+Alt+Delete, the screen's attention key.
-- (2026-10-16) **Its settings**, on the same machines ([`tools/os/settings.ts`](src/device/tools/os/settings.ts)):
+- (2026-10-16) **Its settings**, on the same machines ([`tools/os/settings.ts`](src/device/tools/os/settings.ts), the
+  drives in [`tools/os/drives.ts`](src/device/tools/os/drives.ts), both calling ic through
+  [`tools/os/verb.ts`](src/device/tools/os/verb.ts)):
   every setting a person can change from This computer on the machine's own screen is a tool too, so the agent in the
   machine's own sandbox can join the guest Wi-Fi or copy a USB stick in. Each is one `ic os` verb, argv and JSON as
   the contract's (`icOsWifiConnectArgs`, `IntenticOsDrivesSchema`): `os_network_status`, `os_wifi_list`,
   `os_wifi_connect`, `os_wifi_forget`, `os_wifi_radio`; `os_sound_status`, `os_sound_set`, `os_sound_outputs`,
   `os_sound_output`; `os_display_list`, `os_display_set`; `os_keyboard_status`, `os_keyboard_layouts` (with a `search`
-  applied here, since ic lists every layout xkb knows), `os_keyboard_set`; `os_drives_list`, `os_drive_import` and
-  `os_drive_eject`. Reads are gated like the listing, every change behind `sandboxes`; reads and short changes have a
+  applied here, since ic lists every layout xkb knows), `os_keyboard_set`; `os_drives_list`, `os_drive_files` (one
+  folder of a drive, which ic opens read-only the first time), `os_drive_import` (everything on a drive, or with
+  `from` one folder or file on it) and `os_drive_eject`. Reads are gated like the listing, every change behind `sandboxes`; reads and short changes have a
   deadline, and an import, which takes minutes for a big drive, has none and holds the sandbox it copies into in
   flight, like any ic flow on it. ic's own exit codes are said in words: no screen on the server edition, a Wi-Fi
   network that needs its password, a drive that would not fit. A Wi-Fi password reaches ic on its stdin

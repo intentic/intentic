@@ -1,9 +1,9 @@
 import "@intentic/testing/dom";
 import { freshImport } from "@intentic/testing/bun";
 import { clearMocks, mockIPC } from "@tauri-apps/api/mocks";
-import type { OsDriveImportEnd, OsDrivesSeen } from "../../osSettings";
-import { registerDesktopCatalog } from "../../i18n";
-import { example, GOLDEN } from "./golden.testing";
+import type { OsDriveImportEnd, OsDrivesSeen } from "../../../osSettings";
+import { registerDesktopCatalog } from "../../../i18n";
+import { example, GOLDEN } from "../golden.testing";
 
 // The drives as a window holds them: the list from the app's watcher, a copy into a sandbox followed to its end whichever
 // window started it, an eject, the drives the reader has seen, and the words of the app's notification for a new drive
@@ -83,12 +83,12 @@ it(`starts once a window: follows the drives and every copy, reads the list, and
 it(`copies a drive into a sandbox, into a folder when one is named, and says how it ended`, async () => {
     const drives = await load();
     await drives.copyDrive(`/dev/sda1`, `work`);
-    expect(asked(`os_drive_import`)[0]?.args).toEqual({ device: `/dev/sda1`, sandbox: `work`, path: null });
+    expect(asked(`os_drive_import`)[0]?.args).toEqual({ device: `/dev/sda1`, sandbox: `work`, path: null, from: null });
     expect(drives.copying.value).toBeUndefined();
     expect(drives.copyEnd.value).toEqual(END);
 
     await drives.copyDrive(`/dev/sdb1`, `photos`, `Photos/2026`);
-    expect(asked(`os_drive_import`)[1]?.args).toEqual({ device: `/dev/sdb1`, sandbox: `photos`, path: `Photos/2026` });
+    expect(asked(`os_drive_import`)[1]?.args).toEqual({ device: `/dev/sdb1`, sandbox: `photos`, path: `Photos/2026`, from: null });
 
     importing = () => ({ ...END, outcome: `noRoom`, copied: null, code: 6, reason: `it needs 12.4 GB and the sandbox has 3.1 GB free` });
     await drives.copyDrive(`/dev/sdb1`, `work`);
@@ -101,6 +101,22 @@ it(`copies a drive into a sandbox, into a folder when one is named, and says how
     await drives.copyDrive(`/dev/sda1`, `work`);
     expect(drives.copyError.value).toContain(`/usr/bin/ic`);
     expect(drives.copying.value).toBeUndefined();
+});
+
+it(`copies only the folder or file asked for, and remembers which for the words of its end`, async () => {
+    const drives = await load();
+    let during: unknown;
+    importing = () => {
+        during = drives.copying.value;
+        return { ...END, copied: example(GOLDEN.driveImport, 1) };
+    };
+    await drives.copyDrive(`/dev/mmcblk0p1`, `work`, undefined, `DCIM/100CANON`);
+    expect(asked(`os_drive_import`)[0]?.args).toEqual({ device: `/dev/mmcblk0p1`, sandbox: `work`, path: null, from: `DCIM/100CANON` });
+    expect(during).toEqual({ device: `/dev/mmcblk0p1`, sandbox: `work`, bytes: 0, total: 0, from: `DCIM/100CANON` });
+    expect(drives.copyFrom.value).toBe(`DCIM/100CANON`);
+    expect(drives.copyEnd.value?.copied?.path).toBe(`/work/Imports/CANON_DC-2026-12-09/100CANON`);
+    drives.dismissCopy();
+    expect(drives.copyFrom.value).toBeUndefined();
 });
 
 it(`follows a copy another window started, and starts none of its own meanwhile`, async () => {

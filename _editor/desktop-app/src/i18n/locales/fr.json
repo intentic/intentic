@@ -632,7 +632,7 @@
             "title": "Clés USB et cartes mémoire",
             "nothing": "Rien de branché",
             "count": "{count} support branché | {count} supports branchés",
-            "none": "Branchez une clé USB ou une carte mémoire pour copier son contenu dans un sandbox.",
+            "none": "Branchez une clé USB ou une carte mémoire pour voir son contenu ou le copier dans un sandbox.",
             "kind": {
                 "usb": "Clé USB",
                 "card": "Carte mémoire",
@@ -673,6 +673,26 @@
                 "otherNamed": "Disque {name} branché",
                 "other": "Disque branché",
                 "body": "Choisissez où va son contenu"
+            },
+            "files": {
+                "show": "Afficher les fichiers",
+                "hide": "Masquer les fichiers",
+                "where": "Où vous êtes sur {name}",
+                "up": "Dossier parent",
+                "hidden": "Fichiers cachés",
+                "count": "{count} élément | {count} éléments",
+                "hiddenCount": "{count} masqué | {count} masqués",
+                "truncated": "seuls les {count} premiers sont affichés",
+                "readOnly": "en lecture seule, rien ici ne modifie le support",
+                "empty": "Ce dossier est vide.",
+                "opening": "Ouverture de {name}…",
+                "couldNotRead": "« {name} » n'a pas pu être lu",
+                "link": "Un lien : il n'est ni suivi ni copié.",
+                "copyThis": "Copier « {name} » dans un sandbox",
+                "copyInto": "Copier dans…",
+                "copyFolder": "Copier ce dossier",
+                "copyOnly": "Copie « {name} » depuis {drive}, pas le reste.",
+                "noRoom": "Il n'y a pas assez de place dans {sandbox} pour « {name} », donc rien n'a été copié."
             }
         }
     },

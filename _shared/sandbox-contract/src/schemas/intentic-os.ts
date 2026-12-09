@@ -1,4 +1,7 @@
 import { z } from "zod";
+import { IntenticOsBlockDeviceSchema, IntenticOsDrivePathSchema, IntenticOsImportPathSchema } from "./intentic-os-drives.js";
+
+export * from "./intentic-os-drives.js";
 
 // INTENTIC OS (2026-10-13): the immutable Linux that boots straight into Intentic (_hosts/README.md). Everything that changes
 // the OS goes through `ic os`, and everything that calls it reads ic's JSON rather than bootc's. This is that JSON as the
@@ -314,51 +317,11 @@ export type IntenticOsKeyboardLayout = z.infer<typeof IntenticOsKeyboardLayoutSc
 export const IntenticOsKeyboardLayoutsSchema = z.object({ layouts: z.array(IntenticOsKeyboardLayoutSchema) });
 export type IntenticOsKeyboardLayouts = z.infer<typeof IntenticOsKeyboardLayoutsSchema>;
 
-// What kind of removable drive: a USB stick or disk, or a memory card in a card reader.
-export const IntenticOsDriveKindSchema = z.enum(["usb", "card", "other"]);
-export type IntenticOsDriveKind = z.infer<typeof IntenticOsDriveKindSchema>;
-
-// One removable drive's filesystem (a partition, or the whole stick when it has none) as `ic os drives list --json`
-// says it: `device` is what the other drive verbs take, `label` the name it was given (null for none), `size` in bytes,
-// `filesystem` as Linux names it (`vfat`, `exfat`, `ntfs`, `ext4`), `mountedAt` where it is open (null while it is
-// not), `model` what the drive says it is. The machine's own disks are never listed.
-export const IntenticOsDriveSchema = z.object({
-    device: z.string(),
-    label: z.string().nullable(),
-    size: z.number().int().nonnegative(),
-    filesystem: z.string().nullable(),
-    mountedAt: z.string().nullable(),
-    readOnly: z.boolean(),
-    model: z.string().nullable(),
-    kind: IntenticOsDriveKindSchema,
-});
-export type IntenticOsDrive = z.infer<typeof IntenticOsDriveSchema>;
-export const IntenticOsDrivesSchema = z.object({ drives: z.array(IntenticOsDriveSchema) });
-export type IntenticOsDrives = z.infer<typeof IntenticOsDrivesSchema>;
-
-// `ic os drives import … --json` prints one of these every few seconds while it copies, then the result last.
-export const IntenticOsDriveImportProgressSchema = z.object({
-    progress: z.object({ bytes: z.number().int().nonnegative(), total: z.number().int().nonnegative() }),
-});
-export type IntenticOsDriveImportProgress = z.infer<typeof IntenticOsDriveImportProgressSchema>;
-
-// What was copied: from which drive, into which sandbox, the folder inside it (`/work/Imports/<label>-<date>`), and how
-// many bytes in how many files.
-export const IntenticOsDriveImportSchema = z.object({
-    device: z.string(),
-    sandbox: z.string(),
-    path: z.string(),
-    bytes: z.number().int().nonnegative(),
-    files: z.number().int().nonnegative(),
-});
-export type IntenticOsDriveImport = z.infer<typeof IntenticOsDriveImportSchema>;
-
 // The pieces a caller hands ic as positionals and flag values, checked here before they reach its command line: none may
 // begin with a hyphen (it would be a flag), and none is a path out of where it belongs. An SSID is anything a network
 // broadcasts, so it goes after `--` instead.
 const OUTPUT_NAME = /^[A-Za-z0-9][A-Za-z0-9_.-]{0,63}$/;
 const XKB_NAME = /^[A-Za-z0-9][A-Za-z0-9_+-]{0,63}$/;
-const BLOCK_DEVICE = /^\/dev\/[A-Za-z0-9][A-Za-z0-9._-]{0,63}$/;
 const SANDBOX_SLUG = /^[A-Za-z0-9][A-Za-z0-9_.-]{0,127}$/;
 
 // An SSID is at most 32 bytes, in whatever characters the network broadcasts.
@@ -368,20 +331,10 @@ export const IntenticOsSsidSchema = z
     .refine((ssid) => new TextEncoder().encode(ssid).length <= 32, "a Wi-Fi network's name, at most 32 bytes");
 export const IntenticOsDisplayNameSchema = z.string().regex(OUTPUT_NAME, "a screen's connector name, like HDMI-A-1");
 export const IntenticOsXkbNameSchema = z.string().regex(XKB_NAME, "an xkb layout or variant name, like de or nodeadkeys");
-export const IntenticOsBlockDeviceSchema = z.string().regex(BLOCK_DEVICE, "a drive's device, like /dev/sdb1");
 export const IntenticOsSandboxSlugSchema = z
     .string()
     .regex(SANDBOX_SLUG, "a sandbox's slug")
     .refine((slug) => !slug.includes(".."), "a sandbox's slug");
-// A folder inside the sandbox's /work: relative, no `..`, no leading slash or hyphen.
-export const IntenticOsImportPathSchema = z
-    .string()
-    .min(1)
-    .max(255)
-    .refine(
-        (path) => !path.startsWith("/") && !path.startsWith("-") && path.split("/").every((part) => part !== ".." && part !== "." && part !== ""),
-        "a folder inside the sandbox's /work, like Photos/2026",
-    );
 export const IntenticOsScaleSchema = z.number().min(0.5).max(4);
 
 // THE SANDBOXES THAT MAY DRAW ON THIS SCREEN (desktop edition, ic's os/screen.rs). `ic os screen status --json`: whether
@@ -544,7 +497,9 @@ export const icOsKeyboardSetArgs = (layout: string, variant?: string): string[] 
 ];
 
 export const icOsDrivesListArgs = (): string[] => ["os", "drives", "list", "--json"];
-export const icOsDriveImportArgs = (device: string, sandbox: string, path?: string): string[] => [
+/** Copy a drive into a sandbox: everything on it, or only the folder or file `from` names (from the drive's top); into
+ *  `path` inside the sandbox's /work, else a new folder in /work/Imports. */
+export const icOsDriveImportArgs = (device: string, sandbox: string, path?: string, from?: string): string[] => [
     "os",
     "drives",
     "import",
@@ -552,6 +507,16 @@ export const icOsDriveImportArgs = (device: string, sandbox: string, path?: stri
     "--to",
     IntenticOsSandboxSlugSchema.parse(sandbox),
     ...(path === undefined ? [] : ["--path", IntenticOsImportPathSchema.parse(path)]),
+    ...(from === undefined ? [] : ["--from", IntenticOsDrivePathSchema.parse(from)]),
+    "--json",
+];
+/** One folder of a drive: its top, or `path` inside it. */
+export const icOsDriveFilesArgs = (device: string, path?: string): string[] => [
+    "os",
+    "drives",
+    "files",
+    IntenticOsBlockDeviceSchema.parse(device),
+    ...(path === undefined ? [] : ["--path", IntenticOsDrivePathSchema.parse(path)]),
     "--json",
 ];
 export const icOsDriveEjectArgs = (device: string): string[] => ["os", "drives", "eject", IntenticOsBlockDeviceSchema.parse(device)];

@@ -2,6 +2,7 @@ import type {
     IntenticOsDisplayList,
     IntenticOsDisplayMode,
     IntenticOsDrive,
+    IntenticOsDriveFiles,
     IntenticOsDriveImport,
     IntenticOsKeyboardLayouts,
     IntenticOsKeyboardStatus,
@@ -125,9 +126,13 @@ export const OS_DRIVE_IMPORT_RUN = `os-drive-import`;
 export const osDrivesList = async (): Promise<OsDrivesSeen | null> => (await invoke<OsDrivesSeen | null>(`os_drives_list`)) ?? null;
 export const osDrivesSeen = (devices: readonly string[]): Promise<void> => invoke(`os_drives_seen`, { devices });
 export const osDriveWords = (words: OsDriveWords): Promise<void> => invoke(`os_drive_words`, { words });
-// As long as the copy takes, and every ending is an answer; rejects only when it never ran.
-export const osDriveImport = (device: string, sandbox: string, path?: string): Promise<OsDriveImportEnd> =>
-    invoke(`os_drive_import`, { device, sandbox, path: path ?? null });
+// As long as the copy takes, and every ending is an answer; rejects only when it never ran. `from` copies only that folder
+// or file on the drive (from its top), not all of it.
+export const osDriveImport = (device: string, sandbox: string, path?: string, from?: string): Promise<OsDriveImportEnd> =>
+    invoke(`os_drive_import`, { device, sandbox, path: path ?? null, from: from ?? null });
+/** One folder of a drive (`path` from its top; none for the top), opened read-only the first time. Rejects with ic's
+ *  words when it could not be read. */
+export const osDriveFiles = (device: string, path?: string): Promise<IntenticOsDriveFiles> => invoke(`os_drive_files`, { device, path: path ?? null });
 export const osDriveEject = (device: string): Promise<void> => invoke(`os_drive_eject`, { device });
 export const onOsDrives = (handler: (seen: OsDrivesSeen) => void): Promise<UnlistenFn> =>
     listen<OsDrivesSeen>(`desktop://os-drives`, (event) => handler(event.payload));

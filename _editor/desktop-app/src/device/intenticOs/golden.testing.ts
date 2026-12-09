@@ -3,6 +3,7 @@ import { join } from "node:path";
 import { repoRoot } from "@intentic/constants/node";
 import {
     IntenticOsDisplayListSchema,
+    IntenticOsDriveFilesSchema,
     IntenticOsDriveImportProgressSchema,
     IntenticOsDriveImportSchema,
     IntenticOsDrivesSchema,
@@ -30,6 +31,7 @@ interface Golden {
     readonly drives: unknown;
     readonly driveImportProgress: unknown;
     readonly driveImport: unknown;
+    readonly driveFiles: unknown;
 }
 
 // SAFETY: the golden is this repository's own file; each answer is read through its schema below, which fails on any
@@ -47,6 +49,7 @@ export const GOLDEN = {
     drives: IntenticOsDrivesSchema.array().parse(raw.drives),
     driveImportProgress: IntenticOsDriveImportProgressSchema.array().parse(raw.driveImportProgress),
     driveImport: IntenticOsDriveImportSchema.array().parse(raw.driveImport),
+    driveFiles: IntenticOsDriveFilesSchema.array().parse(raw.driveFiles),
 };
 
 /** The one example at `index` of a golden list: a test reading past the end is a test wrong about the golden. */

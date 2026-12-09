@@ -1,7 +1,7 @@
 import { activeLocale, t } from "@intentic/ui/i18n";
 import { ref, watch } from "vue";
-import { runStop } from "../../desktop";
-import { OS_DRIVE_IMPORT_RUN, onOsDriveImport, onOsDrives, osDriveEject, osDriveImport, osDrivesList, osDrivesSeen, osDriveWords, type OsDriveImportEnd, type OsDriveImportEvent, type OsDrivesSeen, type OsDriveWords } from "../../osSettings";
+import { runStop } from "../../../desktop";
+import { OS_DRIVE_IMPORT_RUN, onOsDriveImport, onOsDrives, osDriveEject, osDriveImport, osDrivesList, osDrivesSeen, osDriveWords, type OsDriveImportEnd, type OsDriveImportEvent, type OsDrivesSeen, type OsDriveWords } from "../../../osSettings";
 import { copyEndOf, foldCopy, type Copying } from "./drivesCard";
 
 // THE DRIVES A PERSON PLUGS IN (src-tauri/src/os_settings.rs watches `ic os drives` on a thread of its own): the list as
@@ -17,6 +17,8 @@ export const drives = ref<OsDrivesSeen | undefined>(undefined);
 export const copying = ref<Copying | undefined>(undefined);
 /** How the last copy ended, until the reader puts it away or another begins. */
 export const copyEnd = ref<OsDriveImportEnd | undefined>(undefined);
+/** The one folder or file on the drive the last copy asked for here took, where it took only that. */
+export const copyFrom = ref<string | undefined>(undefined);
 /** A copy asked for here that never ran, in the app's words. */
 export const copyError = ref<string | undefined>(undefined);
 /** The drive being ejected. */
@@ -50,6 +52,9 @@ export const hearCopy = (event: OsDriveImportEvent): void => {
     if (event.kind === `started`) {
         copyEnd.value = undefined;
         copyError.value = undefined;
+        if (copying.value?.device !== event.device) {
+            copyFrom.value = undefined;
+        }
     }
     copying.value = foldCopy(copying.value, event);
     const end = copyEndOf(event);
@@ -58,19 +63,21 @@ export const hearCopy = (event: OsDriveImportEvent): void => {
     }
 };
 
-/** Copy everything on `device` into the sandbox `sandbox`, into `folder` inside its /work where one is named. As long as
- *  the copy takes: the card follows its progress, and every window with it. */
-export const copyDrive = async (device: string, sandbox: string, folder?: string): Promise<void> => {
+/** Copy everything on `device` into the sandbox `sandbox`, or only the folder or file `from` names on it, into `folder`
+ *  inside its /work where one is named. As long as the copy takes: the card follows its progress, and every window with
+ *  it. */
+export const copyDrive = async (device: string, sandbox: string, folder?: string, from?: string): Promise<void> => {
     if (copying.value !== undefined) {
         return;
     }
     copyEnd.value = undefined;
     copyError.value = undefined;
     ejected.value = undefined;
-    copying.value = { device, sandbox, bytes: 0, total: 0 };
+    copyFrom.value = from;
+    copying.value = { device, sandbox, bytes: 0, total: 0, from };
     let end: OsDriveImportEnd | undefined;
     try {
-        end = await osDriveImport(device, sandbox, folder);
+        end = await osDriveImport(device, sandbox, folder, from);
     } catch (error) {
         copyError.value = String(error);
     }
@@ -95,6 +102,7 @@ export const stopCopy = async (): Promise<void> => {
 export const dismissCopy = (): void => {
     copyEnd.value = undefined;
     copyError.value = undefined;
+    copyFrom.value = undefined;
 };
 
 /** Write out what is still on its way to the drive and power it off, so it can be pulled out. `name` is what the card

@@ -632,7 +632,7 @@
             "title": "USB-Laufwerke und Speicherkarten",
             "nothing": "Nichts angeschlossen",
             "count": "{count} Laufwerk angeschlossen | {count} Laufwerke angeschlossen",
-            "none": "Schließen Sie ein USB-Laufwerk oder eine Speicherkarte an, um den Inhalt in eine Sandbox zu kopieren.",
+            "none": "Schließen Sie ein USB-Laufwerk oder eine Speicherkarte an, um den Inhalt anzusehen oder in eine Sandbox zu kopieren.",
             "kind": {
                 "usb": "USB-Laufwerk",
                 "card": "Speicherkarte",
@@ -673,6 +673,26 @@
                 "otherNamed": "Laufwerk {name} angeschlossen",
                 "other": "Laufwerk angeschlossen",
                 "body": "Wählen Sie, wohin der Inhalt soll"
+            },
+            "files": {
+                "show": "Dateien anzeigen",
+                "hide": "Dateien ausblenden",
+                "where": "Ihr Ort auf {name}",
+                "up": "Übergeordneter Ordner",
+                "hidden": "Versteckte Dateien",
+                "count": "{count} Element | {count} Elemente",
+                "hiddenCount": "{count} versteckt | {count} versteckt",
+                "truncated": "nur die ersten {count} werden angezeigt",
+                "readOnly": "nur lesend, am Laufwerk ändert sich nichts",
+                "empty": "Dieser Ordner ist leer.",
+                "opening": "{name} wird geöffnet…",
+                "couldNotRead": "„{name}“ konnte nicht gelesen werden",
+                "link": "Eine Verknüpfung: Ihr wird nicht gefolgt, und sie wird nicht kopiert.",
+                "copyThis": "„{name}“ in eine Sandbox kopieren",
+                "copyInto": "Kopieren nach…",
+                "copyFolder": "Diesen Ordner kopieren",
+                "copyOnly": "Kopiert „{name}“ von {drive}, nicht den Rest.",
+                "noRoom": "In {sandbox} ist nicht genug Platz für „{name}“, daher wurde nichts kopiert."
             }
         }
     },

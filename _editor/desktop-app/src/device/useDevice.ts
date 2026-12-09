@@ -26,7 +26,7 @@ import { onOsRun } from "../desktopOs";
 import * as docker from "./docker";
 import * as engine from "./engine/engine";
 import * as fixing from "./fix";
-import * as drives from "./intenticOs/drives";
+import * as drives from "./intenticOs/drives/drives";
 import * as system from "./intenticOs/system";
 import * as machine from "./machine";
 import * as runs from "./runs";

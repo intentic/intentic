@@ -982,9 +982,14 @@ flowchart LR
   resolution and refresh rate, and the size of text and apps (100% to 200%); a change is on trial for 15 seconds and
   goes back by itself unless the reader keeps it, since a screen that went black cannot be read to undo it. Keyboard:
   every layout by name with a box to find one, its variants, and a line to try it in. USB drives and memory cards: each
-  by its label, else its model, with its size; Copy into a sandbox on this computer (into a folder the reader names, or
-  a new one in Imports), its progress while it runs and a Stop, how much it copied and where, or that there was no room
-  (exit 6) and nothing was copied; and Eject. The commands, one per verb, check what reaches ic's command line as the
+  by its label, else its model, with its size; Show files (2026-12-09, `DriveFiles.vue`, `driveFiles.ts`), what is on
+  it one folder at a time through `ic os drives files` (`os_drive_files`), which opens the drive read-only the first
+  time and leaves it open until Eject: the way from the drive's name to the folder shown, each step a press away, Up,
+  hidden entries (dot files, Windows' and macOS' own folders) on and off, each entry's size and when it changed, and a
+  copy of one folder or file, or of the folder shown; Copy into a sandbox on this computer, everything on it or the one
+  folder or file chosen (`--from`), into a folder the reader names, or a new one in Imports (a part keeps its name
+  inside it), its progress while it runs and a Stop, how much it copied and where, or that there was no room (exit 6)
+  and nothing was copied; and Eject. The commands, one per verb, check what reaches ic's command line as the
   contract's schemas do (a drive is `/dev/…`, a folder stays inside `/work`, a screen or layout is a plain name, a
   network's name goes after `--`), and read ic's answers strictly, tested against the contract's golden examples.
   The statuses are read as the page opens and every 10 seconds while it is on screen; the Wi-Fi list (a rescan of

@@ -96,7 +96,8 @@ machine that is not Intentic OS (no `/usr/lib/intentic-os/release.json`).
 | `ic os display list --json`, `display set <output> [--mode WxH@Hz] [--scale N]` | The screens, their modes and scale; a change kept in `/etc/intentic/sway.d/50-display.conf` and shown at once. Exit 4 on the server edition | no |
 | `ic os keyboard status\|layouts --json`, `keyboard set <layout> [--variant v]` | The keyboard layout, xkb's list of them; a change kept in `/etc/intentic/sway.d/40-keyboard.conf` and applied at once. Exit 4 on the server edition | no |
 | `ic os drives list --json` | The USB drives and memory cards plugged in, never the machine's own disks | no |
-| `ic os drives import <device> --to <slug> [--path <folder>] [--json]` | Copies a drive into a sandbox's `/work/Imports/<label>-<YYYY-MM-DD>/`. Exit 6, nothing copied, when it would not fit | docker, polkit rule |
+| `ic os drives files <device> [--path <folder>] [--json]` | One folder of a drive, from its top: `{"device", "mountedAt", "path", "entries": [{"name", "kind", "size", "modified", "hidden"}], "truncated"}`, folders first, at most 5,000 | polkit rule |
+| `ic os drives import <device> --to <slug> [--path <folder>] [--from <path>] [--json]` | Copies a drive into a sandbox's `/work/Imports/<label>-<YYYY-MM-DD>/`, or with `--from` only that folder or file, into that folder. Exit 6, nothing copied, when it would not fit | docker, polkit rule |
 | `ic os drives eject <device>` | Closes every part of the drive and powers it off | polkit rule |
 
 #### `ic os status --json`
@@ -251,9 +252,15 @@ each in `golden/intentic-os.json`.
   takes the newest `sway-ipc.<uid>.<pid>.sock` in `/run/user/1990` whose sway still runs. A screen or keyboard setting
   is written under `/etc/intentic/sway.d` (group-writable by `intentic`), which the session's config includes, so it
   holds at the next start.
+- **A drive's folders** are listed one at a time (`drives files`). The drive is opened read-only when it is not open
+  already and left open, so the next folder lists at once; pulling it out loses nothing, and `drives eject` closes it.
+  A symbolic link is listed as one and never followed: a `--path` or `--from` through one is refused, so nothing off
+  the drive is read.
 - **An import** opens the drive read-only when it is not open already, measures it, and stops with exit 6 before
   copying a byte when the sandbox would be left with less than 256 MB. It copies with `docker cp`, gives the files to
-  whoever owns the sandbox's `/work`, and closes the drive again if it opened it. `--json` prints
+  whoever owns the sandbox's `/work`, and closes the drive again if it opened it. With `--from` it copies only that
+  folder or file, into the import's folder (made when missing, kept when there) under its own name, or `<name>-2`,
+  `-3`… when that is taken; `path` in the result is then the copy's own. `--json` prints
   `{"progress": {"bytes", "total"}}` every few seconds, then the result `{"device", "sandbox", "path", "bytes", "files"}`
   last.
 

@@ -46,7 +46,7 @@ import type { ServerProvenance } from "../reserved-servers.js";
    - android_install: a failure ends with adb's own tail.
    - os_network_status, os_wifi_list: a network's name is whoever runs the access point's. os_sound_status,
      os_sound_set, os_sound_outputs: a Bluetooth output is named by its own device. os_drives_list, os_drive_import:
-     a drive's label is whoever formatted it's. */
+     a drive's label is whoever formatted it's. os_drive_files: every name on a drive is whoever wrote it's. */
 
 /** The daemon server every connected computer's tools are mounted behind (hosts/devices/devices-server.ts). */
 export const DEVICES_SERVER = "devices";
@@ -153,6 +153,7 @@ export const DEVICE_TOOL_PROVENANCE: ReadonlyMap<string, ToolProvenance> = new M
     ["os_keyboard_layouts", "control"],
     ["os_keyboard_set", "control"],
     ["os_drives_list", "outside"],
+    ["os_drive_files", "outside"],
     ["os_drive_import", "outside"],
     ["os_drive_eject", "control"],
 ]);

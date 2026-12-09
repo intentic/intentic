@@ -50,6 +50,9 @@ const CHANGE_LIMIT: Duration = Duration::from_secs(30);
 const EJECT_LIMIT: Duration = Duration::from_secs(120);
 /// A copy off a whole disk of photos over USB 2 runs for hours.
 const IMPORT_LIMIT: Duration = Duration::from_secs(12 * 60 * 60);
+/// One folder of a drive: quick once it is open, but the first look opens it, which udisks may take a minute over on a
+/// big or untidy filesystem (ic gives it 90 seconds).
+const FILES_LIMIT: Duration = Duration::from_secs(100);
 
 /// What the commands answer on a computer that is not Intentic OS.
 const NOT_OS: &str = "This computer doesn't run Intentic OS.";
@@ -114,6 +117,16 @@ pub fn is_ssid(text: &str) -> bool {
 /// contract counts them (UTF-16).
 pub fn is_import_path(text: &str) -> bool {
     (1..=255).contains(&text.encode_utf16().count())
+        && !text.starts_with('/')
+        && !text.starts_with('-')
+        && !text.contains('\0')
+        && text.split('/').all(|part| !matches!(part, "" | "." | ".."))
+}
+
+/// A folder or file on a drive, from its top: relative, no `.` or `..` part, nothing that reads as a flag, at most 1024
+/// characters as the contract counts them (UTF-16). Any other character a person named it with is fine.
+pub fn is_drive_path(text: &str) -> bool {
+    (1..=1024).contains(&text.encode_utf16().count())
         && !text.starts_with('/')
         && !text.starts_with('-')
         && !text.contains('\0')
@@ -226,6 +239,7 @@ pub fn drive_import_args(
     device: &str,
     sandbox: &str,
     path: Option<&str>,
+    from: Option<&str>,
 ) -> Result<Vec<String>, String> {
     if !is_block_device(device) {
         return Err(format!("{device:?} is not a drive"));
@@ -237,6 +251,27 @@ pub fn drive_import_args(
     if let Some(path) = path {
         if !is_import_path(path) {
             return Err(format!("{path:?} is not a folder inside the sandbox"));
+        }
+        args.extend(["--path".into(), path.to_string()]);
+    }
+    if let Some(from) = from {
+        if !is_drive_path(from) {
+            return Err(format!("{from:?} is not a folder or file on the drive"));
+        }
+        args.extend(["--from".into(), from.to_string()]);
+    }
+    args.push("--json".into());
+    Ok(args)
+}
+
+pub fn drive_files_args(device: &str, path: Option<&str>) -> Result<Vec<String>, String> {
+    if !is_block_device(device) {
+        return Err(format!("{device:?} is not a drive"));
+    }
+    let mut args = owned(&["os", "drives", "files", device]);
+    if let Some(path) = path {
+        if !is_drive_path(path) {
+            return Err(format!("{path:?} is not a folder on the drive"));
         }
         args.extend(["--path".into(), path.to_string()]);
     }
@@ -492,6 +527,50 @@ pub struct Drives {
 }
 
 impl Answer for Drives {}
+
+/// What an entry on a drive is: a symbolic link is never followed, so it is a `link`, whatever it points at.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub enum DriveEntryKind {
+    Folder,
+    File,
+    Link,
+    Other,
+}
+
+/// One entry of a drive's folder, as `ic os drives files --json` says it.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct DriveEntry {
+    pub name: String,
+    pub kind: DriveEntryKind,
+    /// Bytes, for a file.
+    pub size: Option<u64>,
+    /// Last changed, in milliseconds since the epoch.
+    pub modified: Option<u64>,
+    /// What a file manager hides: a dot file, or what Windows and macOS keep on a stick for themselves.
+    pub hidden: bool,
+}
+
+/// One folder of a drive: `path` from the drive's top (empty there), folders first, then by name.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct DriveFiles {
+    pub device: String,
+    pub mounted_at: String,
+    pub path: String,
+    pub entries: Vec<DriveEntry>,
+    pub truncated: bool,
+}
+
+impl Answer for DriveFiles {
+    /// Every entry is a name a folder can hold: never empty, never a path.
+    fn valid(&self) -> bool {
+        self.entries
+            .iter()
+            .all(|entry| !entry.name.is_empty() && !entry.name.contains('/'))
+    }
+}
 
 /// How far a copy has got, as `ic os drives import --json` prints it every few seconds.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
@@ -1227,6 +1306,17 @@ pub async fn os_drive_eject(app: AppHandle, device: String) -> Result<(), String
     Ok(())
 }
 
+/// `ic os drives files <device> [--path <folder>] --json`: one folder of the drive, its top unless `path` names one. ic
+/// opens the drive read-only the first time, and leaves it open for the next folder.
+#[tauri::command]
+pub async fn os_drive_files(device: String, path: Option<String>) -> Result<DriveFiles, String> {
+    intentic_os()?;
+    let path = path.filter(|path| !path.is_empty());
+    let args = drive_files_args(&device, path.as_deref())?;
+    off_thread(move |image| read(image, &args, FILES_LIMIT, false)?.ok_or_else(|| NOT_OS.into()))
+        .await
+}
+
 /* A COPY OFF A DRIVE INTO A SANDBOX: minutes or hours long, one at a time, followed by every window. */
 
 /// What every window hears of a copy ([`Copying`]).
@@ -1440,18 +1530,21 @@ fn import(
     Ok(end)
 }
 
-/// `ic os drives import <device> --to <sandbox> [--path <folder>] --json`: everything on the drive copied into the
-/// sandbox, into `/work/Imports/<label>-<date>/` unless a folder is named. Answered `busy` while another copy runs.
+/// `ic os drives import <device> --to <sandbox> [--path <folder>] [--from <on the drive>] --json`: everything on the
+/// drive copied into the sandbox, or only the folder or file `from` names, into `/work/Imports/<label>-<date>/` unless a
+/// folder is named. Answered `busy` while another copy runs.
 #[tauri::command]
 pub async fn os_drive_import(
     app: AppHandle,
     device: String,
     sandbox: String,
     path: Option<String>,
+    from: Option<String>,
 ) -> Result<ImportEnd, String> {
     intentic_os()?;
     let path = path.filter(|path| !path.trim().is_empty());
-    let args = drive_import_args(&device, &sandbox, path.as_deref())?;
+    let from = from.filter(|from| !from.is_empty());
+    let args = drive_import_args(&device, &sandbox, path.as_deref(), from.as_deref())?;
     let Some(claim) = claim_import() else {
         return Ok(import_refused(device, sandbox));
     };
@@ -1513,7 +1606,7 @@ mod tests {
             ["os", "keyboard", "layouts", "--json"]
         );
         assert_eq!(DRIVES_LIST_ARGS, ["os", "drives", "list", "--json"]);
-        let cases: [Case; 17] = [
+        let cases: [Case; 20] = [
             (
                 wifi_connect_args("Café: Guest", false),
                 &["os", "network", "wifi", "connect", "--", "Café: Guest"],
@@ -1590,7 +1683,7 @@ mod tests {
                 &["os", "keyboard", "set", "us"],
             ),
             (
-                drive_import_args("/dev/sda1", "work", None),
+                drive_import_args("/dev/sda1", "work", None, None),
                 &[
                     "os",
                     "drives",
@@ -1602,7 +1695,7 @@ mod tests {
                 ],
             ),
             (
-                drive_import_args("/dev/mmcblk0p1", "my.box", Some("Photos/2026")),
+                drive_import_args("/dev/mmcblk0p1", "my.box", Some("Photos/2026"), None),
                 &[
                     "os",
                     "drives",
@@ -1618,6 +1711,36 @@ mod tests {
             (
                 drive_eject_args("/dev/sdb1"),
                 &["os", "drives", "eject", "/dev/sdb1"],
+            ),
+            (
+                drive_import_args("/dev/mmcblk0p1", "work", None, Some("DCIM/100CANON")),
+                &[
+                    "os",
+                    "drives",
+                    "import",
+                    "/dev/mmcblk0p1",
+                    "--to",
+                    "work",
+                    "--from",
+                    "DCIM/100CANON",
+                    "--json",
+                ],
+            ),
+            (
+                drive_files_args("/dev/sda1", None),
+                &["os", "drives", "files", "/dev/sda1", "--json"],
+            ),
+            (
+                drive_files_args("/dev/sda1", Some("Zdjęcia 2026/wakacje: Hel")),
+                &[
+                    "os",
+                    "drives",
+                    "files",
+                    "/dev/sda1",
+                    "--path",
+                    "Zdjęcia 2026/wakacje: Hel",
+                    "--json",
+                ],
             ),
         ];
         for (args, expected) in cases {
@@ -1687,6 +1810,34 @@ mod tests {
         for good in ["Photos", "Photos/2026", "Fotos de mamá", "..hidden"] {
             assert!(is_import_path(good), "{good:?}");
         }
+        for bad in [
+            "",
+            "/etc",
+            "-rf",
+            "DCIM/../..",
+            "./DCIM",
+            "DCIM//100CANON",
+            "DCIM/",
+            "a\0b",
+            &"x".repeat(1025),
+        ] {
+            assert!(!is_drive_path(bad), "{bad:?}");
+            assert!(drive_files_args("/dev/sda1", Some(bad)).is_err(), "{bad:?}");
+            assert!(
+                drive_import_args("/dev/sda1", "work", None, Some(bad)).is_err(),
+                "{bad:?}"
+            );
+        }
+        for good in [
+            "DCIM",
+            "DCIM/100CANON",
+            "Zdjęcia: lato 2026",
+            ".Trashes",
+            &"x".repeat(1024),
+        ] {
+            assert!(is_drive_path(good), "{good:?}");
+        }
+        assert!(drive_files_args("sda1", None).is_err());
         assert!(is_ssid("Neighbours 5G"));
         assert!(is_ssid(&"é".repeat(16)));
         assert!(!is_ssid(&"é".repeat(17)));
@@ -1710,9 +1861,9 @@ mod tests {
         };
         assert!(display_set_args("DP-2", Some(&flat), None).is_err());
         assert!(keyboard_set_args("de", Some("--x")).is_err());
-        assert!(drive_import_args("/dev/sda1", "work", Some("../etc")).is_err());
-        assert!(drive_import_args("sda1", "work", None).is_err());
-        assert!(drive_import_args("/dev/sda1", "-x", None).is_err());
+        assert!(drive_import_args("/dev/sda1", "work", Some("../etc"), None).is_err());
+        assert!(drive_import_args("sda1", "work", None, None).is_err());
+        assert!(drive_import_args("/dev/sda1", "-x", None, None).is_err());
         assert!(drive_eject_args("/dev/../sda").is_err());
         assert!(check_password("hunter22 with spaces").is_ok());
         assert!(check_password("two\nlines").is_err());
@@ -1776,6 +1927,7 @@ mod tests {
         reads_as_printed::<Drives>(&golden, "drives");
         reads_as_printed::<ProgressLine>(&golden, "driveImportProgress");
         reads_as_printed::<Imported>(&golden, "driveImport");
+        reads_as_printed::<DriveFiles>(&golden, "driveFiles");
     }
 
     #[test]

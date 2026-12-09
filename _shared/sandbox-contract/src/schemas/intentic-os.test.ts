@@ -12,6 +12,7 @@ import {
     icOsDisplayListArgs,
     icOsDisplaySetArgs,
     icOsDriveEjectArgs,
+    icOsDriveFilesArgs,
     icOsDriveImportArgs,
     icOsDrivesListArgs,
     icOsKeyboardLayoutsArgs,
@@ -28,6 +29,7 @@ import {
     icOsWifiListArgs,
     icOsWifiRadioArgs,
     IntenticOsDisplayListSchema,
+    IntenticOsDriveFilesSchema,
     IntenticOsDriveImportProgressSchema,
     IntenticOsDriveImportSchema,
     IntenticOsDrivesSchema,
@@ -150,6 +152,7 @@ test("every settings answer in the golden reads back field for field", () => {
         drives: IntenticOsDrivesSchema,
         driveImportProgress: IntenticOsDriveImportProgressSchema,
         driveImport: IntenticOsDriveImportSchema,
+        driveFiles: IntenticOsDriveFilesSchema,
         screenStatus: IntenticOsScreenStatusSchema,
         devicesStatus: IntenticOsDevicesStatusSchema,
         focus: IntenticOsFocusSchema,
@@ -275,6 +278,20 @@ test("the settings argv is ic's own verbs, and a password never rides on it", ()
         "--json",
     ]);
     expect(icOsDriveEjectArgs("/dev/sdb1")).toEqual(["os", "drives", "eject", "/dev/sdb1"]);
+    expect(icOsDriveImportArgs("/dev/mmcblk0p1", "work", undefined, "DCIM/100CANON")).toEqual([
+        "os",
+        "drives",
+        "import",
+        "/dev/mmcblk0p1",
+        "--to",
+        "work",
+        "--from",
+        "DCIM/100CANON",
+        "--json",
+    ]);
+    expect(icOsDriveFilesArgs("/dev/sda1")).toEqual(["os", "drives", "files", "/dev/sda1", "--json"]);
+    // A name on a stick is anything a person typed: spaces, accents, a colon.
+    expect(icOsDriveFilesArgs("/dev/sda1", "Zdjęcia 2026/wakacje: Hel")).toEqual(["os", "drives", "files", "/dev/sda1", "--path", "Zdjęcia 2026/wakacje: Hel", "--json"]);
 });
 
 test("a value that would reach ic as a flag, a path out, or nothing to change never does", () => {
@@ -298,7 +315,17 @@ test("a value that would reach ic as a flag, a path out, or nothing to change ne
         () => icOsDriveImportArgs("/dev/sda1", "work", "../history"),
         () => icOsDriveImportArgs("/dev/sda1", "work", "/etc"),
         () => icOsDriveImportArgs("/dev/sda1", "work", "a//b"),
+        () => icOsDriveImportArgs("/dev/sda1", "work", undefined, "../../etc"),
+        () => icOsDriveImportArgs("/dev/sda1", "work", undefined, "-rf"),
         () => icOsDriveEjectArgs("sda"),
+        () => icOsDriveFilesArgs("/etc/passwd"),
+        () => icOsDriveFilesArgs("/dev/sda1", ""),
+        () => icOsDriveFilesArgs("/dev/sda1", "/etc"),
+        () => icOsDriveFilesArgs("/dev/sda1", "DCIM/../.."),
+        () => icOsDriveFilesArgs("/dev/sda1", "DCIM/./x"),
+        () => icOsDriveFilesArgs("/dev/sda1", "DCIM/"),
+        () => icOsDriveFilesArgs("/dev/sda1", "--hidden"),
+        () => icOsDriveFilesArgs("/dev/sda1", "a\0b"),
     ];
     for (const [index, call] of refused.entries()) {
         expect(call, String(index)).toThrow();

@@ -632,7 +632,7 @@
             "title": "Unidades USB y tarjetas de memoria",
             "nothing": "No hay nada conectado",
             "count": "{count} unidad conectada | {count} unidades conectadas",
-            "none": "Conecta una unidad USB o una tarjeta de memoria para copiar lo que contiene en un sandbox.",
+            "none": "Conecta una unidad USB o una tarjeta de memoria para ver lo que contiene o copiarlo en un sandbox.",
             "kind": {
                 "usb": "Unidad USB",
                 "card": "Tarjeta de memoria",
@@ -673,6 +673,26 @@
                 "otherNamed": "Unidad {name} conectada",
                 "other": "Unidad conectada",
                 "body": "Elige adónde va"
+            },
+            "files": {
+                "show": "Ver archivos",
+                "hide": "Ocultar archivos",
+                "where": "Dónde estás en {name}",
+                "up": "Carpeta superior",
+                "hidden": "Archivos ocultos",
+                "count": "{count} elemento | {count} elementos",
+                "hiddenCount": "{count} oculto | {count} ocultos",
+                "truncated": "solo se muestran los primeros {count}",
+                "readOnly": "solo lectura, nada de aquí cambia la unidad",
+                "empty": "Esta carpeta está vacía.",
+                "opening": "Abriendo {name}…",
+                "couldNotRead": "No se ha podido leer «{name}»",
+                "link": "Un enlace: no se sigue ni se copia.",
+                "copyThis": "Copiar «{name}» en un sandbox",
+                "copyInto": "Copiar en…",
+                "copyFolder": "Copiar esta carpeta",
+                "copyOnly": "Copia «{name}» de {drive}, no el resto.",
+                "noRoom": "No hay espacio suficiente en {sandbox} para «{name}», así que no se ha copiado nada."
             }
         }
     },

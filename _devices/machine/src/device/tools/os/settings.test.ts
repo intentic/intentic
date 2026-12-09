@@ -4,6 +4,7 @@ import { repoRoot } from "@intentic/constants/node";
 import type { DeviceScopes } from "@intentic/sandbox-contract/schemas/capabilities";
 import type {
     IntenticOsDisplayList,
+    IntenticOsDriveFiles,
     IntenticOsDriveImport,
     IntenticOsDriveImportProgress,
     IntenticOsDrives,
@@ -16,13 +17,11 @@ import type {
 } from "@intentic/sandbox-contract/schemas/intentic-os";
 import { ScopeError } from "../../policy.js";
 import { icInFlight, type IcRun } from "../sandboxes.js";
+import { driveEject, driveFiles, driveImport, drivesList } from "./drives.js";
 import type { OsDeps } from "./os.js";
 import {
     displayList,
     displaySet,
-    driveEject,
-    driveImport,
-    drivesList,
     keyboardLayouts,
     keyboardSet,
     keyboardStatus,
@@ -60,6 +59,7 @@ const GOLDEN = JSON.parse(readFileSync(GOLDEN_PATH, "utf8")) as {
     readonly drives: IntenticOsDrives[];
     readonly driveImportProgress: IntenticOsDriveImportProgress[];
     readonly driveImport: IntenticOsDriveImport[];
+    readonly driveFiles: IntenticOsDriveFiles[];
 };
 
 interface Asked {
@@ -296,6 +296,30 @@ describe("the keyboard layouts", () => {
     });
 });
 
+describe("os_drive_files", () => {
+    test("reads one folder of a drive as the contract's, its top unless a path names one, given time to open the drive", async () => {
+        for (const answer of GOLDEN.driveFiles) {
+            const ic = fakeIc(printed(answer));
+            const path = answer.path === "" ? undefined : answer.path;
+            expect(JSON.parse(await driveFiles(answer.device, path, scopes(), ic.deps))).toEqual(answer);
+            expect(ic.asked).toEqual([
+                { args: ["os", "drives", "files", answer.device, ...(path === undefined ? [] : ["--path", path]), "--json"], deadlineMs: 120_000, input: undefined },
+            ]);
+        }
+    });
+
+    test("is a way of seeing, and a path off the drive never reaches ic", async () => {
+        const ic = fakeIc(printed(GOLDEN.driveFiles[0] ?? {}));
+        await expect(driveFiles("/dev/sda1", undefined, scopes({ sandboxes: "off" }), ic.deps)).resolves.toContain("DCIM");
+        await expect(driveFiles("/dev/sda1", undefined, scopes({ shell: "off", sandboxes: "off" }), ic.deps)).rejects.toThrow(ScopeError);
+        await expect(driveFiles("/dev/sda1", "../../etc", scopes(), ic.deps)).rejects.toThrow();
+        expect(ic.asked).toHaveLength(1);
+        await expect(driveFiles("/dev/sda1", "DCIM/x", scopes(), fakeIc({ code: 1, output: "DCIM/x leads off the drive" }).deps)).rejects.toThrow(
+            /ic could not read DCIM\/x on \/dev\/sda1\.\n\nDCIM\/x leads off the drive/,
+        );
+    });
+});
+
 describe("os_drive_import", () => {
     const [result = GOLDEN.driveImport[0]] = GOLDEN.driveImport;
     const [progress] = GOLDEN.driveImportProgress;
@@ -306,6 +330,14 @@ describe("os_drive_import", () => {
         expect(said).toStartWith('Copied 42 files (117.7 MB) from /dev/sda1 into the sandbox "work", at /work/Imports/KINGSTON-2026-10-16.');
         expect(said).toContain("os_drive_eject");
         expect(ic.asked[0]?.args).toEqual(["os", "drives", "import", "/dev/sda1", "--to", "work", "--path", "Photos/2026", "--json"]);
+    });
+
+    test("copies only the folder or file named on the drive, and says where it went", async () => {
+        const part = GOLDEN.driveImport[1] ?? {};
+        const ic = fakeIc(printed(part));
+        const said = await driveImport({ device: "/dev/mmcblk0p1", sandbox: "work", from: "DCIM/100CANON" }, scopes(), ic.deps);
+        expect(said).toStartWith('Copied 112 files (700.0 MB) from /dev/mmcblk0p1 into the sandbox "work", at /work/Imports/CANON_DC-2026-12-09/100CANON.');
+        expect(ic.asked[0]?.args).toEqual(["os", "drives", "import", "/dev/mmcblk0p1", "--to", "work", "--from", "DCIM/100CANON", "--json"]);
     });
 
     test("holds the sandbox it copies into in flight for the whole copy, and lets it go however it ends", async () => {
@@ -355,6 +387,7 @@ describe("the tools", () => {
             ["os_keyboard_layouts", true, false],
             ["os_keyboard_set", false, false],
             ["os_drives_list", true, false],
+            ["os_drive_files", true, false],
             ["os_drive_import", false, false],
             ["os_drive_eject", false, false],
         ]);

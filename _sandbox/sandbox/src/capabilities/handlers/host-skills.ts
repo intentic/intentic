@@ -460,7 +460,8 @@ Its settings have tools of their own too, the same things a person changes from 
 | \`mcp__devices__os_keyboard_layouts\` | The layouts it knows, about a hundred: give \`search\` ("German", "ch"). |
 | \`mcp__devices__os_keyboard_set\` | Set the layout, and its variant. |
 | \`mcp__devices__os_drives_list\` | The USB sticks, disks and memory cards plugged into it. |
-| \`mcp__devices__os_drive_import\` | Copy everything on one of them into a sandbox here; minutes for a big drive. |
+| \`mcp__devices__os_drive_files\` | What is in one folder of one of them, opened read-only. |
+| \`mcp__devices__os_drive_import\` | Copy everything on one of them, or one folder or file, into a sandbox here; minutes for a big drive. |
 | \`mcp__devices__os_drive_eject\` | Eject one so it can be pulled out safely. |
 
 1. **Read before you change**: \`os_network_status\` or \`os_wifi_list\` before a Wi-Fi change, \`os_sound_outputs\`

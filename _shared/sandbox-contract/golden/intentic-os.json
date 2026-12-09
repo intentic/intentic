@@ -182,7 +182,38 @@
     { "drives": [] }
   ],
   "driveImportProgress": [{ "progress": { "bytes": 61728394, "total": 123456789 } }],
-  "driveImport": [{ "device": "/dev/sda1", "sandbox": "work", "path": "/work/Imports/KINGSTON-2026-10-16", "bytes": 123456789, "files": 42 }],
+  "driveImport": [
+    { "device": "/dev/sda1", "sandbox": "work", "path": "/work/Imports/KINGSTON-2026-10-16", "bytes": 123456789, "files": 42 },
+    { "device": "/dev/mmcblk0p1", "sandbox": "work", "path": "/work/Imports/CANON_DC-2026-12-09/100CANON", "bytes": 734003200, "files": 112 }
+  ],
+  "driveFiles": [
+    {
+      "device": "/dev/sda1",
+      "mountedAt": "/run/media/intentic/KINGSTON",
+      "path": "",
+      "entries": [
+        { "name": ".Trashes", "kind": "folder", "size": null, "modified": 1772474650000, "hidden": true },
+        { "name": "DCIM", "kind": "folder", "size": null, "modified": 1792143000000, "hidden": false },
+        { "name": "Documents", "kind": "folder", "size": null, "modified": 1795183964000, "hidden": false },
+        { "name": "System Volume Information", "kind": "folder", "size": null, "modified": 1748764800000, "hidden": true },
+        { "name": "budget 2026.xlsx", "kind": "file", "size": 48213, "modified": 1795183960000, "hidden": false },
+        { "name": "README.txt", "kind": "file", "size": 1200, "modified": null, "hidden": false }
+      ],
+      "truncated": false
+    },
+    {
+      "device": "/dev/mmcblk0p1",
+      "mountedAt": "/run/media/intentic/CANON_DC",
+      "path": "DCIM/100CANON",
+      "entries": [
+        { "name": "IMG_2.JPG", "kind": "file", "size": 6291456, "modified": 1796727733000, "hidden": false },
+        { "name": "IMG_10.JPG", "kind": "file", "size": 6815744, "modified": 1796727951000, "hidden": false },
+        { "name": "latest", "kind": "link", "size": null, "modified": null, "hidden": false }
+      ],
+      "truncated": false
+    },
+    { "device": "/dev/sdc", "mountedAt": "/run/media/intentic/Flash Disk", "path": "backup", "entries": [], "truncated": true }
+  ],
   "screenStatus": [
     {
       "available": true,

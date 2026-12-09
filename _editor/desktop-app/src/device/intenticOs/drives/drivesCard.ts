@@ -1,5 +1,5 @@
 import { type IntenticOsDrive, IntenticOsImportPathSchema } from "@intentic/sandbox-contract/schemas/intentic-os";
-import type { OsDriveImportEnd, OsDriveImportEvent } from "../../osSettings";
+import type { OsDriveImportEnd, OsDriveImportEvent } from "../../../osSettings";
 
 // THE DRIVES, READ (src-tauri/src/os_settings.rs watches `ic os drives`, drives.ts holds them, DrivesCard.vue draws them):
 // what a person calls a drive, the sandboxes on this computer it can be copied into, a folder named for it, a copy's
@@ -54,12 +54,14 @@ export const placeOf = (path: string): string =>
         .filter((part) => part !== ``)
         .join(` › `);
 
-/** A copy under way: which drive into which sandbox, and how far it has got. */
+/** A copy under way: which drive into which sandbox, and how far it has got. `from` is the one folder or file on the drive
+ *  being copied, where this window asked for only that; a window that only hears the copy does not know it. */
 export interface Copying {
     readonly device: string;
     readonly sandbox: string;
     readonly bytes: number;
     readonly total: number;
+    readonly from?: string | undefined;
 }
 
 /** One moment of a copy, folded into what the card draws: undefined once it has ended (`copyEndOf` reads how). Heard
@@ -67,13 +69,16 @@ export interface Copying {
 export const foldCopy = (copying: Copying | undefined, event: OsDriveImportEvent): Copying | undefined => {
     switch (event.kind) {
         case `started`:
-            return { device: event.device, sandbox: event.sandbox, bytes: 0, total: 0 };
+            return { device: event.device, sandbox: event.sandbox, bytes: 0, total: 0, from: fromOf(copying, event.device) };
         case `progress`:
-            return { device: event.device, sandbox: event.sandbox, bytes: event.bytes, total: event.total };
+            return { device: event.device, sandbox: event.sandbox, bytes: event.bytes, total: event.total, from: fromOf(copying, event.device) };
         default:
             return copying === undefined || copying.device === event.device ? undefined : copying;
     }
 };
+
+/** What the copy under way of `device` takes from it, as far as this window knows. */
+const fromOf = (copying: Copying | undefined, device: string): string | undefined => (copying?.device === device ? copying.from : undefined);
 
 export const copyEndOf = (event: OsDriveImportEvent): OsDriveImportEnd | undefined => {
     if (event.kind !== `exit`) {

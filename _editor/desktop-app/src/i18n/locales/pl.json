@@ -632,7 +632,7 @@
             "title": "Dyski USB i karty pamięci",
             "nothing": "Nic nie jest podłączone",
             "count": "{count} podłączony nośnik | {count} podłączone nośniki | {count} podłączonych nośników",
-            "none": "Podłącz dysk USB lub kartę pamięci, aby skopiować zawartość do sandboxa.",
+            "none": "Podłącz dysk USB lub kartę pamięci, aby zobaczyć, co na nim jest, albo skopiować to do sandboxa.",
             "kind": {
                 "usb": "Dysk USB",
                 "card": "Karta pamięci",
@@ -673,6 +673,26 @@
                 "otherNamed": "Podłączono dysk {name}",
                 "other": "Podłączono dysk",
                 "body": "Wybierz, dokąd ma trafić"
+            },
+            "files": {
+                "show": "Pokaż pliki",
+                "hide": "Ukryj pliki",
+                "where": "Gdzie jesteś na: {name}",
+                "up": "Folder wyżej",
+                "hidden": "Ukryte pliki",
+                "count": "{count} element | {count} elementy | {count} elementów",
+                "hiddenCount": "{count} ukryty | {count} ukryte | {count} ukrytych",
+                "truncated": "pokazano tylko pierwsze {count}",
+                "readOnly": "tylko do odczytu, nic tu nie zmienia dysku",
+                "empty": "Ten folder jest pusty.",
+                "opening": "Otwieranie: {name}…",
+                "couldNotRead": "Nie udało się odczytać „{name}”",
+                "link": "Dowiązanie: nie jest otwierane ani kopiowane.",
+                "copyThis": "Kopiuj „{name}” do sandboxa",
+                "copyInto": "Kopiuj do…",
+                "copyFolder": "Kopiuj ten folder",
+                "copyOnly": "Kopiuje „{name}” z: {drive}, bez reszty dysku.",
+                "noRoom": "W sandboxie {sandbox} nie ma dość miejsca na „{name}”, więc nic nie zostało skopiowane."
             }
         }
     },
