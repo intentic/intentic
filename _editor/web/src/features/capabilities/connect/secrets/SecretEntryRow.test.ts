@@ -406,11 +406,13 @@ it("says a value too short to hide reaches the model, and replaces one a person 
     const { el, button, done } = mount({ ...ROW, attention: true, tooShort: { names: [`DATABASE_URL`], replaceable: true } });
     const text = el.querySelector(`[data-secret-too-short]`)?.textContent ?? ``;
     expect(text).toContain(`Too short to hide`);
-    expect(text).toContain(`read in full anywhere else`);
-    expect(text).toContain(`has to be given the new value too`);
+    // Why lives behind the (i); what pressing costs shows only once it is about to be paid.
+    expect(text).not.toContain(`reach the model`);
+    expect(text).not.toContain(`needs the new value too`);
     button(`Replace with a random value`).click();
     await nextTick();
     expect(regenerate.mutateAsync).not.toHaveBeenCalled();
+    expect(el.querySelector(`[data-secret-too-short]`)?.textContent).toContain(`Whatever checks it needs the new value too`);
     button(`Replace it now`).click();
     await settled();
     await settled();
@@ -428,7 +430,7 @@ it("sends a connection's too-short password to its site, with no button to repla
     const { el, done } = mount(account);
     const text = el.querySelector(`[data-secret-too-short]`)?.textContent ?? ``;
     expect(text).toContain(`Too short to hide: identity/password`);
-    expect(text).toContain(`Change this password on its site to one of 12 characters or more`);
+    expect(text).toContain(`Change it on its site to 12+ characters, then set it here.`);
     expect(el.querySelector(`[data-secret-too-short] button`)).toBeNull();
     done();
 });
