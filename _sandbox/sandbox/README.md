@@ -2084,6 +2084,23 @@ environment, and any change recreates the container. `environment nix add|remove
   `bin/environment`: office, 104 s to add on a real sandbox, its `soffice` converting with Liberation fonts embedded) is
   answered the same way for `--pack`. The packs the image bakes stay baked: they are small, sit in the `tools` stage that
   rarely changes, and are there offline from the first boot.
+- **From the overlay to the profile** (2026-12-09): a sandbox made before the profile still carries its CLIs and
+  toolchains as hand-written custom blocks. Choosing what replaces one (attributes, licences, whether the workspace still
+  builds) is judgment, so an agent does the move, following the environment skill's "Moving overlay blocks to Nix". The
+  daemon holds it to evidence (`src/environment/nix/nix-coverage.ts`). `GET /environment/nix-coverage`, which agents
+  reach as `environment retire --check` (`bin/environment-retire.mjs`), says what each approved block gives: the commands
+  blockTools names, the bin files dpkg lists for its apt packages, every executable in a directory its `ENV PATH` adds,
+  and its other ENV variables. Each command is listed only where the container has it now, and the base image's own apt
+  packages (its `Dockerfile` and baked packs) are left out. `environment retire <block> --by <attrs>` is an environment
+  need with `remove` and `replacedBy`, refused unless the block is approved, each attribute is declared and in the current
+  generation, and every command and variable the block gives is in the profile's `bin/` or `env.d`, or is named in
+  `--without`. Taking out a hand-written block stays the owner's yes, on a card or by their guardrails, which also start
+  the rebuild as they do for an addition. Until then, the image's copy still runs wherever it sits ahead of the profile on
+  PATH. `environment retire <block> --keep --why` records a block that stays (`.intentic/config/nix/keep-in-image.json`).
+  `GET /environment`'s `nixMigration` names the blocks that could still move. That list leaves out blocks that read as
+  the image's alone (a GPU stack, a service, a container engine, a vendor `.deb` or repository, an app installed by name)
+  and blocks that were kept. It is only sent while a store is mounted at `/nix` or a profile exists. The Environment card
+  turns it into a "Move to Nix" offer that opens an agent with that brief (`NixMigrationOffer.vue`).
 - **The build sandbox** is on only where it can set itself up (`buildSandboxWorks` in `bin/environment-nix-store.mjs`,
   the steps Nix takes in miniature: a private mount namespace, a tmpfs, `pivot_root`). A sandbox as ic runs it by default
   refuses `pivot_root` under Docker's seccomp filter even with `SYS_ADMIN`, and Nix's own `sandbox-fallback` does not

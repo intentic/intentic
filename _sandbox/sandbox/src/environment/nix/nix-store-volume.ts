@@ -30,6 +30,16 @@ export const nixMountRoot = (mountinfo: string): string | undefined => {
  */
 export const isNixVolumeRoot = (root: string | undefined): boolean => root !== undefined && (root === "/" || !root.endsWith("/nix"));
 
+/**
+ * Whether something is mounted at /nix now (the volume, or the /history/nix bind): a store `environment nix` can use.
+ * Under INTENTIC_NIX_ROOT (a suite's own folder, as nix-profile.ts reads the profile) whether that root holds a store, so
+ * a suite's answer never depends on the /nix of the machine running it.
+ */
+export const nixStoreHere = async (mountinfo: string = MOUNTINFO): Promise<boolean> => {
+    const given = process.env["INTENTIC_NIX_ROOT"];
+    return given === undefined ? nixMountRoot((await readTextIfExists(mountinfo)) ?? "") !== undefined : await pathExists(join(given, "store"));
+};
+
 export type NixStoreVolume = "mounted" | "detached";
 
 /**

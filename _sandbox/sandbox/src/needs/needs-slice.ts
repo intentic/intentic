@@ -17,7 +17,8 @@ import { liveRunOf } from "../conversations/actor/conversation-holdings.js";
 import { turnStandingOf } from "../conversations/actor/turn-standing.js";
 import { conversationProfile } from "../conversations/registry/agents-store.js";
 import { appDeclaration, declareApp, removeApp } from "../environment/apps/apps.js";
-import { approveDraft, proposeDraft, rejectDraft, toolStanding } from "../environment/environment.js";
+import { approvedBlock, declaredNix, readNixCoverage } from "../environment/nix/nix-coverage.js";
+import { approveDraft, proposeDraft, rejectDraft, removeFromEnvironment, toolStanding } from "../environment/environment.js";
 import { composeEnvironment } from "../environment/overlay.js";
 import { onRuntimeChange } from "../seams/runtime-feed.js";
 import { versionedRepoWrite } from "../seams/config-commits/settings-versions.js";
@@ -172,6 +173,12 @@ const environmentNeedOf = (whole: NeedsSliceDeps["whole"]) =>
         declareApp: (manager, name, conversationId) => declareApp(whole(), manager, name, conversationId),
         appDeclaration: (name) => appDeclaration(whole(), name),
         removeApp: (name) => removeApp(whole(), name),
+        approvedBlock: (name) => approvedBlock(whole(), name),
+        coverage: () => readNixCoverage(whole()),
+        declaredNix: () => declaredNix(whole()),
+        retire: async (block) => {
+            await removeFromEnvironment(whole(), block);
+        },
     });
 
 // A host-power need over the computer's facts as the hub holds them, its agent op run as the Devices view runs it.

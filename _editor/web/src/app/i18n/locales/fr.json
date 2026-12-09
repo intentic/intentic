@@ -6868,7 +6868,9 @@
             "removeOne": "Approuver retire ces étapes pour {tool} de l'image du sandbox : il est déjà désinstallé ici, et la prochaine reconstruction le laisse de côté.",
             "approve": "Approuver",
             "rebuildToFinish": "Approuvé. {tool} arrive lors de la reconstruction du sandbox.",
-            "openRebuild": "Reconstruire"
+            "openRebuild": "Reconstruire",
+            "retireOne": "Approuver retire ces étapes de {tool} de l'image : le profil Nix fournit ce qu'elles fournissaient ({by}), et la prochaine reconstruction les laisse de côté.",
+            "retireWithout": "Pas fournis par Nix, laissés de côté exprès : {names}."
         },
         "claim": {
             "lead": "Revendiquer {project} pour ce sandbox envoie ici, dans sa boîte des incidents, les problèmes que vos autres sandboxes signalent à son sujet.",
@@ -8734,7 +8736,10 @@
             "applying": "Application en cours : l'appareil construit la modification puis la met en place. Rien ne redémarre.",
             "applyingNow": "Application de l'environnement",
             "applyDidntGoThrough": "L'application n'a pas abouti",
-            "applyFailed": "La modification n'est pas entrée dans le sandbox en cours d'exécution. La reconstruction fonctionne toujours."
+            "applyFailed": "La modification n'est pas entrée dans le sandbox en cours d'exécution. La reconstruction fonctionne toujours.",
+            "nixOffer": "Pourrait venir de Nix à la place : {names}.",
+            "nixOfferWhy": "Chaque mise à jour d'Intentic réinstalle les étapes de l'image, alors que Nix laisse ses outils en place et les change sans reconstruction. Un agent les déplace, vérifie que l'espace de travail compile toujours et vous demande avant que quoi que ce soit ne quitte l'image.",
+            "nixMove": "Passer à Nix"
         },
         "environmentContents": {
             "arrivesAfterRebuild": "arrive après la reconstruction",

@@ -54,8 +54,7 @@ export const RAW_ROUTES = {
     "POST /workspace/upload-archive": { lane: "bulk" },
     // Minting is cheap: each WebSocket upgrade floors its own redemption.
     "POST /system/ws-ticket": { beforeBoot: true, floor: "collaborator", panel: false, control: "never" },
-    // A WebSocket upgrade carries no Authorization header; the terminal, both browser wires and the desktop's check a
-    // query ticket.
+    // A WebSocket upgrade carries no Authorization header; the terminal, both browser wires and the desktop's check a query ticket.
     "GET /system/terminal": { auth: "door", beforeBoot: true, control: "never", netd: true },
     // netd's proof of life (vitals.ts): no credential and nothing of the workspace, readable by any origin, answered
     // whatever state the daemon is in.
@@ -118,6 +117,8 @@ export const RAW_ROUTES = {
     "POST /platform/relink": { floor: "owner", panel: false, control: "never" },
     "GET /environment": {},
     "GET /environment/contents": {},
+    // What each custom block gives and whether the Nix profile does: `environment retire --check`'s read; retiring is a need.
+    "GET /environment/nix-coverage": { agent: true },
     // A person's yes to a build step the image runs as root: never an extension's to give.
     "POST /environment/approve": { extension: false },
     "POST /environment/reject": {},
@@ -241,8 +242,7 @@ export const RAW_ROUTES = {
     "GET /camera/controls": { agent: true, control: "never", panel: false, floor: "maintainer" },
     "POST /camera/controls": { agent: true, control: "never", panel: false, floor: "maintainer" },
     "GET /devices/tunnels": { agent: true },
-    // What a computer said of itself (its OS, shell, home, allowed folders, WSL distros), for `devices exec` to write for
-    // it; held to the same rule.
+    // What a computer said of itself (its OS, shell, home, allowed folders, WSL distros), for `devices exec` to write for it; held to the same rule.
     "GET /devices/{name}/facts": { agent: true, control: "never" },
     // Where a device dials back with a tunnel's one-time ticket; the ticket is the whole credential, checked by the route.
     "GET /system/hosts/tunnel": { auth: "door", control: "never" },

@@ -48,6 +48,31 @@ export type RuntimeInstall = z.infer<typeof RuntimeInstallSchema>;
 // a user namespace with pivot_root, a loopback address and a writable /proc/sys), so they are not offered.
 export const AppManagerSchema = z.enum(["apt"]);
 export type AppManager = z.infer<typeof AppManagerSchema>;
+// A request for steps in the image's custom section, as the needs list carries it (schemas/needs.ts NeedSubjectSchema).
+export const EnvironmentNeedSchema = z.object({
+    kind: z.literal("environment"),
+    tool: z.string().min(1).describe("What the steps install, the name the proposal is filed under."),
+    steps: z.string().min(1).describe("The Dockerfile steps proposed for the image's custom section: RUN and ENV lines only."),
+    approvedHash: z.string().optional().describe("The overlay these steps were approved into; met once the running container was built from it."),
+    app: AppManagerSchema.optional().describe(
+        "An app installed by name (`environment install`): already installed in the running container, with steps the daemon wrote for this package manager.",
+    ),
+    remove: z
+        .literal(true)
+        .optional()
+        .describe("Takes that app's approved steps back out of the image instead of adding them: `steps` are what goes."),
+    replacedBy: z
+        .array(z.string())
+        .optional()
+        .describe(
+            "With `remove`: a hand-written block retired for the Nix profile (`environment retire`), and the profile's attributes that give what it gave, each declared and built when it was asked.",
+        ),
+    without: z
+        .array(z.string())
+        .optional()
+        .describe("With `replacedBy`: commands and variables the block gave that the profile does not, named on purpose by the agent that asked."),
+});
+export type EnvironmentNeed = z.infer<typeof EnvironmentNeedSchema>;
 // A draft the owner already answered (approved, removed or declined), by its tool and the hash of its steps: the same
 // file coming back with an agent's land, which still carries it on its branch, proposes nothing. An agent asking again
 // (`environment propose`) clears its tool's entries.
@@ -286,6 +311,11 @@ export const EnvironmentSchema = z.object({
     // generation it runs: the card is drawn for it on a sandbox with no overlay, which would otherwise read as "no
     // environment changes yet" while the profile carries a toolchain. Absent from a daemon older than it.
     nixProfile: z.object({ generation: z.number().int().positive().optional() }).optional(),
+    // (2026-12-09) The approved custom blocks that could move into the Nix profile (src/environment/nix/nix-coverage.ts):
+    // every one but those that read as the image's alone (a GPU stack, a service, a vendor .deb, an app installed by
+    // name) and those an agent recorded as staying (`environment retire --keep`). Present only where this sandbox has a
+    // Nix store to move them into and at least one block qualifies: the card's "Move to Nix" offer.
+    nixMigration: z.object({ blocks: z.array(z.string()).min(1) }).optional(),
 });
 export type Environment = z.infer<typeof EnvironmentSchema>;
 export const EnvironmentApproveSchema = z.object({ hash: z.string().min(1) });
@@ -338,6 +368,37 @@ export const EnvironmentRemoveSchema = z.object({ block: z.string() });
 export type EnvironmentRemove = z.infer<typeof EnvironmentRemoveSchema>;
 export const EnvironmentContentsSchema = z.object({ items: z.array(EnvironmentItemSchema) });
 export type EnvironmentContents = z.infer<typeof EnvironmentContentsSchema>;
+
+// WHAT AN OVERLAY BLOCK GIVES, AND WHETHER THE NIX PROFILE GIVES IT TOO (GET /environment/nix-coverage, 2026-12-09): the
+// check `environment retire` runs before a hand-written block may leave the image for the profile. Read off the running
+// container and the block's own text, never guessed: a command is listed only where the container has it now.
+const nixCoveredSchema = z.object({
+    name: z.string(),
+    // The profile has it: a command in its bin/, a variable one of its env.d files sets.
+    nix: z.boolean(),
+});
+export const NixBlockCoverageSchema = z.object({
+    // The custom section's block name (`# ---- <name> ----`).
+    block: z.string(),
+    // Why the block reads as one the image must keep (a GPU stack, a system service, a vendor .deb, an app installed by
+    // name), or the reason an agent recorded with `environment retire --keep`; absent for a block that could move.
+    stays: z.string().optional(),
+    // Whether `stays` is an agent's recorded decision rather than read off the block's text.
+    kept: z.literal(true).optional(),
+    // The commands the block puts in the container, where it has them now (`at`, the directory). Commands the base image
+    // installs too are left out: taking the block out does not take those away.
+    commands: z.array(nixCoveredSchema.extend({ at: z.string().optional() })),
+    // The variables its ENV lines set, PATH aside (its directories are where `commands` were looked for).
+    variables: z.array(nixCoveredSchema),
+});
+export type NixBlockCoverage = z.infer<typeof NixBlockCoverageSchema>;
+export const NixCoverageSchema = z.object({
+    // The profile now: its generation and the attributes it was built from. Absent where this sandbox has no profile.
+    profile: z.object({ generation: z.number().int().positive().optional(), packages: z.array(z.string()) }).optional(),
+    // Every approved custom block, in the section's order.
+    blocks: z.array(NixBlockCoverageSchema),
+});
+export type NixCoverage = z.infer<typeof NixCoverageSchema>;
 // A sandbox is four stores: /work, /history, the container, and the AI-provider credential root. A bundle carries only
 // the first two (WORKSPACE_STATE_FILES here, the daemon's HISTORY_STATE_FILES); it cannot rebuild the container or credentials, so
 // importing one is a report, not a claim of equivalence. Only the outbound half is here; inbound is one of arrival.ts's

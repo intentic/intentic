@@ -453,6 +453,7 @@ COPY --chmod=755 \
     _sandbox/sandbox/bin/environment-nix-shadow.mjs \
     _sandbox/sandbox/bin/environment-nix-intentic.mjs \
     _sandbox/sandbox/bin/environment-nix-path.sh \
+    _sandbox/sandbox/bin/environment-retire.mjs \
     _sandbox/sandbox/bin/needs \
     _sandbox/sandbox/bin/projects \
     _sandbox/sandbox/bin/inbox \

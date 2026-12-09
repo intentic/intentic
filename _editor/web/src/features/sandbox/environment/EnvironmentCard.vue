@@ -20,6 +20,7 @@ import { REBUILD_ANCHOR } from "./rebuildAnchor";
 import { turnedOffAt } from "./environmentItem";
 import HostRecreate from "../../capabilities/connect/hosts/HostRecreate.vue";
 import EnvironmentContents from "./EnvironmentContents.vue";
+import NixMigrationOffer from "./NixMigrationOffer.vue";
 import RuntimeInstalls from "./RuntimeInstalls.vue";
 import DiffToolbar from "../../workspace/viewers/DiffToolbar.vue";
 import DiffView from "../../workspace/viewers/DiffView.vue";
@@ -235,6 +236,15 @@ const route = computed(() =>
 // Whether the approved change can go into the running sandbox without a restart, offered before the rebuild then.
 const { offered: liveOffered } = useLiveApply(() => slug.value);
 
+// The way from the image's hand-written steps to the Nix profile (NixMigrationOffer.vue): for whoever may decide on the
+// environment, and not over a proposal waiting for its decision, which is this card's first business. Named as their
+// chips name them once Contents has read them.
+const nixBlocks = computed(() => (canOperate.value && proposal.value === undefined ? (state.value?.nixMigration?.blocks ?? []) : []));
+const nixNames = computed(() => {
+    const items = groups.value.flatMap((group) => group.items);
+    return nixBlocks.value.map((block) => items.find((item) => item.block === block)?.name ?? block);
+});
+
 // Whether the first row has anything to hold: a proposal to decide, or the rebuild and what stands in for it.
 const step = computed(() => proposal.value !== undefined || route.value !== undefined);
 
@@ -370,6 +380,10 @@ watch(
             </div>
 
             <Notice v-if="actionNotice && decidedAt === `step`" :of="actionNotice" />
+        </RowNote>
+
+        <RowNote v-if="nixBlocks.length > 0" variant="block">
+            <NixMigrationOffer :blocks="nixBlocks" :names="nixNames" />
         </RowNote>
 
         <!-- `gap-5` must match the section spacing in <EnvironmentContents>, so sections keep one rhythm. -->

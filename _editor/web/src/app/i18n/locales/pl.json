@@ -8084,7 +8084,10 @@
             "applying": "Trwa stosowanie: urządzenie buduje zmianę, a potem ją wprowadza. Nic się nie restartuje.",
             "applyingNow": "Stosowanie środowiska",
             "applyDidntGoThrough": "Nie udało się zastosować zmiany",
-            "applyFailed": "Zmiana nie trafiła do działającego sandboxa. Przebudowa nadal działa."
+            "applyFailed": "Zmiana nie trafiła do działającego sandboxa. Przebudowa nadal działa.",
+            "nixOffer": "Mogłoby zamiast tego pochodzić z Nix: {names}.",
+            "nixOfferWhy": "Każda aktualizacja Intentic instaluje kroki obrazu od nowa, a Nix zostawia swoje narzędzia na miejscu i zmienia je bez przebudowy. Agent je przeniesie, sprawdzi, czy przestrzeń robocza nadal się buduje, i zapyta cię, zanim cokolwiek opuści obraz.",
+            "nixMove": "Przenieś do Nix"
         },
         "environmentContents": {
             "arrivesAfterRebuild": "pojawi się po przebudowie",
@@ -15546,7 +15549,9 @@
             "removeOne": "Zatwierdzenie usuwa te kroki dla {tool} z obrazu sandboxa: tutaj jest już odinstalowane, a następna przebudowa go pominie.",
             "approve": "Zatwierdź",
             "rebuildToFinish": "Zatwierdzone. {tool} pojawi się po przebudowie sandboxa.",
-            "openRebuild": "Przebuduj"
+            "openRebuild": "Przebuduj",
+            "retireOne": "Zatwierdzenie usuwa te kroki dla {tool} z obrazu: profil Nix daje to, co one dawały ({by}), a następna przebudowa je pominie.",
+            "retireWithout": "Nie z Nix, pominięte celowo: {names}."
         },
         "claim": {
             "lead": "Przypisanie {project} do tego sandboxa sprawia, że problemy zgłaszane o nim przez Twoje inne sandboxy trafiają tutaj, do skrzynki zgłoszeń.",

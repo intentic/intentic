@@ -95,7 +95,9 @@ const sandboxJson = jest.fn(async (..._request: unknown[]): Promise<Environment>
 jest.mock(`../../../client/sandbox/sandboxClient`, () => ({ sandboxJson: (...request: unknown[]) => sandboxJson(...request) }));
 // Mocked as a module: agentActions reaches the shared query client and chat broadcast singletons, which
 // are out of this suite's subject and fail at import if left real.
-jest.mock(`../../../models/fleet/agentActions`, () => ({ startAgent: () => `` }));
+// The brief a "Move to Nix" press opens an agent with is read back off this.
+const startAgent = jest.fn((..._opening: unknown[]): string => ``);
+jest.mock(`../../../models/fleet/agentActions`, () => ({ startAgent: (...opening: unknown[]) => startAgent(...opening) }));
 // Each reaches the daemon on its own; mocked here only so mounting the card doesn't.
 jest.mock(`../../workspace/viewers/DiffView.vue`, () => ({ default: defineComponent({ render: () => null }) }));
 jest.mock(`../../workspace/viewers/DiffToolbar.vue`, () => ({ default: defineComponent({ render: () => null }) }));
@@ -156,6 +158,7 @@ afterEach(() => {
     state.value = environment;
     contentsGroups.value = [];
     sandboxJson.mockClear();
+    startAgent.mockClear();
     applied.value = environment.approved;
     recurring.value = [];
     localImage.value = undefined;
@@ -623,3 +626,27 @@ it(`says a request still waiting is only dropped, and offers no Remove to a read
     expect(document.body.textContent).not.toContain(`Remove from environment`);
 });
 
+it(`offers to move what Nix could carry to an agent, by its chips' names, and not over a proposal or to a reader who cannot decide`, async () => {
+    state.value = { ...environment, nixMigration: { blocks: [`ffmpeg`, `rust-tauri`] } };
+    contentsGroups.value = [
+        {
+            origin: `custom`,
+            label: `Added for this workspace`,
+            items: [{ id: `custom:rust-tauri`, name: `Rust tauri`, origin: `custom`, state: `active`, tools: [], block: `rust-tauri` }],
+        },
+    ];
+    const el = mount();
+    await nextTick();
+    const offer = el.querySelector(`[data-nix-migration]`);
+    expect(offer?.textContent).toContain(`Could come from Nix instead: ffmpeg, Rust tauri.`);
+    offer?.querySelector<HTMLButtonElement>(`button`)?.click();
+    expect(startAgent).toHaveBeenCalledTimes(1);
+    expect(startAgent.mock.calls[0]?.[0]).toContain(`The blocks that could move: ffmpeg, rust-tauri.`);
+    app?.unmount();
+    proposal.value = { content: `# ---- sox ----\nRUN install sox\n`, hash: `p1` };
+    expect(mount().querySelector(`[data-nix-migration]`)).toBeNull();
+    app?.unmount();
+    proposal.value = undefined;
+    active.value = { id: `sb1`, tier: `viewer` };
+    expect(mount().querySelector(`[data-nix-migration]`)).toBeNull();
+});

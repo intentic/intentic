@@ -77,6 +77,10 @@ const harness = async (guardrails: Partial<Guardrails>, tainted: boolean | "live
             declareApp: async () => undefined,
             appDeclaration: async () => undefined,
             removeApp: async () => undefined,
+            approvedBlock: async () => undefined,
+            coverage: async () => ({ blocks: [] }),
+            declaredNix: async () => [],
+            retire: async () => undefined,
         }),
         automation: automationNeed({
             refuse: async () => undefined,

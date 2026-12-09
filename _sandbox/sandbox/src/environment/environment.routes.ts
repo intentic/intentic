@@ -14,7 +14,9 @@ import { createDevSwapWhenIdle, type DevSwapWhenIdle } from "../hosts/idle/dev-s
 import { runDeviceCommand } from "../hosts/device-commands.js";
 import { readEnvironmentContents } from "./contents.js";
 import { liveApplyAgainst, liveApplyOf } from "./live/live-apply.js";
-import { nixProfileState } from "./nix/nix-profile.js";
+import { migratableBlocks, parseKept, readNixCoverage } from "./nix/nix-coverage.js";
+import { nixKeptPath, nixProfileState } from "./nix/nix-profile.js";
+import { nixStoreHere } from "./nix/nix-store-volume.js";
 import { approveEnvironment, decideRuntimeInstall, readEnvironment, rejectEnvironment, removeFromEnvironment } from "./environment.js";
 import { clearVersionCache } from "./version-probe.js";
 import { defineRawRoutes } from "../http/raw-route-server.js";
@@ -57,8 +59,22 @@ const environmentReader =
         if (nix !== undefined) {
             environment.nixProfile = nix;
         }
+        const movable = await nixMigrationOf(services, environment.custom?.content, nix !== undefined);
+        if (movable !== undefined) {
+            environment.nixMigration = movable;
+        }
         return environment;
     };
+
+// The card's "Move to Nix" offer: the approved blocks that could leave the image, where there is a store to take them.
+// Read off the section's text and one mount table, no probe, since GET /environment is polled.
+const nixMigrationOf = async (services: Services, custom: string | undefined, profile: boolean): Promise<Environment["nixMigration"]> => {
+    if (custom === undefined || custom.trim() === "" || !(profile || (await nixStoreHere()))) {
+        return undefined;
+    }
+    const [first, ...rest] = migratableBlocks(custom, parseKept(await services.files.read(nixKeptPath(services.workspace.root))));
+    return first === undefined ? undefined : { blocks: [first, ...rest] };
+};
 
 const createEnvironmentRoutes = (services: Services, waiter: RebuildWhenIdle, environmentNow: () => Promise<Environment>) => {
     return {
@@ -67,6 +83,8 @@ const createEnvironmentRoutes = (services: Services, waiter: RebuildWhenIdle, en
         // The same sandbox read as contents, versions read back from the tool, rather than the recipe; split out since
         // /environment is polled constantly and version probes would tax every tab. `refresh` avoids caching a mid-session
         // install as missing.
+        // What each custom block gives and whether the Nix profile does too (nix/nix-coverage.ts): `environment retire --check`.
+        nixCoverage: async (c: Context<AppEnv>): Promise<Response> => c.json(await readNixCoverage(services)),
         contents: async (c: Context<AppEnv>): Promise<Response> => {
             if (c.req.query("refresh") !== undefined) {
                 clearVersionCache();
@@ -239,6 +257,7 @@ export const environmentRawRoutes = defineRawRoutes((services: Services) => {
     return {
         "GET /environment": environment.read,
         "GET /environment/contents": environment.contents,
+        "GET /environment/nix-coverage": environment.nixCoverage,
         "POST /environment/approve": environment.approve,
         "POST /environment/reject": environment.reject,
         "POST /environment/runtime-install": environment.runtimeInstall,

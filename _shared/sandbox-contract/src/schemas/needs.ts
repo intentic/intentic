@@ -13,7 +13,7 @@ import { entryId } from "./internal.js";
 import { PASS_SCOPES } from "../protocol/doors/pass-scopes.js";
 import { SECRET_HOSTS_MAX } from "../policy/secret-hosts.js";
 import { SecretHostSchema } from "./secrets.js";
-import { AppManagerSchema } from "./environment.js";
+import { AppManagerSchema, EnvironmentNeedSchema } from "./environment.js";
 
 // A need: something an agent cannot finish its task without that only a person can provide (a connection, a secret's
 // value, wider reach, a tool in the image). Unlike a parked card it outlives the turn that raised it: the sandbox keeps
@@ -167,18 +167,6 @@ export const ReleaseNeedSchema = z.object({
 });
 export type ReleaseNeed = z.infer<typeof ReleaseNeedSchema>;
 
-export const EnvironmentNeedSchema = z.object({
-    kind: z.literal("environment"),
-    tool: z.string().min(1).describe("What the steps install, the name the proposal is filed under."),
-    steps: z.string().min(1).describe("The Dockerfile steps proposed for the image's custom section: RUN and ENV lines only."),
-    approvedHash: z.string().optional().describe("The overlay these steps were approved into; met once the running container was built from it."),
-    app: AppManagerSchema.optional().describe(
-        "An app installed by name (`environment install`): already installed in the running container, with steps the daemon wrote for this package manager.",
-    ),
-    remove: z.literal(true).optional().describe("Takes that app's approved steps back out of the image instead of adding them: `steps` are what goes."),
-});
-export type EnvironmentNeed = z.infer<typeof EnvironmentNeedSchema>;
-
 // What its check sees today, run once as the automation was proposed, so the person deciding reads the watch working
 // rather than a promise that it would. Absent for a guard command, which the agent ran itself before asking: run here
 // it would carry the proposed role's credentials before anyone approved them.
@@ -315,13 +303,16 @@ export const NeedAskSchema = z.discriminatedUnion("kind", [
         what: z.string().min(1).max(400),
     }),
     z.object({ kind: z.literal("release"), subject: z.string().min(1) }),
-    // `steps` for `environment propose`; `app` instead for `environment install`/`remove`, whose steps the daemon writes.
+    // `steps` for `environment propose`; `app` instead for `environment install`/`remove`, whose steps the daemon writes;
+    // `remove` with `replacedBy` for `environment retire`, a hand-written block the Nix profile now stands in for.
     z.object({
         kind: z.literal("environment"),
         tool: z.string().min(1).max(64),
         steps: z.string().min(1).max(20_000).optional(),
         app: AppManagerSchema.optional(),
         remove: z.literal(true).optional(),
+        replacedBy: z.array(z.string().min(1).max(128)).min(1).max(64).optional(),
+        without: z.array(z.string().min(1).max(128)).max(200).optional(),
     }),
     // Everything the agent proposes, switched on; the daemon checks it as the Automations page would save it, runs a
     // source's check once for the card, and saves it only on a person's approval.

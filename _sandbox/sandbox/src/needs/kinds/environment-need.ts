@@ -1,9 +1,10 @@
-import type { AppManager } from "@intentic/sandbox-contract/schemas/environment";
-import type { EnvironmentNeed, Need, NeedAsk, NeedSubject } from "@intentic/sandbox-contract/schemas/needs";
+import type { AppManager, NixCoverage,EnvironmentNeed } from "@intentic/sandbox-contract/schemas/environment";
+import type { Need, NeedAsk, NeedSubject } from "@intentic/sandbox-contract/schemas/needs";
 import type { Answered, AskContext, Gone, Met, NeedKindHandler, Resolved } from "../need-kinds.js";
 import { opt } from "../../opt.js";
 import { type AppDeclaration, appProblem, appSteps } from "../../environment/apps/apps.js";
 import type { ToolStanding } from "../../environment/environment.js";
+import { uncoveredOf } from "../../environment/nix/nix-coverage.js";
 
 // A tool the agent needs in the sandbox image (docs/architecture/needs.md): its steps filed as a draft on the main tree
 // at once, a card in the chat that asked, one tool approved at a time, and the conversation continued when the running
@@ -27,6 +28,13 @@ export interface EnvironmentNeedDeps {
     readonly declareApp: (manager: AppManager, name: string, conversationId: string) => Promise<void>;
     readonly appDeclaration: (name: string) => Promise<AppDeclaration | undefined>;
     readonly removeApp: (name: string) => Promise<void>;
+    // A hand-written block retired for the Nix profile (`environment retire`, environment/nix/nix-coverage.ts): its
+    // approved steps by its exact name, what every block gives against what the profile gives, the attributes the
+    // workspace declares, and taking the block out (the Environment card's own removal).
+    readonly approvedBlock: (name: string) => Promise<string | undefined>;
+    readonly coverage: () => Promise<NixCoverage>;
+    readonly declaredNix: () => Promise<readonly string[]>;
+    readonly retire: (block: string) => Promise<void>;
 }
 
 // What the agent is told after the guardrails' yes when nothing here rebuilds by itself.
@@ -46,7 +54,61 @@ const removedFor = (tool: string): Met => ({
     use: [`Install ${tool} again with \`environment install ${tool}\` if it is needed after all.`],
 });
 
+const retiredFor = (tool: string, note?: string): Met => ({
+    result:
+        `${tool} is out of the sandbox image's steps: the Nix profile gives what it gave, and the next rebuild leaves it out. ` +
+        `Until then the image's copy still runs wherever it sits ahead of the profile on PATH (/usr/local/bin, a directory its ENV PATH added).${ 
+        note === undefined ? "" : ` ${note}`}`,
+    use: ["Use the profile's commands; `environment nix list` shows what it carries."],
+});
+
 const refused = (code: string, message: string): Resolved => ({ kind: "refused", code, message });
+
+const listed = (names: readonly string[]): string => names.join(", ");
+
+// RETIRING A HAND-WRITTEN BLOCK FOR THE NIX PROFILE (2026-12-09). Taking out steps someone wrote stays the owner's call,
+// on a card like adding them (or the guardrails' yes), but an agent may ask once the profile demonstrably stands in for
+// them: every attribute it names declared and in the current generation, and every command and variable the block gives
+// (nix-coverage.ts) given by the profile too, or named in `without` on purpose. Anything else is refused with what is
+// missing, and nothing is filed.
+const resolveRetirement = async (deps: EnvironmentNeedDeps, block: string, replacedBy: readonly string[], without: readonly string[]): Promise<Resolved> => {
+    const steps = await deps.approvedBlock(block);
+    if (steps === undefined) {
+        return refused(
+            "not_approved",
+            `No approved block of the sandbox image is named "${block}": \`environment retire --check\` lists them. A step still waiting on its card is declined there instead.`,
+        );
+    }
+    const coverage = await deps.coverage();
+    const built = coverage.profile?.packages;
+    if (built === undefined) {
+        return refused("no_profile", "This sandbox has no Nix profile to stand in for it yet: `environment nix add` the packages that replace it first.");
+    }
+    const declared = await deps.declaredNix();
+    const missing = replacedBy.filter((attr) => !declared.includes(attr) || !built.includes(attr));
+    if (missing.length > 0) {
+        return refused(
+            "not_in_profile",
+            `${listed(missing)} ${missing.length === 1 ? "is" : "are"} not declared and built in the Nix profile: \`environment nix add ${missing.join(" ")}\` first, then ask again.`,
+        );
+    }
+    const entry = coverage.blocks.find((each) => each.block === block);
+    const uncovered = entry === undefined ? [] : uncoveredOf(entry);
+    const left = uncovered.filter((name) => !without.includes(name));
+    if (entry !== undefined && left.length > 0) {
+        const commands = entry.commands.filter((command) => left.includes(command.name)).map((command) => `${command.name} (${command.at ?? "?"})`);
+        const variables = entry.variables.filter((variable) => left.includes(variable.name)).map((variable) => variable.name);
+        const gives = [commands.length > 0 ? `commands ${listed(commands)}` : "", variables.length > 0 ? `variables ${listed(variables)}` : ""].filter(Boolean);
+        return refused(
+            "not_covered",
+            `${block} gives what the Nix profile does not: ${gives.join("; ")}. Nothing was filed. Add the packages that give them (\`environment nix add …\`) and ask again, ` +
+                `or, where the workspace does without one or the base image has it anyway, name it in --without ${left.join(",")} and say why in --why.`,
+        );
+    }
+    const accepted = uncovered.filter((name) => without.includes(name));
+    const subject: EnvironmentNeed = { kind: "environment", tool: block, steps: steps.trim(), remove: true, replacedBy: [...replacedBy], ...opt("without", accepted.length > 0 ? accepted : undefined) };
+    return { kind: "raise", subject, title: `Move ${block} from the sandbox image to its Nix profile` };
+};
 
 // An app installed by name: the daemon writes its steps, files them like any proposal, and marks the ledger.
 const resolveApp = async (deps: EnvironmentNeedDeps, manager: AppManager, tool: string, context: AskContext): Promise<Resolved> => {
@@ -74,7 +136,7 @@ const resolveRemoval = async (deps: EnvironmentNeedDeps, manager: AppManager, to
     if (!declared.app) {
         return refused(
             "not_an_app",
-            `${tool}'s steps in the image were not written by \`environment install\`, so they are not taken out this way: the owner removes them on the Environment card (Remove from environment).`,
+            `${tool}'s steps in the image were not written by \`environment install\`, so they are not taken out this way: the owner removes them on the Environment card (Remove from environment), or, once the Nix profile gives what they did, \`environment retire ${tool} --by <attr>\` asks for it.`,
         );
     }
     if (declared.standing === "proposed") {
@@ -85,10 +147,30 @@ const resolveRemoval = async (deps: EnvironmentNeedDeps, manager: AppManager, to
     return { kind: "raise", subject, title: `Take ${tool} out of the sandbox image` };
 };
 
-export const environmentNeed = (deps: EnvironmentNeedDeps): NeedKindHandler => {
-    const resolve = async (ask: NeedAsk, context: AskContext): Promise<Resolved> => {
+// Steps proposed for the image's custom section, filed as their draft.
+const resolveSteps = async (deps: EnvironmentNeedDeps, tool: string, steps: string | undefined): Promise<Resolved> => {
+    if (steps === undefined) {
+        return refused("invalid", "Send the steps to propose, or `app` for an app installed by name.");
+    }
+    const filed = await deps.propose(tool, steps);
+    if ("problem" in filed) {
+        return refused("invalid_steps", `Nothing was proposed: ${filed.problem}.`);
+    }
+    const subject: EnvironmentNeed = { kind: "environment", tool, steps: steps.trim() };
+    return { kind: "raise", subject, title: `Add ${tool} to the sandbox image` };
+};
+
+// One environment ask to its card, or why not: a tool's steps, an app by name or its removal, a retirement for the Nix profile.
+const resolveAsk =
+    (deps: EnvironmentNeedDeps) =>
+    async (ask: NeedAsk, context: AskContext): Promise<Resolved> => {
         if (ask.kind !== "environment") {
             return refused("invalid", "Not an environment ask.");
+        }
+        if (ask.remove === true && ask.replacedBy !== undefined) {
+            return ask.app === undefined && ask.steps === undefined
+                ? resolveRetirement(deps, ask.tool, ask.replacedBy, ask.without ?? [])
+                : refused("invalid", "A retirement names the block and the attributes that replace it, not steps or an app.");
         }
         if (ask.app !== undefined) {
             if (ask.steps !== undefined) {
@@ -96,21 +178,14 @@ export const environmentNeed = (deps: EnvironmentNeedDeps): NeedKindHandler => {
             }
             return ask.remove === true ? resolveRemoval(deps, ask.app, ask.tool) : resolveApp(deps, ask.app, ask.tool, context);
         }
-        if (ask.remove === true || ask.steps === undefined) {
-            return refused("invalid", "Send the steps to propose, or `app` for an app installed by name.");
-        }
-        const filed = await deps.propose(ask.tool, ask.steps);
-        if ("problem" in filed) {
-            return refused("invalid_steps", `Nothing was proposed: ${filed.problem}.`);
-        }
-        const subject: EnvironmentNeed = { kind: "environment", tool: ask.tool, steps: ask.steps.trim() };
-        return { kind: "raise", subject, title: `Add ${ask.tool} to the sandbox image` };
+        return resolveSteps(deps, ask.tool, ask.remove === true ? undefined : ask.steps);
     };
 
+export const environmentNeed = (deps: EnvironmentNeedDeps): NeedKindHandler => {
     const subjectOf = (need: Need): EnvironmentNeed | undefined => (need.subject.kind === "environment" ? need.subject : undefined);
 
     return {
-        resolve,
+        resolve: resolveAsk(deps),
         // Met by any rebuild whose overlay carries the tool, however it was approved (this card, the Environment card's
         // Approve all, one approval among several before one rebuild); declined when it was turned down or taken out
         // somewhere else, rather than offering an Approve that has nothing left to approve.
@@ -118,6 +193,9 @@ export const environmentNeed = (deps: EnvironmentNeedDeps): NeedKindHandler => {
             const subject = subjectOf(need);
             if (subject === undefined) {
                 return undefined;
+            }
+            if (subject.remove === true && subject.replacedBy !== undefined) {
+                return (await deps.approvedBlock(subject.tool)) === undefined ? retiredFor(subject.tool) : undefined;
             }
             if (subject.remove === true) {
                 return (await deps.appDeclaration(subject.tool)) === undefined ? removedFor(subject.tool) : undefined;
@@ -132,6 +210,14 @@ export const environmentNeed = (deps: EnvironmentNeedDeps): NeedKindHandler => {
             const subject = subjectOf(need);
             if (subject === undefined || answer.kind !== "approve") {
                 return { refused: "An environment proposal is answered by approving it, or declined." };
+            }
+            // Out of the overlay at once: the profile already stands in for it, so nothing breaks meanwhile. The rebuild is
+            // what takes the image's copy away, the card's Rebuild after a person's yes, started as for an addition after
+            // the guardrails'.
+            if (subject.remove === true && subject.replacedBy !== undefined) {
+                await deps.retire(subject.tool);
+                const note = by.guardrails === true ? await deps.rebuildUnasked?.(await deps.composedHash()) : undefined;
+                return { status: "met", ...retiredFor(subject.tool, note) };
             }
             // Out of the overlay at once; the container already lost it when the app was removed, so nothing waits on a
             // rebuild, which only stops bringing it back.

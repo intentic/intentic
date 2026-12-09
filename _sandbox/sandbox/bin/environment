@@ -14,6 +14,7 @@ import { existsSync, readdirSync, readFileSync, rmSync } from "node:fs";
 import { join } from "node:path";
 import { install, list, remove } from "./environment-apps.mjs";
 import { nixCommand } from "./environment-nix.mjs";
+import { retireCommand } from "./environment-retire.mjs";
 import { die, parseArgs, raise, WAIT_HELP } from "./needs-cli.mjs";
 
 const COMMAND = "environment";
@@ -59,6 +60,17 @@ const USAGE = `environment — put a tool the task needs into the sandbox image
   environment nix add|remove <attr>… | switch | rollback | list | generations
                           CLIs and toolchains from nixpkgs in this sandbox's own Nix profile: on PATH at once, kept
                           across image updates, no approval and no rebuild (\`environment nix --help\`).
+  environment retire --check [<block>…]
+                          what each hand-written block of the image gives (commands, variables) and whether the Nix
+                          profile gives it too. Files nothing.
+  environment retire <block> --by <attr>[,<attr>] [--without <name>[,<name>]] [--why "…"] [--wait <seconds>]
+                          moves a block from the image to the Nix profile: once the profile carries those attributes
+                          and gives every command and variable the block gave (or each one left is named in --without,
+                          on purpose), the owner is asked on a card to take the block out (or their guardrails say
+                          yes); the next rebuild leaves it out. Refused, with what is missing, otherwise.
+  environment retire <block> --keep --why "…"
+                          records that the block stays in the image, and why, so the Environment card stops offering
+                          to move it.
 
 Approving and rebuilding are the owner's; the tool arrives when the container is rebuilt, and the conversation is
 continued then. Until then, say which parts wait on it rather than retrying.
@@ -148,6 +160,9 @@ const main = async () => {
     }
     if (command === "nix") {
         return nixCommand(args, mainConfig());
+    }
+    if (command === "retire") {
+        return retireCommand(args, mainConfig());
     }
     if (command === "install" || command === "remove") {
         const { flags, rest } = parseArgs(COMMAND, args, { values: ["why", "wait"] });

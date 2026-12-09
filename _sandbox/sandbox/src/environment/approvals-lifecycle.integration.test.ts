@@ -28,6 +28,7 @@ import { memoryNeedsStore } from "../needs/needs-store.testing.js";
 import { readWorkspaceFile, removeWorkspacePath, writeWorkspaceFile } from "../workspace/files/workspace-files.js";
 import { APP_MARKER, appDeclaration, appSteps, declareApp, removeApp } from "./apps/apps.js";
 import { createDriftSweep } from "./drift-sweep.js";
+import { approvedBlock, declaredNix, readNixCoverage } from "./nix/nix-coverage.js";
 import { approveDraft, approveEnvironment, decideRuntimeInstall, draftsDir, proposalPath, proposeDraft, readEnvironment, rejectDraft, rejectEnvironment, removeFromEnvironment, toolStanding } from "./environment.js";
 import { approvedPath, composeEnvironment, customPath } from "./overlay.js";
 import { fileRuntimeInstallsStore } from "./runtime-installs.js";
@@ -112,6 +113,12 @@ const world = (): World => {
         declareApp: (manager, name, conversationId) => declareApp(services, manager, name, conversationId),
         appDeclaration: (name) => appDeclaration(services, name),
         removeApp: (name) => removeApp(services, name),
+        approvedBlock: (name) => approvedBlock(services, name),
+        coverage: () => readNixCoverage(services),
+        declaredNix: () => declaredNix(services),
+        retire: async (block) => {
+            await removeFromEnvironment(services, block);
+        },
     });
     const told: World["told"] = [];
     let next = 0;

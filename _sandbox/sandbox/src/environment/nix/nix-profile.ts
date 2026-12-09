@@ -18,13 +18,15 @@ export const NIX_PROFILE_BIN = `${NIX_PROFILE}/bin`;
 // Where the profile is READ from (the card's row, its generation, what it already provides): under INTENTIC_NIX_ROOT
 // where one is set, as bin/environment-nix-store.mjs ROOT has it, so a suite reads a folder of its own whatever /nix the
 // machine running it holds. The image sets none, so it is NIX_PROFILE. PATH keeps naming /nix: the shells' snippet does.
-const nixProfilePath = (): string => join(process.env["INTENTIC_NIX_ROOT"] ?? NIX_ROOT, "var/nix/profiles/intentic");
+export const nixProfilePath = (): string => join(process.env["INTENTIC_NIX_ROOT"] ?? NIX_ROOT, "var/nix/profiles/intentic");
 // Nix itself (`nix develop`, `nix shell`), in a profile of its own; after the packages' bin, so a nix the owner pinned in
 // packages.nix wins.
 const NIX_TOOL_BIN = "/nix/var/nix/profiles/intentic-nix/bin";
 const NIX_DIRS = [NIX_PROFILE_BIN, NIX_TOOL_BIN];
 // The declaration each generation carries (bin/environment-nix.mjs CARRIED), and the markers its list sits between.
 const CARRIED_PACKAGES = "share/intentic-environment/packages.nix";
+// Where the profile's packages write the variables they need (nix-profile-env.ts).
+export const NIX_PROFILE_ENV_DIR = "share/intentic-environment/env.d";
 const BEGIN = "# intentic:packages:begin";
 const END = "# intentic:packages:end";
 
@@ -93,6 +95,9 @@ export const nixProvided = async (
 /** The workspace's declaration (bin/environment-nix.mjs definitionDir), which `environment nix` writes on the main tree. */
 export const nixPackagesPath = (root: string): string => statePath(root, ".intentic/config/nix/", "packages.nix");
 
+/** The overlay blocks agents recorded as staying in the image (`environment retire --keep`), beside the declaration. */
+export const nixKeptPath = (root: string): string => statePath(root, ".intentic/config/nix/", "keep-in-image.json");
+
 /** The attributes between the markers of a packages.nix (bin/environment-nix.mjs declaredPackages). Pure. */
 export const declaredNixPackages = (text: string): string[] => {
     const lines = text.split("\n");
@@ -124,6 +129,12 @@ export const nixProfileState = async (profile: string = nixProfilePath()): Promi
     return Number.isInteger(generation) && generation > 0 ? { generation } : {};
 };
 
+/** The attributes the profile's current generation was built from, as it carries them: undefined while there is no profile. */
+export const nixProfilePackages = async (profile: string = nixProfilePath()): Promise<string[] | undefined> => {
+    const carried = await readTextIfExists(join(profile, CARRIED_PACKAGES));
+    return carried === undefined ? undefined : declaredNixPackages(carried);
+};
+
 /**
  * The Environment card's row for the profile, read off its current generation: no probe runs, so a profile of hundreds
  * of commands costs a directory listing. None while there is no profile. Its origin is `custom` (an agent asked
@@ -135,8 +146,7 @@ export const nixProfileItems = async (profile: string = nixProfilePath()): Promi
         return [];
     }
     const generation = /-(\d+)-link$/.exec(link)?.[1];
-    const carried = await readTextIfExists(join(profile, CARRIED_PACKAGES));
-    const packages = carried === undefined ? [] : declaredNixPackages(carried);
+    const packages = (await nixProfilePackages(profile)) ?? [];
     const commands = ((await readdir(join(profile, "bin")).catch(undefinedIfMissing)) ?? []).toSorted();
     const item: EnvironmentItem = {
         id: "nix:profile",

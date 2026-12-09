@@ -161,6 +161,37 @@ What to know first:
   (`nix-env -p /nix/var/nix/profiles/intentic --delete-generations +5`, then `nix-store --gc`).
 - The drift sweep never drafts an overlay step for what the profile already provides.
 
+### Moving overlay blocks to Nix
+
+A sandbox made before the profile still has its CLIs and toolchains as hand-written blocks of the image, and every
+Intentic update installs them again. When the owner asks you to move them (the Environment card's **Move to Nix** opens
+you with that brief), move each block that Nix can carry, one at a time:
+
+1. `environment retire --check` lists every approved block and the commands (with where each runs from now) and
+   variables it gives, with what the profile already gives. A block that reads as the image's alone (a GPU stack, a
+   service, a container engine, a vendor `.deb` or repository, an app installed by name) is marked so. Leave it there
+   unless you know better.
+2. Add what replaces each block with `environment nix add`. Prefer Intentic's packages for the heavy ones
+   (`intentic.rust`, `intentic.tauri`, `intentic.android-sdk`, `intentic.flutter`). Mind licences (above) and say which
+   you accepted. Look for a missing command's package with `nix search nixpkgs <words>` or search.nixos.org: cargo-xwin
+   needs `clang-cl`, which `llvmPackages.clang-unwrapped` has and plain `clang` does not.
+3. Prove the workspace works without the block before it goes. Run the workspace's own builds and tests the way its CI
+   does, with only the profile's toolchain. The image's copy still wins wherever it sits ahead of the profile on PATH
+   (`/usr/local/bin`, a directory the block's `ENV PATH` adds), so drop those directories from `PATH` for the check, or
+   call the profile's commands by full path.
+4. `environment retire <block> --by <attr>[,<attr>] --why "…"` asks the owner to take the block out (or their guardrails
+   say yes). The daemon refuses, filing nothing, until every attribute is declared and built and every command and
+   variable the block gives comes from the profile. Name one the workspace does without (`rustup` when `intentic.rust`
+   replaces it), or one the base image has anyway, in `--without`, and say why in `--why`. A cache variable such as
+   `XWIN_CACHE_DIR` is worth keeping: left behind, the tool falls back to a folder under `/root` that every rebuild wipes.
+5. Record a block that stays with `environment retire <block> --keep --why "…"` (bun pinned to the release job's
+   version, a GPU driver), so the card stops offering it.
+
+The image changes only with the next rebuild, after the last retirement, so batch them: retire every block you moved,
+then end your turn. Under the owner's guardrails the rebuild starts by itself once no agent is mid-turn. Otherwise it is
+the owner's **Rebuild** on the Environment card: say so. If the computer running the sandbox has an Intentic agent of
+1.444.0 or older, that rebuild is refused until it is updated, since it would detach the store.
+
 ## How to propose
 
 A plain runtime install usually needs NO proposal from you: the daemon records image-scoped installs, watches

@@ -1,3 +1,4 @@
+import type { NixCoverage } from "@intentic/sandbox-contract/schemas/environment";
 import type { Need } from "@intentic/sandbox-contract/schemas/needs";
 import { type AppDeclaration, appSteps } from "../../environment/apps/apps.js";
 import type { ToolStanding } from "../../environment/environment.js";
@@ -16,6 +17,11 @@ interface HarnessState {
     problem: string | undefined;
     declared: AppDeclaration | undefined;
     proposed: string[];
+    // A retirement's world: the approved blocks by name, what each gives against the profile, what packages.nix declares.
+    approved: Record<string, string>;
+    coverage: NixCoverage;
+    declaredNix: string[];
+    rebuild: string | undefined;
 }
 
 const harness = () => {
@@ -25,6 +31,10 @@ const harness = () => {
         problem: undefined,
         declared: undefined,
         proposed: [],
+        approved: {},
+        coverage: { blocks: [] },
+        declaredNix: [],
+        rebuild: undefined,
     };
     const kind = environmentNeed({
         propose: async (tool, steps) => {
@@ -48,6 +58,17 @@ const harness = () => {
         removeApp: async (name) => {
             calls.push(`remove ${name}`);
             state.declared = undefined;
+        },
+        rebuildUnasked: async (hash) => {
+            calls.push(`rebuild ${hash}`);
+            return state.rebuild;
+        },
+        approvedBlock: async (name) => state.approved[name],
+        coverage: async () => state.coverage,
+        declaredNix: async () => state.declaredNix,
+        retire: async (block) => {
+            calls.push(`retire ${block}`);
+            delete state.approved[block];
         },
     });
     return { kind, calls, state };
@@ -167,6 +188,80 @@ describe("environment need", () => {
             expect(await kind.check(removal)).toMatchObject({ result: expect.stringContaining("out of the sandbox image's steps") });
             expect(kind.key(removal.subject)).toBe("remove:gimp");
             expect(kind.key({ kind: "environment", tool: "gimp", steps: GIMP, app: "apt" })).toBe("gimp");
+        });
+    });
+
+    describe("a hand-written block retired for the Nix profile", () => {
+        const RUST = "# Rust, with rustup.\nRUN curl -fsSL https://sh.rustup.rs | sh -s -- -y";
+        const world = () => {
+            const made = harness();
+            made.state.approved = { rust: RUST };
+            made.state.declaredNix = ["intentic.rust"];
+            made.state.coverage = {
+                profile: { generation: 4, packages: ["intentic.rust"] },
+                blocks: [
+                    {
+                        block: "rust",
+                        commands: [
+                            { name: "cargo", nix: true, at: "/usr/local/cargo/bin" },
+                            { name: "rustup", nix: false, at: "/usr/local/cargo/bin" },
+                        ],
+                        variables: [{ name: "RUSTUP_HOME", nix: false }],
+                    },
+                ],
+            };
+            return made;
+        };
+        const ask = (extra: { replacedBy?: string[]; without?: string[] } = {}) => ({
+            kind: "environment" as const,
+            tool: "rust",
+            remove: true as const,
+            replacedBy: ["intentic.rust"],
+            ...extra,
+        });
+
+        it("is refused, filing nothing, while the profile does not stand in for it, and says what is missing", async () => {
+            const { kind, state } = world();
+            expect(await kind.resolve({ ...ask(), tool: "ruby" }, context)).toMatchObject({ kind: "refused", code: "not_approved" });
+            expect(await kind.resolve(ask({ replacedBy: ["intentic.rust", "cargo-xwin"] }), context)).toMatchObject({
+                kind: "refused",
+                code: "not_in_profile",
+                message: expect.stringContaining("environment nix add cargo-xwin"),
+            });
+            const uncovered = await kind.resolve(ask(), context);
+            expect(uncovered).toMatchObject({ kind: "refused", code: "not_covered" });
+            expect(uncovered.kind === "refused" ? uncovered.message : "").toContain("commands rustup (/usr/local/cargo/bin); variables RUSTUP_HOME");
+            expect(await kind.resolve(ask({ without: ["rustup"] }), context)).toMatchObject({ kind: "refused", code: "not_covered" });
+            expect(await kind.resolve({ ...ask(), steps: "RUN true" }, context)).toMatchObject({ kind: "refused", code: "invalid" });
+            state.coverage = { blocks: state.coverage.blocks };
+            expect(await kind.resolve(ask(), context)).toMatchObject({ kind: "refused", code: "no_profile" });
+        });
+
+        it("raises a card naming what replaces it and what was left out on purpose, once every gap is named", async () => {
+            const { kind } = world();
+            expect(await kind.resolve(ask({ without: ["rustup", "RUSTUP_HOME", "not-a-gap"] }), context)).toEqual({
+                kind: "raise",
+                title: "Move rust from the sandbox image to its Nix profile",
+                subject: { kind: "environment", tool: "rust", steps: RUST, remove: true, replacedBy: ["intentic.rust"], without: ["rustup", "RUSTUP_HOME"] },
+            });
+        });
+
+        it("takes the block out on a yes, is met once it is gone, and has the guardrails' yes start the rebuild", async () => {
+            const { kind, calls, state } = world();
+            const subject = { kind: "environment" as const, tool: "rust", steps: RUST, remove: true as const, replacedBy: ["intentic.rust"] };
+            expect(await kind.check(needOf(subject))).toBeUndefined();
+            const byPerson = await kind.answer(needOf(subject), { kind: "approve" }, { email: "owner@acme.dev" });
+            expect(byPerson).toMatchObject({ status: "met", result: expect.stringContaining("rust is out of the sandbox image's steps") });
+            expect(calls).toEqual(["retire rust"]);
+            expect(await kind.check(needOf(subject))).toMatchObject({ result: expect.stringContaining("the next rebuild leaves it out") });
+            state.approved = { rust: RUST };
+            state.rebuild = "The rebuild starts once no agent is mid-turn.";
+            const byGuardrails = await kind.answer(needOf(subject), { kind: "approve" }, { email: undefined, guardrails: true });
+            expect(calls).toEqual(["retire rust", "retire rust", "rebuild overlay-hash-now"]);
+            expect(byGuardrails).toMatchObject({ status: "met", result: expect.stringContaining("The rebuild starts once no agent is mid-turn.") });
+            // Declining leaves the approved steps where they are.
+            await kind.declined?.(needOf(subject));
+            expect(calls).not.toContain("reject rust");
         });
     });
 });

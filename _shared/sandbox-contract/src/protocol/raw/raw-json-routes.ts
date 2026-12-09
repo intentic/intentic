@@ -12,6 +12,7 @@ import {
     EnvironmentRemoveSchema,
     EnvironmentRuntimeDecisionSchema,
     EnvironmentSchema,
+    NixCoverageSchema,
 } from "../../schemas/environment.js";
 import { SyncChangesSchema, SyncStatusSchema } from "../../schemas/devices.js";
 import { ConversationBundleSchema, DiagnosticsAnswerSchema, DiagnosticsAskSchema, DiagnosticsQuerySchema } from "../../schemas/diagnostics.js";
@@ -193,6 +194,7 @@ export const RAW_JSON_ROUTES = {
     // Every environment write answers the environment after it. `/environment/contents` takes `?refresh` to probe again.
     "GET /environment": { output: EnvironmentSchema },
     "GET /environment/contents": { output: EnvironmentContentsSchema },
+    "GET /environment/nix-coverage": { output: NixCoverageSchema },
     "POST /environment/approve": { input: EnvironmentApproveSchema, output: EnvironmentSchema },
     "POST /environment/reject": { output: EnvironmentSchema },
     "POST /environment/runtime-install": { input: EnvironmentRuntimeDecisionSchema, output: EnvironmentSchema },

@@ -6868,7 +6868,9 @@
             "removeOne": "Approving takes these steps for {tool} out of the sandbox image: it is already uninstalled here, and the next rebuild leaves it out.",
             "approve": "Approve",
             "rebuildToFinish": "Approved. {tool} arrives when the sandbox is rebuilt.",
-            "openRebuild": "Rebuild"
+            "openRebuild": "Rebuild",
+            "retireOne": "Approving takes these steps for {tool} out of the image: the Nix profile gives what they gave ({by}), and the next rebuild leaves them out.",
+            "retireWithout": "Not from Nix, left out on purpose: {names}."
         },
         "claim": {
             "lead": "Claiming {project} for this sandbox sends here the problems your other sandboxes report about it, into its issues inbox.",
@@ -8734,7 +8736,10 @@
             "applying": "Applying: the device builds the change, then puts it in place. Nothing restarts.",
             "applyingNow": "Applying the environment",
             "applyDidntGoThrough": "The apply didn't go through",
-            "applyFailed": "The change didn't go into the running sandbox. Rebuilding still works."
+            "applyFailed": "The change didn't go into the running sandbox. Rebuilding still works.",
+            "nixOffer": "Could come from Nix instead: {names}.",
+            "nixOfferWhy": "Every Intentic update installs the image's steps again, while Nix keeps its tools where they are and changes them without a rebuild. An agent moves them, checks the workspace still builds, and asks you before anything leaves the image.",
+            "nixMove": "Move to Nix"
         },
         "environmentContents": {
             "arrivesAfterRebuild": "arrives after rebuild",

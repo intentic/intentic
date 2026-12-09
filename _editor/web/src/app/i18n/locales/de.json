@@ -6868,7 +6868,9 @@
             "removeOne": "Die Genehmigung nimmt diese Schritte für {tool} aus dem Sandbox-Image: Hier ist es schon deinstalliert, und der nächste Neubau lässt es weg.",
             "approve": "Genehmigen",
             "rebuildToFinish": "Genehmigt. {tool} kommt beim nächsten Neubau der Sandbox an.",
-            "openRebuild": "Neu bauen"
+            "openRebuild": "Neu bauen",
+            "retireOne": "Die Genehmigung nimmt diese Schritte für {tool} aus dem Image: Das Nix-Profil liefert, was sie lieferten ({by}), und der nächste Neubau lässt sie weg.",
+            "retireWithout": "Nicht aus Nix, bewusst weggelassen: {names}."
         },
         "claim": {
             "lead": "Wenn du {project} für diese Sandbox beanspruchst, landen hier die Probleme, die deine anderen Sandboxen dazu melden, im Issues-Eingang.",
@@ -8734,7 +8736,10 @@
             "applying": "Wird angewendet: Das Gerät baut die Änderung und setzt sie dann ein. Nichts startet neu.",
             "applyingNow": "Umgebung wird angewendet",
             "applyDidntGoThrough": "Das Anwenden hat nicht geklappt",
-            "applyFailed": "Die Änderung ist nicht in die laufende Sandbox gelangt. Neu bauen funktioniert weiterhin."
+            "applyFailed": "Die Änderung ist nicht in die laufende Sandbox gelangt. Neu bauen funktioniert weiterhin.",
+            "nixOffer": "Könnte stattdessen aus Nix kommen: {names}.",
+            "nixOfferWhy": "Jedes Intentic-Update installiert die Schritte des Images neu, während Nix seine Werkzeuge an Ort und Stelle lässt und sie ohne Neubau ändert. Ein Agent verschiebt sie, prüft, ob der Arbeitsbereich noch baut, und fragt dich, bevor etwas das Image verlässt.",
+            "nixMove": "Nach Nix verschieben"
         },
         "environmentContents": {
             "arrivesAfterRebuild": "kommt nach dem Neubau",
