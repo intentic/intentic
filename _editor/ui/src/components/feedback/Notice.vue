@@ -53,7 +53,7 @@ const role = computed(() => (attrs[`role`] as string | undefined) ?? (shown.valu
             <slot />
         </span>
         <span v-if="slots.actions" class="flex shrink-0 flex-wrap items-center gap-1"><slot name="actions" /></span>
-        <button v-if="of?.action !== undefined" type="button" :class="ui.textButton(`shrink-0 font-medium`)" @click="of.action.run()">
+        <button v-if="of?.action !== undefined" type="button" :class="ui.textButton({ flush: true }, `shrink-0 font-medium`)" @click="of.action.run()">
             {{ of.action.label }}
         </button>
         <button
