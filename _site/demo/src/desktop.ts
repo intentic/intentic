@@ -25,6 +25,7 @@ interface DesktopWindow {
 const WINDOWS: readonly DesktopWindow[] = [
     { id: `0x1a00003`, app: `chromium`, title: `Checkout · acme — Chromium`, x: 360, y: 64, w: 860, h: 560 },
     { id: `0x1c00007`, app: `xterm`, title: `ada@acme-shop: /work/web`, x: 40, y: 300, w: 620, h: 420 },
+    { id: `0x1e00009`, app: `notepad++.exe`, title: `notes.txt - Notepad++`, x: 180, y: 120, w: 700, h: 460 },
 ];
 
 const desk = {

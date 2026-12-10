@@ -14,6 +14,7 @@ import { pipelinesBackend } from "./board/ci.handler";
 import { networkBackend } from "./extensions/network.backend";
 import { productHealthBackend } from "./extensions/product-health.backend";
 import { visitorChatBackend } from "./extensions/visitor-chat.backend";
+import { windowsAppsBackend } from "./extensions/windows-apps.backend";
 import { linksRoutes } from "./machine/links.routes";
 import { cameraRoutes } from "./camera/camera.routes";
 import { s2sRoutes } from "./s2s/s2s.routes";
@@ -140,7 +141,7 @@ const knowledge: Readonly<Record<string, (context: RawContext) => Response | Pro
 };
 
 // Every extension backend the demo stands in for, by method and path.
-const backends: typeof knowledge = { ...knowledge, ...repoAppsBackend, ...maintenanceBackend, ...issuesBackend, ...visitorChatBackend, ...pipelinesBackend, ...productHealthBackend, ...networkBackend };
+const backends: typeof knowledge = { ...knowledge, ...repoAppsBackend, ...maintenanceBackend, ...issuesBackend, ...visitorChatBackend, ...pipelinesBackend, ...productHealthBackend, ...networkBackend, ...windowsAppsBackend };
 
 // The API keys the visitor's laptop holds, for GET /arrivals/keys: the hint and digest only, as the daemon answers.
 const DEMO_KEYS = [
