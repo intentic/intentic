@@ -1,7 +1,7 @@
 import { computed, watch } from "vue";
 import { rpcQuery } from "../../../client/sandbox/rpcQuery";
 import { useSandboxQuery } from "../../../client/sandbox/useSandboxQuery";
-import { agentReturnsPending, settleAgentRuns } from "./runners/deviceWork";
+import { agentReturnsPending, settleAgentRuns } from "../../../models/sandbox/devices/deviceWork";
 
 // THE READER THAT ANSWERS AN AGENT'S WAIT, WHEREVER THE READER IS. An update or a restart is over when the machine's
 // agent comes back, which only a reading of the machine shows, and by then the device page that pressed it is usually

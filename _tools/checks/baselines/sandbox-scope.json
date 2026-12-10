@@ -178,7 +178,7 @@
         "count": 2,
         "why": "standing single-sandbox read when SandboxScope landed (2026-11-23)"
     },
-    "_editor/web/src/features/sandbox/devices/runners/deviceWork.ts": {
+    "_editor/web/src/models/sandbox/devices/deviceWork.ts": {
         "count": 5,
         "why": "standing single-sandbox read when SandboxScope landed (2026-11-23)"
     },

@@ -24,8 +24,9 @@ export interface RestartQuiet {
 }
 
 /** The buttons that end in a swapped container; one record each, however many surfaces hold it. `recovery` is the
- * recovery panel's restart of a hosted machine that stopped answering. */
-export type RestartProducer = "dev-rebuild" | "hosted-build" | "update" | "recreate" | "recovery";
+ * recovery panel's restart of a hosted machine that stopped answering; `move` carries this sandbox to another of the
+ * owner's computers (features/sandbox/placement/handoverWatch.ts). */
+export type RestartProducer = "dev-rebuild" | "hosted-build" | "update" | "recreate" | "recovery" | "move";
 
 export interface RestartWork {
     /** Platform id of the sandbox this restarts: one box's rebuild never explains another's silence. */

@@ -406,3 +406,28 @@ export const setDemoMode = (id: DemoModeId): void => {
     // the mode): the editor opens it in the sandbox open last, which every load seeds as the demo's own (main.ts).
     window.location.assign(`${import.meta.env.BASE_URL}${legacyPathOf(page.agents()).slice(1)}`);
 };
+
+// WHETHER A MOVE OF THE SANDBOX SERVING THE PAGE FAILS AFTER ITS HANDOVER, from `?move=`, sticky per tab like the outage:
+// `?move=fails` brings it back on the computer it left once its quiet ends, the source starting it again as a real
+// failed move does, so the page's plain "back on" receipt can be looked at (daemon/moves/sandboxMoves.handler.ts).
+// `?move=lands` ends it.
+
+const MOVE_KEY = `intentic.demo.move`;
+
+const resolveMove = (): boolean => {
+    const url = new URL(window.location.href);
+    const asked = url.searchParams.get(`move`);
+    if (asked !== null) {
+        url.searchParams.delete(`move`);
+        window.history.replaceState(window.history.state, ``, url);
+        if (asked === `fails`) {
+            window.sessionStorage.setItem(MOVE_KEY, `fails`);
+        } else {
+            window.sessionStorage.removeItem(MOVE_KEY);
+        }
+    }
+    return window.sessionStorage.getItem(MOVE_KEY) === `fails`;
+};
+
+/** Whether this page load's move of its own sandbox fails after the handover, resolved once before boot. */
+export const selfMoveFails = resolveMove();

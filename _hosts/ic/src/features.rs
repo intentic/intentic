@@ -11,7 +11,7 @@ before this verb. golden/ic-features.json in the contract is this list, held the
 
 /// Every optional op this ic implements, in the contract's words. A word is added here in the release that implements
 /// it, never sooner: an agent advertises exactly this.
-pub const FEATURES: [&str; 10] = [
+pub const FEATURES: [&str; 11] = [
     "reshape-later",
     "set-shape",
     "rollback-to",
@@ -27,6 +27,10 @@ pub const FEATURES: [&str; 10] = [
     // (2026-12-01) That stream agreed with hkem/1, X25519 + ML-KEM-1024 (device_move/wire.rs, ICMOVE2), and the classical
     // ICMOVE1 gone: an ic with this word moves only to and from another that says it.
     "sandbox-move-pq",
+    // (2026-12-09) The warm move (device_move/warm.rs): copied while the sandbox runs and stopped only for the changes
+    // since, `move-out --when-idle`, a move back sent as changes onto the copy kept here, and `ic sandbox moved`. Used
+    // only when both ics say it; otherwise the cold move.
+    "sandbox-move-warm",
     // (2026-12-09) `ic sandbox apply <slug> <hash>`: an approved environment put into the running sandbox without a
     // restart, when its new steps only add to the build it runs (sandbox/live_apply).
     "live-apply",

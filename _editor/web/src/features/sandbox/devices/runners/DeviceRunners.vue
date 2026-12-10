@@ -12,7 +12,7 @@ import { createRunner, removeRunner, renameRunner, syncRunnerSettings, updateRun
 import { runnerNameProblem } from "./runnerNames";
 import { DeviceFlowLostError } from "../../../../models/sandbox/devices/useDevices";
 import { lastRun, sentTo } from "./runnerWork";
-import { beginDeviceWork } from "./deviceWork";
+import { beginDeviceWork } from "../../../../models/sandbox/devices/deviceWork";
 import { rpcQuery } from "../../../../client/sandbox/rpcQuery";
 import { useSandboxQuery } from "../../../../client/sandbox/useSandboxQuery";
 import { useSandboxSettings } from "../../../../models/sandbox/useSandboxSettings";

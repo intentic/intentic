@@ -6,11 +6,10 @@ use std::time::{Duration, Instant};
 use serde_json::{json, Value};
 
 use super::out::accept_within;
-use super::stream::Incoming;
+use super::receive::{self, Carried, Hands, Mode};
+use super::warm::{self, BaseOffer};
 use super::wire::{self, Keys, Kind, MoveKey, Session};
-use super::{
-    here_target, peer_path, peer_wake_path, same_sandbox, say, update, Manifest, Plan, VERSION,
-};
+use super::{arrival, here_target, peer_path, peer_wake_path, say, update, Plan, VERSION};
 use crate::docker::{self, Target};
 use crate::engine::moves;
 use crate::logfile::{intentic_home, Log};
@@ -21,7 +20,9 @@ use crate::util::{bail, Fail, Result};
 /* THE TARGET'S HALF (`ic sandbox move-in`). Everything that can fail without the sandbox stopping fails here first, while
 the source still runs: docker answers, no sandbox of that name is here, no different at-rest key for it is here, its
 volumes are free, the disk has room, the base image is pulled by the digest the source runs and the overlay built from
-the recipe the image's tag names. Only then does it listen, print its hkem/1 public key and wait for the source. */
+the recipe the image's tag names. Only then does it listen, print its hkem/1 public key and wait for the source. Its
+ready Ack offers the warm move, and the copy this computer still keeps of the sandbox from when it moved away, if any
+(mod.rs "THE WARM MOVE"); that copy is left untouched until the source's first manifest says whether it is used. */
 
 /// How long a prepared target waits for its source to connect and prove itself.
 const CONNECT_WAIT: Duration = Duration::from_secs(15 * 60);
@@ -132,14 +133,16 @@ fn receive(move_id: &str, plan: &Plan, manager: Manager, log: &Log) -> Result<()
             plan.arch.as_deref().unwrap_or("?")
         ));
     }
-    let need_image = prepare(plan, fresh_nix, log)?;
+    let (need_image, kept) = prepare(plan, fresh_nix, log)?;
+    let offer = kept.as_ref().map(|(_, offer)| offer.clone());
     let keys = Keys::generate()?;
     let listener = TcpListener::bind(("0.0.0.0", 0))?;
     let port = listener.local_addr()?.port();
+    // `warm` and `base` for the daemon: this side copies warm when the source does, and keeps a copy to send onto.
     say(
         slug,
         "ready",
-        json!({ "publicKey": wire::encode_key(&keys.public), "listen": lan_addresses(port), "port": port }),
+        json!({ "publicKey": wire::encode_key(&keys.public), "listen": lan_addresses(port), "port": port, "warm": true, "base": offer.is_some() }),
     );
     let (mut connection, mut session) = admit(&listener, keys, move_id)?;
     // Past here, a failure is told to the source as the verdict it waits for, so it starts its sandbox again at once.
@@ -147,12 +150,32 @@ fn receive(move_id: &str, plan: &Plan, manager: Manager, log: &Log) -> Result<()
         session.send.send(
             &mut connection,
             Kind::Ack,
-            json!({ "ready": true, "needImage": need_image, "freshNix": fresh_nix })
+            warm::ack(need_image, fresh_nix, offer.as_ref())
                 .to_string()
                 .as_bytes(),
         )?;
-        let carried = take_stream(&mut session, &mut connection, move_id, plan, fresh_nix)?;
-        make(move_id, plan, &carried, manager, log)
+        let mut hands = DockerHands {
+            move_id: move_id.to_string(),
+            plan,
+            on: here_target(),
+            kept,
+            fresh_nix,
+            staging: arrival::staging(move_id),
+        };
+        let carried = receive::take(&mut session, &mut connection, move_id, plan, fresh_nix, &mut hands)?;
+        let host = make(move_id, plan, &carried, manager, log)?;
+        if carried.mode == Mode::Warm && !carried.looked.is_empty() {
+            let kept = arrival::Arrival {
+                move_id: move_id.to_string(),
+                from: plan.from.clone(),
+                at: crate::sandbox::now_ms(),
+                volumes: carried.looked.clone(),
+            };
+            if let Err(Fail(reason)) = arrival::commit(slug, &kept) {
+                log.line(&format!("could not keep what arrived for a move back: {reason}"));
+            }
+        }
+        Ok(host)
     })();
     match made {
         Ok(host) => {
@@ -188,9 +211,13 @@ fn receive(move_id: &str, plan: &Plan, manager: Manager, log: &Log) -> Result<()
 
 /* ——— Before anything stops on the source. ——— */
 
+/// The copy this computer keeps of the sandbox from when it moved away, and how it is offered.
+type Kept = Option<(moves::Moved, BaseOffer)>;
+
 /// Every check and download that can happen while the source still runs. Answers whether the image must ride the
-/// stream after all. `fresh_nix`: the Nix store will not arrive, so its bytes need no room here.
-fn prepare(plan: &Plan, fresh_nix: bool, log: &Log) -> Result<bool> {
+/// stream after all, and the kept copy offered as the base. `fresh_nix`: the Nix store will not arrive, so its bytes need
+/// no room here.
+fn prepare(plan: &Plan, fresh_nix: bool, log: &Log) -> Result<(bool, Kept)> {
     let slug = &plan.slug;
     let on = here_target();
     for name in [container_of(slug), parked_of(slug)] {
@@ -242,11 +269,40 @@ fn prepare(plan: &Plan, fresh_nix: bool, log: &Log) -> Result<bool> {
         .into_iter()
         .find(|image| docker::image_exists(image))
         .cloned();
+    let planned: Vec<String> = plan.volumes.iter().map(|v| v.name.clone()).collect();
+    let kept = warm::base_offer(&moves::load_journal(), slug, crate::sandbox::now_ms(), &planned, |volume| {
+        volume_exists(&on, volume)
+    });
+    if let Some((moved, offer)) = &kept {
+        log.line(&format!(
+            "keeps {}'s copy from move {} ({} of its volumes): offered as the base",
+            slug,
+            offer.move_id,
+            offer.volumes.len()
+        ));
+        say(slug, "base", json!({ "volumes": offer.volumes.len(), "movedAt": moved.at }));
+    }
     for volume in &plan.volumes {
+        // The kept copy's volumes wait for the source's first manifest: used as the base, or freed then.
+        if kept.as_ref().is_some_and(|(_, offer)| offer.volumes.contains(&volume.name)) {
+            continue;
+        }
         free_volume(&on, slug, &volume.name, helper.as_deref())?;
     }
     if let Some(helper) = &helper {
         if let Some(free) = free_bytes(&on, helper) {
+            // The kept copy's room is this move's either way: written onto, or freed before anything is copied.
+            let kept_bytes: u64 = match &kept {
+                Some((moved, offer)) => moved.bytes.unwrap_or_else(|| {
+                    offer
+                        .volumes
+                        .iter()
+                        .map(|volume| moves::volume_bytes(&on, volume, helper).unwrap_or(0))
+                        .sum()
+                }),
+                None => 0,
+            };
+            let free = free.saturating_add(kept_bytes);
             let left_behind: u64 = plan
                 .volumes
                 .iter()
@@ -266,7 +322,12 @@ fn prepare(plan: &Plan, fresh_nix: bool, log: &Log) -> Result<bool> {
             }
         }
     }
-    Ok(need_image)
+    Ok((need_image, kept))
+}
+
+fn volume_exists(on: &Target, volume: &str) -> bool {
+    docker::capture_on(on, &["volume", "inspect", volume], docker::READ_LIMIT)
+        .is_ok_and(|ran| ran.code == Some(0))
 }
 
 /// The overlay built here from the recipe the source's image was built from, under the very tag it runs.
@@ -284,9 +345,7 @@ fn build(slug: &str, image: &str, base: &str, recipe: &str, log: &Log) -> Result
 /// A volume of the sandbox's name already here: one this computer kept when the sandbox moved AWAY from it (superseded
 /// now, with the copy it belonged to), an empty one, or somebody's data, which is refused.
 fn free_volume(on: &Target, slug: &str, volume: &str, helper: Option<&str>) -> Result<()> {
-    let exists = docker::capture_on(on, &["volume", "inspect", volume], docker::READ_LIMIT)
-        .is_ok_and(|ran| ran.code == Some(0));
-    if !exists {
+    if !volume_exists(on, volume) {
         return Ok(());
     }
     let left_here = moves::load_journal().moved.into_iter().find(|moved| {
@@ -445,199 +504,148 @@ fn wait_peer(move_id: &str) -> Result<MoveKey> {
     key.ok_or_else(|| Fail("the source's key never reached this computer.".to_string()))
 }
 
-/* ——— The stream. ——— */
+/* ——— The stream (receive.rs reads it; this is what it does to this computer). ——— */
 
-/// What arrived beside the volumes.
-struct Carried {
-    manifest: Manifest,
-    at_rest_key: Option<Vec<u8>>,
-    backup_key: Option<Vec<u8>>,
-}
-
-enum Section {
-    Volume {
-        name: String,
-        docker_data: bool,
-        into: Incoming,
-    },
-    Image {
-        name: String,
-        into: Incoming,
-    },
-}
-
-fn take_stream(
-    session: &mut Session,
-    connection: &mut TcpStream,
-    move_id: &str,
-    plan: &Plan,
+struct DockerHands<'a> {
+    move_id: String,
+    plan: &'a Plan,
+    on: Target,
+    kept: Kept,
     fresh_nix: bool,
-) -> Result<Carried> {
-    let slug = &plan.slug;
-    let on = here_target();
-    let mut manifest: Option<Manifest> = None;
-    let (mut at_rest_key, mut backup_key) = (None, None);
-    let mut open: Option<Section> = None;
-    let mut last_said = Instant::now();
-    let mut done = 0u64;
-    let outcome = (|| -> Result<()> {
-        loop {
-            let (kind, payload) = session.receive.next(connection)?;
-            match kind {
-                Kind::Manifest => {
-                    let arrived: Manifest = serde_json::from_slice(&payload)
-                        .map_err(|err| Fail(format!("the manifest is not readable: {err}")))?;
-                    if arrived.move_id != move_id {
-                        bail!("the stream belongs to another move.");
-                    }
-                    if let Some(reason) = same_sandbox(plan, &arrived.plan) {
-                        bail!("{reason}");
-                    }
-                    manifest = Some(arrived);
-                }
-                Kind::Key => match payload.split_first() {
-                    Some((1, key)) => at_rest_key = Some(key.to_vec()),
-                    Some((2, key)) => backup_key = Some(key.to_vec()),
-                    _ => bail!("the other computer sent a key of an unknown kind."),
-                },
-                Kind::Begin => {
-                    if manifest.is_none() || open.is_some() {
-                        bail!("the stream is out of order.");
-                    }
-                    let begin: Value = serde_json::from_slice(&payload).unwrap_or(Value::Null);
-                    let name = begin["name"].as_str().unwrap_or_default().to_string();
-                    done = 0;
-                    open = Some(match begin["kind"].as_str() {
-                        Some("volume") => {
-                            let Some(volume) = plan.volumes.iter().find(|v| v.name == name) else {
-                                bail!("the stream carries a volume ({name}) the plan never named.");
-                            };
-                            create_volume(&on, &name, &volume.labels)?;
-                            update(move_id, |attempt| attempt.volumes.push(name.clone()))?;
-                            let helper = helper_image(plan)?;
-                            let writing = moves::helper_name(slug, "write");
-                            let _ = docker::capture_on(
-                                &on,
-                                &["rm", "-f", &writing],
-                                docker::READ_LIMIT,
-                            );
-                            let args = tar_in_args(&writing, &name, volume.docker_data, &helper);
-                            let refs: Vec<&str> = args.iter().map(String::as_str).collect();
-                            say(
-                                slug,
-                                "volume",
-                                json!({ "volume": name, "done": 0, "total": volume.bytes }),
-                            );
-                            Section::Volume {
-                                docker_data: volume.docker_data,
-                                into: Incoming::start(moves::archive_command(&on, &refs))?,
-                                name,
-                            }
-                        }
-                        Some("image") if name == plan.image => Section::Image {
-                            into: Incoming::start(moves::archive_command(&on, &["load", "-q"]))?,
-                            name,
-                        },
-                        _ => bail!("the stream carries something this ic does not know ({begin})."),
-                    });
-                }
-                Kind::Data => {
-                    let Some(section) = open.as_mut() else {
-                        bail!("the stream is out of order.");
-                    };
-                    let (into, step) = match section {
-                        Section::Volume { into, .. } => (into, "volume"),
-                        Section::Image { into, .. } => (into, "image"),
-                    };
-                    done = into.write(&payload)?;
-                    if last_said.elapsed() > Duration::from_secs(2) {
-                        last_said = Instant::now();
-                        say(slug, step, json!({ "done": done }));
-                    }
-                }
-                Kind::Finish => {
-                    let finish: Value = serde_json::from_slice(&payload).unwrap_or(Value::Null);
-                    match open.take() {
-                        Some(Section::Volume {
-                            name,
-                            docker_data,
-                            into,
-                        }) => {
-                            into.close()
-                                .map_err(|Fail(reason)| Fail(format!("{name}: {reason}")))?;
-                            let ours =
-                                moves::manifest(&on, &name, &helper_image(plan)?, docker_data)?;
-                            let theirs = (finish["files"].as_u64(), finish["hash"].as_str());
-                            if theirs != (Some(ours.0), Some(ours.1.as_str())) {
-                                bail!("the copy of {name} does not match the original ({} files there, {} here).", theirs.0.unwrap_or(0), ours.0);
-                            }
-                            say(
-                                slug,
-                                "volume",
-                                json!({ "volume": name, "done": done, "files": ours.0, "checked": true }),
-                            );
-                        }
-                        Some(Section::Image { name, into }) => {
-                            into.close()
-                                .map_err(|Fail(reason)| Fail(format!("{name}: {reason}")))?;
-                            if !docker::image_exists(&name) {
-                                bail!("{name} did not arrive whole.");
-                            }
-                        }
-                        None => bail!("the stream is out of order."),
-                    }
-                }
-                Kind::End => return Ok(()),
-                Kind::Verdict | Kind::Ack => bail!("the source answered out of turn."),
+    /// Where the looks a warm move checks its volumes by wait, to become the arrival once the sandbox is up.
+    staging: PathBuf,
+}
+
+impl DockerHands<'_> {
+    /// Remove the kept copy's containers and the volumes of it not wanted, and close its journal entry, so cleanup
+    /// never reaches the volumes now the sandbox's. Answers the volumes taken, which this move's undo removes.
+    fn take_kept(&mut self, wanted: &[String]) -> Result<Vec<String>> {
+        let Some((moved, offer)) = self.kept.take() else {
+            return Ok(Vec::new());
+        };
+        for container in &moved.containers {
+            let _ = docker::capture_on(&self.on, &["rm", "-f", container], docker::READ_LIMIT);
+        }
+        let mut taken = Vec::new();
+        for volume in &offer.volumes {
+            if wanted.contains(volume) {
+                taken.push(volume.clone());
+            } else {
+                moves::run_on(&self.on, &["volume", "rm", volume], docker::READ_LIMIT)?;
             }
         }
-    })();
-    if let Err(error) = outcome {
-        match open.take() {
-            Some(Section::Volume { into, .. }) | Some(Section::Image { into, .. }) => {
-                into.abandon()
+        moves::update_journal(|journal| {
+            for entry in journal.moved.iter_mut() {
+                if entry.slug == moved.slug && entry.at == moved.at && entry.from == moved.from {
+                    entry.removed = true;
+                }
             }
-            None => {}
+        })?;
+        update(&self.move_id, |attempt| attempt.volumes.extend(taken.iter().cloned()))?;
+        Ok(taken)
+    }
+}
+
+impl Hands for DockerHands<'_> {
+    fn begin(&mut self, mode: Mode, base: &[String]) -> Result<Vec<String>> {
+        if mode == Mode::Cold {
+            // A source from before the warm move copies every volume whole: the kept copy goes first, as it always did.
+            let kept = self.take_kept(&[])?;
+            debug_assert!(kept.is_empty());
+            return Ok(Vec::new());
         }
+        let slug = &self.plan.slug;
+        let staging = self.staging.to_string_lossy().to_string();
+        std::fs::create_dir_all(&self.staging)?;
+        update(&self.move_id, |attempt| attempt.files.push(staging))?;
+        // What the source sends changes onto, and the Nix store it leaves behind when the copy here holds this
+        // computer's own: kept as it is, for the first boot to rebuild the profile from.
+        let mut wanted: Vec<String> = base.to_vec();
+        wanted.extend(
+            self.plan
+                .volumes
+                .iter()
+                .filter(|v| self.fresh_nix && super::is_nix_store(slug, &v.name))
+                .map(|v| v.name.clone()),
+        );
+        let taken = self.take_kept(&wanted)?;
+        if let Some(missing) = base.iter().find(|volume| !taken.contains(volume)) {
+            bail!("the other computer sends changes onto {missing}, which this computer does not keep.");
+        }
+        if !taken.is_empty() {
+            say(slug, "base", json!({ "taken": taken.len() }));
+        }
+        Ok(taken)
+    }
+
+    fn create_volume(&mut self, name: &str, labels: &std::collections::BTreeMap<String, String>) -> Result<()> {
+        create_volume(&self.on, name, labels)?;
+        update(&self.move_id, |attempt| attempt.volumes.push(name.to_string()))
+    }
+
+    fn writer(&mut self, name: &str, docker_data: bool) -> Result<std::process::Command> {
+        let helper = helper_image(self.plan)?;
+        let writing = moves::helper_name(&self.plan.slug, "write");
+        let _ = docker::capture_on(&self.on, &["rm", "-f", &writing], docker::READ_LIMIT);
+        let args = tar_in_args(&writing, name, docker_data, &helper);
+        let refs: Vec<&str> = args.iter().map(String::as_str).collect();
+        Ok(moves::archive_command(&self.on, &refs))
+    }
+
+    fn image_loader(&mut self) -> std::process::Command {
+        moves::archive_command(&self.on, &["load", "-q"])
+    }
+
+    fn image_here(&mut self, image: &str) -> bool {
+        docker::image_exists(image)
+    }
+
+    fn remove(&mut self, name: &str, docker_data: bool, paths: &[&[u8]]) -> Result<()> {
+        let list = tempfile::NamedTempFile::new()?;
+        {
+            let mut file = std::io::BufWriter::new(list.as_file());
+            for path in paths {
+                std::io::Write::write_all(&mut file, path)?;
+                std::io::Write::write_all(&mut file, &[0])?;
+            }
+            std::io::Write::flush(&mut file)?;
+        }
+        let args = warm::remove_args(name, docker_data, &helper_image(self.plan)?);
+        let refs: Vec<&str> = args.iter().map(String::as_str).collect();
+        let sink = tempfile::NamedTempFile::new()?;
+        let (code, said) = super::stream::capture_to(
+            moves::archive_command(&self.on, &refs),
+            Some(std::fs::File::open(list.path())?),
+            sink.path(),
+            Duration::from_secs(30 * 60),
+        )?;
+        if code != Some(0) {
+            bail!("could not remove what {name} no longer holds: {}", moves::last_words(&said));
+        }
+        Ok(())
+    }
+
+    fn cold_manifest(&mut self, name: &str, docker_data: bool) -> Result<(u64, String)> {
+        moves::manifest(&self.on, name, &helper_image(self.plan)?, docker_data)
+    }
+
+    fn look(&mut self, name: &str, docker_data: bool) -> Result<PathBuf> {
+        let out = arrival::index(&self.staging, name);
+        let args = warm::look_args(name, docker_data, &helper_image(self.plan)?);
+        let refs: Vec<&str> = args.iter().map(String::as_str).collect();
+        let (code, said) =
+            super::stream::capture_to(moves::archive_command(&self.on, &refs), None, &out, warm::LOOK_LIMIT)?;
+        warm::look_outcome(code, true, &said, name)?;
+        Ok(out)
+    }
+
+    fn writer_gone(&mut self) {
         let _ = docker::capture_on(
-            &on,
-            &["rm", "-f", &moves::helper_name(slug, "write")],
+            &self.on,
+            &["rm", "-f", &moves::helper_name(&self.plan.slug, "write")],
             docker::READ_LIMIT,
         );
-        return Err(error);
     }
-    let Some(manifest) = manifest else {
-        bail!("the stream ended without saying what it carried.");
-    };
-    // The Nix store the source left behind, made empty here with its labels (a source from before `freshNix` sent it).
-    for volume in plan
-        .volumes
-        .iter()
-        .filter(|v| fresh_nix && super::is_nix_store(slug, &v.name))
-    {
-        let arrived = super::load()
-            .attempts
-            .iter()
-            .any(|a| a.move_id == move_id && a.volumes.contains(&volume.name));
-        if !arrived {
-            create_volume(&on, &volume.name, &volume.labels)?;
-            update(move_id, |attempt| attempt.volumes.push(volume.name.clone()))?;
-        }
-    }
-    for volume in &plan.volumes {
-        if !super::load()
-            .attempts
-            .iter()
-            .any(|a| a.move_id == move_id && a.volumes.contains(&volume.name))
-        {
-            bail!("the stream ended without {}.", volume.name);
-        }
-    }
-    Ok(Carried {
-        manifest,
-        at_rest_key,
-        backup_key,
-    })
 }
 
 fn helper_image(plan: &Plan) -> Result<String> {

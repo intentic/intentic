@@ -97,14 +97,19 @@ pub struct Reading {
     pub workload: Option<Bound>,
     /// The live override, when one was written.
     pub live: Option<Live>,
+    /// (2026-12-09) The container's working set now, its root cgroup's memory.current less the file pages on the inactive
+    /// list (as docker stats counts it): the listing's `usage.memoryBytes`. None where memory.current did not read.
+    pub memory: Option<u64>,
 }
 
-/// The three files, one per line, each named so a file that is not there reads as absent rather than shifting the rest.
+/// The three files, one per line, each named so a file that is not there reads as absent rather than shifting the rest,
+/// and the root cgroup's memory in use (`memory=<memory.current> <inactive_file>`), which the same exec costs nothing more.
 fn bounds_script() -> String {
     format!(
         "printf 'root=%s\\n' \"$(cat /sys/fs/cgroup/memory.swap.max 2>/dev/null)\"; \
          printf 'workload=%s\\n' \"$(cat /sys/fs/cgroup/workload/memory.swap.max 2>/dev/null)\"; \
-         printf 'override=%s\\n' \"$(cat {} 2>/dev/null | tr -d '\\n')\"",
+         printf 'override=%s\\n' \"$(cat {} 2>/dev/null | tr -d '\\n')\"; \
+         printf 'memory=%s %s\\n' \"$(cat /sys/fs/cgroup/memory.current 2>/dev/null)\" \"$(sed -n 's/^inactive_file //p' /sys/fs/cgroup/memory.stat 2>/dev/null)\"",
         shape::WORKLOAD_BOUNDS_OVERRIDE
     )
 }
@@ -154,7 +159,20 @@ pub fn parse_reading(text: &str) -> Reading {
         root: field(text, "root").and_then(Bound::parse),
         workload: field(text, "workload").and_then(Bound::parse),
         live: field(text, "override").and_then(override_live),
+        memory: working_set(field(text, "memory")),
     }
+}
+
+/// `<memory.current> <inactive_file>` as the working set in bytes: the first less the second (0 where the second did
+/// not read); None where the first did not. Pure.
+fn working_set(said: Option<&str>) -> Option<u64> {
+    let mut words = said?.split_whitespace();
+    let current = words.next()?.parse::<u64>().ok()?;
+    let inactive = words
+        .next()
+        .and_then(|word| word.parse::<u64>().ok())
+        .unwrap_or(0);
+    Some(current.saturating_sub(inactive))
 }
 
 /// The bounds in force inside `container`, from one short exec. None when the container did not answer it (stopped,
@@ -311,18 +329,9 @@ pub struct InUse {
 /// The in-use script's answer, read: each line's memory.current less its inactive_file, absent where memory.current did
 /// not read. Pure.
 pub fn parse_in_use(text: &str) -> InUse {
-    let working = |name: &str| {
-        let mut words = field(text, name)?.split_whitespace();
-        let current = words.next()?.parse::<u64>().ok()?;
-        let inactive = words
-            .next()
-            .and_then(|word| word.parse::<u64>().ok())
-            .unwrap_or(0);
-        Some(current.saturating_sub(inactive))
-    };
     InUse {
-        root: working("root"),
-        workload: working("workload"),
+        root: working_set(field(text, "root")),
+        workload: working_set(field(text, "workload")),
     }
 }
 
@@ -873,6 +882,17 @@ mod tests {
     const GIB4: u64 = 4 * GIB;
 
     #[test]
+    fn the_memory_in_use_rides_the_bounds_read_as_the_working_set() {
+        let reading = parse_reading("root=max\nworkload=max\noverride=\nmemory=6442450944 1073741824\n");
+        assert_eq!(reading.memory, Some(5 * GIB));
+        // memory.stat without inactive_file still leaves memory.current.
+        assert_eq!(parse_reading("memory=4294967296 \n").memory, Some(GIB4));
+        // No cgroup v2 file to read, or an older ic's answer with no such line: absent, never zero.
+        assert_eq!(parse_reading("root=max\nmemory= \n").memory, None);
+        assert_eq!(parse_reading("root=max\n").memory, None);
+    }
+
+    #[test]
     fn the_kernels_files_are_read_as_bytes_or_unbounded_and_a_missing_one_is_absent() {
         let reading = parse_reading("root=max\nworkload=4294967296\noverride={\"swapGib\":4}\n");
         assert_eq!(
@@ -886,6 +906,7 @@ mod tests {
                     memory: None,
                     cpus: None,
                 }),
+                memory: None,
             }
         );
         // An image from before the sandbox's own bounds has no leaf and no override.
@@ -1060,6 +1081,7 @@ mod tests {
             root: Some(Bound::Unbounded),
             workload: Some(Bound::Unbounded),
             live: None,
+            memory: None,
         };
         assert!(matches!(
             swap_bound_outcome(&rog, "s"),
@@ -1069,6 +1091,7 @@ mod tests {
             root: Some(Bound::Unbounded),
             workload: None,
             live: None,
+            memory: None,
         };
         let Outcome::Warn { problem } = swap_bound_outcome(&old_image, "s") else {
             panic!("an unbounded old image is a warning")

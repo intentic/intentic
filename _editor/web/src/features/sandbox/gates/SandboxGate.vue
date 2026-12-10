@@ -15,6 +15,8 @@ import SandboxTooOld from "./SandboxTooOld.vue";
 import SandboxUnauthorized from "./SandboxUnauthorized.vue";
 import SandboxWarming from "./SandboxWarming.vue";
 import { useSandboxGateState } from "./workspaceShown";
+import SandboxMoving from "../placement/SandboxMoving.vue";
+import { useHandover } from "../placement/handoverWatch";
 
 // The sandbox-readiness gates shared by both shells: denied (403), too old for this app, warming, connecting. Once a
 // sandbox has a cached snapshot, transient failures leave the live view mounted, and only exact unreachability gates
@@ -36,6 +38,9 @@ const held = useGateHold(
 );
 // What stays mounted through a stall is the last answers it had: the frame says when they may be out of date.
 const { offline, lostAt } = useSandboxLiveness();
+// This sandbox moving to another of the owner's computers: from the handover until it answers and is read again, the
+// move is what the window shows, in place of the connecting gate and the stale page alike (handoverWatch.ts).
+const moving = useHandover();
 
 // The desktop app waits on this page, put up out of sight for a folder's new sandbox, to say it shows that sandbox
 // before it calls the folder ready (desktop.ts `announceWorkspaceShown`): connected, its workspace painted, nothing
@@ -65,6 +70,9 @@ onUnmounted(() => clearTimeout(saying));
     <!-- A daemon older than the oldest this app supports: one page that says so and offers the update, rather than every
          page failing on its own. Before warming, since its hello already named the version; established or not. -->
     <SandboxTooOld v-else-if="daemonTooOld" />
+    <div v-else-if="moving" class="flex min-h-0 min-w-0 flex-1 flex-col motion-safe:animate-[ui-fade-in_200ms_ease-out_both]">
+        <SandboxMoving :handover="moving" />
+    </div>
     <!-- A first connection with no workspace yet gates; an established one stays mounted with live actions disabled. Held
          invisible (still mounted, so its clocks run from the switch) while a quick connect may yet make it unnecessary. -->
     <div

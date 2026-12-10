@@ -10,6 +10,7 @@ import { inProcessSubagents } from "../../fixture/fleet";
 import { demoMetrics } from "../../fixture/metrics";
 import { demoDiskPressure, demoStorageCancel, demoStorageClean, demoStorageReport, demoStorageScan } from "../../fixture/storage";
 import { demoQuiet, deskEdition } from "../../mode";
+import { demoBootedAt } from "../../outage";
 import { agentFlow, sandboxFlow } from "./deviceFlows";
 import { demoReach } from "../account/reach";
 import { events } from "../events";
@@ -69,8 +70,9 @@ const screenApps: ScreenApps = {
 
 export const systemDoors = {
     events,
-    // The fixture's identity, with the update state the owner's presses left (daemon/updates.ts).
-    info: () => withUpdateState(info),
+    // The fixture's identity, with the update state the owner's presses left (daemon/updates.ts), and the boot a move of
+    // this sandbox replaces (outage.ts), by which the page tells it is back.
+    info: () => withUpdateState({ ...info, running: { build: { base: info.image ?? `` }, bootedAt: demoBootedAt() } }),
     session: () => ({ token: `demo-session`, expiresAt: Date.now() + 30 * 24 * 3_600_000, email: `ada@acme.dev` }),
     presence: () => ({ ok: true }),
     usage: () => ({ accounts: [] }),

@@ -9,10 +9,8 @@ import {
     DeviceDetail,
     type DeviceSandboxGroup,
     distroMark,
-    folderHold,
     Icon,
     isUntitled,
-    mirroringOff,
     type ResourcesForm,
     Row,
     RowGroup,
@@ -61,14 +59,12 @@ import {
     managerOf,
     manySided,
     notOnAccount,
-    pausable,
     removableHere,
-    rowRemoval,
     selfGroup,
     slugOfDaemonUrl,
     switchMenus,
 } from "../../../models/sandbox/devices/deviceRows";
-import { type SyncCommand, useDeviceOps } from "./runners/deviceOps";
+import { useDeviceOps } from "./runners/deviceOps";
 import { verbStartedAt } from "./runners/deviceOpKeys";
 import { useSandboxSelection } from "./batch/sandboxSelection";
 import { environmentTitle, wslDistroRows } from "./machineEnvironments";
@@ -83,6 +79,10 @@ import { machineGrants } from "../../../models/capabilities/connections";
 import { useTier } from "../../../client/sandbox/useTier";
 import { useSandbox } from "../../../client/sandbox/useSandbox";
 import { useT } from "@intentic/ui/i18n";
+import MoveToPicker from "../placement/MoveToPicker.vue";
+import MoveToRow from "../placement/MoveToRow.vue";
+import { useMoveTo } from "../placement/useMoveTo";
+import { pairingVerbs } from "./sync/pairingVerbs";
 
 // One machine, as a page rather than an accordion body: who it is, what it wants from you, what this
 // sandbox has on it, and — last, and set apart — how to cut it off. Every button here acts on this one
@@ -99,8 +99,10 @@ import { useT } from "@intentic/ui/i18n";
 
 const t = useT();
 
-const { machine, latest, ownSlug, readAt, refetch } = defineProps<{
+const { machine, rows, latest, ownSlug, readAt, refetch } = defineProps<{
     machine: MachineRow;
+    /** Every machine, as the board draws them: where "Move to…" can carry a sandbox of this one. */
+    rows: readonly MachineRow[];
     /** The release this sandbox knows about; undefined on a dev build or a sandbox that never reached the registry. */
     latest: string | undefined;
     ownSlug: string | undefined;
@@ -207,9 +209,6 @@ const conflictTurn = (row: DeviceRow, group: DeviceSandboxGroup): ConflictAsk =>
 
 // The environment whose agent holds a group's folder: the door its file-sync buttons go through.
 const ownerOf = (group: DeviceSandboxGroup): DeviceRow | undefined => folderOwner(machine, group);
-// Resume is offered only for a pause that is the owner's to lift; one the machine holds by itself says why, and Pause
-// adds the owner's own on top (deviceHolds.ts `folderHold`).
-const resumes = (group: DeviceSandboxGroup): boolean => folderHold(group.folder)?.resumable === true;
 
 // The sandbox serving this page, drawn first.
 const leadingIds = computed(() => {
@@ -217,55 +216,14 @@ const leadingIds = computed(() => {
     return mine === undefined ? [] : [mine.sandboxId];
 });
 
-// What this machine does FOR a sandbox (syncing its files, mirroring its ports, the pairing that holds both), as a
-// group of the card's one ⋯ rather than buttons along its lines: Pause, a red Unpair and Stop mirroring used to sit at
-// the ends of the Files and Ports lines, beside the container's own menu.
-const fileVerbs = (group: DeviceSandboxGroup): SandboxMenuVerb[] => {
-    const owner = ownerOf(group);
-    if (owner === undefined || !commandable(owner.device, group)) {
-        return [];
-    }
-    const sync = (command: SyncCommand): void => void ops.runSync(owner, ops.rowKey(group), group.sandboxId, command);
-    const off = mirroringOff(group.folder);
-    // While anything holds the folder's sync (deviceHolds.ts `folderHold`) the menu must not talk as if files moved:
-    // "Pause syncing" over a sync this computer held for a swap, beside "Files keep syncing", read as sync running
-    // (2026-10-25). Pause stays offered, since it adds the owner's own pause that outlives the hold, and says so.
-    const held = folderHold(group.folder) !== undefined;
-    return [
-        ...(pausable(owner.device, group)
-            ? [
-                  resumes(group)
-                      ? { label: t(`sandbox.devicePage.resumeSyncing`), icon: `play` as const, run: () => sync(`sync-resume`) }
-                      : {
-                            label: t(`sandbox.devicePage.pauseSyncing`),
-                            icon: `pause` as const,
-                            hint: held ? t(`sandbox.devicePage.pauseWhileHeld`) : t(`sandbox.words.portsStayMirrored`),
-                            run: () => sync(`sync-pause`),
-                        },
-              ]
-            : []),
-        off
-            ? { label: t(`sandbox.devicePage.startMirroring`), icon: `eye` as const, hint: t(`sandbox.words.ontoLocalhost`), run: () => sync(`mirror-on`) }
-            : {
-                  label: t(`sandbox.devicePage.stopMirroring`),
-                  icon: `eye-slash` as const,
-                  hint: held ? t(`sandbox.words.fileSyncUnchanged`) : t(`sandbox.words.filesKeepSyncing`),
-                  run: () => sync(`mirror-off`),
-              },
-        // Not where the menu's Remove already is the unpairing: a row with no container here has nothing else to remove.
-        ...(rowRemoval(machine, group).container || !removableHere(machine, group)
-            ? [
-                  {
-                      label: t(`sandbox.words.unpair`),
-                      icon: `link-broken` as const,
-                      danger: true,
-                      hint: t(`sandbox.devicePage.localFolderKept`),
-                      run: () => (ops.confirmingUnpair.value = { environment: owner, group }),
-                  },
-              ]
-            : []),
-    ];
-};
+// The card's ⋯ beyond the container's verbs: "Move to…" (../placement/useMoveTo.ts), offered only where a move can happen and
+// held with why where it could and cannot now, its picker at the ⋯ and its strip in the row's footer; then the file sync's.
+const moveTo = useMoveTo(
+    () => rows,
+    () => ownSlug,
+    () => readAt,
+);
+const rowVerbs = (group: DeviceSandboxGroup): SandboxMenuVerb[] => [...moveTo.menuVerb(group.sandbox?.slug), ...pairingVerbs(machine, ops, group)];
 
 const applyReshape = (shape: ResourcesForm): void => ops.applyReshape(shape);
 const saveReshape = (shape: ResourcesForm | undefined): void => ops.saveReshape(shape);
@@ -481,17 +439,17 @@ const logoOf = (group: DeviceSandboxGroup): string | null | undefined =>
                             :logs-open="ops.logShown(group)"
                             :rollback-choices="rollbackChoices(manager.device.facts, group.sandbox)"
                             :sleeps="deviceSupports(manager.device.facts, DEVICE_FEATURE_SLEEP) && !ops.selfGroup(group)"
-                            :extra="fileVerbs(group)"
+                            :extra="rowVerbs(group)"
                             @act="(verb) => ops.act(group, verb)"
                             @rollback-to="(choice) => ops.act(group, `rollback`, choice)"
                         />
                         <SandboxVerbs
-                            v-else-if="removableHere(machine, group) || fileVerbs(group).length > 0"
+                            v-else-if="removableHere(machine, group) || pairingVerbs(machine, ops, group).length > 0"
                             :compact="true"
                             :container="false"
                             :running="false"
                             :disabled="ops.working.value"
-                            :extra="fileVerbs(group)"
+                            :extra="pairingVerbs(machine, ops, group)"
                             :removable="removableHere(machine, group)"
                             @act="(verb) => ops.act(group, verb)"
                         />
@@ -577,6 +535,7 @@ const logoOf = (group: DeviceSandboxGroup): string | null | undefined =>
                     </template>
                     <!-- The machine's own output, visible while a row works and afterward for as long as its log is being read. -->
                     <template #footer="{ group }">
+                        <MoveToRow :move-to="moveTo" :slug="group.sandbox?.slug" />
                         <!-- An update or a rollback is minutes of `ic` and docker: drawn as its steps, the lines a press away. -->
                         <DeviceUpdateProgress
                             v-if="ops.stagedRun(group)"
@@ -659,6 +618,8 @@ const logoOf = (group: DeviceSandboxGroup): string | null | undefined =>
                 @renamed="refetch()"
             />
         </template>
+
+        <MoveToPicker :move-to="moveTo" />
 
         <!-- Never red: removal has its own dialog below, and everything that reaches this one keeps the files. -->
         <ConfirmDialog

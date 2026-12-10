@@ -4,7 +4,7 @@ import { useT } from "@intentic/ui/i18n";
 import { computed, ref, watch } from "vue";
 import AgentRunStrip from "./health/AgentRunStrip.vue";
 import { useLineWithElapsed } from "../../../components/progress/useProgress";
-import { agentRunLive, agentRunWorking } from "./runners/agentRun";
+import { agentRunLive, agentRunWorking } from "../../../models/sandbox/devices/agentRun";
 import DeviceConcern from "./health/DeviceConcern.vue";
 import { cardRoute } from "../../../models/sandbox/devices/deviceLinks";
 import type { DeviceAgentPanel } from "./deviceAgent";

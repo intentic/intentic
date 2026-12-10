@@ -3,8 +3,8 @@ import { Button, DeviceRunLog, Icon, type IconName, toneTint } from "@intentic/u
 import RunCommand from "../../../../components/RunCommand.vue";
 import { spanWords } from "../../../../components/progress/progress";
 import { computed, ref } from "vue";
-import { type AgentRun, agentRunDetail, agentRunTitle } from "../runners/agentRun";
-import { AGENT_RETURN_DEADLINE_MS } from "../runners/deviceWork";
+import { type AgentRun, agentRunDetail, agentRunTitle } from "../../../../models/sandbox/devices/agentRun";
+import { AGENT_RETURN_DEADLINE_MS } from "../../../../models/sandbox/devices/deviceWork";
 import { useT } from "@intentic/ui/i18n";
 
 // HOW ONE PRESS OF AN AGENT VERB ENDED, drawn where the concern that offered it stood, so the question and its answer

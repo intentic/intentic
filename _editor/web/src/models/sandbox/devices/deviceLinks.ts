@@ -10,6 +10,16 @@ import type { DeviceCardFix } from "./deviceAttention";
 /** The fleet board: every machine, nothing selected. */
 export const boardRoute = (): RouteLocationRaw => ({ path: here(page.devices()), query: {} });
 
+/** The board's two faces: the computers as tiles, or which computer runs which sandbox (`?view=placement`). */
+export type BoardView = `computers` | `placement`;
+
+/** The board on one of its faces; the computers' face is the bare address, so every older link still lands on it. */
+export const boardViewRoute = (view: BoardView): RouteLocationRaw => ({ path: here(page.devices()), query: view === `placement` ? { view } : {} });
+
+/** The face the URL asks for, or undefined where it names none (or one this build does not know). */
+export const boardViewOf = (value: LocationQueryValue | LocationQueryValue[] | undefined): BoardView | undefined =>
+    value === `placement` || value === `computers` ? value : undefined;
+
 export const deviceRoute = (key: string): RouteLocationRaw => ({ path: here(page.devices()), query: { device: key } });
 
 /** One machine's screen, full page: the machine, the connection whose screen it is, and the monitor when one was picked. */

@@ -879,6 +879,17 @@ enum SandboxCommand {
         /// When no address answers, listen on loopback for the calling sandbox's relay
         #[arg(long)]
         listen: bool,
+        /// On a warm move (both computers' ic copy while the sandbox runs), stop it only once its heartbeat says no
+        /// turn is running, waiting at most 6 hours; a cold move stops it at once
+        #[arg(long)]
+        when_idle: bool,
+    },
+    /// The stopped copies this computer keeps of sandboxes that moved to another of the owner's computers, for 7 days
+    /// after each move: which, where to, until when, and how big. What makes moving one back fast
+    Moved {
+        /// One line of JSON: {"movedAway":[{"slug","name","to","movedAt","keepUntil","diskBytes"}]}
+        #[arg(long)]
+        json: bool,
     },
     /// Move a sandbox to another of the owner's computers, receiving half: with --plan it prepares while the source
     /// still runs, listens, receives and starts the sandbox as this machine's own; with --peer it hands the waiting run
@@ -988,6 +999,10 @@ enum SandboxCommand {
         #[arg(long, required = true)]
         json: bool,
     },
+    /// Measure what each sandbox's volumes hold, for `ic sandbox list --json` (started by the listing in the background
+    /// when its last measurement is old; not for people to run)
+    #[command(hide = true)]
+    MeasureUsage,
     /// Swap onto the locally-built intentic-sandbox:dev image (the dogfood loop)
     Dev {
         /// The sandbox to swap (omit when this device runs exactly one)
@@ -1585,6 +1600,7 @@ fn execute(mut cli: Cli) -> i32 {
                 peer,
                 connect,
                 listen,
+                when_idle,
             } => sandbox::device_move::move_out(sandbox::device_move::OutArgs {
                 slug,
                 move_id,
@@ -1592,7 +1608,9 @@ fn execute(mut cli: Cli) -> i32 {
                 peer,
                 connect,
                 listen,
+                when_idle,
             }),
+            SandboxCommand::Moved { json } => sandbox::device_move::list_moved_away(json),
             SandboxCommand::MoveIn {
                 slug,
                 move_id,
@@ -1630,6 +1648,7 @@ fn execute(mut cli: Cli) -> i32 {
             SandboxCommand::ResetOwner { slug, yes } => sandbox::owner::run(slug, yes),
             SandboxCommand::Session { slug, .. } => sandbox::session::run_json(&slug),
             SandboxCommand::Attention { .. } => sandbox::attention::run_json(),
+            SandboxCommand::MeasureUsage => sandbox::usage::measure(),
             SandboxCommand::Dev {
                 slug,
                 skip_preflight,
@@ -2062,7 +2081,9 @@ fn allowed_during_a_move(command: &Command) -> bool {
                 | SandboxCommand::Inspect { .. }
                 | SandboxCommand::Doctor { .. }
                 | SandboxCommand::List { .. }
+                | SandboxCommand::Moved { .. }
                 | SandboxCommand::Attention { .. }
+                | SandboxCommand::MeasureUsage
         ),
         Command::Engine { command } => matches!(
             command,

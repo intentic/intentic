@@ -279,7 +279,12 @@ flowchart LR
   directly, encrypted end to end; the agent only starts them and relays what they print, and never holds a key. The
   send and the receive are marked as moving a container, so the agent does not restart under them, and run in their
   own process group like every `ic` flow. The agent advertises `sandbox-move` exactly when the ic it drives does
-  (`ic features --json`), so an older ic is never sent the ops.
+  (`ic features --json`), so an older ic is never sent the ops. (2026-12-09) A send whose move says `whenIdle` adds
+  `--when-idle` (ic holds the stop until no turn runs in the sandbox), sent only to an agent whose ic advertises
+  `sandbox-move-warm`; the same ic lists the stopped copies kept here of sandboxes that moved away
+  (`ic sandbox moved --json`, [`tools/listing/moved-away.ts`](src/device/tools/listing/moved-away.ts), held 30 s like the
+  listing), and `list_sandboxes` called with `movedAway: true` answers `{ sandboxes, movedAway }` (no `movedAway` from
+  an older ic), the bare list otherwise.
 - The sandbox tools are thin callers of `ic` ([`tools/sandboxes.ts`](src/device/tools/sandboxes.ts)): the listing is
   `ic sandbox list --json` passed through, one listing shared by every caller in this process and held 30 s, dropped by
   any `ic` run of this agent that changes something ([`tools/listing/ic-readings.ts`](src/device/tools/listing/ic-readings.ts),
@@ -505,6 +510,18 @@ flowchart LR
   enrollments, sync enrollments and device rows on it, never on a hostname. (2026-10-20: `device setup` used to redeem
   with no body, so the sandbox learned the id only once the agent connected, and the PC showed as two machine cards
   until then.)
+- (2026-12-09) **The Docker engine's room** ([`device/tools/engine/engine-facts.ts`](src/device/tools/engine/engine-facts.ts)): the
+  connect-time facts carry the engine's memory and CPUs (`engine`), the disk it keeps its data on (`disk`: the data root
+  `docker info` names, its free and total bytes) and the GPUs it can hand a container (`gpus`: each one's name and
+  memory). The Devices page's placement board uses them to say whether a sandbox fits a computer before it is moved
+  there. Each is one cheap, bounded read, kept five minutes, and left out rather than guessed when it cannot be read.
+  Windows' own side reads the disk through `ic engine disk --json`, inside the intentic engine's or Docker Desktop's
+  distro, with the room capped by the Windows drive under the VHDX. A Linux host, or a WSL distro running its own
+  `dockerd`, reads the data root's filesystem directly. A distro whose docker reaches the engine Windows' side reads
+  says nothing about the disk, and neither does a Mac. GPUs are NVIDIA's (the only vendor `--gpus` hands over), named
+  by `nvidia-smi` (on PATH, WSL's `/usr/lib/wsl/lib`, or the driver's folder on Windows), and only where the engine
+  says it can hand one over: a registered `nvidia` runtime, a CDI device it discovered, or Docker Desktop on WSL 2.
+  `[]` means it looked and found none.
 - The features a device advertises (`set-shape`, `reshape-later`, `rollback-to`, `background-prepare`) are read off
   the `ic` under it, from that `ic`'s own help (`ic sandbox shape --set` for the first two, `ic sandbox rollback --to`
   for the third, `ic sandbox prepare --auto` for the fourth), rather than listed beside the code. The agent's own two,

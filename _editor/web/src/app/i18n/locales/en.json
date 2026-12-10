@@ -8488,7 +8488,10 @@
             "live": "Live",
             "attention": "Needs attention",
             "offline": "Offline",
-            "noneAtState": "No device is {state} right now."
+            "noneAtState": "No device is {state} right now.",
+            "computers": "Computers",
+            "placement": "Placement",
+            "showAs": "Show devices as"
         },
         "phoneRows": {
             "phones": "Phones",
@@ -9424,7 +9427,144 @@
             "sharedDetail": "Runs on someone else's machine, shared with you",
             "sharedLabel": "Someone else's machine",
             "thisComputerDetail": "Runs on this computer",
-            "thisComputerLabel": "This computer"
+            "thisComputerLabel": "This computer",
+            "blocked": {
+                "offline": "offline",
+                "notConnected": "not connected",
+                "manageOff": "Manage sandboxes is off",
+                "unlisted": "didn't list its sandboxes",
+                "agentOld": "its agent is too old to move sandboxes"
+            },
+            "fact": {
+                "memory": "memory",
+                "disk": "disk",
+                "gpu": "GPU"
+            },
+            "verdict": {
+                "fits": "Fits",
+                "same": "Same computer",
+                "cannot": "Can't · {why}",
+                "needsGpu": "needs a GPU",
+                "memoryShort": "{size} of memory short",
+                "diskShort": "not enough disk, {size} short",
+                "tight": "Fits, tight · {left}",
+                "memoryLeft": "{size} memory left",
+                "diskLeft": "{size} disk left",
+                "unreported": "Probably fits · {what} not reported"
+            },
+            "hint": {
+                "gpu": "Asks for a GPU · {to} has one",
+                "night": "Stops while this computer sleeps · {to} stays on",
+                "nightColumn": "Its sandboxes stop while it sleeps · {to} stays on"
+            },
+            "plan": {
+                "stopped": "It's stopped, so nothing goes offline while {size} copies.",
+                "base": "Only what changed since it left crosses, then it goes offline for the last changes.",
+                "baseFor": "Only what changed since it left crosses, then it's offline for about {offline}.",
+                "warm": "It keeps running while {size} copies, then goes offline for the last changes.",
+                "warmFor": "It keeps running while {size} copies, then it's offline for about {offline}.",
+                "cold": "It's offline for the whole copy of {size}.",
+                "coldFor": "It's offline for the whole copy of {size}, about {offline}.",
+                "self": "You're in it: this page reconnects by itself.",
+                "net": "{from} keeps a stopped copy for {days} day, so you can move it back. | {from} keeps a stopped copy for {days} days, so you can move it back."
+            },
+            "step": {
+                "plan": "Reading what to copy",
+                "connected": "Connected to {to}",
+                "checking": "{to} is checking it can take it",
+                "pulling": "{to} is pulling its image",
+                "building": "{to} is building its image",
+                "warm": "Copying while it runs",
+                "waitingIdle": "Waiting for its turns to finish",
+                "stopping": "Stopping it",
+                "sending": "Copying what's left",
+                "verdict": "{to} is checking the copy",
+                "starting": "Starting on {to}",
+                "waitingTunnel": "Waiting for its address to answer",
+                "moved": "Moved to {to}",
+                "handover": "Handing over: this page reconnects by itself",
+                "copying": "Copying it to {to}"
+            },
+            "phase": {
+                "offline": "Offline",
+                "running": "Still running"
+            },
+            "ofBytes": "{done} of {total}",
+            "doing": "Moving {name} to {to}",
+            "what": "Moving {name} from {from} to {to}",
+            "lost": "Lost contact with the move before it said how it ended. The next reading of your devices shows where the sandbox is.",
+            "planFailed": "Couldn't read what the move would take.",
+            "failed": "Couldn't move {name}",
+            "moved": "Moved {name} to {to}",
+            "usedOf": "{used} of {total}",
+            "notReported": "not reported",
+            "ofTotal": "of {total}",
+            "starting": "Starting the move to {to}",
+            "toward": "To {to}",
+            "phaseToward": "{phase} · to {to}",
+            "dismiss": "Dismiss",
+            "comingBack": "Coming back on {to}",
+            "moveName": "Move {name} to…",
+            "nowhere": "No other computer can take a sandbox.",
+            "whenIdle": "When idle",
+            "whenIdleHint": "Stops it once no turn is running",
+            "whenIdleCold": "Needs a newer agent on both computers",
+            "now": "Now",
+            "fix": {
+                "manage": "Turn on Manage sandboxes on {name}",
+                "update": "Update {name}'s agent",
+                "link": "Open {name}"
+            },
+            "title": "Move {name} from {from} to {to}",
+            "reading": "Reading what the move takes…",
+            "whenToStop": "When it stops",
+            "cancel": "Cancel",
+            "moveIt": "Move it",
+            "stopped": "Stopped",
+            "memoryUnreported": "memory not reported",
+            "memory": "{size} memory",
+            "memoryUpTo": "up to {size} memory",
+            "diskUnreported": "disk not reported",
+            "disk": "{size} on disk",
+            "here": "You're here",
+            "gpu": "GPU",
+            "moveTo": "Move to…",
+            "moveBack": "Move back to {to}",
+            "alwaysOn": "Always on",
+            "sleeps": "Sleeps at night",
+            "memoryLabel": "Memory",
+            "diskLabel": "Disk",
+            "runners": "and {count} runner | and {count} runners",
+            "offline": "offline",
+            "offlineSeen": "offline, {seen}",
+            "cantTake": "can't take sandboxes: {why}",
+            "open": "Open",
+            "turnOn": "Turn it on",
+            "update": "Update it",
+            "noColumns": "None of your computers can take a sandbox yet.",
+            "empty": "No sandboxes here.",
+            "elsewhere": "Computers that can't take a sandbox",
+            "offer": {
+                "from": "Can't move from {name}: {why}",
+                "moving": "Moving to {to}",
+                "nowhere": "No other computer can take it now"
+            },
+            "handover": {
+                "warmed": "Copied while it ran",
+                "warmedSize": "Copied {size} while it ran",
+                "sendChanges": "Sending what changed since",
+                "sendAll": "Copying it whole",
+                "sendAllSize": "Copying {size}",
+                "checking": "Back · reading where it runs",
+                "landed": "{name} now runs on {on}",
+                "returned": "{name} is back on {from}",
+                "returnedDetail": "The move to {to} didn't finish.",
+                "title": "Moving to {to}",
+                "reconnects": "This page reconnects by itself.",
+                "steps": "The move's steps",
+                "route": "From {from} to {to}"
+            },
+            "runsOnMove": "Move to another computer"
         },
         "planLimitsPanel": {
             "account": "Account",
@@ -14379,7 +14519,9 @@
                 "title": "Everything your account reaches",
                 "point": "Point at anything to light its ties",
                 "sample": "A sample map"
-            }
+            },
+            "placement": "Devices ▸ Placement",
+            "placementNote": "Move it to another computer"
         },
         "explainers": {
             "about": "About {name}"

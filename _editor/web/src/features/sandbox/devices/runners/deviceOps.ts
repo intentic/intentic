@@ -7,9 +7,9 @@ import { computed, type ComputedRef, type Ref, ref } from "vue";
 import { type Operation, useOperations } from "../../../../workbench/operations/operations";
 import { opsScope, ROW } from "./deviceOpKeys";
 import { agentFallback, sandboxFallback, syncFallback } from "./deviceFallback";
-import { agentRefusal, type AgentRun, agentRunAsked, agentRunDoing, type LinksAsked } from "./agentRun";
+import { agentRefusal, type AgentRun, agentRunAsked, agentRunDoing, type LinksAsked } from "../../../../models/sandbox/devices/agentRun";
 import { type DeviceUpdateRun, foldUpdateLine, isStagedVerb, settleUpdateRun, startUpdateRun } from "./deviceUpdateStages";
-import { agentInFlight, agentRunOf, beginDeviceWork, dismissAgentRun, machineCalling, pressAgent, sandboxesWorking } from "./deviceWork";
+import { agentInFlight, agentRunOf, beginDeviceWork, dismissAgentRun, machineCalling, pressAgent, sandboxesWorking } from "../../../../models/sandbox/devices/deviceWork";
 import { canSetShape, type ShapeIntent, shapeFlow, shapeSevers, tooOldToSave } from "../../../../models/sandbox/devices/shapeFlow";
 import {
     type BatchAction,

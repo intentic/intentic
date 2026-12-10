@@ -1,5 +1,6 @@
 import type { SandboxReach } from "@intentic/sandbox-contract/schemas/sandbox-reach";
 import { buildAccountGraph, CLOUD_ID, lightingOf, type PlatformSandbox, type ReachRead, sandboxNodeId, YOU_ID } from "./accountGraph";
+import { computerPlacementSandbox, placementSandbox } from "./ties";
 
 // One account's sandboxes, each answering as its daemon would: two of its own (one on its owner's PC, one in the cloud,
 // the first handing work to the second and both reaching the same PC), one shared with it that is too old to answer,
@@ -136,6 +137,17 @@ describe(`buildAccountGraph`, () => {
     test(`joins where a sandbox runs to the computer of that name, and a hosted one to the cloud`, () => {
         expect(edge(`runs:${sandboxNodeId(`alpha`)}`)).toMatchObject({ to: `machine:${PC}` });
         expect(edge(`runs:${sandboxNodeId(`beta`)}`)).toMatchObject({ to: CLOUD_ID });
+    });
+
+    // Where one of the reader's own sandboxes runs on a computer is a way into Devices ▸ Placement; the cloud is not.
+    test(`opens the placement of a sandbox of the reader's own on a computer, from either end of the tie`, () => {
+        const runs = graph.edges.filter((candidate) => candidate.kind === `runs`).map((candidate) => [candidate.id, placementSandbox(graph, candidate)]);
+        expect(runs).toEqual([
+            [`runs:${sandboxNodeId(`alpha`)}`, `alpha`],
+            [`runs:${sandboxNodeId(`beta`)}`, undefined],
+        ]);
+        expect(computerPlacementSandbox(graph, `machine:${PC}`)).toBe(`alpha`);
+        expect(computerPlacementSandbox(graph, CLOUD_ID)).toBeUndefined();
     });
 
     test(`makes one link of a tie seen from both ends: the asking side's driving, the taking side's terms`, () => {

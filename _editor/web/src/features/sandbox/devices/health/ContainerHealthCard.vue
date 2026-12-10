@@ -10,7 +10,7 @@ import { manageDeviceSandbox, useDevices } from "../../../../models/sandbox/devi
 import { deviceNotListing } from "../../../../models/sandbox/devices/deviceRows";
 import { useSandbox } from "../../../../client/sandbox/useSandbox";
 import { useTier } from "../../../../client/sandbox/useTier";
-import { beginDeviceWork, machineKeyOf } from "../runners/deviceWork";
+import { beginDeviceWork, machineKeyOf } from "../../../../models/sandbox/devices/deviceWork";
 import { expectRestart } from "../../../../models/sandbox/live/sandboxRestart";
 import { doorsHolding, type MachineDoor } from "../../live/sandboxDoors";
 import { useDeviceRelays } from "../../live/useDeviceRelays";

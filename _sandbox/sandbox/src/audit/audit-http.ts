@@ -69,6 +69,9 @@ export const AUDITED_CHANGES = new Map<string, string>([
     ["agents.purge", "conversation.purge"],
     ["agents.breakPolicy", "conversation.break_policy"],
     ["history.restore", "workspace.restore"],
+    // A sandbox carried to another of the owner's computers from the editor (sandboxes/editor-move.ts); the CLI's move
+    // is recorded by its card.
+    ["sandboxMoves.start", "sandbox.move"],
     ["system.session", "auth.sign_in"],
     ["POST /system/passkeys/assert", "auth.sign_in"],
     ["POST /system/session/recover", "auth.sign_in_recovery"],

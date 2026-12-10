@@ -265,7 +265,7 @@
     "entries": [
       {
         "value": [],
-        "since": "unreleased"
+        "since": "v1.445.0"
       }
     ]
   },
@@ -449,13 +449,13 @@
     "contextPrune": [
       {
         "value": true,
-        "since": "unreleased"
+        "since": "v1.445.0"
       }
     ],
     "contextPruneHoldout": [
       {
         "value": 0.5,
-        "since": "unreleased"
+        "since": "v1.445.0"
       }
     ],
     "continueWhenNeedMet": [
@@ -494,13 +494,13 @@
     "guidanceLean": [
       {
         "value": true,
-        "since": "unreleased"
+        "since": "v1.445.0"
       }
     ],
     "guidanceLeanHoldout": [
       {
         "value": 0.5,
-        "since": "unreleased"
+        "since": "v1.445.0"
       }
     ],
     "guidanceOnDemand": [
@@ -590,13 +590,13 @@
     "meterLine": [
       {
         "value": true,
-        "since": "unreleased"
+        "since": "v1.445.0"
       }
     ],
     "meterLineHoldout": [
       {
         "value": 0.5,
-        "since": "unreleased"
+        "since": "v1.445.0"
       }
     ],
     "mode": [

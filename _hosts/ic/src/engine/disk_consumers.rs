@@ -93,6 +93,10 @@ pub struct OwnerTotal {
     #[serde(flatten)]
     pub owner: Owner,
     pub bytes: u64,
+    /// (2026-12-09) Of those, what its volumes hold: what a move carries, and the listing's `usage.diskBytes`
+    /// (sandbox/usage.rs). None in a measurement kept before it was summed.
+    #[serde(default, rename = "volumeBytes", skip_serializing_if = "Option::is_none")]
+    pub volume_bytes: Option<u64>,
 }
 
 /// One measurement, as kept and as answered.
@@ -338,11 +342,20 @@ pub fn owners_of(consumers: &[Consumer]) -> Vec<OwnerTotal> {
         let Some(owner) = &consumer.owner else {
             continue;
         };
+        let volume = if consumer.kind == "volume" {
+            consumer.bytes
+        } else {
+            0
+        };
         match sums.iter_mut().find(|sum| &sum.owner == owner) {
-            Some(sum) => sum.bytes += consumer.bytes,
+            Some(sum) => {
+                sum.bytes += consumer.bytes;
+                sum.volume_bytes = Some(sum.volume_bytes.unwrap_or(0) + volume);
+            }
             None => sums.push(OwnerTotal {
                 owner: owner.clone(),
                 bytes: consumer.bytes,
+                volume_bytes: Some(volume),
             }),
         }
     }
@@ -356,11 +369,38 @@ pub fn owners_of(consumers: &[Consumer]) -> Vec<OwnerTotal> {
 
 /// A kept measurement young enough for `max_age_minutes`, against `now`. One kept before owners were summed (it names
 /// owned consumers but no owners) is measured again, or the reserve keeper would read no runner's footprint for up to
-/// an hour after an update. Pure.
+/// an hour after an update; so is one kept before their volumes were (2026-12-09), or the listing would show no
+/// sandbox's disk until it aged out. Pure.
 pub fn fresh(kept: &Breakdown, now: u64, max_age_minutes: u64) -> bool {
     let from_before_owners =
         kept.owners.is_empty() && kept.consumers.iter().any(|c| c.owner.is_some());
-    !from_before_owners && kept.at <= now && now - kept.at <= max_age_minutes.saturating_mul(60_000)
+    let from_before_volumes = kept.owners.iter().any(|sum| sum.volume_bytes.is_none());
+    !from_before_owners
+        && !from_before_volumes
+        && kept.at <= now
+        && now - kept.at <= max_age_minutes.saturating_mul(60_000)
+}
+
+/// The lock beside the kept measurement (`disk-consumers.measuring`) while the listing's background measurement runs
+/// (sandbox/usage.rs): when it started, in epoch milliseconds.
+pub fn lock_path() -> Option<std::path::PathBuf> {
+    super::paths::disk_consumers_path().map(|path| path.with_extension("measuring"))
+}
+
+/// The measurement kept on this account, however old; None before the first one, or where it does not read.
+pub fn kept() -> Option<Breakdown> {
+    let text = std::fs::read_to_string(super::paths::disk_consumers_path()?).ok()?;
+    serde_json::from_str::<Breakdown>(&text).ok()
+}
+
+/// What the volumes of the sandbox or runner `slug` held when `breakdown` was measured; None when it names no volumes
+/// of it (measured before it existed, or before volumes were summed). Pure.
+pub fn volume_bytes_of(breakdown: &Breakdown, slug: &str) -> Option<u64> {
+    breakdown
+        .owners
+        .iter()
+        .find(|sum| matches!(&sum.owner, Owner::Sandbox(id) | Owner::Runner(id) if id == slug))
+        .and_then(|sum| sum.volume_bytes)
 }
 
 /// What takes the space: the kept measurement while it is young enough (or at any age, `kept_only`, which never
@@ -368,10 +408,7 @@ pub fn fresh(kept: &Breakdown, now: u64, max_age_minutes: u64) -> bool {
 pub fn current(max_age_minutes: u64, kept_only: bool) -> std::result::Result<Breakdown, String> {
     let now = crate::sandbox::now_ms();
     let path = super::paths::disk_consumers_path();
-    let kept = path
-        .as_ref()
-        .and_then(|path| std::fs::read_to_string(path).ok())
-        .and_then(|text| serde_json::from_str::<Breakdown>(&text).ok());
+    let kept = kept();
     if kept_only {
         return kept.ok_or_else(|| "nothing has measured it on this PC yet".to_string());
     }
@@ -607,6 +644,13 @@ mod tests {
             Some(now.clone())
         );
         assert!(fresh(&now, 5, 60));
+        // Kept with owners but not their volumes (before 2026-12-09): it reads, names no sandbox's disk, and is measured
+        // again.
+        let before_volumes = r#"{"at":5,"consumers":[],"totals":{"volumes":9,"images":0,"buildCache":0,"containers":0},"owners":[{"kind":"runner","id":"runner-omen","bytes":9}]}"#;
+        let kept: Breakdown =
+            serde_json::from_str(before_volumes).expect("a kept file from before volumes reads");
+        assert_eq!(volume_bytes_of(&kept, "runner-omen"), None);
+        assert!(!fresh(&kept, 5, 60));
     }
 
     #[test]
@@ -618,10 +662,12 @@ mod tests {
                 OwnerTotal {
                     owner: Owner::Sandbox("sandbox-a4ba63bf2aa5".to_string()),
                     bytes: 462_000_000_000 + 4_390_000_000 + 1_500_000_000,
+                    volume_bytes: Some(462_000_000_000),
                 },
                 OwnerTotal {
                     owner: Owner::Compose("00-canonical-repo".to_string()),
                     bytes: 3_000_000_063,
+                    volume_bytes: Some(3_000_000_000),
                 },
             ]
         );
@@ -657,6 +703,11 @@ mod tests {
             .find(|sum| sum.owner == omen)
             .expect("the runner is among the owners");
         assert_eq!(whole.bytes, 55_000_000_000);
+        // Of which its volumes, what a move carries: what the listing says it holds.
+        assert_eq!(whole.volume_bytes, Some(50_000_000_000));
+        assert_eq!(volume_bytes_of(&crowded, "runner-omen"), Some(50_000_000_000));
+        assert_eq!(volume_bytes_of(&crowded, "sandbox-03"), Some(103_000_000_000));
+        assert_eq!(volume_bytes_of(&crowded, "sandbox-made-since"), None);
         assert_eq!(crowded.owners.len(), NAMED + 1);
         assert_eq!(
             crowded.owners[0].owner,
@@ -694,10 +745,10 @@ mod tests {
             })
         );
         assert_eq!(answer["totals"]["buildCache"], 88_590_000_000u64);
-        // Each owner's whole, in the shape the machine agent reads: kind, id, bytes.
+        // Each owner's whole, in the shape the machine agent reads: kind, id, bytes, and of them its volumes'.
         assert_eq!(
             answer["owners"][1],
-            json!({ "kind": "compose", "id": "00-canonical-repo", "bytes": 3_000_000_063u64 })
+            json!({ "kind": "compose", "id": "00-canonical-repo", "bytes": 3_000_000_063u64, "volumeBytes": 3_000_000_000u64 })
         );
         assert_eq!(answer["consumersAt"], 42);
         assert_eq!(

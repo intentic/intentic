@@ -9,6 +9,7 @@ import {
     type DeviceSandbox,
     type DeviceSandboxFlow,
     environmentOf,
+    type MovedAway,
     REPORT_QUIET_AFTER_MS,
 } from "@intentic/sandbox-contract/schemas/devices";
 import {
@@ -29,7 +30,7 @@ import { publishRuntimeChange } from "../seams/runtime-feed.js";
 import { type HostClient, type HostFiles, hostConnections, hostSummaries, readHostFiles } from "./host-peer.js";
 import { hostIdFrom, setupHostCard } from "./host-seed.js";
 import { factsDue, factsTakenAtHello, refreshFactsBeside, refreshFactsNow, refreshFactsOnceSettled } from "./device-facts-refresh.js";
-import { type AnswerMemory, type DescribedHalf, keepLastAnswer, landLateHalf, type LateHalves, type LateLandings, lateReason, type ListedHalf, listedOf, noteReading, type Reading, readHalf, whenLanded, worthAnnouncing } from "./device-listing.js";
+import { type AnswerMemory, type DescribedHalf, keepLastAnswer, landLateHalf, type LateHalves, type LateLandings, lateReason, LIST_SANDBOXES_ARGS, type ListedHalf, listedOf, noteReading, type Reading, readHalf, whenLanded, worthAnnouncing } from "./device-listing.js";
 
 // Every machine reachable from this sandbox, via two doors: the desktop-sync agent's volunteered report (free, no
 // capability needed) and a `host` capability's pull (adds containers, never a mounted docker socket). The pull asks the
@@ -69,6 +70,8 @@ export type PullResult = ({ readonly report: DeviceReport } | { readonly gap: De
     readonly sandboxes?: readonly DeviceSandbox[];
     // The machine's own sentence for not listing, when it answered with one (Device.sandboxesUnread).
     readonly sandboxesUnread?: string;
+    // The stopped copies it keeps of sandboxes that moved away, listed beside `sandboxes` (Device.movedAway).
+    readonly movedAway?: readonly MovedAway[];
 };
 
 // One machine's last reading, plus any refresh currently in flight for it. `inflight` de-dupes concurrent readers into
@@ -175,7 +178,7 @@ const pull = async (services: Services, id: string): Promise<Reading> => {
             late.report = reason;
             landing.report = pending;
         }),
-        readHalf<ListedHalf>(callTool(services, id, "list_sandboxes", {}, ask).then(listedOf), PULL_TIMEOUT_MS, {}, (reason, pending) => {
+        readHalf<ListedHalf>(callTool(services, id, "list_sandboxes", LIST_SANDBOXES_ARGS, ask).then(listedOf), PULL_TIMEOUT_MS, {}, (reason, pending) => {
             late.sandboxes = reason;
             landing.sandboxes = pending;
         }),
@@ -316,6 +319,7 @@ const pulledHost = (
             ...opt("manages", host.manages),
             ...(result.sandboxes === undefined ? {} : { sandboxes: [...result.sandboxes] }),
             ...(result.sandboxesUnread === undefined ? {} : { sandboxesUnread: result.sandboxesUnread }),
+            ...(result.movedAway === undefined ? {} : { movedAway: [...result.movedAway] }),
         },
         // A result with neither half is not representable; "offline" keeps the fallback a named gap rather than none.
         gap: "gap" in result ? result.gap : "offline",

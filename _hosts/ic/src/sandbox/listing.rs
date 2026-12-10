@@ -351,6 +351,29 @@ fn with_swap_bounds(
     listed
 }
 
+/// (2026-12-09) Each row's `usage` (usage.rs): the memory its running container holds, as the swap bounds' read saw it,
+/// and what its volumes held at the kept measurement `kept`. Left off a row with neither.
+fn with_usage(
+    mut listed: Value,
+    readings: &HashMap<String, crate::sandbox::containment::Reading>,
+    kept: Option<&crate::engine::disk_consumers::Breakdown>,
+) -> Value {
+    for row in listed.as_array_mut().into_iter().flatten() {
+        let (Some(slug), Some(container)) = (row["slug"].as_str(), row["container"].as_str())
+        else {
+            continue;
+        };
+        let memory = readings.get(container).and_then(|reading| reading.memory);
+        if let (Some(usage), Some(row)) = (
+            crate::sandbox::usage::usage_json(slug, memory, kept),
+            row.as_object_mut(),
+        ) {
+            row.insert("usage".into(), usage);
+        }
+    }
+    listed
+}
+
 /// `docker inspect --format '{{json .}}'` over several containers prints one object per line, each named with a
 /// leading slash no other reader uses. A line that is not one object is a warning riding along.
 fn inspected_from(listing: &str) -> HashMap<String, Value> {
@@ -512,6 +535,15 @@ pub fn list_json() -> Result<()> {
             .into_iter()
             .collect();
     let listed = with_swap_bounds(listed, &readings);
+    // (2026-12-09) What each one uses (usage.rs): the memory the same reads saw, and its volumes at the last measurement,
+    // a new one started in the background when that is old and a sandbox here is this side's own.
+    let keeps_any = listed
+        .as_array()
+        .into_iter()
+        .flatten()
+        .any(|row| row.get("keptElsewhere").is_none());
+    let kept = crate::sandbox::usage::kept_for_listing(keeps_any);
+    let listed = with_usage(listed, &readings, kept.as_ref());
     let facts = loopback::volume_facts(&containers, &inspected);
     // allow(terminal-output): the --json answer, one line of JSON the desktop app and the machine agent read.
     println!("{}", loopback::with_addressing(listed, &inspected, &facts));

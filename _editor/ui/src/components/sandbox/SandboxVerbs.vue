@@ -4,7 +4,7 @@
 <script setup lang="ts">
 import type { MenuItem } from "primevue/menuitem";
 import Button from "../primitives/Button.vue";
-import { computed, ref } from "vue";
+import { computed, ref, shallowRef } from "vue";
 import type { IconName } from "../../icons/iconSets.js";
 import ContextMenu from "../overlays/ContextMenu.vue";
 import Icon from "../primitives/Icon.vue";
@@ -102,13 +102,22 @@ const rollbackRows = (): MenuItem[] =>
           });
 
 const menu = ref<{ show: (event: Event) => void } | undefined>();
+// The ⋯ that opened the menu, handed to a caller's row that opens something of its own there (a picker).
+const trigger = shallowRef<HTMLElement | undefined>(undefined);
+const openMenu = (event: Event): void => {
+    trigger.value = event.currentTarget instanceof HTMLElement ? event.currentTarget : undefined;
+    menu.value?.show(event);
+};
 const extraRow = (verb: SandboxMenuVerb): MenuItem => {
-    const row: MenuItem = { label: verb.label, icon: verb.icon, command: verb.run };
+    const row: MenuItem = { label: verb.label, icon: verb.icon, command: () => verb.run(trigger.value) };
     if (verb.danger === true) {
         row[`danger`] = true;
     }
     if (verb.hint !== undefined) {
         row[`hint`] = verb.hint;
+    }
+    if (verb.disabled === true) {
+        row.disabled = true;
     }
     return row;
 };
@@ -143,7 +152,7 @@ const items = computed<MenuItem[]>(() => {
             aria-haspopup="menu"
             :aria-label="t(`ui.action.moreActions`)"
             v-tooltip.top="t(`ui.action.moreActions`)"
-            @click="menu?.show($event)"
+            @click="openMenu"
         >
             <template #icon><Icon name="ellipsis" /></template>
         </Button>

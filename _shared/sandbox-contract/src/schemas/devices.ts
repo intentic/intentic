@@ -9,7 +9,7 @@ import {
     type SandboxShapeWhen,
 } from "./device-resources.js";
 import { PortNumberSchema } from "./device-commands.js";
-import { DeviceSandboxMoveSchema } from "./device-move.js";
+import { DeviceSandboxMoveSchema, MovedAwaySchema, DeviceSandboxUsageSchema } from "./device-move.js";
 import { DeviceBridgeHoldSchema, DeviceConflictSchema, DeviceCopySchema, DeviceLowDiskSchema } from "./device-folder.js";
 import { parseHostConnection, type DeviceFacts, DeviceFactsSchema, MachineIdentitySchema, MachineIdSchema, userDistrosOf, WslEnvironmentSchema } from "./hosts.js";
 import { EgressOwnerKeysSchema, EgressPolicySchema, EgressProofSchema, EgressStatusSchema } from "./egress.js";
@@ -86,6 +86,7 @@ export const DeviceSandboxSchema = z.object({
     // and that sandbox's name as the parent last told it (runnerContract.present). Null for a person's sandbox; absent
     // from an older ic.
     runnerOf: z.object({ url: z.string(), name: z.string().nullable().optional() }).nullable().optional(),
+    usage: DeviceSandboxUsageSchema.optional(), // (2026-12-09) what it actually uses (device-move.ts)
 });
 export type DeviceSandbox = z.infer<typeof DeviceSandboxSchema>;
 // One operation on one sandbox, streamed as lines ending in a `result` or `error` frame. `prepare` builds the pending
@@ -472,6 +473,7 @@ export const DeviceSchema = z.object({
     // (a switch that is off, an `ic` too old to list). Absent when it listed, or when nothing answered at all. What a
     // card falling back to a command says instead of "connect the computer": that computer IS connected (2026-10-07).
     sandboxesUnread: z.string().optional(),
+    movedAway: z.array(MovedAwaySchema).optional(), // (2026-12-09) the copies it keeps of sandboxes moved away (device-move.ts)
     // Whether its card's "Manage sandboxes on this device" switch is on (HostSummary.manages). Not the same fact as
     // `sandboxes`: "Run commands" alone lists the containers, and only this switch lets one be made, started or removed,
     // so a screen offering such a press asks here first. Absent on a sync-only row and from a daemon older than it.

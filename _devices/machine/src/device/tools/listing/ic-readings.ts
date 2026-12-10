@@ -16,6 +16,7 @@ import { cachedAsync } from "@intentic/base/held";
 // (`--relieve`, `--trim`, a measurement) drop everything like any other run.
 const READ_VERBS: readonly (readonly string[])[] = [
     ["sandbox", "list"],
+    ["sandbox", "moved"],
     ["sandbox", "swaps"],
     ["sandbox", "logs"],
     ["sandbox", "doctor"],

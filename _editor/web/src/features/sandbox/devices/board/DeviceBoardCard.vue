@@ -5,7 +5,7 @@ import { RouterLink } from "vue-router";
 import { type BoardEnvironment, boardBody, machineMark, machineSpecs, machineVerdict, type MachineRow, manySided } from "../../../../models/sandbox/devices/deviceRows";
 import { deviceRoute } from "../../../../models/sandbox/devices/deviceLinks";
 import { lastSeenNote, osTitle } from "../../../../models/sandbox/devices/deviceFacts";
-import { environmentWorking, machineWork } from "../runners/deviceWork";
+import { environmentWorking, machineWork } from "../../../../models/sandbox/devices/deviceWork";
 import { useSandbox } from "../../../../client/sandbox/useSandbox";
 import { useT } from "@intentic/ui/i18n";
 

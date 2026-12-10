@@ -404,7 +404,7 @@
         "count": 23,
         "why": "standing when the check arrived (2026-10-16)"
     },
-    "_editor/web/src/features/sandbox/devices/runners/agentRun.ts#agentRunTitle#cognitive": {
+    "_editor/web/src/models/sandbox/devices/agentRun.ts#agentRunTitle#cognitive": {
         "count": 28,
         "why": "standing when the check arrived (2026-10-16)"
     },

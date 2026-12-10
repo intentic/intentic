@@ -17,21 +17,74 @@ input on the target (its tar -x, a `docker load`), sealed record by record betwe
 the same between two docker CLIs on one PC; here the middle is the move's encrypted channel. A process that moves no
 byte for the stall limit is killed rather than waited on, on either end. */
 
-/// Run `command` and send its stdout as one section: Begin `begin`, its bytes, Finish `finish`. Answers the bytes sent.
-#[allow(clippy::too_many_arguments)]
+/// One step's progress lines across every section it sends or takes (`warm`, `sending`, `receiving`): bytes so far
+/// and the step's whole, said at most every two seconds and once more at the end of each section.
+pub struct Tally {
+    slug: String,
+    pub step: &'static str,
+    pub done: u64,
+    pub total: u64,
+    said: Instant,
+}
+
+impl Tally {
+    pub fn new(slug: &str, step: &'static str, total: u64) -> Tally {
+        Tally {
+            slug: slug.to_string(),
+            step,
+            done: 0,
+            total,
+            said: Instant::now(),
+        }
+    }
+
+    /// `count` more bytes moved; said when the last line is two seconds old.
+    pub fn add(&mut self, count: u64) {
+        self.done += count;
+        if self.said.elapsed() > Duration::from_secs(2) {
+            self.say();
+        }
+    }
+
+    pub fn say(&mut self) {
+        self.said = Instant::now();
+        say(
+            &self.slug,
+            self.step,
+            json!({ "done": self.done, "total": self.total.max(self.done) }),
+        );
+    }
+}
+
+/// One section to send: what it is, the process whose stdout it is, and what closes it.
+pub struct Section {
+    pub begin: Value,
+    pub command: Command,
+    /// What the process reads on its stdin (the paths a look's tar takes), else nothing.
+    pub input: Option<std::fs::File>,
+    pub finish: Value,
+    /// Read while the sandbox runs: tar's "file changed as we read it" (its exit 1) is expected, since the next look
+    /// sees the change and sends it again. Under stop, and on a cold move, every exit but 0 is a failure.
+    pub live: bool,
+}
+
+/// Run the section's process and send its stdout as one section: Begin, its bytes, Finish. Answers the bytes sent.
 pub fn send(
     sealer: &mut Sealer,
     to: &mut impl Write,
-    begin: &Value,
-    mut command: Command,
-    finish: &Value,
-    slug: &str,
-    step: &str,
-    total: u64,
+    section: Section,
+    tally: &mut Tally,
 ) -> Result<u64> {
+    let Section {
+        begin,
+        mut command,
+        input,
+        finish,
+        live,
+    } = section;
     sealer.send(to, Kind::Begin, begin.to_string().as_bytes())?;
     command
-        .stdin(Stdio::null())
+        .stdin(input.map_or_else(Stdio::null, Stdio::from))
         .stdout(Stdio::piped())
         .stderr(Stdio::piped());
     let mut child = command
@@ -42,7 +95,6 @@ pub fn send(
     let mut watch = Watch::start(child.id(), Arc::clone(&moved));
     let mut input = child.stdout.take().expect("piped above");
     let mut buffer = vec![0u8; MAX_RECORD];
-    let mut last_said = Instant::now();
     let mut sent: Result<()> = Ok(());
     loop {
         let read = match input.read(&mut buffer) {
@@ -57,15 +109,8 @@ pub fn send(
             sent = Err(error);
             break;
         }
-        let done = moved.add(read as u64);
-        if last_said.elapsed() > Duration::from_secs(2) {
-            last_said = Instant::now();
-            say(
-                slug,
-                step,
-                json!({ "done": done, "total": total.max(done) }),
-            );
-        }
+        moved.add(read as u64);
+        tally.add(read as u64);
     }
     if sent.is_err() {
         moves::kill_pid(child.id());
@@ -79,20 +124,49 @@ pub fn send(
             moves::STALL.as_secs() / 60
         );
     }
-    if !status.is_ok_and(|status| status.success()) {
+    let accepted = |code: Option<i32>| code == Some(0) || (live && code == Some(1));
+    if !status.is_ok_and(|status| accepted(status.code())) {
         let words = said
             .recv_timeout(Duration::from_secs(5))
             .unwrap_or_default();
         bail!("reading it failed: {}", moves::copy_diagnostic(&words));
     }
-    let done = moved.load();
-    say(
-        slug,
-        step,
-        json!({ "done": done, "total": total.max(done) }),
-    );
+    tally.say();
     sealer.send(to, Kind::Finish, finish.to_string().as_bytes())?;
-    Ok(done)
+    Ok(moved.load())
+}
+
+/// Run `command` to its end, `input` on its stdin, its stdout written to `path`, killed if it has not ended within
+/// `limit`. Answers its exit code (None when killed or signalled) and the last of what it said on stderr.
+pub fn capture_to(
+    mut command: Command,
+    input: Option<std::fs::File>,
+    path: &std::path::Path,
+    limit: Duration,
+) -> Result<(Option<i32>, String)> {
+    command
+        .stdin(input.map_or_else(Stdio::null, Stdio::from))
+        .stdout(Stdio::piped())
+        .stderr(Stdio::piped());
+    let mut child = command
+        .spawn()
+        .map_err(|error| Fail(format!("could not run docker: {error}")))?;
+    let said = moves::tail_of(child.stderr.take());
+    let mut watch = Watch::start_with(child.id(), Arc::new(Moved::default()), limit, moves::kill_pid);
+    let mut stdout = child.stdout.take().expect("piped above");
+    let copied = std::fs::File::create(path)
+        .and_then(|mut file| std::io::copy(&mut stdout, &mut file).and_then(|_| file.sync_all()));
+    if copied.is_err() {
+        moves::kill_pid(child.id());
+    }
+    let status = child.wait();
+    let killed = watch.stop();
+    copied.map_err(|error| Fail(format!("could not keep a volume's file list: {error}")))?;
+    if killed {
+        bail!("listing a volume's files took over {} minutes.", limit.as_secs() / 60);
+    }
+    let words = said.recv_timeout(Duration::from_secs(5)).unwrap_or_default();
+    Ok((status.ok().and_then(|status| status.code()), words))
 }
 
 /// The target's end of a section: a process whose stdin takes the section's bytes.
@@ -317,18 +391,22 @@ mod tests {
         let mut wire = Vec::new();
         let mut command = Command::new("sh");
         command.args(["-c", "head -c 3000000 /dev/zero | tr '\\0' x"]);
+        let mut tally = Tally::new("s", "sending", 3_000_000);
         let sent = send(
             &mut sending.send,
             &mut wire,
-            &json!({ "kind": "volume", "name": "v" }),
-            command,
-            &json!({ "files": 1 }),
-            "s",
-            "volume",
-            3_000_000,
+            Section {
+                begin: json!({ "kind": "volume", "name": "v" }),
+                command,
+                input: None,
+                finish: json!({ "files": 1 }),
+                live: false,
+            },
+            &mut tally,
         )
         .unwrap();
         assert_eq!(sent, 3_000_000);
+        assert_eq!(tally.done, 3_000_000);
         let dir = tempfile::tempdir().unwrap();
         let out = dir.path().join("out");
         let mut read = Cursor::new(wire);
@@ -359,19 +437,69 @@ mod tests {
     #[test]
     fn a_failing_reader_is_a_failed_section() {
         let (mut sending, _) = pair("m");
-        let mut command = Command::new("sh");
-        command.args(["-c", "echo partial; echo 'tar: broken' >&2; exit 2"]);
+        let failing = |live| Section {
+            begin: json!({}),
+            command: {
+                let mut command = Command::new("sh");
+                command.args(["-c", "echo partial; echo 'tar: broken' >&2; exit 2"]);
+                command
+            },
+            input: None,
+            finish: json!({}),
+            live,
+        };
         let error = send(
             &mut sending.send,
             &mut Vec::new(),
-            &json!({}),
-            command,
-            &json!({}),
-            "s",
-            "volume",
-            0,
+            failing(false),
+            &mut Tally::new("s", "sending", 0),
         )
         .unwrap_err();
         assert!(error.0.contains("reading it failed"), "{}", error.0);
+        // Exit 2 is a failure even while the sandbox runs; only tar's "changed as we read it" is not.
+        assert!(send(&mut sending.send, &mut Vec::new(), failing(true), &mut Tally::new("s", "warm", 0)).is_err());
+    }
+
+    #[test]
+    fn a_live_read_takes_tars_changed_file_exit_and_feeds_its_input() {
+        let dir = tempfile::tempdir().unwrap();
+        let list = dir.path().join("list");
+        std::fs::write(&list, b"./a\0./b\0").unwrap();
+        let changed = |live| {
+            let mut command = Command::new("sh");
+            command.args(["-c", "tr '\\0' ' '; exit 1"]);
+            Section {
+                begin: json!({ "kind": "delta", "name": "v" }),
+                command,
+                input: Some(std::fs::File::open(&list).unwrap()),
+                finish: json!({}),
+                live,
+            }
+        };
+        let (mut sending, _) = pair("m");
+        assert!(send(&mut sending.send, &mut Vec::new(), changed(false), &mut Tally::new("s", "sending", 0)).is_err());
+        let (mut sending, mut receiving) = pair("m");
+        let mut wire = Vec::new();
+        let sent = send(&mut sending.send, &mut wire, changed(true), &mut Tally::new("s", "warm", 0)).unwrap();
+        // The paths arrived on its stdin (NULs made spaces): `./a ./b `.
+        assert_eq!(sent, 8);
+        let mut read = std::io::Cursor::new(wire);
+        assert_eq!(receiving.receive.next(&mut read).unwrap().0, Kind::Begin);
+        assert_eq!(receiving.receive.next(&mut read).unwrap(), (Kind::Data, b"./a ./b ".to_vec()));
+    }
+
+    #[test]
+    fn a_capture_keeps_stdout_and_the_exit_code() {
+        let dir = tempfile::tempdir().unwrap();
+        let out = dir.path().join("out");
+        let mut command = Command::new("sh");
+        command.args(["-c", "printf 'a\\0b'; echo said >&2; exit 3"]);
+        let (code, said) = capture_to(command, None, &out, Duration::from_secs(30)).unwrap();
+        assert_eq!(code, Some(3));
+        assert!(said.contains("said"));
+        assert_eq!(std::fs::read(&out).unwrap(), b"a\0b");
+        let mut command = Command::new("sh");
+        command.args(["-c", "sleep 30"]);
+        assert!(capture_to(command, None, &out, Duration::from_millis(200)).unwrap_err().0.contains("took over"));
     }
 }

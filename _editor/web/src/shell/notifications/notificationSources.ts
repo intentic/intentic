@@ -34,6 +34,7 @@ import { useDeviceDirectory } from "../../client/directory/deviceDirectory";
 import { directMode } from "../../client/directory/directState";
 import { diagnosisEvidence } from "../../features/sandbox/diagnosis/useDiagnosis";
 import { openThisComputersSandboxes, thisComputerOffered } from "../../app/environments/thisComputer";
+import { useHandover } from "../../features/sandbox/placement/handoverWatch";
 
 // Every standing fact and open question this app floats, declared in one place as pure conditions fed to `hold`;
 // the lane draws them, in this file's registration order. Registered once from the root, above the router and
@@ -424,8 +425,10 @@ export const startNotificationSources = (): void => {
     const recovering = useRecoveryDue(outageClock, diagnosis);
     // The outage the card was put away for, by when it began and whether it had a way back then.
     const dismissed = ref<string | undefined>(undefined);
+    // A move of this sandbox draws its own calm state over the window (SandboxMoving.vue): its silence is no outage.
+    const moving = useHandover();
     hold(`sandbox-busy`, () => {
-        if (gated.value) {
+        if (gated.value || moving.value !== undefined) {
             return undefined;
         }
         // An expired session outranks a restart: it is the one cause here that waiting cannot repair, and it stays on

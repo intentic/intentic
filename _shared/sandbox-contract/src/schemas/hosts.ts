@@ -138,6 +138,13 @@ export const DeviceFactsSchema = z.object({
     // host-reach.ts). Said by the environment that owns those settings (Windows' native side, a Linux host), never by a
     // WSL distro. Absent from an agent older than the field, and where the settings could not be read.
     reach: HostReachSchema.optional(),
+    // (2026-12-09) The disk the Docker engine keeps its data on (its data root, inside the WSL VM or Desktop VM where
+    // there is one): where a sandbox moved here would land, so the placement board can say whether it fits before the
+    // drop. Absent from an agent older than the field, and where no engine answered.
+    disk: z.object({ path: z.string(), freeBytes: z.number().nonnegative(), totalBytes: z.number().nonnegative() }).optional(),
+    // (2026-12-09) The GPUs the engine can hand a container (`--gpus`), by the vendor's own name and, when it says, their
+    // memory. An empty list is "looked, none"; absent is "did not say" (an older agent, no engine).
+    gpus: z.array(z.object({ name: z.string(), memoryBytes: z.number().nonnegative().optional() })).optional(),
     // (2026-12-08) Whether an administrator run could happen here for the sandbox on this link (AdminRunsFactsSchema).
     // Said by Windows' own side alone, where remoted's service status was read; absent from an agent older than the
     // field and where it could not be read, which leaves the run to the device to refuse after the card, as before.
@@ -269,6 +276,11 @@ export const DeviceFeatureSchema = z.enum([
     // (2026-12-01) The move's stream on hkem/1 (X25519 + ML-KEM-1024, ic's ICMOVE2), the only one an ic that says it
     // speaks: a move goes ahead only when both computers advertise this beside `sandbox-move` (the daemon's move-gate.ts).
     "sandbox-move-pq",
+    // (2026-12-09) The warm move: the source copies every volume while the sandbox still runs and stops it only for the
+    // changes since (minutes offline become seconds), `whenIdle` holds that stop until no turn is running, and a target
+    // still keeping this sandbox's `.moved` copy from an earlier move takes only what changed since (moving back). Used
+    // only when both computers advertise it; otherwise the move is the cold one, offline for the whole copy.
+    "sandbox-move-warm",
     // (2026-11-17) `copyFile`: a file or a folder copied to or from a path the agent names (`devices copy`), held to the
     // folders and the write switch the file tools are.
     "file-copy",
@@ -346,6 +358,7 @@ export const DEVICE_FEATURE_REACHABLE_WAYS_BACK: DeviceFeature = "reachable-ways
 export const DEVICE_FEATURE_REACH_NETWORK: DeviceFeature = "reach-network";
 export const DEVICE_FEATURE_SANDBOX_MOVE: DeviceFeature = "sandbox-move";
 export const DEVICE_FEATURE_SANDBOX_MOVE_PQ: DeviceFeature = "sandbox-move-pq";
+export const DEVICE_FEATURE_SANDBOX_MOVE_WARM: DeviceFeature = "sandbox-move-warm";
 export const DEVICE_FEATURE_FILE_COPY: DeviceFeature = "file-copy";
 export const DEVICE_FEATURE_STACKS: DeviceFeature = "stacks";
 export const DEVICE_FEATURE_CI_RUNNERS: DeviceFeature = "ci-runners";

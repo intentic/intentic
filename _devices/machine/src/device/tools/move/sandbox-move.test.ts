@@ -38,6 +38,23 @@ it("spells each step's ic argv, the plan riding stdin rather than the command li
     expect(icMoveArgs("move-in", SLUG, { id: ID, peer: "a2V5" })).toEqual(["sandbox", "move-in", SLUG, "--move", ID, "--peer", "a2V5"]);
 });
 
+it("asks ic to hold the stop until the sandbox is idle only when the move says so", () => {
+    expect(icMoveArgs("move-out", SLUG, { id: ID, stage: "send", peer: "a2V5", listen: true, whenIdle: true })).toEqual([
+        "sandbox",
+        "move-out",
+        SLUG,
+        "--move",
+        ID,
+        "--peer",
+        "a2V5",
+        "--listen",
+        "--when-idle",
+    ]);
+    expect(icMoveArgs("move-out", SLUG, { id: ID, stage: "send", peer: "a2V5", whenIdle: false })).toEqual(["sandbox", "move-out", SLUG, "--move", ID, "--peer", "a2V5"]);
+    // A plan never waits for anything.
+    expect(icMoveArgs("move-out", SLUG, { id: ID, stage: "plan", whenIdle: true })).toEqual(["sandbox", "move-out", SLUG, "--move", ID, "--plan-only"]);
+});
+
 it("refuses behind the Manage sandboxes switch", async () => {
     await expect(moveSandbox("move-out", { slug: SLUG, move: { id: ID, stage: "plan" } }, DeviceScopesSchema.parse({}), () => {})).rejects.toThrow(/sandboxes/i);
 });

@@ -2,7 +2,7 @@ import { agentBuildSkew, agentStalled, type Device, type DeviceAgentOp, machines
 import type { NoticeModel } from "@intentic/ui";
 import { shallowRef } from "vue";
 import { t } from "@intentic/ui/i18n";
-import { activeSandboxId } from "../../../../app/storage/activeSandbox";
+import { activeSandboxId } from "../../../app/storage/activeSandbox";
 import { type AgentRun, agentRunTitle, type LinksAsked } from "./agentRun";
 
 // WORK IN FLIGHT ON A MACHINE, PAST THE PAGE THAT STARTED IT. A device page is mounted while it is on screen and not a
@@ -22,6 +22,8 @@ import { type AgentRun, agentRunTitle, type LinksAsked } from "./agentRun";
 export interface DeviceWorkMark {
     /** The machine's key (MachineRow.key): what the board's card and the page's URL go by. */
     readonly machine: string;
+    /** Other machines the same press works on (a move's target), whose cards turn too; counted once everywhere else. */
+    readonly alsoOn?: readonly string[];
     /** The sandboxes it acts on, so their lines turn on the board as their rows do on the page. */
     readonly sandboxes?: readonly string[];
     /** On the machine's own card, which already names the machine: "Stopping work-abc". */
@@ -309,6 +311,7 @@ export const dismissAgentRun = (device: string): void => {
 };
 
 const marksHere = (): readonly Mark[] => marks.value.filter((mark) => here(mark.sandboxId));
+const marksOn = (machine: string): readonly Mark[] => marksHere().filter((mark) => mark.machine === machine || mark.alsoOn?.includes(machine) === true);
 const recordsHere = (): readonly AgentRecord[] => Object.values(records.value).filter((record) => here(record.sandboxId) && live(record));
 
 /** One record per press: the door's while it is still live, else whichever side still waits. */
@@ -338,7 +341,7 @@ const spoken = (said: readonly string[]): string | undefined => {
 
 /** What is moving on one machine, for its card's own line. */
 export const machineWork = (machine: string): string | undefined =>
-    spoken([...marksHere().filter((mark) => mark.machine === machine).map((mark) => mark.doing), ...presses(machine).map(pressDoing)]);
+    spoken([...marksOn(machine).map((mark) => mark.doing), ...presses(machine).map(pressDoing)]);
 
 /** Whether this environment's own agent is in a run: the board turns its row. */
 export const environmentWorking = (device: string): boolean => {
@@ -348,12 +351,12 @@ export const environmentWorking = (device: string): boolean => {
 
 /** The sandboxes something is being done to on one machine right now. */
 export const sandboxesWorking = (machine: string): readonly string[] => [
-    ...new Set(marksHere().flatMap((mark) => (mark.machine === machine ? (mark.sandboxes ?? []) : []))),
+    ...new Set(marksOn(machine).flatMap((mark) => mark.sandboxes ?? [])),
 ];
 
 /** Whether a call is open on this machine, from this page or one mounted before it: every button reads it as `disabled`. */
 export const machineCalling = (machine: string): boolean =>
-    marksHere().some((mark) => mark.machine === machine) || recordsHere().some((record) => record.machine === machine && record.calling);
+    marksOn(machine).length > 0 || recordsHere().some((record) => record.machine === machine && record.calling);
 
 /** Everything in flight on this sandbox's machines, for the Devices row and tile: the run's words, or a count. */
 export const devicesWorking = (): string | undefined =>

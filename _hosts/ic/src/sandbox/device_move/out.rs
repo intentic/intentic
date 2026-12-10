@@ -4,8 +4,11 @@ use std::time::Duration;
 
 use serde_json::{json, Value};
 
+use super::idle::{self, Reading};
+use super::stream::{Section, Tally};
+use super::warm::{self, SourceHands};
 use super::wire::{self, Keys, Kind, MoveKey, Session};
-use super::{here_target, say, stream, update, Manifest, Plan, PlanVolume, VERSION};
+use super::{arrival, here_target, say, stream, update, Manifest, Plan, PlanVolume, VERSION};
 use crate::docker::{self, Target};
 use crate::engine::moves;
 use crate::logfile::Log;
@@ -16,7 +19,8 @@ use crate::util::{bail, sha256_hex, Fail, Result};
 
 /* THE SOURCE'S HALF (`ic sandbox move-out`): plan, then, once the owner said yes and the target is ready, send. The
 sandbox keeps running through the planning and through the target's whole preparation; it is stopped (held, as
-`ic sandbox stop` holds it) only once the target has proved who it is and said it is ready to receive. */
+`ic sandbox stop` holds it) only once the target has proved who it is and said it is ready to receive, and on a warm
+move (warm.rs) only once every volume is across and, with `--when-idle`, no turn runs. */
 
 /// How long one direct dial may take before the next address, or the relay, is tried.
 const DIAL: Duration = Duration::from_secs(5);
@@ -34,6 +38,8 @@ pub struct OutArgs {
     pub peer: Option<String>,
     pub connect: Vec<String>,
     pub listen: bool,
+    /// Hold the stop until the sandbox's heartbeat says no turn runs (a warm move's; a cold one stops at once).
+    pub when_idle: bool,
 }
 
 pub fn run(args: OutArgs) -> Result<()> {
@@ -343,8 +349,12 @@ fn send(args: &OutArgs, peer: &MoveKey, log: &Log) -> Result<()> {
         // The target runs another processor: the Nix store stays here and is rebuilt there (mod.rs, "THE NIX STORE…").
         fresh_nix: ready["freshNix"].as_bool() == Some(true),
     };
+    // A target that offers the warm move: copied while it runs (mod.rs, "THE WARM MOVE"); otherwise the cold move.
+    let offer = warm::offer_of(&ready);
     connection.set_read_timeout(Some(moves::STALL))?;
 
+    // Held from here to the end, warm passes and the wait for idle included: nothing else of ic's recreates, updates or
+    // sleeps the sandbox under the copy.
     let _held = lock::hold_for_person(slug)?;
     let was_running = docker::inspect(&container, "{{.State.Running}}").as_deref() == Some("true");
     update(&args.move_id, |attempt| {
@@ -353,22 +363,82 @@ fn send(args: &OutArgs, peer: &MoveKey, log: &Log) -> Result<()> {
         attempt.was_running = was_running;
     })?;
     let _beat = super::beat(&args.move_id);
+    let mut stopped = false;
+    let mut held_bytes = 0u64;
     let sent = (|| -> Result<Verdict> {
-        if was_running {
-            say(slug, "stopping", json!({}));
-            power::run(Power::Stop, Some(slug.clone()))?;
-            update(&args.move_id, |attempt| attempt.stopped = true)?;
+        if offer.warm {
+            let (plan, inspect) = build_plan(slug, false, log)?;
+            let arrived = arrival::load(slug);
+            let kept = arrival::dir(slug);
+            let base = arrival::usable(
+                offer.base_move.as_deref(),
+                &offer.base,
+                arrived.as_ref(),
+                |volume| plan.volumes.iter().any(|v| v.name == volume) && !(asked.fresh_nix && super::is_nix_store(slug, volume)),
+                |volume| arrival::index(&kept, volume).is_file(),
+            );
+            if !base.is_empty() {
+                say(slug, "base", json!({ "volumes": base.len() }));
+            }
+            let going = warm::Going {
+                move_id: args.move_id.clone(),
+                record: std::fs::read_to_string(crate::record::record_path(slug)).ok(),
+                plan,
+                inspect,
+                image: asked.image,
+                fresh_nix: asked.fresh_nix,
+                base: base
+                    .into_iter()
+                    .map(|volume| {
+                        let index = arrival::index(&kept, &volume);
+                        (volume, index)
+                    })
+                    .collect(),
+                when_idle: args.when_idle,
+                running: was_running,
+            };
+            let mut hands = DockerSource {
+                slug: slug.clone(),
+                container: container.clone(),
+                on: here_target(),
+                image: going.plan.image.clone(),
+                log,
+            };
+            let went = warm::send(
+                &mut session.send,
+                &mut connection,
+                going,
+                &mut hands,
+                &mut || {
+                    stopped = true;
+                    update(&args.move_id, |attempt| attempt.stopped = true)
+                },
+                idle::POLICY,
+                &mut idle::RealClock::start(),
+                log,
+            )?;
+            held_bytes = went.bytes;
+        } else {
+            if args.when_idle {
+                crate::ui::note("the other computer's ic copies only with the sandbox stopped, so this move stops it now rather than when it is idle.");
+            }
+            if was_running {
+                say(slug, "stopping", json!({}));
+                power::run(Power::Stop, Some(slug.clone()))?;
+                stopped = true;
+                update(&args.move_id, |attempt| attempt.stopped = true)?;
+            }
+            let (plan, inspect) = build_plan(slug, false, log)?;
+            held_bytes = send_all(
+                &mut session,
+                &mut connection,
+                &args.move_id,
+                &plan,
+                inspect,
+                asked,
+                log,
+            )?;
         }
-        let (plan, inspect) = build_plan(slug, false, log)?;
-        send_all(
-            &mut session,
-            &mut connection,
-            &args.move_id,
-            &plan,
-            inspect,
-            asked,
-            log,
-        )?;
         update(&args.move_id, |attempt| attempt.awaiting_verdict = true)?;
         say(slug, "verdict", json!({}));
         connection.set_read_timeout(Some(VERDICT_WAIT))?;
@@ -382,7 +452,7 @@ fn send(args: &OutArgs, peer: &MoveKey, log: &Log) -> Result<()> {
         Ok(Verdict::Up { host }) => {
             let _ = session.send.send(&mut connection, Kind::Ack, b"{}");
             let _ = session.send.end(&mut connection);
-            park(slug, &host)?;
+            park(slug, &host, &args.move_id, held_bytes)?;
             super::finish(&args.move_id);
             say(slug, "moved", json!({ "to": host }));
             crate::ui::done(&format!(
@@ -406,18 +476,91 @@ fn send(args: &OutArgs, peer: &MoveKey, log: &Log) -> Result<()> {
                      `ic sandbox start {slug}` brings it back here."
                 );
             }
+            if offer.warm {
+                warm::abort(&mut session.send, &mut connection, &reason);
+            }
             reason
         }
     };
     // Nothing reached the point of no return: the sandbox comes back here as it was.
-    if was_running {
+    if stopped {
         if let Err(Fail(again)) = power::run(Power::Start, Some(slug.clone())) {
             crate::ui::warn(&format!("could not start {slug} again: {again}"));
         }
     }
     super::finish(&args.move_id);
     say(slug, "failed", json!({ "reason": outcome }));
-    bail!("{slug} was not moved: {outcome} It is back as it was on this computer.");
+    if stopped || !was_running {
+        bail!("{slug} was not moved: {outcome} It is back as it was on this computer.");
+    }
+    bail!("{slug} was not moved: {outcome} It kept running here throughout.");
+}
+
+/// The source's warm move as it touches this computer: helpers on this machine's docker.
+struct DockerSource<'a> {
+    slug: String,
+    container: String,
+    on: Target,
+    /// The image the sandbox runs, every helper's (GNU tar and find, as the cold move's).
+    image: String,
+    log: &'a Log,
+}
+
+impl SourceHands for DockerSource<'_> {
+    fn look(&mut self, volume: &PlanVolume, out: &std::path::Path, strict: bool) -> Result<()> {
+        let args = warm::look_args(&volume.name, volume.docker_data, &self.image);
+        let refs: Vec<&str> = args.iter().map(String::as_str).collect();
+        let (code, said) = stream::capture_to(moves::archive_command(&self.on, &refs), None, out, warm::LOOK_LIMIT)?;
+        warm::look_outcome(code, strict, &said, &volume.name)
+    }
+
+    fn reader(&mut self, volume: &PlanVolume, live: bool) -> std::process::Command {
+        let name = moves::helper_name(&self.slug, "read");
+        let _ = docker::capture_on(&self.on, &["rm", "-f", &name], docker::READ_LIMIT);
+        let args = warm::look_tar_args(&name, &volume.name, volume.docker_data, &self.image, live);
+        let refs: Vec<&str> = args.iter().map(String::as_str).collect();
+        moves::archive_command(&self.on, &refs)
+    }
+
+    fn reader_gone(&mut self) {
+        let _ = docker::capture_on(
+            &self.on,
+            &["rm", "-f", &moves::helper_name(&self.slug, "read")],
+            docker::READ_LIMIT,
+        );
+    }
+
+    fn image(&mut self, image: &str) -> (std::process::Command, u64) {
+        (
+            moves::archive_command(&self.on, &["save", image]),
+            moves::image_bytes(&self.on, image).unwrap_or(0),
+        )
+    }
+
+    fn idle(&mut self) -> Reading {
+        idle::read(&self.container)
+    }
+
+    fn stop(&mut self) -> Result<()> {
+        power::run(Power::Stop, Some(self.slug.clone()))
+    }
+
+    fn stopped(&mut self) -> Result<(Plan, Value, Option<String>)> {
+        let (plan, inspect) = build_plan(&self.slug, false, self.log)?;
+        let record = std::fs::read_to_string(crate::record::record_path(&self.slug)).ok();
+        Ok((plan, inspect, record))
+    }
+
+    fn keys(&mut self) -> Result<Vec<Vec<u8>>> {
+        let mut keys = Vec::new();
+        if let Some(key) = key_bytes(&self.container)? {
+            keys.push([&[1u8][..], &key].concat());
+        }
+        if let Ok(key) = std::fs::read(crate::sandbox::backup::key_path(&self.slug)) {
+            keys.push([&[2u8][..], &key].concat());
+        }
+        Ok(keys)
+    }
 }
 
 /// What the target's go-ahead asked of the stream.
@@ -429,7 +572,8 @@ struct Asked {
     fresh_nix: bool,
 }
 
-/// Everything after the go-ahead: the manifest, the keys, the image when asked, each volume, the end.
+/// Everything after the go-ahead on a cold move: the manifest, the keys, the image when asked, each volume, the end.
+/// Answers the bytes the volumes hold.
 fn send_all(
     session: &mut Session,
     connection: &mut TcpStream,
@@ -438,7 +582,7 @@ fn send_all(
     inspect: Value,
     asked: Asked,
     log: &Log,
-) -> Result<()> {
+) -> Result<u64> {
     let slug = &plan.slug;
     let on = here_target();
     let container = container_of(slug);
@@ -448,6 +592,7 @@ fn send_all(
         plan: plan.clone(),
         inspect,
         record: std::fs::read_to_string(crate::record::record_path(slug)).ok(),
+        warm: None,
     };
     session.send.send(
         connection,
@@ -465,34 +610,52 @@ fn send_all(
             .send
             .send(connection, Kind::Key, &[&[2u8][..], &key].concat())?;
     }
+    let image_total = if asked.image {
+        moves::image_bytes(&on, &plan.image).unwrap_or(0)
+    } else {
+        0
+    };
+    let sent_volumes: Vec<&PlanVolume> = plan
+        .volumes
+        .iter()
+        .filter(|volume| {
+            let stays = asked.fresh_nix && super::is_nix_store(slug, &volume.name);
+            if stays {
+                log.line(&format!(
+                    "{}: left here, the other computer runs another processor and rebuilds it",
+                    volume.name
+                ));
+            }
+            !stays
+        })
+        .collect();
+    let totals: Vec<u64> = sent_volumes
+        .iter()
+        .map(|volume| moves::volume_bytes(&on, &volume.name, &plan.image).unwrap_or(0))
+        .collect();
+    let held: u64 = totals.iter().sum();
+    let mut tally = Tally::new(slug, "sending", image_total + held);
     // The image first, when it rides along: the volumes' helpers on the other side run from it.
     if asked.image {
-        let total = moves::image_bytes(&on, &plan.image).unwrap_or(0);
         say(
             slug,
             "image",
-            json!({ "image": plan.image, "done": 0, "total": total }),
+            json!({ "image": plan.image, "done": 0, "total": image_total }),
         );
         stream::send(
             &mut session.send,
             connection,
-            &json!({ "kind": "image", "name": plan.image }),
-            moves::archive_command(&on, &["save", &plan.image]),
-            &json!({}),
-            slug,
-            "image",
-            total,
+            Section {
+                begin: json!({ "kind": "image", "name": plan.image }),
+                command: moves::archive_command(&on, &["save", &plan.image]),
+                input: None,
+                finish: json!({}),
+                live: false,
+            },
+            &mut tally,
         )?;
     }
-    for volume in &plan.volumes {
-        if asked.fresh_nix && super::is_nix_store(slug, &volume.name) {
-            log.line(&format!(
-                "{}: left here, the other computer runs another processor and rebuilds it",
-                volume.name
-            ));
-            continue;
-        }
-        let total = moves::volume_bytes(&on, &volume.name, &plan.image).unwrap_or(0);
+    for (volume, total) in sent_volumes.into_iter().zip(totals) {
         say(
             slug,
             "volume",
@@ -506,19 +669,22 @@ fn send_all(
         let sent = stream::send(
             &mut session.send,
             connection,
-            &json!({ "kind": "volume", "name": volume.name }),
-            moves::archive_command(&on, &refs),
-            &json!({ "files": files, "hash": hash }),
-            slug,
-            "volume",
-            total,
+            Section {
+                begin: json!({ "kind": "volume", "name": volume.name }),
+                command: moves::archive_command(&on, &refs),
+                input: None,
+                finish: json!({ "files": files, "hash": hash }),
+                live: false,
+            },
+            &mut tally,
         );
         let _ = docker::capture_on(&on, &["rm", "-f", &reading], docker::READ_LIMIT);
         let sent =
             sent.map_err(|Fail(reason)| Fail(format!("copying {}: {reason}", volume.name)))?;
         log.line(&format!("{}: {sent} bytes, {files} files", volume.name));
     }
-    session.send.end(connection)
+    session.send.end(connection)?;
+    Ok(held)
 }
 
 /// The helper that reads a volume as a tar onto its stdout (engine/moves.rs's `copy_volume`, reading end). Pure.
@@ -550,8 +716,13 @@ pub fn tar_out_args(name: &str, volume: &str, docker_data: bool, helper: &str) -
     args
 }
 
-/// The target is up: this computer's copy is set aside as `.moved`, recorded for engine/moves.rs's cleanup.
-fn park(slug: &str, host: &str) -> Result<()> {
+/// The target is up: this computer's copy is set aside as `.moved`, recorded for engine/moves.rs's cleanup with the
+/// move that left it (what a move back matches), the owner's name for it and what it holds (`ic sandbox moved`).
+fn park(slug: &str, host: &str, move_id: &str, bytes: u64) -> Result<()> {
+    // Read before the rename, off the live container's history volume.
+    let name = crate::sandbox::loopback::display_names(&[slug.to_string()])
+        .pop()
+        .and_then(|(_, name)| name);
     let mut containers = Vec::new();
     for name in [container_of(slug), format!("{TUNNEL_PREFIX}{slug}")] {
         if !docker::container_exists(&name) {
@@ -597,8 +768,14 @@ fn park(slug: &str, host: &str) -> Result<()> {
             images: Vec::new(),
             remove_after: now + moves::KEEP_DAYS * moves::DAY_MS,
             removed: false,
+            move_id: Some(move_id.to_string()),
+            name,
+            bytes: (bytes > 0).then_some(bytes),
         });
-    })
+    })?;
+    // What arrived of it here is no base for anything now: the computer it went to keeps its own arrival.
+    arrival::forget(slug);
+    Ok(())
 }
 
 #[cfg(test)]

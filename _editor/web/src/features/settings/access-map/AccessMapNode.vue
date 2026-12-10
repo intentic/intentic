@@ -1,12 +1,15 @@
 <script setup lang="ts">
-import { Avatar, Button, Icon, SandboxLogo, type Tip, toneDot } from "@intentic/ui";
+import { Avatar, Button, Icon, SandboxLogo, type Tip, toneDot, ui } from "@intentic/ui";
 import type { IconName } from "@intentic/ui/icons";
 import { useT } from "@intentic/ui/i18n";
 import { computed } from "vue";
+import { RouterLink } from "vue-router";
+import { hereIn, page } from "../../../lib/routes/links";
 import AccessMapStrip from "./AccessMapStrip.vue";
 import type { AccountGraph, GraphEdge, GraphMachine, GraphSandbox, ReadState } from "./accountGraph";
 import { machineName, nodeName, readWords, sandboxLine } from "./accessMapWords";
 import { landingTies } from "./tieStrip";
+import { computerPlacementSandbox } from "./ties";
 
 // ONE THING ON THE ACCESS MAP: the account, one of the sandboxes it reaches, or a computer, phone, browser, server or the
 // cloud one of them reaches. All three light the same way as the sandbox's own map (features/sandbox/map): dim is out of
@@ -116,6 +119,14 @@ const hosts = computed(() =>
         .join(`, `),
 );
 
+// A computer one of the reader's own sandboxes runs on: its home mark opens Devices ▸ Placement there, where a sandbox is
+// moved to another computer. A link beside the card's own press, since the card pins the focus and the map stays read-only.
+const placement = computed(() => {
+    const sandboxId = machine.value?.kind === `computer` && hosts.value !== `` ? computerPlacementSandbox(graph, id) : undefined;
+    return sandboxId === undefined ? undefined : hereIn(sandboxId, page.devices({ query: { view: `placement` } }));
+});
+const placementTip = computed((): Tip => ({ title: t(`settings.accessMap.placement`), note: t(`settings.accessMap.placementNote`) }));
+
 const frame = computed(() => {
     if (lit === `self`) {
         return `border-(--map-edge-strong) shadow-(--map-halo) bg-(--map-wash)`;
@@ -130,7 +141,7 @@ const frame = computed(() => {
             type="button"
             :aria-pressed="pinned"
             class="relative flex w-full min-w-0 flex-col gap-1 rounded-lg border px-2.5 py-1.5 text-left transition-[opacity,border-color,box-shadow,filter,background-color] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-link"
-            :class="[frame, lit === `off` ? `opacity-30 saturate-0` : ``, readable !== undefined ? `pr-16` : ``]"
+            :class="[frame, lit === `off` ? `opacity-30 saturate-0` : ``, readable !== undefined ? `pr-16` : placement !== undefined ? `pr-9` : ``]"
             @pointerenter="$emit(`point`, true)"
             @pointerleave="$emit(`point`, false)"
             @focus="$emit(`point`, true)"
@@ -149,7 +160,7 @@ const frame = computed(() => {
                     <span v-if="line !== undefined && line !== ``" class="truncate text-xs text-subtle">{{ line }}</span>
                 </span>
 
-                <span v-if="hosts !== ``" v-tooltip.top="t(`settings.accessMap.tie.hosts`, { name: hosts })" class="shrink-0 text-xs text-muted">
+                <span v-if="hosts !== `` && placement === undefined" v-tooltip.top="t(`settings.accessMap.tie.hosts`, { name: hosts })" class="shrink-0 text-xs text-muted">
                     <Icon name="home" />
                 </span>
                 <span v-if="peopleTip !== undefined" v-tooltip.top="peopleTip" class="flex shrink-0 items-center gap-0.5 text-2xs text-muted">
@@ -182,6 +193,15 @@ const frame = computed(() => {
                 />
             </span>
         </button>
+        <RouterLink
+            v-if="placement !== undefined"
+            :to="placement"
+            :class="ui.iconButton({ size: `xs`, tone: `muted` }, `absolute right-1.5 top-1.5`)"
+            :aria-label="t(`settings.accessMap.placement`)"
+            v-tooltip.top="placementTip"
+        >
+            <Icon name="home" />
+        </RouterLink>
         <Button
             v-if="readable !== undefined"
             class="absolute right-2 top-1.5"

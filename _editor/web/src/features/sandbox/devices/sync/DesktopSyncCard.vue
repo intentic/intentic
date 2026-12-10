@@ -6,7 +6,7 @@ import { computed, ref } from "vue";
 import { runDeviceCommand, useDevices } from "../../../../models/sandbox/devices/useDevices";
 import { useOperations } from "../../../../workbench/operations/operations";
 import { useDesktopSync } from "../../../../models/sandbox/devices/useDesktopSync";
-import { beginDeviceWork, machineKeyOf } from "../runners/deviceWork";
+import { beginDeviceWork, machineKeyOf } from "../../../../models/sandbox/devices/deviceWork";
 import { desktopVersion, openDesktopLink } from "../../../../app/environments/desktop";
 import RunCommand from "../../../../components/RunCommand.vue";
 import { useT } from "@intentic/ui/i18n";

@@ -7815,7 +7815,10 @@
             "live": "Aktywne",
             "attention": "Wymagają uwagi",
             "offline": "Offline",
-            "noneAtState": "Żadne urządzenie nie jest teraz w stanie „{state}”."
+            "noneAtState": "Żadne urządzenie nie jest teraz w stanie „{state}”.",
+            "computers": "Komputery",
+            "placement": "Rozmieszczenie",
+            "showAs": "Pokaż urządzenia jako"
         },
         "phoneRows": {
             "phones": "Telefony",
@@ -10164,7 +10167,144 @@
             "sharedDetail": "Działa na maszynie kogoś innego, udostępnionej Tobie",
             "sharedLabel": "Maszyna kogoś innego",
             "thisComputerDetail": "Działa na tym komputerze",
-            "thisComputerLabel": "Ten komputer"
+            "thisComputerLabel": "Ten komputer",
+            "blocked": {
+                "offline": "offline",
+                "notConnected": "niepołączony",
+                "manageOff": "„Zarządzaj sandboxami” jest wyłączone",
+                "unlisted": "nie wypisał swoich sandboxów",
+                "agentOld": "jego agent jest za stary, by przenosić sandboxy"
+            },
+            "fact": {
+                "memory": "pamięć",
+                "disk": "dysk",
+                "gpu": "GPU"
+            },
+            "verdict": {
+                "fits": "Mieści się",
+                "same": "Ten sam komputer",
+                "cannot": "Nie da się · {why}",
+                "needsGpu": "potrzebuje GPU",
+                "memoryShort": "brakuje {size} pamięci",
+                "diskShort": "za mało dysku, brakuje {size}",
+                "tight": "Mieści się, ciasno · {left}",
+                "memoryLeft": "zostaje {size} pamięci",
+                "diskLeft": "zostaje {size} dysku",
+                "unreported": "Pewnie się zmieści · brak danych: {what}"
+            },
+            "hint": {
+                "gpu": "Chce GPU · {to} ma jedno",
+                "night": "Staje, gdy ten komputer śpi · {to} jest stale włączony",
+                "nightColumn": "Jego sandboxy stają, gdy śpi · {to} jest stale włączony"
+            },
+            "plan": {
+                "stopped": "Jest zatrzymany, więc nic nie przestaje działać, gdy kopiuje się {size}.",
+                "base": "Przechodzi tylko to, co zmieniło się od wyprowadzki, a potem wyłącza się na ostatnie zmiany.",
+                "baseFor": "Przechodzi tylko to, co zmieniło się od wyprowadzki, a potem jest offline przez około {offline}.",
+                "warm": "Działa dalej, gdy kopiuje się {size}, a potem wyłącza się na ostatnie zmiany.",
+                "warmFor": "Działa dalej, gdy kopiuje się {size}, a potem jest offline przez około {offline}.",
+                "cold": "Jest offline przez całe kopiowanie {size}.",
+                "coldFor": "Jest offline przez całe kopiowanie {size}, około {offline}.",
+                "self": "Jesteś w nim: ta strona połączy się ponownie sama.",
+                "net": "{from} trzyma zatrzymaną kopię przez {days} dzień, więc możesz go przenieść z powrotem. | {from} trzyma zatrzymaną kopię przez {days} dni, więc możesz go przenieść z powrotem. | {from} trzyma zatrzymaną kopię przez {days} dni, więc możesz go przenieść z powrotem."
+            },
+            "step": {
+                "plan": "Sprawdza, co skopiować",
+                "connected": "Połączono z {to}",
+                "checking": "{to} sprawdza, czy może go przyjąć",
+                "pulling": "{to} pobiera jego obraz",
+                "building": "{to} buduje jego obraz",
+                "warm": "Kopiuje, gdy działa",
+                "waitingIdle": "Czeka, aż skończą się jego tury",
+                "stopping": "Zatrzymuje go",
+                "sending": "Kopiuje resztę",
+                "verdict": "{to} sprawdza kopię",
+                "starting": "Uruchamia na {to}",
+                "waitingTunnel": "Czeka, aż odpowie jego adres",
+                "moved": "Przeniesiono na {to}",
+                "handover": "Przekazanie: ta strona połączy się ponownie sama",
+                "copying": "Kopiuje go na {to}"
+            },
+            "phase": {
+                "offline": "Offline",
+                "running": "Nadal działa"
+            },
+            "ofBytes": "{done} z {total}",
+            "doing": "Przenosi {name} na {to}",
+            "what": "Przenosi {name} z {from} na {to}",
+            "lost": "Kontakt z przeprowadzką urwał się, zanim powiedziała, jak się skończyła. Następny odczyt urządzeń pokaże, gdzie jest sandbox.",
+            "planFailed": "Nie udało się odczytać, czego wymaga przeprowadzka.",
+            "failed": "Nie udało się przenieść {name}",
+            "moved": "Przeniesiono {name} na {to}",
+            "usedOf": "{used} z {total}",
+            "notReported": "brak danych",
+            "ofTotal": "z {total}",
+            "starting": "Zaczyna przeprowadzkę na {to}",
+            "toward": "Na {to}",
+            "phaseToward": "{phase} · na {to}",
+            "dismiss": "Ukryj",
+            "comingBack": "Wraca na {to}",
+            "moveName": "Przenieś {name} na…",
+            "nowhere": "Żaden inny komputer nie przyjmie sandboxa.",
+            "whenIdle": "Gdy bezczynny",
+            "whenIdleHint": "Zatrzymuje go, gdy nie trwa żadna tura",
+            "whenIdleCold": "Wymaga nowszego agenta na obu komputerach",
+            "now": "Teraz",
+            "fix": {
+                "manage": "Włącz „Zarządzaj sandboxami” na {name}",
+                "update": "Zaktualizuj agenta na {name}",
+                "link": "Otwórz {name}"
+            },
+            "title": "Przenieś {name} z {from} na {to}",
+            "reading": "Sprawdza, czego wymaga przeprowadzka…",
+            "whenToStop": "Kiedy się zatrzyma",
+            "cancel": "Anuluj",
+            "moveIt": "Przenieś",
+            "stopped": "Zatrzymany",
+            "memoryUnreported": "brak danych o pamięci",
+            "memory": "{size} pamięci",
+            "memoryUpTo": "do {size} pamięci",
+            "diskUnreported": "brak danych o dysku",
+            "disk": "{size} na dysku",
+            "here": "Tu jesteś",
+            "gpu": "GPU",
+            "moveTo": "Przenieś na…",
+            "moveBack": "Przenieś z powrotem na {to}",
+            "alwaysOn": "Zawsze włączony",
+            "sleeps": "Usypia w nocy",
+            "memoryLabel": "Pamięć",
+            "diskLabel": "Dysk",
+            "runners": "i {count} runner | i {count} runnery | i {count} runnerów",
+            "offline": "offline",
+            "offlineSeen": "offline, {seen}",
+            "cantTake": "nie przyjmie sandboxów: {why}",
+            "open": "Otwórz",
+            "turnOn": "Włącz",
+            "update": "Zaktualizuj",
+            "noColumns": "Żaden z twoich komputerów nie przyjmie jeszcze sandboxa.",
+            "empty": "Brak sandboxów.",
+            "elsewhere": "Komputery, które nie przyjmą sandboxa",
+            "offer": {
+                "from": "Nie można przenieść z {name}: {why}",
+                "moving": "Przenosi się na {to}",
+                "nowhere": "Żaden inny komputer nie może go teraz przyjąć"
+            },
+            "handover": {
+                "warmed": "Skopiowano w trakcie działania",
+                "warmedSize": "Skopiowano {size} w trakcie działania",
+                "sendChanges": "Wysyła zmiany od tamtej pory",
+                "sendAll": "Kopiuje całość",
+                "sendAllSize": "Kopiuje {size}",
+                "checking": "Wrócił · sprawdza, gdzie działa",
+                "landed": "{name} działa teraz na {on}",
+                "returned": "{name} wrócił na {from}",
+                "returnedDetail": "Przeniesienie na {to} nie zostało dokończone.",
+                "title": "Przenoszenie na {to}",
+                "reconnects": "Ta strona połączy się ponownie sama.",
+                "steps": "Kroki przenoszenia",
+                "route": "Z {from} na {to}"
+            },
+            "runsOnMove": "Przenieś na inny komputer"
         },
         "driftReport": {
             "areas": {
@@ -13656,7 +13796,9 @@
                 "title": "Wszystko, do czego sięga Twoje konto",
                 "point": "Wskaż cokolwiek, by podświetlić jego powiązania",
                 "sample": "Przykładowa mapa"
-            }
+            },
+            "placement": "Urządzenia ▸ Rozmieszczenie",
+            "placementNote": "Przenieś na inny komputer"
         },
         "explainers": {
             "about": "Więcej o: {name}"

@@ -23,6 +23,7 @@ import { inFlightMarks } from "../sandbox-rounds/in-flight.js";
 import { liveNow, restartedInstead } from "./shape-now.js";
 import { findIn } from "./listing/find-sandbox.js";
 import { fleet } from "./listing/sandbox-fleet.js";
+import { listingAnswer, movedAway } from "./listing/moved-away.js";
 
 export { findIn };
 
@@ -58,12 +59,25 @@ export const holdIcFlow = (slug: string, { moves }: { readonly moves: boolean })
 };
 
 // The answer is the JSON itself: the daemon's Devices view reads it verbatim (device-reports.ts), and a model
-// reads keys as well as prose.
-export const listSandboxes = async (scopes: DeviceScopes): Promise<string> => {
+// reads keys as well as prose. Asked with `movedAway` (2026-12-09, a daemon that puts `Device.movedAway` on the row), it
+// is `{ sandboxes, movedAway }`, the copies this machine keeps of sandboxes that moved away beside them; `movedAway` is
+// left out when this machine's ic cannot say. Asked without, the bare list, as every daemon before it reads.
+export const ListSandboxesInputSchema = z.object({
+    movedAway: z
+        .boolean()
+        .optional()
+        .describe(
+            "Also say the stopped copies this device keeps of sandboxes that moved to another computer (slug, name, where to, when, until when, size): the answer is then { sandboxes, movedAway }. The daemon sets this; leave it out for the plain list.",
+        ),
+});
+
+export const listSandboxes = async (scopes: DeviceScopes, { movedAway: withMovedAway = false }: z.infer<typeof ListSandboxesInputSchema> = {}): Promise<string> => {
     if (scopes.shell !== "on") {
         assertScope(scopes, "sandboxes");
     }
-    return JSON.stringify(await fleet(), undefined, 2);
+    // allow(silent-catch): the kept copies only annotate the listing; an ic that cannot say them still lists its sandboxes
+    const [sandboxes, kept] = await Promise.all([fleet(), withMovedAway ? movedAway().catch(() => undefined) : undefined]);
+    return JSON.stringify(listingAnswer(sandboxes, withMovedAway, kept), undefined, 2);
 };
 
 // The ops themselves, in the one place that spells them: the MCP tool advertises this schema to the model and

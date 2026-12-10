@@ -12,7 +12,7 @@ import { advanceTimersByTimeAsync, waitFor } from "@intentic/testing/bun";
 import type { Services } from "../../composition.js";
 import { enrolledFleet, type SyncEnrollmentRow } from "../../peers/desktop-sync.js";
 import { devices, manageDeviceSandbox, mergeDevices, type PullResult, runDeviceAgentFlow, stalePull, warmPull } from "../device-reports.js";
-import { sandboxesFromTool, unreadFromTool } from "../device-listing.js";
+import { keepLastAnswer, listedOf, sandboxesFromTool, unreadFromTool } from "../device-listing.js";
 import { HOST_CARD_RULE } from "../host-peer.js";
 import { recordingLogger } from "../../harness/route-fakes.testing.js";
 
@@ -73,6 +73,54 @@ test("an agent without the tool, or an answer that is not the fleet, is no readi
     expect(sandboxesFromTool("not json", false)).toBeUndefined();
     expect(sandboxesFromTool(`{"slug":"work"}`, false)).toBeUndefined();
     expect(sandboxesFromTool("[]", false)).toEqual([]);
+});
+
+// (2026-12-09) Asked with `movedAway: true`, a current agent answers its containers beside the stopped copies of the
+// sandboxes that moved away; an older one ignores the argument and answers the bare list as before.
+test("reads the moved-away copies beside the fleet, from either shape a machine answers", () => {
+    const fleet = [
+        {
+            slug: "work",
+            container: "intentic-sandbox-work",
+            running: true,
+            image: "img",
+            usage: { memoryBytes: 2_000_000_000, diskBytes: 12_400_000_000, measuredAt: 1_700_000_000_000 },
+        },
+    ];
+    const away = { slug: "translations", name: "translations", to: "z440", movedAt: 1_700_000_000_000, keepUntil: 1_700_604_800_000, diskBytes: 9 };
+    expect(listedOf({ text: JSON.stringify(fleet), refused: false })).toEqual({ sandboxes: fleet });
+    expect(listedOf({ text: JSON.stringify({ sandboxes: fleet, movedAway: [away] }), refused: false })).toEqual({ sandboxes: fleet, movedAway: [away] });
+    // One entry this build cannot read costs that entry, never the listing.
+    expect(listedOf({ text: JSON.stringify({ sandboxes: fleet, movedAway: [{ slug: "broken" }, away] }), refused: false })).toEqual({ sandboxes: fleet, movedAway: [away] });
+    expect(listedOf({ text: JSON.stringify({ sandboxes: fleet }), refused: false })).toEqual({ sandboxes: fleet });
+});
+
+test("a late listing keeps serving the moved-away copies it last heard beside the containers", () => {
+    const fleet = [{ slug: "work", container: "intentic-sandbox-work", running: true, image: "img" }];
+    const away = [{ slug: "translations", movedAt: 1, keepUntil: 2 }];
+    const memory = {};
+    keepLastAnswer(memory, { result: { report: report("rog"), sandboxes: fleet, movedAway: away }, late: {} }, 1_000);
+    expect(keepLastAnswer(memory, { result: { report: report("rog") }, late: { sandboxes: "no answer within 8 s" } }, 2_000)).toEqual({
+        report: report("rog"),
+        sandboxes: fleet,
+        movedAway: away,
+    });
+});
+
+test("puts the moved-away copies, a sandbox's usage and the engine's disk and GPUs on the device row", () => {
+    const facts = {
+        os: "Arch Linux",
+        arch: "x64",
+        shell: "/bin/bash",
+        home: "/home/ada",
+        roots: ["/home/ada"],
+        disk: { path: "/var/lib/docker", freeBytes: 400_000_000_000, totalBytes: 1_000_000_000_000 },
+        gpus: [{ name: "NVIDIA GeForce RTX 4090", memoryBytes: 24_000_000_000 }],
+    };
+    const box = { slug: "work", container: "intentic-sandbox-work", running: true, image: "img", usage: { memoryBytes: 1, diskBytes: 2, measuredAt: 3 } };
+    const away = [{ slug: "translations", to: "rog", movedAt: 1, keepUntil: 2, diskBytes: 9 }];
+    const [row] = mergeDevices([], [], [{ host: host("z440", { facts }), result: { report: report("z440"), sandboxes: [box], movedAway: away } }]);
+    expect(row).toMatchObject({ hostId: "z440", facts: { disk: facts.disk, gpus: facts.gpus }, sandboxes: [box], movedAway: away });
 });
 
 // A connected machine that did not list is not one that is missing: its own first line says why, for the card that

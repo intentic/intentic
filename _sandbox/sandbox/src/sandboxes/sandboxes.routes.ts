@@ -10,9 +10,9 @@ import { hostRunningSelf } from "../hosts/self-host.js";
 import { hostRunningSandbox } from "@intentic/sandbox-contract/schemas/devices";
 import { fleetList, fleetProvision, fleetRemove } from "./fleet-client.js";
 import { createSandboxThroughFleet, listFleet, removeSandboxThroughFleet } from "./fleet-gate.js";
-import { approveMove, type MoveGateDeps, type MoveProgress, runMove } from "./move-gate.js";
-import { relayThroughTunnels } from "./move-relay.js";
-import { sandboxSlugOf } from "@intentic/sandbox-run";
+import { approveMove, busyRefusal, type MoveCardDeps, refusalCliAnswer } from "./move-gate.js";
+import { moveCliAnswer, type MoveProgress, runMove } from "./move-run.js";
+import { moveGateDeps } from "./sandbox-moves.routes.js";
 import { soleLiveConversation, turnRunOf } from "../conversations/actor/conversation-holdings.js";
 import { type TurnStanding, turnStandingOf } from "../conversations/actor/turn-standing.js";
 import { holdDepsOf } from "../guard/held-asks.js";
@@ -64,15 +64,11 @@ const callerTurn = async (services: Services, c: Context<AppEnv>): Promise<{ rea
     return refused === undefined ? { conversationId } : { refused: c.json({ error: { type: "withheld", message: refused } }, 403) };
 };
 
-// What the move gate stands on, from this daemon: the readings already held, the card switches, its own slug, and the
-// tunnels a relayed move is pumped through.
-const moveDeps = (services: Services, base: Pick<MoveGateDeps, "runFlow" | "hold"> & ReturnType<typeof cardDeps>): MoveGateDeps => ({
+// What the move gate stands on, from this daemon (sandbox-moves.routes.ts, the editor's door to the same gate), with
+// the owner's card the CLI's path raises.
+const moveDeps = (services: Services, base: Pick<MoveCardDeps, "hold"> & ReturnType<typeof cardDeps>): MoveCardDeps => ({
     ...base,
-    devices: () => heldHostDevices(services),
-    manages: async (card: string) =>
-        (await services.capabilities.list()).some((capability) => capability.kind === "device" && capability.id === card && capability.config.sandboxes === "on"),
-    selfSlug: () => sandboxSlugOf(services.config.sandbox.name),
-    relay: relayThroughTunnels(services.deviceTunnels),
+    ...moveGateDeps(services),
 });
 
 // A move's body: what to move, where, under which manager, and the agent's case. Blank strings read as absent.
@@ -99,6 +95,45 @@ const streamedMove = (run: (onProgress: (progress: MoveProgress) => void) => Pro
     });
     return new Response(body, { status: 200, headers: { "content-type": "application/x-ndjson" } });
 };
+
+// `sandboxes move`: the owner's card, then the move streamed (move-gate.ts, move-run.ts).
+const moveRoute =
+    (services: Services, base: Pick<MoveCardDeps, "hold"> & ReturnType<typeof cardDeps>) =>
+    async (c: Context<AppEnv>): Promise<Response> => {
+        const turn = await callerTurn(services, c);
+        if ("refused" in turn) {
+            return turn.refused;
+        }
+        const body = await cliBody(c, "move", '{"name":"…","to":"…"}');
+        if (body instanceof Response) {
+            return body;
+        }
+        const parsed = MoveBodySchema.safeParse(body);
+        const { name, to, manager, why } = parsed.success ? parsed.data : {};
+        if (name === undefined || to === undefined) {
+            return c.json(
+                { error: { type: "invalid_request", message: "`name` is the sandbox to move, `to` the computer it goes to, and `manager` (optional) ic or compose" } },
+                400,
+            );
+        }
+        const gate = moveDeps(services, base);
+        const approved = await approveMove(gate, { name, to, manager, why, conversationId: turn.conversationId, signal: c.req.raw.signal });
+        if ("status" in approved) {
+            return answerResponse(c, approved);
+        }
+        // One move per sandbox, whichever path started it: a second one approved meanwhile is answered, not run.
+        const held = gate.ledger.claim(approved.route);
+        if ("busy" in held) {
+            return answerResponse(c, refusalCliAnswer(busyRefusal(held.busy)));
+        }
+        return streamedMove(async (onProgress) => {
+            try {
+                return moveCliAnswer(await runMove(gate, approved.route, { id: approved.id, plan: approved.plan, manager }, onProgress));
+            } finally {
+                held.release();
+            }
+        });
+    };
 
 const createSandboxesRoutes = (services: Services) => {
     const deps = {
@@ -142,37 +177,7 @@ const createSandboxesRoutes = (services: Services) => {
             });
             return answerResponse(c, answer);
         },
-        move: async (c: Context<AppEnv>): Promise<Response> => {
-            const turn = await callerTurn(services, c);
-            if ("refused" in turn) {
-                return turn.refused;
-            }
-            const body = await cliBody(c, "move", '{"name":"…","to":"…"}');
-            if (body instanceof Response) {
-                return body;
-            }
-            const parsed = MoveBodySchema.safeParse(body);
-            const { name, to, manager, why } = parsed.success ? parsed.data : {};
-            if (name === undefined || to === undefined) {
-                return c.json(
-                    { error: { type: "invalid_request", message: "`name` is the sandbox to move, `to` the computer it goes to, and `manager` (optional) ic or compose" } },
-                    400,
-                );
-            }
-            const gate = moveDeps(services, deps);
-            const approved = await approveMove(gate, {
-                name,
-                to,
-                manager,
-                why,
-                conversationId: turn.conversationId,
-                signal: c.req.raw.signal,
-            });
-            if ("status" in approved) {
-                return answerResponse(c, approved);
-            }
-            return streamedMove((onProgress) => runMove(gate, approved.route, { id: approved.id, plan: approved.plan, manager }, onProgress));
-        },
+        move: moveRoute(services, deps),
         remove: async (c: Context<AppEnv>): Promise<Response> => {
             const turn = await callerTurn(services, c);
             if ("refused" in turn) {

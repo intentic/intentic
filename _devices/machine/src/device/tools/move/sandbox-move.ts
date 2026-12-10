@@ -30,6 +30,8 @@ export const icMoveArgs = (op: "move-prepare" | "move-out" | "move-in", slug: st
                       move.peer ?? "",
                       ...(move.connect ?? []).flatMap((address) => ["--connect", address]),
                       ...(move.listen === true ? ["--listen"] : []),
+                      // Sent only to an agent advertising `sandbox-move-warm`, whose ic has the flag (device-move.ts).
+                      ...(move.whenIdle === true ? ["--when-idle"] : []),
                   ];
         case "move-prepare":
             return ["sandbox", "move-in", slug, "--move", move.id, "--plan", "-", ...(move.manager === undefined ? [] : ["--manager", move.manager])];

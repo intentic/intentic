@@ -15,6 +15,7 @@ import { useSandboxLiveness } from "../features/sandbox/overview/useSandboxLiven
 import { offerTimezone } from "../features/sandbox/overview/offerTimezone";
 import { useSandbox } from "../client/sandbox/useSandbox";
 import { startRestartWatch } from "../features/sandbox/live/restartWatch";
+import { startHandoverWatch } from "../features/sandbox/placement/handoverWatch";
 import { startAutoUpdateWatch } from "../features/sandbox/overview/version/autoUpdateWatch";
 import { startBrowserTab } from "./browser-tab/browserTab";
 import { startBrowserAgents } from "./browserAgents";
@@ -102,6 +103,10 @@ if (fullWindow) {
     // Follows the runs that end in this sandbox being replaced, for the same reason: the restart reaches the reader
     // wherever they are, so what explains it cannot live on the card that started it.
     startRestartWatch();
+
+    // A move of this sandbox to another computer goes quiet at its handover and comes back on the other one (or on the
+    // old one, if it failed): followed from here, since the page that pressed it is gone while the gate draws the move.
+    startHandoverWatch();
 
     // A sandbox updating itself at a quiet moment counts down where the reader is, so they can stop it, and the silence
     // of its restart is named as one, like a restart they asked for.

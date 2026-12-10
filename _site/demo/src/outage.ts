@@ -174,10 +174,30 @@ const hang = (request: Request): Promise<Response> =>
 const noTunnel = (): Response =>
     new Response(`sandbox-demo is not connected right now.\n`, { status: 502, headers: { [EDGE_VERDICT_HEADER]: `no-tunnel`, "content-type": `text/plain` } });
 
+// A MOVE OF THE SANDBOX SERVING THE PAGE (daemon/moves/sandboxMoves.handler.ts): from its handover until it starts on the
+// other computer, the edge holds no tunnel for it, as a real one's does while it crosses. Whichever outage the page acts
+// out, a move outranks it for its length.
+// allow(module-state): the one demo sandbox this page load moves
+let movingUntil = 0;
+// allow(module-state): when the daemon answering started (/info `running`): this page load, then each move's landing
+let bootedAt = Date.now();
+
+/** The sandbox serving the page stopped for a move: it answers again `ms` from now, as a new boot. */
+export const quietForMove = (ms: number): void => {
+    movingUntil = Date.now() + ms;
+    bootedAt = movingUntil;
+};
+
+/** When the daemon answering started, which a move of the sandbox serving the page replaces. */
+export const demoBootedAt = (): number => bootedAt;
+
 /** The daemon's handler, as this outage leaves it. */
 export const withOutage =
     (daemon: DemoHandler): DemoHandler =>
     async (request, url) => {
+        if (Date.now() < movingUntil) {
+            return noTunnel();
+        }
         switch (demoOutage) {
             case undefined:
                 return daemon(request, url);

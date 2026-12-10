@@ -223,7 +223,7 @@ jest.mock(`../../../models/sandbox/devices/useRunners`, () => ({
 }));
 
 const { boardRoute, deviceRoute } = await import("../../../models/sandbox/devices/deviceLinks");
-const { devicesWorking, forgetDeviceWork, settleAgentRuns } = await import("./runners/deviceWork");
+const { devicesWorking, forgetDeviceWork, settleAgentRuns } = await import("../../../models/sandbox/devices/deviceWork");
 const { forgetOperations } = await import("../../../workbench/operations/operations");
 const { default: SandboxDevices } = await import("./SandboxDevices.vue");
 

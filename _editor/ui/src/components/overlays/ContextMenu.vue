@@ -99,7 +99,7 @@ const onRowClick = (event: MouseEvent, item: MenuItem): void => {
                 </span>
                 <!-- The label, and under it the row's own consequence when it has one to state. -->
                 <span class="flex min-w-0 flex-1 flex-col">
-                    <span class="truncate" :class="item['danger'] === true && `text-danger`">{{ item.label }}</span>
+                    <span class="truncate" :class="item['danger'] === true ? `text-danger` : item.disabled === true ? `text-muted` : undefined">{{ item.label }}</span>
                     <span v-if="item['hint']" class="truncate text-2xs text-subtle">{{ item["hint"] }}</span>
                 </span>
                 <Icon v-if="item.items?.length" name="chevron-right" class="text-sm text-muted" />

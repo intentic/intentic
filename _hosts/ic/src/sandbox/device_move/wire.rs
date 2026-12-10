@@ -99,6 +99,9 @@ pub enum Kind {
     Verdict,
     /// The source has taken the verdict.
     Ack,
+    /// (2026-12-09) A warm move's word between sections (JSON): the source waits for its sandbox to be idle, or gives
+    /// up and says why. Sent only to a target that offered the warm move, so no older ic ever reads one.
+    Note,
     /// The authenticated end of a direction's stream (8 bytes: how many records came before it).
     End,
 }
@@ -113,6 +116,7 @@ impl Kind {
             Kind::Key => 5,
             Kind::Verdict => 6,
             Kind::Ack => 7,
+            Kind::Note => 8,
             Kind::End => 0x7f,
         }
     }
@@ -126,6 +130,7 @@ impl Kind {
             5 => Kind::Key,
             6 => Kind::Verdict,
             7 => Kind::Ack,
+            8 => Kind::Note,
             0x7f => Kind::End,
             _ => return None,
         })
@@ -651,8 +656,8 @@ mod tests {
         assert_ne!(second, first);
         assert_eq!(nonce_bytes(258), [0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 1, 2]);
         assert_eq!(
-            [Kind::Manifest, Kind::Ack, Kind::End].map(Kind::byte),
-            [1, 7, 0x7f]
+            [Kind::Manifest, Kind::Ack, Kind::Note, Kind::End].map(Kind::byte),
+            [1, 7, 8, 0x7f]
         );
     }
 

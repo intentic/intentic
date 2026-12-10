@@ -126,6 +126,21 @@ it(`raises a receipt only for a run that ended with nobody watching, and none fo
     expect(receipt.value).toBeUndefined();
 });
 
+it(`keeps quiet about an outcome told elsewhere, and still says the others and a failure`, async () => {
+    const { receipt, dismissReceipt } = useNotifications();
+    dismissReceipt();
+    const told = (value: string): boolean => value === `handed over`;
+    await startOperation(KEY, { what: `Moving docs`, failed: `No`, quietWhen: told, task: async () => `handed over` });
+    expect(receipt.value).toBeUndefined();
+
+    await startOperation(KEY, { what: `Moving docs`, failed: `No`, quietWhen: told, done: () => `docs moved`, task: async () => `moved` });
+    expect(receipt.value?.title).toBe(`docs moved`);
+
+    dismissReceipt();
+    await startOperation(KEY, { what: `Moving docs`, failed: `Couldn't move docs`, quietWhen: told, task: () => Promise.reject(new Error(`gone`)) });
+    expect(receipt.value).toMatchObject({ tone: `problem`, title: `Couldn't move docs` });
+});
+
 it(`says the end in the starter's own past tense when it gave one`, async () => {
     const { receipt } = useNotifications();
     await startOperation(KEY, { what: `Adding runner omen`, failed: `No`, done: () => `Runner omen added`, task: async () => `ignored` });

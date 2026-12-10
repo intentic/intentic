@@ -32,6 +32,7 @@ import { createEndpointsRoutes } from "./endpoints/endpoints.routes.js";
 import { createGitRoutes } from "./git/git.routes.js";
 import { createGuardrailsRoutes } from "./guardrails/guardrails.routes.js";
 import { createDeviceSystemRoutes } from "./hosts/devices.routes.js";
+import { createSandboxMovesRoutes } from "./sandboxes/sandbox-moves.routes.js";
 import { createRemoteRoutes } from "./hosts/remote/remote.routes.js";
 import { createAudioRoutes } from "./hosts/audio/audio-sessions.routes.js";
 import { createCameraRoutes } from "./hosts/camera/camera-sessions.routes.js";
@@ -158,10 +159,12 @@ const storageRoutes = (services: Services) => {
 };
 
 // What reaches into the owner's computers: a network disk through one (netdisk/), a person's remote screen and
-// terminals on one (hosts/remote/), and what this sandbox hears and sees of them (hosts/audio/, hosts/camera/). Beside
-// them, the snapshots of the owner's apps that run here, taken before agent turns, and their restore (app-state/).
+// terminals on one (hosts/remote/), what this sandbox hears and sees of them (hosts/audio/, hosts/camera/), and moving
+// a sandbox from one to another (sandboxes/editor-move.ts). Beside them, the snapshots of the owner's apps that run
+// here, taken before agent turns, and their restore (app-state/).
 const computerRoutes = (services: Services) => ({
     appState: createAppStateRoutes(services),
+    sandboxMoves: createSandboxMovesRoutes(services),
     netdisk: createNetdiskRoutes(services),
     remote: createRemoteRoutes(services),
     audio: createAudioRoutes(services),

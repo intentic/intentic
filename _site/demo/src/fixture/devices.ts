@@ -66,6 +66,22 @@ const AGENT = { running: true, pid: 48211, build: `1.275.0`, installed: `1.275.0
 // have to look different from the self row.
 const ENGINE = { memoryBytes: 32 * 1024 ** 3, cpus: 16 };
 const GIB = 1024 ** 3;
+const TIB = 1024 * GIB;
+// What carrying a sandbox between computers needs of each (schemas/hosts.ts): the move itself, its post-quantum channel,
+// and the warm copy while it runs. Every computer here moves warm but the small server, whose older agent moves cold.
+const MOVES = [`sandbox-move`, `sandbox-move-pq`, `sandbox-move-warm`] as const;
+// The PC's facts the placement board weighs a move by: its graphics card, the disk Docker keeps its data on, and its power
+// plan, which sleeps after half an hour on mains power, so work left on it overnight stops.
+const ADA_PC_ROOM: Pick<NonNullable<Device[`facts`]>, `gpus` | `disk`> = {
+    gpus: [{ name: `NVIDIA GeForce RTX 4080`, memoryBytes: 16 * GIB }],
+    disk: { path: `/var/lib/docker`, freeBytes: 412 * GIB, totalBytes: 954 * GIB },
+};
+const adaPcPower = (now: number): NonNullable<NonNullable<Device[`facts`]>[`power`]> => ({
+    at: now - HOUR,
+    utcOffsetMinutes: 60,
+    battery: false,
+    findings: [{ id: `sleep-idle`, power: `ac`, afterSeconds: 1800, plans: [`Balanced`], fixable: true, text: `Sleeps after 30 minutes without input on mains power.` }],
+});
 // A sandbox the PC keeps the files of and runs nowhere any more: the row that only Remove applies to, and the reason
 // a list is worth pruning in bulk.
 const LEFT_BEHIND: NonNullable<Device[`report`]>[`pairings`][number] = {
@@ -90,6 +106,56 @@ const demoState = {
 export const setDemoSandboxRunning = (slug: string, running: boolean): void => void demoState.running.set(slug, running);
 export const removeDemoSandbox = (slug: string): void => void demoState.removed.add(slug);
 export const forgetDemoLinks = (): void => void (demoState.linksForgotten = true);
+
+// Where the page has carried sandboxes (daemon/moves/sandboxMoves.handler.ts): each to the computer it went to, from
+// the one it left, which keeps a stopped copy for a week, as ic's engine/moves.rs does.
+interface DemoMove {
+    readonly from: string;
+    readonly to: string;
+    readonly at: number;
+}
+const demoMoves = new Map<string, DemoMove>();
+const KEEP_MS = 7 * 24 * HOUR;
+export const moveDemoSandbox = (slug: string, move: DemoMove): void => void demoMoves.set(slug, move);
+
+type Listed = NonNullable<Device[`sandboxes`]>[number];
+type KeptCopy = NonNullable<Device[`movedAway`]>[number];
+
+const copyLeftOf = (box: Listed, move: DemoMove): KeptCopy => {
+    const copy: KeptCopy = { slug: box.slug, name: box.name ?? box.slug, to: move.to, movedAt: move.at, keepUntil: move.at + KEEP_MS };
+    if (box.usage?.diskBytes !== undefined) {
+        copy.diskBytes = box.usage.diskBytes;
+    }
+    return copy;
+};
+
+// The fleet with the page's moves made: the container listed by the computer it went to, and its copy by the one it left.
+// A move back takes the copy it came back to.
+const withMoves = (devices: Device[]): Device[] => {
+    if (demoMoves.size === 0) {
+        return devices;
+    }
+    const listed = new Map(devices.flatMap((device) => (device.sandboxes ?? []).map((box) => [box.slug, box] as const)));
+    return devices.map((device) => {
+        const card = device.card ?? device.key;
+        const moved: Device = { ...device };
+        for (const [slug, move] of demoMoves) {
+            const box = listed.get(slug);
+            if (box === undefined || device.sandboxes === undefined) {
+                continue;
+            }
+            moved.sandboxes = (moved.sandboxes ?? []).filter((held) => held.slug !== slug);
+            moved.movedAway = (moved.movedAway ?? []).filter((copy) => copy.slug !== slug);
+            if (card === move.to) {
+                moved.sandboxes.push(box);
+            }
+            if (card === move.from) {
+                moved.movedAway.push(copyLeftOf(box, move));
+            }
+        }
+        return moved;
+    });
+};
 
 type Pairing = NonNullable<Device[`report`]>[`pairings`][number];
 
@@ -171,6 +237,8 @@ const SANDBOXES: NonNullable<Device[`sandboxes`]> = [
         // Capped well under the engine's size, so a raise has somewhere to go: the offer withdraws itself once the
         // cap reaches everything the engine has.
         resources: { memoryBytes: 16 * GIB, cpus: 8, privileged: true, gpu: false, hostRuntime: [`--privileged`], overlayRuntime: [] },
+        // What it takes now, which the placement board weighs a move by (and the copy a move would carry).
+        usage: { memoryBytes: 6.2 * GIB, diskBytes: 18.4 * GIB, measuredAt: Date.parse(`2026-10-27T09:40:00Z`) },
         // Fenced to the internet with one way through to the NAS; privileged on runc, and its own card runs commands on
         // this PC, so both of the fence's warnings have something to say. Two refusals to offer an Allow for.
         egress: {
@@ -195,6 +263,7 @@ const SANDBOXES: NonNullable<Device[`sandboxes`]> = [
         running: false,
         image: `ghcr.io/intentic/sandbox:latest`,
         resources: { memoryBytes: 8 * GIB, privileged: false, gpu: false, hostRuntime: [], overlayRuntime: [] },
+        usage: { diskBytes: 4.1 * GIB },
         // Fenced while stopped: written, applied at its next start.
         egress: {
             policy: { profile: `internet-only`, allow: [] },
@@ -213,6 +282,7 @@ const SANDBOXES: NonNullable<Device[`sandboxes`]> = [
         image: `ghcr.io/intentic/sandbox:latest`,
         tunnelRunning: true,
         resources: { memoryBytes: 4 * GIB, cpus: 2, privileged: false, gpu: false, hostRuntime: [], overlayRuntime: [] },
+        usage: { memoryBytes: 1.4 * GIB, diskBytes: 2.3 * GIB },
     },
     {
         slug: `load-test`,
@@ -221,6 +291,7 @@ const SANDBOXES: NonNullable<Device[`sandboxes`]> = [
         running: false,
         image: `ghcr.io/intentic/sandbox:latest`,
         resources: { memoryBytes: 8 * GIB, privileged: false, gpu: false, hostRuntime: [], overlayRuntime: [] },
+        usage: { diskBytes: 9.6 * GIB },
     },
 ];
 
@@ -231,7 +302,10 @@ const sandboxes = (): NonNullable<Device[`sandboxes`]> =>
 // What a quiet recording shows of the fleet: the three machines that answer, all healthy. The two laptops that are
 // asleep are left off, and the Mac's stopped sync agent (the board's amber edge) is running: states to explore rather
 // than a fleet at rest.
-export const demoDevices = (now: number): Device[] => (demoQuiet() ? quietFleet(allDevices(now)) : allDevices(now));
+export const demoDevices = (now: number): Device[] => {
+    const devices = withMoves(allDevices(now));
+    return demoQuiet() ? quietFleet(devices) : devices;
+};
 
 const QUIET_AWAY = new Set([`old-thinkpad`, `ada-air`]);
 
@@ -297,9 +371,12 @@ const allDevices = (now: number): Device[] => [
             wslDistros: [`archlinux`],
             engine: ENGINE,
             links: demoLinks(now),
-            features: [`egress`, `remote`, `remote-service`, `reach`],
+            features: [`egress`, `remote`, `remote-service`, `reach`, ...MOVES],
             reach: demoDeviceReach(),
+            ...ADA_PC_ROOM,
+            power: adaPcPower(now),
         },
+        manages: true,
         sandboxes: sandboxes(),
         report: {
             hostname: `ada-pc`,
@@ -334,8 +411,10 @@ const allDevices = (now: number): Device[] => [
             roots: [`/home/ada`],
             wsl: { distro: `archlinux` },
             engine: ENGINE,
-            features: [`egress`, `remote`],
+            features: [`egress`, `remote`, ...MOVES],
+            ...ADA_PC_ROOM,
         },
+        manages: true,
         sandboxes: sandboxes(),
         report: {
             hostname: `ada-pc`,
@@ -385,13 +464,61 @@ const allDevices = (now: number): Device[] => [
             home: `/home/ci`,
             roots: [`/home/ci`],
             engine: { memoryBytes: 128 * GIB, cpus: 32 },
+            // Big, always on (a power reading with nothing that would stop it), and no graphics card: where a sandbox
+            // goes to keep working at night, and where one asking for a GPU is told of the PC's.
+            features: [...MOVES],
+            gpus: [],
+            disk: { path: `/var/lib/docker`, freeBytes: 1.4 * TIB, totalBytes: 2 * TIB },
+            power: { at: now - HOUR, utcOffsetMinutes: 60, findings: [] },
         },
+        manages: true,
         sandboxes: [
-            { slug: `ci-runner-1`, name: `ci-runner-1`, container: `intentic-sandbox-ci-runner-1`, running: true, image: `ghcr.io/intentic/sandbox:latest`, tunnelRunning: true },
-            { slug: `ci-runner-2`, name: `ci-runner-2`, container: `intentic-sandbox-ci-runner-2`, running: true, image: `ghcr.io/intentic/sandbox:latest`, tunnelRunning: true },
-            { slug: `ml-eval`, name: `ml-eval`, container: `intentic-sandbox-ml-eval`, running: true, image: `ghcr.io/intentic/sandbox:latest`, tunnelRunning: true },
-            { slug: `nightly-e2e`, name: `nightly-e2e`, container: `intentic-sandbox-nightly-e2e`, running: false, image: `ghcr.io/intentic/sandbox:latest` },
-            { slug: `staging-api`, name: `staging-api`, container: `intentic-sandbox-staging-api`, running: true, image: `ghcr.io/intentic/sandbox:latest`, tunnelRunning: true },
+            {
+                slug: `ci-runner-1`,
+                name: `ci-runner-1`,
+                container: `intentic-sandbox-ci-runner-1`,
+                running: true,
+                image: `ghcr.io/intentic/sandbox:latest`,
+                tunnelRunning: true,
+                usage: { memoryBytes: 3.8 * GIB, diskBytes: 11 * GIB },
+            },
+            {
+                slug: `ci-runner-2`,
+                name: `ci-runner-2`,
+                container: `intentic-sandbox-ci-runner-2`,
+                running: true,
+                image: `ghcr.io/intentic/sandbox:latest`,
+                tunnelRunning: true,
+                usage: { memoryBytes: 4.1 * GIB, diskBytes: 12 * GIB },
+            },
+            // Shaped for a GPU this server does not have: the card that says the PC has one.
+            {
+                slug: `ml-eval`,
+                name: `ml-eval`,
+                container: `intentic-sandbox-ml-eval`,
+                running: true,
+                image: `ghcr.io/intentic/sandbox:latest`,
+                tunnelRunning: true,
+                resources: { memoryBytes: 32 * GIB, cpus: 8, privileged: false, gpu: true, hostRuntime: [], overlayRuntime: [] },
+                usage: { memoryBytes: 22.5 * GIB, diskBytes: 64 * GIB },
+            },
+            {
+                slug: `nightly-e2e`,
+                name: `nightly-e2e`,
+                container: `intentic-sandbox-nightly-e2e`,
+                running: false,
+                image: `ghcr.io/intentic/sandbox:latest`,
+                usage: { diskBytes: 7.2 * GIB },
+            },
+            {
+                slug: `staging-api`,
+                name: `staging-api`,
+                container: `intentic-sandbox-staging-api`,
+                running: true,
+                image: `ghcr.io/intentic/sandbox:latest`,
+                tunnelRunning: true,
+                usage: { memoryBytes: 2.9 * GIB, diskBytes: 5.4 * GIB },
+            },
             // This sandbox's own runner here (daemon/machine/peers.ts `build-box`), named and saying whose it is.
             {
                 slug: `runner-build-box`,
@@ -400,8 +527,11 @@ const allDevices = (now: number): Device[] => [
                 running: true,
                 image: `ghcr.io/intentic/sandbox:stable`,
                 runnerOf: { url: DEMO_DAEMON_ORIGIN, name: null },
+                usage: { memoryBytes: 1.6 * GIB, diskBytes: 3 * GIB },
             },
         ],
+        // The stopped copy it still keeps of docs-site, which moved to the PC two days ago: what "Move back" offers.
+        movedAway: [{ slug: `docs-site`, name: `docs-site`, to: `ada-pc`, movedAt: now - 2 * 24 * HOUR, keepUntil: now + 5 * 24 * HOUR, diskBytes: 2.1 * GIB }],
         report: {
             hostname: `build-box`,
             os: `linux`,
@@ -412,6 +542,51 @@ const allDevices = (now: number): Device[] => [
             ],
             agent: AGENT,
             capturedAt: now - 2_000,
+        },
+    },
+    // A small always-on box in a cupboard: little memory, an agent a release behind that moves cold (no warm copy), and
+    // the target the demo's move gate refuses until it is updated (daemon/moves/sandboxMoves.handler.ts).
+    {
+        key: `mini-server`,
+        label: `mini-server`,
+        hostId: `mini-server`,
+        card: `mini-server`,
+        online: true,
+        platform: `linux`,
+        agentVersion: `1.271.0`,
+        lastSeen: now - 6_000,
+        facts: {
+            hostname: `mini-server`,
+            os: `Debian GNU/Linux 12 (bookworm)`,
+            arch: `x64`,
+            shell: `/bin/bash`,
+            home: `/home/ada`,
+            roots: [`/home/ada`],
+            engine: { memoryBytes: 8 * GIB, cpus: 4 },
+            features: [`sandbox-move`, `sandbox-move-pq`],
+            gpus: [],
+            disk: { path: `/var/lib/docker`, freeBytes: 151 * GIB, totalBytes: 234 * GIB },
+            power: { at: now - HOUR, utcOffsetMinutes: 60, findings: [] },
+        },
+        manages: true,
+        sandboxes: [
+            {
+                slug: `home-automation`,
+                name: `home-automation`,
+                container: `intentic-sandbox-home-automation`,
+                running: true,
+                image: `ghcr.io/intentic/sandbox:latest`,
+                tunnelRunning: true,
+                usage: { memoryBytes: 1.1 * GIB, diskBytes: 3.2 * GIB },
+            },
+        ],
+        report: {
+            hostname: `mini-server`,
+            os: `linux`,
+            pairings: [],
+            ports: [],
+            agent: { ...AGENT, build: `1.271.0`, installed: `1.271.0` },
+            capturedAt: now - 6_000,
         },
     },
     {
@@ -431,7 +606,11 @@ const allDevices = (now: number): Device[] => [
             home: `/Users/ada`,
             roots: [`/Users/ada`],
             engine: { memoryBytes: 24 * GIB, cpus: 10 },
+            features: [...MOVES],
         },
+        // Its card lists its containers ("Run commands") and does not let them be made or moved: the line under the
+        // placement board's columns that says so, with the switch.
+        manages: false,
         sandboxes: [{ slug: `design-system`, name: `design-system`, container: `intentic-sandbox-design-system`, running: true, image: `ghcr.io/intentic/sandbox:latest`, tunnelRunning: true }],
         report: {
             hostname: `studio-mac`,

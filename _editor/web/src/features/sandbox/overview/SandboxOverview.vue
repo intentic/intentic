@@ -34,6 +34,9 @@ import { EDITABLE_VALUE, FIXED_VALUE } from "./overviewLook";
 import SandboxFenceRow from "./SandboxFenceRow.vue";
 import SandboxSleepRow from "./SandboxSleepRow.vue";
 import SandboxGpuRow from "./SandboxGpuRow.vue";
+import SandboxRunsOnRow from "./SandboxRunsOnRow.vue";
+import MoveToRow from "../placement/MoveToRow.vue";
+import { useMachineRows, useMoveTo } from "../placement/useMoveTo";
 import NameplateHeading from "./nameplate/NameplateHeading.vue";
 import SandboxModeRow from "./mode/SandboxModeRow.vue";
 import SandboxStorageCard from "./storage/SandboxStorageCard.vue";
@@ -80,8 +83,15 @@ const canEditIdentity = computed(() => platformAnswering.value && (isOwner.value
 const agentUrl = computed(() => sandbox.daemonUrl.value ?? undefined);
 // A sandbox on a machine of ours: its Plan card below keys on this.
 const hosted = computed(() => (sandbox.active.value?.hosted ?? null) !== null);
-// Which machine this sandbox stands on, said in words beside its name.
+// Which machine this sandbox stands on, said in words beside its name, and the board's "Move to…" for it: the value is
+// the press, the strip stands under the card (SandboxRunsOnRow.vue).
 const placement = useSandboxPlacement();
+const machines = useMachineRows();
+const moveTo = useMoveTo(
+    () => machines.rows.value,
+    () => machines.ownSlug.value,
+    () => machines.readAt.value,
+);
 
 // THIS SANDBOX'S SHARE OF ITS MACHINE, beside the image and the URL it already reports. The Devices tab can change
 // it too, but only for a reader who knows which machine to open first; this is the same form reached from the facts
@@ -405,19 +415,8 @@ const saveStyledLogo = async (image: string): Promise<void> => {
                 <section class="flex min-w-0 flex-col gap-2 @3xl:border-l @3xl:border-line-subtle @3xl:pl-6">
                     <h3 class="text-xs font-medium text-content">{{ t(`sandbox.sandboxOverview.details`) }}</h3>
                     <dl data-overview="details" class="flex flex-col divide-y divide-line-subtle">
-                        <!-- The rail's corner mark, in words. The glyph up there is a glance; this is the page a reader
-                             opens to find out what it meant, so it spells the machine out and the tooltip carries the
-                             name that refines it (a region, a host), where there is one. A machine's name is short, so it
-                             sits beside its label like the settings above it, and over it only in the narrow column. -->
-                        <OverviewSettingRow v-if="placement" data-overview="placement" :label="t(`sandbox.sandboxOverview.runsOn`)">
-                            <span
-                                :class="FIXED_VALUE"
-                                class="!flex-row items-baseline gap-1.5 [overflow-wrap:anywhere]"
-                                v-tooltip.top="placement.tip.rows === undefined ? undefined : placement.tip"
-                            >
-                                <Icon :name="placement.icon" class="shrink-0 text-2xs text-subtle" />{{ placement.label }}
-                            </span>
-                        </OverviewSettingRow>
+                        <!-- The rail's corner mark, in words, and on the owner's own computers the press that moves it. -->
+                        <SandboxRunsOnRow v-if="placement" :placement="placement" :move-to="moveTo" :slug="machines.ownSlug.value" :movable="canShip" />
                         <OverviewSettingRow v-if="agentUrl" stacked :label="t(`sandbox.sandboxOverview.sandboxUrl`)">
                             <!-- `touch-target`: this link isn't exempt like inline prose text, since it's icon-bearing, alone on its row, and opens a new tab. -->
                             <a
@@ -435,6 +434,9 @@ const saveStyledLogo = async (image: string): Promise<void> => {
                 </section>
             </div>
         </Card>
+
+        <!-- A move picked from "Runs on", said before it is made: under the card, where the strip has the page's width. -->
+        <MoveToRow :move-to="moveTo" :slug="machines.ownSlug.value" strip-only />
 
         <!-- Recreates the container serving this page, so it warns before it is applied and the reconnect is the answer. -->
         <SandboxResourcesDialog

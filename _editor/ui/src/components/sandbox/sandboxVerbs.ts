@@ -28,10 +28,13 @@ export const menuVerbs = (running: boolean, sleeps = false): readonly SandboxVer
 export interface SandboxMenuVerb {
     readonly label: string;
     readonly icon: IconName;
-    readonly run: () => void;
+    /** Handed the ⋯ the menu opened from, for a row that opens something anchored there once the menu has closed. */
+    readonly run: (anchor: HTMLElement | undefined) => void;
     readonly danger?: boolean | undefined;
-    /** One quiet line under the label: what sets it apart, or what it leaves alone. */
+    /** One quiet line under the label: what sets it apart, or what it leaves alone; on a held row, why it is held. */
     readonly hint?: string | undefined;
+    /** Held: the row stands, unpressable, with its `hint` saying why, where a verb that applies cannot be done now. */
+    readonly disabled?: boolean | undefined;
 }
 
 // The one verb that stands apart, named here so a reader of either app can see why it's placed last.

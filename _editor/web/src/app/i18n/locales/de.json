@@ -8488,7 +8488,10 @@
             "live": "Live",
             "attention": "Braucht Aufmerksamkeit",
             "offline": "Offline",
-            "noneAtState": "Gerade ist kein Gerät {state}."
+            "noneAtState": "Gerade ist kein Gerät {state}.",
+            "computers": "Computer",
+            "placement": "Verteilung",
+            "showAs": "Geräte anzeigen als"
         },
         "phoneRows": {
             "phones": "Telefone",
@@ -9424,7 +9427,144 @@
             "sharedDetail": "Läuft auf dem Rechner einer anderen Person, mit Ihnen geteilt",
             "sharedLabel": "Rechner einer anderen Person",
             "thisComputerDetail": "Läuft auf diesem Computer",
-            "thisComputerLabel": "Dieser Computer"
+            "thisComputerLabel": "Dieser Computer",
+            "blocked": {
+                "offline": "offline",
+                "notConnected": "nicht verbunden",
+                "manageOff": "„Sandboxes verwalten“ ist aus",
+                "unlisted": "hat seine Sandboxes nicht aufgelistet",
+                "agentOld": "sein Agent ist zu alt, um Sandboxes umzuziehen"
+            },
+            "fact": {
+                "memory": "Arbeitsspeicher",
+                "disk": "Speicherplatz",
+                "gpu": "GPU"
+            },
+            "verdict": {
+                "fits": "Passt",
+                "same": "Derselbe Computer",
+                "cannot": "Geht nicht · {why}",
+                "needsGpu": "braucht eine GPU",
+                "memoryShort": "{size} Arbeitsspeicher zu wenig",
+                "diskShort": "zu wenig Speicherplatz, {size} fehlen",
+                "tight": "Passt, knapp · {left}",
+                "memoryLeft": "{size} Arbeitsspeicher frei",
+                "diskLeft": "{size} Speicherplatz frei",
+                "unreported": "Passt wohl · {what} nicht gemeldet"
+            },
+            "hint": {
+                "gpu": "Will eine GPU · {to} hat eine",
+                "night": "Hält an, solange dieser Computer schläft · {to} bleibt an",
+                "nightColumn": "Seine Sandboxes halten an, solange er schläft · {to} bleibt an"
+            },
+            "plan": {
+                "stopped": "Sie ist gestoppt, also geht nichts offline, während {size} kopiert werden.",
+                "base": "Nur was sich seit dem Wegzug geändert hat, wird übertragen; dann geht sie für die letzten Änderungen offline.",
+                "baseFor": "Nur was sich seit dem Wegzug geändert hat, wird übertragen; dann ist sie etwa {offline} offline.",
+                "warm": "Sie läuft weiter, während {size} kopiert werden, und geht dann für die letzten Änderungen offline.",
+                "warmFor": "Sie läuft weiter, während {size} kopiert werden, und ist dann etwa {offline} offline.",
+                "cold": "Sie ist während der ganzen Kopie von {size} offline.",
+                "coldFor": "Sie ist während der ganzen Kopie von {size} offline, etwa {offline}.",
+                "self": "Du bist gerade darin: Diese Seite verbindet sich von selbst neu.",
+                "net": "{from} behält {days} Tag lang eine gestoppte Kopie, du kannst sie also zurückholen. | {from} behält {days} Tage lang eine gestoppte Kopie, du kannst sie also zurückholen."
+            },
+            "step": {
+                "plan": "Liest, was kopiert wird",
+                "connected": "Mit {to} verbunden",
+                "checking": "{to} prüft, ob es sie aufnehmen kann",
+                "pulling": "{to} lädt ihr Image",
+                "building": "{to} baut ihr Image",
+                "warm": "Kopiert, während sie läuft",
+                "waitingIdle": "Wartet, bis ihre Turns fertig sind",
+                "stopping": "Stoppt sie",
+                "sending": "Kopiert den Rest",
+                "verdict": "{to} prüft die Kopie",
+                "starting": "Startet auf {to}",
+                "waitingTunnel": "Wartet, bis ihre Adresse antwortet",
+                "moved": "Nach {to} umgezogen",
+                "handover": "Übergabe: Diese Seite verbindet sich von selbst neu",
+                "copying": "Kopiert sie nach {to}"
+            },
+            "phase": {
+                "offline": "Offline",
+                "running": "Läuft noch"
+            },
+            "ofBytes": "{done} von {total}",
+            "doing": "Zieht {name} nach {to} um",
+            "what": "Zieht {name} von {from} nach {to} um",
+            "lost": "Der Kontakt zum Umzug ist abgerissen, bevor er sein Ende gemeldet hat. Die nächste Abfrage deiner Geräte zeigt, wo die Sandbox ist.",
+            "planFailed": "Konnte nicht lesen, was der Umzug braucht.",
+            "failed": "{name} konnte nicht umziehen",
+            "moved": "{name} ist nach {to} umgezogen",
+            "usedOf": "{used} von {total}",
+            "notReported": "nicht gemeldet",
+            "ofTotal": "von {total}",
+            "starting": "Beginnt den Umzug nach {to}",
+            "toward": "Nach {to}",
+            "phaseToward": "{phase} · nach {to}",
+            "dismiss": "Ausblenden",
+            "comingBack": "Kommt auf {to} zurück",
+            "moveName": "{name} umziehen nach…",
+            "nowhere": "Kein anderer Computer kann eine Sandbox aufnehmen.",
+            "whenIdle": "Wenn untätig",
+            "whenIdleHint": "Stoppt sie, sobald kein Turn läuft",
+            "whenIdleCold": "Braucht auf beiden Computern einen neueren Agenten",
+            "now": "Jetzt",
+            "fix": {
+                "manage": "„Sandboxes verwalten“ auf {name} einschalten",
+                "update": "Agent von {name} aktualisieren",
+                "link": "{name} öffnen"
+            },
+            "title": "{name} von {from} nach {to} umziehen",
+            "reading": "Liest, was der Umzug braucht…",
+            "whenToStop": "Wann sie stoppt",
+            "cancel": "Abbrechen",
+            "moveIt": "Umziehen",
+            "stopped": "Gestoppt",
+            "memoryUnreported": "Arbeitsspeicher nicht gemeldet",
+            "memory": "{size} Arbeitsspeicher",
+            "memoryUpTo": "bis zu {size} Arbeitsspeicher",
+            "diskUnreported": "Speicherplatz nicht gemeldet",
+            "disk": "{size} auf der Platte",
+            "here": "Du bist hier",
+            "gpu": "GPU",
+            "moveTo": "Umziehen nach…",
+            "moveBack": "Zurück nach {to}",
+            "alwaysOn": "Immer an",
+            "sleeps": "Schläft nachts",
+            "memoryLabel": "Arbeitsspeicher",
+            "diskLabel": "Speicherplatz",
+            "runners": "und {count} Runner | und {count} Runner",
+            "offline": "offline",
+            "offlineSeen": "offline, {seen}",
+            "cantTake": "kann keine Sandboxes aufnehmen: {why}",
+            "open": "Öffnen",
+            "turnOn": "Einschalten",
+            "update": "Aktualisieren",
+            "noColumns": "Noch kann keiner deiner Computer eine Sandbox aufnehmen.",
+            "empty": "Hier läuft keine Sandbox.",
+            "elsewhere": "Computer, die keine Sandbox aufnehmen können",
+            "offer": {
+                "from": "Kann nicht von {name} umziehen: {why}",
+                "moving": "Zieht nach {to} um",
+                "nowhere": "Kein anderer Computer kann sie gerade aufnehmen"
+            },
+            "handover": {
+                "warmed": "Kopiert, während sie lief",
+                "warmedSize": "{size} kopiert, während sie lief",
+                "sendChanges": "Sendet, was sich seitdem geändert hat",
+                "sendAll": "Kopiert sie vollständig",
+                "sendAllSize": "Kopiert {size}",
+                "checking": "Zurück · liest, wo sie läuft",
+                "landed": "{name} läuft jetzt auf {on}",
+                "returned": "{name} ist wieder auf {from}",
+                "returnedDetail": "Der Umzug nach {to} wurde nicht abgeschlossen.",
+                "title": "Zieht nach {to} um",
+                "reconnects": "Diese Seite verbindet sich von selbst neu.",
+                "steps": "Die Schritte des Umzugs",
+                "route": "Von {from} nach {to}"
+            },
+            "runsOnMove": "Auf einen anderen Computer umziehen"
         },
         "planLimitsPanel": {
             "account": "Konto",
@@ -14379,7 +14519,9 @@
                 "title": "Alles, was dein Konto erreicht",
                 "point": "Zeige auf etwas, um seine Verbindungen hervorzuheben",
                 "sample": "Eine Beispielkarte"
-            }
+            },
+            "placement": "Geräte ▸ Platzierung",
+            "placementNote": "Auf einen anderen Computer umziehen"
         },
         "explainers": {
             "about": "Mehr zu: {name}"

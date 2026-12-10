@@ -51,5 +51,107 @@ export const DeviceSandboxMoveSchema = z.strictObject({
     connect: z.array(z.string().min(1)).optional(),
     listen: z.boolean().optional(),
     manager: z.enum(["ic", "compose"]).optional(),
+    // (2026-12-09) `move-out`'s send only, and only to an agent advertising `sandbox-move-warm`: hold the stop (after the
+    // warm pass, before the final changes) until the sandbox says no turn is running (`ic sandbox move-out --when-idle`,
+    // read off the heartbeat ic's sleep already reads). ic prints `waiting-idle` while it holds.
+    whenIdle: z.boolean().optional(),
 });
 export type DeviceSandboxMove = z.infer<typeof DeviceSandboxMoveSchema>;
+
+/* THE STEPS A MOVE SAYS (`intentic-move: {json}` lines), as the editor reads them. A newer ic may say more; a page shows
+an unknown step's `text` or nothing. Target: `checking`, `pulling`, `building`, `listening`, `receiving` (done/total),
+`starting`, `waiting-tunnel`, `moved`, `failed`. Source: `plan`, `connected`, `warm` (done/total: the copy while it still
+runs, 2026-12-09), `waiting-idle`, `stopping` (the sandbox goes offline here), `sending` (done/total: the changes since the
+warm pass, or everything on a cold move), `verdict`, `moved`, `failed`. `handover` is the daemon's own (never ic's): the
+sandbox serving the page is about to stop, so the stream will end without a verdict and the page should wait for it to
+come back. */
+export const SANDBOX_MOVE_OFFLINE_STEPS: ReadonlySet<string> = new Set(["stopping", "sending", "receiving", "verdict", "starting", "waiting-tunnel"]);
+
+// (2026-12-09) THE EDITOR'S MOVE (sandboxMoves.plan / sandboxMoves.start, contracts/sandbox-moves.contract.ts): a person who owns both computers pressing
+// "Move it" on the placement board or a sandbox's "Move to…". Their press is the consent, so no owner card is raised; the
+// daemon still resolves and refuses exactly as `sandboxes move` does, in the same sentences. `to` is the target
+// device's `hostId` (the connection, as the Devices list keys it); `slug` the sandbox as the machine lists it.
+export const SandboxMoveAskSchema = z.strictObject({
+    slug: z.string().min(1),
+    to: z.string().min(1),
+});
+export type SandboxMoveAsk = z.infer<typeof SandboxMoveAskSchema>;
+
+// What a move would be, read before anything stops: the source's read-only plan plus what the daemon knows about the
+// pair. `warm` both computers advertise `sandbox-move-warm`; `base` the target still keeps this sandbox's copy from an
+// earlier move, so only the changes since cross; `self` it is the sandbox answering this call (the page will go
+// quiet and come back). `offlineMs` the daemon's estimate of the stop-to-start window, when it has one to give.
+export const SandboxMovePlanAnswerSchema = z.discriminatedUnion("ok", [
+    z.object({
+        ok: z.literal(true),
+        slug: z.string(),
+        label: z.string(),
+        from: z.object({ hostId: z.string(), name: z.string() }),
+        to: z.object({ hostId: z.string(), name: z.string() }),
+        bytes: z.number().nonnegative(),
+        running: z.boolean(),
+        warm: z.boolean(),
+        base: z.boolean(),
+        self: z.boolean(),
+        offlineMs: z.number().nonnegative().optional(),
+    }),
+    // The refusal in the gate's own words, and when there is one switch or update to fix it, which computer and what.
+    z.object({
+        ok: z.literal(false),
+        message: z.string(),
+        fix: z.object({ hostId: z.string(), kind: z.enum(["manage-sandboxes", "update-agent", "link-device"]) }).optional(),
+    }),
+]);
+export type SandboxMovePlanAnswer = z.infer<typeof SandboxMovePlanAnswerSchema>;
+
+export const SandboxMoveStartSchema = z.strictObject({
+    slug: z.string().min(1),
+    to: z.string().min(1),
+    // Hold the stop until no turn is running (the default the board offers). Ignored, and said so in a `text` line, when
+    // either computer lacks `sandbox-move-warm`.
+    whenIdle: z.boolean().optional(),
+    manager: z.enum(["ic", "compose"]).optional(),
+});
+export type SandboxMoveStart = z.infer<typeof SandboxMoveStartSchema>;
+
+// One line of a running move as the editor reads it: progress from either side (an ic step with its relayed fields, or
+// narration), then one `result` or `error`. Keys and addresses never appear (the daemon drops the private steps). A
+// move of the sandbox serving the page ends after `handover` with neither.
+export const SandboxMoveLineSchema = z.discriminatedUnion("kind", [
+    z.object({
+        kind: z.literal("progress"),
+        side: z.enum(["source", "target", "daemon"]),
+        step: z.string().optional(),
+        text: z.string().optional(),
+        done: z.number().nonnegative().optional(),
+        total: z.number().nonnegative().optional(),
+        reason: z.string().optional(),
+    }),
+    z.object({ kind: z.literal("result"), message: z.string(), to: z.string() }),
+    z.object({ kind: z.literal("error"), message: z.string() }),
+]);
+export type SandboxMoveLine = z.infer<typeof SandboxMoveLineSchema>;
+
+// (2026-12-09) What a sandbox actually uses (`DeviceSandbox.usage`), as distinct from the share it may use (`resources`):
+// memory in use now (the container's own cgroup reading), and the bytes its volumes hold on disk, which is what a move
+// would copy. Measured by ic and cached between listings, since sizing volumes is slow; absent from an older ic and
+// before the first measurement. `measuredAt` says how fresh the disk figure is.
+export const DeviceSandboxUsageSchema = z.object({
+    memoryBytes: z.number().nonnegative().optional(),
+    diskBytes: z.number().nonnegative().optional(),
+    measuredAt: z.number().optional(),
+});
+export type DeviceSandboxUsage = z.infer<typeof DeviceSandboxUsageSchema>;
+
+// (2026-12-09) `Device.movedAway`: A sandbox that moved away from this computer and whose stopped copy (`<container>.moved`) it still keeps,
+// for KEEP_DAYS (ic's engine/moves.rs): what "Move back" offers, and what makes moving back fast, since the copy kept here
+// is the base only the changes since are sent onto. `to` is the computer it went to as ic recorded it, when it did.
+export const MovedAwaySchema = z.object({
+    slug: z.string(),
+    name: z.string().optional(),
+    to: z.string().optional(),
+    movedAt: z.number(),
+    keepUntil: z.number(),
+    diskBytes: z.number().nonnegative().optional(),
+});
+export type MovedAway = z.infer<typeof MovedAwaySchema>;

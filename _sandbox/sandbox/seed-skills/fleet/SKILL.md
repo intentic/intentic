@@ -33,13 +33,16 @@ line the machine printed comes back with the answer, and when a create fails tho
 `sandboxes move <name|slug> --to <device>` carries a sandbox, whole, from the computer that runs it to another of the
 owner's computers: its workspace, its history, its Docker data, its at-rest and backup keys and its settings. Both
 computers must be linked to THIS sandbox with "Manage sandboxes" on and a current agent; the command says which one to
-fix when not. The card names the size, and the sandbox is offline for the whole copy. The two computers copy to each
-other directly, encrypted end to end; nothing passes through you, and no key is ever shown. When they cannot reach each
+fix when not. The card names the size and how long it is offline: for the whole copy, or, when both computers move
+warm, only while the last changes are sent. The two computers copy to each other directly, encrypted end to end;
+nothing passes through you, and no key is ever shown. When they cannot reach each
 other, this sandbox relays their encrypted bytes, which needs "Run commands" or "Run programs" on both. The answer
 streams progress, then says where it ended up. A failure puts it back where it was; after a success the old computer
 keeps a stopped copy for 7 days. `--manager compose` hands it to Docker Compose on the target instead of `ic`.
 
-It never moves the sandbox it runs in (that would stop the move halfway): run it from another sandbox.
+It never moves the sandbox it runs in (that would stop the move halfway): run it from another sandbox. One move of a
+sandbox at a time: a second one, from here or from the owner's Devices page, is refused while the first runs. The owner
+can also move sandboxes themselves from the Devices page, without a card.
 
 ## When a new sandbox is the right answer
 

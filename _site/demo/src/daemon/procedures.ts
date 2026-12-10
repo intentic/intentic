@@ -41,6 +41,7 @@ import { pushDoors } from "./machine/push.handler";
 import { remoteDoors } from "./machine/remote.handler";
 import { runsDoors } from "./board/runs.handler";
 import { safetyDoors } from "./account/safety.handler";
+import { sandboxMovesDoors } from "./moves/sandboxMoves.handler";
 import { sessionsDoors } from "./board/sessions.handler";
 import { settingsDoors } from "./account/settings.handler";
 import { shareDoors } from "./extensions/share.handler";
@@ -57,6 +58,8 @@ import { workspaceDoors } from "./workspace/workspace.handler";
 // Every procedure the fixture serves; an empty-but-real area answers its contract's empty shape, not a 404.
 export const procedures = {
     system: systemDoors,
+    // Carrying a sandbox between two of the demo's computers: the gate's plan, then the move (sandboxMoves.handler.ts).
+    sandboxMoves: sandboxMovesDoors,
     agents: agentsDoors,
     agent: agentDoors,
     sessions: sessionsDoors,

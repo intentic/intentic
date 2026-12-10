@@ -2,7 +2,7 @@
      row of a many-sided machine's Environments list. -->
 <script setup lang="ts" generic="Op extends string">
 import type { MenuItem } from "primevue/menuitem";
-import { computed, ref, type VNode } from "vue";
+import { computed, ref, shallowRef, type VNode } from "vue";
 import BrandMark from "../brand/BrandMark.vue";
 import StatusBadge from "../feedback/StatusBadge.vue";
 import type { StatusVariant } from "../feedback/statusBadge.js";
@@ -100,14 +100,23 @@ const emit = defineEmits<{ run: [op: Op] }>();
 const t = useT();
 const badgeTip = computed(() => (quiet && version !== undefined ? t(`ui.deviceAgent.agentBuild`, { version }) : undefined));
 const menuRef = ref<{ show: (event: Event) => void } | undefined>();
-// The menu's rows as SandboxVerbs builds a card's: a hint and the danger ink only where the verb has them.
+// The ⋯ that opened the menu, handed to a row that opens something of its own there, as SandboxVerbs does.
+const trigger = shallowRef<HTMLElement | undefined>(undefined);
+const openMenu = (event: Event): void => {
+    trigger.value = event.currentTarget instanceof HTMLElement ? event.currentTarget : undefined;
+    menuRef.value?.show(event);
+};
+// The menu's rows as SandboxVerbs builds a card's: a hint, the danger ink and a held row only where the verb has them.
 const menuRow = (verb: SandboxMenuVerb): MenuItem => {
-    const row: MenuItem = { label: verb.label, icon: verb.icon, command: verb.run };
+    const row: MenuItem = { label: verb.label, icon: verb.icon, command: () => verb.run(trigger.value) };
     if (verb.danger === true) {
         row[`danger`] = true;
     }
     if (verb.hint !== undefined) {
         row[`hint`] = verb.hint;
+    }
+    if (verb.disabled === true) {
+        row.disabled = true;
     }
     return row;
 };
@@ -179,7 +188,7 @@ const menuItems = computed(() => menu.map(menuRow));
                         aria-haspopup="menu"
                         :aria-label="t(`ui.action.moreActions`)"
                         v-tooltip.top="t(`ui.action.moreActions`)"
-                        @click="menuRef?.show($event)"
+                        @click="openMenu"
                     >
                         <template #icon><Icon name="ellipsis" /></template>
                     </Button>

@@ -1,12 +1,14 @@
 <script setup lang="ts">
-import { Button, Icon, SandboxLogo } from "@intentic/ui";
+import { Button, Icon, SandboxLogo, type Tip } from "@intentic/ui";
 import type { IconName } from "@intentic/ui/icons";
 import { useT } from "@intentic/ui/i18n";
 import { computed } from "vue";
+import { RouterLink } from "vue-router";
+import { hereIn, page } from "../../../lib/routes/links";
 import AccessMapStrip from "./AccessMapStrip.vue";
 import type { AccountGraph, GraphMachine, GraphSandbox, Standing } from "./accountGraph";
 import { machineName, readWords, sandboxLine, tieHead, tierWord } from "./accessMapWords";
-import { tiesOf } from "./ties";
+import { placementSandbox, tiesOf } from "./ties";
 
 // THE ACCESS MAP AS A LIST: every sandbox the account reaches with what it is tied to, then every computer and server
 // with which sandboxes reach it. What a narrow window shows in place of the drawing, and what a reader who would rather
@@ -37,9 +39,20 @@ const MACHINE_ICONS = { computer: `desktop`, phone: `mobile`, browser: `browsers
 const facts = (sandbox: GraphSandbox): string =>
     [sandboxLine(sandbox), readWords(sandbox.read, sandbox.readAt, now)].filter((part) => part !== undefined && part !== ``).join(` · `);
 
-// One row per tie, in the order a reader asks about them (ties.ts); the account's way in is the section it sits in.
+// One row per tie, in the order a reader asks about them (ties.ts); the account's way in is the section it sits in. Where a
+// sandbox of the reader's own runs on a computer, the tie's words open Devices ▸ Placement in that sandbox.
+const placementOf = (sandboxId: string | undefined): string | undefined =>
+    sandboxId === undefined ? undefined : hereIn(sandboxId, page.devices({ query: { view: `placement` } }));
 const rowsOf = (id: string) =>
-    tiesOf(graph, id).map((tie) => ({ key: `${tie.verb}:${tie.edge.id}`, head: tieHead(graph, tie), tie, broken: tie.edge.answer === `revoked` }));
+    tiesOf(graph, id).map((tie) => ({
+        key: `${tie.verb}:${tie.edge.id}`,
+        head: tieHead(graph, tie),
+        tie,
+        broken: tie.edge.answer === `revoked`,
+        placement: placementOf(placementSandbox(graph, tie.edge)),
+    }));
+const HEAD = `w-56 max-w-full shrink-0 truncate text-sm`;
+const placementTip = computed((): Tip => ({ title: t(`settings.accessMap.placement`), note: t(`settings.accessMap.placementNote`) }));
 
 const fleetWords = (sandbox: GraphSandbox): string | undefined => {
     if (sandbox.fleet === undefined) {
@@ -83,7 +96,10 @@ const fleetWords = (sandbox: GraphSandbox): string | undefined => {
                     </p>
                     <ul v-if="rowsOf(sandbox.id).length > 0" class="flex flex-col gap-1 pl-8">
                         <li v-for="row in rowsOf(sandbox.id)" :key="row.key" class="flex min-w-0 flex-wrap items-center gap-x-4 gap-y-0.5">
-                            <span class="w-56 max-w-full shrink-0 truncate text-sm" :class="row.broken ? `text-muted line-through` : `text-content`">{{ row.head }}</span>
+                            <RouterLink v-if="row.placement" :to="row.placement" :class="[HEAD, `text-link hover:underline`]" v-tooltip.top="placementTip">{{
+                                row.head
+                            }}</RouterLink>
+                            <span v-else :class="[HEAD, row.broken ? `text-muted line-through` : `text-content`]">{{ row.head }}</span>
                             <AccessMapStrip :edge="row.tie.edge" :verb="row.tie.verb" />
                         </li>
                     </ul>
@@ -116,7 +132,10 @@ const fleetWords = (sandbox: GraphSandbox): string | undefined => {
                     </header>
                     <ul v-if="rowsOf(machine.id).length > 0" class="flex flex-col gap-1 pl-8">
                         <li v-for="row in rowsOf(machine.id)" :key="row.key" class="flex min-w-0 flex-wrap items-center gap-x-4 gap-y-0.5">
-                            <span class="w-56 max-w-full shrink-0 truncate text-sm text-content">{{ row.head }}</span>
+                            <RouterLink v-if="row.placement" :to="row.placement" :class="[HEAD, `text-link hover:underline`]" v-tooltip.top="placementTip">{{
+                                row.head
+                            }}</RouterLink>
+                            <span v-else :class="[HEAD, `text-content`]">{{ row.head }}</span>
                             <AccessMapStrip :edge="row.tie.edge" :verb="row.tie.verb" />
                         </li>
                     </ul>

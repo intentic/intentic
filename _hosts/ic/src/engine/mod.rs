@@ -10,7 +10,7 @@ pub mod choice;
 mod commands;
 mod compact;
 mod disk;
-mod disk_consumers;
+pub(crate) mod disk_consumers;
 pub mod host_disk;
 
 /// What a process that is not root may still write on the intentic engine's disk, when this PC's sandboxes run on it

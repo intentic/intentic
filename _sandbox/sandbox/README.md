@@ -1888,10 +1888,15 @@ flowchart LR
   `system/` is this container and its link to the platform: boot, resources and memory admission, TLS, listeners and
   the platform client. `sandboxes/` creates other sandboxes on the owner's account, removes them, and (2026-11-11, `sandboxes move`,
   `move-gate.ts`) moves one between two of the owner's computers: resolved from the readings held, refused when either
-  computer lacks `sandbox-move`, `sandbox-move-pq` (its `ic` speaks only the classical channel) or "Manage sandboxes", when they are one computer, or when it is this sandbox; then
+  computer lacks `sandbox-move`, `sandbox-move-pq` (its `ic` speaks only the classical channel) or "Manage sandboxes", when they are one computer, when it is already moving, or when it is this sandbox; then
   the source's read-only plan, the owner's card naming the size and the downtime, and the two machines' `ic` runs
-  copying it to each other end to end encrypted, this daemon carrying only their public keys between the flows and, when
-  they cannot dial each other, pumping their ciphertext through two `devices reach` tunnels (`move-relay.ts`); `links/` hands tasks to them and
+  (`move-run.ts`) copying it to each other end to end encrypted, this daemon carrying only their public keys between the flows and, when
+  they cannot dial each other, pumping their ciphertext through two `devices reach` tunnels (`move-relay.ts`). The editor's
+  Devices page reaches the same gate and run through `sandboxMoves.plan`/`start` (2026-12-09, `editor-move.ts`,
+  maintainer-floored like `system.manageDeviceSandbox`): no card, since the press is the consent; a plan answering
+  warm/base/self and an offline estimate, a refusal naming the computer's switch or update that fixes it; `whenIdle`
+  passed only between two `sandbox-move-warm` computers; and it may move this very sandbox, direct only (the relay stops
+  with it), saying `handover` before the source stops it. `links/` hands tasks to them and
   takes tasks from them over owner-made links (docs/architecture/links.md); `hosts/` holds the owner's own computers,
   desktop sync included.
 - Each subsystem declares its part of `Services` beside its code (`auth/auth-slice.ts`,

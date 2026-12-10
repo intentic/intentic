@@ -8488,7 +8488,10 @@
             "live": "Actifs",
             "attention": "À vérifier",
             "offline": "Hors ligne",
-            "noneAtState": "Aucun appareil n'est {state} pour le moment."
+            "noneAtState": "Aucun appareil n'est {state} pour le moment.",
+            "computers": "Ordinateurs",
+            "placement": "Répartition",
+            "showAs": "Afficher les appareils en"
         },
         "phoneRows": {
             "phones": "Téléphones",
@@ -9424,7 +9427,144 @@
             "sharedDetail": "S'exécute sur la machine d'une autre personne, partagée avec vous",
             "sharedLabel": "La machine de quelqu'un d'autre",
             "thisComputerDetail": "S'exécute sur cet ordinateur",
-            "thisComputerLabel": "Cet ordinateur"
+            "thisComputerLabel": "Cet ordinateur",
+            "blocked": {
+                "offline": "hors ligne",
+                "notConnected": "non connecté",
+                "manageOff": "« Gérer les sandboxes » est désactivé",
+                "unlisted": "n'a pas listé ses sandboxes",
+                "agentOld": "son agent est trop ancien pour déplacer des sandboxes"
+            },
+            "fact": {
+                "memory": "mémoire",
+                "disk": "disque",
+                "gpu": "GPU"
+            },
+            "verdict": {
+                "fits": "Ça tient",
+                "same": "Même ordinateur",
+                "cannot": "Impossible · {why}",
+                "needsGpu": "il faut un GPU",
+                "memoryShort": "il manque {size} de mémoire",
+                "diskShort": "pas assez de disque, il manque {size}",
+                "tight": "Ça tient, de justesse · {left}",
+                "memoryLeft": "{size} de mémoire restante",
+                "diskLeft": "{size} de disque restant",
+                "unreported": "Ça tient sans doute · {what} non communiqué"
+            },
+            "hint": {
+                "gpu": "Demande un GPU · {to} en a un",
+                "night": "S'arrête pendant la veille de cet ordinateur · {to} reste allumé",
+                "nightColumn": "Ses sandboxes s'arrêtent pendant sa veille · {to} reste allumé"
+            },
+            "plan": {
+                "stopped": "Elle est arrêtée, donc rien ne se coupe pendant la copie de {size}.",
+                "base": "Seul ce qui a changé depuis son départ traverse, puis elle se coupe pour les derniers changements.",
+                "baseFor": "Seul ce qui a changé depuis son départ traverse, puis elle est hors ligne environ {offline}.",
+                "warm": "Elle continue de tourner pendant la copie de {size}, puis se coupe pour les derniers changements.",
+                "warmFor": "Elle continue de tourner pendant la copie de {size}, puis elle est hors ligne environ {offline}.",
+                "cold": "Elle est hors ligne pendant toute la copie de {size}.",
+                "coldFor": "Elle est hors ligne pendant toute la copie de {size}, environ {offline}.",
+                "self": "Vous êtes dedans : cette page se reconnecte toute seule.",
+                "net": "{from} garde une copie arrêtée pendant {days} jour, vous pouvez donc la ramener. | {from} garde une copie arrêtée pendant {days} jours, vous pouvez donc la ramener."
+            },
+            "step": {
+                "plan": "Lecture de ce qu'il faut copier",
+                "connected": "Connecté à {to}",
+                "checking": "{to} vérifie qu'il peut l'accueillir",
+                "pulling": "{to} télécharge son image",
+                "building": "{to} construit son image",
+                "warm": "Copie pendant qu'elle tourne",
+                "waitingIdle": "Attente de la fin de ses tours",
+                "stopping": "Arrêt en cours",
+                "sending": "Copie du reste",
+                "verdict": "{to} vérifie la copie",
+                "starting": "Démarrage sur {to}",
+                "waitingTunnel": "Attente de la réponse de son adresse",
+                "moved": "Déplacée sur {to}",
+                "handover": "Passage de relais : cette page se reconnecte toute seule",
+                "copying": "Copie vers {to}"
+            },
+            "phase": {
+                "offline": "Hors ligne",
+                "running": "Tourne encore"
+            },
+            "ofBytes": "{done} sur {total}",
+            "doing": "Déplacement de {name} vers {to}",
+            "what": "Déplacement de {name} de {from} vers {to}",
+            "lost": "Le contact avec le déplacement s'est perdu avant qu'il dise comment il a fini. La prochaine lecture de vos appareils montre où se trouve la sandbox.",
+            "planFailed": "Impossible de lire ce que le déplacement demande.",
+            "failed": "Impossible de déplacer {name}",
+            "moved": "{name} déplacée sur {to}",
+            "usedOf": "{used} sur {total}",
+            "notReported": "non communiqué",
+            "ofTotal": "sur {total}",
+            "starting": "Début du déplacement vers {to}",
+            "toward": "Vers {to}",
+            "phaseToward": "{phase} · vers {to}",
+            "dismiss": "Masquer",
+            "comingBack": "Revient sur {to}",
+            "moveName": "Déplacer {name} vers…",
+            "nowhere": "Aucun autre ordinateur ne peut accueillir de sandbox.",
+            "whenIdle": "Au repos",
+            "whenIdleHint": "L'arrête dès qu'aucun tour n'est en cours",
+            "whenIdleCold": "Il faut un agent plus récent sur les deux ordinateurs",
+            "now": "Maintenant",
+            "fix": {
+                "manage": "Activer « Gérer les sandboxes » sur {name}",
+                "update": "Mettre à jour l'agent de {name}",
+                "link": "Ouvrir {name}"
+            },
+            "title": "Déplacer {name} de {from} vers {to}",
+            "reading": "Lecture de ce que le déplacement demande…",
+            "whenToStop": "Quand elle s'arrête",
+            "cancel": "Annuler",
+            "moveIt": "Déplacer",
+            "stopped": "Arrêtée",
+            "memoryUnreported": "mémoire non communiquée",
+            "memory": "{size} de mémoire",
+            "memoryUpTo": "jusqu'à {size} de mémoire",
+            "diskUnreported": "disque non communiqué",
+            "disk": "{size} sur le disque",
+            "here": "Vous êtes ici",
+            "gpu": "GPU",
+            "moveTo": "Déplacer vers…",
+            "moveBack": "Ramener sur {to}",
+            "alwaysOn": "Toujours allumé",
+            "sleeps": "Se met en veille la nuit",
+            "memoryLabel": "Mémoire",
+            "diskLabel": "Disque",
+            "runners": "et {count} runner | et {count} runners",
+            "offline": "hors ligne",
+            "offlineSeen": "hors ligne, {seen}",
+            "cantTake": "ne peut pas accueillir de sandbox : {why}",
+            "open": "Ouvrir",
+            "turnOn": "L'activer",
+            "update": "Le mettre à jour",
+            "noColumns": "Aucun de vos ordinateurs ne peut encore accueillir de sandbox.",
+            "empty": "Aucune sandbox ici.",
+            "elsewhere": "Ordinateurs qui ne peuvent pas accueillir de sandbox",
+            "offer": {
+                "from": "Impossible de la déplacer depuis {name} : {why}",
+                "moving": "En route vers {to}",
+                "nowhere": "Aucun autre ordinateur ne peut la prendre pour l'instant"
+            },
+            "handover": {
+                "warmed": "Copiée pendant qu'elle tournait",
+                "warmedSize": "{size} copiés pendant qu'elle tournait",
+                "sendChanges": "Envoi de ce qui a changé depuis",
+                "sendAll": "Copie complète en cours",
+                "sendAllSize": "Copie de {size}",
+                "checking": "De retour · lecture de l'endroit où elle tourne",
+                "landed": "{name} tourne maintenant sur {on}",
+                "returned": "{name} est de retour sur {from}",
+                "returnedDetail": "Le déplacement vers {to} n'a pas abouti.",
+                "title": "Déplacement vers {to}",
+                "reconnects": "Cette page se reconnecte d'elle-même.",
+                "steps": "Les étapes du déplacement",
+                "route": "De {from} vers {to}"
+            },
+            "runsOnMove": "Déplacer vers un autre ordinateur"
         },
         "planLimitsPanel": {
             "account": "Compte",
@@ -14379,7 +14519,9 @@
                 "title": "Tout ce que votre compte atteint",
                 "point": "Pointez un élément pour mettre ses liens en évidence",
                 "sample": "Une carte d'exemple"
-            }
+            },
+            "placement": "Appareils ▸ Emplacement",
+            "placementNote": "La déplacer vers un autre ordinateur"
         },
         "explainers": {
             "about": "À propos : {name}"

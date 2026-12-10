@@ -7,7 +7,7 @@ import { useTier } from "../../client/sandbox/useTier";
 import { extensionsLoaded } from "../../extension-host/loader";
 import { runBadgeOf } from "../../features/run/runBadge";
 import { useRunLanes } from "../../features/run/useRunLanes";
-import { devicesWorking } from "../../features/sandbox/devices/runners/deviceWork";
+import { devicesWorking } from "../../models/sandbox/devices/deviceWork";
 import { pushBadge } from "../../features/workspace/push/pushBadge";
 import { here, page } from "../../lib/routes/links";
 import { usePushFlow } from "../../models/changes/usePushFlow";
@@ -104,7 +104,7 @@ function useWorkspaceBadge(): ComputedRef<ViewBadge | undefined> {
 // THE MACHINES THIS SANDBOX REACHES, tiled like Devices in a local window (the same glyph, name and corners):
 // a place to go, the count of ports another of your sandboxes took, and the turning mark while one of them is being
 // worked on. A signal tile (registry.ts): kept by a pin, and on the rail by itself while it badges, since an agent
-// update outlives the page that pressed it by a minute or more (devices/runners/deviceWork.ts).
+// update outlives the page that pressed it by a minute or more (models/sandbox/devices/deviceWork.ts).
 function useDevicesTile(): ComputedRef<SectionTile> {
     const t = useT();
     const { heldPorts } = useSyncHealth();

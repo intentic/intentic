@@ -53,6 +53,7 @@ pub mod takeover;
 pub mod target_probe;
 pub mod tidy;
 pub mod trash;
+pub mod usage;
 pub mod versions;
 
 use crate::docker;

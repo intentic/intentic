@@ -18,7 +18,7 @@ import { DELETED_PATH } from "../../../../lib/routes/home";
 import { sandboxIdFromToken } from "../../../../models/sandbox/sandboxIdFromToken";
 import { useNotifications } from "../../../../workbench/notifications/notifications";
 import { dismissOperation, useOperation } from "../../../../workbench/operations/operations";
-import { beginDeviceWork } from "../../devices/runners/deviceWork";
+import { beginDeviceWork } from "../../../../models/sandbox/devices/deviceWork";
 import type { MachineDoor } from "../../live/sandboxDoors";
 import {
     enterStep,

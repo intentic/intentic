@@ -80,6 +80,8 @@ export interface RunOptions<T, F extends OperationFailure, P = string> extends E
     readonly done?: (value: T) => string | undefined;
     /** No receipt: for work whose end shows itself where the reader is anyway (a list row, the chat). */
     readonly quiet?: boolean;
+    /** No receipt for this outcome: the work went on somewhere that tells its own end (a move of the page's own sandbox). */
+    readonly quietWhen?: (value: T) => boolean;
     /**
      * Kept until put away by hand, even once read: for an answer that can never be asked for again (a minted token,
      * recovery codes, a link to pass on), which a reader who looked away to fetch a password manager must still find.
@@ -241,6 +243,9 @@ const announce = <T, F extends OperationFailure, P>(entry: Entry, options: RunOp
         return;
     }
     const value = entry.value as T;
+    if (options.quietWhen?.(value) === true) {
+        return;
+    }
     const said = typeof value === `string` && value !== `` ? value : undefined;
     const title = options.done?.(value);
     useNotifications().report({

@@ -242,6 +242,15 @@ pub struct Moved {
     pub remove_after: u64,
     #[serde(default)]
     pub removed: bool,
+    /// (2026-12-09) A device move's own (sandbox/device_move): the move that left this copy, which a move back matches
+    /// against the arrival the other computer kept of it; the owner's name for the sandbox; and what its volumes held,
+    /// for `ic sandbox moved`. Absent on an engine move's entry and on one from before.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub move_id: Option<String>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub name: Option<String>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub bytes: Option<u64>,
 }
 
 pub(crate) fn load_journal() -> Journal {
@@ -546,6 +555,9 @@ fn record_finished(journal: &mut Journal, carried: &[Carried], from: Kind, to: K
             images: carry.committed.clone(),
             remove_after,
             removed: false,
+            move_id: None,
+            name: None,
+            bytes: None,
         });
     }
 }
@@ -3481,6 +3493,9 @@ mod tests {
             images: Vec::new(),
             remove_after,
             removed: false,
+            move_id: None,
+            name: None,
+            bytes: None,
         }
     }
 

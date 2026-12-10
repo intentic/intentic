@@ -19,7 +19,7 @@ import {
 import { serviceOperationKey } from "../../../../models/sandbox/devices/remote/remoteService";
 import { useOperation } from "../../../../workbench/operations/operations";
 import AgentRunStrip from "../health/AgentRunStrip.vue";
-import { agentRunLive } from "../runners/agentRun";
+import { agentRunLive } from "../../../../models/sandbox/devices/agentRun";
 import type { DeviceOps } from "../runners/deviceOps";
 import ReachExplainer from "./ReachExplainer.vue";
 import ReachStateMark from "./ReachStateMark.vue";

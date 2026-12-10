@@ -4,7 +4,8 @@ import type { DeviceFacts } from "@intentic/sandbox-contract/schemas/hosts";
 import type { CliAnswer } from "../http/cli-answer.js";
 import { waitFor } from "@intentic/testing/bun";
 import { z } from "zod";
-import { approveMove, type MoveAsk, type MoveGateDeps, type MoveProgress, progressOf, type RelayEnd, runMove } from "./move-gate.js";
+import { approveMove, createMoveLedger, type MoveAsk, type MoveCardDeps, type RelayEnd } from "./move-gate.js";
+import { moveCliAnswer, type MoveProgress, progressOf, runMove as runOutcome } from "./move-run.js";
 import { parkedCards } from "../conversations/actor/parked-cards.js";
 import { createHeldCards } from "../guard/held-cards.js";
 import { memoryFleet } from "../conversations/registry/agents-registry.testing.js";
@@ -46,14 +47,17 @@ const Z440 = device("z440");
 
 type Flows = Record<string, (flow: DeviceSandboxFlow) => DeviceFlowLine[]>;
 
+// The CLI's answer for a move run to its end, as `sandboxes move` prints it.
+const runMove = async (...args: Parameters<typeof runOutcome>): Promise<CliAnswer> => moveCliAnswer(await runOutcome(...args));
+
 // Each op answers with its scripted lines; `move-in` and the relay are recorded so the hand-offs can be asserted.
-const fake = (over: Partial<MoveGateDeps> = {}, flows: Flows = {}) => {
+const fake = (over: Partial<MoveCardDeps> = {}, flows: Flows = {}) => {
     const frames: AgentEvent[] = [];
     const sent: { readonly id: string; readonly flow: DeviceSandboxFlow }[] = [];
     const relays: [RelayEnd, RelayEnd][] = [];
     const closed: number[] = [];
     const turn = Promise.withResolvers<void>();
-    const deps: MoveGateDeps = {
+    const deps: MoveCardDeps = {
         cards,
         liveRun: (conversationId) => ({ conversationId: conversationId ?? "sole-conv", push: (event) => frames.push(event) }),
         observe: () => {},
@@ -63,6 +67,7 @@ const fake = (over: Partial<MoveGateDeps> = {}, flows: Flows = {}) => {
         manages: async () => true,
         selfSlug: () => "sandbox-aaaaaaaaaaaa",
         moveId: () => "0123456789abcdef",
+        ledger: createMoveLedger(),
         async *runFlow(id, flow) {
             sent.push({ id, flow });
             const key = flow.op === "move-out" ? `move-out:${flow.move?.stage}` : flow.op;
@@ -117,9 +122,10 @@ describe("refusals before anything moves", () => {
     });
 
     it("refuses to move the sandbox it runs in, and says where to run it from", async () => {
-        const { deps } = fake({ selfSlug: () => "sandbox-850b3ad46a90" });
+        const { deps, sent } = fake({ selfSlug: () => "sandbox-850b3ad46a90" });
         const refused = refusalOf(await approveMove(deps, ask()));
         expect(refused.type).toBe("self");
+        expect(sent).toEqual([]);
         expect(refused.message).toContain("from another of the owner's sandboxes");
     });
 
@@ -163,6 +169,16 @@ describe("refusals before anything moves", () => {
         expect(refused.message).toContain("capabilities request z440 --set sandboxes=on");
     });
 
+    it("refuses a sandbox already moving, before any plan or card", async () => {
+        const { deps, sent, frames } = fake();
+        deps.ledger.claim({ slug: "sandbox-850b3ad46a90", label: "translations", source: "rog", target: "omen" });
+        const refused = refusalOf(await approveMove(deps, ask()));
+        expect(refused).toMatchObject({ status: 409, type: "busy" });
+        expect(refused.message).toContain(`"translations" is already moving from rog to omen`);
+        expect(sent).toEqual([]);
+        expect(frames).toEqual([]);
+    });
+
     it("answers the source's own failure to plan, before any card", async () => {
         const { deps, frames } = fake({}, { "move-out:plan": () => [{ kind: "error", message: "docker is not running" }] });
         const refused = refusalOf(await approveMove(deps, ask()));
@@ -187,6 +203,16 @@ describe("the owner's card", () => {
             plan: PLAN,
         });
         expect(sent.map(({ id, flow }) => [id, flow.op, flow.move?.stage])).toEqual([["rog", "move-out", "plan"]]);
+    });
+
+    it("says the sandbox keeps running through most of the copy when both computers move warm", async () => {
+        const warm = facts(["sandbox-move", "sandbox-move-pq", "sandbox-move-warm"]);
+        const { deps, frames } = fake({ devices: async () => [{ ...ROG, facts: warm }, { ...Z440, facts: warm }] }, planned);
+        const approved = approveMove(deps, ask());
+        const text = await answerCard(frames, "Move it");
+        expect(text).toContain("keeps running while its files copy");
+        expect(text).not.toContain("offline for the whole copy");
+        await approved;
     });
 
     it("moves nothing on a no", async () => {

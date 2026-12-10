@@ -12,11 +12,18 @@ use crate::logfile::intentic_home;
 use crate::sandbox::now_ms;
 use crate::util::{bail, Fail, Result};
 
+pub mod arrival;
 #[cfg(all(test, unix))]
 mod channel_tests;
+pub mod delta;
+pub mod idle;
 mod into;
 mod out;
+mod receive;
 pub mod stream;
+mod warm;
+#[cfg(all(test, unix))]
+mod warm_tests;
 pub mod wire;
 
 pub use into::{run as move_in, InArgs};
@@ -47,6 +54,28 @@ source starts its sandbox again. Each run is detached from the agent that starte
 heartbeat; a run that died (a reboot mid-copy) is undone by the next `ic sandbox move-*` or `ic sandbox tidy` once its
 heartbeat is stale. The one state that is never undone blindly is a source that sent everything and never heard back:
 the target may be up, so it stays stopped and says so (`ic sandbox start` brings it back). */
+
+/* THE WARM MOVE (2026-12-09, `sandbox-move-warm`). Stopped for the whole copy, a sandbox of 40 GB was offline for most of
+an hour, and the owner wants to drag one between computers without a second thought. So when both ics speak it (the
+target's ready Ack says `warm`, and the source's first manifest says it is going warm: an older peer on either side
+never sees anything new and gets the cold move above, unchanged), the source copies while the sandbox still runs:
+
+  warm      a look at each volume (delta.rs: one `find`, sorted), then exactly the paths it listed, through tar, into a
+            new volume on the target; `waiting-idle` then holds, with `--when-idle`, until the sandbox's heartbeat says
+            no turn runs (idle.rs), sending what changed every ten minutes so the last pass stays small
+  stopping  the sandbox stops here, and only here
+  sending   the final manifest, the keys, and per volume a look under stop: what it removed since the last look, then
+            what it added or changed, then its manifest, which the target checks its whole volume against (its own look,
+            through the same delta.rs); the verdict as before
+
+A failure before the stop leaves the sandbox running (the source tells the target why, and the target removes what it
+made); after it, the same undo as a cold move. The target keeps the look it checked each volume by as its ARRIVAL
+(arrival.rs): it describes, ctime for ctime, the volumes as they arrived, which are exactly what the computer they came
+from keeps as its `.moved` copy. So when the sandbox moves BACK while that copy is kept, the target offers it (`base`,
+with the move that left it) and the source, holding the arrival of that very move, takes its arrival as the first
+look's "before": only what changed since it arrived crosses, the target applying it onto its own kept volumes. The kept
+copy is then the sandbox's own (its `.moved` containers removed, its journal entry closed so cleanup never reaches the
+volumes); a move that fails after taking it removes it, as a cold move back always did before it started. */
 
 /// The plan's and the manifest's format.
 pub const VERSION: u32 = 1;
@@ -126,6 +155,22 @@ pub struct Manifest {
     /// The channel record's text (record.rs `serialize`).
     #[serde(default)]
     pub record: Option<String>,
+    /// (2026-12-09) Present on a warm move only: the source goes warm (the first manifest, sent while it runs), or
+    /// this is the manifest under stop (`final`). An older target never reads it: it never offered the warm move.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub warm: Option<Warm>,
+}
+
+/// What a warm move's manifest says beyond a cold one's.
+#[derive(Serialize, Deserialize, Clone, Debug, Default, PartialEq, Eq)]
+#[serde(rename_all = "camelCase")]
+pub struct Warm {
+    /// The manifest of the sandbox under stop: every volume's last section is checked against it.
+    #[serde(default, rename = "final")]
+    pub last: bool,
+    /// The volumes the source sends only the changes of, onto the copy the target kept (its offered `base`).
+    #[serde(default)]
+    pub base: Vec<String>,
 }
 
 /// Whether the plan the target prepared from still describes what arrived. Pure.
@@ -249,7 +294,7 @@ pub struct Attempt {
     /// Source: everything was sent and the verdict never came; never undone blindly.
     #[serde(default)]
     pub awaiting_verdict: bool,
-    /// Target: what this move made, removed by its undo.
+    /// Target: what this move made, removed by its undo (a kept copy it took as its base among them).
     #[serde(default)]
     pub volumes: Vec<String>,
     #[serde(default)]
@@ -388,6 +433,7 @@ pub fn remove_made(attempt: &Attempt, on: &Target) {
 /// Settle the moves on this machine whose runs died: what `ic sandbox tidy` and every `move-*` start run.
 pub fn recover() {
     let now = now_ms();
+    arrival::prune(now);
     for attempt in load().attempts {
         match leftover(&attempt, now) {
             Leftover::Alive => continue,
@@ -417,6 +463,77 @@ pub fn recover() {
         }
         finish(&attempt.move_id);
     }
+}
+
+/* ——— What this computer keeps of sandboxes that moved away (`ic sandbox moved --json`). ——— */
+
+/// The copies a device move away left here and still keeps, as the contract's MovedAwaySchema: the slug, the owner's
+/// name for it, the computer it went to, when it moved, until when the copy is kept, and what its volumes held. Only
+/// device moves' (an engine move's copies are this computer's own sandboxes on another engine), only within their days,
+/// and only while one of their volumes is still here. Newest first. Pure over the journal.
+pub fn moved_away(journal: &moves::Journal, now: u64, volume_here: impl Fn(&str) -> bool) -> Vec<Value> {
+    let mut kept: Vec<&moves::Moved> = journal
+        .moved
+        .iter()
+        .filter(|moved| {
+            !moved.removed
+                && moved.from == moves::DEVICE_FROM
+                && moved.remove_after > now
+                && moved.volumes.iter().any(|volume| volume_here(volume))
+        })
+        .collect();
+    kept.sort_by_key(|moved| std::cmp::Reverse(moved.at));
+    kept.into_iter()
+        .map(|moved| {
+            let mut row = json!({ "slug": moved.slug, "movedAt": moved.at, "keepUntil": moved.remove_after });
+            if let Some(name) = moved.name.as_deref().filter(|name| !name.is_empty()) {
+                row["name"] = json!(name);
+            }
+            if !moved.to.is_empty() {
+                row["to"] = json!(moved.to);
+            }
+            if let Some(bytes) = moved.bytes {
+                row["diskBytes"] = json!(bytes);
+            }
+            row
+        })
+        .collect()
+}
+
+/// `ic sandbox moved [--json]`: the copies above, as one line of JSON (`{"movedAway":[…]}`) or one line each.
+pub fn list_moved_away(as_json: bool) -> Result<()> {
+    docker::require_daemon()?;
+    let here: std::collections::HashSet<String> = docker::capture_on(
+        &here_target(),
+        &["volume", "ls", "--format", "{{.Name}}"],
+        docker::READ_LIMIT,
+    )
+    .ok()
+    .filter(|ran| ran.code == Some(0))
+    .map(|ran| ran.stdout.lines().map(str::to_string).collect())
+    .unwrap_or_default();
+    let rows = moved_away(&moves::load_journal(), now_ms(), |volume| here.contains(volume));
+    if as_json {
+        // allow(terminal-output): the --json answer, one line the machine agent reads.
+        println!("{}", json!({ "movedAway": rows }));
+        return Ok(());
+    }
+    for row in &rows {
+        let days = row["keepUntil"]
+            .as_u64()
+            .unwrap_or(0)
+            .saturating_sub(now_ms())
+            / moves::DAY_MS;
+        // allow(terminal-output): the plain answer, one copy a line.
+        println!(
+            "{} → {} (kept {} more day{})",
+            row["name"].as_str().or(row["slug"].as_str()).unwrap_or_default(),
+            row["to"].as_str().unwrap_or("another computer"),
+            days,
+            if days == 1 { "" } else { "s" }
+        );
+    }
+    Ok(())
 }
 
 /// Where the source's public key waits for the target's run (`move-in --peer`).
@@ -558,6 +675,73 @@ mod tests {
         let mut other = plan();
         other.volumes[0].bytes = 99;
         assert_eq!(same_sandbox(&plan(), &other), None);
+    }
+
+    #[test]
+    fn the_copies_kept_after_moving_away_are_listed_newest_first_within_their_days() {
+        let moved = |slug: &str, at: u64, from: &str| moves::Moved {
+            slug: slug.into(),
+            from: from.into(),
+            to: "z440".into(),
+            at,
+            containers: vec![format!("intentic-sandbox-{slug}.moved")],
+            volumes: vec![format!("intentic-work-{slug}")],
+            images: Vec::new(),
+            remove_after: at + 1000,
+            removed: false,
+            move_id: Some(format!("m-{slug}")),
+            name: Some(format!("{slug} name")),
+            bytes: Some(42),
+        };
+        let mut gone = moved("gone", 300, moves::DEVICE_FROM);
+        gone.removed = true;
+        let mut older = moved("older", 50, moves::DEVICE_FROM);
+        older.name = None;
+        older.bytes = None;
+        older.to = String::new();
+        let journal = moves::Journal {
+            moved: vec![
+                older,
+                moved("translations", 200, moves::DEVICE_FROM),
+                gone,
+                // An engine move's copy is this computer's own sandbox on another engine, not one that moved away.
+                moved("engine", 250, "dockerDesktop"),
+                // Past its days.
+                moved("expired", 0, moves::DEVICE_FROM),
+                // Its volume removed by hand.
+                moved("vanished", 220, moves::DEVICE_FROM),
+            ],
+            ..moves::Journal::default()
+        };
+        let rows = moved_away(&journal, 1001, |volume| volume != "intentic-work-vanished");
+        assert_eq!(
+            rows,
+            vec![
+                json!({ "slug": "translations", "name": "translations name", "to": "z440", "movedAt": 200, "keepUntil": 1200, "diskBytes": 42 }),
+                json!({ "slug": "older", "movedAt": 50, "keepUntil": 1050 }),
+            ]
+        );
+    }
+
+    #[test]
+    fn a_warm_manifest_says_so_and_a_cold_one_reads_as_before() {
+        let manifest = Manifest {
+            v: VERSION,
+            move_id: "m".into(),
+            plan: plan(),
+            inspect: json!({}),
+            record: None,
+            warm: Some(Warm {
+                last: true,
+                base: vec!["intentic-work-sandbox-1".into()],
+            }),
+        };
+        let text = serde_json::to_string(&manifest).unwrap();
+        assert!(text.contains(r#""warm":{"final":true,"base":["intentic-work-sandbox-1"]}"#), "{text}");
+        let cold = Manifest { warm: None, ..manifest };
+        let text = serde_json::to_string(&cold).unwrap();
+        assert!(!text.contains("warm"), "a cold manifest is what an older target reads: {text}");
+        assert_eq!(serde_json::from_str::<Manifest>(&text).unwrap().warm, None);
     }
 
     #[test]

@@ -63,6 +63,17 @@ it(`marks a call on its machine and its sandboxes until it ends, and nowhere els
     expect(devicesWorking()).toBeUndefined();
 });
 
+// A move works on two computers at once: both cards turn and hold their buttons, and the rail counts one press.
+it(`turns every machine a press also works on, and counts it once`, () => {
+    const end = beginDeviceWork({ machine: `rog`, alsoOn: [`omen`], sandboxes: [`work`], doing: `Moving work to omen`, what: `Moving work from rog to omen` });
+    expect(machineWork(`omen`)).toBe(`Moving work to omen`);
+    expect(sandboxesWorking(`omen`)).toEqual([`work`]);
+    expect(machineCalling(`omen`)).toBe(true);
+    expect(devicesWorking()).toBe(`Moving work from rog to omen`);
+    end();
+    expect(machineCalling(`omen`)).toBe(false);
+});
+
 it(`counts rather than lists once more than one thing runs`, () => {
     const first = beginDeviceWork({ machine: `rog`, doing: `Pausing file syncing`, what: `Pausing file syncing on rog` });
     const second = beginDeviceWork({ machine: `omen`, doing: `Stopping work`, what: `Stopping work on omen` });

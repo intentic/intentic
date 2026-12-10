@@ -45,6 +45,7 @@ import { wslMemoryFacts } from "../../environments/wsl-memory-watch.js";
 import { describeCuaDriver } from "../../cua-driver/cua-driver-describe.js";
 import { adminReadiness, adminRunsLines } from "./admin/admin-ready.js";
 import { calling } from "../indicator.js";
+import { engineDisk, engineFacts, engineGpus, engineRoomLines, FACTS_HELD_MS } from "./engine/engine-facts.js";
 
 // What this device IS: without it an agent guesses (apt-get on Fedora, bash on Windows, paths outside its own
 // boundary) and reports the refusal as a bug. Sent unprompted in the hello frame and on the sandbox's
@@ -53,8 +54,7 @@ import { calling } from "../indicator.js";
 // (2026-11-24) The facts are asked at every hello and every two minutes on every link, and each ask was a PowerShell
 // (0.34 s of CPU on rog), a `docker info`, a `wsl.exe` and an `ic --version`. What they read changes with an OS update
 // (which restarts the agent), a resized engine or a distro added: the OS name is kept for the process, a caption Windows
-// did not give is asked again, and the engine and the distros are kept FACTS_HELD_MS.
-const FACTS_HELD_MS = 5 * 60_000;
+// did not give is asked again, and the engine (engine/engine-facts.ts) and the distros are kept FACTS_HELD_MS.
 
 const readOsName = async (): Promise<{ readonly name: string; readonly sure: boolean }> => {
     if (platform() === "win32") {
@@ -85,20 +85,6 @@ const osName = async (): Promise<string> => {
     }
     return name;
 };
-
-// How big the Docker engine is, the ceiling every sandbox is bounded by (the WSL guest, the Desktop VM, or the
-// host). Read via `docker info` since on two of the three platforms that's a different computer from this
-// one's own /proc. Bounded by a short timeout; absent, never guessed.
-const readEngineFacts = async (): Promise<DeviceFacts["engine"]> => {
-    const { stdout } = await execBounded("docker", ["info", "--format", "{{.MemTotal}} {{.NCPU}}"], { timeoutMs: 5_000 }).catch(() => ({
-        stdout: "",
-    }));
-    const [memoryBytes, cpus] = stdout.trim().split(/\s+/).map(Number);
-    return memoryBytes !== undefined && cpus !== undefined && memoryBytes > 0 && cpus > 0 ? { memoryBytes, cpus } : undefined;
-};
-
-const engineReading = sharedReading(readEngineFacts, { heldMs: FACTS_HELD_MS, dropOnIcChange: false });
-const engineFacts = async (): Promise<DeviceFacts["engine"]> => await engineReading.get();
 
 // Windows only: the distros `run_command`'s `in: "wsl:<name>"` can reach; absent, never guessed, where the listing fails.
 const distrosReading = sharedReading(
@@ -153,9 +139,11 @@ const adminRunsFor = async (sandboxUrl: string | undefined, log: (message: strin
 // `log` hears a failed read of the power settings, once until one works again (power/host-power.ts). `sandboxUrl` is the
 // link's, whose key an administrator run must be signed with (admin/admin-ready.ts).
 export const hostFacts = async (scopes: DeviceScopes, log: (message: string) => void = () => undefined, sandboxUrl?: string): Promise<DeviceFacts> => {
-    const [os, engine, wsl, distros, stamped, features, upkeep, ic, intenticOs, keyring, settings, reachSupported, adminRuns] = await Promise.all([
+    const [os, engine, disk, gpus, wsl, distros, stamped, features, upkeep, ic, intenticOs, keyring, settings, reachSupported, adminRuns] = await Promise.all([
         osName(),
         engineFacts(),
+        engineDisk(),
+        engineGpus(),
         wslEnvironment(),
         wslDistros(),
         readLinkStates(),
@@ -210,6 +198,14 @@ export const hostFacts = async (scopes: DeviceScopes, log: (message: string) => 
             ...(platform() === "linux" ? [DEVICE_FEATURE_CI_RUNNERS] : []),
         ],
     };
+    // (2026-12-09) The engine's disk and the GPUs it can hand a container, for the placement board's "does it fit"
+    // (engine/engine-facts.ts says which environment of a computer reads which).
+    if (disk !== undefined) {
+        facts.disk = disk;
+    }
+    if (gpus !== undefined) {
+        facts.gpus = gpus;
+    }
     // Why that list is short, when the ic under it could not be brought up to date.
     if (stale !== undefined) {
         facts.icOutOfDate = stale;
@@ -374,6 +370,7 @@ export const describeText = async (scopes: DeviceScopes): Promise<string> => {
                 : [
                       `Docker engine: ${(facts.engine.memoryBytes / 1024 ** 3).toFixed(1)} GiB of memory, ${facts.engine.cpus} CPUs (all a sandbox can use: a CPU cap stops at the cores, and a memory cap past the memory is no cap)`,
                   ]),
+            ...engineRoomLines(facts),
         ].join("\n") + session
     );
 };

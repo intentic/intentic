@@ -47,6 +47,7 @@ import { runnersContract } from "./contracts/runners.contract.js";
 import { rolesContract } from "./contracts/roles.contract.js";
 import { runsContract } from "./contracts/runs.contract.js";
 import { safetyContract } from "./contracts/safety.contract.js";
+import { sandboxMovesContract } from "./contracts/sandbox-moves.contract.js";
 import { sealContract } from "./contracts/seal.contract.js";
 import { secretsContract } from "./contracts/secrets.contract.js";
 import { servicesContract } from "./contracts/services.contract.js";
@@ -112,6 +113,7 @@ export const sandboxContract: {
     runners: typeof runnersContract;
     runs: typeof runsContract;
     safety: typeof safetyContract;
+    sandboxMoves: typeof sandboxMovesContract;
     seal: typeof sealContract;
     secrets: typeof secretsContract;
     services: typeof servicesContract;
@@ -171,6 +173,7 @@ export const sandboxContract: {
     runners: runnersContract,
     runs: runsContract,
     safety: safetyContract,
+    sandboxMoves: sandboxMovesContract,
     seal: sealContract,
     secrets: secretsContract,
     services: servicesContract,

@@ -1,4 +1,4 @@
-import { type AccountGraph, type GraphEdge, YOU_ID } from "./accountGraph";
+import { type AccountGraph, type GraphEdge, type GraphSandbox, YOU_ID } from "./accountGraph";
 
 // ONE THING'S TIES, IN THE ORDER A READER ASKS ABOUT THEM: for a sandbox, what its agents reach out to, then who reaches
 // in, then where it runs; for a computer or a server, which sandboxes reach it, then which run on it; for the account,
@@ -62,3 +62,26 @@ export const tiesOf = (graph: AccountGraph, id: string): Tie[] => {
     }
     return ties.sort((a, b) => ORDER.indexOf(a.verb) - ORDER.indexOf(b.verb));
 };
+
+// WHERE A SANDBOX RUNS, AS A WAY TO MOVE IT (2026-12-10). A `runs` tie onto one of the owner's computers opens Devices ▸
+// Placement, where the sandbox can be carried to another; the map itself stays read-only. Only for a sandbox of the
+// reader's own on a computer (a cloud sandbox moves nowhere from there, and someone else's is not the reader's to move),
+// and in that sandbox, since its Devices view is sure to list the computer it runs on.
+
+const ownSandbox = (graph: AccountGraph, id: string): GraphSandbox | undefined => {
+    const node = graph.nodes.get(id);
+    return node !== undefined && `standing` in node && node.standing === `yours` && node.sandboxId !== undefined ? node : undefined;
+};
+
+const onComputer = (graph: AccountGraph, id: string): boolean => {
+    const node = graph.nodes.get(id);
+    return node !== undefined && !(`standing` in node) && node.kind === `computer`;
+};
+
+/** The sandbox whose Devices ▸ Placement a `runs` tie opens, by its platform id; undefined where the tie offers none. */
+export const placementSandbox = (graph: AccountGraph, edge: GraphEdge): string | undefined =>
+    edge.kind === `runs` && onComputer(graph, edge.to) ? ownSandbox(graph, edge.from)?.sandboxId : undefined;
+
+/** The same from the computer's side: the first of the reader's own sandboxes that runs on it. */
+export const computerPlacementSandbox = (graph: AccountGraph, id: string): string | undefined =>
+    graph.edges.filter((edge) => edge.to === id).map((edge) => placementSandbox(graph, edge)).find((sandbox) => sandbox !== undefined);

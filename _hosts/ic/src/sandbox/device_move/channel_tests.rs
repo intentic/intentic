@@ -6,7 +6,7 @@ use std::time::Duration;
 use serde_json::json;
 
 use super::out::accept_within;
-use super::stream::{self, Incoming};
+use super::stream::{self, Incoming, Section, Tally};
 use super::wire::{self, Keys, Kind};
 use crate::docker::{self, Target};
 use crate::engine::moves;
@@ -143,12 +143,14 @@ fn one_move(
         stream::send(
             &mut session.send,
             &mut connection,
-            &json!({ "kind": "volume", "name": "v" }),
-            command,
-            &json!({}),
-            "s",
-            "volume",
-            BYTES,
+            Section {
+                begin: json!({ "kind": "volume", "name": "v" }),
+                command,
+                input: None,
+                finish: json!({}),
+                live: false,
+            },
+            &mut Tally::new("s", "sending", BYTES),
         )?;
         session.send.end(&mut connection)?;
         let (kind, verdict) = session.receive.next(&mut connection)?;
@@ -246,12 +248,14 @@ fn a_volume_crosses_between_engines_through_the_stream() {
     stream::send(
         &mut sending.send,
         &mut sealed,
-        &json!({ "kind": "volume", "name": theirs }),
-        moves::archive_command(&from, &refs),
-        &json!({ "files": files, "hash": hash }),
-        "t",
-        "volume",
-        0,
+        Section {
+            begin: json!({ "kind": "volume", "name": theirs }),
+            command: moves::archive_command(&from, &refs),
+            input: None,
+            finish: json!({ "files": files, "hash": hash }),
+            live: false,
+        },
+        &mut Tally::new("t", "sending", 0),
     )
     .unwrap();
     sending.send.end(&mut sealed).unwrap();

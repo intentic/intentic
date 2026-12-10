@@ -5,6 +5,8 @@ import { computed, ref } from "vue";
 import DeviceBoardCard from "./DeviceBoardCard.vue";
 import PhoneRows from "../phones/PhoneRows.vue";
 import LinkedSandboxRows from "../links/LinkedSandboxRows.vue";
+import PlacementBoard from "../../placement/PlacementBoard.vue";
+import type { BoardView } from "../../../../models/sandbox/devices/deviceLinks";
 import { fleetCounts, type MachineRow, type MachineStatus, machineVerdict, ownMachineFirst, rowMatches, showFilter } from "../../../../models/sandbox/devices/deviceRows";
 import { desktopApp } from "../../../../app/environments/desktop";
 import { useT } from "@intentic/ui/i18n";
@@ -16,16 +18,26 @@ import { useT } from "@intentic/ui/i18n";
 
 const t = useT();
 
-const { rows, loaded, ownSlug, readAt } = defineProps<{
+const { rows, loaded, ownSlug, readAt, view } = defineProps<{
     rows: readonly MachineRow[];
     /** The list's read, which the board waits on: until it has answered, an empty board is a guess. */
     loaded: Loaded<unknown>;
     ownSlug: string | undefined;
     /** When this reading landed; every card is judged as of then, not as of now. */
     readAt: number;
+    /** Which face the board shows: the computers as tiles, or which computer runs which sandbox. */
+    view: BoardView;
 }>();
 
-const emit = defineEmits<{ add: [] }>();
+const emit = defineEmits<{ add: []; "update:view": [view: BoardView] }>();
+
+// The board's two faces, as a pill in its header: how the same machines are shown, not a setting.
+const views = computed(() => [
+    { value: `computers` as const, label: t(`sandbox.deviceBoard.computers`) },
+    { value: `placement` as const, label: t(`sandbox.deviceBoard.placement`) },
+]);
+const shownView = computed({ get: () => view, set: (next: BoardView) => emit(`update:view`, next) });
+const placing = computed(() => view === `placement`);
 
 // The list's failure, in the words of the screen that asked for it.
 const unread = (detail: string): NoticeModel => ({ tone: `danger`, title: t(`sandbox.sandboxDevices.couldntListDevices`), detail });
@@ -66,6 +78,7 @@ const inDesktopApp = desktopApp() !== undefined;
 <template>
     <PageHeader :title="t(`sandbox.words.devicesSection`)">
         <template #actions>
+            <SegmentedControl v-if="rows.length > 0" v-model="shownView" :options="views" size="xs" :aria-label="t(`sandbox.deviceBoard.showAs`)" />
             <PageAction icon="plus" :label="t(`sandbox.words.addDevice`)" @click="emit(`add`)" />
         </template>
     </PageHeader>
@@ -74,7 +87,7 @@ const inDesktopApp = desktopApp() !== undefined;
     <div class="flex flex-col gap-6">
         <!-- The cards bring their own surfaces: nothing is drawn around them. -->
         <div class="flex flex-col gap-3">
-            <p v-if="inDesktopApp" class="flex items-center gap-2 px-1 text-xs text-muted">
+            <p v-if="inDesktopApp && !placing" class="flex items-center gap-2 px-1 text-xs text-muted">
                 <Icon name="desktop" class="shrink-0" aria-hidden="true" />
                 <span>
                     {{ t(`sandbox.deviceBoard.devicesOwnSandboxesAlso`) }} <b>{{ t(`sandbox.deviceBoard.device`) }}</b
@@ -86,7 +99,7 @@ const inDesktopApp = desktopApp() !== undefined;
                  other half of the same narrowing, once there is more than one verdict to tell apart. Standing while the
                  board is read, as it does for the fleets that need one, so the tiles do not land under a field that drops in. -->
             <FilterBar
-                v-if="showFilter(rows) || mixed || loaded.state === `waiting`"
+                v-if="!placing && (showFilter(rows) || mixed || loaded.state === `waiting`)"
                 v-model="query"
                 :placeholder="t(`sandbox.deviceBoard.filterByDeviceSandbox`)"
                 :aria-label="t(`sandbox.deviceBoard.filterDevices`)"
@@ -118,6 +131,9 @@ const inDesktopApp = desktopApp() !== undefined;
 
                 <p v-if="rows.length === 0" :class="ui.emptyState()">{{ t(`sandbox.deviceBoard.noDevicePairedSandbox`) }}</p>
 
+                <!-- Which computer runs which sandbox, and a sandbox dragged to the one that suits it. -->
+                <PlacementBoard v-else-if="placing" :rows="rows" :own-slug="ownSlug" :read-at="readAt" />
+
                 <!-- One box for the tiles. A grid on the board's width: one column on a phone or a narrow pane, two at the
                      page's width, three where the window gives the room. Rows of a grid share a height, so the plates of
                      a row end on one line. -->
@@ -146,9 +162,9 @@ const inDesktopApp = desktopApp() !== undefined;
         </div>
 
         <!-- The owner's phones: no folders or sandboxes on them, so a row each rather than a machine's card. -->
-        <PhoneRows />
+        <PhoneRows v-if="!placing" />
 
         <!-- The owner's other sandboxes this one may hand tasks to: a row each, read off its link card. -->
-        <LinkedSandboxRows />
+        <LinkedSandboxRows v-if="!placing" />
     </div>
 </template>

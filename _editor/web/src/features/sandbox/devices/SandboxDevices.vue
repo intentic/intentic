@@ -7,7 +7,8 @@ import ContainerHealthCard from "./health/ContainerHealthCard.vue";
 import SharedIdentities from "./health/SharedIdentities.vue";
 import DeviceBoard from "./board/DeviceBoard.vue";
 import DevicePage from "./DevicePage.vue";
-import { boardRoute, deviceRoute, selectedKey } from "../../../models/sandbox/devices/deviceLinks";
+import { type BoardView, boardRoute, boardViewOf, boardViewRoute, deviceRoute, selectedKey } from "../../../models/sandbox/devices/deviceLinks";
+import { rememberedBoardView } from "./board/devicesBoardView";
 import { machineRows, slugOfDaemonUrl, withSandboxNames } from "../../../models/sandbox/devices/deviceRows";
 import { useDevices } from "../../../models/sandbox/devices/useDevices";
 import { useSandbox } from "../../../client/sandbox/useSandbox";
@@ -68,6 +69,22 @@ watch(
     { immediate: true },
 );
 
+// The board's face: the URL's, else the one last chosen, which the URL is then made to say so the face is a link.
+const view = computed<BoardView>(() => boardViewOf(route.query[`view`]) ?? rememberedBoardView.value);
+const showView = (next: BoardView): void => {
+    rememberedBoardView.value = next;
+    void router.replace(boardViewRoute(next));
+};
+watch(
+    () => [selected.value, route.query[`view`]] as const,
+    ([machine, asked]) => {
+        if (machine === undefined && boardViewOf(asked) === undefined && rememberedBoardView.value === `placement`) {
+            void router.replace(boardViewRoute(`placement`));
+        }
+    },
+    { immediate: true },
+);
+
 // A `?device=` naming no machine we hold is cleaned back to the board, the same way the hub cleans an
 // unknown tab slug. Immediate, since a dead link is dead on arrival and not only once something changes —
 // but still gated on the read, or a perfectly good one would bounce before the list lands.
@@ -95,12 +112,13 @@ watch(
             v-if="selected"
             :key="selected.key"
             :machine="selected"
+            :rows="rows"
             :latest="latest"
             :own-slug="ownSlug"
             :read-at="readAt"
             :refetch="refetch"
         />
-        <DeviceBoard v-else :rows="rows" :loaded="loaded" :own-slug="ownSlug" :read-at="readAt" @add="adding = true" />
+        <DeviceBoard v-else :rows="rows" :loaded="loaded" :own-slug="ownSlug" :read-at="readAt" :view="view" @update:view="showView" @add="adding = true" />
 
         <!-- Connections no device card holds, left behind by a removed or renamed device: housekeeping, so under the
              machines rather than above them, and on both screens, since a one-machine fleet opens on its page. -->

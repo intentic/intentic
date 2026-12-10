@@ -280,6 +280,29 @@ flowchart LR
   copies must not run. Not carried: the dind deploy target container older setups stood up beside a Windows sandbox
   (its volume goes if the sandbox mounts it), and host bind mounts other than the key. Advertised as the `sandbox-move`
   and `sandbox-move-pq` features; the daemon moves a sandbox only between two computers that both advertise them.
+- **A move copies while the sandbox runs, and stops it only for the changes (2026-12-09).** Stopped for the whole copy,
+  a 40 GB sandbox was offline for most of an hour. When both ics speak it (the target's ready answer says `warm`, the
+  source's first manifest says it is going warm; an older peer on either side sees nothing new and gets the cold move
+  above), the source looks at each volume while it runs (`delta.rs`: one `find` listing type, size, mtime, ctime, inode
+  and owner, sorted by path) and tars exactly the paths it listed into a new volume on the target (`warm`, done/total);
+  a file that changes or goes under tar is caught by the next look. Then it stops the sandbox (`stopping`) and sends
+  the final manifest, the keys, and per volume a look under stop: what was removed since the last look, what was added
+  or changed (ctime moved, or too close to the earlier look to trust), and that volume's manifest, which the target
+  checks against its own look of the whole volume (`sending`, done/total; the verdict as before). Only the pass under
+  stop is authoritative. A failure before the stop leaves the sandbox running here, the target told why and removing
+  what it made; after it, the cold move's undo. `move-out --when-idle` holds the stop until the sandbox's heartbeat
+  (`liveTurns` in its work signal, what `sleep` reads) says no turn runs: it reads it every five seconds, says
+  `waiting-idle` every half minute (to the daemon, and as a note down the stream so the target keeps waiting), sends
+  what changed every ten minutes so the last pass stays small, and gives up after six hours with the sandbox left
+  running and the target rolled back. A heartbeat that says nothing (an older daemon, a stale file) is not waited on.
+  The target keeps the look it checked each volume by (`arrival.rs`, `~/.intentic/moves/arrived/<slug>/`): it is the
+  volume as it arrived, ctime for ctime, which is exactly what the computer it came from keeps as its `.moved` copy.
+  Moving the sandbox back while that copy is kept, the target offers it (`base` in its ready line, the move that left
+  it) and the source sends only what changed since it arrived; the kept copy becomes the sandbox's own (its `.moved`
+  containers removed, its `moves.json` entry closed) and a failure removes it. `ic sandbox moved [--json]` lists the
+  copies kept here (`{"movedAway":[{slug, name, to, movedAt, keepUntil, diskBytes}]}`, the computer and the owner's name
+  recorded at the move), which the machine agent hands the daemon on `list_sandboxes` with `movedAway: true`.
+  Advertised as `sandbox-move-warm`.
 - **Nothing old is let go until the new version has proved itself.** A swap parks the old container, and a new version
   that never answers, never commits its state journal, reports its conversion failed, or keeps crashing is undone at
   once. Crashing is netd's word (`health.rs`): three restarts of the daemon in ten minutes with it down again, read off
@@ -540,6 +563,18 @@ flowchart LR
   does not answer within 5 s. They are read inside because on an engine without swap-limit support docker's own
   `MemorySwap` says -1 whatever it was asked. After a launch that engine warns about, ic says once that it ignores
   `--memory-swap`.
+- (2026-12-09) **What each sandbox uses**, as distinct from the share it may use: `ic sandbox list --json` rows carry
+  `usage` ([`usage.rs`](src/sandbox/usage.rs)), which the Devices page's placement board reads to say whether a sandbox
+  fits another computer. `usage.memoryBytes` is the running container's working set (its root cgroup's
+  `memory.current` less `inactive_file`), read in the same exec as the swap bounds. `usage.diskBytes` is what its
+  volumes hold, which is what a move carries, and `usage.measuredAt` says when that was measured. Docker takes minutes
+  to size volumes (`docker system df -v`), so the listing never waits for it. It reads the measurement `ic engine disk
+  --consumers` keeps (`~/.intentic/engine/disk-consumers.json`, which now sums each owner's `volumeBytes`). When that
+  measurement is missing or older than 6 hours, the listing starts a new one in the background with the hidden `ic
+  sandbox measure-usage`, detached and windowless, and the next listing reads it. A lock beside the kept file
+  (`disk-consumers.measuring`) stops a second measurement while one runs, and holds back a retry for 3 hours after one
+  that failed. Only a side that keeps one of the listed sandboxes starts a measurement: ic on Windows and ic in WSL
+  list the same engine. A sandbox made since the last measurement has no `diskBytes`, rather than a zero.
 - A sandbox's **egress** is what it may reach on the networks around this machine ([`sandbox/egress/`](src/sandbox/egress/),
   the contract's `egress.ts`). `ic sandbox egress <slug> --policy <JSON>` sets the whole policy: `open` (nothing fenced,
   no rules at all) or `internet-only`, which refuses every private, link-local, shared and multicast range and the

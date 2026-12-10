@@ -1,18 +1,46 @@
 import { within } from "@intentic/base/async";
 import { errorMessage } from "@intentic/base/errors";
-import { type DeviceGap, type DeviceReport, type DeviceSandbox, DeviceSandboxSchema, REPORT_QUIET_AFTER_MS } from "@intentic/sandbox-contract/schemas/devices";
+import {
+    type DeviceGap,
+    type DeviceReport,
+    type DeviceSandbox,
+    DeviceSandboxSchema,
+    type MovedAway,
+    MovedAwaySchema,
+    REPORT_QUIET_AFTER_MS,
+} from "@intentic/sandbox-contract/schemas/devices";
 import { z } from "zod";
 import type { Services } from "../composition.js";
 import { createRepeatGate } from "../logs/repeat-gate.js";
+import { opt } from "../opt.js";
 import type { PullResult } from "./device-reports.js";
 
 // What a machine's own list_sandboxes tool answered, read the one way the device pull (device-reports.ts) reads it:
 // the containers it listed, or why it listed none.
 
 const DeviceSandboxRowsSchema = z.array(DeviceSandboxSchema);
+// (2026-12-09) Asked with `movedAway: true` (LIST_SANDBOXES_ARGS), a current agent answers its containers beside the
+// stopped copies it keeps of sandboxes that moved away; an older one ignores the argument and answers the bare list. A
+// moved-away entry this build cannot read costs only that entry, never the listing.
+const ListingSchema = z.union([
+    DeviceSandboxRowsSchema.transform((sandboxes) => ({ sandboxes, movedAway: undefined })),
+    z.object({
+        sandboxes: DeviceSandboxRowsSchema,
+        movedAway: z
+            .array(z.unknown())
+            .optional()
+            .transform((entries) => entries?.flatMap((entry) => MovedAwaySchema.safeParse(entry).data ?? [])),
+    }),
+]);
+export const LIST_SANDBOXES_ARGS = { movedAway: true } as const;
+
+interface Listing {
+    readonly sandboxes: DeviceSandbox[];
+    readonly movedAway: MovedAway[] | undefined;
+}
 
 // An answer this build cannot parse is no reading; JSON.parse throws nothing else for a string, and anything else is a bug.
-const rowsOf = (text: string): DeviceSandbox[] | undefined => {
+const listingOf = (text: string): Listing | undefined => {
     let parsed;
     try {
         parsed = JSON.parse(text);
@@ -22,14 +50,14 @@ const rowsOf = (text: string): DeviceSandbox[] | undefined => {
         }
         throw error;
     }
-    const rows = DeviceSandboxRowsSchema.safeParse(parsed);
-    return rows.success ? rows.data : undefined;
+    const listing = ListingSchema.safeParse(parsed);
+    return listing.success ? listing.data : undefined;
 };
 
 // Containers come only through an approved host capability, never the sync agent. Reads the machine's own
 // list_sandboxes tool; a refusal, a too-old agent or an answer this build cannot read is no reading, never "none there".
-export const sandboxesFromTool = (text: string, refused: boolean): DeviceSandbox[] | undefined =>
-    refused ? undefined : rowsOf(text.trim());
+const listingFromTool = (text: string, refused: boolean): Listing | undefined => (refused ? undefined : listingOf(text.trim()));
+export const sandboxesFromTool = (text: string, refused: boolean): DeviceSandbox[] | undefined => listingFromTool(text, refused)?.sandboxes;
 
 // Long enough for the machine's sentence and the reason it quotes; a usage dump after it is not for a card.
 const UNREAD_MAX_CHARS = 300;
@@ -63,7 +91,7 @@ interface Answered<T> {
 // Each half's last real answer and when it came; a refusal the machine sent is an answer too, and is remembered as one.
 export interface AnswerMemory {
     report?: Answered<DeviceReport>;
-    sandboxes?: Answered<readonly DeviceSandbox[]>;
+    sandboxes?: Answered<{ readonly sandboxes: readonly DeviceSandbox[]; readonly movedAway?: readonly MovedAway[] }>;
 }
 
 // Why each half that got no answer got none; a half that answered (a refusal included) is absent.
@@ -75,7 +103,7 @@ export interface LateHalves {
 // What one half of a pull says once it answers: the machine's description of itself (or the gap standing in for it),
 // or its containers (or its sentence for not listing them).
 export type DescribedHalf = { readonly report: DeviceReport } | { readonly gap: DeviceGap };
-export type ListedHalf = Pick<PullResult, "sandboxes" | "sandboxesUnread">;
+export type ListedHalf = Pick<PullResult, "sandboxes" | "sandboxesUnread" | "movedAway">;
 
 // The halves that missed the reading's deadline and are still on the wire. Lateness is a deadline on the READER, not on
 // the machine: a host that takes 9.5 s to list (rog's distro at load average 30, 2026-11-07) against an 8 s deadline
@@ -141,12 +169,20 @@ export const readHalf = async <T>(
 // The machine's list_sandboxes answer as a reading's half. Absent, not empty, when the machine wouldn't answer: "none
 // there" is a reading, and this isn't one.
 export const listedOf = (fleet: { text: string; refused: boolean }): ListedHalf => {
-    const sandboxes = sandboxesFromTool(fleet.text, fleet.refused);
-    if (sandboxes !== undefined) {
-        return { sandboxes };
+    const listing = listingFromTool(fleet.text, fleet.refused);
+    if (listing !== undefined) {
+        return listing.movedAway === undefined ? { sandboxes: listing.sandboxes } : { sandboxes: listing.sandboxes, movedAway: listing.movedAway };
     }
     const unread = unreadFromTool(fleet.text, fleet.refused);
     return unread === undefined ? {} : { sandboxesUnread: unread };
+};
+
+// The listed half of a reading as it stands: the containers with the moved-away copies listed beside them, or why not.
+const listedHalfOf = (served: PullResult): ListedHalf => {
+    if (served.sandboxes !== undefined) {
+        return served.movedAway === undefined ? { sandboxes: served.sandboxes } : { sandboxes: served.sandboxes, movedAway: served.movedAway };
+    }
+    return served.sandboxesUnread === undefined ? {} : { sandboxesUnread: served.sandboxesUnread };
 };
 
 // Each late half handed to `take` as it answers.
@@ -164,8 +200,7 @@ export const whenLanded = (
 // half, beside the other half exactly as `served` has it. A landing is a reading of one half and nothing else.
 export const landLateHalf = (memory: AnswerMemory, served: PullResult, half: DescribedHalf | ListedHalf, now: number): PullResult => {
     const head: DescribedHalf = "report" in served ? { report: served.report } : { gap: served.gap };
-    const listed: ListedHalf =
-        served.sandboxes !== undefined ? { sandboxes: served.sandboxes } : served.sandboxesUnread === undefined ? {} : { sandboxesUnread: served.sandboxesUnread };
+    const listed = listedHalfOf(served);
     const described = "report" in half || "gap" in half;
     const result: PullResult = described ? { ...half, ...listed } : { ...head, ...half };
     // The other half is marked late so its memory stays as it was: this landing says nothing new about it.
@@ -184,19 +219,19 @@ export const keepLastAnswer = (memory: AnswerMemory, reading: Reading, now: numb
         memory.report = { value: "report" in result ? result.report : undefined, at: now };
     }
     if (late.sandboxes === undefined) {
-        memory.sandboxes = { value: result.sandboxes, at: now };
+        memory.sandboxes = { value: result.sandboxes === undefined ? undefined : { sandboxes: result.sandboxes, ...opt("movedAway", result.movedAway) }, at: now };
     }
     const report = late.report === undefined ? undefined : recent(memory.report, now);
-    const sandboxes = late.sandboxes === undefined ? undefined : recent(memory.sandboxes, now);
+    const remembered = late.sandboxes === undefined ? undefined : recent(memory.sandboxes, now);
+    const sandboxes = remembered?.sandboxes;
     if (report === undefined && sandboxes === undefined) {
         return result;
     }
     const head = report !== undefined ? { report } : "report" in result ? { report: result.report } : { gap: result.gap };
-    const listed = sandboxes ?? result.sandboxes;
-    if (listed !== undefined) {
-        return { ...head, sandboxes: listed };
+    if (sandboxes !== undefined) {
+        return { ...head, sandboxes, ...opt("movedAway", remembered?.movedAway) };
     }
-    return result.sandboxesUnread === undefined ? head : { ...head, sandboxesUnread: result.sandboxesUnread };
+    return { ...head, ...listedHalfOf(result) };
 };
 
 // What a half that got no answer is logged with: the deadline in words, else what the transport said.
