@@ -40,6 +40,7 @@ import { pushSamples } from "./push.samples.ts";
 import { runsSamples } from "./runs.samples.ts";
 import { remoteSamples } from "./remote.samples.ts";
 import { safetySamples } from "./safety.samples.ts";
+import { sandboxMovesSamples } from "./sandboxMoves.samples.ts";
 import { secretsSamples } from "./secrets.samples.ts";
 import { servicesSamples } from "./services.samples.ts";
 import { sessionsSamples } from "./sessions.samples.ts";
@@ -111,6 +112,7 @@ export const samplesOf = (fixtures: SampleFixtures, now: number): Samples => {
         share: shareSamples(context),
         seal: sealSamples(context),
         hub: hubSamples(context),
+        sandboxMoves: sandboxMovesSamples(context),
         logs: logsSamples(context),
     };
 };

@@ -107,6 +107,20 @@ const catalog = {
     ],
 };
 
+interface FixtureApp {
+    name: string;
+    title: string;
+    catalogId?: string;
+    color: string;
+    entries: { id: string; name: string }[];
+    running: { since: string; where: string } | null;
+    windowClasses: string[];
+    sizeBytes?: number;
+    lastOpened?: string;
+    rating?: string | undefined;
+    lastResult?: { op: string; ok: boolean; at: string; message: string };
+}
+
 interface FixtureJob {
     id: string;
     kind: `install` | `steam` | `vm-create`;
@@ -144,7 +158,7 @@ const state = {
             running: null, windowClasses: [`gimp-3.0.exe`, `gimp`], sizeBytes: 293_000_000,
             lastResult: { op: `run`, ok: false, at: iso(60 * 5), message: `GIMP exited with code 1 on startup.` }, rating: `down`,
         },
-    ],
+    ] as FixtureApp[],
     jobs: [
         {
             id: `job-inkscape`, kind: `install`, name: `inkscape`, title: `Inkscape`, color: `#E74646`, catalogId: `inkscape`,
@@ -208,17 +222,21 @@ const tick = (): void => {
         } else if (job.phase === `installer` && !job.interactive) {
             job.phase = `done`;
             job.state = `done`;
-            state.library.push({
-                name: job.name, title: job.title, catalogId: job.catalogId, color: job.color,
+            const app: FixtureApp = {
+                name: job.name, title: job.title, color: job.color,
                 entries: [{ id: `exe`, name: job.title }], running: null,
                 windowClasses: [job.name, `${job.name}.exe`],
-            });
+            };
+            if (job.catalogId !== undefined) {
+                app.catalogId = job.catalogId;
+            }
+            state.library.push(app);
         }
     }
 };
 
 const entryNamed = (id: string): { name: string; color: string; catalogId?: string } | undefined => {
-    const found = (catalog.entries as Record<string, unknown>[]).find((entry) => entry.id === id);
+    const found = (catalog.entries as Record<string, unknown>[]).find((entry) => entry[`id`] === id);
     return found === undefined ? undefined : (found as { name: string; color: string; catalogId?: string });
 };
 
@@ -232,8 +250,8 @@ export const windowsAppsBackend = {
     [`GET ${APPS}/catalog`]: (): Response => json(catalog),
     [`POST ${APPS}/install`]: async (context: RawContext): Promise<Response> => {
         const input = await body(context);
-        const catalogId = typeof input.catalogId === `string` ? input.catalogId : undefined;
-        const path = typeof input.path === `string` ? input.path : undefined;
+        const catalogId = typeof input[`catalogId`] === `string` ? input[`catalogId`] : undefined;
+        const path = typeof input[`path`] === `string` ? input[`path`] : undefined;
         const found = catalogId === undefined ? undefined : entryNamed(catalogId);
         const name = catalogId !== undefined ? slug(found?.name ?? catalogId) : slug((path ?? `app`).split(`/`).pop() ?? `app`);
         const job: FixtureJob = {
@@ -247,7 +265,7 @@ export const windowsAppsBackend = {
     },
     [`POST ${APPS}/jobs/cancel`]: async (context: RawContext): Promise<Response> => {
         const { id } = await body(context);
-        const job = state.jobs.find((entry) => entry.id === id);
+        const job = state.jobs.find((entry) => entry[`id`] === id);
         if (job !== undefined) {
             job.state = `failed`;
             job.phase = `failed`;
