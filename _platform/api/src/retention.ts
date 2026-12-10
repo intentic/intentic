@@ -23,16 +23,26 @@ const INVITE_MAX_AGE_MS = 90 * DAY_MS;
 // The same-source caps count a day; a month of rows is every count that could still be disputed.
 const PROVISION_MAX_AGE_MS = 30 * DAY_MS;
 
+const COMPAT_REPORT_MAX_AGE_MS = 365 * DAY_MS;
+
 const runRetention = async (
     prisma: PrismaClient,
-): Promise<{ sessions: number; verifications: number; handoffs: number; invites: number; provisions: number; directoryListings: number }> => {
+): Promise<{
+    sessions: number;
+    verifications: number;
+    handoffs: number;
+    invites: number;
+    provisions: number;
+    directoryListings: number;
+    compatReports: number;
+}> => {
     const now = new Date();
     // 13 months of usage history, enough to dispute a limit; pseudonymous but per-user, so it still expires. Strikes
     // are argued against the same way and keep the same window.
     const ledgerCutoff = new Date(now.getTime() - 396 * DAY_MS);
     // TrialUsage and RepairUsage count UTC days (`YYYY-MM-DD`), so their cutoff is the ledger cutoff's UTC day.
     const utcDayCutoff = ledgerCutoff.toISOString().slice(0, 10);
-    const [sessions, verifications, handoffs, , , , , provisions, , directoryListings] = await Promise.all([
+    const [sessions, verifications, handoffs, , , , , provisions, , directoryListings, compatReports] = await Promise.all([
         prisma.session.deleteMany({ where: { expiresAt: { lt: now } } }),
         prisma.verification.deleteMany({ where: { expiresAt: { lt: now } } }),
         prisma.desktopHandoff.deleteMany({ where: { expiresAt: { lt: now } } }),
@@ -45,6 +55,8 @@ const runRetention = async (
         sweepCodeAllowances(prisma, now),
         // Directory cards lapsed more than a month ago (directory/directory-retention.ts).
         sweepLapsedListings(prisma, now),
+        // Compat reports older than a year; the summary counts only the last 180 days (compat/compat.routes.ts).
+        prisma.compatReport.deleteMany({ where: { createdAt: { lt: new Date(now.getTime() - COMPAT_REPORT_MAX_AGE_MS) } } }),
     ]);
     const stale = await prisma.sandboxMember.findMany({
         where: { createdAt: { lt: new Date(now.getTime() - INVITE_MAX_AGE_MS) } },
@@ -66,6 +78,7 @@ const runRetention = async (
         invites: invites.count,
         provisions: provisions.count,
         directoryListings: directoryListings.count,
+        compatReports: compatReports.count,
     };
 };
 

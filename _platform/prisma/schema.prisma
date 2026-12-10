@@ -1250,3 +1250,27 @@ model SleepHeard {
     @@index([heardAt])
     @@map("sleep_heard")
 }
+
+// (2026-12-10) One sandbox's word on one windows-apps catalog entry's install or run (api compat/), sent signed as the
+// sandbox (`ext:intentic.windows-apps/compat-report`) by an owner who opted in. Append-only: a later report of the same
+// entry adds rows, and the summary reads the latest run and rating per sandbox. `sandboxHash` is a SHA-256 of the
+// identity document's key fingerprint — the platform never keeps the document, the fingerprint or anything else that
+// names the sandbox, so two sandboxes are told apart only as "distinct". `seq` orders rows written in one report, which
+// share `createdAt`. Kept 365 days (retention.ts); the summary counts the last 180.
+model CompatReport {
+    id          String   @id @default(cuid())
+    seq         Int      @unique @default(autoincrement())
+    sandboxHash String
+    catalogId   String
+    op          String
+    tier        String
+    host        String
+    wine        String?
+    ok          Boolean
+    rating      String?
+    createdAt   DateTime @default(now())
+
+    @@index([catalogId, createdAt])
+    @@index([createdAt])
+    @@map("compat_report")
+}

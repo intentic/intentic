@@ -1,4 +1,5 @@
 import {
+    appClassOf,
     focusRefusal,
     isWindowId,
     looksLikeUrl,
@@ -57,6 +58,14 @@ test("wmctrl rows keep the whole title, spaces, dashes and all", () => {
 test("the app is the recognisable half of the WM class", () => {
     const windows = parseWmctrl(WMCTRL);
     expect(windows.map((window) => window.app)).toEqual(["Code", "Google-chrome", "Firefox"]);
+});
+
+test("a Wine window keeps its program's name, dots and all, rather than the `exe` after the last dot", () => {
+    expect(appClassOf("7zfm.exe.7zFM.exe")).toBe("7zFM.exe");
+    expect(appClassOf("notepad++.exe.notepad++.exe")).toBe("notepad++.exe");
+    expect(appClassOf("code.Code")).toBe("Code");
+    expect(appClassOf("Navigator.firefox")).toBe("firefox");
+    expect(appClassOf("xterm")).toBe("xterm");
 });
 
 test("geometry comes through as numbers, ready to click the middle of", () => {

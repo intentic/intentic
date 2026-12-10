@@ -57,6 +57,7 @@ import {
     DirectoryWithdrawBodySchema,
 } from "./directory-schemas.js";
 import { PoolSignalBodySchema, PoolSignalKeySchema, PoolSignalsBodySchema, PoolSignalsSchema } from "./pool-signal-schemas.js";
+import { CompatReportBodySchema, CompatSummarySchema } from "./compat-schemas.js";
 
 /* Shared root-level machine routes, registered by ingress.ts and called through platform-client.ts; preserve legacy paths and error/status formats.
  * A table supports header auth, forms, plain text and byte passthrough without changing older callers to oRPC's /rpc or error envelope.
@@ -321,6 +322,20 @@ export const PLATFORM_INGRESS = {
         input: DirectorySearchBodySchema,
         output: DirectorySearchAnswerSchema,
     },
+
+    // (2026-12-10) Compatibility reports (compat-schemas.ts): a sandbox's signed word on how a windows-apps catalog
+    // entry installed and ran, authenticated by the identity document and signature the body carries rather than a
+    // connect token, and the public tally every sandbox reads. A platform from before these answers 404.
+    compatReport: {
+        method: "POST",
+        path: "/compat/reports",
+        auth: "none",
+        body: "json",
+        answer: "json",
+        input: CompatReportBodySchema,
+        output: IngressOkSchema,
+    },
+    compatSummary: { method: "GET", path: "/compat/summary", auth: "none", body: "none", answer: "json", output: CompatSummarySchema },
 
     // Connect Google: an access token for a card signed in through the platform's own OAuth client.
     googleAccessToken: {

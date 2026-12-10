@@ -15,14 +15,29 @@ import {
 // Turns platform window-lister output (wmctrl/PowerShell text or JSON) into WindowInfo, and writes the one
 // sentence that gets built from such a read rather than from a list. Pure functions, testable without a desktop.
 
-// wmctrl -lGpx columns: nine fields, then the title is everything remaining on the line. `app` is the part of
-// `instance.Class` after the dot. The class column may hold spaces inside parentheses: Chromium started with
+// wmctrl -lGpx columns: nine fields, then the title is everything remaining on the line. `app` is the Class half of
+// `instance.Class` (appClassOf). The class column may hold spaces inside parentheses: Chromium started with
 // --user-data-dir names its instance `chromium-browser (/tmp/profile)`, which split on spaces read the host as part of
 // the title and the app as `chromium-browser (/tmp/profile)` cut short (2026-11-30).
 //
 // The seven leading columns are one regex (each a run of non-space then of space, so it cannot backtrack); the class
 // column is walked by hand, because a regex for "words and parenthesised groups, with spaces only before a group" is
 // ambiguous and took polynomial time on a long crafted title (CodeQL js/polynomial-redos, 2026-12-03).
+// The Class half of wmctrl's `instance.Class`. Either half may hold dots: Wine names a window's instance and class
+// after its program (`7zfm.exe.7zFM.exe`), where the part after the last dot is `exe`, the same for every Windows
+// program (2026-12-10). So where the two halves read the same but for case, as Wine's always do, the class is the
+// right one; otherwise it is the part after the last dot, as every other program's (`code.Code`, `Navigator.firefox`).
+export const appClassOf = (wmClass: string): string => {
+    for (let at = wmClass.indexOf("."); at > 0; at = wmClass.indexOf(".", at + 1)) {
+        const instance = wmClass.slice(0, at);
+        const name = wmClass.slice(at + 1);
+        if (name !== "" && instance.toLowerCase() === name.toLowerCase()) {
+            return name;
+        }
+    }
+    return wmClass.includes(".") ? (wmClass.split(".").pop() ?? wmClass) : wmClass;
+};
+
 const WMCTRL_HEAD = /^(\S+)\s+(\S+)\s+(\S+)\s+(\S+)\s+(\S+)\s+(\S+)\s+(\S+)\s+/;
 const SPACE = /\s/;
 
@@ -87,7 +102,7 @@ export const parseWmctrl = (output: string, focusedId?: string): WindowInfo[] =>
                 return [];
             }
             const title = rawTitle.trim();
-            const app = wmClass.includes(".") ? (wmClass.split(".").pop() ?? wmClass) : wmClass;
+            const app = appClassOf(wmClass);
             // The window's own _NET_WM_PID; wmctrl prints 0 for a window that names no process (an old Xt program).
             const pid = Number(pidColumn);
             const window: WindowInfo = {

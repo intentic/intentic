@@ -48,6 +48,7 @@ import { walletHttpRoutes } from "./wallet/wallet.routes.js";
 import { projectsHttpRoutes } from "./projects/projects.routes.js";
 import { directoryHttpRoutes } from "./directory/directory.routes.js";
 import { poolSignalsHttpRoutes } from "./pool-signals/pool-signals.routes.js";
+import { compatHttpRoutes } from "./compat/compat.routes.js";
 import { googleConnectHttpRoutes } from "./google-connect/google-connect.routes.js";
 import { trialRoutes } from "./trial/trial.routes.js";
 import { repairRoutes } from "./repair/repair.routes.js";
@@ -574,6 +575,8 @@ export const createApp = (config: Config, prisma: PrismaClient, logger: Logger, 
     app.route(`/projects`, projectsHttpRoutes({ config, prisma }));
     app.route(`/directory`, directoryHttpRoutes({ prisma }));
     app.route(`/pool-signals`, poolSignalsHttpRoutes({ prisma }));
+    // Signed compat reports (no session, no connect token: the body's identity document and signature are the credential).
+    app.route(`/compat`, compatHttpRoutes({ prisma }));
 
     // The provisioning door: an account-scoped API token rather than a session; rows and claims only, never a hosted machine.
     app.route(`/fleet`, fleetHttpRoutes({ config, prisma }));
