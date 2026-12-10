@@ -77,10 +77,7 @@ pub fn usable(
 /// Make the staged looks of a receive that came up this sandbox's arrival, replacing any earlier one.
 pub fn commit(slug: &str, arrival: &Arrival) -> Result<()> {
     let staged = staging(&arrival.move_id);
-    std::fs::write(
-        staged.join(RECORD),
-        serde_json::to_string_pretty(arrival)?,
-    )?;
+    std::fs::write(staged.join(RECORD), serde_json::to_string_pretty(arrival)?)?;
     let kept = dir(slug);
     if let Some(parent) = kept.parent() {
         std::fs::create_dir_all(parent)?;
@@ -148,11 +145,18 @@ mod tests {
         assert!(usable(None, &offered, Some(&arrival()), all, all).is_empty());
         // A volume this move leaves behind, or whose look is gone.
         assert_eq!(
-            usable(Some("m1"), &offered, Some(&arrival()), |v| v != "intentic-work-s", all),
+            usable(
+                Some("m1"),
+                &offered,
+                Some(&arrival()),
+                |v| v != "intentic-work-s",
+                all
+            ),
             ["intentic-history-s"]
         );
         assert_eq!(
-            usable(Some("m1"), &offered, Some(&arrival()), all, |v| v != "intentic-history-s"),
+            usable(Some("m1"), &offered, Some(&arrival()), all, |v| v
+                != "intentic-history-s"),
             ["intentic-work-s"]
         );
     }

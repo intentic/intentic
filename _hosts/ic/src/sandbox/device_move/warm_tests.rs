@@ -44,7 +44,9 @@ fn gnu_tools_here() -> bool {
         Command::new(args[0])
             .args(&args[1..])
             .output()
-            .is_ok_and(|out| out.status.success() && String::from_utf8_lossy(&out.stdout).contains("GNU"))
+            .is_ok_and(|out| {
+                out.status.success() && String::from_utf8_lossy(&out.stdout).contains("GNU")
+            })
     };
     ran(&["find", "--version"]) && ran(&["tar", "--version"])
 }
@@ -108,7 +110,10 @@ impl SourceHands for Folders {
 
     fn reader(&mut self, volume: &PlanVolume, live: bool) -> Command {
         let mut command = Command::new("tar");
-        command.args(warm::tar_list_flags(&self.dir(&volume.name).display().to_string(), live));
+        command.args(warm::tar_list_flags(
+            &self.dir(&volume.name).display().to_string(),
+            live,
+        ));
         command
     }
 
@@ -165,7 +170,11 @@ impl Hands for Landing {
             }
             return Ok(Vec::new());
         }
-        let taken: Vec<String> = base.iter().filter(|v| self.kept.contains(v)).cloned().collect();
+        let taken: Vec<String> = base
+            .iter()
+            .filter(|v| self.kept.contains(v))
+            .cloned()
+            .collect();
         for volume in self.kept.iter().filter(|v| !taken.contains(v)) {
             let _ = std::fs::remove_dir_all(self.dir(volume));
         }
@@ -203,9 +212,24 @@ impl Hands for Landing {
 
     fn remove(&mut self, name: &str, _docker_data: bool, paths: &[&[u8]]) -> Result<()> {
         let list = self.root.join("removals");
-        std::fs::write(&list, paths.iter().flat_map(|p| [*p, b"\0"]).flatten().copied().collect::<Vec<u8>>())?;
+        std::fs::write(
+            &list,
+            paths
+                .iter()
+                .flat_map(|p| [*p, b"\0"])
+                .flatten()
+                .copied()
+                .collect::<Vec<u8>>(),
+        )?;
         let ran = Command::new("sh")
-            .args(["-c", &format!("cd '{}' && xargs -0 -r rm -rf -- < '{}'", self.dir(name).display(), list.display())])
+            .args([
+                "-c",
+                &format!(
+                    "cd '{}' && xargs -0 -r rm -rf -- < '{}'",
+                    self.dir(name).display(),
+                    list.display()
+                ),
+            ])
             .status()?;
         if !ran.success() {
             return Err(Fail("rm failed".into()));
@@ -216,16 +240,27 @@ impl Hands for Landing {
     fn cold_manifest(&mut self, name: &str, _docker_data: bool) -> Result<(u64, String)> {
         // The cold manifest of these folders, by the look: the cold path only compares what both sides said.
         let out = self.root.join(format!("{name}.cold.idx"));
-        let (code, said) = stream::capture_to(look_command(&self.dir(name), &self.root.join("ci")), None, &out, Duration::from_secs(60))?;
+        let (code, said) = stream::capture_to(
+            look_command(&self.dir(name), &self.root.join("ci")),
+            None,
+            &out,
+            Duration::from_secs(60),
+        )?;
         warm::look_outcome(code, true, &said, name)?;
-        let (files, hash, _) = delta::manifest(&mut delta::Reader::new(std::io::BufReader::new(std::fs::File::open(&out)?))?)?;
+        let (files, hash, _) = delta::manifest(&mut delta::Reader::new(std::io::BufReader::new(
+            std::fs::File::open(&out)?,
+        ))?)?;
         Ok((files, hash))
     }
 
     fn look(&mut self, name: &str, _docker_data: bool) -> Result<PathBuf> {
         let out = super::arrival::index(&self.staging, name);
-        let (code, said) =
-            stream::capture_to(look_command(&self.dir(name), &self.root.join("li")), None, &out, Duration::from_secs(60))?;
+        let (code, said) = stream::capture_to(
+            look_command(&self.dir(name), &self.root.join("li")),
+            None,
+            &out,
+            Duration::from_secs(60),
+        )?;
         warm::look_outcome(code, true, &said, name)?;
         Ok(out)
     }
@@ -257,7 +292,10 @@ fn snapshot(dir: &Path) -> Vec<String> {
         ])
         .output()
         .unwrap();
-    String::from_utf8_lossy(&out.stdout).lines().map(str::to_string).collect()
+    String::from_utf8_lossy(&out.stdout)
+        .lines()
+        .map(str::to_string)
+        .collect()
 }
 
 /// What a section's tar holds, by path.
@@ -303,7 +341,14 @@ fn warm_move(
             sections: Rc::clone(&sections),
             began: None,
         };
-        let taken = receive::take(&mut target_session, &mut target_end, "move-1", &plan(&[VOLUME]), false, &mut landing);
+        let taken = receive::take(
+            &mut target_session,
+            &mut target_end,
+            "move-1",
+            &plan(&[VOLUME]),
+            false,
+            &mut landing,
+        );
         let sections = sections.borrow().clone();
         (taken, sections)
     });
@@ -389,7 +434,9 @@ fn last_writes(dir: &Path) {
 
 /// Past the racy window, so what was written before it is measured by its attributes alone (delta.rs RACY_SECS).
 fn past_racy_window() {
-    std::thread::sleep(Duration::from_millis((delta::RACY_SECS * 1000.0) as u64 + 300));
+    std::thread::sleep(Duration::from_millis(
+        (delta::RACY_SECS * 1000.0) as u64 + 300,
+    ));
 }
 
 #[test]
@@ -420,17 +467,30 @@ fn a_warm_move_copies_while_running_and_sends_only_the_last_changes_under_stop()
     assert_eq!(carried.looked, [VOLUME]);
     assert_eq!(carried.at_rest_key.as_deref(), Some(b"key".as_slice()));
     assert!(carried.manifest.warm.as_ref().is_some_and(|warm| warm.last));
-    assert_eq!(snapshot(&a.path().join(VOLUME)), snapshot(&b.path().join(VOLUME)));
+    assert_eq!(
+        snapshot(&a.path().join(VOLUME)),
+        snapshot(&b.path().join(VOLUME))
+    );
     // The warm pass carried the whole volume, the pass under stop only what changed and the folders whose entries
     // changed (`src/deep` did not: a file rewritten in place leaves its folder as it was).
     assert_eq!(moved.sections.len(), 2);
     let warm_pass = holds(&moved.sections[0]);
-    assert!(warm_pass.contains(&"./big.bin".to_string()) && warm_pass.contains(&"./src/gone.txt".to_string()));
+    assert!(
+        warm_pass.contains(&"./big.bin".to_string())
+            && warm_pass.contains(&"./src/gone.txt".to_string())
+    );
     let mut last = holds(&moved.sections[1]);
     last.sort();
     assert_eq!(
         last,
-        [".", "./added.txt", "./src", "./src/becomes-dir", "./src/becomes-dir/inside", "./src/deep/pkg.json"]
+        [
+            ".",
+            "./added.txt",
+            "./src",
+            "./src/becomes-dir",
+            "./src/becomes-dir/inside",
+            "./src/deep/pkg.json"
+        ]
     );
     // The look the target checked its copy by is kept as the arrival a move back starts from.
     assert!(super::arrival::index(&moved.staging, VOLUME).is_file());
@@ -478,11 +538,17 @@ fn a_move_back_onto_the_kept_copy_sends_only_what_changed_since_it_arrived() {
     back.sent.unwrap();
     let carried = back.taken.unwrap();
     assert_eq!(carried.manifest.warm.as_ref().unwrap().base, [VOLUME]);
-    assert_eq!(snapshot(&a.path().join(VOLUME)), snapshot(&b.path().join(VOLUME)));
+    assert_eq!(
+        snapshot(&a.path().join(VOLUME)),
+        snapshot(&b.path().join(VOLUME))
+    );
     // The first pass was changes onto the kept copy, never the whole volume: the big file stayed where it was.
     let first = holds(&back.sections[0]);
     assert!(!first.contains(&"./big.bin".to_string()), "{first:?}");
-    assert!(first.contains(&"./src/deep/pkg.json".to_string()) && first.contains(&"./added.txt".to_string()));
+    assert!(
+        first.contains(&"./src/deep/pkg.json".to_string())
+            && first.contains(&"./added.txt".to_string())
+    );
     for section in &back.sections {
         assert!(!holds(section).contains(&"./big.bin".to_string()));
     }
@@ -497,11 +563,23 @@ fn when_idle_holds_the_stop_refreshes_while_busy_and_gives_up_at_its_cap_leaving
     fill(&a.path().join(VOLUME));
     // Busy for four readings (20 s on the fake clock: one refresh, at 10 s), then idle: it stops, and the copy is whole.
     let busy = vec![Reading::Busy(1); 4];
-    let moved = warm_move(a.path(), b.path(), Vec::new(), Vec::new(), busy, true, QUICK, Some(Box::new(last_writes)));
+    let moved = warm_move(
+        a.path(),
+        b.path(),
+        Vec::new(),
+        Vec::new(),
+        busy,
+        true,
+        QUICK,
+        Some(Box::new(last_writes)),
+    );
     moved.sent.unwrap();
     moved.taken.unwrap();
     assert!(moved.stopped);
-    assert_eq!(snapshot(&a.path().join(VOLUME)), snapshot(&b.path().join(VOLUME)));
+    assert_eq!(
+        snapshot(&a.path().join(VOLUME)),
+        snapshot(&b.path().join(VOLUME))
+    );
     // The warm pass, the refresh, the pass under stop.
     assert_eq!(moved.sections.len(), 3);
 
@@ -513,12 +591,24 @@ fn when_idle_holds_the_stop_refreshes_while_busy_and_gives_up_at_its_cap_leaving
         refresh_every: Duration::from_secs(3600),
         ..QUICK
     };
-    let moved = warm_move(a.path(), b.path(), Vec::new(), Vec::new(), vec![Reading::Busy(2); 100], true, policy, None);
+    let moved = warm_move(
+        a.path(),
+        b.path(),
+        Vec::new(),
+        Vec::new(),
+        vec![Reading::Busy(2); 100],
+        true,
+        policy,
+        None,
+    );
     let reason = moved.sent.err().unwrap().0;
     assert!(reason.contains("still busy (2 turns running)"), "{reason}");
     assert!(!moved.stopped);
     let theirs = moved.taken.err().unwrap().0;
-    assert!(theirs.contains("gave up") && theirs.contains("still busy"), "{theirs}");
+    assert!(
+        theirs.contains("gave up") && theirs.contains("still busy"),
+        "{theirs}"
+    );
 }
 
 /// A source from before the warm move: its manifest says nothing of `warm`, each volume comes whole with the cold
@@ -546,7 +636,11 @@ fn a_cold_source_is_read_as_the_cold_move() {
     };
     source
         .send
-        .send(&mut wire_bytes, Kind::Manifest, serde_json::to_string(&manifest).unwrap().as_bytes())
+        .send(
+            &mut wire_bytes,
+            Kind::Manifest,
+            serde_json::to_string(&manifest).unwrap().as_bytes(),
+        )
         .unwrap();
     let mut landing_probe = Landing {
         root: a.path().to_path_buf(),
@@ -557,7 +651,14 @@ fn a_cold_source_is_read_as_the_cold_move() {
     };
     let (files, hash) = landing_probe.cold_manifest(VOLUME, false).unwrap();
     let mut tar = Command::new("tar");
-    tar.args(["-C", &from.display().to_string(), "--numeric-owner", "-cf", "-", "."]);
+    tar.args([
+        "-C",
+        &from.display().to_string(),
+        "--numeric-owner",
+        "-cf",
+        "-",
+        ".",
+    ]);
     stream::send(
         &mut source.send,
         &mut wire_bytes,
@@ -608,12 +709,22 @@ fn a_warm_stream_cut_before_the_stop_or_out_of_order_is_refused() {
     };
     source
         .send
-        .send(&mut bytes, Kind::Manifest, serde_json::to_string(&first).unwrap().as_bytes())
+        .send(
+            &mut bytes,
+            Kind::Manifest,
+            serde_json::to_string(&first).unwrap().as_bytes(),
+        )
         .unwrap();
     // Changes to a volume that never arrived.
     source
         .send
-        .send(&mut bytes, Kind::Begin, json!({ "kind": "delta", "name": VOLUME }).to_string().as_bytes())
+        .send(
+            &mut bytes,
+            Kind::Begin,
+            json!({ "kind": "delta", "name": VOLUME })
+                .to_string()
+                .as_bytes(),
+        )
         .unwrap();
     let dir = tempfile::tempdir().unwrap();
     let mut landing = Landing {
@@ -623,9 +734,16 @@ fn a_warm_stream_cut_before_the_stop_or_out_of_order_is_refused() {
         sections: Rc::new(RefCell::new(Vec::new())),
         began: None,
     };
-    let error = receive::take(&mut target, &mut std::io::Cursor::new(bytes), "move-1", &plan(&[VOLUME]), false, &mut landing)
-        .err()
-        .unwrap();
+    let error = receive::take(
+        &mut target,
+        &mut std::io::Cursor::new(bytes),
+        "move-1",
+        &plan(&[VOLUME]),
+        false,
+        &mut landing,
+    )
+    .err()
+    .unwrap();
     assert!(error.0.contains("before the volume"), "{}", error.0);
 
     // A warm stream that ends without its manifest under stop.
@@ -633,28 +751,63 @@ fn a_warm_stream_cut_before_the_stop_or_out_of_order_is_refused() {
     let mut bytes = Vec::new();
     source
         .send
-        .send(&mut bytes, Kind::Manifest, serde_json::to_string(&first).unwrap().as_bytes())
+        .send(
+            &mut bytes,
+            Kind::Manifest,
+            serde_json::to_string(&first).unwrap().as_bytes(),
+        )
         .unwrap();
     source.send.end(&mut bytes).unwrap();
-    let error = receive::take(&mut target, &mut std::io::Cursor::new(bytes), "move-1", &plan(&[VOLUME]), false, &mut landing)
-        .err()
-        .unwrap();
-    assert!(error.0.contains("before the sandbox was stopped"), "{}", error.0);
+    let error = receive::take(
+        &mut target,
+        &mut std::io::Cursor::new(bytes),
+        "move-1",
+        &plan(&[VOLUME]),
+        false,
+        &mut landing,
+    )
+    .err()
+    .unwrap();
+    assert!(
+        error.0.contains("before the sandbox was stopped"),
+        "{}",
+        error.0
+    );
 
     // A cold stream never takes a removal.
     let (mut source, mut target) = wire::pair("move-1");
     let mut bytes = Vec::new();
-    let cold = Manifest { warm: None, ..first };
+    let cold = Manifest {
+        warm: None,
+        ..first
+    };
     source
         .send
-        .send(&mut bytes, Kind::Manifest, serde_json::to_string(&cold).unwrap().as_bytes())
+        .send(
+            &mut bytes,
+            Kind::Manifest,
+            serde_json::to_string(&cold).unwrap().as_bytes(),
+        )
         .unwrap();
     source
         .send
-        .send(&mut bytes, Kind::Begin, json!({ "kind": "remove", "name": VOLUME }).to_string().as_bytes())
+        .send(
+            &mut bytes,
+            Kind::Begin,
+            json!({ "kind": "remove", "name": VOLUME })
+                .to_string()
+                .as_bytes(),
+        )
         .unwrap();
-    let error = receive::take(&mut target, &mut std::io::Cursor::new(bytes), "move-1", &plan(&[VOLUME]), false, &mut landing)
-        .err()
-        .unwrap();
+    let error = receive::take(
+        &mut target,
+        &mut std::io::Cursor::new(bytes),
+        "move-1",
+        &plan(&[VOLUME]),
+        false,
+        &mut landing,
+    )
+    .err()
+    .unwrap();
     assert!(error.0.contains("does not know"), "{}", error.0);
 }

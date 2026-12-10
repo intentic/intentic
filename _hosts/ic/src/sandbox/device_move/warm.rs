@@ -37,7 +37,9 @@ pub struct Offer {
 
 /// The Ack read for what it offers: nothing, from a target older than the warm move. Pure.
 pub fn offer_of(ready: &Value) -> Offer {
-    let warm = ready["warm"].as_u64().is_some_and(|version| version >= WARM_VERSION);
+    let warm = ready["warm"]
+        .as_u64()
+        .is_some_and(|version| version >= WARM_VERSION);
     if !warm {
         return Offer::default();
     }
@@ -110,11 +112,27 @@ pub fn base_offer(
 /// The helper that reads exactly the paths on its stdin (NUL-terminated) out of a volume as one tar. `live`: the
 /// sandbox runs, so a path gone since its look is skipped and a file written while read is no failure (the next look
 /// sends it again). Pure.
-pub fn look_tar_args(name: &str, volume: &str, docker_data: bool, helper: &str, live: bool) -> Vec<String> {
-    let mut args: Vec<String> = ["run", "--rm", "-i", "--name", name, "--network", "none", "--log-driver", "none"]
-        .iter()
-        .map(|s| s.to_string())
-        .collect();
+pub fn look_tar_args(
+    name: &str,
+    volume: &str,
+    docker_data: bool,
+    helper: &str,
+    live: bool,
+) -> Vec<String> {
+    let mut args: Vec<String> = [
+        "run",
+        "--rm",
+        "-i",
+        "--name",
+        name,
+        "--network",
+        "none",
+        "--log-driver",
+        "none",
+    ]
+    .iter()
+    .map(|s| s.to_string())
+    .collect();
     if docker_data {
         args.push("--privileged".into());
     }
@@ -188,10 +206,18 @@ pub fn look_args(volume: &str, docker_data: bool, helper: &str) -> Vec<String> {
 
 /// The helper that removes the paths on its stdin (NUL-terminated, `./`-relative) from a volume. Pure.
 pub fn remove_args(volume: &str, docker_data: bool, helper: &str) -> Vec<String> {
-    let mut args: Vec<String> = ["run", "--rm", "-i", "--network", "none", "--log-driver", "none"]
-        .iter()
-        .map(|s| s.to_string())
-        .collect();
+    let mut args: Vec<String> = [
+        "run",
+        "--rm",
+        "-i",
+        "--network",
+        "none",
+        "--log-driver",
+        "none",
+    ]
+    .iter()
+    .map(|s| s.to_string())
+    .collect();
     if docker_data {
         args.push("--privileged".into());
     }
@@ -271,7 +297,13 @@ pub struct Went {
 }
 
 /// Send `path`'s bytes as one section of records.
-fn send_file(sealer: &mut Sealer, to: &mut impl Write, begin: Value, path: &Path, finish: Value) -> Result<()> {
+fn send_file(
+    sealer: &mut Sealer,
+    to: &mut impl Write,
+    begin: Value,
+    path: &Path,
+    finish: Value,
+) -> Result<()> {
     sealer.send(to, Kind::Begin, begin.to_string().as_bytes())?;
     let mut file = File::open(path)?;
     let mut buffer = vec![0u8; MAX_RECORD];
@@ -315,7 +347,10 @@ impl<H: SourceHands, W: Write> Sender<'_, H, W> {
             let stem = format!("{}.{}", volume.name, self.pass);
             let index = self.dir.join(format!("{stem}.idx"));
             self.hands.look(&volume, &index, last)?;
-            let (send, remove) = (self.dir.join(format!("{stem}.send")), self.dir.join(format!("{stem}.remove")));
+            let (send, remove) = (
+                self.dir.join(format!("{stem}.send")),
+                self.dir.join(format!("{stem}.remove")),
+            );
             let changes = {
                 let mut now = delta::Reader::new(BufReader::new(File::open(&index)?))?;
                 let mut before = match self.last.get(&volume.name).cloned().flatten() {
@@ -360,8 +395,9 @@ impl<H: SourceHands, W: Write> Sender<'_, H, W> {
                 )?;
             }
             let finish = if last {
-                let (files, hash, bytes) =
-                    delta::manifest(&mut delta::Reader::new(BufReader::new(File::open(&index)?))?)?;
+                let (files, hash, bytes) = delta::manifest(&mut delta::Reader::new(
+                    BufReader::new(File::open(&index)?),
+                )?)?;
                 held += bytes;
                 json!({ "files": files, "hash": hash })
             } else {
@@ -385,7 +421,8 @@ impl<H: SourceHands, W: Write> Sender<'_, H, W> {
                 &mut tally,
             );
             self.hands.reader_gone();
-            let sent = sent.map_err(|Fail(reason)| Fail(format!("copying {}: {reason}", volume.name)))?;
+            let sent =
+                sent.map_err(|Fail(reason)| Fail(format!("copying {}: {reason}", volume.name)))?;
             self.log.line(&format!(
                 "{} pass {}: {} entries, {} removed, {sent} bytes",
                 volume.name, self.pass, changes.send, changes.remove
@@ -410,7 +447,11 @@ impl<H: SourceHands, W: Write> idle::Waiter for Sender<'_, H, W> {
 
     fn tell(&mut self, turns: u32, waited: Duration) -> Result<()> {
         let waited_ms = waited.as_millis() as u64;
-        say(&self.slug, "waiting-idle", json!({ "liveTurns": turns, "waitedMs": waited_ms }));
+        say(
+            &self.slug,
+            "waiting-idle",
+            json!({ "liveTurns": turns, "waitedMs": waited_ms }),
+        );
         self.sealer.send(
             self.to,
             Kind::Note,
@@ -418,9 +459,11 @@ impl<H: SourceHands, W: Write> idle::Waiter for Sender<'_, H, W> {
                 .to_string()
                 .as_bytes(),
         )?;
-        self.to
-            .flush()
-            .map_err(|err| Fail(format!("the connection to the other computer broke ({err}).")))
+        self.to.flush().map_err(|err| {
+            Fail(format!(
+                "the connection to the other computer broke ({err})."
+            ))
+        })
     }
 
     fn refresh(&mut self) -> Result<()> {
@@ -442,7 +485,11 @@ pub fn send<H: SourceHands, W: Write>(
 ) -> Result<Went> {
     let slug = going.plan.slug.clone();
     let dir = tempfile::tempdir()?;
-    let base: Vec<String> = going.base.iter().map(|(volume, _)| volume.clone()).collect();
+    let base: Vec<String> = going
+        .base
+        .iter()
+        .map(|(volume, _)| volume.clone())
+        .collect();
     let manifest = |plan: Plan, inspect: Value, record: Option<String>, last: bool| Manifest {
         v: VERSION,
         move_id: going.move_id.clone(),
@@ -457,13 +504,22 @@ pub fn send<H: SourceHands, W: Write>(
     sealer.send(
         to,
         Kind::Manifest,
-        serde_json::to_string(&manifest(going.plan.clone(), going.inspect.clone(), going.record.clone(), false))?
-            .as_bytes(),
+        serde_json::to_string(&manifest(
+            going.plan.clone(),
+            going.inspect.clone(),
+            going.record.clone(),
+            false,
+        ))?
+        .as_bytes(),
     )?;
     // The image first, when it rides along: the volumes' helpers on the other side run from it.
     if going.image {
         let (command, total) = hands.image(&going.plan.image);
-        say(&slug, "image", json!({ "image": going.plan.image, "total": total }));
+        say(
+            &slug,
+            "image",
+            json!({ "image": going.plan.image, "total": total }),
+        );
         stream::send(
             sealer,
             to,
@@ -493,7 +549,8 @@ pub fn send<H: SourceHands, W: Write>(
         })
         .cloned()
         .collect();
-    let mut last: HashMap<String, Option<PathBuf>> = volumes.iter().map(|v| (v.name.clone(), None)).collect();
+    let mut last: HashMap<String, Option<PathBuf>> =
+        volumes.iter().map(|v| (v.name.clone(), None)).collect();
     for (volume, index) in &going.base {
         if let Some(slot) = last.get_mut(volume) {
             *slot = Some(index.clone());
@@ -532,7 +589,12 @@ pub fn send<H: SourceHands, W: Write>(
         stopped()?;
     }
     let (plan, inspect, record) = sender.hands.stopped()?;
-    if plan.volumes.iter().map(|v| &v.name).ne(going.plan.volumes.iter().map(|v| &v.name)) {
+    if plan
+        .volumes
+        .iter()
+        .map(|v| &v.name)
+        .ne(going.plan.volumes.iter().map(|v| &v.name))
+    {
         bail!("{slug}'s volumes changed while it was being copied.");
     }
     sender.sealer.send(
@@ -552,7 +614,11 @@ pub fn send<H: SourceHands, W: Write>(
 /// Tell the target the source gave up and why, best effort: its stream then fails with this reason rather than with
 /// a connection that stopped.
 pub fn abort(sealer: &mut Sealer, to: &mut impl Write, reason: &str) {
-    let _ = sealer.send(to, Kind::Note, json!({ "abort": reason }).to_string().as_bytes());
+    let _ = sealer.send(
+        to,
+        Kind::Note,
+        json!({ "abort": reason }).to_string().as_bytes(),
+    );
     let _ = to.flush();
 }
 
@@ -584,7 +650,13 @@ mod tests {
         );
         let plain = ack(false, true, None);
         assert_eq!(plain["freshNix"], true);
-        assert_eq!(offer_of(&plain), Offer { warm: true, ..Offer::default() });
+        assert_eq!(
+            offer_of(&plain),
+            Offer {
+                warm: true,
+                ..Offer::default()
+            }
+        );
     }
 
     fn kept(slug: &str, at: u64, move_id: Option<&str>) -> moves::Moved {
@@ -594,7 +666,10 @@ mod tests {
             to: "z440".into(),
             at,
             containers: vec![format!("intentic-sandbox-{slug}.moved")],
-            volumes: vec![format!("intentic-work-{slug}"), format!("intentic-history-{slug}")],
+            volumes: vec![
+                format!("intentic-work-{slug}"),
+                format!("intentic-history-{slug}"),
+            ],
             images: Vec::new(),
             remove_after: at + 100,
             removed: false,
@@ -612,7 +687,11 @@ mod tests {
             "intentic-nix-s".to_string(),
         ];
         let journal = moves::Journal {
-            moved: vec![kept("s", 10, Some("old")), kept("s", 20, Some("new")), kept("t", 30, Some("t"))],
+            moved: vec![
+                kept("s", 10, Some("old")),
+                kept("s", 20, Some("new")),
+                kept("t", 30, Some("t")),
+            ],
             ..moves::Journal::default()
         };
         let (moved, offer) = base_offer(&journal, "s", 50, &planned, |_| true).unwrap();
@@ -620,7 +699,8 @@ mod tests {
         assert_eq!(offer.move_id, "new");
         assert_eq!(offer.volumes, ["intentic-work-s", "intentic-history-s"]);
         // A volume removed by hand is not offered.
-        let (_, offer) = base_offer(&journal, "s", 50, &planned, |v| v != "intentic-work-s").unwrap();
+        let (_, offer) =
+            base_offer(&journal, "s", 50, &planned, |v| v != "intentic-work-s").unwrap();
         assert_eq!(offer.volumes, ["intentic-history-s"]);
         // Past its days, removed, an engine move's, or from before moves were recorded: nothing.
         assert!(base_offer(&journal, "s", 200, &planned, |_| true).is_none());
@@ -628,7 +708,10 @@ mod tests {
         gone.moved.iter_mut().for_each(|m| m.removed = true);
         assert!(base_offer(&gone, "s", 50, &planned, |_| true).is_none());
         let mut engine = journal.clone();
-        engine.moved.iter_mut().for_each(|m| m.from = "intentic".into());
+        engine
+            .moved
+            .iter_mut()
+            .for_each(|m| m.from = "intentic".into());
         assert!(base_offer(&engine, "s", 50, &planned, |_| true).is_none());
         let older = moves::Journal {
             moved: vec![kept("s", 10, None)],
@@ -641,29 +724,40 @@ mod tests {
     #[test]
     fn the_helpers_read_the_listed_paths_and_live_reads_forgive_change() {
         let strict = look_tar_args("h", "vol", false, "img", false);
-        assert!(strict.contains(&"vol:/from:ro".to_string()) && strict.contains(&"--no-recursion".to_string()));
+        assert!(
+            strict.contains(&"vol:/from:ro".to_string())
+                && strict.contains(&"--no-recursion".to_string())
+        );
         assert!(strict.contains(&"-i".to_string()), "the list rides stdin");
         assert!(!strict.contains(&"--ignore-failed-read".to_string()));
         assert!(!strict.contains(&"--privileged".to_string()));
         let live = look_tar_args("h", "vol", true, "img", true);
-        assert!(live.contains(&"--ignore-failed-read".to_string()) && live.contains(&"--privileged".to_string()));
+        assert!(
+            live.contains(&"--ignore-failed-read".to_string())
+                && live.contains(&"--privileged".to_string())
+        );
         assert_eq!(&live[live.len() - 2..], ["-cf", "-"]);
         let look = look_args("vol", false, "img");
         assert!(look.contains(&"vol:/v:ro".to_string()));
         assert_eq!(look.last().unwrap(), delta::SCRIPT);
         let rm = remove_args("vol", true, "img");
         assert!(rm.contains(&"vol:/to".to_string()) && rm.contains(&"--privileged".to_string()));
-        assert_eq!(&rm[rm.len() - 7..], ["xargs", "img", "-0", "-r", "rm", "-rf", "--"]);
+        assert_eq!(
+            &rm[rm.len() - 7..],
+            ["xargs", "img", "-0", "-r", "rm", "-rf", "--"]
+        );
     }
 
     #[test]
     fn a_look_under_stop_must_read_everything() {
         assert!(look_outcome(Some(0), true, "", "v").is_ok());
         assert!(look_outcome(Some(1), false, "find: './tmp/x': No such file", "v").is_ok());
-        assert!(look_outcome(Some(1), true, "find: './x': Permission denied", "v")
-            .unwrap_err()
-            .0
-            .contains("Permission denied"));
+        assert!(
+            look_outcome(Some(1), true, "find: './x': Permission denied", "v")
+                .unwrap_err()
+                .0
+                .contains("Permission denied")
+        );
         assert!(look_outcome(Some(delta::SORT_FAILED), false, "", "v").is_err());
         assert!(look_outcome(None, false, "", "v").is_err());
     }

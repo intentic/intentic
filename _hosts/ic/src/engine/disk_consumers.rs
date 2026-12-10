@@ -95,7 +95,11 @@ pub struct OwnerTotal {
     pub bytes: u64,
     /// (2026-12-09) Of those, what its volumes hold: what a move carries, and the listing's `usage.diskBytes`
     /// (sandbox/usage.rs). None in a measurement kept before it was summed.
-    #[serde(default, rename = "volumeBytes", skip_serializing_if = "Option::is_none")]
+    #[serde(
+        default,
+        rename = "volumeBytes",
+        skip_serializing_if = "Option::is_none"
+    )]
     pub volume_bytes: Option<u64>,
 }
 
@@ -705,8 +709,14 @@ mod tests {
         assert_eq!(whole.bytes, 55_000_000_000);
         // Of which its volumes, what a move carries: what the listing says it holds.
         assert_eq!(whole.volume_bytes, Some(50_000_000_000));
-        assert_eq!(volume_bytes_of(&crowded, "runner-omen"), Some(50_000_000_000));
-        assert_eq!(volume_bytes_of(&crowded, "sandbox-03"), Some(103_000_000_000));
+        assert_eq!(
+            volume_bytes_of(&crowded, "runner-omen"),
+            Some(50_000_000_000)
+        );
+        assert_eq!(
+            volume_bytes_of(&crowded, "sandbox-03"),
+            Some(103_000_000_000)
+        );
         assert_eq!(volume_bytes_of(&crowded, "sandbox-made-since"), None);
         assert_eq!(crowded.owners.len(), NAMED + 1);
         assert_eq!(

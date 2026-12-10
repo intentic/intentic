@@ -471,7 +471,11 @@ pub fn recover() {
 /// name for it, the computer it went to, when it moved, until when the copy is kept, and what its volumes held. Only
 /// device moves' (an engine move's copies are this computer's own sandboxes on another engine), only within their days,
 /// and only while one of their volumes is still here. Newest first. Pure over the journal.
-pub fn moved_away(journal: &moves::Journal, now: u64, volume_here: impl Fn(&str) -> bool) -> Vec<Value> {
+pub fn moved_away(
+    journal: &moves::Journal,
+    now: u64,
+    volume_here: impl Fn(&str) -> bool,
+) -> Vec<Value> {
     let mut kept: Vec<&moves::Moved> = journal
         .moved
         .iter()
@@ -485,7 +489,8 @@ pub fn moved_away(journal: &moves::Journal, now: u64, volume_here: impl Fn(&str)
     kept.sort_by_key(|moved| std::cmp::Reverse(moved.at));
     kept.into_iter()
         .map(|moved| {
-            let mut row = json!({ "slug": moved.slug, "movedAt": moved.at, "keepUntil": moved.remove_after });
+            let mut row =
+                json!({ "slug": moved.slug, "movedAt": moved.at, "keepUntil": moved.remove_after });
             if let Some(name) = moved.name.as_deref().filter(|name| !name.is_empty()) {
                 row["name"] = json!(name);
             }
@@ -512,7 +517,9 @@ pub fn list_moved_away(as_json: bool) -> Result<()> {
     .filter(|ran| ran.code == Some(0))
     .map(|ran| ran.stdout.lines().map(str::to_string).collect())
     .unwrap_or_default();
-    let rows = moved_away(&moves::load_journal(), now_ms(), |volume| here.contains(volume));
+    let rows = moved_away(&moves::load_journal(), now_ms(), |volume| {
+        here.contains(volume)
+    });
     if as_json {
         // allow(terminal-output): the --json answer, one line the machine agent reads.
         println!("{}", json!({ "movedAway": rows }));
@@ -527,7 +534,10 @@ pub fn list_moved_away(as_json: bool) -> Result<()> {
         // allow(terminal-output): the plain answer, one copy a line.
         println!(
             "{} → {} (kept {} more day{})",
-            row["name"].as_str().or(row["slug"].as_str()).unwrap_or_default(),
+            row["name"]
+                .as_str()
+                .or(row["slug"].as_str())
+                .unwrap_or_default(),
             row["to"].as_str().unwrap_or("another computer"),
             days,
             if days == 1 { "" } else { "s" }
@@ -737,10 +747,19 @@ mod tests {
             }),
         };
         let text = serde_json::to_string(&manifest).unwrap();
-        assert!(text.contains(r#""warm":{"final":true,"base":["intentic-work-sandbox-1"]}"#), "{text}");
-        let cold = Manifest { warm: None, ..manifest };
+        assert!(
+            text.contains(r#""warm":{"final":true,"base":["intentic-work-sandbox-1"]}"#),
+            "{text}"
+        );
+        let cold = Manifest {
+            warm: None,
+            ..manifest
+        };
         let text = serde_json::to_string(&cold).unwrap();
-        assert!(!text.contains("warm"), "a cold manifest is what an older target reads: {text}");
+        assert!(
+            !text.contains("warm"),
+            "a cold manifest is what an older target reads: {text}"
+        );
         assert_eq!(serde_json::from_str::<Manifest>(&text).unwrap().warm, None);
     }
 

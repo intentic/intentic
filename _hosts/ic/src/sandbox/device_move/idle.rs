@@ -46,9 +46,14 @@ pub fn read(container: &str) -> Reading {
 /// How the wait ended, when it did not give up.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum Waited {
-    Idle { waited: Duration, refreshes: u32 },
+    Idle {
+        waited: Duration,
+        refreshes: u32,
+    },
     /// The heartbeat could not say, so nothing was waited for (or no longer).
-    Unknown { waited: Duration },
+    Unknown {
+        waited: Duration,
+    },
 }
 
 /// The wait's limits, so a test runs them in milliseconds.
@@ -194,7 +199,15 @@ mod tests {
         tell: impl FnMut(u32, Duration) -> Result<()>,
         refresh: impl FnMut() -> Result<()>,
     ) -> Result<Waited> {
-        wait(policy, clock, &mut Script { read, tell, refresh })
+        wait(
+            policy,
+            clock,
+            &mut Script {
+                read,
+                tell,
+                refresh,
+            },
+        )
     }
 
     const TEST: Policy = Policy {
@@ -218,7 +231,10 @@ mod tests {
         assert_eq!(reading(Some(signal(now - 1000, 0)), now), Reading::Idle);
         assert_eq!(reading(Some(signal(now - 1000, 2)), now), Reading::Busy(2));
         // A heartbeat a hung daemon left behind says nothing.
-        assert_eq!(reading(Some(signal(now - 4 * 60_000, 2)), now), Reading::Unknown);
+        assert_eq!(
+            reading(Some(signal(now - 4 * 60_000, 2)), now),
+            Reading::Unknown
+        );
         assert_eq!(reading(None, now), Reading::Unknown);
     }
 
@@ -281,7 +297,10 @@ mod tests {
             )
             .unwrap()
         };
-        assert!(matches!(waited, Waited::Idle { refreshes: 2, .. }), "{waited:?}");
+        assert!(
+            matches!(waited, Waited::Idle { refreshes: 2, .. }),
+            "{waited:?}"
+        );
         // Said at once, then every half minute.
         assert_eq!(told[0], (1, Duration::ZERO));
         assert_eq!(told[1].1, Duration::from_secs(30));
@@ -327,7 +346,9 @@ mod tests {
         )
         .unwrap_err();
         assert!(
-            error.0.contains("still busy (3 turns running) after waiting 1 hour"),
+            error
+                .0
+                .contains("still busy (3 turns running) after waiting 1 hour"),
             "{}",
             error.0
         );

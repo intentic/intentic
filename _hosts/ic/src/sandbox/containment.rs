@@ -883,7 +883,8 @@ mod tests {
 
     #[test]
     fn the_memory_in_use_rides_the_bounds_read_as_the_working_set() {
-        let reading = parse_reading("root=max\nworkload=max\noverride=\nmemory=6442450944 1073741824\n");
+        let reading =
+            parse_reading("root=max\nworkload=max\noverride=\nmemory=6442450944 1073741824\n");
         assert_eq!(reading.memory, Some(5 * GIB));
         // memory.stat without inactive_file still leaves memory.current.
         assert_eq!(parse_reading("memory=4294967296 \n").memory, Some(GIB4));

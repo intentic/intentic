@@ -152,7 +152,12 @@ pub fn capture_to(
         .spawn()
         .map_err(|error| Fail(format!("could not run docker: {error}")))?;
     let said = moves::tail_of(child.stderr.take());
-    let mut watch = Watch::start_with(child.id(), Arc::new(Moved::default()), limit, moves::kill_pid);
+    let mut watch = Watch::start_with(
+        child.id(),
+        Arc::new(Moved::default()),
+        limit,
+        moves::kill_pid,
+    );
     let mut stdout = child.stdout.take().expect("piped above");
     let copied = std::fs::File::create(path)
         .and_then(|mut file| std::io::copy(&mut stdout, &mut file).and_then(|_| file.sync_all()));
@@ -163,9 +168,14 @@ pub fn capture_to(
     let killed = watch.stop();
     copied.map_err(|error| Fail(format!("could not keep a volume's file list: {error}")))?;
     if killed {
-        bail!("listing a volume's files took over {} minutes.", limit.as_secs() / 60);
+        bail!(
+            "listing a volume's files took over {} minutes.",
+            limit.as_secs() / 60
+        );
     }
-    let words = said.recv_timeout(Duration::from_secs(5)).unwrap_or_default();
+    let words = said
+        .recv_timeout(Duration::from_secs(5))
+        .unwrap_or_default();
     Ok((status.ok().and_then(|status| status.code()), words))
 }
 
@@ -457,7 +467,13 @@ mod tests {
         .unwrap_err();
         assert!(error.0.contains("reading it failed"), "{}", error.0);
         // Exit 2 is a failure even while the sandbox runs; only tar's "changed as we read it" is not.
-        assert!(send(&mut sending.send, &mut Vec::new(), failing(true), &mut Tally::new("s", "warm", 0)).is_err());
+        assert!(send(
+            &mut sending.send,
+            &mut Vec::new(),
+            failing(true),
+            &mut Tally::new("s", "warm", 0)
+        )
+        .is_err());
     }
 
     #[test]
@@ -477,15 +493,30 @@ mod tests {
             }
         };
         let (mut sending, _) = pair("m");
-        assert!(send(&mut sending.send, &mut Vec::new(), changed(false), &mut Tally::new("s", "sending", 0)).is_err());
+        assert!(send(
+            &mut sending.send,
+            &mut Vec::new(),
+            changed(false),
+            &mut Tally::new("s", "sending", 0)
+        )
+        .is_err());
         let (mut sending, mut receiving) = pair("m");
         let mut wire = Vec::new();
-        let sent = send(&mut sending.send, &mut wire, changed(true), &mut Tally::new("s", "warm", 0)).unwrap();
+        let sent = send(
+            &mut sending.send,
+            &mut wire,
+            changed(true),
+            &mut Tally::new("s", "warm", 0),
+        )
+        .unwrap();
         // The paths arrived on its stdin (NULs made spaces): `./a ./b `.
         assert_eq!(sent, 8);
         let mut read = std::io::Cursor::new(wire);
         assert_eq!(receiving.receive.next(&mut read).unwrap().0, Kind::Begin);
-        assert_eq!(receiving.receive.next(&mut read).unwrap(), (Kind::Data, b"./a ./b ".to_vec()));
+        assert_eq!(
+            receiving.receive.next(&mut read).unwrap(),
+            (Kind::Data, b"./a ./b ".to_vec())
+        );
     }
 
     #[test]
@@ -500,6 +531,9 @@ mod tests {
         assert_eq!(std::fs::read(&out).unwrap(), b"a\0b");
         let mut command = Command::new("sh");
         command.args(["-c", "sleep 30"]);
-        assert!(capture_to(command, None, &out, Duration::from_millis(200)).unwrap_err().0.contains("took over"));
+        assert!(capture_to(command, None, &out, Duration::from_millis(200))
+            .unwrap_err()
+            .0
+            .contains("took over"));
     }
 }

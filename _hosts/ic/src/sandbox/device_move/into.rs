@@ -162,7 +162,14 @@ fn receive(move_id: &str, plan: &Plan, manager: Manager, log: &Log) -> Result<()
             fresh_nix,
             staging: arrival::staging(move_id),
         };
-        let carried = receive::take(&mut session, &mut connection, move_id, plan, fresh_nix, &mut hands)?;
+        let carried = receive::take(
+            &mut session,
+            &mut connection,
+            move_id,
+            plan,
+            fresh_nix,
+            &mut hands,
+        )?;
         let host = make(move_id, plan, &carried, manager, log)?;
         if carried.mode == Mode::Warm && !carried.looked.is_empty() {
             let kept = arrival::Arrival {
@@ -172,7 +179,9 @@ fn receive(move_id: &str, plan: &Plan, manager: Manager, log: &Log) -> Result<()
                 volumes: carried.looked.clone(),
             };
             if let Err(Fail(reason)) = arrival::commit(slug, &kept) {
-                log.line(&format!("could not keep what arrived for a move back: {reason}"));
+                log.line(&format!(
+                    "could not keep what arrived for a move back: {reason}"
+                ));
             }
         }
         Ok(host)
@@ -270,9 +279,13 @@ fn prepare(plan: &Plan, fresh_nix: bool, log: &Log) -> Result<(bool, Kept)> {
         .find(|image| docker::image_exists(image))
         .cloned();
     let planned: Vec<String> = plan.volumes.iter().map(|v| v.name.clone()).collect();
-    let kept = warm::base_offer(&moves::load_journal(), slug, crate::sandbox::now_ms(), &planned, |volume| {
-        volume_exists(&on, volume)
-    });
+    let kept = warm::base_offer(
+        &moves::load_journal(),
+        slug,
+        crate::sandbox::now_ms(),
+        &planned,
+        |volume| volume_exists(&on, volume),
+    );
     if let Some((moved, offer)) = &kept {
         log.line(&format!(
             "keeps {}'s copy from move {} ({} of its volumes): offered as the base",
@@ -280,11 +293,18 @@ fn prepare(plan: &Plan, fresh_nix: bool, log: &Log) -> Result<(bool, Kept)> {
             offer.move_id,
             offer.volumes.len()
         ));
-        say(slug, "base", json!({ "volumes": offer.volumes.len(), "movedAt": moved.at }));
+        say(
+            slug,
+            "base",
+            json!({ "volumes": offer.volumes.len(), "movedAt": moved.at }),
+        );
     }
     for volume in &plan.volumes {
         // The kept copy's volumes wait for the source's first manifest: used as the base, or freed then.
-        if kept.as_ref().is_some_and(|(_, offer)| offer.volumes.contains(&volume.name)) {
+        if kept
+            .as_ref()
+            .is_some_and(|(_, offer)| offer.volumes.contains(&volume.name))
+        {
             continue;
         }
         free_volume(&on, slug, &volume.name, helper.as_deref())?;
@@ -541,7 +561,9 @@ impl DockerHands<'_> {
                 }
             }
         })?;
-        update(&self.move_id, |attempt| attempt.volumes.extend(taken.iter().cloned()))?;
+        update(&self.move_id, |attempt| {
+            attempt.volumes.extend(taken.iter().cloned())
+        })?;
         Ok(taken)
     }
 }
@@ -578,9 +600,15 @@ impl Hands for DockerHands<'_> {
         Ok(taken)
     }
 
-    fn create_volume(&mut self, name: &str, labels: &std::collections::BTreeMap<String, String>) -> Result<()> {
+    fn create_volume(
+        &mut self,
+        name: &str,
+        labels: &std::collections::BTreeMap<String, String>,
+    ) -> Result<()> {
         create_volume(&self.on, name, labels)?;
-        update(&self.move_id, |attempt| attempt.volumes.push(name.to_string()))
+        update(&self.move_id, |attempt| {
+            attempt.volumes.push(name.to_string())
+        })
     }
 
     fn writer(&mut self, name: &str, docker_data: bool) -> Result<std::process::Command> {
@@ -620,7 +648,10 @@ impl Hands for DockerHands<'_> {
             Duration::from_secs(30 * 60),
         )?;
         if code != Some(0) {
-            bail!("could not remove what {name} no longer holds: {}", moves::last_words(&said));
+            bail!(
+                "could not remove what {name} no longer holds: {}",
+                moves::last_words(&said)
+            );
         }
         Ok(())
     }
@@ -633,8 +664,12 @@ impl Hands for DockerHands<'_> {
         let out = arrival::index(&self.staging, name);
         let args = warm::look_args(name, docker_data, &helper_image(self.plan)?);
         let refs: Vec<&str> = args.iter().map(String::as_str).collect();
-        let (code, said) =
-            super::stream::capture_to(moves::archive_command(&self.on, &refs), None, &out, warm::LOOK_LIMIT)?;
+        let (code, said) = super::stream::capture_to(
+            moves::archive_command(&self.on, &refs),
+            None,
+            &out,
+            warm::LOOK_LIMIT,
+        )?;
         warm::look_outcome(code, true, &said, name)?;
         Ok(out)
     }

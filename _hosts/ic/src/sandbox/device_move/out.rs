@@ -374,7 +374,10 @@ fn send(args: &OutArgs, peer: &MoveKey, log: &Log) -> Result<()> {
                 offer.base_move.as_deref(),
                 &offer.base,
                 arrived.as_ref(),
-                |volume| plan.volumes.iter().any(|v| v.name == volume) && !(asked.fresh_nix && super::is_nix_store(slug, volume)),
+                |volume| {
+                    plan.volumes.iter().any(|v| v.name == volume)
+                        && !(asked.fresh_nix && super::is_nix_store(slug, volume))
+                },
                 |volume| arrival::index(&kept, volume).is_file(),
             );
             if !base.is_empty() {
@@ -510,7 +513,12 @@ impl SourceHands for DockerSource<'_> {
     fn look(&mut self, volume: &PlanVolume, out: &std::path::Path, strict: bool) -> Result<()> {
         let args = warm::look_args(&volume.name, volume.docker_data, &self.image);
         let refs: Vec<&str> = args.iter().map(String::as_str).collect();
-        let (code, said) = stream::capture_to(moves::archive_command(&self.on, &refs), None, out, warm::LOOK_LIMIT)?;
+        let (code, said) = stream::capture_to(
+            moves::archive_command(&self.on, &refs),
+            None,
+            out,
+            warm::LOOK_LIMIT,
+        )?;
         warm::look_outcome(code, strict, &said, &volume.name)
     }
 

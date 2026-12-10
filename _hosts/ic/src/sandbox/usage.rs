@@ -44,8 +44,8 @@ pub fn usage_json(slug: &str, memory: Option<u64>, kept: Option<&Breakdown>) -> 
     if let Some(memory) = memory {
         usage.insert("memoryBytes".into(), json!(memory));
     }
-    if let Some((bytes, at)) =
-        kept.and_then(|kept| disk_consumers::volume_bytes_of(kept, slug).map(|bytes| (bytes, kept.at)))
+    if let Some((bytes, at)) = kept
+        .and_then(|kept| disk_consumers::volume_bytes_of(kept, slug).map(|bytes| (bytes, kept.at)))
     {
         usage.insert("diskBytes".into(), json!(bytes));
         usage.insert("measuredAt".into(), json!(at));
@@ -173,7 +173,11 @@ mod tests {
         let now = 100 * HOUR;
         assert!(measure_due(None, None, now));
         assert!(!measure_due(Some(&kept(now - HOUR, Some(80))), None, now));
-        assert!(measure_due(Some(&kept(now - 7 * HOUR, Some(80))), None, now));
+        assert!(measure_due(
+            Some(&kept(now - 7 * HOUR, Some(80))),
+            None,
+            now
+        ));
         assert!(measure_due(Some(&kept(now - HOUR, None)), None, now));
     }
 

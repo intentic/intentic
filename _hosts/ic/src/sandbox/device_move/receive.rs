@@ -114,8 +114,16 @@ pub fn take<H: Hands>(
                     }
                     match mode {
                         None => {
-                            let first = if arrived.warm.is_some() { Mode::Warm } else { Mode::Cold };
-                            let base = arrived.warm.as_ref().map(|warm| warm.base.clone()).unwrap_or_default();
+                            let first = if arrived.warm.is_some() {
+                                Mode::Warm
+                            } else {
+                                Mode::Cold
+                            };
+                            let base = arrived
+                                .warm
+                                .as_ref()
+                                .map(|warm| warm.base.clone())
+                                .unwrap_or_default();
                             here.extend(hands.begin(first, &base)?);
                             mode = Some(first);
                         }
@@ -152,7 +160,11 @@ pub fn take<H: Hands>(
                             }
                             hands.create_volume(&name, &volume.labels)?;
                             here.insert(name.clone());
-                            say(slug, "volume", json!({ "volume": name, "total": volume.bytes }));
+                            say(
+                                slug,
+                                "volume",
+                                json!({ "volume": name, "total": volume.bytes }),
+                            );
                             Open::Volume {
                                 docker_data: volume.docker_data,
                                 fresh: true,
@@ -177,7 +189,9 @@ pub fn take<H: Hands>(
                                 Open::Volume {
                                     docker_data: volume.docker_data,
                                     fresh: false,
-                                    into: Incoming::start(hands.writer(&name, volume.docker_data)?)?,
+                                    into: Incoming::start(
+                                        hands.writer(&name, volume.docker_data)?,
+                                    )?,
                                     name,
                                 }
                             }
@@ -204,7 +218,10 @@ pub fn take<H: Hands>(
                 },
                 Kind::Finish => {
                     let finish: Value = serde_json::from_slice(&payload).unwrap_or(Value::Null);
-                    let theirs = (finish["files"].as_u64(), finish["hash"].as_str().map(str::to_string));
+                    let theirs = (
+                        finish["files"].as_u64(),
+                        finish["hash"].as_str().map(str::to_string),
+                    );
                     match open.take() {
                         Some(Open::Volume {
                             name,
@@ -221,21 +238,29 @@ pub fn take<H: Hands>(
                                     bail!("the copy of {name} does not match the original ({} files there, {} here).", theirs.0.unwrap_or(0), ours.0);
                                 }
                                 checked.insert(name.clone());
-                                say(slug, "volume", json!({ "volume": name, "files": ours.0, "checked": true }));
+                                say(
+                                    slug,
+                                    "volume",
+                                    json!({ "volume": name, "files": ours.0, "checked": true }),
+                                );
                             } else if last_manifest && !fresh {
                                 let (Some(files), Some(hash)) = theirs else {
                                     bail!("the last changes to {name} came without what to check them by.");
                                 };
                                 let index = hands.look(&name, docker_data)?;
-                                let ours = delta::manifest(&mut delta::Reader::new(std::io::BufReader::new(
-                                    std::fs::File::open(&index)?,
-                                ))?)?;
+                                let ours = delta::manifest(&mut delta::Reader::new(
+                                    std::io::BufReader::new(std::fs::File::open(&index)?),
+                                )?)?;
                                 if (files, hash.as_str()) != (ours.0, ours.1.as_str()) {
                                     bail!("the copy of {name} does not match the original ({files} files there, {} here).", ours.0);
                                 }
                                 checked.insert(name.clone());
                                 looked.push(name.clone());
-                                say(slug, "volume", json!({ "volume": name, "files": ours.0, "checked": true }));
+                                say(
+                                    slug,
+                                    "volume",
+                                    json!({ "volume": name, "files": ours.0, "checked": true }),
+                                );
                             }
                         }
                         Some(Open::Remove {
@@ -264,7 +289,11 @@ pub fn take<H: Hands>(
                         bail!("the other computer gave up: {reason}");
                     }
                     if note["waiting"].as_str() == Some("idle") {
-                        say(slug, "waiting-idle", json!({ "liveTurns": note["liveTurns"], "waitedMs": note["waitedMs"] }));
+                        say(
+                            slug,
+                            "waiting-idle",
+                            json!({ "liveTurns": note["liveTurns"], "waitedMs": note["waitedMs"] }),
+                        );
                     }
                 }
                 Kind::End if open.is_none() => return Ok(()),
@@ -305,7 +334,10 @@ pub fn take<H: Hands>(
             bail!("the stream ended without {}.", volume.name);
         }
         if !checked.contains(&volume.name) {
-            bail!("the stream ended without the last changes to {}.", volume.name);
+            bail!(
+                "the stream ended without the last changes to {}.",
+                volume.name
+            );
         }
     }
     Ok(Carried {

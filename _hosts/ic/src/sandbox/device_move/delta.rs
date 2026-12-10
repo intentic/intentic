@@ -132,7 +132,11 @@ impl<R: BufRead> Reader<R> {
                 String::from_utf8_lossy(&self.record[..self.record.len().min(120)])
             );
         };
-        if self.last.as_deref().is_some_and(|last| last >= entry.path.as_slice()) {
+        if self
+            .last
+            .as_deref()
+            .is_some_and(|last| last >= entry.path.as_slice())
+        {
             bail!("a volume's file list is out of order.");
         }
         self.last = Some(entry.path.clone());
@@ -269,7 +273,10 @@ pub fn removals(list: &[u8]) -> Result<Vec<&[u8]>> {
     for path in list.split(|b| *b == 0).filter(|path| !path.is_empty()) {
         let inside = path.starts_with(b"./")
             && path.len() > 2
-            && !path.split(|b| *b == b'/').skip(1).any(|part| part == b".." || part.is_empty());
+            && !path
+                .split(|b| *b == b'/')
+                .skip(1)
+                .any(|part| part == b".." || part.is_empty());
         if !inside {
             return Err(Fail(format!(
                 "the other computer asked to remove a path outside the volume ({}).",
@@ -359,7 +366,10 @@ mod tests {
 
     #[test]
     fn added_changed_and_removed_files_are_each_told() {
-        let old = index("1000.5", &[ROOT, A, DIR, B, "f 5 900.0 900.0 14 1 644 0 0 ./gone"]);
+        let old = index(
+            "1000.5",
+            &[ROOT, A, DIR, B, "f 5 900.0 900.0 14 1 644 0 0 ./gone"],
+        );
         let new = index(
             "2000.0",
             &[
@@ -388,11 +398,20 @@ mod tests {
     #[test]
     fn a_change_only_the_ctime_shows_is_still_sent() {
         // npm's fixed mtime: same size, same mtime, only the ctime says it was written again.
-        let old = index("1000.5", &[ROOT, "f 10 499162500.0 900.0 11 1 644 0 0 ./pkg.json"]);
-        let new = index("2000.0", &[ROOT, "f 10 499162500.0 1500.0 11 1 644 0 0 ./pkg.json"]);
+        let old = index(
+            "1000.5",
+            &[ROOT, "f 10 499162500.0 900.0 11 1 644 0 0 ./pkg.json"],
+        );
+        let new = index(
+            "2000.0",
+            &[ROOT, "f 10 499162500.0 1500.0 11 1 644 0 0 ./pkg.json"],
+        );
         assert_eq!(run(Some(&old), &new).0, ["./pkg.json"]);
         // An owner or mode change moves the ctime too, and is in the compared fields besides.
-        let new = index("2000.0", &[ROOT, "f 10 499162500.0 900.0 11 1 600 0 0 ./pkg.json"]);
+        let new = index(
+            "2000.0",
+            &[ROOT, "f 10 499162500.0 900.0 11 1 600 0 0 ./pkg.json"],
+        );
         assert_eq!(run(Some(&old), &new).0, ["./pkg.json"]);
     }
 
@@ -415,7 +434,11 @@ mod tests {
         let old = index("1000.5", &[ROOT, "f 3 900.0 900.0 11 1 644 0 0 ./x"]);
         let new = index(
             "2000.0",
-            &[ROOT, "d 4096 1500.0 1500.0 16 2 755 0 0 ./x", "f 1 1500.0 1500.0 17 1 644 0 0 ./x/y"],
+            &[
+                ROOT,
+                "d 4096 1500.0 1500.0 16 2 755 0 0 ./x",
+                "f 1 1500.0 1500.0 17 1 644 0 0 ./x/y",
+            ],
         );
         let (send, remove, _) = run(Some(&old), &new);
         assert_eq!(remove, ["./x"]);
@@ -470,7 +493,15 @@ mod tests {
             removals(b"./a\0./dir/b file\0").unwrap(),
             [b"./a".as_slice(), b"./dir/b file".as_slice()]
         );
-        for bad in [&b"/etc\0"[..], b"./../x\0", b"./a/../../x\0", b".\0", b"./\0", b"a\0", b"./a//b\0"] {
+        for bad in [
+            &b"/etc\0"[..],
+            b"./../x\0",
+            b"./a/../../x\0",
+            b".\0",
+            b"./\0",
+            b"a\0",
+            b"./a//b\0",
+        ] {
             assert!(removals(bad).is_err(), "{}", String::from_utf8_lossy(bad));
         }
         assert!(removals(b"").unwrap().is_empty());
@@ -491,7 +522,10 @@ mod tests {
         let script = SCRIPT
             .replacen("cd /v", &format!("cd '{}'", root.display()), 1)
             .replace("/tmp/i", &scratch.path().join("i").display().to_string());
-        let ran = std::process::Command::new("sh").args(["-c", &script]).output().unwrap();
+        let ran = std::process::Command::new("sh")
+            .args(["-c", &script])
+            .output()
+            .unwrap();
         if !ran.status.success() {
             // No GNU find here (a BSD userland): the helper image always has one.
             eprintln!("skipped: {}", String::from_utf8_lossy(&ran.stderr));
@@ -502,7 +536,10 @@ mod tests {
         while let Some(entry) = first.next_entry().unwrap() {
             listed.push(String::from_utf8_lossy(&entry.path).to_string());
         }
-        assert_eq!(listed, [".", "./a b", "./a b/c", "./a b/c/f one", "./a-", "./z"]);
+        assert_eq!(
+            listed,
+            [".", "./a b", "./a b/c", "./a b/c/f one", "./a-", "./z"]
+        );
         assert!(first.snapshot.is_some());
         let (send, remove, changes) = run(None, &ran.stdout);
         assert_eq!(send.len(), 6);
