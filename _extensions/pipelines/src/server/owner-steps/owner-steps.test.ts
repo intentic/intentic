@@ -1,4 +1,4 @@
-import { ownerStepOf, pushedShaOf } from "./owner-steps.js";
+import { namesComputer, ownerStepOf, pushedShaOf, unreachableIn } from "./owner-steps.js";
 
 // The line a fix agent opens its final message with when no commit fixes the failure (ci-fix.ts, OUTSIDE_THE_REPO).
 test("reads the step a closing message opens with, and the rest of its paragraph", () => {
@@ -41,4 +41,20 @@ test("of two pushes the last is the one that measures, and a line naming no comm
     expect(pushedShaOf("Pushed: nothing, the push was refused")).toBeUndefined();
     expect(pushedShaOf("I pushed 1234567 to main")).toBeUndefined();
     expect(pushedShaOf("")).toBeUndefined();
+});
+
+// (2026-12-09) The computers a step waits on (device-return.ts): the ones it names, and the ones its turn was told are away.
+test("a step names a computer as a word of its own, in any case, and no distro or longer word stands for it", () => {
+    expect(namesComputer("on jurek, get Intentic's Docker engine running again", "jurek")).toBe(true);
+    expect(namesComputer("Start Docker Desktop on `Jurek`.", "jurek")).toBe(true);
+    expect(namesComputer("on jurek::wsl:Ubuntu, restart the runner", "jurek")).toBe(false);
+    expect(namesComputer("on jurek::wsl:Ubuntu, restart the runner", "jurek::wsl:Ubuntu")).toBe(true);
+    expect(namesComputer("report the progress", "rog")).toBe(false);
+    expect(namesComputer("on radarsu-server-2", "radarsu-server")).toBe(false);
+});
+
+test("the computers a turn was told are not connected, by the key the door named", () => {
+    const answered = `"jurek" is not connected right now: the device is asleep, offline, or its agent isn't running.\nthen "omen" is not connected right now`;
+    expect(unreachableIn(answered)).toEqual(["jurek", "omen"]);
+    expect(unreachableIn("jurek answered")).toEqual([]);
 });

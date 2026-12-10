@@ -47,11 +47,22 @@ export const ExtensionCiHeardSchema = z.object({
 });
 export type ExtensionCiHeard = z.infer<typeof ExtensionCiHeardSchema>;
 
+// (2026-12-09) The owner's computers that hold a connection to the sandbox now, by their connection key (the card's name
+// for a computer's own side, `<card>::wsl:<distro>` for a distro on it): told as the stream opens and again each time one
+// comes or goes, the whole set each time, so a stream that dropped and came back reads where things stand from its first
+// frame. Sent only to an extension that declared `devices` and asked for it.
+export const ExtensionDevicesHeardSchema = z.object({
+    kind: z.literal("devices"),
+    connected: z.array(z.string()),
+});
+export type ExtensionDevicesHeard = z.infer<typeof ExtensionDevicesHeardSchema>;
+
 // GET /extension/events: one ndjson frame per line, for as long as the caller holds the stream. A heartbeat every
 // EXTENSION_EVENTS_HEARTBEAT_MS says the daemon is still there; the rest name what moved. `settings` carries only the
-// calling extension's own keys whose value changed. `run`, `activity` and `ci` come only when asked for by name
-// (EXTENSION_EVENTS_KINDS_PARAM) and declared: `activity` says whether any agent turn runs, once as the stream opens and
-// again each time that flips; `ci` is each CI feed frame as it is heard.
+// calling extension's own keys whose value changed. `run`, `activity`, `ci` and `devices` come only when asked for by
+// name (EXTENSION_EVENTS_KINDS_PARAM) and declared: `activity` says whether any agent turn runs, once as the stream opens
+// and again each time that flips; `ci` is each CI feed frame as it is heard; `devices` the computers connected, once as
+// the stream opens and again each time that set changes.
 export const ExtensionEventSchema = z.discriminatedUnion("kind", [
     z.object({ kind: z.literal("heartbeat") }),
     z.object({ kind: z.literal("files"), paths: z.array(z.string()) }),
@@ -61,6 +72,7 @@ export const ExtensionEventSchema = z.discriminatedUnion("kind", [
     ExtensionRunSettledSchema,
     z.object({ kind: z.literal("activity"), live: z.boolean() }),
     ExtensionCiHeardSchema,
+    ExtensionDevicesHeardSchema,
 ]);
 export type ExtensionEvent = z.infer<typeof ExtensionEventSchema>;
 

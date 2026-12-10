@@ -159,6 +159,34 @@ export const unlandedWork = (count: number, hours: number): PushNotification => 
     tag: "unlanded-work",
 });
 
+// One of the owner's computers is gone (hosts/away/computer-away.ts): it said it was leaving (an uninstall, with what
+// started it), or it has been away past the grace period. Persistent, so its return replaces it where it showed
+// (`computerBack`, through PushSender.withdraw); one tag per computer, so the second word about it replaces the first.
+const computerTag = (id: string): string => `computer-away-${id}`;
+
+export const computerLeft = (id: string, left: { readonly removing: "agent" | "link"; readonly reason: string }): PushNotification => ({
+    title: left.removing === "agent" ? `${id} was uninstalled` : `${id} disconnected from this sandbox`,
+    body: summarize(left.reason, 160),
+    url: legacyPathOf(page.devices()),
+    tag: computerTag(id),
+    requireInteraction: true,
+});
+
+export const computerAway = (id: string, awayForMs: number): PushNotification => ({
+    title: `${id} has been away for ${String(Math.floor(awayForMs / 3_600_000))} hours`,
+    body: "It may be off, offline or uninstalled. Devices shows it until it connects again.",
+    url: legacyPathOf(page.devices()),
+    tag: computerTag(id),
+    requireInteraction: true,
+});
+
+export const computerBack = (id: string): PushNotification & { readonly tag: string } => ({
+    title: `${id} is back`,
+    body: "It is connected again.",
+    url: legacyPathOf(page.devices()),
+    tag: computerTag(id),
+});
+
 // Where every automation's news opens: the Automations view, which is the automations extension's own. Until 2026-11-04
 // these pointed at `/automations`, a page the app does not have, so a tap opened nothing in particular.
 const AUTOMATIONS_URL = legacyPathOf(page.extension(`automations`));

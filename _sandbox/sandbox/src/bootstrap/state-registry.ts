@@ -73,6 +73,7 @@ import { memberCommitIdentityDocument } from "../git/attribution/commit-attribut
 import { hookApprovalsDocument, hookRequestsDocument } from "../guard/hooks/hook-approvals.js";
 import { guardrailsDocument } from "../guardrails/guardrails-store.js";
 import { listeningSessionDocument, transcriptDocument } from "../hosts/audio/listening-store.js";
+import { computersAwayDocument } from "../hosts/away/away-store.js";
 import { watchEventsDocument, watchingSessionDocument } from "../hosts/camera/watching-store.js";
 import { hostSetupSeededDocument } from "../hosts/host-seed.js";
 import { connectionHubDocument } from "../hub/hub-store.js";
@@ -250,6 +251,7 @@ const documentsPart2 = (): readonly DocumentSpec[] => [
     guardrailsDocument,
     listeningSessionDocument,
     transcriptDocument,
+    computersAwayDocument,
     watchEventsDocument,
     watchingSessionDocument,
     hostSetupSeededDocument,
@@ -292,10 +294,10 @@ const documentsPart2 = (): readonly DocumentSpec[] => [
     s2sListingDocument,
     identityAttestationsDocument,
     identityDomainsDocument,
-    sandboxIdentityDocument,
 ];
 
 const documentsPart3 = (): readonly DocumentSpec[] => [
+    sandboxIdentityDocument,
     s2sOutboxDocument,
     s2sThreadsDocument,
     s2sSeenIdsDocument,

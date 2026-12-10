@@ -15,6 +15,7 @@ import type { Services } from "../../composition.js";
 import { testConfig } from "../../env.config.testing.js";
 import { publishCiFeed } from "../../seams/ci-feed-bus.js";
 import { createDomainEvents } from "../../seams/domain-events.js";
+import { publishRuntimeChange } from "../../seams/runtime-feed.js";
 import { readWorkspaceFile } from "../../workspace/files/workspace-files.js";
 import { recordExtensionConversation } from "./extension-conversations.js";
 import { extensionHolds } from "./extension-holds.js";
@@ -30,14 +31,14 @@ const GRANTS = new Map<string, ExtensionGrant>([
     ["plain-token", { id: "acme.plain", permissions: [] }],
 ]);
 
-const setup = (live: { now: boolean } = { now: false }) => {
+const setup = (live: { now: boolean } = { now: false }, computers: { connected: string[] } = { connected: [] }) => {
     const root = mkdtempSync(join(tmpdir(), "extension-reach-"));
     const extensionsDir = join(root, "extensions");
     const write = (name: string, manifest: object): void => {
         mkdirSync(join(extensionsDir, name), { recursive: true });
         writeFileSync(join(extensionsDir, name, "intentic-extension.json"), JSON.stringify({ publisher: "acme", name, ...MANIFEST, ...manifest }));
     };
-    write("maintenance", { permissions: { events: ["run", "activity", "ci"], work: true, exec: ["command"] } });
+    write("maintenance", { permissions: { events: ["run", "activity", "ci", "devices"], work: true, exec: ["command"] } });
     write("plain", {});
     const events = createDomainEvents(() => undefined);
     const rows: Parameters<Services["activity"]["append"]>[0][] = [];
@@ -51,6 +52,7 @@ const setup = (live: { now: boolean } = { now: false }) => {
         logger: unstubbed<Services["logger"]>("logger", { warn: () => {} }),
         events,
         conversations: unstubbed<Services["conversations"]>("conversations", { liveSessionIds: () => (live.now ? ["s-1"] : []) }),
+        hostHub: unstubbed<Services["hostHub"]>("hostHub", { connected: () => computers.connected }),
         resources: unstubbed<Services["resources"]>("resources", { admit: async () => ({ verdict: "run", waitedMs: 0 }), changed: () => {} }),
         heavyCommands: unstubbed<Services["heavyCommands"]>("heavyCommands", { read: async () => ({ ...mergeHeavyRules(), queue: false }) }),
         activity: unstubbed<Services["activity"]>("activity", {
@@ -146,6 +148,32 @@ describe("declared events", () => {
             expect(stream.frames).toContainEqual({ kind: "activity", live: false });
         });
         expect(stream.frames.filter((frame) => frame.kind === "run")).toHaveLength(1);
+        controller.abort();
+        await stream.stop();
+    });
+
+    // (2026-12-09) The owner's computers connected, told as the stream opens and again when one comes or goes, and not
+    // for a hosts change that moved nobody (a heartbeat's reading).
+    test("the computers connected are told at once and each time one comes or goes", async () => {
+        const computers = { connected: ["rog"] };
+        const { app } = setup({ now: false }, computers);
+        const controller = new AbortController();
+        const stream = framesOf(await app.request("/extension/events?kinds=devices", as("maintenance-token", { signal: controller.signal })));
+        await waitFor(() => expect(stream.frames).toContainEqual({ kind: "devices", connected: ["rog"] }));
+
+        computers.connected = ["rog", "jurek"];
+        publishRuntimeChange("hosts");
+        await waitFor(() => expect(stream.frames).toContainEqual({ kind: "devices", connected: ["jurek", "rog"] }));
+        publishRuntimeChange("hosts");
+        computers.connected = ["rog"];
+        publishRuntimeChange("hosts");
+        await waitFor(() => expect(stream.frames.filter((frame) => frame.kind === "devices")).toHaveLength(3));
+        await Bun.sleep(300);
+        expect(stream.frames.filter((frame) => frame.kind === "devices")).toEqual([
+            { kind: "devices", connected: ["rog"] },
+            { kind: "devices", connected: ["jurek", "rog"] },
+            { kind: "devices", connected: ["rog"] },
+        ]);
         controller.abort();
         await stream.stop();
     });

@@ -28,6 +28,8 @@ const bridge = (online: readonly string[], tools: Record<string, readonly object
         },
         connected: async (ids) => ids.filter((id) => online.includes(id)),
         describe: async (ids) => ids.map((id) => `${id}: Windows`),
+        remembered: () => undefined,
+        unlisted: () => undefined,
     };
     return { deps, sent };
 };
@@ -96,4 +98,40 @@ test("answers the handshake itself, listing the computers once in its instructio
     const answered = await createDevicesEndpoint(deps)(target, { jsonrpc: "2.0", id: 0, method: "initialize" }, call);
     expect(answered).toMatchObject({ result: { instructions: expect.stringContaining("- rog: Windows\n- omen: Windows") } });
     expect(sent).toEqual([]);
+});
+
+// rog held its socket but answered nothing from 22:55 until its heartbeat dropped it 55 s later (2026-12-09), and the
+// merged list waited on it: Claude Code gave up on the listing and plate-ryzc's turn had no device tools at all.
+test("a computer that holds its socket but answers nothing is listed from what it said last, and the rest are not held", async () => {
+    const { deps } = bridge(["rog", "omen"], { omen: [runCommand] });
+    const unlisted: string[] = [];
+    const wedged: DevicesDeps = {
+        ...deps,
+        device: async (card, message, asked) => (card.id === "rog" ? await new Promise<never>(() => undefined) : await deps.device(card, message, asked)),
+        remembered: (id) => (id === "rog" ? { jsonrpc: "2.0", result: { tools: [runCommand, screenshot] } } : undefined),
+        unlisted: (id, reason) => unlisted.push(`${id}: ${reason}`),
+    };
+    const answered = await createDevicesEndpoint(wedged, 50)(target, { jsonrpc: "2.0", id: 1, method: "tools/list" }, call);
+    expect(answered).toMatchObject({ result: { tools: [{ name: "run_command" }, { name: "screenshot" }] } });
+    // What rog listed before still counts as rog's: run_command reads as on every computer.
+    expect(textOf(answered)).not.toContain("Only on omen");
+    expect(unlisted).toEqual(["rog: no answer within 50 ms; listed from what it said last"]);
+});
+
+test("a computer whose bridge throws, with nothing remembered, costs only its own tools", async () => {
+    const { deps } = bridge(["rog", "omen"], { omen: [runCommand] });
+    const failing: DevicesDeps = {
+        ...deps,
+        device: async (card, message, asked) => (card.id === "rog" ? await Promise.reject(new Error("enrollments unreadable")) : await deps.device(card, message, asked)),
+    };
+    const answered = await createDevicesEndpoint(failing, 50)(target, { jsonrpc: "2.0", id: 1, method: "tools/list" }, call);
+    // Every computer stays callable by name; a call to rog is answered by rog's bridge, as it would be offline.
+    expect(answered).toMatchObject({ result: { tools: [{ name: "run_command", inputSchema: { properties: { device: { enum: ["rog", "omen"] } } } }] } });
+});
+
+test("with no computer listing in time and none remembered, the listing ends with an error rather than waiting", async () => {
+    const { deps } = bridge([], {});
+    const silent: DevicesDeps = { ...deps, device: async () => await new Promise<never>(() => undefined) };
+    const answered = await createDevicesEndpoint(silent, 50)(target, { jsonrpc: "2.0", id: 1, method: "tools/list" }, call);
+    expect(answered?.error).toEqual({ code: -32000, message: '"rog" did not list its tools: no answer within 50 ms.' });
 });

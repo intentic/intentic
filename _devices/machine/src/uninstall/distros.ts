@@ -65,12 +65,19 @@ const relay = (distro: string, output: { readonly stdout: string; readonly stder
     }
 };
 
+// What crosses into the distro: plain narration, and what started the uninstall, which its agent tells its own sandboxes
+// as it leaves them (leaving.ts).
+export const distroVars = (env: NodeJS.ProcessEnv) => {
+    const by = env["INTENTIC_UNINSTALL_BY"];
+    return by === undefined || by.trim() === "" ? { INTENTIC_UI: "plain" } : { INTENTIC_UI: "plain", INTENTIC_UNINSTALL_BY: by };
+};
+
 const runInDistro = async (
     distro: string,
     args: readonly string[],
 ): Promise<{ readonly code: number | null; readonly output: { readonly stdout: string; readonly stderr: string } }> => {
     const { command, args: argv } = agentInDistro(distro, args);
-    const result = await runBounded(command, argv, { timeoutMs: DISTRO_PURGE_TIMEOUT_MS, env: crossEnv({ INTENTIC_UI: "plain" }, "u") });
+    const result = await runBounded(command, argv, { timeoutMs: DISTRO_PURGE_TIMEOUT_MS, env: crossEnv(distroVars(process.env), "u") });
     if (result.spawnError !== undefined) {
         throw result.spawnError;
     }

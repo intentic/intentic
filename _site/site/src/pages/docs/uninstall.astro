@@ -144,6 +144,11 @@ const choices = [
         </li>
     </ul>
     <p>
+        Each uninstall also leaves a short note in the computer's own log, saying when it ran and what started it: the Windows Application
+        event log (source Intentic), or the system journal on Linux (<code>journalctl -t intentic-uninstall</code>). Where that log
+        refuses it, the note is <code>intentic-uninstall.log</code> in the temp folder, and the summary says which.
+    </p>
+    <p>
         An uninstall only touches the computer it runs on. Sandboxes Intentic hosts for you, your account, and servers you connected for
         deployments are left as they are.
     </p>

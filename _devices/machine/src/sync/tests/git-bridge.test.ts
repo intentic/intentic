@@ -1,5 +1,5 @@
 import { WORKSPACE_ROOT } from "@intentic/constants";
-import { join } from "node:path";
+import { join, resolve } from "node:path";
 import type { BridgeHead } from "@intentic/sandbox-contract/schemas/bridge-heads";
 import type { BridgeHold, Pairing } from "../config.js";
 import {
@@ -97,7 +97,8 @@ const packFolder = (listings: readonly (readonly PackTemp[])[]) => {
 };
 
 const ALIAS = "intentic-sync-x";
-const LOCAL = join("/", "home", "u", "sandbox");
+// Resolved, as the bridge resolves the pack folder git names under it: on Windows that puts a drive in front.
+const LOCAL = resolve("/", "home", "u", "sandbox");
 const DIR = join(LOCAL, "proj");
 
 // Stand-in object ids, hex-shaped like real `ls-remote` output.

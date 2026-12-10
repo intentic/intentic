@@ -1,3 +1,4 @@
+import { basename, dirname, join } from "node:path";
 import {
     applyWslMemory,
     backupName,
@@ -98,13 +99,16 @@ test("a backup never takes a name already there", () => {
     expect(backupName(".wslconfig", "2026-11-26", (name) => taken.has(name))).toBe(".wslconfig.bak.2026-11-26.3");
 });
 
+// The profile folder the file sits in, spelled as this platform spells paths, which is how the change joins its backup's.
+const home = (name: string): string => join("/home", name);
+
 // A folder in memory: what the change read, copied and wrote.
 const fakeIo = (files: Map<string, Buffer>): WslconfigIo & { readonly writes: string[] } => {
     const writes: string[] = [];
     return {
         writes,
         read: async (path) => files.get(path),
-        names: async (folder) => [...files.keys()].filter((path) => path.startsWith(`${folder}/`)).map((path) => path.slice(folder.length + 1)),
+        names: async (folder) => [...files.keys()].filter((path) => dirname(path) === folder).map((path) => basename(path)),
         backup: async (from, to) => {
             const bytes = files.get(from);
             if (bytes === undefined || files.has(to)) {
@@ -126,16 +130,16 @@ const WARSAW = asZone("Europe/Warsaw") ?? UTC;
 
 test("applying backs the file up as it was, then writes the change", async () => {
     const files = new Map([
-        ["/home/.wslconfig", Buffer.from(ROG)],
-        ["/home/.wslconfig.bak.2026-11-26", Buffer.from("the owner's own backup of this morning")],
+        [home(".wslconfig"), Buffer.from(ROG)],
+        [home(".wslconfig.bak.2026-11-26"), Buffer.from("the owner's own backup of this morning")],
     ]);
     const io = fakeIo(files);
-    const change = await applyWslMemory(io, { path: "/home/.wslconfig", gb: 15, why: "Windows was under its low line", now: NOW, zone: WARSAW });
-    expect(change).toEqual({ path: "/home/.wslconfig", from: "22GB", gb: 15, changed: true, backupPath: "/home/.wslconfig.bak.2026-11-26.2" });
-    expect(io.writes).toEqual(["/home/.wslconfig.bak.2026-11-26.2", "/home/.wslconfig"]);
-    expect(files.get("/home/.wslconfig.bak.2026-11-26.2")?.toString()).toBe(ROG);
-    expect(files.get("/home/.wslconfig.bak.2026-11-26")?.toString()).toBe("the owner's own backup of this morning");
-    const written = files.get("/home/.wslconfig")?.toString() ?? "";
+    const change = await applyWslMemory(io, { path: home(".wslconfig"), gb: 15, why: "Windows was under its low line", now: NOW, zone: WARSAW });
+    expect(change).toEqual({ path: home(".wslconfig"), from: "22GB", gb: 15, changed: true, backupPath: home(".wslconfig.bak.2026-11-26.2") });
+    expect(io.writes).toEqual([home(".wslconfig.bak.2026-11-26.2"), home(".wslconfig")]);
+    expect(files.get(home(".wslconfig.bak.2026-11-26.2"))?.toString()).toBe(ROG);
+    expect(files.get(home(".wslconfig.bak.2026-11-26"))?.toString()).toBe("the owner's own backup of this morning");
+    const written = files.get(home(".wslconfig"))?.toString() ?? "";
     expect(configuredGb(written)).toBe(15);
     expect(written).toContain(
         "# Changed 2026-11-26 from 22GB to 15GB by intentic-machine, at the owner's yes on a sandbox card: Windows was under its low line. Previous file: .wslconfig.bak.2026-11-26.2\nmemory=15GB\n",
@@ -146,9 +150,9 @@ test("applying backs the file up as it was, then writes the change", async () =>
 
 test("a UTF-16 file with a byte-order mark is written back the same way", async () => {
     const utf16 = Buffer.concat([Buffer.from([0xff, 0xfe]), Buffer.from("[wsl2]\r\nmemory=22GB\r\n", "utf16le")]);
-    const files = new Map([["/home/.wslconfig", utf16]]);
-    await applyWslMemory(fakeIo(files), { path: "/home/.wslconfig", gb: 15, why: "why", now: NOW, zone: WARSAW });
-    const written = files.get("/home/.wslconfig");
+    const files = new Map([[home(".wslconfig"), utf16]]);
+    await applyWslMemory(fakeIo(files), { path: home(".wslconfig"), gb: 15, why: "why", now: NOW, zone: WARSAW });
+    const written = files.get(home(".wslconfig"));
     expect([written?.[0], written?.[1]]).toEqual([0xff, 0xfe]);
     expect(written?.subarray(2).toString("utf16le")).toBe(
         "[wsl2]\r\n# Changed 2026-11-26 from 22GB to 15GB by intentic-machine, at the owner's yes on a sandbox card: why. Previous file: .wslconfig.bak.2026-11-26\r\nmemory=15GB\r\n",
@@ -156,15 +160,15 @@ test("a UTF-16 file with a byte-order mark is written back the same way", async 
 });
 
 test("a file already at that size is left alone, and a missing one is created with no backup", async () => {
-    const files = new Map([["/home/.wslconfig", Buffer.from("[wsl2]\nmemory=15GB\n")]]);
+    const files = new Map([[home(".wslconfig"), Buffer.from("[wsl2]\nmemory=15GB\n")]]);
     const io = fakeIo(files);
-    expect((await applyWslMemory(io, { path: "/home/.wslconfig", gb: 15, why: "why", now: NOW, zone: WARSAW })).changed).toBe(false);
+    expect((await applyWslMemory(io, { path: home(".wslconfig"), gb: 15, why: "why", now: NOW, zone: WARSAW })).changed).toBe(false);
     expect(io.writes).toEqual([]);
 
     const empty = new Map<string, Buffer>();
-    const created = await applyWslMemory(fakeIo(empty), { path: "/home/.wslconfig", gb: 15, why: "why", now: NOW, zone: WARSAW });
+    const created = await applyWslMemory(fakeIo(empty), { path: home(".wslconfig"), gb: 15, why: "why", now: NOW, zone: WARSAW });
     expect(created).toMatchObject({ changed: true, from: undefined, backupPath: undefined });
-    expect(empty.get("/home/.wslconfig")?.toString()).toBe("[wsl2]\n# Changed 2026-11-26 (memory= was not set) to 15GB by intentic-machine, at the owner's yes on a sandbox card: why.\nmemory=15GB\n");
+    expect(empty.get(home(".wslconfig"))?.toString()).toBe("[wsl2]\n# Changed 2026-11-26 (memory= was not set) to 15GB by intentic-machine, at the owner's yes on a sandbox card: why.\nmemory=15GB\n");
 });
 
 test("dates are the PC's own calendar day, in its own zone", () => {

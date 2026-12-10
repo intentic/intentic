@@ -1,3 +1,4 @@
+import { join } from "node:path";
 import type { Pairing } from "../config.js";
 import { mutagenFailureSaid } from "../mutagen.js";
 import { notStartedReason, prepareFailureIn, setupEnding } from "./setup-verdict.js";
@@ -52,9 +53,10 @@ describe("mutagenFailureSaid", () => {
     const MUTAGEN_SAID =
         "Error: unable to connect to beta: unable to install agent: unable to get agent for platform: unable to locate agent bundle (search paths: [/bin /libexec])";
 
+    // Beside the binary, joined as the platform the agent runs on joins paths.
     it("says a missing agent bundle in plain words, naming where it belongs, instead of an exit code", () => {
         const said = mutagenFailureSaid("/home/ada/.intentic/machine/bin/mutagen", undefined, MUTAGEN_SAID);
-        expect(said).toContain("Mutagen's agent bundle /home/ada/.intentic/machine/bin/mutagen-agents.tar.gz is missing");
+        expect(said).toContain(`Mutagen's agent bundle ${join("/home/ada/.intentic/machine/bin", "mutagen-agents.tar.gz")} is missing`);
         expect(said).toContain("fetches it again on its next pass");
         expect(said).not.toContain("code 1");
     });

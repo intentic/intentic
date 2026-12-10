@@ -69,11 +69,14 @@ writeFileSync(
             rootDir: ROOT,
             tsBuildInfoFile: join(STAGING, "tsbuildinfo"),
         },
-        include: [join(PKG, "src/**/*.ts"), join(UI, "src/**/*.ts"), join(UI, "src/**/*.vue")],
+        // In forward slashes: TypeScript matches no file against a glob spelled with backslashes, as join() spells it on
+        // Windows, and emitted nothing there without a word.
+        include: [join(PKG, "src/**/*.ts"), join(UI, "src/**/*.ts"), join(UI, "src/**/*.vue")].map((glob) => glob.replaceAll("\\", "/")),
     }),
 );
 log(`emitting declarations…`);
-execFileSync(join(PKG, "node_modules/.bin/vue-tsc"), ["-p", tsconfig], { stdio: "inherit" });
+// vue-tsc's own script under node, not node_modules/.bin's entry: that is a shell script on Windows, which cannot start it.
+execFileSync(process.execPath, [join(PKG, "node_modules/vue-tsc/bin/vue-tsc.js"), "-p", tsconfig], { stdio: "inherit" });
 
 const OUT = join(STAGING, "out");
 const OUT_KIT = join(OUT, relative(ROOT, PKG), "src");
@@ -226,7 +229,8 @@ for (const name of [`index.d.ts`, ...SUBPATHS.map((subpath) => `${subpath}.d.ts`
             if (declaration === undefined || !existsSync(declaration)) {
                 throw new Error(`${name} imports ${spec}, which @intentic/ui does not export as a file this build emitted.`);
             }
-            const rel = relative(dirname(file), published(declaration).replace(/\.d\.ts$/u, `.js`));
+            // A module specifier, so in forward slashes whatever relative() spells it with (backslashes on Windows).
+            const rel = relative(dirname(file), published(declaration).replace(/\.d\.ts$/u, `.js`)).replaceAll(`\\`, `/`);
             return `"${rel.startsWith(`.`) ? rel : `./${rel}`}"`;
         });
         const bytes = Buffer.from(rewritten);

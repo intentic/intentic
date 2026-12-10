@@ -9075,6 +9075,9 @@
             "whoDecidesFolders": "O tym, kto widzi które foldery, decyduje właściciel, ktoś z pełnym dostępem albo ktoś, komu przekazano osoby i dostęp."
         },
         "sandboxAttention": {
+            "computerUninstalled": "{device} odinstalowano {ago}: {reason}",
+            "computerUnlinked": "{device} odłączył się od tego sandboxa {ago}: {reason}",
+            "computerAway": "{device} jest nieobecny, ostatnio połączony {ago}",
             "gpuPaused": "Praca na GPU wstrzymana, bo komputer zgłosił reset GPU",
             "agentProposedChangeTo": "Agent zaproponował zmianę w Twoim środowisku",
             "desktopSyncStopped": "Synchronizacja z pulpitem zatrzymała się na {devices}, jej folder się nie synchronizuje",

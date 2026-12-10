@@ -11,9 +11,10 @@ use std::time::Duration;
 use super::host;
 use super::inventory::{self, Inventory};
 use super::plan::Choice;
+use super::record;
 use crate::docker;
 use crate::engine::leave as engine;
-use crate::sandbox::remove::{as_invoking_user, machine_agent, machine_dir};
+use crate::sandbox::remove::{as_invoking_user, as_invoking_user_with, machine_agent, machine_dir};
 use crate::sandbox::trash;
 use crate::ui;
 
@@ -54,15 +55,20 @@ pub fn stop(inventory: &Inventory, choice: Choice, without_app: bool) -> End {
 
 /// Inside each WSL distro of this PC: its own ic does its own uninstall (nested: this run already asked), and where a
 /// distro has only an agent, the agent's own purge. An ic too old to know `uninstall` answers 2, and the agent is asked.
-pub fn distros(inventory: &Inventory) -> End {
+/// Both hear what started this run (`by`, through WSLENV), as every agent uninstall does.
+pub fn distros(inventory: &Inventory, by: &str) -> End {
     let mut stuck = Vec::new();
     for distro in &inventory.facts.distros {
         ui::note(&format!("Removing Intentic from {distro}."));
-        let ran = docker::run_bounded(
-            "wsl.exe",
-            &["-d", distro, "--exec", "sh", "-lc", INSIDE_A_DISTRO],
-            Duration::from_secs(20 * 60),
-        );
+        let mut command = std::process::Command::new("wsl.exe");
+        command
+            .args(["-d", distro, "--exec", "sh", "-lc", INSIDE_A_DISTRO])
+            .env(record::BY_VAR, by)
+            .env(
+                "WSLENV",
+                record::wslenv(std::env::var("WSLENV").ok().as_deref()),
+            );
+        let ran = docker::bounded(command, Duration::from_secs(20 * 60));
         match ran {
             Ok(ran) if ran.code == Some(0) => {}
             Ok(ran) => stuck.push(format!(
@@ -316,7 +322,8 @@ fn sweep_docker_desktop() -> usize {
 /// The agent's own purge: its links, sync, Mutagen, keyring, login entries, PATH entry and files
 /// (`intentic-machine uninstall --purge --delete-data`). It narrates under this step. An agent from before `--purge`
 /// refuses the flag (2), and its plain uninstall runs instead: what that leaves is ic's to delete in the files step.
-pub fn agent(inventory: &Inventory) -> End {
+/// `by` says what started the uninstall (INTENTIC_UNINSTALL_BY), for the agent to tell its sandboxes before it unlinks.
+pub fn agent(inventory: &Inventory, by: &str) -> End {
     let Some(agent) = machine_agent() else {
         if inventory.facts.passwords {
             let keyring = intentic_root().join("keyring");
@@ -332,7 +339,7 @@ pub fn agent(inventory: &Inventory) -> End {
         return End::Skipped("No machine agent is installed here.".to_string());
     };
     let run = |args: &[&str]| -> Option<i32> {
-        let mut command = as_invoking_user(&agent);
+        let mut command = as_invoking_user_with(&agent, &[(record::BY_VAR, by)]);
         command.args(args);
         if ui::is_rich() {
             command.env("INTENTIC_UI", "nested");
@@ -364,12 +371,13 @@ pub fn older_agent(code: i32) -> bool {
     matches!(code, 2 | 252 | -4)
 }
 
-/// KEEP SANDBOXES: only the folders the agent syncs to this device stop; the agent stays to keep the sandboxes up.
-pub fn sync(inventory: &Inventory) -> End {
+/// KEEP SANDBOXES: only the folders the agent syncs to this device stop; the agent stays to keep the sandboxes up. It
+/// hears what started the uninstall (`by`) as the agent step's does.
+pub fn sync(inventory: &Inventory, by: &str) -> End {
     let Some(agent) = machine_agent() else {
         return End::Skipped("No machine agent is installed here.".to_string());
     };
-    let mut command = as_invoking_user(&agent);
+    let mut command = as_invoking_user_with(&agent, &[(record::BY_VAR, by)]);
     command.args(["sync", "uninstall", "--folders"]);
     match docker::bounded(command, Duration::from_secs(5 * 60)) {
         Ok(ran) if ran.code == Some(0) => End::Done(Some(

@@ -44,6 +44,7 @@ import { listenerRawRoutes } from "./extensions/listener/listener.routes.js";
 import { extensionOwnRawRoutes } from "./extensions/runtime/own.routes.js";
 import { diffRawRoutes } from "./git/changes/diff-raw.routes.js";
 import { audioRawRoutes } from "./hosts/audio/audio.routes.js";
+import { leavingRawRoutes } from "./hosts/away/leaving.routes.js";
 import { cameraRawRoutes } from "./hosts/camera/camera.routes.js";
 import { desktopSyncRawRoutes } from "./hosts/desktop-sync.routes.js";
 import { deviceArtifactRawRoutes } from "./hosts/device-artifacts.routes.js";
@@ -127,6 +128,7 @@ export const appRawRoutes = (services: Services) =>
         extensionOwnRawRoutes(services),
         diffRawRoutes(services),
         audioRawRoutes(services),
+        leavingRawRoutes(services),
         cameraRawRoutes(services),
         desktopSyncRawRoutes(services),
         deviceArtifactRawRoutes(services),

@@ -2,6 +2,7 @@ import { z } from "zod";
 import { MCP_PROTOCOL_VERSION } from "@intentic/sandbox-contract/peer-mcp-server";
 import type { MountCall, RpcEndpoint } from "../../agent/tools/turn-mounts.routes.js";
 import type { RpcMessage } from "../../agent/tools/turn-mounts.js";
+import { errorMessage } from "@intentic/base/errors";
 import { opt } from "../../opt.js";
 import type { HostSummary } from "@intentic/sandbox-contract/schemas/hosts";
 import type { Services } from "../../composition.js";
@@ -34,7 +35,20 @@ export interface DevicesDeps {
     readonly connected: (ids: readonly string[]) => Promise<readonly string[]>;
     // One line per granted card (its OS and environments), said once in the server's instructions.
     readonly describe: (ids: readonly string[]) => Promise<readonly string[]>;
+    // The tools/list answer the card's bridge last heard from it, which the bridge itself answers with while it is offline.
+    readonly remembered: (id: string) => RpcMessage | undefined;
+    // A card whose own listing did not come in time or failed, why, and whether it was listed from memory: for the log.
+    readonly unlisted: (id: string, reason: string) => void;
 }
+
+// HOW LONG ONE COMPUTER'S TOOL LIST IS WAITED ON (2026-12-09). The server's tools/list waited for every granted card's
+// own, so one computer that held its socket but had stopped answering held the whole list: at 22:55 rog went quiet, the
+// merged list answered only when rog's heartbeat dropped it 50 s later, about 20 s after Claude Code had given up on it.
+// plate-ryzc's turn read "connected, but listing their tools failed: devices" and had no device tool on any computer for
+// the rest of the turn. A well computer lists in about 100 ms. One that has not answered in this long is listed from
+// what it said last, as its bridge answers for an offline one, and its own answer, when it comes, is remembered for the
+// next listing (peers/peer-routes.ts forwarded).
+const DEVICE_LISTING_MS = 5_000;
 
 const ListedTool = z.looseObject({
     name: z.string(),
@@ -83,20 +97,62 @@ const mergedListing = (listings: readonly { readonly id: string; readonly tools:
     });
 };
 
-const listTools = async (deps: DevicesDeps, ids: readonly string[], message: RpcMessage, call: MountCall): Promise<RpcMessage> => {
-    const answers = await Promise.all(
-        ids.map(async (id) => ({ id, answer: await deps.device({ kind: "device", id }, { jsonrpc: "2.0", id: message.id ?? 0, method: "tools/list" }, call) })),
-    );
-    const listings = answers.flatMap(({ id, answer }) => {
-        const listing = Listing.safeParse(answer?.result);
-        if (!listing.success) {
-            return [];
-        }
-        return [{ id, tools: listing.data.tools.flatMap((raw) => (ListedTool.safeParse(raw).success ? [ListedTool.parse(raw)] : [])) }];
+// A tools/list answer's tools, a malformed one dropped; undefined for anything that is not a listing.
+const toolsOf = (answer: RpcMessage | undefined): ListedTool[] | undefined => {
+    const listing = Listing.safeParse(answer?.result);
+    return listing.success ? listing.data.tools.flatMap((raw) => ListedTool.safeParse(raw).data ?? []) : undefined;
+};
+
+// One card's listing: its own answer within `waitMs`, else what its bridge remembers it listing, else none. `failure` is
+// what the card said instead, or that it said nothing in time, for when no card lists anything.
+interface CardListing {
+    readonly id: string;
+    readonly tools: readonly ListedTool[] | undefined;
+    readonly failure: RpcMessage | undefined;
+}
+
+type Settled = { readonly answer: RpcMessage | undefined } | { readonly threw: string } | { readonly late: true };
+
+// Why a card's own answer was not used, for the log and for the error said when nothing lists.
+const reasonOf = (settled: Settled, waitMs: number): string => {
+    if ("late" in settled) {
+        return `no answer within ${waitMs} ms`;
+    }
+    if ("threw" in settled) {
+        return `its bridge threw: ${settled.threw}`;
+    }
+    return `it answered something other than a listing: ${JSON.stringify(settled.answer?.error ?? settled.answer ?? null)}`;
+};
+
+const cardListing = async (deps: DevicesDeps, id: string, message: RpcMessage, call: MountCall, waitMs: number): Promise<CardListing> => {
+    let timer: NodeJS.Timeout | undefined;
+    const late = new Promise<Settled>((resolve) => {
+        timer = setTimeout(() => resolve({ late: true }), waitMs);
     });
+    // Settled into a value first, so a bridge that throws, at once or after the deadline, rejects nothing left unwatched.
+    const asked = (async () => await deps.device({ kind: "device", id }, { jsonrpc: "2.0", id: message.id ?? 0, method: "tools/list" }, call))().then(
+        (answer): Settled => ({ answer }),
+        (error: Error): Settled => ({ threw: errorMessage(error) }),
+    );
+    const settled = await Promise.race([asked, late]).finally(() => clearTimeout(timer));
+    const own = "answer" in settled ? toolsOf(settled.answer) : undefined;
+    if (own !== undefined) {
+        return { id, tools: own, failure: undefined };
+    }
+    const reason = reasonOf(settled, waitMs);
+    const remembered = toolsOf(deps.remembered(id));
+    deps.unlisted(id, `${reason}; ${remembered === undefined ? "left out of the listing" : "listed from what it said last"}`);
+    const said = "answer" in settled ? settled.answer : undefined;
+    const failure: RpcMessage = said ?? { jsonrpc: "2.0", id: message.id ?? null, error: { code: -32000, message: `"${id}" did not list its tools: ${reason}.` } };
+    return { id, tools: remembered, failure };
+};
+
+const listTools = async (deps: DevicesDeps, ids: readonly string[], message: RpcMessage, call: MountCall, waitMs: number): Promise<RpcMessage> => {
+    const cards = await Promise.all(ids.map(async (id) => await cardListing(deps, id, message, call, waitMs)));
+    const listings = cards.flatMap(({ id, tools }) => (tools === undefined ? [] : [{ id, tools }]));
     if (listings.length === 0) {
-        // Nothing listed at all: the first bridge's own error says why, as one device's server did.
-        return answers[0]?.answer ?? { jsonrpc: "2.0", id: message.id ?? null, result: { tools: [] } };
+        // Nothing listed at all, nor remembered: the first bridge's own error says why, as one device's server did.
+        return cards[0]?.failure ?? { jsonrpc: "2.0", id: message.id ?? null, result: { tools: [] } };
     }
     return { jsonrpc: "2.0", id: message.id ?? null, result: { tools: mergedListing(listings, ids) } };
 };
@@ -144,7 +200,7 @@ const callTool = async (deps: DevicesDeps, ids: readonly string[], message: RpcM
 
 /** The devices server's endpoint: answers the handshake itself, merges the cards' tool lists, routes each call by `device`. */
 export const createDevicesEndpoint =
-    (deps: DevicesDeps): RpcEndpoint<DevicesTarget> =>
+    (deps: DevicesDeps, listingMs = DEVICE_LISTING_MS): RpcEndpoint<DevicesTarget> =>
     async (target, message, call) => {
         switch (message.method) {
             case "initialize":
@@ -159,7 +215,7 @@ export const createDevicesEndpoint =
                     },
                 };
             case "tools/list":
-                return await listTools(deps, target.ids, message, call);
+                return await listTools(deps, target.ids, message, call, listingMs);
             case "tools/call":
                 return await callTool(deps, target.ids, message, call);
             case "ping":
@@ -179,6 +235,12 @@ const summaryLine = (summary: HostSummary): string => {
 /** The devices server's reach into the hosts door, read off the summaries every screen reads. */
 export const hostDevicesDeps = (services: Services, device: DevicesDeps["device"]): DevicesDeps => ({
     device,
+    // A card's key is its Windows side, the connection a tools/list always goes to (host-call-route.ts reroutes calls only).
+    remembered: (id) => {
+        const known = services.hostHub.knownTools(id);
+        return known === undefined ? undefined : { jsonrpc: "2.0", result: known };
+    },
+    unlisted: (id, reason) => services.logger.info({ id, reason }, "devices: a computer's own tool list did not come in time or failed"),
     connected: async (ids) =>
         (await hostSummaries(services)).filter((summary) => ids.includes(summary.id) && summary.environments.some((side) => side.online)).map((summary) => summary.id),
     describe: async (ids) => {

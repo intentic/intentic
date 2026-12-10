@@ -56,8 +56,7 @@ export const RAW_ROUTES = {
     "POST /system/ws-ticket": { beforeBoot: true, floor: "collaborator", panel: false, control: "never" },
     // A WebSocket upgrade carries no Authorization header; the terminal, both browser wires and the desktop's check a query ticket.
     "GET /system/terminal": { auth: "door", beforeBoot: true, control: "never", netd: true },
-    // netd's proof of life (vitals.ts): no credential and nothing of the workspace, readable by any origin, answered
-    // whatever state the daemon is in.
+    // netd's proof of life (vitals.ts): no credential and nothing of the workspace, readable by any origin, answered in any state.
     "GET /system/vitals": { auth: "door", beforeBoot: true, netd: true },
     // Desktop sync's byte pipe, guarded again by sshd's own key check against the same enrollment.
     "GET /system/sync/ssh": { sync: "pipe", control: "never", lane: "bulk" },
@@ -312,6 +311,7 @@ export const RAW_ROUTES = {
     // A peer's socket reconnects on its own backoff, so it answers before boot.
     "GET /system/hosts/connect": { auth: "door", beforeBoot: true, control: "never" },
     "POST /system/hosts/keyring-changed": { auth: "door", control: "never" },
+    "POST /system/hosts/leaving": { auth: "door", control: "never" },
     "POST /system/webext/pair": { panel: false, control: "never" },
     "POST /system/webext/enroll": { auth: "door", control: "never" },
     "GET /system/webext": { control: "never" },

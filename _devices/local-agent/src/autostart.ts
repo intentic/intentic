@@ -1,7 +1,7 @@
 import { existsSync } from "node:fs";
 import { mkdir, mkdtemp, readFile, rm, writeFile } from "node:fs/promises";
 import { homedir, tmpdir } from "node:os";
-import { basename, dirname, join } from "node:path";
+import { basename, dirname, join, posix } from "node:path";
 import { errorMessage } from "@intentic/base/errors";
 import { runBoundedSync, runBoundedSyncBytes, type SyncProcessResult } from "@intentic/base/process";
 import { ensureLogFolder, LOG_ROTATE_BYTES } from "./detached.js";
@@ -553,8 +553,8 @@ export const beforeSignIn = (spec: AutostartSpec, launcher: CliLauncher): Before
 // A systemd unit argument: double quotes with C escapes, the quoting systemd's own command-line parser reads.
 const systemdQuoted = (value: string): string => `"${value.replaceAll("\\", "\\\\").replaceAll('"', '\\"')}"`;
 
-// The PATH every supervised Linux start gives the agent, which a user manager or a bare `sh -c` would not.
-export const supervisedPath = (home: string = homedir()): string => `${join(home, ".local", "bin")}:/usr/local/bin:/usr/bin:/bin`;
+// The PATH every supervised Linux start gives the agent, which a user manager or a bare `sh -c` would not (a Linux path).
+export const supervisedPath = (home: string = homedir()): string => `${posix.join(home, ".local", "bin")}:/usr/local/bin:/usr/bin:/bin`;
 
 // The one log roll every Linux supervisor runs before it opens the log: `$1` the log, `$2` the size that triggers it.
 export const ROTATE_LOG_SH = `[ -f "$1" ] && [ "$(wc -c < "$1")" -ge "$2" ] && mv -f "$1" "$1.1"`;

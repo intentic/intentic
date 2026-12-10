@@ -149,6 +149,7 @@ const harness = async (autoRepair = true, line: Partial<CiMainLine> = {}) => {
         // The live roster leaves archived conversations out; the archive lists them, as the daemon's two reads do.
         roster: async () => [...agents.values()].filter((card) => card.archivedAt === undefined),
         archivedIds: async () => [...agents.values()].filter((card) => card.archivedAt !== undefined).map(({ id }) => id),
+        latestTurn: async () => [],
         say: async (turn) => {
             const id = turn.conversationId ?? "";
             if (turn.isolated !== true && refuseWords.has(id)) {

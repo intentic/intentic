@@ -131,9 +131,10 @@ describe("isPortablePath", () => {
 });
 
 describe("parseListing", () => {
+    // On Linux, where a newline can be part of a name (Windows refuses one, isPortablePath).
     it("reads NUL-separated entries whole, spaces, quotes and newlines included", () => {
         const odd = "notes/a 'quoted'\nname.md";
-        expect([...parseListing(`${odd}\u00002\u0000${hash("a")}\u0000link\u0000-\u0000-\u0000`)]).toEqual([
+        expect([...parseListing(`${odd}\u00002\u0000${hash("a")}\u0000link\u0000-\u0000-\u0000`, "linux")]).toEqual([
             [odd, { size: 2, hash: hash("a") }],
             ["link", "other"],
         ]);

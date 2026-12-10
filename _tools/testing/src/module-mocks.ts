@@ -1,5 +1,5 @@
 import { readFileSync } from "node:fs";
-import { dirname } from "node:path";
+import { dirname, isAbsolute } from "node:path";
 import { jest, mock } from "bun:test";
 
 // A MOCK NAMES A REAL MODULE AND STANDS IN FOR ALL OF IT. Every `jest.mock(path, factory)` (bun's `mock.module`) in every
@@ -41,7 +41,9 @@ const exportsOf = (file: string, seen = new Set<string>()): ReadonlySet<string> 
 };
 
 const SOURCE = /\.(?:[cm]?[jt]sx?)$/;
-const fillable = (file: string): boolean => file.startsWith("/") && !file.includes("/node_modules/") && SOURCE.test(file);
+// In either spelling of a path: on Windows bun resolves to `C:\…\media.ts`, which a test for a leading "/" left unfilled,
+// so every suite mocking a module with fewer exports than it has failed to link there (webext's image.test.ts, 2026-12).
+const fillable = (file: string): boolean => isAbsolute(file) && !/[\\/]node_modules[\\/]/u.test(file) && SOURCE.test(file);
 
 // What a mock factory hands back: the module's exports, as an object keyed by export name. Whatever the test wrote.
 type MockedModule = object;

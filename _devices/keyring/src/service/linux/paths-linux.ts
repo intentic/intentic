@@ -1,5 +1,5 @@
 import { existsSync } from "node:fs";
-import { join } from "node:path";
+import { posix } from "node:path";
 
 // Where the protected service keeps things on Linux. Every path is fixed and outside the user's home, so a process of
 // the user cannot point the service anywhere else:
@@ -13,6 +13,9 @@ import { join } from "node:path";
 //   reads (the directory above it is 0755, the vault folders inside are not);
 // - the templated system unit, and the polkit action whose owner annotation lets the service ask polkit about another
 //   user's process (unit-linux.ts).
+
+// Linux paths, joined the Linux way wherever they are computed (a test run on Windows included).
+const { join } = posix;
 
 export const UID_RE = /^\d{1,10}$/u;
 

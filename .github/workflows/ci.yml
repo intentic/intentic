@@ -976,7 +976,8 @@ jobs:
   #
   # On the one interactive Windows runner windows-smoke.yml uses (docs/ops/ci-runner-windows.md), and NON-BLOCKING
   # while it proves itself: nothing `needs` it, and its test step continues on error, so a failing suite is a warning
-  # in a passing job rather than a failing main that wakes the CI fix agent for a lane still being shaken out. That runner can be asleep or busy with a
+  # in a passing job rather than a failing main that wakes the CI fix agent for a lane still being shaken out (and a run
+  # in which no test ran at all is an error annotation on that passing job, not the same warning). That runner can be asleep or busy with a
   # smoke tier, and a job waiting for it holds the run open until GitHub gives up on it, so a newer push supersedes a
   # waiting one (concurrency below), and the repository variable WINDOWS_UNIT_LANE=off stands the lane down while the
   # machine is away. Unit files only (`suites --unit`): the integration suites stand up what this box does not carry.
@@ -995,21 +996,32 @@ jobs:
           clean: false
       # Node and pnpm as windows-smoke.yml installs them, into the same named store, so the two jobs share one
       # node_modules on this kept checkout (that file says why the store is named and why there is no `cache: pnpm`).
-      - uses: pnpm/action-setup@ea17c68df8912ef543352723c149a84f56e3d413 # v6.1.0
-        with:
-          dest: ${{ runner.temp }}/setup-pnpm
+      # Node first, as there: pnpm/action-setup's self-installer runs `npm`, and the box need carry no Node of its own.
       - uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1 # v7.1.0
         with:
           node-version-file: package.json
+      - uses: pnpm/action-setup@ea17c68df8912ef543352723c149a84f56e3d413 # v6.1.0
+        with:
+          dest: ${{ runner.temp }}/setup-pnpm
       - run: pnpm install --frozen-lockfile --store-dir "$env:RUNNER_TOOL_CACHE/pnpm-store" --filter "{./_devices/*}..."
       # turbo builds what the suites import first (`test` depends on `^build`); `--unit` reaches each package's
-      # `suites`. One package at a time: the box is a person's desktop as well as a runner.
+      # `suites`. One package at a time: the box is a person's desktop as well as a runner. A failing package does not
+      # stop the rest, so one run says every package's result. Each suite writes a JUnit report into RUNNER_TEMP, which
+      # the runner empties before every job, for the verdict below.
       - id: suites
         continue-on-error: true
-        run: pnpm turbo run test --filter "./_devices/*" --concurrency=1 -- --unit
-      - if: ${{ steps.suites.outcome == 'failure' }}
+        env:
+          SUITES_JUNIT_DIR: ${{ runner.temp }}/suites-reports
+        run: pnpm turbo run test --filter "./_devices/*" --concurrency=1 --continue=dependencies-successful -- --unit
+      # WHICH FAILURE IT WAS, said apart (suites-verdict.mjs): a run that broke before any test reported a result is an
+      # error annotation, "no test ran", and failing tests are a warning naming them. Neither fails the job. One warning for
+      # both let every run from 2026-12-08 die in the harness before a test started and read as a flaky suite.
+      - if: ${{ !cancelled() && steps.suites.outcome != 'skipped' }}
         shell: pwsh
-        run: Write-Output "::warning title=devices-windows::a _devices unit suite failed on Windows; the log of the step above names it"
+        env:
+          OUTCOME: ${{ steps.suites.outcome }}
+          REPORTS: ${{ runner.temp }}/suites-reports
+        run: node _tools/scripts/verify/suites-verdict.mjs --lane devices-windows --outcome "$env:OUTCOME" --reports "$env:REPORTS"
 
   # NO verify-site. The marketing site's closure (`./_site/*...`) is wholly inside verify-core's, which typechecks,
   # builds and tests every site package already; the one task it held that verify-core did not was the web's suite,

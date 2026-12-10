@@ -834,6 +834,21 @@ flowchart LR
     the system's uninstaller is the one way to remove the app, so the `--json` inventory and the `intentic-uninstall:`
     markers that dialog read went with it._ The app uninstaller ic starts gets `INTENTIC_UNINSTALL=done`, so its own hook does not call ic back. The person's
     page is [/docs/uninstall/](../../_site/site/src/pages/docs/uninstall.astro).
+  - Every run that removes something leaves a record that outlives it
+    ([src/uninstall/record.rs](src/uninstall/record.rs)): one entry before the first step and one after the last. The
+    first says when, ic's version, the choice, what started it (the Windows uninstaller's page answered by a person,
+    that uninstaller run silent or passive, `ic uninstall` answered at a terminal, or flags that left nothing to ask, at
+    a terminal or from a script), ic's command line, the user, and the parent process with those above it; the second
+    says how each step ended. Both go to the system's own log, which no step deletes and which trims itself: the Windows
+    Application event log (source `Intentic`, events 1 and 2; the source is unregistered, so Event Viewer prefaces the
+    text with "The description … cannot be found"), journald or syslog through `/dev/log` on Linux
+    (`journalctl -t intentic-uninstall`), the unified log on macOS. Where that log refuses, the record goes to
+    `/var/tmp/intentic-uninstall.log` (`%TEMP%\intentic-uninstall.log` on Windows), and the run's last lines say where
+    it went. The Windows uninstaller tells ic whether its page was answered (`INTENTIC_UNINSTALL_FROM`), and every
+    machine agent uninstall ic runs, those inside WSL distros included (through `WSLENV`), gets the record's one-line
+    answer as `INTENTIC_UNINSTALL_BY`, for the agent to tell its sandboxes before it unlinks. _(2026-12-08: a Remove
+    everything on a Windows PC deleted the agent's audit log and ic's logs with the rest, and nothing left said what
+    had started it.)_
 - `ic docker prepare` checks and, with consent, installs what Docker needs; `ic runner up` starts a runner container for
   a parent sandbox.
 - On Windows, `ic docker prepare` ends every piped run with one `intentic-prepare-summary: {json}` line (ready,

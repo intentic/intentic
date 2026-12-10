@@ -1,6 +1,7 @@
 import type { ExtensionServerApi } from "@intentic/extension-api";
 import { type CiFailure, CiFailureSchema, CiOwnerStepKeptSchema, type CiRepairHandOver } from "@intentic/sandbox-contract/schemas/ci";
 import { z } from "zod";
+import { opt } from "./opt.js";
 
 /* MAIN'S REPAIR, AS THIS EXTENSION KEEPS IT (2026-11-26), in `repair.json` under its own state directory: each main-line
    branch failing now with its one fix agent's streak (findings, decisions, turns), the newest run of each workflow that
@@ -14,6 +15,14 @@ const FLEET_RERUNS_KEPT = 50;
 // Owner steps kept, newest by when they were said; a fix agent older than these has scrolled off the board.
 const OWNER_STEPS_KEPT = 50;
 
+// A step as the board serves it (the contract's), and (2026-12-09) what only the backend reads of it: the computers it
+// waits on that were away when it was said, and whether one of them coming back has set the agent going on it since
+// (device-return.ts).
+const OwnerStepKeptSchema = CiOwnerStepKeptSchema.extend({
+    away: z.array(z.string()).optional(),
+    woke: z.object({ device: z.string(), at: z.number() }).optional(),
+});
+
 const RepairSchema = z.object({
     // Keyed "<repo>\n<branch>": only branches failing right now.
     failures: z.record(z.string(), CiFailureSchema).default({}),
@@ -23,7 +32,7 @@ const RepairSchema = z.object({
     // Keyed by workspace repo: the runs re-run because the CI fleet, not the code, failed them, newest first.
     fleetReruns: z.record(z.string(), z.array(z.number())).default({}),
     // Keyed by fix conversation id: the step outside the repository its latest turn ended on (owner-steps.ts).
-    ownerSteps: z.record(z.string(), CiOwnerStepKeptSchema).default({}),
+    ownerSteps: z.record(z.string(), OwnerStepKeptSchema).default({}),
     // Whether what the daemon kept was taken over (repair.ts takeOver): asked once, whatever it answered.
     handedOver: z.boolean().default(false),
     // Keyed by workspace repo: the newest run id whose news was taken, from the feed or a catch-up.
@@ -33,6 +42,15 @@ type RepairState = z.infer<typeof RepairSchema>;
 
 export interface OwnerStepKept {
     readonly step: string;
+    readonly at: number;
+    // (2026-12-09) The computers the step waits on that were away as its turn ended, by connection key (device-return.ts).
+    readonly away?: readonly string[] | undefined;
+    // Which of them coming back set the agent going on this step, and when: once per step.
+    readonly woke?: OwnerStepWoke | undefined;
+}
+
+export interface OwnerStepWoke {
+    readonly device: string;
     readonly at: number;
 }
 
@@ -51,8 +69,12 @@ export interface RepairStore {
     readonly fleetRerunDone: (repo: string, runId: number) => Promise<boolean>;
     // The step outside the repository each CI fix agent's latest turn ended on, keyed by its conversation id.
     readonly ownerSteps: () => Promise<Readonly<Record<string, OwnerStepKept>>>;
-    // Keeps one agent's step, or forgets it with undefined, answering whether anything changed.
+    // Keeps one agent's step, or forgets it with undefined, answering whether anything changed. A step said again by a
+    // later turn is kept afresh, its computers and its wake with it.
     readonly ownerStep: (conversationId: string, kept: OwnerStepKept | undefined) => Promise<boolean>;
+    // (2026-12-09) Marks the agent's step, as said at `at`, woken by a computer coming back, or clears that with undefined;
+    // answers whether it did. Marking a step already woken, or one a later turn replaced, does nothing.
+    readonly ownerStepWoke: (conversationId: string, at: number, woke: OwnerStepWoke | undefined) => Promise<boolean>;
     // The newest run whose news was taken for the repository, and recording a newer one.
     readonly caughtUp: (repo: string) => Promise<number | undefined>;
     readonly catchUp: (repo: string, runId: number) => Promise<void>;
@@ -107,17 +129,32 @@ export const repairStore = (api: Pick<ExtensionServerApi, "document">): RepairSt
             let changed = false;
             await file.update((state) => {
                 const { [conversationId]: previous, ...others } = state.ownerSteps;
-                if (kept === undefined ? previous === undefined : previous?.step === kept.step) {
+                if (kept === undefined && previous === undefined) {
                     return state;
                 }
                 changed = true;
-                const steps = kept === undefined ? others : { ...others, [conversationId]: kept };
+                // Afresh: a step a later turn said again has not been woken for yet.
+                const fresh = kept === undefined ? undefined : { step: kept.step, at: kept.at, ...opt("away", kept.away?.slice()) };
+                const steps = fresh === undefined ? others : { ...others, [conversationId]: fresh };
                 const newest = Object.entries(steps)
                     .toSorted(([, a], [, b]) => b.at - a.at)
                     .slice(0, OWNER_STEPS_KEPT);
                 return { ...state, ownerSteps: Object.fromEntries(newest) };
             });
             return changed;
+        },
+        ownerStepWoke: async (conversationId, at, woke) => {
+            let marked = false;
+            await file.update((state) => {
+                const kept = state.ownerSteps[conversationId];
+                if (kept === undefined || kept.at !== at || (woke !== undefined && kept.woke !== undefined)) {
+                    return state;
+                }
+                marked = true;
+                const { woke: _before, ...rest } = kept;
+                return { ...state, ownerSteps: { ...state.ownerSteps, [conversationId]: woke === undefined ? rest : { ...rest, woke } } };
+            });
+            return marked;
         },
         caughtUp: async (repo) => (await file.read()).caughtUp[repo],
         catchUp: async (repo, runId) => {

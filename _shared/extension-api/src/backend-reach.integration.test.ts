@@ -5,7 +5,7 @@ import { verifyExtensionPayload, verifyIdentity } from "@intentic/sandbox-contra
 import { waitFor } from "@intentic/testing/bun";
 import { connectExtensionProcess } from "./runtime.js";
 import type { AutomationFire } from "./server.js";
-import type { RunSettled, SandboxActivity } from "./server-reach.js";
+import type { ConnectedDevices, RunSettled, SandboxActivity } from "./server-reach.js";
 import { FAKE_SANDBOX_IDENTITY, type FakeExtension, type FakeManifest, fakeExtensionApi } from "./testing.js";
 
 // What a backend hears, holds, runs and is woken by beyond its routes (backend-reach.ts, runtime.ts), each declared under
@@ -40,6 +40,20 @@ describe("api.events", () => {
         expect(runs).toEqual([{ conversationId: "fix-main-1", run: "r1", outcome: "failed", error: "spent", closing: "I could not finish." }]);
         // The stream asked for the kinds the manifest declares, and the daemon admitted it.
         expect(extension.calls).toEqual([{ line: "GET /extension/events", admitted: true }]);
+    });
+
+    // (2026-12-09) The owner's computers connected, the whole set each frame.
+    test("the computers connected arrive as the daemon frames them, and only once declared", async () => {
+        const extension = await fake({ manifest: declaring({ events: ["devices"] }) });
+        const heard: ConnectedDevices[] = [];
+        extension.api.events.onDevices((devices) => heard.push(devices));
+        extension.emit({ kind: "devices", connected: ["rog"] });
+        extension.emit({ kind: "devices", connected: ["jurek", "rog"] });
+        await waitFor(() => expect(heard).toEqual([{ connected: ["rog"] }, { connected: ["jurek", "rog"] }]));
+        const undeclared = await fake({ manifest: declaring({ events: ["run"] }) });
+        expect(() => undeclared.api.events.onDevices(() => undefined)).toThrow(
+            `extension "acme.maintenance" listened for the owner's connected computers (\`devices\`) without declaring it: declare it in permissions.events in its manifest`,
+        );
     });
 
     test("a listener of a kind the manifest does not declare is refused before anything is sent", async () => {

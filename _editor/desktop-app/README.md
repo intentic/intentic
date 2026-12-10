@@ -904,7 +904,10 @@ flowchart LR
   --without-app --yes`, with `--delete-data --confirm <n>` or `--keep-sandboxes`. A passive or silent uninstall shows
   no page and keeps the sandboxes; an update, or a reinstall (a newer setup running this uninstaller in place), calls
   no ic and keeps the shortcuts and the session; and when ic itself started the uninstaller (`INTENTIC_UNINSTALL=done`,
-  the last step of `ic uninstall`) the hook leaves the rest to it. When ic is missing, cannot look or fails, the app
+  the last step of `ic uninstall`) the hook leaves the rest to it. The hook tells ic whether a person answered the page
+  (`INTENTIC_UNINSTALL_FROM`: `page`, `silent` or `passive`), for the record ic keeps of every uninstall in the Windows
+  Application event log, and sets `INTENTIC_UNINSTALL_BY` (what started the uninstall, in one line) for the machine
+  agent where it runs the agent itself. When ic is missing, cannot look or fails, the app
   still goes, the sandboxes stay, folder sync is stopped through the machine agent (`intentic-machine sync uninstall
   --folders`), and the uninstall details say to run `ic uninstall` in a terminal; a copy with no `intentic-ic.exe` at all
   asks "Also remove the Intentic machine agent from this PC?" as before. The app's own folders

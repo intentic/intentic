@@ -42,7 +42,7 @@ import {
     workflowOf,
 } from "./main-streak.js";
 import { opt } from "./opt.js";
-import { pushedShaOf } from "./owner-steps.js";
+import { pushedShaOf } from "./owner-steps/owner-steps.js";
 import {
     ASK_MAIN,
     failingNow,
@@ -52,6 +52,7 @@ import {
     openingPreface,
     owns,
     type Parked,
+    reachableWords,
     type Replaced,
     replacedWords,
     resumeWords,
@@ -500,6 +501,39 @@ export const retryFixer = (repair: Repair, repo: string, branch: string): Promis
         if (!(await startFresh(repair, project, streak, branch, replacementFor(fixer, agent)))) {
             await bookRetry(repair, repo, branch, "no fresh fix agent could be started");
         }
+    });
+
+/** A computer the owner step the fix agent's latest turn ended on waits for has stayed connected again (device-return.ts):
+ *  the agent is told so, and that the step may now be its own to do, once per step. Nothing is said once the failure
+ *  ended, waits for a person, has another fix agent, or repairs were switched off; nor to an agent going already (its
+ *  turn ends on what it found), one whose turn broke off (its retry sets it going) or one gone or stopped. */
+export const stepReachable = (repair: Repair, repo: string, branch: string, fixer: string, device: string): Promise<void> =>
+    serially(keyOf(repo, branch), async () => {
+        const streak = (await repair.store.failures())[keyOf(repo, branch)];
+        const kept = (await repair.store.ownerSteps())[fixer];
+        if (streak === undefined || fixerOf(streak) !== fixer || waitsForOwner(streak) || kept === undefined || kept.woke !== undefined) {
+            return;
+        }
+        const project = await projectOf(repair, repo);
+        const agent = project === undefined || !(await repair.autoRepair()) ? undefined : (await readAgent(repair, fixer))?.agent;
+        const ending = agent === undefined || agent.archivedAt !== undefined ? "gone" : endingOf(agent);
+        if (project === undefined || agent === undefined || (ending !== "clean" && ending !== "changed")) {
+            return;
+        }
+        // Taken before it is said, so a return heard meanwhile finds the step woken; let go again when nobody heard it.
+        if (!(await repair.store.ownerStepWoke(fixer, kept.at, { device, at: Date.now() }))) {
+            return;
+        }
+        const pushTo = (await repair.pushFixes()) ? branch : undefined;
+        const receipt = await sayTo(repair, agent, reachableWords(project, streak, branch, device, kept.step, pushTo));
+        if (receipt === undefined || "refused" in receipt) {
+            await repair.store.ownerStepWoke(fixer, kept.at, undefined);
+            repair.logger.warn({ repo, branch, fixer, device, ...opt("cause", receipt?.refused) }, "ci repair: the fix agent could not be told a computer is back");
+            return;
+        }
+        const started = receipt.delivered !== "steered";
+        await afterWords(repair, repo, branch, fixer, started, started);
+        repair.logger.info({ repo, branch, fixer, device }, "ci repair: a computer the owner step waited on is back, and the fix agent was told");
     });
 
 // Hands a run's parked jobs over as one: to a fix agent started for them, or to the one already on the streak. Nobody is

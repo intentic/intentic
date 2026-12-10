@@ -1,10 +1,13 @@
-import { basename, join } from "node:path";
+import { posix } from "node:path";
 import { parseJsonWith } from "@intentic/base/json";
 import { type CiRunner, type CiRunnerHold, CiRunnerNameSchema, type CiRunnerState, CiRunnerStateSchema } from "@intentic/sandbox-contract/schemas/ci-fleet";
 import { z } from "zod";
 import type { Holds } from "./fleet-holds.js";
 import { RUNNER_UNIT_GLOB, RUNNER_UNIT_PATTERN, SMOKE_PAUSE_DROPIN, SMOKE_PAUSE_FLAG } from "./paths.js";
 import { answered, type FleetSys } from "./sys.js";
+
+// A Linux computer's paths (a WSL distro's on Windows), joined the Linux way wherever they are computed.
+const { basename, join } = posix;
 
 /* THE RUNNERS ON THIS COMPUTER, read the way the scripts it replaces read them, with nothing but systemd, the runner's
    own files and the process table: no root needed, so the person's agent reads them with the service down too.

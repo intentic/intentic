@@ -378,6 +378,14 @@ const startAudio = (services: BootPhase["services"], shutdown: BootPhase["shutdo
     void services.watching.recover().catch((error: Error) => services.logger.warn({ err: error }, "watching: sessions left running could not be marked stopped"));
 };
 
+// What the sandbox follows of the owner's computers: their sound and cameras, and those that go away and stay away, told
+// once and cleared on return (hosts/away/computer-away.ts).
+const startComputers = (services: BootPhase["services"], shutdown: BootPhase["shutdown"]): void => {
+    startAudio(services, shutdown);
+    const stopAway = services.computersAway.start(services.hostHub.watch, services.hostHub.connected());
+    shutdown.push(() => void stopAway.then((stop) => stop()));
+};
+
 // Each scheduler registers its stop whether or not this role starts it, so every role unwinds cleanly.
 export const startBootSchedulers = ({ role, services, logger, shutdown }: BootPhase): void => {
     startAutomations({ role, services, shutdown });
@@ -389,7 +397,7 @@ export const startBootSchedulers = ({ role, services, logger, shutdown }: BootPh
     if (role.container) {
         shutdown.push(inBackground("needs", () => services.needs.start()));
         shutdown.push(inBackground("gpu-watch", () => startGpuWatch(services, logger)));
-        startAudio(services, shutdown);
+        startComputers(services, shutdown);
         startAcrossSandboxes(services, shutdown);
     }
 

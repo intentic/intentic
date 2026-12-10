@@ -225,8 +225,8 @@ export interface FakeExtension {
     check(kind: string, check?: Partial<Omit<WatchCheck, "kind">>, signal?: AbortSignal): Promise<WatchCheckAnswer>;
     // The owner changing its settings: stored, and told to the extension over its event stream as the daemon would.
     setSettings(values: ExtensionSettingValues): void;
-    // A frame on its event stream, as the daemon sends it (`files`, `refs`, `repos`, `settings`, and `run`, `activity` and
-    // (2026-11-26) `ci`, which reach a stream only when the manifest declares them).
+    // A frame on its event stream, as the daemon sends it (`files`, `refs`, `repos`, `settings`, and `run`, `activity`,
+    // (2026-11-26) `ci` and (2026-12-09) `devices`, which reach a stream only when the manifest declares them).
     emit(event: ExtensionEvent): void;
     // Its own account of itself, as the host reads it under the host's deadline and vocabulary.
     health(): Promise<ExtensionHealth>;

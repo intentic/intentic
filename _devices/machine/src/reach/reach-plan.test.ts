@@ -1,3 +1,4 @@
+import { join } from "node:path";
 import { gunzipSync } from "node:zlib";
 import { REACH_CHECK as CHECK, type ReachCheck } from "@intentic/sandbox-contract/schemas/host-reach";
 import { buildReachPlan } from "./reach-plan.js";
@@ -37,7 +38,7 @@ test("bundles and deduplicates selected changes and explains each skipped check"
     const script = plan.answer.adminCommand!;
     expect(script).toContain("0e796bdb-100d-47d6-a2d5-f7d2daa51f51");
     expect(script).toContain("SecurityIdentifier('S-1-5-21-1-2-3-1001')");
-    expect(script).toContain("/tmp/plan''s folder/password.dpapi");
+    expect(script).toContain(`'${join(base.folder, "password.dpapi").replaceAll("'", "''")}'`);
     expect(script).not.toContain("/setdcvalueindex");
     const zipped = uacReachScript(script).match(/FromBase64String\('([^']+)'\)/u)?.[1];
     expect(gunzipSync(Buffer.from(zipped!, "base64")).toString()).toBe(script);

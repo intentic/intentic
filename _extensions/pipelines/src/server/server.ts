@@ -4,21 +4,23 @@ import type { Disposable, ExtensionServerApi, ServerActivation, ToolDefinition }
 import type { CiFeedEvent, PipelineRun } from "@intentic/sandbox-contract/schemas/ci";
 import { boardRoute } from "./board.js";
 import { daemonOf } from "./daemon.js";
+import { deviceReturned, presenceWatch } from "./owner-steps/device-return.js";
 import { ciLogsRoot } from "./job-logs.js";
 import { type Logger, loggerOf, type LogFields } from "./log.js";
 import { fixerSettled, heardCi, resetMainFixer, resumeMainFixer, taken } from "./main-fixer.js";
 import { mainKnown } from "./main-known.js";
-import { ownerStepSettled } from "./owner-steps.js";
+import { ownerStepSettled } from "./owner-steps/owner-steps.js";
 import type { Repair } from "./repair.js";
 import { repairStore } from "./repair-store.js";
 
 /* THE PIPELINES EXTENSION'S BACKEND (2026-11-26): main's one fix agent and the Pipelines board's backend, the daemon's ci/
-   until then. It hears CI on its own event stream (`ci`), and its fix agents' runs ending (`run`); keeps its streaks in its
-   own record, which it takes over from the daemon once (POST /ci/repair/hand-over); claims main lines' failures while the
-   owner's `autoRepair` is on, so no `ci` automation listening on every branch starts a second agent on main
-   (POST /ci/main-lines/claim); holds work while a run's failures wait to be handed over; serves the board's routes under
-   its namespace; and answers `agents ci` with its `main_failures` tool, which the turn's shell reaches through the
-   daemon's tools door. CI ingestion (the webhook, the poller, the forge clients, the feed) stays the daemon's. */
+   until then. It hears CI on its own event stream (`ci`), its fix agents' runs ending (`run`), and (2026-12-09) the
+   owner's computers coming and going (`devices`); keeps its streaks in its own record, which it takes over from the
+   daemon once (POST /ci/repair/hand-over); claims main lines' failures while the owner's `autoRepair` is on, so no `ci`
+   automation listening on every branch starts a second agent on main (POST /ci/main-lines/claim); holds work while a
+   run's failures wait to be handed over; serves the board's routes under its namespace; and answers `agents ci` with its
+   `main_failures` tool, which the turn's shell reaches through the daemon's tools door. CI ingestion (the webhook, the
+   poller, the forge clients, the feed) stays the daemon's. */
 
 // Runs the feed told of, kept for what a job's own frame does not say of its run; the newest this many.
 const RUNS_KEPT = 500;
@@ -81,11 +83,18 @@ const runMemory = () => {
 
 // What main's fix agent hears: CI, one repository's news in the order it was heard, each after the last is done with
 // (whether a run fixed or broke a streak is read against what the run before it left), a gap caught up from the forge;
-// its fix agents' runs ending; and the owner's switch, which claims main lines or lets them go.
+// its fix agents' runs ending; (2026-12-09) the owner's computers coming and going, each one back for long enough handed
+// to the fix agent whose owner step waited on it (device-return.ts); and the owner's switch, which claims main lines or
+// lets them go.
 const listen = (api: ExtensionServerApi, repair: Repair, memory: ReturnType<typeof runMemory>, switched: () => void): Disposable[] => {
     const inOrder = keyedLock<string>();
     const { logger } = repair;
+    const presence = presenceWatch((device) => {
+        inBackground(logger, "ci repair: a computer back could not be told to main's fix agent", () => deviceReturned(repair, device), { device });
+    });
     return [
+        { dispose: presence.dispose },
+        api.events.onDevices(({ connected }) => presence.heard(connected)),
         api.events.onCi((events) => {
             if (events.length === 0) {
                 inBackground(logger, "ci repair: catching up after a gap failed", () => resumeMainFixer(repair));

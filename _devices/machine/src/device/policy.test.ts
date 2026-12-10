@@ -37,7 +37,7 @@ test("traversal is normalized before it is judged", () => {
 test("a path outside the roots is refused with the roots named, so the user knows what to widen", async () => {
     const allowed = grantWith("agent", { roots: "/srv/app" });
     await expect(assertPath("/etc/shadow", allowed, "read")).rejects.toThrow(ScopeError);
-    await expect(assertPath("/etc/shadow", allowed, "read")).rejects.toThrow(/\/srv\/app/);
+    await expect(assertPath("/etc/shadow", allowed, "read")).rejects.toThrow(resolve("/srv/app"));
     expect(await assertPath("/srv/app/config.json", allowed, "read")).toBe(resolve("/srv/app/config.json"));
 });
 

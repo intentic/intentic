@@ -23,6 +23,7 @@ export const HISTORY_DOCUMENT_FILES: readonly StateFile[] = [
     { path: "chore-clock.json", portability: "derived" },
     { path: "command-peaks.json", portability: "carry" },
     { path: "composer-drafts.json", portability: "carry" },
+    { path: "computers-away.json", portability: "derived" },
     { path: "conversations.db#conversation.record", portability: "carry" },
     { path: "dependency-requests.json", portability: "carry" },
     { path: "engines/<engine>/state.json", portability: "derived" },

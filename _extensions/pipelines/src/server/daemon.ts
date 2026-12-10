@@ -14,8 +14,8 @@ import { z } from "zod";
 
 // WHAT THE BACKEND ASKS THE DAEMON (2026-11-26), each route declared in the manifest's `permissions.daemon`: the forges'
 // word through the core's CI clients and their credentials (CI ingestion stays core), the conversations main's fix
-// agent runs in, and the connected computers a CI runner may be on. Main's fix agent and the Pipelines board read the
-// daemon through this alone, so a test stands one in.
+// agent runs in (and, 2026-12-09, what its latest turn said), and the connected computers a CI runner may be on. Main's
+// fix agent and the Pipelines board read the daemon through this alone, so a test stands one in.
 
 type Rpc = ExtensionServerApi["daemon"]["rpc"];
 type System = Rpc["system"];
@@ -25,6 +25,8 @@ type Answer<P extends keyof System> = System[P] extends (...args: never[]) => Pr
 export type CiFleet = Answer<"deviceCiFleet">;
 export type CiRunner = CiFleet["runners"][number];
 export type Device = Answer<"devices">["devices"][number];
+// One row of a conversation's record (GET /agents/{id}/transcript): its words, the run that wrote it, its tool calls.
+export type TranscriptRow = Awaited<ReturnType<Rpc["agents"]["transcript"]>>["messages"][number];
 
 // What the workflow file of a run says, for its job graph (workflow-graph.ts): the file and those it calls, by key.
 export interface WorkflowFiles {
@@ -53,6 +55,8 @@ export interface PipelinesDaemon {
     readonly agent: (id: string) => Promise<AgentSummary | undefined>;
     readonly roster: () => Promise<readonly AgentSummary[]>;
     readonly archivedIds: () => Promise<readonly string[]>;
+    // (2026-12-09) The rows of a conversation's latest turn, what its owner step's computers are read from (device-return.ts).
+    readonly latestTurn: (id: string) => Promise<readonly TranscriptRow[]>;
     // Words into a conversation (POST /agent): a turn started, said into the running one, or queued. As the extension, or
     // as the person a caller assertion names, who then owns the conversation it opens.
     readonly say: (turn: AgentRun, as?: ExtensionCaller) => Promise<MessageReceipt>;
@@ -101,6 +105,7 @@ export const daemonOf = (doors: ExtensionServerApi["daemon"]): PipelinesDaemon =
         },
         roster: async () => (await rpc.agents.list()).agents,
         archivedIds: async () => (await rpc.agents.archived()).agents.map((agent) => agent.id),
+        latestTurn: async (id) => (await rpc.agents.transcript({ id, turns: 1 })).messages,
         say: (turn, as) => on(as).rpc.agent.run(turn),
         stop: async (conversationId) => {
             await rpc.agent.stop({ conversationId, live: true });

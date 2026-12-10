@@ -491,6 +491,27 @@ export const machinePresence = (environments: readonly Pick<HostEnvironment, "ke
 // An environment by the name a person and `run_command`'s `in` know it by: a distro by its WSL name, the rest by key.
 export const environmentName = (key: string): string => (key.startsWith("wsl:") ? key.slice("wsl:".length) : key);
 
+// (2026-12-09) WHAT A COMPUTER SAYS AS IT LEAVES ON PURPOSE: `intentic-machine uninstall` (and `ic uninstall`, which runs
+// it) tells every sandbox it is linked to before it unlinks, and `device uninstall` the sandboxes it drops
+// (POST /system/hosts/leaving). `removing` is what goes: the agent itself, or only this sandbox's link. `reason` is one
+// line on what started it, as the computer said it (INTENTIC_UNINSTALL_BY verbatim when set).
+export const HOST_LEFT_REASON_MAX = 500;
+export const HostLeftSchema = z.object({
+    removing: z.enum(["agent", "link"]),
+    reason: z.string().trim().min(1).max(HOST_LEFT_REASON_MAX),
+});
+export type HostLeft = z.infer<typeof HostLeftSchema>;
+
+// (2026-12-09) A COMPUTER THE OWNER WAS TOLD IS GONE (the daemon's hosts/away/): it said it was leaving (`left`), or it
+// stopped holding a socket and stayed away past the grace period. Absent while it is connected and while it has been away
+// for less than that; cleared the moment it connects again. `since` is when it went: its leaving message, its socket's
+// drop, or the sandbox's restart when it was connected then and never came back.
+export const HostAwaySchema = z.object({
+    since: z.number(),
+    left: HostLeftSchema.optional(),
+});
+export type HostAway = z.infer<typeof HostAwaySchema>;
+
 export const HostSummarySchema = z.object({
     // The capability id, the machine's name, and the prefix of its tools (mcp__<id>__run_command). On a per-connection
     // row (`hostConnections`) it is that connection's key instead, and `card` names the machine.
@@ -511,6 +532,8 @@ export const HostSummarySchema = z.object({
     // The card's "Manage sandboxes on this device" switch is on: a container verb sent to this machine (create, start,
     // remove…) is let through rather than refused by the machine. Absent from a daemon older than it.
     manages: z.boolean().optional(),
+    // The owner was told this computer is gone (HostAwaySchema): the attention row the editor draws until it is back.
+    away: HostAwaySchema.optional(),
 });
 export type HostSummary = z.infer<typeof HostSummarySchema>;
 export const HostsListSchema = z.object({ hosts: z.array(HostSummarySchema) });

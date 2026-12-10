@@ -1,3 +1,5 @@
+import { tmpdir } from "node:os";
+import { join } from "node:path";
 import type { DeviceScopes } from "@intentic/sandbox-contract/schemas/capabilities";
 import { ScopeError } from "../policy.js";
 import {
@@ -19,7 +21,16 @@ import { grantWith } from "../device-testing.js";
 // backend; this arrives as an MCP call on a different machine). These tests run real, harmless commands, since
 // the refusal has to happen before the spawn.
 
-const scopes = (overrides: Partial<DeviceScopes> = {}): DeviceScopes => grantWith(["shell", "screen"], { roots: "/tmp", ...overrides });
+// The machine's own temporary folder, which exists on every platform (a root of "/tmp" is C:\tmp on Windows, where there
+// is none, and a command cannot start in a folder that is not there).
+const scopes = (overrides: Partial<DeviceScopes> = {}): DeviceScopes => grantWith(["shell", "screen"], { roots: tmpdir(), ...overrides });
+
+// The shell runCommand starts: PowerShell on Windows, sh elsewhere, each spelling a delete and a no-op its own way (and
+// PowerShell's delete of a folder that is not there fails, where `rm -rf` succeeds).
+const WINDOWS = process.platform === "win32";
+const ABSENT = join(tmpdir(), "intentic-shell-test-absent");
+const DELETE_ABSENT = WINDOWS ? `if (Test-Path -LiteralPath '${ABSENT}') { Remove-Item -Recurse -Force -LiteralPath '${ABSENT}' }` : `rm -rf '${ABSENT}'`;
+const NOTHING = WINDOWS ? "$null" : "true";
 
 test("a destructive command is refused when only `shell` is on", async () => {
     await expect(runCommand({ command: "rm -rf /tmp/does-not-exist" }, scopes())).rejects.toThrow(ScopeError);
@@ -41,7 +52,7 @@ test("a destructive command outside the roots is refused for what it does, not f
 });
 
 test("turning the switch on lets the same command through", async () => {
-    const result = await runCommand({ command: "rm -rf /tmp/intentic-shell-test-absent" }, scopes({ destructive: "on", programs: "off" }));
+    const result = await runCommand({ command: DELETE_ABSENT }, scopes({ destructive: "on", programs: "off" }));
     expect(result.exitCode).toBe(0);
 });
 
@@ -53,13 +64,14 @@ test("a command that manages a sandbox is refused while 'Manage sandboxes on thi
         expect(failure, command).toBeInstanceOf(ScopeError);
         expect(String(failure), command).toContain("Manage sandboxes on this device");
     }
-    // Unquoted, an echo is read as the command it spells; switched on, it reaches the shell and prints it.
+    // Unquoted, an echo is read as the command it spells; switched on, it reaches the shell and prints it (PowerShell's
+    // echo a word to a line).
     const text = "echo ic sandbox restart work";
     await expect(runCommand({ command: text }, scopes())).rejects.toThrow(ScopeError);
     const result = await runCommand({ command: text }, scopes({ sandboxes: "on" }));
-    expect(result.stdout.text.trim()).toBe("ic sandbox restart work");
+    expect(result.stdout.text.trim().split(/\s+/u).join(" ")).toBe("ic sandbox restart work");
     // A mention that runs nothing is not a command.
-    expect((await runCommand({ command: "true # ic sandbox restart work" }, scopes())).exitCode).toBe(0);
+    expect((await runCommand({ command: `${NOTHING} # ic sandbox restart work` }, scopes())).exitCode).toBe(0);
 });
 
 // The whole point of one extra switch rather than five: a connected device stays useful with it off.

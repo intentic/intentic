@@ -102,6 +102,37 @@ test("the loader adds devices to a CLI restarted without them, and leaves alone 
     expect(asked).toEqual(["first", "restarted bare"]);
 });
 
+// plate-ryzc (2026-12-09) resumed a session with `devices` mounted, its tools/list timed out behind one silent computer,
+// and the loader answered "loaded" without doing anything: ToolSearch found no device tool for the whole turn.
+test("a mounted devices server that lists no tools is reconnected by the loader, and one that lists them is left alone", async () => {
+    const session = sessionHandle(undefined, undefined);
+    const { servers } = await devicesOnDemand({ chrome, devices }, session, reach);
+    const tool = { name: "run_command" };
+    let tools: { name: string }[] = [];
+    const reconnected: string[] = [];
+    const running = {
+        setMcpServers: async () => ({ added: [], removed: [], errors: {} }),
+        mcpServerStatus: async () => [{ name: "devices", status: "connected" as const, tools }],
+        reconnectMcpServer: async (name: string) => {
+            reconnected.push(name);
+            tools = [tool];
+        },
+    };
+    session.started(running, { ...servers, devices });
+    const first = await callDevices(servers);
+    expect(first.isError).not.toBe(true);
+    expect(first.text).toContain("Connected computers:");
+    expect(reconnected).toEqual(["devices"]);
+    await callDevices(servers);
+    expect(reconnected).toEqual(["devices"]);
+
+    // A reconnect that still lists nothing is said, so the agent knows the tools are not there.
+    tools = [];
+    session.started({ ...running, reconnectMcpServer: async (name: string) => void reconnected.push(name) }, { ...servers, devices });
+    const still = await callDevices(servers);
+    expect(still).toEqual({ text: "The devices server is mounted but lists no tools (connected); call devices again.", isError: true });
+});
+
 // One turn of a conversation: its starting servers, and the loader called once its session runs, counting the loads.
 const turnOf = async (load: typeof devicesOnDemand, history: string, id: string, resumed: boolean, errors: Record<string, string> = {}) => {
     const session = sessionHandle(undefined, id);

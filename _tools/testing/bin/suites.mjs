@@ -4,9 +4,10 @@
 // machine's time. Both read the package's own bunfig.toml (preload, ignore patterns) from the working directory.
 // `*.eval.test.*` files spend real model allowance: neither run sees them, and only `suites --manual <filter>` runs them.
 import { execFileSync, spawn } from "node:child_process";
-import { accessSync, constants, existsSync, globSync, mkdirSync, mkdtempSync, readFileSync, rmSync, symlinkSync, writeFileSync } from "node:fs";
-import { homedir, tmpdir } from "node:os";
+import { accessSync, constants, existsSync, globSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
+import { tmpdir } from "node:os";
 import { dirname, join } from "node:path";
+import { makeThrowawayHome, removeThrowawayHome } from "../src/throwaway-home.ts";
 import { timingArgs } from "../src/timings.ts";
 import { INTEGRATION_MARKERS, INTEGRATION_NAME, MANUAL_MARKERS, MANUAL_NAME, STOOD_DOWN_FILE, SUITE_TIMEOUTS } from "../../constants/src/test-suites.mjs";
 import { junitFile, SOURCE_CONDITION } from "../../scripts/verify/failure-units.mjs";
@@ -147,6 +148,9 @@ const workerGib = Number(args.map((arg) => WORKER_GIB.exec(arg)?.[1]).find((gib)
 const flags = args.filter((arg) => !["--watch", "--unit", "--manual", "--"].includes(arg) && arg.startsWith("-") && !WORKER_GIB.test(arg));
 // bun matches a positional filter as a substring of the file's path, which it spells without a leading "./".
 const filters = args.filter((arg) => !arg.startsWith("-")).map((arg) => arg.replace(/^\.\//u, ""));
+// A path in forward slashes on Windows, where globSync answers `src\a.test.ts` and a filter typed `src/a.test.ts` matched
+// nothing; elsewhere a backslash is an ordinary character of a name.
+const slashed = (path) => (process.platform === "win32" ? path.replaceAll("\\", "/") : path);
 
 // bun ORs positional filters, so a path filter beside the integration markers would still run every integration
 // file; with filters, the files are chosen here and each run is handed only its own kind, as explicit paths.
@@ -155,7 +159,8 @@ const chosen = (() => {
     if (filters.length === 0 || watch) {
         return undefined;
     }
-    const files = globSync(TEST_FILES, { exclude: IGNORES }).filter((file) => filters.some((filter) => file.includes(filter)));
+    const wanted = filters.map((filter) => slashed(filter).replace(/^\.\//u, ""));
+    const files = globSync(TEST_FILES, { exclude: IGNORES }).filter((file) => wanted.some((filter) => slashed(file).includes(filter)));
     if (files.length === 0) {
         process.stderr.write(`suites: no test file's path contains ${filters.map((filter) => `"${filter}"`).join(" or ")}\n`);
         process.exit(1);
@@ -180,17 +185,6 @@ const report = (kind) =>
     junitDir === undefined || junitDir === ""
         ? []
         : ["--reporter=junit", `--reporter-outfile=${junitFile(junitDir, packageName, kind)}`];
-
-// A throwaway home per run: Bun fixes os.homedir() at startup, so a suite's own `process.env.HOME = …` cannot redirect it,
-// and a test writing under ~ would otherwise write the real one (~/.ssh, ~/.git-credentials). Only ~/.cache is shared.
-const throwawayHome = () => {
-    const home = mkdtempSync(join(tmpdir(), "suites-home-"));
-    const cache = join(homedir(), ".cache");
-    if (existsSync(cache)) {
-        symlinkSync(cache, join(home, ".cache"));
-    }
-    return home;
-};
 
 // Where requires() (@intentic/testing/requires) records each test that stood down for a missing machine condition; read
 // once both runs end, so a skip that no title scrolled past is still counted.
@@ -240,7 +234,8 @@ const readOutput = watchStalls || (!watch && !process.stdout.isTTY);
 // `files` are the ones the run will see, whose count sizes its workers; a watch passes none and runs bun's default.
 // `timeoutMs` is the run's per-test timeout, which tells the stall watch how long a silent test may still be running.
 const run = async (extra, selection, files, timeoutMs, kind) => {
-    const home = throwawayHome();
+    // A throwaway home per run, sharing only ~/.cache (throwaway-home.ts says why, and why a junction on Windows).
+    const home = makeThrowawayHome(undefined, (line) => process.stderr.write(`suites: ${line}\n`));
     const { workers, release } = files === undefined ? { workers: undefined, release: () => {} } : await sized(files.length);
     const parallel = workers === undefined ? [] : [`--parallel=${workers}`];
     const timings = kind === "watch" ? [] : timingArgs(process.env.TEST_TIMINGS_DIR, packageName, kind);
@@ -311,7 +306,7 @@ const run = async (extra, selection, files, timeoutMs, kind) => {
         return status;
     } finally {
         release();
-        rmSync(home, { recursive: true, force: true });
+        removeThrowawayHome(home);
     }
 };
 

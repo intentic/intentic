@@ -128,12 +128,50 @@ fn verify_sha256(path: &Path, want: &str) -> Result<(), String> {
     Ok(())
 }
 
+/// A pinned file into the cache, checked against `sha256` before it counts: kept when it is already there and is the
+/// pinned one, fetched (again) when it is not there or is not (a copy cut short, or one of another version under the
+/// same name).
 fn download_pinned(
     url: &str,
     into: &Path,
     sha256: &str,
     progress: &mut dyn FnMut(u64, u64),
 ) -> Result<(), String> {
+    if into.exists() {
+        if verify_sha256(into, sha256).is_ok() {
+            return Ok(());
+        }
+        let _ = std::fs::remove_file(into);
+    }
+    fetch_checked(url, into, sha256, progress)
+}
+
+/// Fetch `into` (resuming a part an earlier run left) and check it against `sha256`. A file finished from a part that
+/// was not a prefix of it (another version's bytes under the same name, or damaged ones) fails the check, and a resume
+/// can only add to what the part holds, so it is fetched once more from nothing. A file that fails the check is never
+/// left in the cache, where the next run would take it for the pinned one.
+fn fetch_checked(
+    url: &str,
+    into: &Path,
+    sha256: &str,
+    progress: &mut dyn FnMut(u64, u64),
+) -> Result<(), String> {
+    let from_part = http_fetch::on_disk(into) > 0;
+    fetch_resumed(url, into, progress)?;
+    let Err(error) = verify_sha256(into, sha256) else {
+        return Ok(());
+    };
+    let _ = std::fs::remove_file(into);
+    if !from_part {
+        return Err(error);
+    }
+    fetch_resumed(url, into, progress)?;
+    verify_sha256(into, sha256).inspect_err(|_| {
+        let _ = std::fs::remove_file(into);
+    })
+}
+
+fn fetch_resumed(url: &str, into: &Path, progress: &mut dyn FnMut(u64, u64)) -> Result<(), String> {
     let agent = http_fetch::agent();
     let total_hint = http_fetch::on_disk(into);
     http_fetch::resumable(&agent, url, &[], into, true, &mut |done, total| {
@@ -143,9 +181,7 @@ fn download_pinned(
             total_hint.max(done)
         };
         progress(done, total);
-    })?;
-    verify_sha256(into, sha256)?;
-    Ok(())
+    })
 }
 
 /// The pinned Windows CLI's zip in the engine cache (fetched when it is not there yet): what an in-place update of an
@@ -173,12 +209,6 @@ pub fn ensure_pinned(url: &str, name: &str, sha256: &str) -> Result<PathBuf, Str
     let dir = paths::cache_dir().ok_or("could not find this account's home folder.")?;
     paths::ensure_dir(&dir)?;
     let file = dir.join(name);
-    if file.exists() {
-        if verify_sha256(&file, sha256).is_ok() {
-            return Ok(file);
-        }
-        let _ = std::fs::remove_file(&file);
-    }
     download_pinned(url, &file, sha256, &mut |_, _| {})?;
     Ok(file)
 }
@@ -209,19 +239,16 @@ pub fn fetch_all(progress: &mut dyn FnMut(u64, u64)) -> Result<FetchOutcome, Str
     }
     if !tarball.exists() {
         let url = tarball_url();
-        let agent = http_fetch::agent();
-        http_fetch::resumable(&agent, &url, &[], &tarball, true, &mut |d, t| report(d, t))?;
         let sidecar = dir.join(format!("{}.sha256", pins::TARBALL_NAME));
-        if sidecar.exists() {
-            let want = std::fs::read_to_string(&sidecar)
-                .map_err(|error| error.to_string())?
-                .split_whitespace()
-                .next()
-                .unwrap_or("")
-                .to_string();
-            if !want.is_empty() {
-                verify_sha256(&tarball, &want)?;
-            }
+        let want = match std::fs::read_to_string(&sidecar) {
+            Ok(text) => text.split_whitespace().next().unwrap_or("").to_string(),
+            Err(error) if error.kind() == std::io::ErrorKind::NotFound => String::new(),
+            Err(error) => return Err(error.to_string()),
+        };
+        if want.is_empty() {
+            fetch_resumed(&url, &tarball, &mut |d, t| report(d, t))?;
+        } else {
+            fetch_checked(&url, &tarball, &want, &mut |d, t| report(d, t))?;
         }
     }
     download_pinned(
@@ -276,5 +303,87 @@ mod tests {
         );
         assert_eq!(http_fetch::resume_from(100, None, true), (100, None));
         assert_eq!(http_fetch::resume_from(100, None, false), (0, None));
+    }
+
+    /// A server that honours Range for `body`, and the URL it serves it at.
+    fn ranged(body: &[u8]) -> http_fetch::test_server::Server {
+        use http_fetch::test_server::{serve, Conn};
+        let served = body.to_vec();
+        serve(move |conn: &mut Conn| match conn.range {
+            Some(from) => {
+                conn.partial(from, served.len());
+                conn.send(&served[from..]);
+            }
+            None => {
+                conn.head("200 OK", served.len(), "Accept-Ranges: bytes\r\n");
+                conn.send(&served);
+            }
+        })
+    }
+
+    /* A part of another version under the same name resumes into a file that is neither: the digest catches it, and the
+    file comes again whole rather than failing every run after. */
+    #[test]
+    fn a_resumed_file_that_fails_its_digest_is_fetched_again_from_nothing() {
+        let body = http_fetch::test_server::body_of(80_000);
+        let server = ranged(&body);
+        let dir = tempfile::tempdir().unwrap();
+        let into = dir.path().join("buildx.exe");
+        std::fs::write(http_fetch::part_of(&into), vec![0xAAu8; 30_000]).unwrap();
+        download_pinned(
+            &server.url("buildx.exe"),
+            &into,
+            &crate::util::sha256_hex(&body),
+            &mut |_, _| {},
+        )
+        .unwrap();
+        assert_eq!(std::fs::read(&into).unwrap(), body);
+        let requests = server.requests();
+        assert_eq!(requests.len(), 2, "{requests:?}");
+        assert!(
+            requests[0].contains("range: bytes=30000-"),
+            "{}",
+            requests[0]
+        );
+        assert!(!requests[1].contains("range:"), "{}", requests[1]);
+    }
+
+    #[test]
+    fn a_cached_file_that_is_not_the_pinned_one_is_replaced() {
+        let body = http_fetch::test_server::body_of(10_000);
+        let server = ranged(&body);
+        let dir = tempfile::tempdir().unwrap();
+        let into = dir.path().join("docker-cli.zip");
+        std::fs::write(&into, b"an older version").unwrap();
+        download_pinned(
+            &server.url("cli.zip"),
+            &into,
+            &crate::util::sha256_hex(&body),
+            &mut |_, _| {},
+        )
+        .unwrap();
+        assert_eq!(std::fs::read(&into).unwrap(), body);
+    }
+
+    #[test]
+    fn a_fresh_download_that_fails_its_digest_leaves_nothing_behind() {
+        let body = http_fetch::test_server::body_of(10_000);
+        let server = ranged(&body);
+        let dir = tempfile::tempdir().unwrap();
+        let into = dir.path().join("docker-cli.zip");
+        let error = download_pinned(
+            &server.url("cli.zip"),
+            &into,
+            &crate::util::sha256_hex(b"something else"),
+            &mut |_, _| {},
+        )
+        .unwrap_err();
+        assert!(error.contains("sha256 mismatch"), "{error}");
+        assert!(!into.exists() && !http_fetch::part_of(&into).exists());
+        assert_eq!(
+            server.requests().len(),
+            1,
+            "a fresh copy is not asked for twice"
+        );
     }
 }

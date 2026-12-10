@@ -8,7 +8,7 @@ import { acpProviders, endpointProviders } from "../../../models/providers/provi
 import { accessKnown, providerReady } from "../../../models/providers/access";
 import { useTier } from "../../../client/sandbox/useTier";
 import { useSandbox } from "../../../client/sandbox/useSandbox";
-import { useSyncHealth } from "../../../models/sandbox/devices/useDevices";
+import { type AwayComputer, useAwayComputers, useSyncHealth } from "../../../models/sandbox/devices/useDevices";
 import { useEnvironment } from "../../../models/sandbox/environment/useEnvironment";
 import { buildUnderWay, hostedBuildPhase } from "../environment/rebuild/hostedBuildPhase";
 import { REBUILD_ANCHOR } from "../environment/rebuildAnchor";
@@ -26,7 +26,7 @@ import { useCapabilities } from "../../../models/capabilities/useCapabilities";
 import { useAccessRequests } from "../../../client/sandbox/access/accessRequest";
 import { useSandboxSettings } from "../../../models/sandbox/useSandboxSettings";
 import type { DiskPressure } from "@intentic/sandbox-contract/schemas/metrics";
-import { formatBytes } from "@intentic/ui/format";
+import { formatBytes, timeAgo } from "@intentic/ui/format";
 import { STORAGE_ANCHOR } from "./storage/storageAnchor";
 import { storageCategoryLabel } from "./storage/storageCategories";
 import { diskPressing, freePercent } from "./storage/diskPressureView";
@@ -162,6 +162,19 @@ const diskItems = (pressure: DiskPressure | undefined): SandboxAttentionItem[] =
     return [{ icon: `database`, tone: `warning`, message: `${free}${reaped}${using}`, to: here(page.sandboxSettings(undefined, { hash: STORAGE_ANCHOR })), kind: `needs`, action: `clean` }];
 };
 
+// The owner's computers the daemon told them are gone (HostSummary.away): one row each until it connects again, worded
+// by what it said as it went. A `needs`: what is booked on it (a CI runner, a deployment) waits until it is back.
+const awayMessage = (computer: AwayComputer): string => {
+    const words = { device: computer.id, ago: timeAgo(computer.since, { days: true }) };
+    if (computer.left === undefined) {
+        return t(`sandbox.sandboxAttention.computerAway`, words);
+    }
+    const said = { ...words, reason: computer.left.reason };
+    return computer.left.removing === `agent` ? t(`sandbox.sandboxAttention.computerUninstalled`, said) : t(`sandbox.sandboxAttention.computerUnlinked`, said);
+};
+const awayItems = (away: readonly AwayComputer[]): SandboxAttentionItem[] =>
+    away.map((computer): SandboxAttentionItem => ({ icon: `desktop`, tone: `warning`, message: awayMessage(computer), to: here(page.devices()), kind: `needs` }));
+
 export function useSandboxAttention() {
     const { isGuest, tier } = useTier();
     const { pending, proposal } = useEnvironment();
@@ -175,9 +188,9 @@ export function useSandboxAttention() {
     const rebuilding = useRebuildUnderWay(pending);
     const { updateAvailable, updateStaged } = useSandboxVersion();
     const { stoppedOn, heldPorts } = useSyncHealth();
+    const awayComputers = useAwayComputers();
     // The two ways this sandbox's work can exist in exactly one place: no copy on a computer of the owner's, and no
-    // repository it could be pushed to. Both are standing conditions with a tab that resolves them, which is what
-    // makes them rows here rather than events.
+    // repository it could be pushed to. Standing conditions with a tab that resolves them, so rows rather than events.
     const { unbacked: noCopyOffBox } = useSandboxBackup();
     const { unbacked: noRepoRemote } = useUnbackedWork();
     // People waiting on the owner's answer to what they asked for, from where they were refused: the owner's alone to
@@ -318,6 +331,7 @@ export function useSandboxAttention() {
         return (
             diskItems(diskPressure.value)
                 .concat(gpuPausedItems(settings.value?.gpu?.pausedFor !== undefined))
+                .concat(awayItems(awayComputers.value))
                 .concat(rows.filter((row) => row.when).map((row) => row.item))
                 // Split by whether the update is already downloaded (updateItems); then who waits on the owner's answer, and what waits for the reader.
                 .concat(updateItems(updateAvailable.value, updateStaged.value), accessRequestItems(accessRequests.value.length), messageItems(unreadThreads.value, tierAtLeast(tier.value, `maintainer`) ? contactRequests.value : 0))

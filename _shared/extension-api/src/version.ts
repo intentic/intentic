@@ -222,4 +222,9 @@
 // The count covers failed sends until a later message gets through or the contact is heard from again.
 // 2.65.0 (2026-12-08) adds `TerminalCloseSchema`, `TerminalReopenSchema` and `TerminalForceQuitSchema` to
 // `@intentic/sandbox-contract/schemas/terminal` for terminal close with Undo and force quit.
-export const extensionApiVersion = "2.65.0";
+// 2.66.0 (2026-12-09) lets a backend hear the owner's computers come and go: `permissions.events` takes `devices`, and
+// `api.events.onDevices(listener)` hears which computers hold a connection to the sandbox, by connection key, as the
+// stream opens and again each time one comes or goes, the whole set each time (the wire's `devices` frame). Main's fix
+// agent, whose owner step waited on a computer that went away, is woken when it comes back. Additive: a manifest that
+// does not declare it is unchanged, and `fakeExtensionApi` emits the frame. The recorded surface's manifest schema moves.
+export const extensionApiVersion = "2.66.0";

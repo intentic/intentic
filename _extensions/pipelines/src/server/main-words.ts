@@ -5,9 +5,10 @@ import { fleetOf, leftOut } from "./main-fleet.js";
 import type { FailedJob } from "./main-streak.js";
 import type { CiProject } from "./repair.js";
 
-/* WHAT MAIN'S FIX AGENT IS TOLD (main-fixer.ts): its opening, each later run's failures, and the words that set it going
-   again, every one of them saying the failure is the agent's until the branch passes (2026-12-04) and, with
-   `pushFixes` on, how it pushes its fix itself (ci-fix.ts pushNote). Pure: it reads no forge and starts no agent. */
+/* WHAT MAIN'S FIX AGENT IS TOLD (main-fixer.ts): its opening, each later run's failures, the words that set it going
+   again, and (2026-12-09) a computer its owner step waited on being back, every one of them saying the failure is the
+   agent's until the branch passes (2026-12-04) and, with `pushFixes` on, how it pushes its fix itself (ci-fix.ts
+   pushNote). Pure: it reads no forge and starts no agent. */
 
 // One failed job handed over, with what is kept of its log.
 export interface Parked {
@@ -137,4 +138,20 @@ export const resumeWords = (project: CiProject, streak: CiFailure, branch: strin
         ].join(" "),
         ...(pushTo === undefined ? [] : [pushNote(project.repo, pushTo)]),
         ...(streak.findings.length === 0 ? [] : [`--- what failed, as each job's log named it ---\n${findingsDigest(streak)}`]),
+    ].join("\n\n");
+
+// (2026-12-09) What a fix agent whose latest turn ended on an owner step is told once a computer that step waited on is
+// connected again (device-return.ts): the step, or some of it, may now be its own to do.
+export const reachableWords = (project: CiProject, streak: CiFailure, branch: string, device: string, step: string, pushTo: string | undefined): string =>
+    [
+        [
+            `"${device}" is connected to this sandbox again: it was away when your last turn ended on the owner step below, so that step may now be yours to do.`,
+            `Do what of it your tools reach on "${device}" now, then re-run what failed on ${branch} of "${project.repo}" so a run measures it; if any of it is still only a person's to do, end your turn on "Owner step: …" again naming only that part.`,
+            `Failing on ${branch} now: ${failingNow(streak)}.`,
+            ASK_MAIN(branch),
+            owns(branch),
+            ...(pushTo === undefined ? [lands(branch)] : []),
+        ].join(" "),
+        ...(pushTo === undefined ? [] : [pushNote(project.repo, pushTo)]),
+        `--- the owner step your last turn ended on ---\n${step}`,
     ].join("\n\n");

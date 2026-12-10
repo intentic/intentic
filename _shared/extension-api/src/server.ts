@@ -6,18 +6,7 @@ import type { WebhookSignatureScheme } from "@intentic/sandbox-contract/schemas/
 import type { MemberTier } from "@intentic/sandbox-contract/schemas/shared";
 import type { ContractRouterClient } from "@orpc/contract";
 import type { Disposable } from "./disposable.js";
-import type {
-    ActivityRow,
-    CiFeedEvent,
-    ExecOptions,
-    ExecResult,
-    IdentityReach,
-    RunSettled,
-    SandboxActivity,
-    SleepBoot,
-    SleepHandler,
-    SleepHeardMessage,
-} from "./server-reach.js";
+import type { ActivityRow, ExecOptions, ExecResult, IdentityReach, ServerEvents, SleepBoot, SleepHandler, SleepHeardMessage } from "./server-reach.js";
 
 // The effect vocabulary the daemon's own tools and every device's tools declare, re-exported so a tool here says what it
 // does in the same words.
@@ -433,19 +422,8 @@ export interface ExtensionServerApi {
         onDidChangeRepos(listener: (repos: readonly string[]) => void): Disposable;
     };
     // (2026-11-26) What the sandbox tells this extension's code without an agent turn, each kind declared in
-    // `permissions.events` (a listener of an undeclared kind throws, naming the field). Over the same stream as
-    // `workspace`; a stream that dropped and came back may have missed a run ending, which a reader catches up on by
-    // reading the conversation.
-    readonly events: {
-        // A run ending in a conversation this extension started through POST /agent with its own token (`run`).
-        onRunSettled(listener: (run: RunSettled) => void): Disposable;
-        // Whether any agent turn is running in the sandbox (`activity`): told as the stream opens, then each time it flips.
-        onActivity(listener: (activity: SandboxActivity) => void): Disposable;
-        // (2026-11-26) Each run that finished and each job that ended on the workspace's forges, as the core heard it from
-        // a webhook or its poller (`ci`): one frame a batch. An empty batch follows a gap in the stream, when frames may
-        // have been missed: a reader catches up from the forge's own word (GET /ci/runs) then.
-        onCi(listener: (events: readonly CiFeedEvent[]) => void): Disposable;
-    };
+    // `permissions.events` (server-reach.ts ServerEvents). Over the same stream as `workspace`.
+    readonly events: ServerEvents;
     // (2026-11-26) Work in flight (`permissions.work`): while a hold stands the sandbox stays awake and an update or a
     // restart waits for it, as for an agent's turn, named by its label. Disposing lets it go, and so does this backend
     // dying; after a daemon restart the runtime holds again. Throws when the manifest does not declare `work`.

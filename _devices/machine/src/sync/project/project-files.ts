@@ -90,7 +90,7 @@ const HASH = /^[0-9a-f]{64}$/;
 // The sandbox's listing as its walk prints it (project-remote.ts): `path NUL size NUL sha256 NUL` per entry, `-` for
 // both numbers of an entry that is not a regular file. NUL is the one byte no file name holds, so names with spaces,
 // quotes and newlines come through whole. A listing that stops mid-entry was cut short and is refused whole.
-export const parseListing = (raw: string): Map<string, Listed> => {
+export const parseListing = (raw: string, platform: NodeJS.Platform = process.platform): Map<string, Listed> => {
     const fields = raw.split("\0");
     if (fields.pop() !== "" || fields.length % 3 !== 0) {
         throw new Error("the sandbox's file listing ended early");
@@ -98,7 +98,7 @@ export const parseListing = (raw: string): Map<string, Listed> => {
     const listing = new Map<string, Listed>();
     for (let at = 0; at < fields.length; at += 3) {
         const [path = "", size = "", hash = ""] = fields.slice(at, at + 3);
-        if (!isPortablePath(path)) {
+        if (!isPortablePath(path, platform)) {
             continue;
         }
         const bytes = Number(size);

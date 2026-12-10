@@ -1907,6 +1907,13 @@ person who runs it alone, and either way it never downloads anything.
       empty, and `~/.intentic` once nothing is left in it. Everything else under `~/.intentic` is ic's and is never
       touched. On Windows the running agent is moved to `%TEMP%` first, and a hidden PowerShell removes what was still
       in use once this process has exited.
+- (2026-12-09) **Each sandbox hears it is being left**, before its link goes ([`uninstall/leaving.ts`](src/uninstall/leaving.ts)):
+  `POST /system/hosts/leaving` on that link's own token, saying what goes (`agent` for `uninstall` with or without
+  `--purge`, `link` for `device uninstall`) and why. The why is `INTENTIC_UNINSTALL_BY` verbatim when set (`ic uninstall`
+  sets it, and a purge passes it into each WSL distro's own purge), else "intentic-machine uninstall was run on this
+  computer", with the program that ran it on Linux and macOS (Windows has no cheap way to read it). The sandbox tells its
+  owner at once (its `hosts/away/`). Every link at once, three seconds at most: a sandbox that is down or slow is named in
+  a note and never stops the uninstall, and sees the computer go offline instead.
 - **The data that stays** without `--delete-data`: the keyring's `vault.json`, `keys.json` and `audit.jsonl*`;
   `machine/restore`; `machine/audit.jsonl*`; `machine/stacks`, the compose stacks `deploy_stack` put here, whose
   services keep running; and in `machine/trash` the folders `trash_file` made for files a sandbox moved aside on this

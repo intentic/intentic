@@ -17,7 +17,7 @@ import { AttemptRefused } from "./fix-attempts.js";
 import { fixPressed, forgetFailure, mainFailures, streakFixerFor, streakRunsBeside } from "./main-fixer.js";
 import { workflowOf } from "./main-streak.js";
 import { opt } from "./opt.js";
-import { ownerSteps } from "./owner-steps.js";
+import { ownerSteps } from "./owner-steps/owner-steps.js";
 import { projectOf, type Repair } from "./repair.js";
 import { resolveRun, type RunJob } from "./workflow-graph.js";
 

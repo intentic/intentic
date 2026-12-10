@@ -13,6 +13,7 @@ import { completeSetup, prepareSetup } from "../install.js";
 import { machineId } from "../machine-id.js";
 import { ensureResident, readResidentPid } from "../resident/resident.js";
 import { stopRemotedAt } from "./remote/remoted-control.js";
+import { leavingReason, tellLeaving } from "../uninstall/leaving.js";
 import { auditPath, configPath, type HostLink, readLinks, readLinkStates, removeLinks, unreachableIn, upsertLink } from "./config.js";
 
 // device: setup (redeem a pairing and stay connected) and uninstall (disconnect, keep the audit log); no OAuth, only the pairing token.
@@ -200,6 +201,20 @@ const stopLeftRemoted = async (say: Narration): Promise<void> => {
     }
 };
 
+// Each sandbox about to be dropped hears it first, with what started it (uninstall/leaving.ts): the agent going, for the top-level
+// `uninstall` (and `ic uninstall`, which runs it), or only its link. One that did not hear is said, and stops nothing.
+const sayLeaving = async (say: Narration, links: readonly HostLink[], forGood: boolean): Promise<void> => {
+    if (links.length === 0) {
+        return;
+    }
+    const removing = forGood ? "agent" : "link";
+    const reason = leavingReason(forGood ? "intentic-machine uninstall" : "intentic-machine device uninstall");
+    const unheard = await tellLeaving(links, { removing, reason });
+    if (unheard.length > 0) {
+        say.note(`Could not tell ${unheard.join(", ")} that this device is leaving; it sees the device go offline instead.`);
+    }
+};
+
 // Drops the named link (or all), then reconciles the resident agent so it keeps running for what's left and retires only
 // when nothing remains. `forGood` is the top-level `uninstall`, which retires it whatever this device hosts; `recordStays`
 // false is its `--delete-data`, which says what becomes of the record itself. Narrates through `say` and answers the
@@ -209,7 +224,9 @@ export const deviceUninstall = async (
     sandbox?: string,
     { forGood = false, recordStays = true }: { readonly forGood?: boolean; readonly recordStays?: boolean } = {},
 ): Promise<string> => {
-    const only = sandbox === undefined || sandbox === "" ? undefined : linkNamed((await readLinks()).map((link) => link.sandboxUrl), sandbox);
+    const linked = await readLinks();
+    const only = sandbox === undefined || sandbox === "" ? undefined : linkNamed(linked.map((link) => link.sandboxUrl), sandbox);
+    await sayLeaving(say, linked.filter((link) => only === undefined || link.sandboxUrl === only), forGood);
     const dropped = await removeLinks(only);
     const left = await readLinks();
     if (only !== undefined && dropped.length === 0) {

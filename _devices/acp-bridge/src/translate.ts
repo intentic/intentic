@@ -1,4 +1,5 @@
 import { basename, isAbsolute, join } from "node:path";
+import { pathToFileURL } from "node:url";
 import type { SessionUpdate, ToolCallContent as AcpToolCallContent, ToolCallLocation as AcpToolCallLocation } from "@agentclientprotocol/sdk/unstable";
 import { WORKSPACE_ROOT } from "@intentic/constants";
 import type { AttachFrame } from "@intentic/sandbox-contract/events/agent-events";
@@ -35,9 +36,10 @@ const mapContentEntry = (entry: ToolCallContent, cwd: string): AcpToolCallConten
         return { type: "content", content: { type: "text", text: entry.text } };
     }
     if (entry.type === "image") {
-        // ACP's image block wants base64; a resource_link instead points the editor at the synced mirror copy.
+        // ACP's image block wants base64; a resource_link instead points the editor at the synced mirror copy. A URL made
+        // from the path, not `file://` before it: a Windows path has a drive and backslashes, which make no URL that way.
         const path = editorPath(entry.path, cwd);
-        return { type: "content", content: { type: "resource_link", uri: `file://${path}`, name: basename(path) } };
+        return { type: "content", content: { type: "resource_link", uri: pathToFileURL(path).href, name: basename(path) } };
     }
     return {
         type: "diff",

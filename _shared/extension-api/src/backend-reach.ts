@@ -23,7 +23,7 @@ import type { CiFeedEvent } from "@intentic/sandbox-contract/schemas/ci";
 import type { z } from "zod";
 import type { Disposable } from "./disposable.js";
 import type { ExtensionServerApi } from "./server.js";
-import type { ExecOptions, ExecResult, RunSettled, SandboxActivity } from "./server-reach.js";
+import type { ConnectedDevices, ExecOptions, ExecResult, RunSettled, SandboxActivity } from "./server-reach.js";
 
 // What an extension's Node code hears and asks of the daemon besides its typed calls: the event stream (its settings, the
 // workspace's changes and the kinds its manifest declares), work it holds in flight, commands it runs under a workload
@@ -44,6 +44,8 @@ interface Heard {
     readonly activity: SandboxActivity;
     // (2026-11-26) A batch of CI feed frames, one per frame as it is heard; empty after a gap, as the workspace's kinds are.
     readonly ci: readonly CiFeedEvent[];
+    // (2026-12-09) The computers connected now, the whole set each frame.
+    readonly devices: ConnectedDevices;
 }
 type HeardKind = keyof Heard;
 type Listener<K extends HeardKind> = (heard: Heard[K]) => void;
@@ -88,6 +90,9 @@ const deliverLine = (line: string, deliver: Deliver): void => {
             return;
         case "ci":
             deliver("ci", [event.event]);
+            return;
+        case "devices":
+            deliver("devices", { connected: event.connected });
             return;
     }
 };
@@ -158,9 +163,9 @@ export const keepStreaming = async ({ open, line, gap, dropped }: Streaming, sig
 // The extension's event stream: opened by the first listener, closed with the last, reconnected with backoff while
 // anything listens. A drop means frames were missed, so a reconnect tells every listener of a workspace, settings or CI
 // kind "anything may have changed" with an empty list, which is what a reader of an empty batch already does; `activity`
-// is told afresh by the new stream itself, and a `run` missed in the gap is the reader's to catch up on.
+// and `devices` are told afresh by the new stream itself, and a `run` missed in the gap is the reader's to catch up on.
 const createEventHub = (open: (signal: AbortSignal) => Promise<Response>, log: (message: string) => void) => {
-    const listeners: Listeners = { files: new Set(), refs: new Set(), repos: new Set(), settings: new Set(), run: new Set(), activity: new Set(), ci: new Set() };
+    const listeners: Listeners = { files: new Set(), refs: new Set(), repos: new Set(), settings: new Set(), run: new Set(), activity: new Set(), ci: new Set(), devices: new Set() };
     let running: AbortController | undefined;
     const count = (): number => Object.values(listeners).reduce((sum, set) => sum + set.size, 0);
     // SAFETY: `listeners[kind]` holds listeners of this very kind; the mapped type cannot say so through an index.
@@ -318,6 +323,12 @@ export const createBackendReach = (id: string, request: DaemonRequest, declared:
                     throw undeclared(id, "listened for the CI feed (`ci`) without declaring it", "permissions.events");
                 }
                 return hub.subscribe("ci", listener);
+            },
+            onDevices: (listener) => {
+                if (!declared.events.includes("devices")) {
+                    throw undeclared(id, "listened for the owner's connected computers (`devices`) without declaring it", "permissions.events");
+                }
+                return hub.subscribe("devices", listener);
             },
         },
         work: {

@@ -15,7 +15,12 @@ import { activeSandboxId } from "../../../app/storage/activeSandbox";
 
 // The seams this list reads besides the accounts: each is a live query elsewhere, and none of them decides
 // whether a turn can run, which is the only question these tests ask.
-jest.mock(`../../../models/sandbox/devices/useDevices`, () => ({ useSyncHealth: () => ({ stoppedOn: { value: [] }, heldPorts: { value: [] } }) }));
+// The computers the daemon told the owner are gone (HostSummary.away): none unless a test says so.
+const awayComputers = shallowRef<{ id: string; since: number; left?: { removing: `agent` | `link`; reason: string } }[]>([]);
+jest.mock(`../../../models/sandbox/devices/useDevices`, () => ({
+    useSyncHealth: () => ({ stoppedOn: { value: [] }, heldPorts: { value: [] } }),
+    useAwayComputers: () => awayComputers,
+}));
 // An approved recipe not yet built, only where a test says so; and the hosted build of it, none unless a test starts one.
 const pending: { value: { hash: string; content: string } | undefined } = { value: undefined };
 jest.mock(`../../../models/sandbox/environment/useEnvironment`, () => ({ useEnvironment: () => ({ pending, proposal: { value: undefined } }) }));
@@ -64,6 +69,7 @@ beforeEach(() => {
 });
 
 afterEach(() => {
+    awayComputers.value = [];
     extensionOffer.value = undefined;
     delete gpu.pausedFor;
     disk.value = undefined;
@@ -252,4 +258,18 @@ it(`says nothing of messages while none waits`, async () => {
     const icons = (await attention()).needs.value.map((item) => item.icon);
     expect(icons).not.toContain(`envelope`);
     expect(icons).not.toContain(`users`);
+});
+
+// A computer gone is owed something: what was booked on it waits. Said with what it said as it went, else since when it
+// has been away, and gone from the list as soon as the roster stops saying so.
+it(`names each computer the owner was told is gone, with what it said as it went`, async () => {
+    const hour = 3_600_000;
+    awayComputers.value = [
+        { id: `jurek`, since: Date.now() - 2 * hour, left: { removing: `agent`, reason: `ic uninstall (Remove everything)` } },
+        { id: `omen`, since: Date.now() - 20 * hour },
+    ];
+    const away = (await attention()).needs.value.filter((item) => item.to === insidePath(BOX, page.devices()));
+    expect(away.map((item) => item.message)).toEqual([`jurek was uninstalled 2h ago: ic uninstall (Remove everything)`, `omen has been away, last connected 20h ago`]);
+    awayComputers.value = [];
+    expect(await messages()).not.toContain(`omen has been away, last connected 20h ago`);
 });

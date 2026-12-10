@@ -87,11 +87,15 @@ const ManifestShape = z.object({
                         z
                             .literal("ci")
                             .meta({ power: { key: "events:ci", sentence: "its backend hears every CI run and job the workspace's forges report" } }),
+                        // (2026-12-09) Which of the owner's computers are connected, as each comes and goes.
+                        z
+                            .literal("devices")
+                            .meta({ power: { key: "events:devices", sentence: "its backend hears which of the owner's computers are connected, as each comes and goes" } }),
                     ]),
                 )
                 .optional()
                 .describe(
-                    "Events your backend hears through `api.events` beyond its settings and the workspace's changes: `run`, a turn ending in a conversation it started through POST /agent with its own token; `activity`, whether any agent turn is running in the sandbox; `ci`, each run and job the workspace's GitHub and GitLab forges report as it is heard (the CI feed).",
+                    "Events your backend hears through `api.events` beyond its settings and the workspace's changes: `run`, a turn ending in a conversation it started through POST /agent with its own token; `activity`, whether any agent turn is running in the sandbox; `ci`, each run and job the workspace's GitHub and GitLab forges report as it is heard (the CI feed); `devices`, which of the owner's computers hold a connection to the sandbox, told as the stream opens and again each time one comes or goes.",
                 ),
             work: z
                 .boolean()

@@ -1,10 +1,12 @@
 /* Shared uninstall entry for Windows and the site's one-liner: inventory facts, pure plan, one confirmation, then checklist steps.
  * Continue past failed steps and report leftovers with recovery commands; leave Docker Desktop, WSL and synced user files alone.
- * Windows uses --dry-run --ini for its choice page and plain progress lines; the retired app-specific JSON protocol is unsupported. */
+ * Windows uses --dry-run --ini for its choice page and plain progress lines; the retired app-specific JSON protocol is unsupported.
+ * Every run that removes something leaves a record of who or what started it in the system's log (record.rs). */
 
 mod host;
 mod inventory;
 mod plan;
+mod record;
 mod steps;
 
 /// Docker's size words read as bytes, which the engine's disk watch reads too (engine/disk.rs).
@@ -89,6 +91,18 @@ pub fn run(args: Args) -> Result<()> {
         }
         Decision::Stop(_) => unreachable!("stopped above"),
     };
+    let arguments: Vec<String> = std::env::args_os()
+        .skip(1)
+        .map(|arg| arg.to_string_lossy().into_owned())
+        .collect();
+    let origin = record::origin(
+        std::env::var(record::FROM_VAR).ok().as_deref(),
+        args.nested,
+        std::env::var(record::BY_VAR).ok(),
+        asks,
+        &arguments,
+        asked.interactive,
+    );
     if choice == Choice::KeepSandboxes && facts.has_data() && !args.keep_sandboxes {
         ui::note(&format!(
             "Keeping {}: --delete-data deletes {}.",
@@ -100,7 +114,7 @@ pub fn run(args: Args) -> Result<()> {
             }
         ));
     }
-    execute(&inventory, choice, &args)
+    execute(&inventory, choice, &args, origin, asked.interactive)
 }
 
 /// The typed count that stands between choosing EVERYTHING and deleting sandboxes.
@@ -237,15 +251,32 @@ struct Left {
     fix: String,
 }
 
-fn execute(inventory: &inventory::Inventory, choice: Choice, args: &Args) -> Result<()> {
+fn execute(
+    inventory: &inventory::Inventory,
+    choice: Choice,
+    args: &Args,
+    origin: record::Origin,
+    terminal: bool,
+) -> Result<()> {
     let facts = &inventory.facts;
     let planned = plan::steps(facts, choice, args.without_app);
+    // Before anything is removed: what started this, written where the steps below cannot take it.
+    let mut run_record = record::Record::here(choice, origin, terminal, &planned);
+    let mut places: Vec<record::Place> = run_record.write_started().into_iter().collect();
     ui::continue_with(planned.iter().map(plan_step).collect());
     let mut left: Vec<Left> = Vec::new();
     let mut failed: Vec<Step> = Vec::new();
     for step in &planned {
         ui::step(step.step.id(), &step.label);
-        let end = run_step(step.step, inventory, choice, args, &failed);
+        let end = run_step(
+            step.step,
+            inventory,
+            choice,
+            args,
+            &failed,
+            &run_record.line,
+        );
+        run_record.step(step.step.id(), &end);
         if matches!(end, End::Left { .. }) {
             failed.push(step.step);
         }
@@ -269,16 +300,18 @@ fn execute(inventory: &inventory::Inventory, choice: Choice, args: &Args) -> Res
     }
     let stays = plan::stays(facts);
     let verdict = plan::verdict(facts, choice, left.len());
+    places.extend(run_record.write_finished(&verdict, left.len()));
+    let kept = record::where_sentence(&places);
     let instruction = if stays.is_empty() {
-        String::new()
+        kept.clone()
     } else {
         format!(
-            "{} stay: they are not Intentic's.",
+            "{} stay: they are not Intentic's. {kept}",
             plan::capitalize(&plan::and_list(&stays))
         )
     };
     if !left.is_empty() {
-        return Err(Fail(stop_message(&verdict, &left)));
+        return Err(Fail(format!("{}\n\n{kept}", stop_message(&verdict, &left))));
     }
     if ui::is_rich() {
         let footnotes = match choice {
@@ -290,6 +323,7 @@ fn execute(inventory: &inventory::Inventory, choice: Choice, args: &Args) -> Res
         ui::finished(&verdict, None, &instruction, &footnotes);
     } else {
         ui::done(&verdict);
+        ui::quiet(&kept);
     }
     Ok(())
 }
@@ -326,19 +360,21 @@ fn plan_step(planned: &Planned) -> ui::PlanStep {
 
 /// One step, knowing which before it left something: whatever finishes the job later must still be here, so a failed
 /// agent step keeps the agent's folder, and any failure keeps ic itself, which every fix names (`ic uninstall` again).
+/// `by` is the record's line, which every machine agent uninstall is given (INTENTIC_UNINSTALL_BY).
 fn run_step(
     step: Step,
     inventory: &inventory::Inventory,
     choice: Choice,
     args: &Args,
     failed: &[Step],
+    by: &str,
 ) -> End {
     match step {
         Step::Stop => steps::stop(inventory, choice, args.without_app),
-        Step::Distros => steps::distros(inventory),
+        Step::Distros => steps::distros(inventory, by),
         Step::Sandboxes => steps::sandboxes(inventory),
-        Step::Agent => steps::agent(inventory),
-        Step::Sync => steps::sync(inventory),
+        Step::Agent => steps::agent(inventory, by),
+        Step::Sync => steps::sync(inventory, by),
         Step::Engine => steps::engine_step(),
         Step::Files => steps::files(choice, args.without_app, failed.contains(&Step::Agent)),
         Step::App => steps::app(inventory),

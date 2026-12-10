@@ -6,7 +6,7 @@
     "category": "work",
     "icon": "bolt",
     "engines": {
-        "intentic": "^2.56.0"
+        "intentic": "^2.66.0"
     },
     "server": "dist/server.js",
     "permissions": {
@@ -43,13 +43,15 @@
             "GET /agents",
             "GET /agents/archived",
             "GET /agents/*",
+            "GET /agents/*/transcript",
             "POST /agents/archive",
             "GET /system/devices",
             "GET /system/devices/*/ci-runners"
         ],
         "events": [
             "ci",
-            "run"
+            "run",
+            "devices"
         ],
         "work": true
     },

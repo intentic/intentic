@@ -15,6 +15,7 @@ import {
     hostRunningSandbox,
 } from "@intentic/sandbox-contract/schemas/devices";
 import type { EgressPolicy, EgressProof } from "@intentic/sandbox-contract/schemas/egress";
+import type { HostAway } from "@intentic/sandbox-contract/schemas/hosts";
 import type { IntenticLine } from "@intentic/sandbox-contract/events/system-events";
 import { type Loaded, mapLoaded } from "@intentic/extension-api";
 import { messageOr } from "@intentic/ui/async";
@@ -27,6 +28,7 @@ import { sandboxRpc } from "../../../client/sandbox/sandboxRpc";
 import { StreamEndedError, StreamFailedError, untilResult } from "../../../lib/intenticStream";
 import { useSandboxQuery } from "../../../client/sandbox/useSandboxQuery";
 import { useSyncStatus } from "./useSyncStatus";
+import { HOST_DOOR } from "./usePeerConnect";
 
 // Devices the daemon can see, merging both report paths (see hosts/device-reports.ts). Pushed on the `devices` domain
 // when a machine's reading actually moves, and on `hosts` when a machine connects or drops. The poll stays beside the
@@ -354,4 +356,18 @@ export function useSyncHealth(): {
             ...new Set(machines.value.flatMap((report) => report.ports.filter((port) => port.state === `held-by-sandbox`).map((port) => port.port))),
         ]),
     };
+}
+
+// One of the owner's computers the daemon told them is gone (HostSummary.away, the daemon's hosts/away/): it said it
+// was leaving (an uninstall, with what started it), or it stayed away past the grace period.
+export interface AwayComputer extends HostAway {
+    readonly id: string;
+}
+
+// Read off the hosts roster (GET /system/hosts), not /system/devices, for the same reason as `useSyncHealth`: the
+// attention list draws it on every page, and the roster never reaches a device. The same cache entry every pairing
+// dialog reads, refreshed by the daemon's `hosts` push. Empty from a daemon older than the field.
+export function useAwayComputers(): ComputedRef<readonly AwayComputer[]> {
+    const { query } = useSandboxQuery({ queryKey: HOST_DOOR.family.of(), queryFn: async () => [...(await HOST_DOOR.read())] });
+    return computed(() => (query.data.value ?? []).flatMap((host) => (host.away === undefined ? [] : [{ id: host.id, ...host.away }])));
 }

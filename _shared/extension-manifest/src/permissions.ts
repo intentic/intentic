@@ -130,8 +130,9 @@ export const EXTENSION_OWN_ROUTES: readonly string[] = [
 // Events a backend hears only by declaring them (`permissions.events`): `run`, a run ending in a conversation the
 // extension itself started through POST /agent with its own token; `activity`, whether any agent turn runs in the
 // sandbox; (2026-11-26) `ci`, each frame of the CI feed, a run that finished or a job that ended as the forges report
-// them. Its settings and the workspace's file, ref and repository changes need no declaration.
-export const EXTENSION_DECLARED_EVENTS = ["run", "activity", "ci"] as const;
+// them; (2026-12-09) `devices`, which of the owner's computers hold a connection to the sandbox now. Its settings and the
+// workspace's file, ref and repository changes need no declaration.
+export const EXTENSION_DECLARED_EVENTS = ["run", "activity", "ci", "devices"] as const;
 export type ExtensionDeclaredEvent = (typeof EXTENSION_DECLARED_EVENTS)[number];
 
 // The workload classes `api.exec` runs a command under (`permissions.exec`): `command`, admitted and ranked as an agent's

@@ -110,11 +110,12 @@ export interface Ui {
 
 // What the renderer needs from the outside.
 
-/** Process seams this reads, matching what stricli injects as `this.process`; a command passes its context, a test passes a fake. */
+/** Process seams this reads, as stricli injects `this.process` (its platform for unicodeSafe); a command passes its context, a test a fake. */
 export interface UiProcess {
     readonly stdout: { write: (chunk: string) => unknown; isTTY?: boolean | undefined; columns?: number | undefined };
     readonly stderr: { write: (chunk: string) => unknown };
     readonly env?: Record<string, string | undefined> | undefined;
+    readonly platform?: string | undefined;
 }
 
 /** What the caller knows that the environment does not. */
@@ -230,7 +231,7 @@ export const createUi = (process: UiProcess, options: UiOptions = {}): Ui => {
     const env = process.env ?? {};
     const colour = mode !== "plain" && (env["FORCE_COLOR"] !== undefined || env["NO_COLOR"] === undefined);
     const width = widthFrom(process.stdout.columns, env["COLUMNS"]);
-    const pen: Pen = { colour, glyphs: unicodeSafe(env, globalThis.process.platform) ? UNICODE : ASCII, width };
+    const pen: Pen = { colour, glyphs: unicodeSafe(env, process.platform ?? globalThis.process.platform) ? UNICODE : ASCII, width };
 
     const out = (text: string): void => void process.stdout.write(text);
     const lines = (all: readonly string[]): void => {

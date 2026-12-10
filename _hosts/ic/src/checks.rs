@@ -158,7 +158,9 @@ pub fn docker_outcome(facts: &DockerFacts) -> Outcome {
     if !facts.cli_present {
         return Outcome::Fail {
             problem: "docker is not installed.".to_string(),
-            remedy: "install Docker (https://docs.docker.com/get-docker/), or run the connect one-liner, which offers to install it.".to_string(),
+            // Not "the connect one-liner": the device one-liner installs only the machine agent, and a person who read
+            // this on a device ran that one and still had no Docker (jurek, 2026-12-09).
+            remedy: "run `ic docker prepare`, which installs what Docker needs once you agree (the app's Prepare this PC runs it too), or install Docker yourself (https://docs.docker.com/get-docker/).".to_string(),
         };
     }
     if facts.daemon_reachable {

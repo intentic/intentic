@@ -102,8 +102,9 @@ const LOOSE = {
     signin: /^(_tools\/e2e\/(signin|compat)\/|\.github\/workflows\/ci\.yml)/,
     // The lockfiles the advisory scan reads, its exceptions (osv-scanner.toml beside a lockfile), and the scan itself.
     advisories: /(?:^|\/)(?:pnpm-lock\.yaml|Cargo\.lock|osv-scanner\.toml)$|^_tools\/scripts\/verify\/dependency-advisories\.sh$/,
-    // Every _devices package by the graph (ROOTS below); by path, the runner the lane runs the suites with.
-    "devices-windows": /^_tools\/testing\/bin\/suites\.mjs$/,
+    // Every _devices package by the graph (ROOTS below); by path, the runner the lane runs the suites with and the script
+    // that reads its verdict.
+    "devices-windows": /^_tools\/(testing\/bin\/suites|scripts\/verify\/suites-verdict)\.mjs$/,
     "ci-base-changed": /^_tools\/ci-base\//,
     // ci-desktop's FROM is ci-base's mutable `latest`; a ci-base change forces a rebuild here too.
     "ci-desktop-changed": /^_tools\/ci-(desktop|base)\//,

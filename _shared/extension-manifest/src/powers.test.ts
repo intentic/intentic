@@ -97,6 +97,12 @@ const ROWS: readonly Row[] = [
         adds: ["events:ci", "its backend hears every CI run and job the workspace's forges report"],
     },
     {
+        power: "events:devices",
+        without: { permissions: { events: ["run"] } },
+        with: { permissions: { events: ["run", "devices"] } },
+        adds: ["events:devices", "its backend hears which of the owner's computers are connected, as each comes and goes"],
+    },
+    {
         power: "turn:browser",
         without: { permissions: { turn: [] } },
         with: { permissions: { turn: ["browser"] } },

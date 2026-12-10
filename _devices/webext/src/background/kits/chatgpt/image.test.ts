@@ -38,6 +38,14 @@ const replying = (...replies: Reply[]): void => {
     kitBrowser.page = { replies };
 };
 
+// What a call failed with, waited for as any await waits rather than by `expect(call).rejects`: on Windows bun 1.4.5 spun
+// at full CPU in `rejects` on a call still pending, past every timeout, and no later test of the file ran (2026-12).
+const failure = async (call: Promise<unknown>): Promise<string> =>
+    await call.then(
+        () => "the call did not fail",
+        (error: unknown) => (error instanceof Error ? error.message : String(error)),
+    );
+
 beforeEach(async () => {
     saved = [];
     await resetKitBrowser();
@@ -93,22 +101,22 @@ test("a temporary chat whose tab has moved on is refused as gone, with what to d
     if (chatTab !== undefined) {
         chatTab.url = "https://chatgpt.com/";
     }
-    await expect(chatgptImage(SANDBOX, { prompt: "Again.", chat: CHAT_ID, personalized: false, temporary: true }, FAST)).rejects.toThrow(/is gone.*Start a new chat \(leave out `chat`\)/s);
+    expect(await failure(chatgptImage(SANDBOX, { prompt: "Again.", chat: CHAT_ID, personalized: false, temporary: true }, FAST))).toMatch(/is gone.*Start a new chat \(leave out `chat`\)/s);
     expect(kitBrowser.fake?.sent).toHaveLength(1);
 });
 
 test("a refusal answers with ChatGPT's words and the chat, and saves nothing", async () => {
     replying({ kind: "text", text: "I can't create that image because it violates our content policy." });
     const call = chatgptImage(SANDBOX, { prompt: "Something it refuses.", personalized: false, temporary: true }, FAST);
-    await expect(call).rejects.toThrow("violates our content policy");
-    await expect(call).rejects.toThrow(`chat "${CHAT_ID}"`);
+    expect(await failure(call)).toContain("violates our content policy");
+    expect(await failure(call)).toContain(`chat "${CHAT_ID}"`);
     expect(saved).toEqual([]);
 });
 
 test("a picture still not done at the cap ends the call with the chat kept and a warning not to send again", async () => {
     replying({ kind: "never" });
     const call = chatgptImage(SANDBOX, { prompt: "A slow one.", personalized: false, temporary: true }, { ...FAST, capMs: 600, roundMs: 200 });
-    await expect(call).rejects.toThrow("The prompt was sent: do not send it again");
+    expect(await failure(call)).toContain("The prompt was sent: do not send it again");
     expect(kitBrowser.fake?.sent).toEqual(["A slow one."]);
 });
 
@@ -117,7 +125,7 @@ test("a grant withdrawn while ChatGPT works ends the wait, and the agent is told
     const call = chatgptImage(SANDBOX, { prompt: "A slow one.", personalized: false, temporary: true }, { ...FAST, capMs: 3000, roundMs: 200 });
     await untilSent();
     await store.forgetMode("https://chatgpt.com/*");
-    await expect(call).rejects.toThrow(/Not allowed on chatgpt\.com.*may already have gone to ChatGPT in tab 101: do not send it again/s);
+    expect(await failure(call)).toMatch(/Not allowed on chatgpt\.com.*may already have gone to ChatGPT in tab 101: do not send it again/s);
     expect(kitBrowser.fake?.sent).toEqual(["A slow one."]);
 });
 
@@ -130,31 +138,31 @@ test("a tab moved on to another chat mid-answer ends the wait, rather than savin
     if (chatTab !== undefined) {
         chatTab.url = "https://chatgpt.com/c/someone-elses-chat";
     }
-    await expect(call).rejects.toThrow(/moved on from its chat.*do not send it again/s);
+    expect(await failure(call)).toMatch(/moved on from its chat.*do not send it again/s);
     expect(saved).toEqual([]);
 });
 
 test("nothing opens on a site the person has not allowed: the agent is told to ask for it", async () => {
     await store.forgetMode("https://chatgpt.com/*");
-    await expect(chatgptImage(SANDBOX, { prompt: "A cat.", personalized: false }, FAST)).rejects.toThrow("Nothing was opened. Not allowed on chatgpt.com. Call ask_access");
+    expect(await failure(chatgptImage(SANDBOX, { prompt: "A cat.", personalized: false }, FAST))).toContain("Nothing was opened. Not allowed on chatgpt.com. Call ask_access");
     expect(kitBrowser.created).toEqual([]);
 });
 
 test("a site allowed for reading only refuses before opening, since the kit types and sends", async () => {
     await store.setMode("https://chatgpt.com/*", "read");
-    await expect(chatgptImage(SANDBOX, { prompt: "A cat.", personalized: false }, FAST)).rejects.toThrow("allowed for reading only");
+    expect(await failure(chatgptImage(SANDBOX, { prompt: "A cat.", personalized: false }, FAST))).toContain("allowed for reading only");
     expect(kitBrowser.created).toEqual([]);
 });
 
 test("a signed-out ChatGPT is said as such, and nothing is typed", async () => {
     kitBrowser.page = { signedOut: true };
-    await expect(chatgptImage(SANDBOX, { prompt: "A cat.", personalized: false }, FAST)).rejects.toThrow("not signed in");
+    expect(await failure(chatgptImage(SANDBOX, { prompt: "A cat.", personalized: false }, FAST))).toContain("not signed in");
     expect(kitBrowser.injected).not.toContain("composeStep");
 });
 
 test("if the chat cannot be made unpersonalized, nothing is sent", async () => {
     kitBrowser.page = { noPersonalization: true };
-    await expect(chatgptImage(SANDBOX, { prompt: "A cat.", personalized: false, temporary: true }, FAST)).rejects.toThrow("Nothing was sent: this temporary chat could not be made Unpersonalized");
+    expect(await failure(chatgptImage(SANDBOX, { prompt: "A cat.", personalized: false, temporary: true }, FAST))).toContain("Nothing was sent: this temporary chat could not be made Unpersonalized");
     expect(kitBrowser.fake?.sent).toEqual([]);
     // The tab it opened held nothing worth keeping, so it is closed, and the agent's own tab is in front again.
     expect(kitBrowser.tabs.map((tab) => tab.id)).toEqual([7]);
@@ -163,7 +171,7 @@ test("if the chat cannot be made unpersonalized, nothing is sent", async () => {
 
 test("one of the account's own chats is refused unless personalized: its address is opened to tell, then closed, and nothing is sent", async () => {
     const own = "68f0a1b2-0000-8000-9000-aaaaaaaaaaaa";
-    await expect(chatgptImage(SANDBOX, { prompt: "A cat.", chat: own, personalized: false }, FAST)).rejects.toThrow(/one of the ChatGPT account's own chats.*Nothing was sent/s);
+    expect(await failure(chatgptImage(SANDBOX, { prompt: "A cat.", chat: own, personalized: false }, FAST))).toMatch(/one of the ChatGPT account's own chats.*Nothing was sent/s);
     expect(kitBrowser.created).toEqual([`https://chatgpt.com/c/${own}`]);
     expect(kitBrowser.tabs.map((tab) => tab.id)).toEqual([7]);
     expect(kitBrowser.tabs[0]?.active).toBe(true);
@@ -179,7 +187,7 @@ test("rounds the page fails to answer at once are counted by time, so a page rel
 test("a page that stays silent past the allowance ends the call, telling the agent the prompt may have gone", async () => {
     replying({ kind: "never" });
     kitBrowser.lostWatches = 1_000_000;
-    await expect(chatgptImage(SANDBOX, { prompt: "A cat.", personalized: false, temporary: true }, { ...FAST, silentMs: 200 })).rejects.toThrow("do not send it again");
+    expect(await failure(chatgptImage(SANDBOX, { prompt: "A cat.", personalized: false, temporary: true }, { ...FAST, silentMs: 200 }))).toContain("do not send it again");
 });
 
 test("the kit's tools are on the extension's surface, so the sandbox relays them to agents with the rest", async () => {

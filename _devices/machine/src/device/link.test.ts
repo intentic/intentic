@@ -193,7 +193,8 @@ test("remoteStart with a media key that is not 32 bytes of base64url is refused 
     await expect(client.remoteStart({ device: "rog", uplinkToken: "secret-token", mediaKey: "too-short" })).rejects.toMatchObject({ code: "BAD_REQUEST" });
 });
 
+// On Windows the answer also carries the machine's memory and crash readings (router.ts); `ok` is what every side says.
 test("ping answers, which is what the daemon's heartbeat rides on", async () => {
     const { client } = connectedPair();
-    expect(await client.ping()).toEqual({ ok: true });
+    expect(await client.ping()).toMatchObject({ ok: true });
 });

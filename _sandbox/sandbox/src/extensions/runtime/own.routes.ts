@@ -22,6 +22,7 @@ import { defineRawRoutes } from "../../http/raw-route-server.js";
 import { opt } from "../../opt.js";
 import { subscribeCiFeed } from "../../seams/ci-feed-bus.js";
 import type { DomainEventMap } from "../../seams/domain-events.js";
+import { onRuntimeChange } from "../../seams/runtime-feed.js";
 import { extensionThatStarted } from "./extension-conversations.js";
 import { createExtensionDoors } from "./own-doors.js";
 import { createExtensionIdentityDoors } from "./own-identity.js";
@@ -29,7 +30,8 @@ import { createExtensionSleepDoors } from "./own-sleep.js";
 
 // What an extension's own code asks the daemon about itself (the contract's extension-protocol): its settings with
 // their secret values, and one stream of what moved, its settings and the workspace, and (2026-11-26) the kinds its
-// manifest declares in `permissions.events`: its own conversations' runs ending, whether any turn runs, and the CI feed. Every
+// manifest declares in `permissions.events`: its own conversations' runs ending, whether any turn runs, the CI feed, and
+// (2026-12-09) which of the owner's computers are connected. Every
 // extension token reaches both without declaring them (extension-manifest's EXTENSION_OWN_ROUTES), and each answers only
 // about the extension the token was minted for, resolved here again so the check holds on a loopback daemon where no
 // grant middleware runs.
@@ -108,6 +110,52 @@ const watchActivity = (services: Pick<Services, "conversations" | "events">, sen
     };
 };
 
+// (2026-12-09) The owner's computers holding a connection now, by connection key, told to `send` now and again each time
+// that set changes; answers the stop. The host hub says every connect and drop as a `hosts` change (peers/peer-hub.ts),
+// which the runtime feed folds a burst of into one; a change that moved nothing else (a heartbeat's reading, a renamed
+// card's facts) sends nothing. What main's fix agent waits on when its owner step needs a computer that went away.
+const watchDevices = (services: Pick<Services, "hostHub" | "logger">, send: (connected: string[]) => void): (() => void) => {
+    const connected = (): string[] => [...services.hostHub.connected()].toSorted();
+    let told = connected();
+    send(told);
+    const look = (): void => {
+        const now = connected();
+        if (now.join("\n") !== told.join("\n")) {
+            told = now;
+            send(now);
+        }
+    };
+    return onRuntimeChange((domains) => {
+        if (domains.includes("hosts")) {
+            look();
+        }
+    }, services.logger);
+};
+
+// The declared kinds a stream asked for, each heard until its stop: runs ending in the conversations this extension
+// started and no other's; (2026-11-26) every CI feed frame as it is heard (seams/ci-feed-bus.ts), the same the feed's own
+// stream sends; and the two told at once and again as they move, whether any turn runs and (2026-12-09) the computers
+// connected.
+const declaredKinds = (
+    services: Services,
+    identity: string,
+    kinds: ReadonlySet<ExtensionDeclaredEvent>,
+    send: (event: ExtensionEvent) => void,
+): (() => void)[] => [
+    ...(kinds.has("run")
+        ? [
+              services.events.subscribe("run.settled", async (event) => {
+                  if ((await extensionThatStarted(services.config.historyRoot, event.conversationId)) === identity) {
+                      send(runFrame(event));
+                  }
+              }),
+          ]
+        : []),
+    ...(kinds.has("ci") ? [subscribeCiFeed((event) => send({ kind: "ci", event }))] : []),
+    ...(kinds.has("activity") ? [watchActivity(services, (live) => send({ kind: "activity", live }))] : []),
+    ...(kinds.has("devices") ? [watchDevices(services, (connected) => send({ kind: "devices", connected }))] : []),
+];
+
 export const createExtensionOwnRoutes = (services: Services) => ({
     settings: async (c: Context<AppEnv>): Promise<Response> => {
         const extension = await ownCaller(services, c);
@@ -176,25 +224,9 @@ export const createExtensionOwnRoutes = (services: Services) => ({
                 subscribeUnwatchedWrites(() => send({ kind: "files", paths: [] })),
                 subscribeRefChanges((repos) => send({ kind: "refs", repos })),
                 subscribeRepoChanges((repos) => send({ kind: "repos", repos })),
-                // Runs ending in the conversations this extension started, and no other's.
-                ...(kinds.has("run")
-                    ? [
-                          services.events.subscribe("run.settled", async (event) => {
-                              if ((await extensionThatStarted(services.config.historyRoot, event.conversationId)) === identity) {
-                                  send(runFrame(event));
-                              }
-                          }),
-                      ]
-                    : []),
+                ...declaredKinds(services, identity, kinds, send),
             ];
-            // (2026-11-26) Every CI feed frame as it is heard (seams/ci-feed-bus.ts), the same the feed's own stream sends.
-            if (kinds.has("ci")) {
-                stops.push(subscribeCiFeed((event) => send({ kind: "ci", event })));
-            }
             send({ kind: "heartbeat" });
-            if (kinds.has("activity")) {
-                stops.push(watchActivity(services, (live) => send({ kind: "activity", live })));
-            }
             // allow(product-polling): a heartbeat on a held-open stream, so a proxy or the reader's own idle deadline never cuts a quiet one; it ends with the stream.
             const beat = setInterval(() => send({ kind: "heartbeat" }), EXTENSION_EVENTS_HEARTBEAT_MS);
             try {

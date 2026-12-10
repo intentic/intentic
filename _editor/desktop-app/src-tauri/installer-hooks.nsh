@@ -484,6 +484,7 @@ FunctionEnd
 ;     this uninstaller's to remove.
 ;   - Not when ic started this uninstaller (INTENTIC_UNINSTALL=done, `ic uninstall` removing the app last): it has done
 ;     the rest already, and calling it back would run the uninstall twice.
+;   - ic is told whether a person answered the page (WHO STARTED IT, below), for the record it keeps of every uninstall.
 ;   - ic gets fifteen minutes of silence before it is ended (nsExec's timeout counts from its last line, and ic prints
 ;     one per step): deleting sandboxes and unregistering the engine's WSL distro is slow. Keeping the sandboxes gets
 ;     five. When ic fails, the app still goes: the details say what to run (`ic uninstall`), folder sync is stopped
@@ -577,6 +578,9 @@ FunctionEnd
 ; success: every answer here is compared as the string "0".
 !macro INTENTIC_UNINSTALL_THE_REST
   ReadEnvStr $0 INTENTIC_UNINSTALL
+  ${If} $0 != "done"
+    !insertmacro INTENTIC_SAY_WHO_STARTED_IT
+  ${EndIf}
   ${If} $0 == "done"
     StrCpy $IntenticIcResult "by-ic"
   ${ElseIf} ${FileExists} "$INSTDIR\intentic-ic.exe"
@@ -616,6 +620,10 @@ FunctionEnd
       ${If} $PassiveMode <> 1
         ${If} ${Cmd} `MessageBox MB_YESNO|MB_ICONQUESTION "Also remove the Intentic machine agent from this PC?$\r$\n$\r$\nIt keeps your sandboxes connected and starts Docker Desktop when you sign in. Folder sync to this PC stops either way; your sandboxes and the synced folders' files are not deleted." /SD IDNO IDYES`
           DetailPrint "Removing the Intentic machine agent..."
+          ; What the agent tells its sandboxes before it unlinks (WHO STARTED IT, below). Only a person gets here: a silent
+          ; run answers No, and a passive one is never asked.
+          StrCpy $0 "the Intentic uninstaller's page (no ic beside the app), answered Yes to also removing the machine agent"
+          System::Call 'kernel32::SetEnvironmentVariable(t "INTENTIC_UNINSTALL_BY", t r0)'
           nsExec::ExecToLog /TIMEOUT=120000 '"$PROFILE\.intentic\machine\bin\intentic-machine.exe" uninstall'
           Pop $0
           ${If} $0 == "0"
@@ -631,6 +639,37 @@ FunctionEnd
       ${EndIf}
     ${EndIf}
   ${EndIf}
+!macroend
+
+; WHO STARTED IT (2026-12-09). On 2026-12-08 a "Remove everything" deleted ~/.intentic, the machine agent's audit log
+; and ic's logs with it, and nobody could tell afterwards whether a person, a terminal or a script had started it. ic now
+; writes a record of every uninstall to the system's own log before it removes anything (_hosts/ic,
+; src/uninstall/record.rs), and gives each machine agent uninstall one line saying what started it
+; (INTENTIC_UNINSTALL_BY), which the agent tells its sandboxes before it unlinks. Only this uninstaller knows whether
+; its page was answered, so it tells the ic it runs in INTENTIC_UNINSTALL_FROM: "page", "silent" (/S) or "passive" (/P).
+; It also sets the line, in ic's own words, for the agent it runs itself (folder sync stopped after ic failed, and the
+; agent's uninstall where there is no ic); ic sets its own for what it runs, with the parent process it saw.
+!macro INTENTIC_SAY_WHO_STARTED_IT
+  Push $3
+  Push $4
+  StrCpy $4 "Keep my sandboxes"
+  ${If} $IntenticChoice == "everything"
+    StrCpy $4 "Remove everything"
+  ${EndIf}
+  ${If} ${Silent}
+    StrCpy $3 "silent"
+    StrCpy $4 "the Intentic uninstaller, run silent (/S) with no page answered ($4)"
+  ${ElseIf} $PassiveMode = 1
+    StrCpy $3 "passive"
+    StrCpy $4 "the Intentic uninstaller, run passive (/P) with no page answered ($4)"
+  ${Else}
+    StrCpy $3 "page"
+    StrCpy $4 "the Intentic uninstaller's page ($4)"
+  ${EndIf}
+  System::Call 'kernel32::SetEnvironmentVariable(t "INTENTIC_UNINSTALL_FROM", t r3)'
+  System::Call 'kernel32::SetEnvironmentVariable(t "INTENTIC_UNINSTALL_BY", t r4)'
+  Pop $4
+  Pop $3
 !macroend
 
 ; Folder sync to this PC ends through the machine agent: every pairing that syncs a folder here is unpaired and its

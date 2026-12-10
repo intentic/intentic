@@ -1,4 +1,4 @@
-import { stderrBlocks } from "./distros.js";
+import { distroVars, stderrBlocks } from "./distros.js";
 
 /* What a distro's purge said on stderr in plain mode, read back block by block: each warning with its `fix:` line, so
    the Windows side says it as a warning of its own, and the stop it ended in, if any. */
@@ -21,4 +21,9 @@ test("a stop is told apart from the warnings before it, with its problem and fix
 
 test("lines before any prefix (wsl.exe's own) start no block", () => {
     expect(stderrBlocks("The Windows Subsystem for Linux is starting.\n")).toEqual({ warnings: [], stop: [] });
+});
+
+test("what started the uninstall crosses into each distro's purge, so its agent tells its own sandboxes", () => {
+    expect(distroVars({ INTENTIC_UNINSTALL_BY: "ic uninstall (Remove everything)" })).toEqual({ INTENTIC_UI: "plain", INTENTIC_UNINSTALL_BY: "ic uninstall (Remove everything)" });
+    expect(distroVars({})).toEqual({ INTENTIC_UI: "plain" });
 });

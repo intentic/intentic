@@ -100,7 +100,20 @@ export interface PeerHub<Client extends PeerClient<Facts, Scopes>, Announced, Fa
     // distro that went to sleep is still an environment of that machine.
     readonly known: () => readonly string[];
     readonly state: (id: string) => PeerState<Announced, Facts>;
+    // Told of every connect, drop, cut and rename as it happens, until the returned function is called: what a watch on
+    // a peer's presence follows (hosts/away/) without diffing `connected()`. A listener that throws is logged, never the
+    // hub's problem.
+    readonly watch: (listener: (event: PeerPresence) => void) => () => void;
 }
+
+// What the hub tells its watchers. `connected` as a socket attaches (`replaced` when it took over from one still held);
+// `disconnected` as the last one drops, with the hub's reason; `cut` when the owner revoked it or its card went, so there
+// is nothing to wait for; `rekeyed` when a rename moved it to a new id.
+export type PeerPresence =
+    | { readonly kind: "connected"; readonly id: string; readonly replaced: boolean }
+    | { readonly kind: "disconnected"; readonly id: string; readonly reason: string }
+    | { readonly kind: "cut"; readonly id: string }
+    | { readonly kind: "rekeyed"; readonly from: string; readonly to: string };
 
 // What a peer door's slice builder is handed: where its enrollments live, and the one tool table every door shares.
 export interface PeerDoorDeps {
@@ -203,6 +216,45 @@ const attachWaiters = () => {
     };
 };
 
+// Resolves true when the peer is next greeted (the hub's `arrived` tells every waiter), false once `timeoutMs` passes.
+const awaitArrival = (waiting: Map<string, Set<(up: boolean) => void>>, id: string, timeoutMs: number): Promise<boolean> =>
+    new Promise<boolean>((resolve) => {
+        const waiters = waiting.get(id) ?? new Set<(up: boolean) => void>();
+        waiting.set(id, waiters);
+        const timer = setTimeout(() => {
+            waiters.delete(tell);
+            if (waiters.size === 0 && waiting.get(id) === waiters) {
+                waiting.delete(id);
+            }
+            resolve(false);
+        }, timeoutMs);
+        const tell = (up: boolean): void => {
+            clearTimeout(timer);
+            resolve(up);
+        };
+        waiters.add(tell);
+    });
+
+// Who is told of a peer's comings and goings (PeerHub.watch): a listener that throws is logged, and the rest still hear.
+const presenceWatchers = (logger: PeerHubLogger, domain: string) => {
+    const watchers = new Set<(event: PeerPresence) => void>();
+    return {
+        tell: (event: PeerPresence): void => {
+            for (const listener of watchers) {
+                try {
+                    listener(event);
+                } catch (err) {
+                    logger.warn({ err, event }, `${domain}: a presence watcher failed`);
+                }
+            }
+        },
+        watch: (listener: (event: PeerPresence) => void): (() => void) => {
+            watchers.add(listener);
+            return () => void watchers.delete(listener);
+        },
+    };
+};
+
 const awaitNewClient = async <Client>(
     current: () => Client | undefined,
     previous: Client | undefined,
@@ -270,6 +322,8 @@ export const createPeerHub = <Client extends PeerClient<Facts, Scopes>, Announce
     // When each live peer attached, so a drop can say how long it had been up.
     const attachedAt = new Map<string, number>();
 
+    const presence = presenceWatchers(logger, spec.domain);
+
     // Connects and drops are the device's history as the daemon saw it: without them "when did omen go away, and how
     // often does it?" had no answer short of the device's own log.
     const drop = (id: string, peer: LivePeer<Client, Announced, Facts>, reason: string): void => {
@@ -281,6 +335,7 @@ export const createPeerHub = <Client extends PeerClient<Facts, Scopes>, Announce
         attachedAt.delete(id);
         logger.info?.({ id, reason, ...(since === undefined ? {} : { upForMs: now - since }) }, `${spec.domain}: peer disconnected (${reason})`);
         said();
+        presence.tell({ kind: "disconnected", id, reason });
     };
 
     const attaches = attachWaiters();
@@ -318,6 +373,7 @@ export const createPeerHub = <Client extends PeerClient<Facts, Scopes>, Announce
                 `${spec.domain}: peer connected`,
             );
             said();
+            presence.tell({ kind: "connected", id, replaced: previous !== undefined });
             // Not awaited: a socket must be usable the moment it attaches, and a peer too slow to answer keeps
             // whatever tool table it last published.
             void learnTools(id, connection.client).catch((err: unknown) => {
@@ -408,14 +464,15 @@ export const createPeerHub = <Client extends PeerClient<Facts, Scopes>, Announce
         knownTools: (id) => memory.get(toolKey(id)),
         disconnect: (id, reason) => {
             const peer = live.get(id);
-            if (peer === undefined) {
-                return;
+            if (peer !== undefined) {
+                clearInterval(peer.heartbeat);
+                peer.close(1000, reason);
+                seen.delete(id);
+                live.delete(id);
+                said();
             }
-            clearInterval(peer.heartbeat);
-            peer.close(1000, reason);
-            seen.delete(id);
-            live.delete(id);
-            said();
+            // Told whether or not it held a socket: a computer revoked while away is as gone as one cut off mid-call.
+            presence.tell({ kind: "cut", id });
         },
         rekey: (from, to) => {
             if (from === to) {
@@ -446,32 +503,16 @@ export const createPeerHub = <Client extends PeerClient<Facts, Scopes>, Announce
                 memory.delete(toolKey(from));
             }
             said();
+            presence.tell({ kind: "rekeyed", from, to });
         },
         online: (id) => live.has(id),
-        whenOnline: (id, timeoutMs) =>
-            live.has(id)
-                ? Promise.resolve(true)
-                : new Promise<boolean>((resolve) => {
-                      const waiters = waiting.get(id) ?? new Set<(up: boolean) => void>();
-                      waiting.set(id, waiters);
-                      const timer = setTimeout(() => {
-                          waiters.delete(tell);
-                          if (waiters.size === 0 && waiting.get(id) === waiters) {
-                              waiting.delete(id);
-                          }
-                          resolve(false);
-                      }, timeoutMs);
-                      const tell = (up: boolean): void => {
-                          clearTimeout(timer);
-                          resolve(up);
-                      };
-                      waiters.add(tell);
-                  }),
+        whenOnline: (id, timeoutMs) => (live.has(id) ? Promise.resolve(true) : awaitArrival(waiting, id, timeoutMs)),
         reconnected: (id, previous, timeoutMs, signal) => awaitNewClient(() => live.get(id)?.client, previous, (remaining) => attaches.next(id, remaining, signal), { timeoutMs, signal }),
         connected: () => [...live.keys()],
         // Every peer this hub can say anything about: holding a socket now, or remembered since it dropped. What a
         // machine's environment list is built from, where `connected` alone would lose a distro that went to sleep.
         known: () => [...new Set([...live.keys(), ...seen.keys()])],
+        watch: presence.watch,
         state: (id) => {
             const peer = live.get(id);
             const remembered = peer ?? seen.get(id);

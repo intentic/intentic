@@ -1,4 +1,5 @@
 import { readFileSync } from "node:fs";
+import { basename, dirname, join } from "node:path";
 import { POWER_FINDING } from "@intentic/sandbox-contract/schemas/host-power";
 import { windowsFindings } from "./windows-findings.js";
 import {
@@ -182,7 +183,9 @@ test("the C# is compiled into a DLL once and loaded from it after, falling back 
 });
 
 test("the DLL is named by the C#'s own hash, in the agent's cache folder", () => {
-    const path = powerAssemblyPath("/home/x/.intentic/machine/cache");
-    expect(path).toMatch(/^\/home\/x\/\.intentic\/machine\/cache\/intentic-power-[0-9a-f]{16}\.dll$/);
-    expect(powerAssemblyPath("/home/x/.intentic/machine/cache")).toBe(path);
+    const cache = join("/home", "x", "agent", "cache");
+    const path = powerAssemblyPath(cache);
+    expect(dirname(path)).toBe(cache);
+    expect(basename(path)).toMatch(/^intentic-power-[0-9a-f]{16}\.dll$/);
+    expect(powerAssemblyPath(cache)).toBe(path);
 });

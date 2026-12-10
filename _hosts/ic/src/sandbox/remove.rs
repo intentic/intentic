@@ -507,13 +507,40 @@ const UNINSTALL_LIMIT: Duration = Duration::from_secs(120);
 
 /// The machine agent, run as the user whose agent it is: `sudo -u <user> -H` under sudo, else as it is.
 pub(crate) fn as_invoking_user(program: &Path) -> std::process::Command {
-    match invoking_user() {
+    as_user_with(invoking_user(), program, &[])
+}
+
+/// The same, with variables set for the agent (`ic uninstall`'s INTENTIC_UNINSTALL_BY).
+pub(crate) fn as_invoking_user_with(
+    program: &Path,
+    vars: &[(&str, &str)],
+) -> std::process::Command {
+    as_user_with(invoking_user(), program, vars)
+}
+
+/// Under sudo the variables go through `env` after it, since sudo's env_reset drops the caller's own and a `VAR=value`
+/// of sudo's is refused where the policy does not allow setting it.
+fn as_user_with(
+    user: Option<String>,
+    program: &Path,
+    vars: &[(&str, &str)],
+) -> std::process::Command {
+    match user {
         Some(user) => {
             let mut sudo = std::process::Command::new("sudo");
-            sudo.args(["-u", &user, "-H"]).arg(program);
+            sudo.args(["-u", &user, "-H"]);
+            if !vars.is_empty() {
+                sudo.arg("env")
+                    .args(vars.iter().map(|(name, value)| format!("{name}={value}")));
+            }
+            sudo.arg(program);
             sudo
         }
-        None => std::process::Command::new(program),
+        None => {
+            let mut command = std::process::Command::new(program);
+            command.envs(vars.iter().copied());
+            command
+        }
     }
 }
 
@@ -723,6 +750,45 @@ fn remove_agent_auth(volume: &str) {
 mod tests {
     use super::*;
     use crate::platform::Refusal;
+
+    #[test]
+    fn the_agents_variables_survive_sudo() {
+        let agent = Path::new("/home/a/.intentic/machine/bin/intentic-machine");
+        let line = "ic uninstall, answered at a terminal (Remove everything)";
+        let sudo = as_user_with(
+            Some("a".to_string()),
+            agent,
+            &[("INTENTIC_UNINSTALL_BY", line)],
+        );
+        assert_eq!(sudo.get_program(), "sudo");
+        let args: Vec<String> = sudo
+            .get_args()
+            .map(|arg| arg.to_string_lossy().into_owned())
+            .collect();
+        assert_eq!(
+            args,
+            vec![
+                "-u".to_string(),
+                "a".to_string(),
+                "-H".to_string(),
+                "env".to_string(),
+                format!("INTENTIC_UNINSTALL_BY={line}"),
+                agent.display().to_string(),
+            ]
+        );
+        let direct = as_user_with(None, agent, &[("INTENTIC_UNINSTALL_BY", line)]);
+        assert_eq!(direct.get_program(), agent.as_os_str());
+        assert!(direct
+            .get_envs()
+            .any(|(name, value)| name == "INTENTIC_UNINSTALL_BY" && value == Some(line.as_ref())));
+        // Nothing to set adds no `env`.
+        assert_eq!(
+            as_user_with(Some("a".to_string()), agent, &[])
+                .get_args()
+                .count(),
+            4
+        );
+    }
 
     #[test]
     fn the_removal_notice_is_tried_again_only_when_another_try_could_land() {

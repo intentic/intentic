@@ -31,6 +31,7 @@ import { hostCallGate } from "./host-call-gate.js";
 import { hostCallRoute } from "./host-call-route.js";
 import { DEVICE_CALL_CEILING_MS, deviceCallDeadline } from "../peers/device-call-deadline.js";
 import type { HostGuardDeps } from "./host-guard-deps.js";
+import { awayOnRoster } from "./away/computer-away.js";
 
 // The user's own computer as a peer door: @intentic/machine dials in with an enrollment token and serves `deviceContract`
 // over that socket. The grant is the `host` capability's config; a call that carries a program (`run_command`,
@@ -260,7 +261,8 @@ export const hostPeerRoutes = (services: Services, guards: HostGuardDeps) =>
     createPeerRoutes(services, HOST_PEER, {
         store: services.hosts,
         hub: services.hostHub,
-        summaries: () => hostSummaries(services),
+        // With what the owner was told of each computer that went away, which the editor's attention row reads.
+        summaries: async () => awayOnRoster(await hostSummaries(services), services.computersAway),
         codes: "device",
         enrollment: hostEnrollment(services),
         // One install connects the whole computer: whichever side the owner ran it on, the daemon puts an agent in

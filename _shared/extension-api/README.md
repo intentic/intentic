@@ -113,6 +113,10 @@ flowchart LR
   it, `failed`), one frame a batch and an empty batch after a gap in the stream; `api.activity.append(row)` writes a row
   in the sandbox's activity feed as the extension's own, undeclared. `fakeExtensionApi` emits `ci` frames and keeps the
   rows (`activities`). Main's fix agent, the pipelines extension's since then, is the first to use both.
+- A backend hears the owner's computers come and go (2026-12-09, 2.66.0): `api.events.onDevices` hears which of them
+  hold a connection to the sandbox, by connection key (`events: ["devices"]`), as the stream opens and again each time
+  one comes or goes, the whole set each time, so a stream that dropped reads where things stand from its first frame.
+  Main's fix agent uses it to go on with an owner step that waited on a computer that was away.
 - A backend signs as the sandbox without holding its key (2026-11-28, 2.60.0): `api.identity.document()` answers the
   sandbox's public identity document, undeclared, and `api.identity.sign(purpose, payload)` has the daemon sign a JSON
   record with the sandbox's hybrid key (`permissions.identity: ["sign"]`, refused undeclared before anything is sent):

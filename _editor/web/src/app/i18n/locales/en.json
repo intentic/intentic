@@ -9859,6 +9859,9 @@
             "tools": "Tools"
         },
         "sandboxAttention": {
+            "computerUninstalled": "{device} was uninstalled {ago}: {reason}",
+            "computerUnlinked": "{device} disconnected from this sandbox {ago}: {reason}",
+            "computerAway": "{device} has been away, last connected {ago}",
             "gpuPaused": "GPU work is paused after your computer reported a GPU reset",
             "agentProposedChangeTo": "The agent proposed a change to your environment",
             "desktopSyncStopped": "Desktop sync stopped on {devices}, its folder isn't syncing",

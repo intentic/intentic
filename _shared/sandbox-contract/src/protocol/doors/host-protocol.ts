@@ -22,3 +22,7 @@ export const hostConnectUrl = (sandboxUrl: string): string => `${sandboxUrl.repl
 
 // Where a connected machine tells its sandbox that Passwords shares changed (2026-10-20), bearer-authenticated.
 export const hostKeyringChangedUrl = (sandboxUrl: string): string => `${sandboxUrl.replace(/\/$/, "")}/system/hosts/keyring-changed`;
+
+// Where a machine tells its sandbox it is leaving on purpose, just before it unlinks (2026-12-09), bearer-authenticated
+// by the link token it is about to drop. The body is schemas/hosts.ts HostLeftSchema: what goes, and why.
+export const hostLeavingUrl = (sandboxUrl: string): string => `${sandboxUrl.replace(/\/$/, "")}/system/hosts/leaving`;

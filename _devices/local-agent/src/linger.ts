@@ -1,7 +1,7 @@
 import { existsSync } from "node:fs";
 import { mkdir, writeFile } from "node:fs/promises";
 import { userInfo } from "node:os";
-import { dirname, join } from "node:path";
+import { posix } from "node:path";
 import { runBoundedSync } from "@intentic/base/process";
 import type { AutostartSpec } from "./autostart.js";
 
@@ -11,6 +11,9 @@ import type { AutostartSpec } from "./autostart.js";
    user had would stop their own lingering services, and one that never turned it off left it on for good. So the agent
    writes a marker the one time it is the one turning lingering on, beside its own log, and a purge turns lingering off
    only where that marker is (machine's uninstall/plan.ts `lingerAction`). */
+
+// Lingering is Linux's alone, so its paths are Linux paths, joined the Linux way wherever they are computed.
+const { dirname, join } = posix;
 
 // Where logind keeps the setting: one empty file per lingering user, which is what `loginctl show-user -p Linger` reads.
 export const lingerFile = (user: string): string => join("/var/lib/systemd/linger", user);

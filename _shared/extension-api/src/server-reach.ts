@@ -1,6 +1,7 @@
 import type { ExtensionSignPayload } from "@intentic/sandbox-contract/s2s";
 import type { CiFeedEvent } from "@intentic/sandbox-contract/schemas/ci";
 import type { S2sSignature, SandboxIdentity } from "@intentic/sandbox-contract/schemas/s2s";
+import type { Disposable } from "./disposable.js";
 
 // What a backend (and a declared process) hears, holds, runs and writes beside its routes (`ExtensionServerApi`'s
 // `events`, `exec`, `activity`, `sleep` and `identity`, server.ts), split from server.ts to keep each file one reading.
@@ -22,9 +23,33 @@ export interface SandboxActivity {
     readonly live: boolean;
 }
 
+// (2026-12-09) The owner's computers connected to the sandbox now, as `api.events.onDevices` hears them: each by its
+// connection key, the card's name for a computer's own side and `<card>::wsl:<distro>` for a distro on it.
+export interface ConnectedDevices {
+    readonly connected: readonly string[];
+}
+
 // (2026-11-26) What the forges said, as the core's CI ingestion heard it (`api.events.onCi`): a run that finished, or a
 // job that ended, with what the forge said of a failed job's failure. The CI feed's own frame (GET /ci/feed).
 export type { CiFeedEvent };
+
+// (2026-11-26) What the sandbox tells a backend's code without an agent turn (`ExtensionServerApi.events`), each kind
+// declared in `permissions.events` (a listener of an undeclared kind throws, naming the field). Over the same stream as
+// `workspace`; a stream that dropped and came back may have missed a run ending, which a reader catches up on by
+// reading the conversation.
+export interface ServerEvents {
+    // A run ending in a conversation this extension started through POST /agent with its own token (`run`).
+    onRunSettled(listener: (run: RunSettled) => void): Disposable;
+    // Whether any agent turn is running in the sandbox (`activity`): told as the stream opens, then each time it flips.
+    onActivity(listener: (activity: SandboxActivity) => void): Disposable;
+    // (2026-11-26) Each run that finished and each job that ended on the workspace's forges, as the core heard it from
+    // a webhook or its poller (`ci`): one frame a batch. An empty batch follows a gap in the stream, when frames may
+    // have been missed: a reader catches up from the forge's own word (GET /ci/runs) then.
+    onCi(listener: (events: readonly CiFeedEvent[]) => void): Disposable;
+    // (2026-12-09) Which of the owner's computers hold a connection to the sandbox (`devices`): told as the stream opens,
+    // then each time one comes or goes, the whole set each time.
+    onDevices(listener: (devices: ConnectedDevices) => void): Disposable;
+}
 
 // (2026-11-26) A row in the sandbox's activity feed, written as this extension's own (`api.activity.append`): `type` is
 // dotted like the sandbox's own rows (`ci.repair_started`), `content` the sentence a person reads.

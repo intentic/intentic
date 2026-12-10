@@ -1,6 +1,7 @@
 import { access, rm, writeFile } from "node:fs/promises";
 import { join } from "node:path";
 import type { McpServerConfig, McpSdkServerConfigWithInstance, Query } from "@anthropic-ai/claude-agent-sdk";
+import { errorMessage } from "@intentic/base/errors";
 import { isConversationId } from "@intentic/sandbox-contract/ids/conversation-ids";
 import { toolAnnotations } from "@intentic/sandbox-contract/peer-mcp-server";
 import { sdk } from "../../../engines/claude-sdk.js";
@@ -32,7 +33,11 @@ import { recordSdkToolSchemas } from "./sdk-tool-listing.js";
 /** The server the loader rides on: `mcp__reach__devices`. */
 export const REACH_SERVER = "reach";
 
-type Running = { readonly setMcpServers?: Query["setMcpServers"] };
+type Running = {
+    readonly setMcpServers?: Query["setMcpServers"];
+    readonly mcpServerStatus?: Query["mcpServerStatus"];
+    readonly reconnectMcpServer?: Query["reconnectMcpServer"];
+};
 
 // The running session and the servers it has, told once the SDK's query exists (claude-code-stream.ts streamSdk), again
 // for each CLI a context prune restarts the turn in (prune/context-prune.ts), and as the loader adds `devices`. Starting
@@ -104,6 +109,30 @@ export interface DevicesNote {
     readonly resumed: boolean;
 }
 
+// MOUNTED IS NOT LISTED (2026-12-09). A session can hold `devices` while Claude Code has none of its tools: plate-ryzc's
+// turn resumed with them mounted, the server's tools/list waited behind one computer that had stopped answering until
+// the CLI gave up ("connected, but listing their tools failed: devices"), and the CLI never asked again. The loader saw
+// the server mounted and answered as if the tools were there, so ToolSearch found none all turn. Now it asks the session
+// what the server lists, and when that is nothing, reconnects it, which lists its tools again.
+const relisted = async (running: Running): Promise<string | undefined> => {
+    const { mcpServerStatus, reconnectMcpServer } = running;
+    if (mcpServerStatus === undefined || reconnectMcpServer === undefined) {
+        return undefined;
+    }
+    const statusOf = async () => (await mcpServerStatus.call(running)).find((server) => server.name === DEVICES_SERVER);
+    const listed = (status: Awaited<ReturnType<typeof statusOf>>): boolean => status === undefined || (status.status === "connected" && (status.tools?.length ?? 0) > 0);
+    try {
+        if (listed(await statusOf())) {
+            return undefined;
+        }
+        await reconnectMcpServer.call(running, DEVICES_SERVER);
+        const after = await statusOf();
+        return listed(after) ? undefined : `The devices server is mounted but lists no tools (${after?.status ?? "unknown"}${after?.error === undefined ? "" : `: ${after.error}`}); call devices again.`;
+    } catch (error) {
+        return `The devices server's tools could not be listed again: ${errorMessage(error)}`;
+    }
+};
+
 // Whether the turn starts with `devices` mounted: read when it resumes the noted session, dropped when it starts a new one.
 const keptBy = async (note: DevicesNote): Promise<boolean> => {
     if (note.path === undefined) {
@@ -144,7 +173,7 @@ export const devicesOnDemand = async (
     const load = async (): Promise<string | undefined> => {
         const current = session.current();
         if (current?.servers[DEVICES_SERVER] !== undefined) {
-            return undefined;
+            return await relisted(current.running);
         }
         const set = current?.running.setMcpServers;
         if (current === undefined || set === undefined) {

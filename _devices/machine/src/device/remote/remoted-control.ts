@@ -2,7 +2,7 @@ import { spawnSync } from "node:child_process";
 import { createHash } from "node:crypto";
 import { tmpdir } from "node:os";
 import { connect, type Socket } from "node:net";
-import { join } from "node:path";
+import { join, posix } from "node:path";
 import { parseJsonWith } from "@intentic/base/json";
 import { readTextIfExists } from "@intentic/base/fs";
 import { isProcessAlive } from "@intentic/local-agent";
@@ -50,11 +50,12 @@ export const remotedEndpoint = (dir: string = baseDir, platform: NodeJS.Platform
     if (platform === "win32") {
         return `\\\\.\\pipe\\intentic-remoted-control-${key}`;
     }
-    const beside = join(dir, "remoted.sock");
+    // Every platform from here on is a POSIX one, its socket path spelled so whichever platform computes it.
+    const beside = posix.join(dir, "remoted.sock");
     if (Buffer.byteLength(beside) <= SOCKET_PATH_MAX) {
         return beside;
     }
-    return join(env["XDG_RUNTIME_DIR"] ?? tmpdir(), `intentic-remoted-${key}.sock`);
+    return posix.join(env["XDG_RUNTIME_DIR"] ?? tmpdir(), `intentic-remoted-${key}.sock`);
 };
 
 const HelloSchema = z.looseObject({

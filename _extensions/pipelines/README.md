@@ -17,9 +17,10 @@ flowchart LR
   `dist/server.js` in the image) runs in the daemon's extension host, since 2026-11-26: main's one fix agent and the
   board's own reads and presses, which were the daemon's `ci/` until then. CI ingestion stays the daemon's (its webhook
   door, poller, forge clients, runs cache and CI feed, docs/architecture/core-and-extensions.md), and the backend builds
-  on it: it hears each run that finished and each job that failed on its event stream (`permissions.events: ["ci"]`),
-  reads the forges through the daemon's CI routes (failed steps, passed jobs, a job's whole log, annotations, a run, the
-  workflow file a run ran, re-run its failed jobs), and starts and tells its fix agents through POST /agent under its
+  on it: it hears each run that finished and each job that failed on its event stream (`permissions.events: ["ci"]`)
+  and, since 2026-12-09, the owner's computers come and go (`devices`), reads the forges through the daemon's CI routes
+  (failed steps, passed jobs, a job's whole log, annotations, a run, the workflow file a run ran, re-run its failed
+  jobs), and starts and tells its fix agents through POST /agent under its
   `pipeline-fix` job, hearing their runs end (`run`). It keeps its streaks, passes, fleet re-runs and owner steps in its
   own `repair.json` (`src/server/repair-store.ts`), taken over once from what the daemon kept
   (`POST /ci/repair/hand-over`), holds work while a run's failures wait to be handed over (`permissions.work`), and
@@ -33,7 +34,8 @@ flowchart LR
   the failure from its first failed job until a run of every failing workflow passes (since 2026-12-04): every later
   failure goes to it, whatever commit brought it, with no turn limit. A turn that fails or is cut off is set going again
   by itself after a wait that doubles from 2 minutes to an hour (`retryAt` on the failure); an agent gone, archived or
-  refusing words is replaced by a fresh attempt; a turn that changed nothing waits for the next failure. Only a person's
+  refusing words is replaced by a fresh attempt; a turn that changed nothing waits for the next failure, or for a
+  computer its owner step waited on to come back (below). Only a person's
   stop hands the failure back, and their next press or message to the agent gives it back. Until then it had three
   turns and handed back on any turn that changed nothing, failed or was cut off: main failed 129 runs over 14 days
   (2026-11-20..12-04) while the failure sat handed back about twenty times, each waiting for a Continue press, with
@@ -42,8 +44,8 @@ flowchart LR
   itself (`src/server/ci-fix.ts`, `pushNote`): its own commits alone, rebased onto the remote's branch from the commit
   its turn began on (the workspace's main tree, which may hold commits nobody pushed), never by force; then it empties
   its branch, so nothing waits to land, and ends its turn on `Pushed: <sha>`, which the backend keeps on the failure
-  (`pushed`, `src/server/owner-steps.ts`). The main tree follows the remote by itself (the sandbox's `followOrigin`). A
-  failing workflow a push does not run (a nightly) it dispatches on the main line after pushing. Off, its fix waits on
+  (`pushed`, `src/server/owner-steps/owner-steps.ts`). The main tree follows the remote by itself (the sandbox's
+  `followOrigin`). A failing workflow a push does not run (a nightly) it dispatches on the main line after pushing. Off, its fix waits on
   its branch for the owner to land, commit and push, as every fix did before.
 - `agents ci` reads what main is known to fail on from the backend's `main_failures` tool, every turn's (`contributes.tools`),
   through the turn's own shell door (`POST /tools/pipelines`), with what the sandbox's own test runs at main saw fail
@@ -127,8 +129,18 @@ flowchart LR
   connected computers, a re-run), since a step handed over as "on omen, run this script" left main failing for twelve
   hours (2026-12-04). For the rest the fix prompt asks the agent to open its final message with `Owner step: …` instead of
   committing something for its sake; the backend keeps
-  that line per agent (`src/server/owner-steps.ts`, the contract's `ownerSteps`) and the row shows "Step for you" with it, and
-  promotes Re-run, which measures the step once it is taken. On a failing main line the banner says it, and the step
+  that line per agent (`src/server/owner-steps/owner-steps.ts`, the contract's `ownerSteps`) and the row shows "Step for you" with it, and
+  promotes Re-run, which measures the step once it is taken. A step can wait on a computer that is away: from
+  2026-12-08 21:09 UTC the Windows release smoke failed on the runner jurek, whose engine had been uninstalled, and the
+  agent ended each turn on "Owner step: on jurek, … get Intentic's Docker engine running again" after its devices tool
+  answered `"jurek" is not connected right now`; when jurek came back at 2026-12-09 22:53 UTC nothing woke it. Since then
+  the backend keeps with each step the computers it waits on that were away as its turn ended, those it names and those
+  the turn was told are not connected (`awayOf`, reading the turn through GET /agents/{id}/transcript and the daemon's
+  device list), and hears the owner's computers come and go (`permissions.events: ["devices"]`). Once one of them has
+  stayed connected for 2 minutes, main's fix agent, idle on that step, is told it is reachable again and the step may now
+  be its own (`src/server/owner-steps/device-return.ts`, `reachableWords`). Once per step: a computer that keeps
+  dropping and redialling never settles, and one that comes back again before a later turn ends on a step it was away
+  for wakes nobody. On a failing main line the banner says it, and the step
   outranks both what the agent holds and a "no fix found" hand-back (an agent that names a step commits nothing, which
   the fix agent hands back as no change): one sentence, then the step itself rendered as markdown (its commands are code)
   under a rule, folded to four lines with Show all, and Continue fix drops to quiet since the step is the move. Until
@@ -185,6 +197,7 @@ flowchart LR
 - [src/server/server.ts](src/server/server.ts) — the backend's activation: what it hears, claims, takes over and serves.
 - [src/server/main-fixer.ts](src/server/main-fixer.ts) — main's one fix agent: streaks, handovers, retries, replacements, a person's stop.
 - [src/server/main-words.ts](src/server/main-words.ts) — what main's fix agent is told: its opening, later failures, being set going again.
+- [src/server/owner-steps/device-return.ts](src/server/owner-steps/device-return.ts) — a computer an owner step waited on coming back, and the one wake it gives.
 - [src/server/board.ts](src/server/board.ts) — the board's backend: runs with main's failures, a run's job graph, forget, Fix.
 - [src/server/daemon.ts](src/server/daemon.ts) — every daemon route the backend asks, and nothing else.
 - [src/backendCall.ts](src/backendCall.ts) — a view's call to the backend, or to an older daemon's own route, and back to the backend when that route is gone.

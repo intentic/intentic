@@ -22,6 +22,8 @@ export const hostsSliceFake = ({ historyRoot }: SliceFakeContext) =>
         syncFleet: () => enrolledFleet(historyRoot),
         // No device holds a socket, which a sign-in asks before offering the loopback catch (loopback-bridge.ts).
         hostHub: unstubbed<HostsSlice["hostHub"]>("hostHub", { connected: () => [] }),
+        // No computer the owner was told is away, which the hosts roster asks of every card it lists.
+        computersAway: unstubbed<HostsSlice["computersAway"]>("computersAway", { away: () => undefined }),
         // No tunnel is open, which the ports list asks on every read.
         deviceTunnels: unstubbed<HostsSlice["deviceTunnels"]>("deviceTunnels", { ports: () => new Set<number>(), list: () => [] }),
     }) satisfies Partial<HostsSlice>;

@@ -341,6 +341,24 @@ flowchart LR
   names the computer that has the runner and its unit's state there (`hosts/ci-fleet/runner-whereabouts.ts`), asked of the
   connected computers that read their runners, a few seconds at most and remembered for three minutes; one that does
   not answer leaves the hostname the job's log named.
+- (2026-12-09) A computer that goes away and stays away is told to the owner (`hosts/away/computer-away.ts`). On 12-08
+  Intentic was removed from jurek, which ran the Windows CI runner, and for 27 hours the only trace was a log line. The
+  hub tells its watchers of every connect, drop, revoke and rename (`PeerHub.watch`), and the watch follows each
+  computer's native side (a WSL distro asleep beside a live Windows is no absence):
+  - A computer that says it is leaving (`POST /system/hosts/leaving`, on its own link token, sent by
+    `intentic-machine uninstall` and so by `ic uninstall` just before it unlinks) is told at once: "jurek was uninstalled",
+    with what started it, as the computer said it.
+  - One whose socket dropped and that stays away 18 hours is told once. Eighteen hours stays quiet through a blip or a
+    reboot (minutes), a Windows update (under an hour) and a laptop shut for the night (8 to 16 hours), and still says a
+    computer gone for good the same day; jurek would have been told at hour 18. A laptop shut all weekend is told once.
+  - Both clear the moment it connects again: the push is replaced where it showed (`PushSender.withdraw`) and the row
+    goes. A computer revoked, or no longer enrolled when its time runs out, is dropped without a word.
+  The owner hears it as a push to the operators (`notify` for an uninstall, `notifyIfAway` for an absence) and as a
+  `needs` row in the editor's attention list, read off the hosts roster's `away` (`GET /system/hosts`, `HostSummary.away`).
+  What it knows is kept in `/history/computers-away.json`, so a restart neither forgets nor repeats what was told; a
+  computer that was connected when the sandbox stopped and never came back counts as away from the restart, and nothing
+  kept is told in the first ten minutes after one, while computers redial. The deployments board still logs an
+  unreachable computer once a minute.
 - (2026-11-20) A person's remote screen and terminals on the owner's computers (`hosts/remote/`, the `remote.*`
   procedures under `/system/devices/{device}/remote…`). The computer's `intentic-remoted` serves both and dials the
   sandbox's netd itself, so no picture or keystroke crosses this daemon: it decides who may (Full access only, the owner

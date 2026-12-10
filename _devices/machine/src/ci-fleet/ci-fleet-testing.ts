@@ -1,6 +1,6 @@
 import { mkdtempSync } from "node:fs";
 import { tmpdir } from "node:os";
-import { join } from "node:path";
+import { join, posix } from "node:path";
 import type { ExecResult } from "../sync/exec.js";
 import { FleetConfigSchema, type FleetConfig } from "./config.js";
 import { createFleetContext, type FleetContext } from "./context.js";
@@ -117,13 +117,13 @@ export const runnerPrograms =
         return undefined;
     };
 
-// Each runner's `.runner` file, as config.sh writes it (with .NET's byte-order mark).
+// Each runner's `.runner` file, as config.sh writes it (with .NET's byte-order mark), at the Linux path discover.ts reads.
 export const runnerFiles = (runners: readonly FakeRunner[]): Map<string, string> =>
     new Map(
         runners
             .filter((runner) => runner.name !== undefined)
             .map((runner) => [
-                join(runner.dir, ".runner"),
+                posix.join(runner.dir, ".runner"),
                 `﻿${JSON.stringify({ agentId: 7, agentName: runner.name, poolId: 1, gitHubUrl: "https://github.com/intentic/intentic", workFolder: "_work" })}`,
             ]),
     );

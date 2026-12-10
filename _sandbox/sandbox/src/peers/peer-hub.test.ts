@@ -1,5 +1,5 @@
 import { waitFor, advanceTimersByTimeAsync } from "@intentic/testing/bun";
-import { createPeerHub, peerFailureFields, type PeerClient } from "./peer-hub.js";
+import { createPeerHub, peerFailureFields, type PeerClient, type PeerPresence } from "./peer-hub.js";
 
 /* What is left of a hub once oRPC owns the wire: the roster, liveness, and what to do when a peer goes. */
 
@@ -151,6 +151,47 @@ test("disconnect cuts the socket and takes the peer off the roster, forgetting w
     expect(live.online("laptop")).toBe(false);
     expect(live.state("laptop")).toEqual({ online: false });
     await expect(live.mcp("laptop", {})).rejects.toThrow("not connected");
+});
+
+test("a watcher hears every connect, drop, cut and rename, and nothing once it stops watching", () => {
+    const live = hub();
+    const heard: PeerPresence[] = [];
+    const unwatch = live.watch((event) => heard.push(event));
+    const detach = live.attach("laptop", fakePeer().connection);
+    live.attach("laptop", fakePeer().connection);
+    live.rekey("laptop", "desk");
+    detach();
+    live.disconnect("desk", "revoked");
+    live.attach("desk", fakePeer().connection)();
+    live.disconnect("desk", "revoked");
+    unwatch();
+    live.attach("phone", fakePeer().connection);
+    live.disconnect("phone", "revoked");
+    expect(heard).toEqual([
+        { kind: "connected", id: "laptop", replaced: false },
+        { kind: "connected", id: "laptop", replaced: true },
+        { kind: "rekeyed", from: "laptop", to: "desk" },
+        // The replaced socket's late detach says nothing: the peer is still there under its new id.
+        { kind: "cut", id: "desk" },
+        { kind: "connected", id: "desk", replaced: false },
+        { kind: "disconnected", id: "desk", reason: "connection closed" },
+        // Revoked while away is as gone as revoked while connected.
+        { kind: "cut", id: "desk" },
+    ]);
+});
+
+test("a watcher that throws is logged and the others still hear", () => {
+    const warned: string[] = [];
+    const live = createPeerHub<Client, { version: string }, Facts, Scopes>(spec, { warn: (_data, message) => void warned.push(message) });
+    const heard: string[] = [];
+    live.watch(() => {
+        throw new Error("boom");
+    });
+    live.watch((event) => heard.push(event.kind));
+    live.attach("laptop", fakePeer().connection);
+    live.disconnect("laptop", "revoked");
+    expect(heard).toEqual(["connected", "cut"]);
+    expect(warned).toEqual(["hosts: a presence watcher failed", "hosts: a presence watcher failed"]);
 });
 
 test("the tool list survives a peer going offline, so an asleep laptop stays usable in a turn", () => {

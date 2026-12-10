@@ -3,6 +3,8 @@ import { asLabel, createUi, displayWidth, estimate, explain, humanDuration, trun
 // plain is a wire contract: the desktop app parses its markers into a progress bar and CI reads them from a log, so the
 // redrawing path must be unreachable from it.
 
+// A Linux console unless a test says otherwise: the glyphs follow the locale there, and these tests set LANG to choose them
+// (on Windows they are always the Unicode ones, unicodeSafe).
 const fake = (over: Partial<UiProcess> & { readonly env?: Record<string, string | undefined> } = {}) => {
     const stdout: string[] = [];
     const stderr: string[] = [];
@@ -10,6 +12,7 @@ const fake = (over: Partial<UiProcess> & { readonly env?: Record<string, string 
         stdout: { write: (chunk: string) => stdout.push(chunk), isTTY: over.stdout?.isTTY, columns: over.stdout?.columns ?? 92 },
         stderr: { write: (chunk: string) => stderr.push(chunk) },
         env: over.env ?? {},
+        platform: over.platform ?? "linux",
     });
     return { ui, out: () => stdout.join(""), err: () => stderr.join("") };
 };

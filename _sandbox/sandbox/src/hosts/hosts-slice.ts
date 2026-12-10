@@ -2,7 +2,8 @@ import { access } from "node:fs/promises";
 import { join } from "node:path";
 import type { Capability, DeviceScopes } from "@intentic/sandbox-contract/schemas/capabilities";
 import { opusPcmDecoder } from "@intentic/speech/opus";
-import type { DeviceFacts } from "@intentic/sandbox-contract/schemas/hosts";
+import { type DeviceFacts, HOST_NATIVE_ENVIRONMENT, parseHostConnection } from "@intentic/sandbox-contract/schemas/hosts";
+import { publishRuntimeChange } from "../seams/runtime-feed.js";
 import type { CompositionCore } from "../composition.js";
 import { enrolledFleet, type SyncFleet, type SyncMode, syncPairBurns } from "../peers/desktop-sync.js";
 import { type Pairings, pairings } from "../peers/enrollment.js";
@@ -29,6 +30,9 @@ import { createListeningSessions, type ListeningSessions } from "./audio/listeni
 import { listeningFiles } from "./audio/listening-store.js";
 import { createListener } from "@intentic/speech/listen";
 import { type CameraParts, cameraParts } from "./camera/camera-parts.js";
+import { type ComputerAway, createComputerAway } from "./away/computer-away.js";
+import { fileAwayStore } from "./away/away-store.js";
+import { tellComputerAway } from "./away/tell-away.js";
 
 // The owner's computers: the device door, its hub and reach, and desktop sync's pairings and fleet; their sound and,
 // through CameraParts (`camera`, `watching`, `cameraSnapshots`), their cameras.
@@ -36,6 +40,8 @@ export interface HostsSlice extends CameraParts {
     // The user's own computers as a peer door: durable enrollment plus who is holding a socket right now.
     readonly hosts: HostStore;
     readonly hostHub: HostHub;
+    // Which of those computers went away and stayed away, told to the owner once and cleared on return (away/).
+    readonly computersAway: ComputerAway;
     // Which of those computers a turn may act on, and which one runs this sandbox: composed here rather than reached
     // for, so a turn's prompt says "run it there" without the agent importing the hosts subsystem.
     readonly hostReach: (granted: readonly Capability[]) => Promise<HostDeviceReach | undefined>;
@@ -77,6 +83,17 @@ export const hostsSlice = defineSlice<HostsSlice>({
             hostReach: (granted) => hostDeviceReach(whole(), granted),
             syncFleet: () => enrolledFleet(historyRoot),
             hostHub: createPeerHub<HostClient, HostAnnounced, DeviceFacts, DeviceScopes>(HOST_PEER.hub, logger, peerTools),
+            computersAway: createComputerAway({
+                store: fileAwayStore(historyRoot),
+                tell: (notice) => tellComputerAway(whole().pushSender, notice, Date.now()),
+                // A computer's own side, named after its card: a distro asleep beside a live Windows is no absence.
+                tracks: (id) => parseHostConnection(id).environment === HOST_NATIVE_ENVIRONMENT,
+                online: (id) => whole().hostHub.online(id),
+                enrolled: (id) => whole().hosts.enrolled(id),
+                changed: () => publishRuntimeChange(HOST_PEER.hub.domain),
+                logger,
+                now: Date.now,
+            }),
             syncPairings: pairings<SyncMode>(syncPairBurns(historyRoot)),
             redeemCodes: redeemCodes(),
             deviceTunnels: createDeviceTunnels({ hub: () => whole().hostHub, logger }),
