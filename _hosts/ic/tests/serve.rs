@@ -23,6 +23,26 @@ fn per_call(home: &std::path::Path, args: &[&str]) -> (i32, String, String) {
     )
 }
 
+/* `sandbox list` reads the engine's own sandboxes, whatever the home, and each carries its live `usage` (memory, CPU),
+which moves between the served answer and the per-call one a moment later: those readings are left out of the
+comparison, the rest is compared exactly. Output that is not JSON is compared as it is. */
+fn without_live_usage(stdout: &str) -> serde_json::Value {
+    let Ok(mut value) = serde_json::from_str::<serde_json::Value>(stdout) else {
+        return serde_json::Value::String(stdout.to_owned());
+    };
+    let entries = match &mut value {
+        serde_json::Value::Array(entries) => entries.iter_mut().collect::<Vec<_>>(),
+        serde_json::Value::Object(_) => vec![&mut value],
+        _ => Vec::new(),
+    };
+    for entry in entries {
+        if let Some(fields) = entry.as_object_mut() {
+            fields.remove("usage");
+        }
+    }
+    value
+}
+
 #[test]
 fn every_served_verb_answers_what_its_own_process_prints_and_stdin_closing_ends_the_server() {
     let home = tempfile::tempdir().expect("a home");
@@ -54,7 +74,11 @@ fn every_served_verb_answers_what_its_own_process_prints_and_stdin_closing_ends_
         let (code, stdout, stderr) = per_call(home.path(), args);
         assert_eq!(served["id"], id, "{args:?}");
         assert_eq!(served["code"], code, "{args:?}");
-        assert_eq!(served["stdout"], stdout.as_str(), "{args:?}");
+        assert_eq!(
+            without_live_usage(served["stdout"].as_str().unwrap_or_default()),
+            without_live_usage(&stdout),
+            "{args:?}"
+        );
         assert_eq!(served["stderr"], stderr.as_str(), "{args:?}");
     }
 
