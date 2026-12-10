@@ -146,6 +146,8 @@ const lockChip = computed(() => {
 });
 const lockError = ref<string | undefined>(undefined);
 const locking = ref(false);
+// Busy until the status is read again, not only until the keyring answers: the read is another trip to the agent, and
+// a chip still saying Locked beside an idle Unlock, after the passphrase was typed, reads as nothing happening.
 const toggleLock = async (): Promise<void> => {
     locking.value = true;
     lockError.value = undefined;
@@ -154,10 +156,14 @@ const toggleLock = async (): Promise<void> => {
     } catch (failure) {
         lockError.value = failure instanceof Error ? failure.message : t(`app.error.act`);
     } finally {
-        locking.value = false;
-        await state.load();
+        try {
+            await state.load();
+        } finally {
+            locking.value = false;
+        }
     }
 };
+const unlocking = computed(() => locking.value && ready.value?.locked === true);
 
 /* STARTING OVER, for a lost recovery key: offered while locked, where the port can. What is in the vault is set aside,
    never deleted, and the first run follows for a new key. */
@@ -301,9 +307,10 @@ watch(item, async (found) => {
                     <span
                         v-if="lockChip"
                         class="flex items-center gap-1.5 rounded-full border border-line-subtle px-2.5 py-1 text-2xs"
-                        :class="ready?.locked ? `text-muted` : `text-success`"
+                        :class="unlocking ? `text-info` : ready?.locked ? `text-muted` : `text-success`"
+                        role="status"
                     >
-                        <Icon :name="ready?.locked ? `lock` : `unlock`" />{{ lockChip }}
+                        <Icon :name="unlocking ? `spinner` : ready?.locked ? `lock` : `unlock`" :spin="unlocking" />{{ unlocking ? t(`app.lock.unlocking`) : lockChip }}
                     </span>
                     <button
                         v-if="ready"

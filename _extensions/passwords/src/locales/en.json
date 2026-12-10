@@ -19,6 +19,7 @@
             "unlocked": "Unlocked",
             "locked": "Locked",
             "unlock": "Unlock",
+            "unlocking": "Unlocking…",
             "lockNow": "Lock",
             "lockedNote": "Names are shown while locked. Showing or copying a password asks you to unlock."
         },
@@ -287,6 +288,11 @@
             "passphraseTitle": "Choose a passphrase",
             "passphraseHelp": "You type it to unlock Passwords when Windows Hello can't answer. Next you get a recovery key, the backup for the day you forget it.",
             "passphraseHelpNoHello": "You type it to unlock Passwords when your computer's own check can't answer. Next you get a recovery key, the backup for the day you forget it."
+        },
+        "fix": {
+            "progress": "{percent}% of {total} MB",
+            "progressUnknown": "{received} MB so far",
+            "stepOf": "Step {step} of {count}"
         },
         "unavailable": {
             "title": "Passwords isn't available",

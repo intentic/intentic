@@ -61,8 +61,27 @@ const SERVICE_TIMEOUT_MS = 30_000;
  * the administrator's yes and the install, the new keyring started and answering.
  */
 export type KeyringStep = "download" | "consent" | "install" | "start";
-export type StepReport = (step: KeyringStep) => void;
+/** How far a stage that counts has got: the download's bytes so far and in all (0 where the server gave no length). */
+export interface StepProgress {
+    readonly received: number;
+    readonly total: number;
+}
+/** A stage reached, then again as it moves (`progress`), at most once per whole percent. */
+export type StepReport = (step: KeyringStep, progress?: StepProgress) => void;
 const noSteps: StepReport = () => undefined;
+
+// The download's bytes as `download` progress, once per whole percent (or per MB without a length): a line per chunk
+// would be thousands of lines for the desktop app to read.
+const downloadSteps = (step: StepReport): ((received: number, total: number) => void) => {
+    let told = -1;
+    return (received, total) => {
+        const mark = total > 0 ? Math.floor((100 * received) / total) : Math.floor(received / 1_000_000);
+        if (mark > told) {
+            told = mark;
+            step("download", { received, total });
+        }
+    };
+};
 
 export const keyringInstalled = (): boolean => existsSync(keyringPath);
 
@@ -130,7 +149,7 @@ const sweepStaged = async (keep: string): Promise<void> => {
  * from-source agent, a copy of the checkout's own build. Throws, saying why, with nothing left behind but a resumable
  * part file.
  */
-export const stageKeyring = async (version: string, log: Log): Promise<string> => {
+export const stageKeyring = async (version: string, log: Log, onProgress?: (received: number, total: number) => void): Promise<string> => {
     const staged = stagingOf(version);
     if (version === DEV_VERSION) {
         const local = localKeyringBuild();
@@ -152,7 +171,7 @@ export const stageKeyring = async (version: string, log: Log): Promise<string> =
     await sweepStaged(staged);
     log(`Downloading intentic-keyring ${version}…`);
     try {
-        await downloadAsset(releaseAssetUrl(version, keyringAssetName()), staged, { resume: true });
+        await downloadAsset(releaseAssetUrl(version, keyringAssetName()), staged, { resume: true, onProgress });
     } catch (error) {
         throw new KeyringCliError(
             "failed",
@@ -387,7 +406,7 @@ export const upgradeKeyring = async (version: string, log: Log, step: StepReport
         return { ok: true, upgraded: false, from, to: version };
     }
     step("download");
-    const staged = await stageKeyring(version, log);
+    const staged = await stageKeyring(version, log, downloadSteps(step));
     step("consent");
     if (repairing) {
         // Nothing can ask the vault's own question while the service is silent. The administrator's yes below is still

@@ -19,13 +19,23 @@ beforeAll(async () => {
     server = createServer((request, response) => {
         served.push(request.url ?? "");
         const body =
-            request.url === "/new/agent.gz" ? gzipSync(binary) : request.url === "/new/agent" || request.url === "/old/agent" ? binary : undefined;
+            request.url === "/new/agent.gz"
+                ? gzipSync(binary)
+                : request.url === "/new/agent" || request.url === "/old/agent" || request.url === "/stalls/agent"
+                  ? binary
+                  : undefined;
         if (body === undefined) {
             response.writeHead(404).end();
             return;
         }
         const range = /^bytes=(\d+)-$/u.exec(request.headers.range ?? "");
         const from = range === null ? 0 : Number(range[1]);
+        if (request.url === "/stalls/agent" && from === 0) {
+            // Answers, sends a first part, then nothing more on this connection.
+            response.writeHead(200, { "content-length": String(body.length) });
+            response.write(body.subarray(0, 50_000));
+            return;
+        }
         response.writeHead(range === null ? 200 : 206, { "content-length": String(body.length - from) }).end(body.subarray(from));
     });
     await new Promise<void>((resolve) => server.listen(0, "127.0.0.1", resolve));
@@ -59,4 +69,20 @@ test("a cut-short copy is resumed where it stopped", async () => {
     await writeFile(`${dest}.gz`, packed.subarray(0, 100));
     await downloadAsset(`${base}/new/agent`, dest, { resume: true });
     expect((await readFile(dest)).equals(binary)).toBe(true);
+});
+
+test("a connection that stops sending is dropped by the watchdog and the download resumed where it stopped", async () => {
+    const dest = join(await mkdtemp(join(tmpdir(), "asset-")), "agent");
+    served.length = 0;
+    const seen: number[] = [];
+    await downloadAsset(`${base}/stalls/agent`, dest, { resume: true, stallMs: 300, onProgress: (received) => seen.push(received) });
+    expect((await readFile(dest)).equals(binary)).toBe(true);
+    // Only this asset's requests: a port open on a shared machine now and then answers a stray probe of `/`.
+    expect(served.filter((url) => url.startsWith("/stalls/"))).toEqual(["/stalls/agent.gz", "/stalls/agent", "/stalls/agent"]);
+    expect(seen.at(-1)).toBe(binary.length);
+});
+
+test("without resume, a stalled download is refused, saying it stalled", async () => {
+    const dest = join(await mkdtemp(join(tmpdir(), "asset-")), "agent");
+    await expect(downloadAsset(`${base}/stalls/agent`, dest, { stallMs: 300 })).rejects.toThrow(/stalled/u);
 });

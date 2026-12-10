@@ -38,12 +38,13 @@ const start = buildCommand<JsonFlags>({
 // ---- upgrade, uninstall ----
 
 // Under --json, each stage of a long change as one line on stderr, `intentic-step {"step":…}`: the desktop app draws
-// them as the steps the person watches (keyring.rs streams stderr), where stdout stays the one answer.
+// them as the steps the person watches (keyring.rs streams stderr), where stdout stays the one answer. A stage that
+// counts says so again as it moves, `intentic-step {"step":"download","received":…,"total":…}`.
 const stepLine =
     (cli: CommandContext): StepReport =>
-    (step) => {
+    (step, progress) => {
         // allow(terminal-output): the progress line the desktop app reads while the answer is still coming
-        cli.process.stderr.write(`intentic-step ${JSON.stringify({ step })}\n`);
+        cli.process.stderr.write(`intentic-step ${JSON.stringify({ step, ...progress })}\n`);
     };
 
 const upgrade = buildCommand<JsonFlags>({

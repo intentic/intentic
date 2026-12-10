@@ -81,6 +81,12 @@ export interface FixStep {
     readonly hint?: string | undefined;
 }
 
+/** How far a stage that counts (a download) has got, in bytes; `total` 0 where it is not known. */
+export interface FixProgress {
+    readonly received: number;
+    readonly total: number;
+}
+
 /** The unavailable state's own way out. */
 export interface StatusFix {
     readonly label: string;
@@ -88,8 +94,11 @@ export interface StatusFix {
     readonly doing?: string | undefined;
     /** The stages `run` reports through `onStep`, in order. Without them the button alone says it is working. */
     readonly steps?: readonly FixStep[] | undefined;
-    /** Reports each stage's id as it is reached; one not in `steps` is not drawn. */
-    readonly run: (onStep?: (id: string) => void) => Promise<void>;
+    /**
+     * Reports each stage's id as it is reached; one not in `steps` is not drawn. A stage that counts reports its id again
+     * with `progress` as it moves, never as a stage of its own.
+     */
+    readonly run: (onStep?: (id: string, progress?: FixProgress) => void) => Promise<void>;
 }
 
 export type VaultStatus =

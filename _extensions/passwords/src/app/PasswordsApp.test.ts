@@ -244,7 +244,7 @@ describe(`PasswordsApp`, () => {
 
     it(`draws a long fix's stages as the port reaches them, with what the person does now`, async () => {
         const { port } = fakePort({ status: READY });
-        let reach: ((id: string) => void) | undefined;
+        let reach: ((id: string, progress?: { received: number; total: number }) => void) | undefined;
         let finish: ((failure?: Error) => void) | undefined;
         const status: PasswordsPort[`status`] = async () => ({
             kind: `unavailable`,
@@ -273,6 +273,10 @@ describe(`PasswordsApp`, () => {
         // A stage the fix does not draw moves nothing.
         reach?.(`consent`);
         await waitFor(() => expect(el.querySelector(`[aria-current="step"]`)?.textContent).toContain(`Download and check it`));
+        // The download counts as it goes, under its own stage, with a bar.
+        reach?.(`download`, { received: 19_000_000, total: 45_000_000 });
+        await waitFor(() => expect(el.querySelector(`[aria-current="step"]`)?.textContent).toContain(`42% of 45 MB`));
+        expect(el.querySelector(`[aria-current="step"] [role="progressbar"]`)?.getAttribute(`aria-valuenow`)).toBe(`42`);
         reach?.(`install`);
         await waitFor(() => expect(el.querySelector(`[aria-current="step"]`)?.textContent).toContain(`Windows asks for an administrator's yes.`));
         finish?.(new Error(`You declined the administrator's prompt.`));
@@ -394,6 +398,32 @@ describe(`PasswordsApp`, () => {
         button(document.body, `Start over`).click();
         await waitFor(() => expect(el.textContent).toContain(`Turn on Passwords`));
         expect(calls.resets).toBe(1);
+    });
+
+    // The passphrase typed, the keyring answering, then the status read again: Unlocking… is said until that read lands,
+    // never Locked beside an idle Unlock in between (2026-12-10).
+    it(`says it is unlocking until the unlocked vault has been read`, async () => {
+        const { port } = fakePort({ status: { ...READY, locked: true } });
+        let unlocked = false;
+        let finishRead: (() => void) | undefined;
+        let reading = false;
+        const status: PasswordsPort[`status`] = async () => {
+            if (!unlocked) {
+                return { ...READY, locked: true };
+            }
+            reading = true;
+            await new Promise<void>((resolve) => { finishRead = resolve; });
+            return READY;
+        };
+        const el = mount({ ...port, status, unlock: async () => { unlocked = true; } });
+        await waitFor(() => expect(el.textContent).toContain(`Names are shown while locked`));
+        button(el, `Unlock`).click();
+        await waitFor(() => expect(reading).toBe(true));
+        expect(el.textContent).toContain(`Unlocking…`);
+        expect(button(el, `Unlock`).disabled).toBe(true);
+        finishRead?.();
+        await waitFor(() => expect(el.textContent).toContain(`Unlocked`));
+        expect(el.textContent).not.toContain(`Unlocking…`);
     });
 
     it(`offers no start-over where the port cannot, or while unlocked`, async () => {

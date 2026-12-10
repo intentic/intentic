@@ -19,6 +19,7 @@
             "unlocked": "Déverrouillé",
             "locked": "Verrouillé",
             "unlock": "Déverrouiller",
+            "unlocking": "Déverrouillage…",
             "lockNow": "Verrouiller",
             "lockedNote": "Les noms restent visibles verrouillé. Afficher ou copier un mot de passe demande de déverrouiller."
         },
@@ -287,6 +288,11 @@
             "passphraseTitle": "Choisissez une phrase secrète",
             "passphraseHelp": "Vous la tapez pour déverrouiller Mots de passe quand Windows Hello ne peut pas répondre. Vous recevrez ensuite une clé de récupération, le secours pour le jour où vous l’oubliez.",
             "passphraseHelpNoHello": "Vous la tapez pour déverrouiller Mots de passe quand la vérification propre à votre ordinateur ne peut pas répondre. Vous recevrez ensuite une clé de récupération, le secours pour le jour où vous l’oubliez."
+        },
+        "fix": {
+            "progress": "{percent} % sur {total} Mo",
+            "progressUnknown": "{received} Mo pour l’instant",
+            "stepOf": "Étape {step} sur {count}"
         },
         "unavailable": {
             "title": "Mots de passe n'est pas disponible",

@@ -76,8 +76,18 @@ export const versionOf = (binary: string): string | undefined => {
 // What a download may do beyond arriving: resume needs a destination name that means one set of bytes.
 export interface DownloadOptions {
     readonly resume?: boolean;
-    readonly onProgress?: (received: number, total: number) => void;
+    readonly onProgress?: ((received: number, total: number) => void) | undefined;
+    /** How long a download may go without a byte before it is taken for stalled (STALL_MS); a test's own, shorter. */
+    readonly stallMs?: number;
 }
+
+// A connection that answers and then sends nothing: GitHub's CDN does this now and then, and without a watchdog the
+// download (and the update waiting on it) waits for ever. Slow is not stalled: any byte resets the clock.
+const STALL_MS = 60_000;
+// A stalled download is opened again where it stopped, this many times in all, when it may resume.
+const STALL_TRIES = 4;
+
+class DownloadStalled extends Error {}
 
 const fileSize = async (path: string): Promise<number> => {
     try {
@@ -94,8 +104,13 @@ class AssetMissingError extends Error {}
 const openDownload = async (
     url: string,
     have: number,
+    signal: AbortSignal,
 ): Promise<{ readonly body: ReadableStream<Uint8Array>; readonly total: number; readonly appending: boolean } | undefined> => {
-    const response = await fetch(url, have > 0 ? { headers: { range: `bytes=${have}-` } } : {});
+    const init: RequestInit = { signal };
+    if (have > 0) {
+        init.headers = { range: `bytes=${have}-` };
+    }
+    const response = await fetch(url, init);
     if (response.status === 416 && have > 0) {
         return undefined;
     }
@@ -118,6 +133,7 @@ const drainInto = async (
     from: number,
     total: number,
     onProgress: DownloadOptions["onProgress"],
+    alive: () => void,
 ): Promise<void> => {
     const reader = body.getReader();
     let received = from;
@@ -128,6 +144,7 @@ const drainInto = async (
             if (chunk.done) {
                 break;
             }
+            alive();
             received += chunk.value.byteLength;
             onProgress?.(received, total);
             if (!file.write(chunk.value)) {
@@ -143,15 +160,47 @@ const drainInto = async (
     }
 };
 
+// One pass: from where the part file stopped (under resume) to the end, or DownloadStalled once no byte came for `stallMs`.
+const downloadOnce = async (url: string, dest: string, options: DownloadOptions, stallMs: number): Promise<void> => {
+    const have = options.resume === true ? await fileSize(dest) : 0;
+    const watchdog = new AbortController();
+    let timer: ReturnType<typeof setTimeout> | undefined;
+    const alive = (): void => {
+        clearTimeout(timer);
+        timer = setTimeout(() => watchdog.abort(new DownloadStalled(`no data for ${Math.round(stallMs / 1000)} s`)), stallMs);
+    };
+    alive();
+    try {
+        const stream = await openDownload(url, have, watchdog.signal);
+        if (stream === undefined) {
+            return;
+        }
+        alive();
+        const file = createWriteStream(dest, stream.appending ? { flags: "a" } : {});
+        await drainInto(file, stream.body, stream.appending ? have : 0, stream.total, options.onProgress, alive);
+    } catch (error) {
+        // The abort surfaces as the runtime's own AbortError; the reason says it was the watchdog's.
+        throw watchdog.signal.aborted && watchdog.signal.reason instanceof DownloadStalled ? watchdog.signal.reason : error;
+    } finally {
+        clearTimeout(timer);
+    }
+};
+
 export const download = async (url: string, dest: string, options: DownloadOptions = {}): Promise<void> => {
     await mkdir(dirname(dest), { recursive: true });
-    const have = options.resume === true ? await fileSize(dest) : 0;
-    const stream = await openDownload(url, have);
-    if (stream === undefined) {
-        return;
+    const stallMs = options.stallMs ?? STALL_MS;
+    // Without resume a second pass would start over and could stall the same way, so it gets one.
+    const tries = options.resume === true ? STALL_TRIES : 1;
+    for (let attempt = 1; ; attempt++) {
+        try {
+            await downloadOnce(url, dest, options, stallMs);
+            return;
+        } catch (error) {
+            if (!(error instanceof DownloadStalled) || attempt >= tries) {
+                throw error instanceof DownloadStalled ? new Error(`the download stalled (${error.message}, ${String(attempt)} times): ${url}`) : error;
+            }
+        }
     }
-    const file = createWriteStream(dest, stream.appending ? { flags: "a" } : {});
-    await drainInto(file, stream.body, stream.appending ? have : 0, stream.total, options.onProgress);
 };
 
 /**

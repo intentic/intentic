@@ -7,8 +7,19 @@ import { computed, onMounted, ref, shallowRef } from "vue";
 import { t } from "../i18n.js";
 import ImportPanel from "./ImportPanel.vue";
 import PassphraseForm from "./PassphraseForm.vue";
-import type { KeyringUpdate, PasswordsPort, PasswordsSettings, PasswordsSettingsPatch, RememberSource, SourceStatus, StatusFix, UnlockWay, VaultPlatform } from "./port.js";
-import { inWindowsWords, originLabel } from "./words.js";
+import type {
+    FixProgress,
+    KeyringUpdate,
+    PasswordsPort,
+    PasswordsSettings,
+    PasswordsSettingsPatch,
+    RememberSource,
+    SourceStatus,
+    StatusFix,
+    UnlockWay,
+    VaultPlatform,
+} from "./port.js";
+import { fixProgressLine, fixProgressPercent, inWindowsWords, originLabel } from "./words.js";
 
 const {
     port,
@@ -144,18 +155,36 @@ const savePassphrase = (passphrase: string): Promise<void> =>
    Windows Hello, each stage said as it is reached (a prompt on this computer, then Windows' administrator prompt). The
    status read again after it brings the passphrase row, or drops the update's. */
 const behindAgent = computed(() => (masterPassword !== undefined ? keyringUpdate?.available : undefined));
+// The stage running now, said as "Step 1 of 4 · Download and verify the new version · 42% of 45 MB", and the bar under
+// it while the stage counts: a download over a slow line takes minutes, and a still line reads as stuck.
 const updateStep = ref<string | undefined>(undefined);
+const updatePercent = ref<number | undefined>(undefined);
+const stepLine = (fix: StatusFix, id: string, progress: FixProgress | undefined): string | undefined => {
+    const steps = fix.steps ?? [];
+    const index = steps.findIndex((known) => known.id === id);
+    const step = steps[index];
+    if (step === undefined) {
+        return undefined;
+    }
+    const parts = [t(`app.fix.stepOf`, { step: index + 1, count: steps.length }), step.hint ?? step.label];
+    if (progress !== undefined) {
+        parts.push(fixProgressLine(progress));
+    }
+    return parts.join(` · `);
+};
 const runUpdate = (fix: StatusFix): Promise<void> =>
     act(`update`, async () => {
         try {
-            await fix.run((id) => {
-                const step = fix.steps?.find((known) => known.id === id);
-                if (step !== undefined) {
-                    updateStep.value = step.hint ?? step.label;
+            await fix.run((id, progress) => {
+                const line = stepLine(fix, id, progress);
+                if (line !== undefined) {
+                    updateStep.value = line;
+                    updatePercent.value = fixProgressPercent(progress);
                 }
             });
         } finally {
             updateStep.value = undefined;
+            updatePercent.value = undefined;
         }
     });
 
@@ -214,6 +243,9 @@ const forget = (origin: KeyringOrigin): Promise<void> =>
                         <span class="text-2xs" :class="waiting === `update` ? `text-info` : `text-subtle`">
                             {{ (waiting === `update` ? updateStep : undefined) ?? t(`app.settings.updateReady`, { version: keyringUpdate.version, available: behindAgent }) }}
                         </span>
+                        <span v-if="waiting === `update` && updatePercent !== undefined" class="mt-1.5 h-1 w-full max-w-xs overflow-hidden rounded-full bg-line" role="progressbar" :aria-valuenow="Math.floor(updatePercent)" aria-valuemin="0" aria-valuemax="100">
+                            <span class="block h-full rounded-full bg-info transition-[width] duration-300" :style="{ width: `${updatePercent}%` }" />
+                        </span>
                     </div>
                     <Button
                         tier="accent"
@@ -236,6 +268,9 @@ const forget = (origin: KeyringOrigin): Promise<void> =>
                         <span class="text-sm text-content">{{ t(`app.settings.passphraseTitle`) }}</span>
                         <span class="text-2xs" :class="waiting === `update` ? `text-info` : `text-warning`">
                             {{ (waiting === `update` ? updateStep : undefined) ?? t(`app.settings.passphraseNeedsUpdate`, { version: keyringUpdate.version }) }}
+                        </span>
+                        <span v-if="waiting === `update` && updatePercent !== undefined" class="mt-1.5 h-1 w-full max-w-xs overflow-hidden rounded-full bg-line" role="progressbar" :aria-valuenow="Math.floor(updatePercent)" aria-valuemin="0" aria-valuemax="100">
+                            <span class="block h-full rounded-full bg-info transition-[width] duration-300" :style="{ width: `${updatePercent}%` }" />
                         </span>
                     </div>
                     <Button

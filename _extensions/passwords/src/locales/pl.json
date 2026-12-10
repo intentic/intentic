@@ -19,6 +19,7 @@
             "unlocked": "Odblokowane",
             "locked": "Zablokowane",
             "unlock": "Odblokuj",
+            "unlocking": "Odblokowywanie…",
             "lockNow": "Zablokuj",
             "lockedNote": "Nazwy widać także po zablokowaniu. Pokazanie lub skopiowanie hasła wymaga odblokowania."
         },
@@ -287,6 +288,11 @@
             "passphraseTitle": "Wybierz frazę dostępu",
             "passphraseHelp": "Wpisujesz ją, aby odblokować Hasła, gdy Windows Hello nie może odpowiedzieć. Potem dostaniesz klucz odzyskiwania, zapasowy na dzień, gdy jej zapomnisz.",
             "passphraseHelpNoHello": "Wpisujesz ją, aby odblokować Hasła, gdy komputer nie może sam potwierdzić, że to Ty. Potem dostaniesz klucz odzyskiwania, zapasowy na dzień, gdy jej zapomnisz."
+        },
+        "fix": {
+            "progress": "{percent}% z {total} MB",
+            "progressUnknown": "Na razie {received} MB",
+            "stepOf": "Krok {step} z {count}"
         },
         "unavailable": {
             "title": "Hasła są niedostępne",

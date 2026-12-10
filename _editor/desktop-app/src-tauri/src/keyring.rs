@@ -311,12 +311,45 @@ pub const UPGRADE_STEPS: &[&str] = &["download", "consent", "install", "start"];
 /// Event the webview hears each upgrade stage on, its payload the stage's name.
 pub const STEP_EVENT: &str = "keyring-step";
 
-/// The stage a stderr line announces (`intentic-step {"step":"download"}`), when it is one of the known ones. Pure.
-pub fn step_of(line: &str) -> Option<&'static str> {
+/// Event the webview hears a counting stage's progress on: `{ step, received, total }`, bytes (`total` 0 where unknown).
+pub const PROGRESS_EVENT: &str = "keyring-progress";
+
+/// How far a stage that counts has got, as one of its stderr lines says it.
+#[derive(Debug, Clone, PartialEq, Eq, serde::Serialize)]
+pub struct StepProgress {
+    pub step: &'static str,
+    pub received: u64,
+    pub total: u64,
+}
+
+fn step_line(line: &str) -> Option<(&'static str, serde_json::Value)> {
     let json = line.trim().strip_prefix("intentic-step ")?;
     let value: serde_json::Value = serde_json::from_str(json).ok()?;
     let step = value.get("step")?.as_str()?;
-    UPGRADE_STEPS.iter().copied().find(|known| *known == step)
+    let known = UPGRADE_STEPS.iter().copied().find(|known| *known == step)?;
+    Some((known, value))
+}
+
+/// The stage a stderr line announces (`intentic-step {"step":"download"}`), when it is one of the known ones. A line
+/// that carries progress is not a stage reached (an agent from before progress printed none). Pure.
+pub fn step_of(line: &str) -> Option<&'static str> {
+    let (step, value) = step_line(line)?;
+    value.get("received").is_none().then_some(step)
+}
+
+/// The progress a stderr line reports (`intentic-step {"step":"download","received":…,"total":…}`). Pure.
+pub fn progress_of(line: &str) -> Option<StepProgress> {
+    let (step, value) = step_line(line)?;
+    let received = value.get("received")?.as_u64()?;
+    let total = value
+        .get("total")
+        .and_then(serde_json::Value::as_u64)
+        .unwrap_or(0);
+    Some(StepProgress {
+        step,
+        received,
+        total,
+    })
 }
 
 /// Run `command` with `input` on its standard input, then closed, to its exit or its whole tree killed at `limit`: the
@@ -649,6 +682,8 @@ pub async fn keyring_upgrade(app: tauri::AppHandle) -> CommandResult<String> {
     let lines: LineSink = Arc::new(move |line: &str| {
         if let Some(step) = step_of(line) {
             let _ = app.emit(STEP_EVENT, step);
+        } else if let Some(progress) = progress_of(line) {
+            let _ = app.emit(PROGRESS_EVENT, progress);
         }
     });
     blocking(move || {
@@ -808,6 +843,35 @@ mod tests {
             None
         );
         assert_eq!(step_of("intentic-step not json"), None);
+        assert_eq!(
+            step_of("intentic-step {\"step\":\"download\",\"received\":10,\"total\":100}"),
+            None
+        );
+    }
+
+    #[test]
+    fn a_download_progress_line_is_progress_and_a_bare_stage_is_not() {
+        assert_eq!(
+            progress_of("intentic-step {\"step\":\"download\",\"received\":10,\"total\":100}\r"),
+            Some(StepProgress {
+                step: "download",
+                received: 10,
+                total: 100
+            })
+        );
+        assert_eq!(
+            progress_of("intentic-step {\"step\":\"download\",\"received\":10}"),
+            Some(StepProgress {
+                step: "download",
+                received: 10,
+                total: 0
+            })
+        );
+        assert_eq!(progress_of("intentic-step {\"step\":\"download\"}"), None);
+        assert_eq!(
+            progress_of("intentic-step {\"step\":\"reboot\",\"received\":1}"),
+            None
+        );
     }
 
     /// Each line a child prints on stderr reaches the sink whole, even when it arrives in two writes, and stdout is

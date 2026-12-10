@@ -19,6 +19,7 @@
             "unlocked": "Desbloqueado",
             "locked": "Bloqueado",
             "unlock": "Desbloquear",
+            "unlocking": "Desbloqueando…",
             "lockNow": "Bloquear",
             "lockedNote": "Los nombres se muestran con el bloqueo activo. Para ver o copiar una contraseña tienes que desbloquear."
         },
@@ -287,6 +288,11 @@
             "passphraseTitle": "Elige una frase de contraseña",
             "passphraseHelp": "La escribes para desbloquear Contraseñas cuando Windows Hello no puede responder. Después recibirás una clave de recuperación, el respaldo para el día en que la olvides.",
             "passphraseHelpNoHello": "La escribes para desbloquear Contraseñas cuando la comprobación propia de tu equipo no puede responder. Después recibirás una clave de recuperación, el respaldo para el día en que la olvides."
+        },
+        "fix": {
+            "progress": "{percent} % de {total} MB",
+            "progressUnknown": "{received} MB hasta ahora",
+            "stepOf": "Paso {step} de {count}"
         },
         "unavailable": {
             "title": "Contraseñas no está disponible",

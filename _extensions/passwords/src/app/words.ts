@@ -2,7 +2,7 @@ import { titleForOrigin } from "@intentic/sandbox-contract/policy/keyring-origin
 import type { KeyringOrigin } from "@intentic/sandbox-contract/schemas/keyring";
 import { timeAgo } from "@intentic/extension-ui/format";
 import { t } from "../i18n.js";
-import type { AccessLevel, ActivityLine, PasswordCategory, PasswordItem, VaultPlatform } from "./port.js";
+import type { AccessLevel, ActivityLine, FixProgress, PasswordCategory, PasswordItem, VaultPlatform } from "./port.js";
 
 // HOW THE APP SAYS THINGS: a place as a chip, where a password came from, a line of its record as a sentence, and the
 // tile a row leads with. Every word comes from the catalog (locales/*.json under `app`), so these are the one place a
@@ -116,3 +116,15 @@ export const tileOf = (item: PasswordItem): Tile => {
 
 /** The access level's one-sentence explanation under the segmented control. */
 export const accessHelp = (level: AccessLevel): string => t(`app.access.help.${level}`);
+
+const megabytes = (bytes: number): string => (bytes / 1_000_000).toFixed(bytes < 10_000_000 ? 1 : 0);
+
+/** A fix's progress as its stage says it beside its label: "42% of 45 MB", or "18 MB so far" with no total known. */
+export const fixProgressLine = (progress: FixProgress): string =>
+    progress.total > 0
+        ? t(`app.fix.progress`, { percent: Math.min(100, Math.floor((100 * progress.received) / progress.total)), total: megabytes(progress.total) })
+        : t(`app.fix.progressUnknown`, { received: megabytes(progress.received) });
+
+/** A fix's progress as a bar's width, 0 to 100; undefined where no total is known. */
+export const fixProgressPercent = (progress: FixProgress | undefined): number | undefined =>
+    progress === undefined || progress.total <= 0 ? undefined : Math.min(100, (100 * progress.received) / progress.total);

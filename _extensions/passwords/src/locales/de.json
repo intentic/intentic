@@ -19,6 +19,7 @@
             "unlocked": "Entsperrt",
             "locked": "Gesperrt",
             "unlock": "Entsperren",
+            "unlocking": "Wird entsperrt…",
             "lockNow": "Sperren",
             "lockedNote": "Namen werden auch im gesperrten Zustand angezeigt. Zum Anzeigen oder Kopieren eines Passworts musst du entsperren."
         },
@@ -287,6 +288,11 @@
             "passphraseTitle": "Wähle eine Passphrase",
             "passphraseHelp": "Du gibst sie ein, um Passwörter zu entsperren, wenn Windows Hello nicht antworten kann. Danach bekommst du einen Wiederherstellungsschlüssel als Reserve, falls du sie vergisst.",
             "passphraseHelpNoHello": "Du gibst sie ein, um Passwörter zu entsperren, wenn die eigene Prüfung deines Computers nicht antworten kann. Danach bekommst du einen Wiederherstellungsschlüssel als Reserve, falls du sie vergisst."
+        },
+        "fix": {
+            "progress": "{percent} % von {total} MB",
+            "progressUnknown": "Bisher {received} MB",
+            "stepOf": "Schritt {step} von {count}"
         },
         "unavailable": {
             "title": "Passwörter ist nicht verfügbar",

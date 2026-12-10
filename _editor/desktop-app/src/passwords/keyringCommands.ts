@@ -219,17 +219,32 @@ export const keyringReset = async (): Promise<string> => keyringAnswer<KeyringLi
 /** The stages `keyring upgrade` reports as it reaches them (keyring.rs `UPGRADE_STEPS`), in order. */
 export const UPGRADE_STEPS = [`download`, `consent`, `install`, `start`] as const;
 export type UpgradeStep = (typeof UPGRADE_STEPS)[number];
+/** How far a counting stage (the download) has got, as keyring.rs `keyring-progress` says it: bytes, `total` 0 unknown. */
+export interface UpgradeProgress {
+    readonly received: number;
+    readonly total: number;
+}
 
 /**
  * Update at the running keyring's consent, through the machine agent's verified download and service installer; the
  * same run repairs a service that is installed and silent. `onStep` hears each stage as the agent reaches it.
  */
-export const keyringUpgrade = async (onStep?: (step: UpgradeStep) => void): Promise<void> => {
-    const unlisten = onStep === undefined ? undefined : await listen<UpgradeStep>(`keyring-step`, (event) => onStep(event.payload));
+export const keyringUpgrade = async (onStep?: (step: UpgradeStep, progress?: UpgradeProgress) => void): Promise<void> => {
+    const unlisten =
+        onStep === undefined
+            ? []
+            : [
+                  await listen<UpgradeStep>(`keyring-step`, (event) => onStep(event.payload)),
+                  await listen<UpgradeProgress & { step: UpgradeStep }>(`keyring-progress`, (event) =>
+                      onStep(event.payload.step, { received: event.payload.received, total: event.payload.total }),
+                  ),
+              ];
     try {
         keyringAnswer<KeyringLine>(await invoke<string>(`keyring_upgrade`));
     } finally {
-        unlisten?.();
+        for (const stop of unlisten) {
+            stop();
+        }
     }
 };
 /** The recovery key's file saved into Downloads, readable by this person alone (keyring.rs `keyring_save_recovery`): its name. */

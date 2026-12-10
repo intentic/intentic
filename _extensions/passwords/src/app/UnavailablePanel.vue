@@ -5,7 +5,8 @@
 import { Button, Icon, messageOr } from "@intentic/extension-ui";
 import { computed, ref } from "vue";
 import { t } from "../i18n.js";
-import type { StatusFix } from "./port.js";
+import type { FixProgress, StatusFix } from "./port.js";
+import { fixProgressLine, fixProgressPercent } from "./words.js";
 
 // `recheck` reads the status again after the fix, with this panel waiting on it: the panel stays while it reads, and a
 // status still unavailable once it has is said, rather than the button coming back as if nothing had been pressed.
@@ -22,6 +23,9 @@ const error = ref<string | undefined>(undefined);
 const reached = ref(-1);
 // Where the last run stopped, so a failure is drawn on the stage it happened in.
 const failedAt = ref<number | undefined>(undefined);
+// How far the running stage has got, where it counts (the download): said under it with a bar.
+const progress = ref<FixProgress | undefined>(undefined);
+const percent = computed(() => fixProgressPercent(progress.value));
 
 const steps = computed(() => fix?.steps ?? []);
 const showSteps = computed(() => steps.value.length > 0 && (running.value || failedAt.value !== undefined));
@@ -46,13 +50,18 @@ const run = async (): Promise<void> => {
     stillDown.value = false;
     failedAt.value = undefined;
     reached.value = -1;
+    progress.value = undefined;
     let fixed = false;
     try {
-        await fix.run((id) => {
+        await fix.run((id, moved) => {
             const index = steps.value.findIndex((step) => step.id === id);
             // A stage this fix does not draw (a repair skips the keyring's own yes) leaves the list where it was.
             if (index > reached.value) {
                 reached.value = index;
+                progress.value = undefined;
+            }
+            if (moved !== undefined && index === reached.value) {
+                progress.value = moved;
             }
         });
         reached.value = steps.value.length;
@@ -103,6 +112,12 @@ const run = async (): Promise<void> => {
                         }"
                     >{{ step.label }}</span>
                     <span v-if="step.hint && stateOf(index) === `now`" class="text-xs text-info" role="status">{{ step.hint }}</span>
+                    <template v-if="progress && stateOf(index) === `now`">
+                        <span class="text-xs text-muted" role="status">{{ fixProgressLine(progress) }}</span>
+                        <span v-if="percent !== undefined" class="mt-0.5 h-1 w-48 max-w-full overflow-hidden rounded-full bg-line" role="progressbar" :aria-valuenow="Math.floor(percent)" aria-valuemin="0" aria-valuemax="100">
+                            <span class="block h-full rounded-full bg-info transition-[width] duration-300" :style="{ width: `${percent}%` }" />
+                        </span>
+                    </template>
                 </span>
             </li>
         </ol>
