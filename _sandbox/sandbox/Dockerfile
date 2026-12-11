@@ -146,7 +146,7 @@ RUN printf '%s\n' \
 # ponytail: bump together with package.json's packageManager field.
 ENV PNPM_HOME=/usr/local/share/pnpm
 ENV PATH=$PNPM_HOME/bin:$PATH
-RUN curl -fsSL https://get.pnpm.io/install.sh | env PNPM_VERSION=12.26.0 SHELL=/bin/sh ENV=/tmp/pnpm-env.sh sh - \
+RUN curl -fsSL https://get.pnpm.io/install.sh | env PNPM_VERSION=12.28.0 SHELL=/bin/sh ENV=/tmp/pnpm-env.sh sh - \
     && rm -f /tmp/pnpm-env.sh \
     && pnpm --version
 # bun on PATH. Every package's tests run on Bun (`suites` is `bun test`), every typecheck is `bun check`, and the
@@ -175,7 +175,7 @@ RUN --mount=type=cache,target=/root/.npm \
 # this spot with a `zrok2` binary that WAS the reachability fabric; that fabric is the platform's own edge now,
 # which the daemon dials over an outbound WebSocket with no binary to install (sandbox-contract/ingress-contract.ts).
 # Placed HERE, before the tree COPYs below, so the layer stays cache-stable across source changes.
-ARG CLOUDFLARED_VERSION=2026.11.2
+ARG CLOUDFLARED_VERSION=2026.12.0
 RUN arch="$(dpkg --print-architecture)" \
     && curl -fsSL "https://github.com/cloudflare/cloudflared/releases/download/${CLOUDFLARED_VERSION}/cloudflared-linux-${arch}" -o /usr/local/bin/cloudflared \
     && chmod +x /usr/local/bin/cloudflared \
@@ -211,11 +211,11 @@ RUN arch="$(dpkg --print-architecture)" \
 # it at 2.46.0 (March 2024, still the version in unstable), and gh is a client for an API that keeps moving under it.
 # A static Go binary, sha256-checked per architecture like ripgrep and jq; the tool bumper
 # (_tools/scripts/tools/bump-tools.mjs) moves the version and both checksums together.
-ARG GH_VERSION=2.106.0
+ARG GH_VERSION=2.106.1
 RUN set -eu; arch="$(dpkg --print-architecture)"; \
     case "$arch" in \
-      amd64) gh_sha=a476449fa9625413c54a3734eded62e9e480e49f421ff08e7f3b3879c059a033 ;; \
-      arm64) gh_sha=5e8a0c51e1a8345f36bd0b8bb88604b6a5388df16f3ab3e3b9b6d794fa223a67 ;; \
+      amd64) gh_sha=1bbab1a7006c882dcfb729ea48dd592958b0a681b38da26692018f941955266d ;; \
+      arm64) gh_sha=b661012cb007e5bb27ddc95946c1a4280d266f93af0c99cae7623b7480b72024 ;; \
       *) echo "Unsupported architecture: $arch" >&2; exit 1 ;; \
     esac; \
     curl -fsSL "https://github.com/cli/cli/releases/download/v${GH_VERSION}/gh_${GH_VERSION}_linux_${arch}.tar.gz" -o /tmp/gh.tar.gz; \
