@@ -1443,12 +1443,16 @@ than when Docker Desktop's pipe exists, and the Docker card's Start runs `ic eng
 Desktop. A record that is installed but not switched on (a Docker Desktop PC holding the engine ready for a move)
 changes nothing.
 
-The engine keeper (`engine_keeper.rs`) looks every 20 seconds and, after two misses in a row, runs
-`ic engine start --quiet`, waiting longer after each failed start (1, 2, 5, then 15 minutes). It leaves alone an engine
-stopped on purpose (`held`), one the PC does not run on, and everything while a move or a setup runs; each start it
-makes is reported as `desktop_engine_restarted`, a failed one with ic's stop block (`reason` its headline, `problem`
-and `fix` apart) and a `cause` where it is one counted by kind (`scripts.rs` `engine_failure_cause`). Every desktop
-event carries `desktop_engine`.
+The engine keeper (`engine_keeper.rs`) looks every 20 seconds and, after two misses in a row, runs `ic engine start
+--quiet --app`, waiting longer after each failed start (1, 2, 5, then 15 minutes). It leaves alone an engine stopped
+on purpose (`held`), one the PC does not run on, and everything while a move or a setup runs; each start it makes is
+reported as `desktop_engine_restarted`, a failed one with ic's stop block (`reason` its headline, `problem` and `fix`
+apart) and a `cause` where it is one counted by kind (`scripts.rs` `engine_failure_cause`). Every desktop event
+carries `desktop_engine`. A start that failed with the distro's keeper wedged (`cause: keeper-wedged`: the keeper it
+ran found one already running, and the engine never answered) is not tried the same way again, which only finds that
+keeper again (2026-12-13: one PC's engine stayed down 8 hours, 30 starts each ending so): the next try, after the same
+wait, is `ic engine restart --quiet --app`, which ends the distro and starts it under the same setting and hold, and
+its event says `restart: true`.
 
 The engine card on Devices says which engine the sandboxes run on and moves them (`ic engine move`, confirmed
 first): onto Intentic's engine from Docker Desktop, or back. While the migration's switch is off (`ic`'s

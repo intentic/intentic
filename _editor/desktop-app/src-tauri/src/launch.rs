@@ -142,6 +142,10 @@ pub enum Report {
         /// The kind of failure, for the few counted by kind (scripts.rs `engine_failure_cause`).
         #[serde(default, skip_serializing_if = "Option::is_none")]
         cause: Option<String>,
+        /// Made over (`ic engine restart --quiet --app`), after a start that found the distro's keeper wedged
+        /// (2026-12-13); a plain start otherwise.
+        #[serde(default)]
+        restart: bool,
         version: String,
     },
     /// `desktop_install_step` with `run: folder`: one step of a folder's own setup (folder_setup.rs) and how long it
@@ -531,6 +535,7 @@ pub fn note_engine_restart(
     ok: bool,
     seconds: u64,
     attempt: u32,
+    restart: bool,
     failure: Option<&crate::scripts::EngineStartFailure>,
 ) {
     let home = std::env::var("USERPROFILE")
@@ -550,6 +555,7 @@ pub fn note_engine_restart(
                 problem: told.problem,
                 fix: told.fix,
                 cause: told.cause,
+                restart,
                 version: crate::commands::VERSION.to_string(),
             },
         );
@@ -945,6 +951,7 @@ pub fn event_body(key: &str, install_id: &str, report: &Report) -> serde_json::V
             problem,
             fix,
             cause,
+            restart,
             version,
         } => {
             let mut properties = serde_json::json!({
@@ -952,6 +959,7 @@ pub fn event_body(key: &str, install_id: &str, report: &Report) -> serde_json::V
                 "ok": ok,
                 "seconds": seconds,
                 "attempt": attempt,
+                "restart": restart,
                 "reason": reason,
                 "launchVersion": version,
             });
@@ -1529,11 +1537,13 @@ mod tests {
                 problem: told.problem,
                 fix: told.fix,
                 cause: told.cause,
+                restart: false,
                 version: "1.0.0".into(),
             },
         );
         assert_eq!(body["event"], "desktop_engine_restarted");
         assert_eq!(body["properties"]["cause"], "winsock-buffers");
+        assert_eq!(body["properties"]["restart"], false);
         assert_eq!(
             body["properties"]["problem"],
             "Windows ran out of network buffers."
@@ -1544,6 +1554,7 @@ mod tests {
         .unwrap();
         let body = event_body("key", "install", &queued);
         assert_eq!(body["properties"]["reason"], "x");
+        assert_eq!(body["properties"]["restart"], false);
         assert_eq!(body["properties"].get("cause"), None);
         assert_eq!(body["properties"].get("problem"), None);
     }

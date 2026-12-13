@@ -3,8 +3,9 @@ import { SPEC_GROUPS, SPEC_SHELVES, specShelves } from "./groups.js";
 import { sandboxSpec, serializeSpec, type SandboxSpecDocument, type SpecOperation } from "./spec.js";
 
 // Guards a generated document with no committed copy to diff (see spec.ts): total coverage, grouping, and determinism,
-// all checked by walking the contract. A contract group with no paragraph in groups.ts is the reference's prose
-// lagging, not a broken document, so only a paragraph for a group the contract lacks is refused here.
+// all checked by walking the contract. A contract group with no entry in groups.ts is refused as firmly as an entry with
+// no routes: the site builds one reference page per entry, so a group without one ships routes nobody can read and
+// every link to them is a dead one.
 
 /** Every `<group>.<route>` name the contract declares, read off the contract rather than from a list. */
 const contractRoutes = (): { group: string; route: string; method: string; path: string }[] => {
@@ -49,6 +50,13 @@ describe("coverage of the contract", () => {
         expect(missing).toEqual([]);
     });
 
+    it("files every operation under a group", async () => {
+        const untagged = operations(await sandboxSpec())
+            .filter((entry) => (entry.operation.tags ?? []).length === 0)
+            .map((entry) => `${entry.method.toUpperCase()} ${entry.path}`);
+        expect(untagged).toEqual([]);
+    });
+
     it("names only groups the document declares", async () => {
         const spec = await sandboxSpec();
         const declared = new Set(spec.tags.map((tag) => tag.name));
@@ -61,6 +69,11 @@ describe("the group list", () => {
     it("describes no group the contract lacks", () => {
         const inContract = new Set(contractRoutes().map((entry) => entry.group));
         expect(SPEC_GROUPS.map((group) => group.name).filter((name) => !inContract.has(name))).toEqual([]);
+    });
+
+    it("describes every group the contract has", () => {
+        const described = new Set(SPEC_GROUPS.map((group) => group.name));
+        expect([...new Set(contractRoutes().map((entry) => entry.group))].filter((name) => !described.has(name))).toEqual([]);
     });
 
     it("gives each group a distinct name and label", () => {

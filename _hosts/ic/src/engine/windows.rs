@@ -185,6 +185,18 @@ pub fn start() -> Result<(), String> {
 /// `quiet_start`). `app`: the desktop app asks, open on this PC, which is what `whenOpen` waits for and what lifts the
 /// hold its own quit left.
 pub fn start_quiet(app: bool) -> Result<(), String> {
+    background_start(app, false)
+}
+
+/// `ic engine restart --quiet [--app]`: the desktop app's keeper after a start that found the distro's keeper already
+/// running and its engine not answering ([`not_answering`]), where another plain start only finds that keeper again
+/// (2026-12-13: one PC's engine stayed down 8 hours that way). The distro is ended first, under the same rules as a
+/// background start, and an engine that answers by now is left running.
+pub fn restart_quiet(app: bool) -> Result<(), String> {
+    background_start(app, true)
+}
+
+fn background_start(app: bool, over: bool) -> Result<(), String> {
     let Some(record) = EngineRecord::load() else {
         return Ok(());
     };
@@ -203,6 +215,10 @@ pub fn start_quiet(app: bool) -> Result<(), String> {
         background::QuietStart::Start { lift_closed } => {
             if lift_closed {
                 record::release();
+            }
+            if over && !engine_answers(&record) {
+                terminate()?;
+                std::thread::sleep(Duration::from_secs(2));
             }
             start_internal(true)
         }

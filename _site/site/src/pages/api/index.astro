@@ -10,6 +10,7 @@ import { groupCounts } from "../../lib/api-reference";
 const counts = await groupCounts();
 const shelves = specShelves();
 const total = Object.values(counts).reduce((sum, count) => sum + count, 0);
+const groupCount = shelves.reduce((sum, { groups }) => sum + groups.length, 0);
 
 const quickstart = `SANDBOX=https://sandbox-a1b2c3d4e5f6.intentic.dev
 
@@ -69,7 +70,7 @@ const headings = [
 
     <h2 id="the-map">The whole surface</h2>
     <p>
-        Thirty-seven groups on seven shelves. Nothing below was typed by hand: the groups, their routes and every field in them come from the
+        {groupCount} groups on {shelves.length} shelves. Nothing below was typed by hand: the groups, their routes and every field in them come from the
         contract, and only the sentence under each name is written by a person.
     </p>
 

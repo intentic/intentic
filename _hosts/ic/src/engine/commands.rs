@@ -212,7 +212,12 @@ pub fn run_hold() -> Result<()> {
     Ok(())
 }
 
-pub fn run_restart(wsl: bool) -> Result<()> {
+/// `ic engine restart`; `quiet` is the desktop app's restart of an engine whose keeper is wedged (`--quiet --app`),
+/// silent like `ic engine start --quiet`.
+pub fn run_restart(wsl: bool, quiet: bool, app: bool) -> Result<()> {
+    if quiet {
+        return super::restart_quiet(app).map_err(Fail::from);
+    }
     ui::act("Restarting the intentic engine");
     if wsl {
         ui::note("`--wsl` allows a machine-wide `wsl --shutdown`; Docker Desktop and every other WSL distro restart too.");

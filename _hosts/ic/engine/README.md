@@ -44,6 +44,11 @@ person's own dockerd in another distro flushes them. Docker Desktop keeps its en
 
 Only one keeper runs per distro (`flock` on `/run/intentic-engine/keeper.lock`): a second ends at once with exit 4, and
 `ic engine start` waits for the first. One that finds a killed keeper's helpers or dockerd still running stops them first.
+A first keeper that holds the lock while its dockerd never answers is wedged: every start ends saying so, and only
+`ic engine restart` (the distro terminated, then started) gets past it. The desktop app's keeper runs
+`ic engine restart --quiet --app` for its next try after a start that ended that way (2026-12-13: one PC's engine
+stayed down 8 hours on plain starts every 15 minutes); the quiet restart follows `ic engine mode` and the hold as
+`ic engine start --quiet` does, and leaves an engine that answers by then running.
 
 The keeper caps BuildKit's build cache at 80 GB (GC keeps at least 20 GB) through `/etc/intentic-engine/daemon.json`,
 which it writes and passes as `--config-file`. Without the cap, BuildKit sizes its limit from the distro's sparse disk,

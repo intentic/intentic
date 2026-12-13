@@ -35,13 +35,20 @@ const gesturesOver = (follows = false) => {
     const rows = shallowRef(ROWS);
     const order = computed(() => rows.value.flatMap((row) => (`more` in row ? [] : [row.entry.path])));
     const done: string[] = [];
+    // What is open, flipped by each toggle as the tree's own expansion would be.
+    const expanded = new Set(ROWS.flatMap((row) => (`more` in row || !row.isExpanded ? [] : [row.entry.path])));
     const host = {
         rows,
         order,
         byPath: shallowRef(new Map([SRC, MAIN, PKG, ZIP, AUTH, NOTES, README].map((item) => [item.path, item]))),
         manageableDirs: () => new Set([`src`]),
         pending: (path: string) => path === `notes.md`,
-        toggleExpand: jest.fn((path: string) => done.push(`toggle ${path}`)),
+        toggleExpand: jest.fn((path: string) => {
+            done.push(`toggle ${path}`);
+            if (!expanded.delete(path)) {
+                expanded.add(path);
+            }
+        }),
         editing: ref(false),
         beginRename: jest.fn((path: string) => done.push(`rename ${path}`)),
         requestDelete: jest.fn(() => done.push(`delete`)),
@@ -65,7 +72,7 @@ const gesturesOver = (follows = false) => {
         return { selecting: selection, gestures: useTreeGestures({ ...host, selecting: selection }) };
     })!;
     const state = () => ({ selected: [...selecting.selection.value], anchor: selecting.anchor.value, lead: selecting.lead.value });
-    return { gestures, selecting, host, done, state };
+    return { gestures, selecting, host, done, state, expanded };
 };
 const click = (mods: MouseEventInit = {}): MouseEvent => new MouseEvent(`click`, { bubbles: true, ...mods });
 const key = (name: string, mods: KeyboardEventInit = {}): KeyboardEvent => new KeyboardEvent(`keydown`, { key: name, cancelable: true, ...mods });
@@ -149,6 +156,53 @@ describe(`a click on a row`, () => {
 });
 
 describe(`the other presses`, () => {
+    // A browser's double-click is a click, a second click counting 2 and a dblclick; a triple-click adds a third click.
+    it(`opens a double-clicked folder or archive and leaves it open, toggling it once`, () => {
+        const { gestures, host, done, expanded } = gesturesOver();
+        // The folder starts open; a single click shuts it, so the double-click below starts from a shut folder.
+        gestures.onRowClick(click({ detail: 1 }), rowOf(SRC));
+        host.toggleExpand.mockClear();
+        done.length = 0;
+
+        for (const target of [SRC, ZIP]) {
+            gestures.onRowClick(click({ detail: 1 }), rowOf(target));
+            gestures.onRowClick(click({ detail: 2 }), rowOf(target));
+            gestures.onRowDblClick(rowOf(target));
+        }
+        gestures.onRowClick(click({ detail: 3 }), rowOf(ZIP));
+        expect([[...expanded], host.toggleExpand.mock.calls]).toEqual([
+            [`src`, `bundle.zip`],
+            [[`src`], [`bundle.zip`]],
+        ]);
+        expect(done).toEqual([
+            `focus src`,
+            `pick src`,
+            `toggle src`,
+            `focus src`,
+            `pick src`,
+            `focus bundle.zip`,
+            `pick bundle.zip`,
+            `toggle bundle.zip`,
+            `focus bundle.zip`,
+            `pick bundle.zip`,
+            `focus bundle.zip`,
+            `pick bundle.zip`,
+        ]);
+    });
+
+    it(`previews a double-clicked file on each click and keeps it on the double-click`, () => {
+        const { gestures, done } = gesturesOver();
+
+        gestures.onRowClick(click({ detail: 1 }), rowOf(MAIN));
+        gestures.onRowClick(click({ detail: 2 }), rowOf(MAIN));
+        gestures.onRowDblClick(rowOf(MAIN));
+        expect(done.filter((step) => step.startsWith(`open`))).toEqual([
+            `open src/main.ts preview`,
+            `open src/main.ts preview`,
+            `open src/main.ts keep`,
+        ]);
+    });
+
     it(`keeps a double-clicked file or locked path, and leaves a folder, an archive or an arriving row alone`, () => {
         const { gestures, done } = gesturesOver();
 
@@ -166,6 +220,15 @@ describe(`the other presses`, () => {
         gestures.onChevronClick(onNest, rowOf(PKG));
         gestures.onChevronClick(onFolder, rowOf(SRC));
         expect([done, onNest.cancelBubble, onFolder.cancelBubble]).toEqual([[`toggle package.json`], true, false]);
+    });
+
+    it(`toggles a nest once on a double-click of its chevron, still without the row hearing`, () => {
+        const { gestures, done, expanded } = gesturesOver();
+        const second = click({ detail: 2 });
+
+        gestures.onChevronClick(click({ detail: 1 }), rowOf(PKG));
+        gestures.onChevronClick(second, rowOf(PKG));
+        expect([done, [...expanded], second.cancelBubble]).toEqual([[`toggle package.json`], [`src`, `package.json`], true]);
     });
 
     it(`drops the selection and its anchor on a background click, keeping the lead, and says it did`, () => {

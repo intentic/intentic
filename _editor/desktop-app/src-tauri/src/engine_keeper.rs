@@ -10,6 +10,13 @@
 //! (`held`), never during a move between engines or a setup, and with `--quiet`, which leaves all of those alone in
 //! ic as well. A start that fails waits longer each time before the next (one, two, five, then fifteen minutes): an
 //! engine that will not come up gets a person's attention through the card, not a start every 20 seconds.
+//!
+//! One failure is put right by the next try rather than waited out: a start that found the distro's keeper already
+//! running and the engine still not answering (scripts.rs `KEEPER_WEDGED`). Another start only finds that keeper again
+//! (2026-12-13: one PC's engine stayed down 8 hours, 30 starts each ending so), so the try after it starts the engine
+//! over (`ic engine restart --quiet --app`: the distro ended, then started, under the same setting and hold). Never on a
+//! first look: a slow first start after a reboot can end that way once, and the try after it has given the engine
+//! minutes more.
 
 use std::sync::atomic::{AtomicBool, Ordering};
 use std::time::{Duration, Instant};
@@ -26,6 +33,8 @@ const EVERY: Duration = Duration::from_secs(20);
 const MISSES: u32 = 2;
 /// How long a start may take: a first start after a reboot boots WSL's VM.
 pub(crate) const START_LIMIT: Duration = Duration::from_secs(150);
+/// How long a start made over may take: ic ends the distro first (`wsl --terminate`, bounded at 30 s) and waits 2 s.
+const RESTART_LIMIT: Duration = Duration::from_secs(150 + 40);
 /// Seconds to wait after a failed start, by how many failed in a row.
 const BACKOFF: [u64; 4] = [60, 120, 300, 900];
 
@@ -51,10 +60,12 @@ pub struct Sight {
     pub listening: bool,
 }
 
-#[derive(Debug, PartialEq, Eq)]
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum Act {
     Nothing,
     Start,
+    /// The distro ended, then started: the try after a start that found its keeper wedged.
+    Restart,
 }
 
 /// The keeper's memory between looks. Pure, so the rules are tested without an engine.
@@ -63,6 +74,8 @@ pub struct Keeper {
     misses: u32,
     failures: u32,
     not_before: Option<Instant>,
+    /// The last start failed with the distro's keeper wedged (scripts.rs `KEEPER_WEDGED`).
+    wedged: bool,
 }
 
 impl Keeper {
@@ -72,6 +85,7 @@ impl Keeper {
             if sight.listening {
                 self.failures = 0;
                 self.not_before = None;
+                self.wedged = false;
             }
             return Act::Nothing;
         }
@@ -79,18 +93,28 @@ impl Keeper {
         if self.misses < MISSES || self.not_before.is_some_and(|until| now < until) {
             return Act::Nothing;
         }
-        Act::Start
+        if self.wedged {
+            Act::Restart
+        } else {
+            Act::Start
+        }
     }
 
-    pub fn started(&mut self, ok: bool, now: Instant) {
+    /// How the start (or restart) ended: `Err` with the cause of its failure (scripts.rs `engine_failure_cause`).
+    pub fn started(&mut self, done: Result<(), Option<&str>>, now: Instant) {
         self.misses = 0;
-        if ok {
-            self.failures = 0;
-            self.not_before = None;
-        } else {
-            let wait = BACKOFF[(self.failures as usize).min(BACKOFF.len() - 1)];
-            self.failures += 1;
-            self.not_before = Some(now + Duration::from_secs(wait));
+        match done {
+            Ok(()) => {
+                self.failures = 0;
+                self.not_before = None;
+                self.wedged = false;
+            }
+            Err(cause) => {
+                let wait = BACKOFF[(self.failures as usize).min(BACKOFF.len() - 1)];
+                self.failures += 1;
+                self.not_before = Some(now + Duration::from_secs(wait));
+                self.wedged = cause == Some(scripts::KEEPER_WEDGED);
+            }
         }
     }
 
@@ -162,7 +186,8 @@ fn run(app: AppHandle) {
             last_tray = tray;
             tell_background(&app);
         }
-        if keeper.look(sight, Instant::now()) == Act::Nothing {
+        let act = keeper.look(sight, Instant::now());
+        if act == Act::Nothing {
             continue;
         }
         if std::mem::take(&mut seen_up) {
@@ -174,7 +199,7 @@ fn run(app: AppHandle) {
                             "intentic: the engine WSL stopped could not be held down: {problem}"
                         );
                     }
-                    keeper.started(true, Instant::now());
+                    keeper.started(Ok(()), Instant::now());
                     tell_background(&app);
                     continue;
                 }
@@ -189,20 +214,35 @@ fn run(app: AppHandle) {
         emit(&app, "starting", None);
         tell_starting(&app, true);
         let began = Instant::now();
-        let done = scripts::start_our_engine_for_app(START_LIMIT);
+        let over = act == Act::Restart;
+        let done = if over {
+            scripts::restart_our_engine_for_app(RESTART_LIMIT)
+        } else {
+            scripts::start_our_engine_for_app(START_LIMIT)
+        };
         tell_starting(&app, false);
         let seconds = began.elapsed().as_secs();
-        keeper.started(done.is_ok(), Instant::now());
+        keeper.started(
+            done.as_ref().map(|_| ()).map_err(|failure| failure.cause),
+            Instant::now(),
+        );
         match done {
             Ok(()) => {
                 was_down = false;
                 emit(&app, "running", None);
-                crate::launch::note_engine_restart(&app, true, seconds, attempt, None);
+                crate::launch::note_engine_restart(&app, true, seconds, attempt, over, None);
             }
             Err(failure) => {
                 was_down = true;
                 emit(&app, "down", Some(failure.said.clone()));
-                crate::launch::note_engine_restart(&app, false, seconds, attempt, Some(&failure));
+                crate::launch::note_engine_restart(
+                    &app,
+                    false,
+                    seconds,
+                    attempt,
+                    over,
+                    Some(&failure),
+                );
             }
         }
     }
@@ -566,7 +606,7 @@ mod tests {
         let now = Instant::now();
         keeper.look(down(), now);
         assert_eq!(keeper.look(down(), now), Act::Start);
-        keeper.started(false, now);
+        keeper.started(Err(None), now);
         keeper.look(down(), now);
         assert_eq!(
             keeper.look(down(), now + Duration::from_secs(30)),
@@ -576,14 +616,99 @@ mod tests {
             keeper.look(down(), now + Duration::from_secs(61)),
             Act::Start
         );
-        keeper.started(false, now + Duration::from_secs(61));
+        keeper.started(Err(None), now + Duration::from_secs(61));
         keeper.look(down(), now + Duration::from_secs(62));
         assert_eq!(
             keeper.look(down(), now + Duration::from_secs(61 + 119)),
             Act::Nothing
         );
         assert_eq!(keeper.attempt(), 3);
-        keeper.started(true, now + Duration::from_secs(400));
+        keeper.started(Ok(()), now + Duration::from_secs(400));
         assert_eq!(keeper.attempt(), 1);
+    }
+
+    /// What ic says when the keeper it ran found the distro's lock held by an older keeper whose dockerd no longer
+    /// answers (windows.rs `not_answering`).
+    const WEDGED: &str = "the engine's keeper is already running in the intentic-engine distro, but the engine did not answer on tcp://127.0.0.1:2378 within 120 seconds — `ic engine restart` starts it over.";
+
+    /// The keeper's next try while the engine stays down, looking every [`EVERY`] from `now`.
+    fn next_try(keeper: &mut Keeper, now: &mut Instant) -> Act {
+        for _ in 0..1_000 {
+            *now += EVERY;
+            let act = keeper.look(down(), *now);
+            if act != Act::Nothing {
+                return act;
+            }
+        }
+        panic!("the keeper never tried")
+    }
+
+    /// 2026-12-13: one PC's engine stayed down 8 hours under desktop 1.446.0, 30 starts every 17 minutes, each failing
+    /// with [`WEDGED`]: a plain start only finds the old keeper again. The try after such a failure starts it over.
+    #[test]
+    fn a_wedged_keeper_is_started_over_not_started_again_forever() {
+        let cause = scripts::engine_failure_cause(WEDGED);
+        assert_eq!(cause, Some(scripts::KEEPER_WEDGED));
+        let mut keeper = Keeper::default();
+        let began = Instant::now();
+        let mut now = began;
+        let mut tries = Vec::new();
+        for _ in 0..30 {
+            let act = next_try(&mut keeper, &mut now);
+            tries.push((act, now - began));
+            now += Duration::from_secs(120);
+            keeper.started(Err(cause), now);
+        }
+        // Never on a first look: a slow first start after a reboot can end this way once.
+        assert_eq!(tries[0].0, Act::Start);
+        assert!(
+            tries[1..].iter().all(|(act, _)| *act == Act::Restart),
+            "{tries:?}"
+        );
+        // Each made over still waits out the backoff: fifteen minutes and the failed try's own two at the end.
+        assert!(tries[29].1 - tries[28].1 >= Duration::from_secs(900 + 120));
+    }
+
+    #[test]
+    fn only_a_start_that_failed_wedged_is_made_over() {
+        // Every other failure, counted by kind or not, is started again as before.
+        for cause in [None, Some("winsock-buffers"), Some("wsl-user-lookup")] {
+            let mut keeper = Keeper::default();
+            let mut now = Instant::now();
+            for _ in 0..4 {
+                assert_eq!(next_try(&mut keeper, &mut now), Act::Start, "{cause:?}");
+                keeper.started(Err(cause), now);
+            }
+        }
+        let wedged = Err(Some(scripts::KEEPER_WEDGED));
+        let mut keeper = Keeper::default();
+        let mut now = Instant::now();
+        assert_eq!(next_try(&mut keeper, &mut now), Act::Start);
+        keeper.started(wedged, now);
+        // Held meanwhile: nothing is made over either.
+        let held = Sight {
+            held: true,
+            ..down()
+        };
+        for _ in 0..60 {
+            now += EVERY;
+            assert_eq!(keeper.look(held, now), Act::Nothing);
+        }
+        assert_eq!(next_try(&mut keeper, &mut now), Act::Restart);
+        // A restart that fails another way goes back to a start.
+        keeper.started(Err(None), now);
+        assert_eq!(next_try(&mut keeper, &mut now), Act::Start);
+        // An engine that answers in between, or a try that brings it up, forgets the wedge.
+        keeper.started(wedged, now);
+        let up = Sight {
+            listening: true,
+            ..down()
+        };
+        assert_eq!(keeper.look(up, now), Act::Nothing);
+        assert_eq!(next_try(&mut keeper, &mut now), Act::Start);
+        keeper.started(wedged, now);
+        assert_eq!(next_try(&mut keeper, &mut now), Act::Restart);
+        keeper.started(Ok(()), now);
+        assert_eq!(next_try(&mut keeper, &mut now), Act::Start);
     }
 }

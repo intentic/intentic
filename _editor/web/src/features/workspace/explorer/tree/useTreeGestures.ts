@@ -132,10 +132,16 @@ const treeKeyboard = (host: TreeGesturesHost, activate: (entry: WorkspaceTreeEnt
     return onKeydown;
 };
 
+// A click that repeats the one before it on the same spot: a double-click's second click, a triple-click's third. The
+// first click already toggled the folder, archive or nest under it, so a repeat leaves it as that click did: toggling
+// again would shut what a double-click just opened. A click the keyboard made (`detail` 0) is never a repeat.
+const repeatsAClick = (event: MouseEvent): boolean => event.detail > 1;
+
 export const useTreeGestures = (host: TreeGesturesHost) => {
     const { anchor, selectSingle, extendTo, toggleAt, clear } = host.selecting;
 
-    const activate = (entry: WorkspaceTreeEntry, revealManagedDir: boolean, mode: OpenMode): void => {
+    // `repeat`: a repeated click (repeatsAClick), which opens a file again but toggles nothing.
+    const activate = (entry: WorkspaceTreeEntry, revealManagedDir: boolean, mode: OpenMode, repeat = false): void => {
         // A locked folder opens its explanation like a locked file: there is nothing inside it to expand into.
         if (isLockedWorkspacePath(entry.path)) {
             host.openFile(entry.path, mode);
@@ -143,7 +149,9 @@ export const useTreeGestures = (host: TreeGesturesHost) => {
         }
         // A zip or tar expands like the folder it holds, rather than opening as a file.
         if (holdsRows(entry)) {
-            host.toggleExpand(entry.path);
+            if (!repeat) {
+                host.toggleExpand(entry.path);
+            }
             // Keyboard activation (Enter) also reveals a managed dir's operator tab; a plain click just expands.
             if (revealManagedDir && host.manageableDirs().has(entry.path)) {
                 host.openDirectory(entry.path);
@@ -176,10 +184,10 @@ export const useTreeGestures = (host: TreeGesturesHost) => {
         }
         selectSingle(path);
         host.pick(row.entry);
-        activate(row.entry, false, `preview`);
+        activate(row.entry, false, `preview`, repeatsAClick(event));
     };
-    // Double-click keeps the tab the first click previewed; only a file has anything to keep. A directory just toggles on
-    // each click and lands back where it started, as in VSCode's explorer.
+    // Double-click keeps the tab the first click previewed; only a file has anything to keep. A folder or an archive stays
+    // as the double-click's first click left it, open if it was shut, since the second click repeats (repeatsAClick).
     const onRowDblClick = (row: Row): void => {
         if (host.pending(row.entry.path)) {
             return;
@@ -188,11 +196,14 @@ export const useTreeGestures = (host: TreeGesturesHost) => {
             host.openFile(row.entry.path, `keep`);
         }
     };
-    // A nest parent's chevron toggles directly, since its row click opens the file instead of expanding.
+    // A nest parent's chevron toggles directly, since its row click opens the file instead of expanding; a repeated click
+    // on it toggles nothing, as on a folder's row.
     const onChevronClick = (event: MouseEvent, row: Row): void => {
         if (row.nest === true) {
             event.stopPropagation();
-            host.toggleExpand(row.entry.path);
+            if (!repeatsAClick(event)) {
+                host.toggleExpand(row.entry.path);
+            }
         }
     };
     // A click on empty space drops the selection, like clicking a desktop's wallpaper; the lead stays for the keyboard.

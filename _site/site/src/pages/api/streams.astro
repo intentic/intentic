@@ -13,13 +13,15 @@ const streams = Object.entries(paths)
     .flatMap(([path, item]) => Object.entries(item).map(([method, operation]) => ({ path, method: method.toUpperCase(), operation })))
     .filter((entry) => "text/event-stream" in (entry.operation.responses?.["200"]?.content ?? {}))
     .map((entry) => {
-        const group = (entry.operation.operationId ?? "").split(".")[0] ?? "";
+        const name = (entry.operation.operationId ?? "").split(".")[0] ?? "";
+        // A group with no entry in groups.ts has no page, so it is named but not linked.
+        const group = specGroup(name);
         return {
             method: entry.method,
             path: entry.path,
             summary: entry.operation.summary ?? "",
-            group,
-            label: specGroup(group)?.label ?? group,
+            label: group?.label ?? name,
+            href: group === undefined ? undefined : referenceHref(group.name),
         };
     });
 
@@ -79,9 +81,7 @@ const headings = [
                             </code>
                         </td>
                         <td>{stream.summary}</td>
-                        <td>
-                            <a href={referenceHref(stream.group)}>{stream.label}</a>
-                        </td>
+                        <td>{stream.href === undefined ? stream.label : <a href={stream.href}>{stream.label}</a>}</td>
                     </tr>
                 ))
             }

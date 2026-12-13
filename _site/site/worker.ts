@@ -58,6 +58,15 @@ function movedPath(pathname: string): string | undefined {
     return /\.[a-z0-9]+$/iu.test(moved) || moved.endsWith("/") ? moved : `${moved}/`;
 }
 
+// A request for a page rather than a file: a GET (or HEAD) whose last segment has no extension, or that a browser sent
+// asking for HTML.
+function isNavigation(request: Request, url: URL): boolean {
+    if (request.method !== "GET" && request.method !== "HEAD") {
+        return false;
+    }
+    return !/\.[a-z0-9]+$/iu.test(url.pathname) || request.headers.get("accept")?.includes("text/html") === true;
+}
+
 // HSTS on every https response, so a return visit skips the plaintext hop; `preload` is intentionally unset.
 const HSTS = "max-age=31536000; includeSubDomains";
 
@@ -292,10 +301,13 @@ async function route(request: Request, url: URL, env: WorkerEnv): Promise<Respon
     // Matches vanity paths slash-insensitively; non-vanity requests fall through with the original request.
     const vanity = url.pathname !== "/" && url.pathname.endsWith("/") ? url.pathname.slice(0, -1) : url.pathname;
 
-    // History-mode SPA fallback: serves the demo's document for any /demo/ navigation that misses a real file.
-    if (url.pathname.startsWith("/demo") && request.headers.get("accept")?.includes("text/html") === true) {
+    // History-mode SPA fallback: serves the demo's document for any /demo/ navigation that misses a real file, at the
+    // address asked for, so the app's router reads the path and query. A navigation is a GET with no file extension,
+    // whatever it accepts: an AI fetcher sends `*/*`, and a missing `.js` must stay a 404. The document is fetched by its
+    // folder, since the asset layer answers `/demo/index.html` with a 307 to `/demo/`, losing the path and query.
+    if (url.pathname.startsWith("/demo") && isNavigation(request, url)) {
         const asset = await env.ASSETS.fetch(request);
-        return asset.status === 404 ? env.ASSETS.fetch(new Request(new URL("/demo/index.html", url), request)) : asset;
+        return asset.status === 404 ? env.ASSETS.fetch(new Request(new URL("/demo/", url), request)) : asset;
     }
 
     const file = SCRIPTS[vanity];

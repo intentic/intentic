@@ -476,6 +476,20 @@ pub fn restart() -> Result<(), String> {
     }
 }
 
+/// A background restart (`ic engine restart --quiet [--app]`, windows.rs `restart_quiet`): the desktop app's, for an
+/// engine whose keeper is wedged.
+pub fn restart_quiet(app: bool) -> Result<(), String> {
+    #[cfg(windows)]
+    {
+        windows::restart_quiet(app)
+    }
+    #[cfg(not(windows))]
+    {
+        let _ = app;
+        Ok(())
+    }
+}
+
 /// Restart normally, optionally consenting to the machine-wide WSL shutdown used to repair a broken engine VHDX
 /// attachment. Non-Windows builds retain the existing no-op behavior unless that Windows-only repair is requested.
 pub fn restart_with_wsl(consent: bool) -> Result<(), String> {
