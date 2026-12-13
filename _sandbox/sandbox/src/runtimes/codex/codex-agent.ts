@@ -119,7 +119,17 @@ const hostedTurn = (credential: CodexCredential): true | undefined => (credentia
 
 // Codex registers this tool whenever the config table is absent, so it's set explicitly every turn: on for every turn,
 // the adapter answering the resulting card. An unattended turn's question waits for the owner like any other card.
-const QUESTION_TOOL_CONFIG = { "tools.experimental_request_user_input.enabled": true } as const satisfies Readonly<Record<string, JsonValue>>;
+// From 0.177 a code-mode model (gpt-5.5, gpt-5.6-sol) gets the tool only as a deferred nested call inside `exec`, left
+// out of what the model is shown, so it never learns it can ask; listing its `message_user` namespace as direct-only
+// puts it back on the model's own tool list.
+const QUESTION_TOOL_CONFIG = {
+    "tools.experimental_request_user_input.enabled": true,
+    "features.code_mode.direct_only_tool_namespaces": ["message_user"],
+} as const satisfies Readonly<Record<string, JsonValue>>;
+
+// 0.177 made omit_skill_descriptions stable and on: the skills list reaches the model as bare names, so a workspace
+// skill's description (what tells the model when to load it) never does. Kept off.
+const SKILL_CATALOG_CONFIG = { "features.omit_skill_descriptions": false } as const satisfies Readonly<Record<string, JsonValue>>;
 
 // Every question of a request rides one card. Always single-pick: Codex's request (0.162) carries no multi-select flag,
 // and the card's free-text answer already covers `isOther`. A secret is never put on a card, since a card's answers are
@@ -1152,7 +1162,7 @@ export const createCodexAgent = (options: CodexAgentOptions) => {
         const env = { ...inherited, ...(await vendorShellEnv(request.tools, inherited)) };
         // The question tool, Codex's own AGENTS.md loader switched off, and the turn's MCP servers, merged under the
         // translator provider block, not over, so a future key added to either side can't silently win.
-        const runtimeConfig = { ...QUESTION_TOOL_CONFIG, ...PROJECT_DOC_CONFIG, ...codexMcpConfig(request.tools) };
+        const runtimeConfig = { ...QUESTION_TOOL_CONFIG, ...SKILL_CATALOG_CONFIG, ...PROJECT_DOC_CONFIG, ...codexMcpConfig(request.tools) };
         const credential = request.credential;
         const anchor = request.spec.isolation?.anchor;
         const turnBase: CodexTurnBase = {

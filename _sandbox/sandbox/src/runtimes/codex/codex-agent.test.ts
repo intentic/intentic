@@ -267,6 +267,8 @@ test("a subscription turn uses the translator bearer and the actor marker that u
             supports_websockets: false,
         },
         "tools.experimental_request_user_input.enabled": true,
+        "features.code_mode.direct_only_tool_namespaces": ["message_user"],
+        "features.omit_skill_descriptions": false,
         project_doc_max_bytes: 0,
     });
 });
@@ -300,6 +302,8 @@ test("a hosted route names its own provider block, its window, and no OpenAI-onl
         "features.image_generation": false,
         model_context_window: 1_048_576,
         "tools.experimental_request_user_input.enabled": true,
+        "features.code_mode.direct_only_tool_namespaces": ["message_user"],
+        "features.omit_skill_descriptions": false,
         project_doc_max_bytes: 0,
     });
 });
@@ -312,7 +316,11 @@ test("a native (account) turn carries no provider config: Codex uses its own cre
     });
     // The question tool and the AGENTS.md budget are the keys every turn carries; nothing here names a provider or a
     // credential.
-    expect(calls[0]!.config).toEqual({ "tools.experimental_request_user_input.enabled": true, project_doc_max_bytes: 0 });
+    expect(calls[0]!.config).toEqual({
+        "tools.experimental_request_user_input.enabled": true, "features.code_mode.direct_only_tool_namespaces": ["message_user"],
+        "features.omit_skill_descriptions": false,
+        project_doc_max_bytes: 0,
+    });
     expect(calls[0]!.env["CODEX_API_KEY"]).toBeUndefined();
 });
 
@@ -340,6 +348,8 @@ test("the turn's remote MCP servers ride Codex's per-thread config as http serve
         },
         "mcp_servers.saldeo": { url: "https://saldeo.example/mcp" },
         "tools.experimental_request_user_input.enabled": true,
+        "features.code_mode.direct_only_tool_namespaces": ["message_user"],
+        "features.omit_skill_descriptions": false,
         project_doc_max_bytes: 0,
     });
 });

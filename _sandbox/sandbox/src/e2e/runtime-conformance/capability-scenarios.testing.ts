@@ -319,7 +319,9 @@ const rulebook: Scenario = {
             return;
         }
         expect(permissionsIn(seen.events).length, "the hold must park on a card").toBeGreaterThan(0);
-        expect(JSON.stringify(seen.requests.at(-1)), "the person's words must reach the model").toContain(FEEDBACK);
+        // Codex (0.177+) trims a hook's block reason of its trailing periods before quoting it to the model, so the
+        // words are matched without their full stop.
+        expect(JSON.stringify(seen.requests.at(-1)), "the person's words must reach the model").toContain(FEEDBACK.replace(/\.+$/, ""));
     },
 };
 
