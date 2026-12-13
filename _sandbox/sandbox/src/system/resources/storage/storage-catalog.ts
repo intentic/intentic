@@ -6,6 +6,7 @@ import { LOOP_DIR } from "@intentic/sandbox-contract/schemas/loops";
 import { STORAGE_CLEANABILITY, type StorageCategoryId } from "@intentic/sandbox-contract/schemas/metrics";
 import { stateFileFor } from "@intentic/sandbox-contract/state/state-portability";
 import { FLY_VOLUME_LAYOUT, FLY_VOLUME_PATH } from "@intentic/sandbox-run/fly";
+import { REFERENCE_DIR } from "@intentic/workspace-ignore";
 import { stateRelPath } from "../../../state-paths.js";
 
 // Which category every byte on the sandbox's volumes belongs to, and how a clean removes one the contract's
@@ -23,8 +24,10 @@ export type StorageRootKind = keyof StorageRoots;
 // How a clean removes what a cleanable category holds. `unit` is an entry directly below one of its folders, a single
 // file, a whole store handed to the tool that owns it, or build output found inside conversation checkouts, which no
 // path rule can name and the build-output reaper removes by its own rules (conversations/worktrees/build-outputs/build-outputs.ts).
+// `compact` keeps each entry and hands it to git, which drops what its remote holds (reference-shelf/reference-clones.ts); `engine`
+// hands the whole category to the sandbox's Docker, whose own prunes decide (capabilities/handlers/docker-storage.ts).
 export interface StorageRemoval {
-    readonly unit: "entry" | "file" | "prune" | "reap";
+    readonly unit: "entry" | "file" | "prune" | "reap" | "compact" | "engine";
     // Anything changed more recently than this stays: today's logs, a turn's scratch, a capture it may still read back.
     readonly keepRecentMs?: number;
     // Only folders are units: the files beside them are account state their owner keeps (a connection's passkeys).
@@ -54,6 +57,10 @@ const REMOVALS: Readonly<Record<CleanableCategory, StorageRemoval>> = {
     buildCaches: { unit: "file", keepRecentMs: DAY_MS },
     // Only checkouts whose conversation has nothing running; the reaper asks, not the age of the files.
     buildOutputs: { unit: "reap" },
+    // A clone made or fetched in the last day may still be mid-transfer, or about to be read for the first time.
+    references: { unit: "compact", keepRecentMs: DAY_MS },
+    // What no container uses, as docker decides; never a running container or anything it uses.
+    docker: { unit: "engine" },
 };
 
 const cleanable = (category: StorageCategoryId): category is CleanableCategory => STORAGE_CLEANABILITY[category] !== "none";
@@ -152,6 +159,9 @@ const PATH_RULES: readonly StoragePathRule[] = [
     { root: "history", prefix: "remote-keys/", category: "state", depth: 0, protected: true },
     { root: "history", prefix: "tailscale/", category: "state", depth: 0, protected: true },
     { root: "workspace", prefix: ".pnpm-store/", category: "packageStores", depth: 0 },
+    // The reference shelf: outside codebases cloned to study, one item per clone (2026-12-13: 45 GB on the intentic
+    // sandbox, 37 GB of it full git histories, which Storage counted as the owner's own work and offered no way to clean).
+    { root: "workspace", prefix: folder(REFERENCE_DIR), category: "references", depth: 1 },
     { root: "workspace", prefix: folder(STATE_DIR), category: "state", depth: 1 },
     // Named by what the state table declares inside them, so a renamed folder is a type error here rather than a silent miss.
     { root: "workspace", prefix: folder(dirname(stateRelPath(".intentic/secrets/auth/"))), category: "state", depth: 0, protected: true },

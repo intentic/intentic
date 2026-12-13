@@ -21,6 +21,11 @@ export interface CleanDeps {
     readonly reapBuildOutputs?: () => Promise<{ readonly removed: number; readonly failed: number }>;
     // The history volume's free bytes, read before and after a reap: its folders are not listed, so the disk says what went.
     readonly freeBytes?: () => Promise<number>;
+    // Hands one clone to git to drop what its remote holds (reference-shelf/reference-clones.ts compactClone); absent, every clone stays.
+    readonly compact?: (dir: string) => Promise<"compacted" | "whole" | "failed">;
+    // The sandbox's Docker handed whole to its engine's prunes (capabilities/handlers/docker-storage.ts); absent where
+    // this daemon runs no engine.
+    readonly docker?: () => Promise<Omit<StorageCleanResult, "category">>;
 }
 
 type Measured = Omit<CleanCandidate, "path">;
@@ -194,6 +199,21 @@ const removeTargets = async (
     return { result: { ...result, freedBytes, removed, kept, failed }, gone };
 };
 
+// Each clone the plan gives to git, measured again after: what compaction dropped is what the clone no longer holds.
+const compactClones = async (targets: readonly CleanCandidate[], deps: CleanDeps, result: StorageCleanResult): Promise<StorageCleanResult> => {
+    let { freedBytes, removed, kept, failed } = result;
+    for (const target of targets) {
+        const outcome = deps.compact !== undefined && (await stillRemovable(result.category, target, deps)) ? await deps.compact(target.path) : "whole";
+        if (outcome === "compacted") {
+            freedBytes += Math.max(0, target.freeable - ((await measure(target.path))?.freeable ?? 0));
+        }
+        removed += outcome === "compacted" ? 1 : 0;
+        kept += outcome === "whole" ? 1 : 0;
+        failed += outcome === "failed" ? 1 : 0;
+    }
+    return { ...result, freedBytes, removed, kept, failed };
+};
+
 const reapOutputs = async (category: StorageCategoryId, deps: CleanDeps): Promise<StorageCleanResult> => {
     const freeBytes = deps.freeBytes ?? (() => Promise.resolve(0));
     const before = await freeBytes();
@@ -234,12 +254,18 @@ export const cleanCategory = async (category: StorageCategoryId, deps: CleanDeps
     if (removal === "reap") {
         return reapOutputs(category, deps);
     }
+    if (removal === "engine") {
+        return { category, ...((await deps.docker?.()) ?? { freedBytes: 0, removed: 0, kept: 0, failed: 0 }) };
+    }
     const running = await deps.programs();
     const candidates = removal === "file" ? await fileCandidates(category, deps.roots) : await itemCandidates(category, deps, running);
     const plan = planClean(category, candidates, deps.roots, deps.now());
     const planned: StorageCleanResult = { category, freedBytes: 0, removed: 0, kept: plan.kept.length, failed: 0 };
     if (removal === "prune") {
         return pruneStores(plan.targets, deps, planned);
+    }
+    if (removal === "compact") {
+        return compactClones(plan.targets, deps, planned);
     }
     const { result, gone } = await removeTargets(plan.targets, deps, planned);
     if (removal === "file") {

@@ -10788,7 +10788,8 @@
             },
             "docker": {
                 "label": "Docker",
-                "reason": "Images, Container und Volumes des sandboxeigenen Docker. docker system prune in einem Terminal entfernt, was nichts mehr nutzt."
+                "reason": "Images, Container, Volumes und Build-Cache des sandboxeigenen Docker.",
+                "warning": "Entfernt Images und gestoppte Container, die älter als einen Tag sind, jedes Volume, das kein Container nutzt, samt Inhalt, und ungenutzten Build-Cache. Ein Image wird beim nächsten Bedarf neu geladen oder gebaut."
             },
             "state": {
                 "label": "Einstellungen und Aufzeichnungen",
@@ -10857,6 +10858,10 @@
             "buildOutputs": {
                 "label": "Build-Ausgabe in Checkouts",
                 "reason": "Was Builds in den Checkouts der Unterhaltungen hinterlassen haben, etwa ein Rust-Ordner target. Beim Bereinigen wird es aus Checkouts entfernt, deren Unterhaltung gerade nichts ausführt; der nächste Build erzeugt es neu, Checkout und Arbeit bleiben."
+            },
+            "references": {
+                "label": "Referenz-Klone",
+                "reason": "Fremde Codebasen, nach refs geklont, um sie zu studieren. Beim Bereinigen fallen alte Dateiversionen aus ihrer Git-Historie weg; Git lädt eine neu, sobald etwas sie liest. Aktuelle Dateien und alle Commits bleiben."
             }
         },
         "diskMap": {

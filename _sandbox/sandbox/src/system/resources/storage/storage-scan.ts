@@ -5,6 +5,7 @@ import {
     STORAGE_CLEANABILITY,
     type StorageCategoryId,
     type StorageCategoryUsage,
+    type StorageItem,
     type StorageScan,
 } from "@intentic/sandbox-contract/schemas/metrics";
 import { BROWSER_LOCK, type CleanCandidate, inFlight, planClean } from "./clean-plan.js";
@@ -34,6 +35,10 @@ interface ItemTally {
     newestMs: number;
     busy: boolean;
     folder: boolean;
+    // A clone a compact clean hands to git: its object store, and whether git already fetches what it lacks from a
+    // promisor remote, which a pack's `.promisor` marker says.
+    objects: number;
+    promisor: boolean;
 }
 
 interface CategoryTally {
@@ -61,6 +66,16 @@ export interface ScanOptions {
     readonly programs: () => Promise<readonly RunningProgram[]>;
     // Build output inside conversation checkouts: how a folder is recognised as one, and whether a clean may take it now.
     readonly buildOutputs?: BuildOutputLookup;
+    // The sandbox's own Docker as its engine measures it, asked while the walk runs; undefined where this daemon runs none.
+    readonly docker?: () => Promise<EngineUsage | undefined>;
+}
+
+// What the sandbox's Docker holds, as its engine says (capabilities/handlers/docker-storage.ts): on a local device its
+// data root is a mount of its own that no walk reaches. `items` are its biggest parts by name, not by path.
+export interface EngineUsage {
+    readonly bytes: number;
+    readonly cleanableBytes: number;
+    readonly items: readonly StorageItem[];
 }
 
 export interface BuildOutputLookup {
@@ -68,7 +83,11 @@ export interface BuildOutputLookup {
     readonly reapable: (path: string) => boolean;
 }
 
-const emptyItem = (): ItemTally => ({ bytes: 0, freeable: 0, newestMs: 0, busy: false, folder: false });
+const emptyItem = (): ItemTally => ({ bytes: 0, freeable: 0, newestMs: 0, busy: false, folder: false, objects: 0, promisor: false });
+
+// A clone's object store, below its own folder, and a pack's marker that its objects came from a promisor remote.
+const OBJECTS = ".git/objects/";
+const PROMISOR_MARK = /^\.git\/objects\/pack\/[^/]+\.promisor$/u;
 
 const topItems = (items: ReadonlyMap<string, ItemTally>): StorageCategoryUsage["items"] =>
     [...items]
@@ -100,6 +119,23 @@ const shownPath = (options: ScanOptions, path: string): string => {
 const reapCleanable = (items: ReadonlyMap<string, ItemTally>, options: ScanOptions): number =>
     [...items].reduce((total, [path, item]) => total + (options.buildOutputs?.reapable(path) === true ? item.freeable : 0), 0);
 
+// One file of a clone a compact clean takes, by where it sits below the clone's folder.
+const tallyClone = (item: ItemTally, inside: string, freeable: number): void => {
+    const rel = inside.split(sep).join("/");
+    item.objects += rel.startsWith(OBJECTS) ? freeable : 0;
+    item.promisor ||= PROMISOR_MARK.test(rel);
+};
+
+// The most compaction could free: the object store of each clone git does not yet fetch from a promisor, by the entry
+// plan's rules (busy and recent clones stay). The current files' contents stay with it, so a clean frees less.
+const compactCleanable = (category: StorageCategoryId, items: ReadonlyMap<string, ItemTally>, options: ScanOptions, running: readonly RunningProgram[]) =>
+    entryCleanable(
+        category,
+        new Map([...items].map(([path, item]) => [path, { ...item, freeable: item.promisor ? 0 : item.objects }])),
+        options,
+        running,
+    );
+
 const cleanableOf = (category: StorageCategoryId, tally: CategoryTally, options: ScanOptions, running: readonly RunningProgram[]): number | undefined => {
     switch (removalOf(category)?.unit) {
         case "entry":
@@ -108,9 +144,29 @@ const cleanableOf = (category: StorageCategoryId, tally: CategoryTally, options:
             return tally.cleanable;
         case "reap":
             return reapCleanable(tally.items, options);
+        case "compact":
+            return compactCleanable(category, tally.items, options, running);
+        // Nothing until the engine says, which replaces this (withEngine): with no engine running there is nothing to prune.
+        case "engine":
+            return 0;
         default:
             return undefined;
     }
+};
+
+// The engine's own figures in the scan. A hosted machine's data root lies on the walked volume, so its bytes and parts
+// are counted already and only what a clean frees is the engine's to say; elsewhere the engine says it all. The engine
+// names no files, so it counts none.
+const withEngine = (categories: readonly StorageCategoryUsage[], engine: EngineUsage | undefined): readonly StorageCategoryUsage[] => {
+    if (engine === undefined) {
+        return categories;
+    }
+    const walked = categories.find((category) => category.id === "docker");
+    const docker: StorageCategoryUsage =
+        walked === undefined
+            ? { id: "docker", cleanability: STORAGE_CLEANABILITY.docker, bytes: engine.bytes, files: 0, cleanableBytes: engine.cleanableBytes, items: [...engine.items] }
+            : { ...walked, cleanableBytes: engine.cleanableBytes };
+    return [...categories.filter((category) => category.id !== "docker"), docker];
 };
 
 const usageOf = (category: StorageCategoryId, tally: CategoryTally, options: ScanOptions, running: readonly RunningProgram[]): StorageCategoryUsage => {
@@ -187,6 +243,9 @@ export const scanStorage = async (options: ScanOptions): Promise<StorageScan> =>
         item.newestMs = Math.max(item.newestMs, file.mtimeMs);
         item.busy ||= inFlight(file.path);
         item.folder ||= path !== file.path;
+        if (removalOf(classified.category)?.unit === "compact") {
+            tallyClone(item, relative(path, file.path), freeable);
+        }
         if (removalOf(classified.category)?.unit === "file") {
             const candidate = { path: file.path, folder: false, bytes: file.size, freeable, newestMs: file.mtimeMs, busy: inFlight(file.path) };
             category.cleanable += planClean(classified.category, [candidate], roots, startedAt).targets.length === 1 ? freeable : 0;
@@ -218,6 +277,9 @@ export const scanStorage = async (options: ScanOptions): Promise<StorageScan> =>
         },
     };
 
+    // Asked alongside the walk: sizing its volumes takes the engine about as long as the walk takes the disk.
+    // allow(silent-catch): an engine that will not answer is one this scan has nothing to say about, as when none runs
+    const engine = options.docker?.().catch(() => undefined);
     let unreadable = 0;
     let complete = true;
     for (const [root, base] of Object.entries(roots) as [StorageRootKind, string | undefined][]) {
@@ -229,16 +291,7 @@ export const scanStorage = async (options: ScanOptions): Promise<StorageScan> =>
         complete &&= outcome.complete;
     }
 
-    const running = await options.programs();
-    // Cancelled while the process table was read: nothing below may land as the new result.
-    if (signal.aborted) {
-        throw abortError();
-    }
-    // A lock alone opens a tally; a category is listed only once it holds a file.
-    const categories = [...tallies]
-        .filter(([, tally]) => tally.files > 0)
-        .map(([category, tally]) => usageOf(category, tally, options, running))
-        .toSorted((left, right) => right.bytes - left.bytes);
+    const categories = await categoriesOf(tallies, options, await engine);
     const volume = await statfs(roots.workspace).catch(() => undefined);
     return {
         startedAt,
@@ -249,4 +302,20 @@ export const scanStorage = async (options: ScanOptions): Promise<StorageScan> =>
         checkouts: checkoutSizes(tallies, roots.history),
         unreadable,
     };
+};
+
+// Every category the walk met a file of, and the engine's, largest first.
+const categoriesOf = async (
+    tallies: ReadonlyMap<StorageCategoryId, CategoryTally>,
+    options: ScanOptions,
+    engine: EngineUsage | undefined,
+): Promise<StorageCategoryUsage[]> => {
+    const running = await options.programs();
+    // Cancelled while the process table or the engine was read: nothing below may land as the new result.
+    if (options.signal.aborted) {
+        throw abortError();
+    }
+    // A lock alone opens a tally; a category is listed only once it holds a file.
+    const walked = [...tallies].filter(([, tally]) => tally.files > 0).map(([category, tally]) => usageOf(category, tally, options, running));
+    return withEngine(walked, engine).toSorted((left, right) => right.bytes - left.bytes);
 };

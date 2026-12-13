@@ -89,7 +89,15 @@ test("a scan sizes every category, names its biggest parts, and says what a clea
             cleanableBytes: 3000,
             items: [{ path: join(roots.history, "trash", "intentic-1789157840134"), bytes: 3000 }],
         },
-        { id: "workspace", cleanability: "none", bytes: 700, files: 1, items: [{ path: join(roots.workspace, "refs"), bytes: 700 }] },
+        // A clone on the reference shelf with no git data of its own to drop.
+        {
+            id: "references",
+            cleanability: "safe",
+            bytes: 700,
+            files: 1,
+            cleanableBytes: 0,
+            items: [{ path: join(roots.workspace, "refs", "ZCode"), bytes: 700 }],
+        },
         {
             id: "conversations",
             cleanability: "none",
@@ -133,7 +141,7 @@ test("a clean frees what the scan said it would, and the next scan no longer cou
     const rescanned = await call(routes.scanStorage, undefined, { context });
     // The first scan, kept on the history volume, is daemon state the rescan rightly counts; its size is the JSON's.
     const counted = rescanned.scan?.categories.map((category) => category.id).filter((id) => id !== "state");
-    expect(counted).toEqual(["workspace", "conversations", "logs"]);
+    expect(counted).toEqual(["references", "conversations", "logs"]);
 });
 
 test("a category that may not be cleaned is refused by name, and nothing in it moves", async () => {

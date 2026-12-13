@@ -84,6 +84,25 @@ const DEMO_DISK: Readonly<Partial<Record<StorageCategoryId, DemoCategory>>> = {
             [`${HISTORY_ROOT}/scopes/root.git`, 0.2 * GIB],
         ],
     },
+    // The agents' Docker, as its engine counts it: images and volumes by name, no files.
+    docker: {
+        bytes: 3.6 * GIB,
+        files: 0,
+        cleanable: 2.2 * GIB,
+        items: [
+            [`build cache`, 1.2 * GIB],
+            [`image shop-api:dev`, 1.1 * GIB],
+            [`volume shop-db`, 0.9 * GIB],
+            [`image postgres:16`, 0.4 * GIB],
+        ],
+    },
+    // A clone of the payment SDK an agent studied, still holding every past version of its files.
+    references: {
+        bytes: 1.4 * GIB,
+        files: 9_800,
+        cleanable: 1.1 * GIB,
+        items: [[`${WORKSPACE_ROOT}/refs/stripe-node`, 1.4 * GIB]],
+    },
     modelWeights: {
         bytes: 1.3 * GIB,
         files: 1,

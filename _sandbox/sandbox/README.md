@@ -1701,7 +1701,8 @@ flowchart LR
   `gc --prune=2.weeks.ago` daily while idle, parked `refs/agent/*` of conversations archived over 90 days ago daily, with their
   `refs/intentic/carried` and `refs/intentic/dropped` markers (`conversations/land/parked-ref-retention.ts`), `/history/trash` past 14 days hourly, checkouts and overlays no
   conversation owns daily (`conversations/worktrees/orphan-checkouts.ts`), every pnpm store the Storage card lists daily,
-  never while pnpm runs (`system/resources/storage/package-stores-chore.ts`), and the agents' dockerd's stopped
+  never while pnpm runs (`system/resources/storage/package-stores-chore.ts`), full clones on the reference shelf made
+  blobless in place daily (`system/resources/storage/reference-shelf/reference-clones.ts`), and the agents' dockerd's stopped
   containers, dangling images and build cache past 5 GB daily when it already runs (`capabilities/handlers/docker-prune.ts`).
 - Held conversations (`ready`, `error`, `interrupted`, `conflict`) release their checkout and overlay after
   `heldCheckoutDays` quiet days (7 by default, zero disables), on the hourly archive pass. Work is committed first;
@@ -1838,8 +1839,11 @@ flowchart LR
   at once, landed ones first and then the longest idle, until the volume is back over it. Still short, it goes on to
   its reliefs (2026-11-12), in order and only while the disk stays short: the main checkout's
   Cargo `incremental/` caches (`build-outputs/main-incremental.ts`; none while any Cargo or rustc runs), then base
-  checkouts nothing runs in (`bases/base-checkouts.ts`, made again by the next `base` that asks), then browser captures and artifacts untouched for a
-  week, oldest first, by the Storage cleaner's own rules (`storage/pressure-reliefs.ts`). Both only where the workspace shares the history volume's
+  checkouts nothing runs in (`bases/base-checkouts.ts`, made again by the next `base` that asks), then the reference
+  shelf's full clones made blobless (`storage/reference-shelf/reference-clones.ts`), then the agents' Docker where its data root shares
+  the history volume's filesystem (`capabilities/handlers/docker-storage.ts`: unused build cache, dangling images,
+  stopped containers a day old, unused images a week old, never a volume), then browser captures and artifacts untouched for a
+  week, oldest first, by the Storage cleaner's own rules (`storage/pressure-reliefs.ts`). The last only where the workspace shares the history volume's
   filesystem, since freeing a separate disk gives the history volume nothing. Under 10% and under 5% it
   tells the sandbox's owner and maintainers once per level, whatever the threshold, with a push
   (`notifyIfAway` at 10%, `notify` at 5%) and a "disk is nearly full" row at the head of the sandbox's attention
@@ -2430,6 +2434,14 @@ and never while a running program stands in or names it; the daemon's own folder
 thumbnails, speech models, extension caches: `DAEMON_CACHES` in `storage-catalog.ts`) stay its indexes. The Python pack
 points uv, pip, Hugging Face, torch and CUDA's caches into that folder, one per kind, so venvs there hardlink one copy
 of each wheel instead of copying it (`image-packs/python.Dockerfile`).
+Storage lists the reference shelf as its own category, `references` (2026-12-13: 45 GB of clones on the intentic
+sandbox, 37 GB of it full git histories, had read as the owner's workspace), one item per clone; its Clean turns each
+full clone blobless in place (`system/resources/storage/reference-shelf/reference-clones.ts`: `repack --filter=blob:none`, the pack
+marked as the remote's, current files' contents kept), and leaves whole any clone whose remote may lack something it
+holds. The agents' Docker (`docker`) is measured by its engine while the scan walks (`capabilities/handlers/docker-storage.ts`),
+since a local device keeps its data root on a mount no walk reaches; its Clean, which the owner confirms, prunes
+stopped containers and unused images a day old, every volume no container mounts and all unused build cache, and
+only while the engine is the one this daemon started.
 Storage lists build output inside checkouts as its own category, `buildOutputs`, carved out of the protected
 checkouts by the folders the sweep would remove; its Clean hands the press to the build-output reaper, which takes only
 checkouts whose conversation has nothing running, and the checkouts themselves stay protected.

@@ -14,7 +14,8 @@ import { cacheFile } from "../../../store/open-document.js";
 import { type CleanDeps, cleanCategory } from "./storage-clean.js";
 import { readHistorySpace } from "./checkout-admission.js";
 import type { StorageRoots } from "./storage-catalog.js";
-import { type BuildOutputLookup, type ScanOptions, scanStorage } from "./storage-scan.js";
+import { compactClone } from "./reference-shelf/reference-clones.js";
+import { type BuildOutputLookup, type EngineUsage, type ScanOptions, scanStorage } from "./storage-scan.js";
 import { isAbortError } from "./storage-walk.js";
 import type { RunningProgram } from "./running-programs.js";
 
@@ -42,6 +43,8 @@ export interface DiskStorageOptions {
     readonly prune: (storeDir: string) => Promise<boolean>;
     // Build output inside conversation checkouts, which the scan carves out of them and a clean hands to the reaper.
     readonly buildOutputs?: BuildOutputLookup & { readonly reap: NonNullable<CleanDeps["reapBuildOutputs"]> };
+    // The sandbox's own Docker, which its engine measures and prunes (capabilities/handlers/docker-storage.ts).
+    readonly docker?: { readonly measure: () => Promise<EngineUsage | undefined>; readonly clean: NonNullable<CleanDeps["docker"]> };
     readonly now?: () => number;
     readonly budgetMs?: number;
 }
@@ -92,7 +95,8 @@ export const createDiskStorage = (options: DiskStorageOptions): DiskStorage => {
                 signal: controller.signal,
                 programs: options.programs,
             };
-            last = await scanStorage(options.buildOutputs === undefined ? scan : { ...scan, buildOutputs: options.buildOutputs });
+            const engine = options.docker === undefined ? scan : { ...scan, docker: options.docker.measure };
+            last = await scanStorage(options.buildOutputs === undefined ? engine : { ...engine, buildOutputs: options.buildOutputs });
             options.logger.info({ outcome: last.outcome, ms: last.finishedAt - last.startedAt, unreadable: last.unreadable }, "storage: scanned the disk");
             const measured = last;
             await kept.update(() => measured).catch((error: unknown) => options.logger.warn({ err: error }, "storage: could not keep the scan"));
@@ -133,7 +137,14 @@ export const createDiskStorage = (options: DiskStorageOptions): DiskStorage => {
             const work = (async (): Promise<StorageCleanResult> => {
                 await stopping;
                 const roots = await resolveStorageRoots(options.workspaceRoot, options.historyRoot);
-                const deps: CleanDeps = { roots, now, programs: options.programs, prune: options.prune };
+                const plain: CleanDeps = {
+                    roots,
+                    now,
+                    programs: options.programs,
+                    prune: options.prune,
+                    compact: (dir) => compactClone(dir, { logger: options.logger }),
+                };
+                const deps = options.docker === undefined ? plain : { ...plain, docker: options.docker.clean };
                 const outputs = options.buildOutputs;
                 return cleanCategory(
                     category,

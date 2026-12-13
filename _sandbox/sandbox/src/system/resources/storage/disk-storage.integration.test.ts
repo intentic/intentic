@@ -2,6 +2,7 @@ import { join } from "node:path";
 import { unstubbed } from "@intentic/testing";
 import type { Logger } from "pino";
 import { createDiskStorage, type DiskStorageOptions } from "./disk-storage.js";
+import { scanStorage } from "./storage-scan.js";
 import type { RunningProgram } from "./running-programs.js";
 import type { StorageRoots } from "./storage-catalog.js";
 import { plant, removeStorageTrees, storageTree } from "./storage.testing.js";
@@ -136,4 +137,56 @@ test("build output inside a checkout is its own category, cleanable where its co
     expect(byId.get("checkouts")).toMatchObject({ bytes: 40 });
     expect(await storage.clean("buildOutputs")).toMatchObject({ category: "buildOutputs", removed: 1, failed: 0 });
     expect(reaped).toEqual(["pressed"]);
+});
+
+test("the agents' Docker joins the scan as its engine measures it, and its clean is the engine's", async () => {
+    const { roots } = await storageTree();
+    await plant(join(roots.history, "trash", "site-1789157842097", "index.html"), 500, NOW, OLD);
+    const cleaned: string[] = [];
+    const storage = storageOver(roots, {
+        docker: {
+            measure: async () => ({ bytes: 9000, cleanableBytes: 6000, items: [{ path: "image sandbox:1.369.0", bytes: 5000 }] }),
+            clean: async () => {
+                cleaned.push("docker");
+                return { freedBytes: 6000, removed: 3, kept: 2, failed: 0 };
+            },
+        },
+    });
+
+    const report = await storage.scan();
+    expect(report.scan?.categories.map((category) => category.id)).toEqual(["docker", "trash"]);
+    expect(report.scan?.categories[0]).toEqual({
+        id: "docker",
+        cleanability: "confirm",
+        bytes: 9000,
+        files: 0,
+        cleanableBytes: 6000,
+        items: [{ path: "image sandbox:1.369.0", bytes: 5000 }],
+    });
+    expect(await storage.clean("docker")).toEqual({ category: "docker", freedBytes: 6000, removed: 3, kept: 2, failed: 0 });
+    expect(cleaned).toEqual(["docker"]);
+});
+
+test("a hosted volume's walked Docker keeps its walked size and takes only the engine's cleanable figure", async () => {
+    const { roots } = await storageTree();
+    // A hosted machine's layout: the workspace and history inside one volume, the nested Docker's data root beside them.
+    const volume = join(roots.history, "..");
+    await plant(join(volume, "docker", "overlay2", "abc", "diff", "bin"), 800, NOW, OLD);
+    const scan = await scanStorage({
+        roots: { ...roots, volume },
+        shown: roots,
+        now: () => NOW,
+        budgetMs: 60_000,
+        signal: new AbortController().signal,
+        programs: async () => [],
+        docker: async () => ({ bytes: 1, cleanableBytes: 300, items: [] }),
+    });
+    expect(scan.categories.find((category) => category.id === "docker")).toEqual({
+        id: "docker",
+        cleanability: "confirm",
+        bytes: 800,
+        files: 1,
+        cleanableBytes: 300,
+        items: [{ path: join(volume, "docker"), bytes: 800 }],
+    });
 });

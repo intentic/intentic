@@ -10788,7 +10788,8 @@
             },
             "docker": {
                 "label": "Docker",
-                "reason": "Images, containers and volumes of the sandbox's own Docker. Running docker system prune in a terminal removes what nothing uses."
+                "reason": "Images, containers, volumes and build cache of the sandbox's own Docker.",
+                "warning": "Removes images and stopped containers older than a day, every volume no container uses with everything in it, and unused build cache. An image downloads or builds again when it is next needed."
             },
             "state": {
                 "label": "Settings and records",
@@ -10857,6 +10858,10 @@
             "buildOutputs": {
                 "label": "Build output in checkouts",
                 "reason": "What builds left inside conversation checkouts, such as a Rust target folder. Cleaning removes it from checkouts whose conversation has nothing running; the next build makes it again, and the checkout and its work stay."
+            },
+            "references": {
+                "label": "Reference clones",
+                "reason": "Outside codebases cloned into refs to study. Cleaning drops old file versions from their git history; git downloads one again when something reads it. Current files and every commit stay."
             }
         },
         "diskMap": {

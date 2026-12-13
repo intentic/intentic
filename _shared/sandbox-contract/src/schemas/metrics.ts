@@ -207,8 +207,10 @@ export const STORAGE_CLEANABILITY = {
     indexes: "none",
     // Installed extensions and their scratch.
     extensions: "none",
-    // The sandbox's own Docker: images, containers, volumes.
-    docker: "none",
+    // The sandbox's own Docker: images, containers, volumes and build cache. Cleaning prunes what no container uses
+    // (images and stopped containers a day old, every unused volume with what it holds, unused build cache), as
+    // docker's own prunes decide; an image comes back only by pulling or building it again.
+    docker: "confirm",
     // Settings, credentials, sign-ins and the ledgers of what was spent and done.
     state: "none",
     // Anything no part of the sandbox claims.
@@ -238,6 +240,10 @@ export const STORAGE_CLEANABILITY = {
     packageStores: "safe",
     // Build tools' output caches.
     buildCaches: "safe",
+    // Outside codebases cloned onto the reference shelf (`/work/refs`) to study. Cleaning drops the file contents of
+    // their past commits, which git fetches again from where the clone came from the moment something reads them; every
+    // commit, the current files and a clone holding commits its remote lacks stay whole.
+    references: "safe",
     // What builds left inside conversation checkouts (a Rust `target/`, Gradle and Flutter output): only checkouts whose
     // conversation has nothing running are cleaned, and their next build makes it again. The checkout itself stays.
     buildOutputs: "safe",
@@ -246,7 +252,7 @@ export type StorageCategoryId = keyof typeof STORAGE_CLEANABILITY;
 export const StorageCategoryIdSchema = z.enum(Object.keys(STORAGE_CLEANABILITY) as StorageCategoryId[]);
 
 export const StorageItemSchema = z.object({
-    path: z.string().describe("Where it is, as an absolute path inside the sandbox."),
+    path: z.string().describe("Where it is, as an absolute path inside the sandbox; for Docker, the image, volume or build cache it names."),
     bytes: z.number().describe("Its size in bytes."),
 });
 export type StorageItem = z.infer<typeof StorageItemSchema>;
@@ -260,7 +266,7 @@ export const StorageCategoryUsageSchema = z.object({
         .number()
         .optional()
         .describe(
-            "What cleaning it would free right now: only what is old enough and not in use. Absent where nothing here may be cleaned, and for a package store, whose own tool decides what no project needs.",
+            "What cleaning it would free right now: only what is old enough and not in use. Absent where nothing here may be cleaned, and for a package store, whose own tool decides what no project needs. For the reference shelf, the most it could: the git data of clones not yet compacted, of which the current files' contents stay.",
         ),
     items: z.array(StorageItemSchema).describe("Its biggest parts, largest first, at most eight."),
 });

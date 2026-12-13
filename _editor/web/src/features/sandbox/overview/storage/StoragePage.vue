@@ -90,8 +90,11 @@ const confirm = async (): Promise<void> => {
                         <span>{{ diskGroupLabel(groupOf(usage)) }}</span>
                         <span aria-hidden="true">·</span>
                         <span class="tabular-nums">{{ t(`sandbox.storagePage.share`, { percent: formatPercent(shareOfCounted(usage.bytes, scan)) }) }}</span>
-                        <span aria-hidden="true">·</span>
-                        <span class="tabular-nums">{{ t(`sandbox.storagePage.files`, { count: formatCount(usage.files) }, usage.files) }}</span>
+                        <!-- Docker's engine names images and volumes, not files: it counts none. -->
+                        <template v-if="usage.files > 0">
+                            <span aria-hidden="true">·</span>
+                            <span class="tabular-nums">{{ t(`sandbox.storagePage.files`, { count: formatCount(usage.files) }, usage.files) }}</span>
+                        </template>
                     </p>
                 </div>
                 <span v-if="usage" class="shrink-0 text-lg tabular-nums text-content">{{ formatBytes(usage.bytes) }}</span>

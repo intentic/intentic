@@ -27,8 +27,10 @@ describe(`groupOf`, () => {
         expect(groupOf(usage({ id: `trash` }))).toBe(`free`);
         expect(groupOf(usage({ id: `workspace` }))).toBe(`yours`);
         expect(groupOf(usage({ id: `checkouts` }))).toBe(`yours`);
+        expect(groupOf(usage({ id: `docker` }))).toBe(`free`);
+        expect(groupOf(usage({ id: `references` }))).toBe(`free`);
         expect(groupOf(usage({ id: `engines` }))).toBe(`own`);
-        expect(groupOf(usage({ id: `docker` }))).toBe(`own`);
+        expect(groupOf(usage({ id: `indexes` }))).toBe(`own`);
     });
 });
 

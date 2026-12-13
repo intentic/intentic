@@ -71,6 +71,7 @@ import { createShareRoutes } from "./share/share.routes.js";
 import { createSkillsRoutes } from "./settings/skills.routes.js";
 import { createAreasRoutes } from "./areas/areas.routes.js";
 import { createStorageRoutes } from "./system/resources/storage/storage.routes.js";
+import { createDockerStorage } from "./capabilities/handlers/docker-storage.js";
 import { type BuildOutputReaper, createBuildOutputReaper } from "./conversations/registry/build-output-sweep/build-output-reaper.js";
 import { CheckoutBusy, releaseCheckout } from "./conversations/registry/archive.js";
 import { checkoutStanding } from "./conversations/registry/checkout-standing.js";
@@ -155,7 +156,13 @@ const storageCheckouts = (services: Services, reaper: BuildOutputReaper): Checko
 // One reaper for both, made once per router.
 const storageRoutes = (services: Services) => {
     const reaper = storageReaper(services);
-    return createStorageRoutes(services, (storeDir) => pruneStore(storeDir, services.logger), storageBuildOutputs(reaper), storageCheckouts(services, reaper));
+    return createStorageRoutes(
+        services,
+        (storeDir) => pruneStore(storeDir, services.logger),
+        storageBuildOutputs(reaper),
+        storageCheckouts(services, reaper),
+        createDockerStorage({ processes: services.processes, logger: services.logger }),
+    );
 };
 
 // What reaches into the owner's computers: a network disk through one (netdisk/), a person's remote screen and

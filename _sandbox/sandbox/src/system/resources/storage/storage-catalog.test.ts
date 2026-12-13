@@ -80,10 +80,24 @@ describe("classifyStoragePath", () => {
         expect(removalOf("toolCaches")).toEqual({ unit: "entry", keepRecentMs: 24 * 60 * 60 * 1000 });
     });
 
+    test("the reference shelf is its own category, one item per clone, compacted rather than removed", () => {
+        expect(classifyStoragePath("workspace", "refs/ZCode/.git/objects/pack/pack-1.pack")).toEqual({
+            category: "references",
+            item: "refs/ZCode",
+            unit: false,
+            settled: true,
+        });
+        expect(classifyStoragePath("workspace", "refs/ZCode")).toMatchObject({ category: "references", item: "refs/ZCode", unit: true });
+        // Only the top-level shelf: a repository's own `refs` folder is the owner's work.
+        expect(classifyStoragePath("workspace", "shop/refs/notes.md").category).toBe("workspace");
+        expect(removalOf("references")).toEqual({ unit: "compact", keepRecentMs: 24 * 60 * 60 * 1000 });
+        expect(removalOf("docker")).toEqual({ unit: "engine" });
+    });
+
     test("what no rule names falls to the workspace, the history's declared state, or nobody", () => {
-        expect(classifyStoragePath("workspace", "refs/ZCode/package.json")).toEqual({
+        expect(classifyStoragePath("workspace", "shop/package.json")).toEqual({
             category: "workspace",
-            item: "refs",
+            item: "shop",
             unit: false,
             settled: true,
         });

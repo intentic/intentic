@@ -10788,7 +10788,8 @@
             },
             "docker": {
                 "label": "Docker",
-                "reason": "Images, conteneurs et volumes du Docker propre au sandbox. Lancer docker system prune dans un terminal supprime ce que rien n'utilise."
+                "reason": "Images, conteneurs, volumes et cache de build du Docker propre au sandbox.",
+                "warning": "Supprime les images et les conteneurs arrêtés de plus d'un jour, chaque volume qu'aucun conteneur n'utilise avec tout son contenu, et le cache de build inutilisé. Une image est retéléchargée ou reconstruite quand elle sert de nouveau."
             },
             "state": {
                 "label": "Paramètres et registres",
@@ -10857,6 +10858,10 @@
             "buildOutputs": {
                 "label": "Sorties de build dans les checkouts",
                 "reason": "Ce que les builds ont laissé dans les checkouts des conversations, comme un dossier target de Rust. Le nettoyage le retire des checkouts dont la conversation n'exécute rien ; le prochain build le recrée, et le checkout et son travail restent."
+            },
+            "references": {
+                "label": "Clones de référence",
+                "reason": "Code externe cloné dans refs pour l'étudier. Le nettoyage retire les anciennes versions des fichiers de leur historique git ; git en retélécharge une dès que quelque chose la lit. Les fichiers actuels et tous les commits restent."
             }
         },
         "diskMap": {

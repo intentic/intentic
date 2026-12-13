@@ -17,13 +17,14 @@ import type { StorageReport } from "@intentic/sandbox-contract/schemas/metrics";
 export type StorageRoutesDeps = Pick<Services, "config" | "workspace" | "logger">;
 
 // The `system.*storage*` procedures, merged into `system` by router.ts, which also hands down `prune` (the workspace
-// janitor's), the checkouts' build-output reaper and the per-conversation presses from above both subsystems. One
-// DiskStorage per router, so every caller shares one scan and one clean.
+// janitor's), the checkouts' build-output reaper, the per-conversation presses and the agents' Docker from above the
+// subsystems. One DiskStorage per router, so every caller shares one scan and one clean.
 export const createStorageRoutes = (
     services: StorageRoutesDeps,
     prune: (storeDir: string) => Promise<boolean>,
     buildOutputs?: DiskStorageOptions["buildOutputs"],
     checkouts?: CheckoutActions,
+    docker?: DiskStorageOptions["docker"],
 ) => {
     const i = implement(systemContract).$context<OrpcContext>();
     const options: DiskStorageOptions = {
@@ -33,7 +34,8 @@ export const createStorageRoutes = (
         programs: () => readRunningPrograms(),
         prune,
     };
-    const storage = createDiskStorage(buildOutputs === undefined ? options : { ...options, buildOutputs });
+    const engine = docker === undefined ? options : { ...options, docker };
+    const storage = createDiskStorage(buildOutputs === undefined ? engine : { ...engine, buildOutputs });
     const warnings = async () => {
         const historyDisk = await readHistorySpace(services.config.historyRoot)
             .then((space) => {

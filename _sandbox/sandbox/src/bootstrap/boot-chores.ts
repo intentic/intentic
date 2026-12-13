@@ -2,6 +2,7 @@ import { join } from "node:path";
 import { missingRunnerCapabilities } from "@intentic/sandbox-contract/protocol/doors/runner-protocol";
 import { panelKeyOf } from "@intentic/sandbox-contract/session-names";
 import { dockerPruneChore, pruneRunnerDocker } from "../capabilities/handlers/docker-prune.js";
+import { createDockerStorage } from "../capabilities/handlers/docker-storage.js";
 import { parkedRefRetentionChore } from "../conversations/land/parked-ref-retention.js";
 import { quietOfSettings, runnerCheckoutByAge, sweepAgedAgents, sweepHeldCheckouts, sweepQuietCheckouts } from "../conversations/registry/archive.js";
 import { cargoWarmRoot, retireAllWarmSnapshots } from "../conversations/worktrees/cargo-warm.js";
@@ -21,6 +22,7 @@ import { logsRoot, pruneLogFiles } from "../logs/log-files.js";
 import { type Chore, DAY_MS, HOUR_MS, startChoreClock } from "../system/chore-clock.js";
 import { trashSweepChore } from "../system/resources/storage/trash-sweep.js";
 import { packageStoresChore } from "../system/resources/storage/package-stores-chore.js";
+import { referenceClonesChore, referenceClonesRelief } from "../system/resources/storage/reference-shelf/reference-clones.js";
 import { busySessions, coldSessionsChore, type ColdSessionsDeps, sweepColdSessions } from "../sessions/cold-sessions.js";
 import { sharedClaudeStore } from "../sessions/session-store.js";
 import { listedSessionIds } from "../sessions/sessions.js";
@@ -231,6 +233,8 @@ const choresOf = (phase: BootPhase): Chore[] => {
                       prune: (storeDir) => pruneStore(storeDir, logger),
                       logger,
                   }),
+                  // Full clones on the reference shelf turned blobless, as the skill asks them to be cloned.
+                  referenceClonesChore({ roots: () => resolveStorageRoots(services.workspace.root, config.historyRoot), logger }),
                   // Claude sessions nobody touched in a week, compressed in place; every reader thaws one first.
                   coldSessionsChore(coldSessionsDepsOf(phase)),
                   orphanCheckoutsChore({
@@ -339,7 +343,8 @@ const regenerableReliefs = ({ config, services }: BootPhase): PressureRelief[] =
 // (system/resources/storage/disk-pressure.ts). The volume as readHistorySpace reads it: on a runner whose host keeps a
 // reserve, without the Windows drive's cap, since that drive is the host's to keep (disk-room.ts driveKeptByHost).
 const startDiskPressure = (phase: BootPhase): (() => void) => {
-    const { config, logger, services } = phase;
+    const { config, logger, role, services } = phase;
+    const roots = () => resolveStorageRoots(services.workspace.root, config.historyRoot);
     const read = () => readHistorySpace(config.historyRoot);
     return startDiskPressureWatch({
         read,
@@ -350,7 +355,10 @@ const startDiskPressure = (phase: BootPhase): (() => void) => {
             // regenerable build caches or old artifacts, starting with the child that has been idle longest.
             idleChildCheckoutsRelief(services),
             ...regenerableReliefs(phase),
-            leftoversRelief({ roots: () => resolveStorageRoots(services.workspace.root, config.historyRoot), historyRoot: config.historyRoot, now: Date.now }),
+            // What git and docker make again by themselves, before any file an agent left is deleted.
+            referenceClonesRelief({ roots, logger }),
+            ...(role.container ? [createDockerStorage({ processes: services.processes, logger }).relief(config.historyRoot)] : []),
+            leftoversRelief({ roots, historyRoot: config.historyRoot, now: Date.now }),
         ],
         lastScan: () => readLastStorageScan(config.historyRoot),
         tell: async (level, state) => {

@@ -9867,6 +9867,10 @@
                 "label": "Wyniki budowania w checkoutach",
                 "reason": "To, co buildy zostawiły w checkoutach rozmów, na przykład folder target Rusta. Czyszczenie usuwa je z checkoutów rozmów, w których nic teraz nie działa; następny build utworzy je ponownie, a checkout i jego praca zostają."
             },
+            "references": {
+                "label": "Klony referencyjne",
+                "reason": "Zewnętrzny kod sklonowany do refs, żeby go przestudiować. Czyszczenie usuwa stare wersje plików z ich historii gita; git pobierze wersję ponownie, gdy coś ją odczyta. Bieżące pliki i wszystkie commity zostają."
+            },
             "checkouts": {
                 "label": "Checkouty rozmów",
                 "reason": "Własna kopia repozytoriów każdej otwartej rozmowy, z zależnościami, które zainstalowała. Zarchiwizowanie zakończonej rozmowy zwalnia jej kopię."
@@ -9877,7 +9881,8 @@
             },
             "docker": {
                 "label": "Docker",
-                "reason": "Obrazy, kontenery i woluminy własnego Dockera sandboxa. Polecenie docker system prune w terminalu usuwa to, czego nic nie używa."
+                "reason": "Obrazy, kontenery, woluminy i cache budowania własnego Dockera sandboxa.",
+                "warning": "Usuwa obrazy i zatrzymane kontenery starsze niż doba, każdy wolumin, którego nie używa żaden kontener, razem z zawartością, oraz nieużywany cache budowania. Obraz zostanie pobrany lub zbudowany ponownie, gdy będzie potrzebny."
             },
             "engines": {
                 "label": "Silniki agentów",
