@@ -863,6 +863,53 @@ describe("the free-trial key pool", () => {
         }
     });
 
+    it("cools a rung that keeps hanging for longer each time, and forgets that once it answers", async () => {
+        jest.useFakeTimers();
+        try {
+            let clock = 1_000;
+            let hangs = true;
+            const attempts: string[] = [];
+            const fetchFn = jest.fn((_url: string | URL | Request, init?: RequestInit) => {
+                const model = (JSON.parse(String(init?.body)) as { model: string }).model;
+                attempts.push(model);
+                return model === `flash` && hangs
+                    ? new Promise<Response>(() => {})
+                    : Promise.resolve(new Response(`{"choices":[1]}`, { status: 200 }));
+            });
+            const pool = createTrialPool(baseConfig, fetchFn as unknown as typeof fetch, () => clock);
+            const send = async (): Promise<readonly string[]> => {
+                attempts.length = 0;
+                const pending = pool.call(`/chat/completions`, { method: `POST`, models: [`flash`, `lite`], body: (model) => JSON.stringify({ model }) });
+                await advanceTimersByTimeAsync(0);
+                if (attempts[0] === `flash` && hangs) {
+                    clock += 20_000;
+                    await advanceTimersByTimeAsync(20_000);
+                }
+                await pending;
+                return [...attempts];
+            };
+            const minutes = (count: number): number => count * 60_000 + 1;
+
+            expect(await send()).toEqual([`flash`, `lite`]);
+            clock += minutes(5);
+            // Past the first cooldown the rung is asked again, and hangs again.
+            expect(await send()).toEqual([`flash`, `lite`]);
+            clock += minutes(5);
+            // A second hang in a row doubles the wait: the next person isn't the one who pays 20 s to rediscover it.
+            expect(await send()).toEqual([`lite`]);
+            clock += minutes(5);
+            hangs = false;
+            expect(await send()).toEqual([`flash`]);
+            hangs = true;
+            expect(await send()).toEqual([`flash`, `lite`]);
+            clock += minutes(5);
+            // The answer in between reset it: one hang cools for the base five minutes again.
+            expect(await send()).toEqual([`flash`, `lite`]);
+        } finally {
+            jest.useRealTimers();
+        }
+    });
+
     it("tries a cooling rung again rather than refusing when no rung is left", async () => {
         jest.useFakeTimers();
         try {

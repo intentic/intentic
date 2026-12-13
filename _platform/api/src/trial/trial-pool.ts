@@ -83,8 +83,35 @@ const QUOTA_QUARANTINE_MS = 30_000;
 const FAILURE_QUARANTINE_MS = 10_000;
 // A timeout, unlike a refusal, is evidence about the model itself, not the key: it hangs identically everywhere, so the
 // first one cools the whole model instead of being rediscovered per credential. A demotion, not a verdict; one answer
-// restores it.
+// restores it. Each hang in a row doubles the wait, up to a day: a trial gets a few new people a day, so a flat five
+// minutes made nearly every one of them pay the 20 s timeout to rediscover a rung that had hung for weeks
+// (gemini-flash-latest, 2026-12).
 const MODEL_COOLDOWN_MS = 5 * 60_000;
+const MODEL_COOLDOWN_MAX_MS = 24 * 60 * 60_000;
+
+// Rungs that answered nothing, by model: `until` when each may be asked again, and how many hangs in a row it has had,
+// kept past the cooldown's end so the next hang waits longer. Separate from key quarantine, since only this is inferred
+// from silence.
+const modelCooling = () => {
+    const until = new Map<string, number>();
+    const hangs = new Map<string, number>();
+    return {
+        until,
+        hung: (model: string | undefined, at: number): void => {
+            if (model !== undefined) {
+                const inARow = (hangs.get(model) ?? 0) + 1;
+                hangs.set(model, inARow);
+                until.set(model, at + Math.min(MODEL_COOLDOWN_MS * 2 ** (inARow - 1), MODEL_COOLDOWN_MAX_MS));
+            }
+        },
+        answered: (model: string | undefined): void => {
+            if (model !== undefined) {
+                until.delete(model);
+                hangs.delete(model);
+            }
+        },
+    };
+};
 
 const quarantineMs = (response: Response, now: number): number | undefined => {
     if (response.status === 401 || response.status === 403) {
@@ -151,8 +178,7 @@ export const createTrialPool = (config: Config, fetchFn: Fetcher, now: () => num
     const keys = trialKeys(config);
     const quarantine = new Map<string, number>();
     const retryingQuota = new Set<string>();
-    // Rungs that answered nothing, by model; separate from quarantine, since only this is inferred from silence.
-    const cooling = new Map<string, number>();
+    const cooling = modelCooling();
     let cursor = 0;
     let service: { health: TrialHealth; retryAt?: number } = { health: `unknown` };
 
@@ -170,13 +196,13 @@ export const createTrialPool = (config: Config, fetchFn: Fetcher, now: () => num
     const keyReady = (pair: string, at: number): boolean => (quarantine.get(pair) ?? 0) <= at && !retryingQuota.has(pair);
 
     // A rung still cooling is skipped entirely: no key on it is worth the wait.
-    const servable = (model: string | undefined, at: number): boolean => model === undefined || (cooling.get(model) ?? 0) <= at;
+    const servable = (model: string | undefined, at: number): boolean => model === undefined || (cooling.until.get(model) ?? 0) <= at;
 
     // Expired quarantine/cooldown entries are deleted here, where every reader (health, retry, status) passes: leaving
     // them would turn one past refusal into a "degraded" reading nothing but a restart clears.
     const liveRetries = (at: number): readonly number[] => {
         const times: number[] = [];
-        for (const sidelines of [quarantine, cooling]) {
+        for (const sidelines of [quarantine, cooling.until]) {
             for (const [entry, retry] of sidelines) {
                 if (retry <= at) {
                     sidelines.delete(entry);
@@ -217,9 +243,7 @@ export const createTrialPool = (config: Config, fetchFn: Fetcher, now: () => num
             const at = now();
             if (response === undefined) {
                 quarantine.set(pair, at + FAILURE_QUARANTINE_MS);
-                if (model !== undefined) {
-                    cooling.set(model, at + MODEL_COOLDOWN_MS);
-                }
+                cooling.hung(model, at);
                 return `silent`;
             }
             await last?.body?.cancel().catch(() => undefined);
@@ -227,9 +251,7 @@ export const createTrialPool = (config: Config, fetchFn: Fetcher, now: () => num
             lastModel = model;
             if (!poolRefused(response.status)) {
                 quarantine.delete(pair);
-                if (model !== undefined) {
-                    cooling.delete(model);
-                }
+                cooling.answered(model);
                 return `answered`;
             }
             const retryAt = at + (quarantineMs(response, at) ?? FAILURE_QUARANTINE_MS);
