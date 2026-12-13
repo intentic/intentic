@@ -85,3 +85,12 @@ test("a check that fails is logged, never thrown into the answered turn", async 
     await expect(checkAnswered(failing, "claude", "acct", "opus", ASKED_AT)).resolves.toBeUndefined();
     expect(written).toEqual([expect.stringContaining("answered-turn check")]);
 });
+
+// 2026-12-13: a turn that answered on a plan read spent, with paid credits behind it, may have been billed to those
+// credits. That is no proof the plan has room, so the reading stands spent and the credits stay the owner's to spend.
+test("an answer on a spent plan that holds paid credits contradicts nothing", async () => {
+    const credited = harness({ acct: { ...reading([spentFor(["claude"])]), paidCredits: true } });
+    await checkAnswered(credited.deps, "claude", "acct", "claude-opus-4-6-thinking", ASKED_AT);
+    expect(credited.contradicted).toEqual([]);
+    expect(credited.refreshes).toEqual([]);
+});

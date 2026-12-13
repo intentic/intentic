@@ -240,40 +240,48 @@ const appendCodexAdditional = (windows: UsageWindow[], value: unknown, measuredA
     }
 };
 
-/* WHETHER CREDITS CARRY THE PLAN PAST ITS ALLOWANCE. A ChatGPT workspace holding credits keeps serving once its plan
-   pool reads 100% and `limit_reached`: the turn is billed to the credits until they or the workspace's spend cap run
-   out. Read as spent, the pool sent every Codex turn to "out of allowance, schedule it" while those turns ran on a Team
-   account doing exactly that (2026-12-13: five-hour pool 100%, `allowed: false`, `credits.has_credits: true`,
-   `rate_limit_reached_type: null`). Such a pool is filed `rounded` (UsageWindow.rounded): at the line, not proven
-   spent, ranked after every account with plan room left so credits are spent last, and proven empty only by a
-   refusal. An overage or spend cap already reached leaves the pool to speak for itself. */
+/* WHETHER PAID CREDITS STAND BEHIND THE PLAN. A ChatGPT workspace holding credits keeps serving once its plan pool reads
+   100% and `limit_reached`: the turn is billed to the credits. That is money, not allowance, and spending it is the
+   owner's choice (as with Claude's extra usage and Antigravity's credits): the pool stays spent, and the reading says
+   `paidCredits` so an answered turn past it is not taken for proof of room (contradictions.ts). Until 2026-12-13 those
+   answers did exactly that, reopening a Team account every few minutes and billing its turns to the credits unasked.
+   An overage or spend cap already reached means nothing more can be billed. Snake case off the usage endpoint, camel
+   case off the app-server's snapshot. */
 // Each flag read alone: a field of another shape is a flag not raised, never a reason to drop the rest.
 const flag = z.boolean().optional().catch(undefined);
 const CodexCreditsSchema = z.looseObject({
-    credits: z.looseObject({ has_credits: flag, unlimited: flag, overage_limit_reached: flag }).nullish().catch(undefined),
+    credits: z
+        .looseObject({ has_credits: flag, hasCredits: flag, unlimited: flag, overage_limit_reached: flag })
+        .nullish()
+        .catch(undefined),
     spend_control: z.looseObject({ reached: flag }).nullish().catch(undefined),
 });
 
-const creditsCarryPastLimit = (payload: z.infer<typeof CodexCreditsSchema>): boolean => {
-    const funded = payload.credits?.has_credits === true || payload.credits?.unlimited === true;
-    const capped = payload.credits?.overage_limit_reached === true || payload.spend_control?.reached === true;
+const holdsPaidCredits = (payload: unknown): boolean => {
+    const read = CodexCreditsSchema.safeParse(payload);
+    if (!read.success) {
+        return false;
+    }
+    const { credits, spend_control: spendControl } = read.data;
+    const funded = credits?.has_credits === true || credits?.hasCredits === true || credits?.unlimited === true;
+    const capped = credits?.overage_limit_reached === true || spendControl?.reached === true;
     return funded && !capped;
 };
+
+const withCredits = (windows: UsageWindow[], measuredAt: number, payload: unknown): AccountUsage =>
+    holdsPaidCredits(payload) ? { windows, measuredAt, paidCredits: true } : { windows, measuredAt };
 
 export const codexUsageFromPayload = (payload: unknown, measuredAt: number = Date.now()): AccountUsage | undefined => {
     const body = asRecord(payload);
     if (body === undefined) {
         return undefined;
     }
-    const plan: UsageWindow[] = [];
-    appendCodexLimit(plan, body[`rate_limit`] ?? body[`rateLimit`], measuredAt, undefined, "codex", "all");
-    const credits = CodexCreditsSchema.safeParse(body);
-    const carried = credits.success && creditsCarryPastLimit(credits.data);
-    const windows: UsageWindow[] = carried ? plan.map((window) => ({ ...window, rounded: true })) : plan;
+    const windows: UsageWindow[] = [];
+    appendCodexLimit(windows, body[`rate_limit`] ?? body[`rateLimit`], measuredAt, undefined, "codex", "all");
     appendCodexModelUsage(windows, body[`model_usage`] ?? body[`modelUsage`]);
     appendCodexLimit(windows, body[`code_review_rate_limit`] ?? body[`codeReviewRateLimit`], measuredAt, "Code review", "code-review", "none");
     appendCodexAdditional(windows, body[`additional_rate_limits`] ?? body[`additionalRateLimits`], measuredAt);
-    return windows.length === 0 ? undefined : { windows, measuredAt };
+    return windows.length === 0 ? undefined : withCredits(windows, measuredAt, body);
 };
 
 // Maps the app-server's `account/rateLimits/updated` snapshot (camelCase, minutes) onto the same windows a pulled
@@ -295,7 +303,7 @@ export const codexUsageFromRateLimits = (payload: unknown, measuredAt: number = 
         const resetsAt = resetSeconds(reading[`resetsAt`] ?? reading[`resets_at`], undefined, measuredAt);
         windows.push({ kind, utilization: clampPercent(used), ...(resetsAt === undefined ? {} : { resetsAt }), ...statedPeriod(minutes, 60), gates: "all" });
     }
-    return windows.length === 0 ? undefined : { windows, measuredAt };
+    return windows.length === 0 ? undefined : withCredits(windows, measuredAt, snapshot);
 };
 
 export const geminiUsageFromPayload = (payload: unknown, measuredAt: number = Date.now()): AccountUsage | undefined => {

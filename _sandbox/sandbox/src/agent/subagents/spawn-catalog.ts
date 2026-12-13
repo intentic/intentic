@@ -69,6 +69,9 @@ export interface SpawnableProvider {
     readonly spentModels?: readonly { readonly id: string; readonly label: string; readonly reopensAt?: number }[];
     // Epoch seconds when the soonest one reopens, where the provider said; meaningful only with `spent > 0`.
     readonly reopensAt?: number;
+    // Accounts past their plan that hold paid credits (AccountUsage.paidCredits), by name: said beside a spent model, so
+    // the owner knows the credits are there and that nothing here spends them unasked. Absent when none does.
+    readonly paidCredits?: readonly string[];
     // The loops a spawn may name as its harness, the default first; absent or one long means there is no choice.
     readonly loops?: readonly AgentLoop[];
     // This sandbox's agents running on the provider right now, by model; absent when none is. What a fan-out adds to.
@@ -178,6 +181,9 @@ const spendable = (
             return { id: row.model.id, label: row.model.label, ...(headroom === undefined ? {} : { headroom }) };
         });
     const reopensAt = soonest(out.map((row) => row.capacity.reopensAt));
+    const credited = [
+        ...new Set(out.flatMap((row) => judge.accounts(row.ref).flatMap(({ facts }) => (facts.usage?.paidCredits === true ? [facts.label ?? facts.account] : [])))),
+    ];
     return {
         id: provider,
         label: PROVIDERS.find((row) => row.value === provider)?.label ?? provider,
@@ -186,6 +192,7 @@ const spendable = (
         // What was left out, by name: a spawn onto one of them is refused naming it, not merely counted (children.ts).
         spentModels: out.map((row) => ({ id: row.model.id, label: row.model.label, ...opt("reopensAt", row.capacity.reopensAt) })),
         ...(reopensAt === undefined ? {} : { reopensAt }),
+        ...(credited.length === 0 ? {} : { paidCredits: credited }),
         loops: loopsOf(provider),
         ...opt("running", load.running),
     };
@@ -352,6 +359,12 @@ const runOutText = (runOut: RunOut | undefined, now: number): string => {
     return `; last ran out ${agoWords(runOut.at, now)}${into}${under}`;
 };
 
+// Paid credits are never a fallback: the owner decides to spend them, so a spent plan only says they are there.
+const creditsText = (accounts: readonly string[] | undefined): string =>
+    accounts === undefined || accounts.length === 0
+        ? ``
+        : ` (${accounts.join(`, `)} ${accounts.length === 1 ? `holds` : `hold`} paid credits past the plan; they are not spent unless the owner chooses to)`;
+
 // A run-out heard rather than met: no agent of this sandbox spent it, so it is said apart from the rate above.
 const heardText = (at: number | undefined, now: number): string => (at === undefined ? `` : `; ran out in another sandbox on the same account ${agoWords(at, now)}`);
 
@@ -360,10 +373,10 @@ const providerText = (provider: SpawnableProvider, now: number, named: number): 
     if (provider.models.length === 0) {
         const renews = provider.reopensAt === undefined ? `` : `, renews ${inWords(provider.reopensAt, now)}`;
         // Two different silences: nothing left to spend, versus nothing to list at all.
-        const reason = provider.spent > 0 ? `every model is out of allowance${renews}` : `no models published`;
+        const reason = provider.spent > 0 ? `every model is out of allowance${renews}${creditsText(provider.paidCredits)}` : `no models published`;
         return `${provider.id}: ${reason}${load}`;
     }
-    const held = provider.spent === 0 ? `` : ` — ${provider.spent} more out of allowance`;
+    const held = provider.spent === 0 ? `` : ` — ${provider.spent} more out of allowance${creditsText(provider.paidCredits)}`;
     return `${provider.id}: ${modelsText(provider.models, now, named)}${held}${load}${loopsText(provider.loops)}`;
 };
 
@@ -446,7 +459,7 @@ export const spawnBlocked = (
         .map((provider) => provider.id)
         .join(`, `);
     const others = elsewhere === `` ? `` : ` Other providers with room: ${elsewhere}.`;
-    return `${asked.provider}/${asked.model} is out of allowance${renews}: the records say every connected ${asked.provider} account is at its cap for this model, so a subagent on it would be refused before doing any work.${room}${others}`;
+    return `${asked.provider}/${asked.model} is out of allowance${renews}: the records say every connected ${asked.provider} account is at its cap for this model, so a subagent on it would be refused before doing any work${creditsText(row.paidCredits)}.${room}${others}`;
 };
 
 // THE EFFORT A CHILD RUNS AT WHEN NEITHER ITS SPAWN NOR ITS PARENT'S TURN NAMES ONE: extra-high, where its model offers

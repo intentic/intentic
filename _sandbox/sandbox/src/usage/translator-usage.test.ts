@@ -103,9 +103,9 @@ test("files a model the plan will not serve as its own spent pool, gating that m
     });
 });
 
-// A Team workspace with credits keeps serving past its plan pool (2026-12-13: read spent, so every Codex turn was told
-// to wait, while the turns ran billed to credits). The pool is at the line, never proven spent, until a cap is hit.
-describe("a ChatGPT plan whose credits carry it past its allowance", () => {
+// Paid credits are never allowance (2026-12-13: an earlier reading filed a spent Team pool as open because credits stood
+// behind it, so turns rolled onto paid credits unasked). The plan reads spent as it is; the credits are said apart.
+describe("a spent ChatGPT plan with paid credits behind it", () => {
     const measuredAt = 1_800_000_000_000;
     const spentTeam = (extra: Record<string, unknown>) => ({
         plan_type: "team",
@@ -121,16 +121,24 @@ describe("a ChatGPT plan whose credits carry it past its allowance", () => {
     });
     const plan = (usage: ReturnType<typeof codexUsageFromPayload>) => usage?.windows.map((window) => [window.kind, window.utilization, window.rounded]);
 
-    it("files the plan pools at the line, leaving the named features as they read", () => {
-        expect(plan(codexUsageFromPayload(spentTeam({ credits: { has_credits: true, unlimited: false, overage_limit_reached: false }, spend_control: { reached: false } }), measuredAt))).toEqual([
-            ["five_hour", 100, true],
-            ["seven_day", 16, true],
+    it("keeps the plan spent and marks the credits apart", () => {
+        const usage = codexUsageFromPayload(spentTeam({ credits: { has_credits: true, unlimited: false, overage_limit_reached: false }, spend_control: { reached: false } }), measuredAt);
+        expect(plan(usage)).toEqual([
+            ["five_hour", 100, undefined],
+            ["seven_day", 16, undefined],
             ["code-review:five_hour", 100, undefined],
         ]);
+        expect(usage?.paidCredits).toBe(true);
     });
 
     it("reads an unlimited workspace the same way", () => {
-        expect(plan(codexUsageFromPayload(spentTeam({ credits: { has_credits: false, unlimited: true } }), measuredAt))?.[0]).toEqual(["five_hour", 100, true]);
+        expect(codexUsageFromPayload(spentTeam({ credits: { has_credits: false, unlimited: true } }), measuredAt)?.paidCredits).toBe(true);
+    });
+
+    it("reads the app-server snapshot's credits too", () => {
+        const usage = codexUsageFromRateLimits({ primary: { usedPercent: 100, windowDurationMins: 300 }, credits: { hasCredits: true, unlimited: false } }, measuredAt);
+        expect(usage?.windows[0]?.utilization).toBe(100);
+        expect(usage?.paidCredits).toBe(true);
     });
 
     it.each([
@@ -139,8 +147,10 @@ describe("a ChatGPT plan whose credits carry it past its allowance", () => {
         ["the workspace's spend cap reached", { credits: { has_credits: true }, spend_control: { reached: true } }],
         ["no credits block at all", {}],
         ["a credits block of another shape", { credits: "plenty" }],
-    ])("leaves the plan spent with %s", (_, extra) => {
-        expect(plan(codexUsageFromPayload(spentTeam(extra), measuredAt))?.[0]).toEqual(["five_hour", 100, undefined]);
+    ])("says no credits with %s", (_, extra) => {
+        const usage = codexUsageFromPayload(spentTeam(extra), measuredAt);
+        expect(plan(usage)?.[0]).toEqual(["five_hour", 100, undefined]);
+        expect(usage?.paidCredits).toBeUndefined();
     });
 });
 

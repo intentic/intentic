@@ -726,6 +726,15 @@ test("a reading contradicted by an answered turn holds that model's full pools a
     expect(readingHeadroom(other, { id: "gemini-3.8-flash-high" })).toEqual({ kind: "spent", reopensAt: 9_000 });
 });
 
+// 2026-12-13: a turn answered on a spent plan with paid credits behind it may have been billed to them, and credits are
+// the owner's to spend, never room: the pool stays spent.
+test("a contradiction on a reading that holds paid credits leaves the full pool spent", () => {
+    const full = usage(window({ kind: "five_hour", utilization: 100, resetsAt: 9_000 }));
+    const credited: AccountUsage = { ...full, contradicted: { at: 1, model: "gpt-5.5" }, paidCredits: true };
+    expect(readingHeadroom(credited, { id: "gpt-5.5" })).toEqual({ kind: "spent", reopensAt: 9_000 });
+    expect(readingHeadroom({ ...full, paidCredits: true })).toEqual({ kind: "spent", reopensAt: 9_000 });
+});
+
 // 2026-12-03: the contradiction outranked every refusal laid on the reading, a newer one too, so an account refused after
 // a turn went through on it read at the line, ready to be tried, until a new reading landed: each turn placed on it was
 // refused again. The provider's refusal since is its newer word on the pool, and proves it empty (pinnedFull).

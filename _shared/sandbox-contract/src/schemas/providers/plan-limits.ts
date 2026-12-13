@@ -43,7 +43,7 @@ export const UsageWindowSchema = z.object({
         .boolean()
         .optional()
         .describe(
-            "A reading of 100 here does not prove the pool empty: the provider rounds this figure to a whole percent (Anthropic does), so 100 may be 99.5, or the plan carries turns past it (a ChatGPT workspace's credits). Such a pool reads as at the line, not spent: only the provider's refusal proves it empty.",
+            "The provider rounds this figure to a whole percent (Anthropic does), so a reading of 100 may be 99.5 and the pool can still serve. Such a pool reads as at the line, not spent: only the provider's refusal proves it empty.",
         ),
     lapsedAt: z
         .number()
@@ -95,11 +95,11 @@ export const AccountUsageSchema = z.object({
         .describe(
             "A turn on `model` was answered after this reading said every pool it spends was empty, so the reading is wrong about that model: those pools read as at the line, not spent, until a new reading replaces this one.",
         ),
+    paidCredits: z.boolean().optional().describe("Paid credits behind a spent plan (ChatGPT): never room; spent only if the owner chooses."),
 });
 export type AccountUsage = z.infer<typeof AccountUsageSchema>;
-// Who has to act for a blocked account, which is the only thing a surface chooses its instruction by: the reason is the
-// words for a person, never a key. `plan` is nobody here: the account's plan does not include the model asked about, so
-// another model runs on it, or another account runs this model.
+// Who has to act for a blocked account, the only thing a surface picks its instruction by (the reason is words, never a
+// key). `plan` is nobody: the plan lacks the model asked about, so another model runs on it, or another account runs it.
 export const AccountFixSchema = z.enum(["reconnect", "admin", "verify", "wait", "plan"]);
 export type AccountFix = z.infer<typeof AccountFixSchema>;
 // Whether an account can serve a turn, judged by one rule (models/plan-pools.ts `serviceStates`) from every fact on file

@@ -65,9 +65,10 @@ const spentOn = (holding: readonly UsageWindow[], first: boolean): AccountState 
 };
 
 // A turn on the model this reading was contradicted for went through while the pool read full: the pool is at the line,
-// not proven empty, exactly as a rounded one is (provenFull).
+// not proven empty, exactly as a rounded one is (provenFull). Never on paid credits (AccountUsage.paidCredits): such a
+// turn may have been billed to them, and they are the owner's to spend, never room.
 const answeredDespite = (usage: AccountUsage | undefined, window: UsageWindow): boolean =>
-    usage?.contradicted !== undefined && gatesModel(window.gates, { id: usage.contradicted.model });
+    usage?.contradicted !== undefined && usage.paidCredits !== true && gatesModel(window.gates, { id: usage.contradicted.model });
 
 // The pools holding the account shut: for a model, every full pool it spends; with none, the full pools gating every
 // model, else every per-model slice once all of them are full; nothing while one is open.

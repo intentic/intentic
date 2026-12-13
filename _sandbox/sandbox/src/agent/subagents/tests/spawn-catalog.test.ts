@@ -163,6 +163,18 @@ test("renders each of the three states in its own words", () => {
     expect(text).toContain("codex: every model is out of allowance, renews in about 3h");
 });
 
+// 2026-12-13: paid credits behind a spent plan are named, never offered as room: spending them is the owner's choice.
+test("names the accounts holding paid credits beside a spent provider, without offering them", () => {
+    const codex = { id: "codex" as const, label: "Codex", models: [], spent: 1, spentModels: [{ id: "gpt-5.5", label: "GPT-5.5" }], paidCredits: ["team@example.com"] };
+    expect(spawnCatalogText([codex], Date.now())).toBe(
+        "codex: every model is out of allowance (team@example.com holds paid credits past the plan; they are not spent unless the owner chooses to)",
+    );
+    expect(spawnBlocked([codex], { provider: "codex", model: "gpt-5.5" })).toContain(
+        "refused before doing any work (team@example.com holds paid credits past the plan; they are not spent unless the owner chooses to).",
+    );
+    expect(spawnCatalogText([{ ...codex, paidCredits: ["a", "b"] }], Date.now())).toContain("(a, b hold paid credits");
+});
+
 // The harness values a spawn may name, said only where there is a choice of loop.
 test("names a provider's loops where it offers more than one", () => {
     const text = spawnCatalogText([

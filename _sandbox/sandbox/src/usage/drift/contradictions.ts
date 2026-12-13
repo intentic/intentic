@@ -38,9 +38,11 @@ const contradictReadings = async (deps: AnsweredDeps, provider: AgentProvider, a
     const keys = readingKeys(stored, provider, account);
     const wrong = keys.filter((key) => {
         const usage = stored[key];
-        return usage !== undefined && usage.measuredAt < askedAt && readingHeadroom(usage, { id: model }).kind === "spent";
+        // Paid credits behind a spent plan bill the turn instead of refusing it, so its answer proves no room in the plan.
+        return usage !== undefined && usage.paidCredits !== true && usage.measuredAt < askedAt && readingHeadroom(usage, { id: model }).kind === "spent";
     });
-    // A routed turn names no account, so the answer proves only that one of them had room: wrong once all of them say none.
+    // A routed turn names no account, so the answer proves only that one of them had room (or credits): wrong once all of
+    // them say none.
     if (wrong.length === 0 || (account === undefined && wrong.length < keys.length)) {
         return;
     }
