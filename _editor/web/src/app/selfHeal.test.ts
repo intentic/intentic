@@ -105,6 +105,17 @@ it(`does not wipe twice: a crash that survives the clean slate surfaces instead 
     expect(reload).not.toHaveBeenCalled();
 });
 
+// A dead chunk is a redeploy or a dev server re-bundling, never stored state: loadChunk.ts reloads for it, and once that
+// reload is spent a wipe only took every setting the account does not keep back (2026-12-01, -02, -06).
+it(`leaves a chunk that would not load alone: that is a redeploy, not poisoned storage`, async () => {
+    const { reportStartupError } = await load();
+    localStorage.setItem(`ui-chime-asks`, `on`);
+    reportStartupError(new TypeError(`Failed to fetch dynamically imported module: https://localhost:47145/src/shell/ShellDesktop.vue?t=1`));
+    expect(localStorage.getItem(`ui-chime-asks`)).toBe(`on`);
+    expect(localStorage.getItem(`intentic.wipeOnBoot`)).toBeNull();
+    expect(reload).not.toHaveBeenCalled();
+});
+
 it(`leaves an error outside the startup window alone: that is a bug, not poisoned storage`, async () => {
     jest.spyOn(performance, `now`).mockReturnValue(0);
     const { reportStartupError } = await load();

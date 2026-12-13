@@ -10,10 +10,14 @@
 // performs the deletes while it's the only party at the table.
 //
 // Unhandled rejections are deliberately not a trigger: the first seconds of a session legitimately reject promises
-// (a sleeping daemon, a lost loopback probe), none of it storage's fault.
+// (a sleeping daemon, a lost loopback probe), none of it storage's fault. Neither is a chunk that would not load (a
+// redeploy, or the dev server re-bundling under the tab): loadChunk.ts answers that with a reload of its own, and once
+// that reload is spent the error is the page's to show. Healing it wiped every setting the account does not keep (the
+// sounds, the tab's title count, layout) three times in one week on a dev-served editor, its storage never the cause.
 
 import { sleep } from "@intentic/base/async";
 import { describeError, flushClientDiagnostics, reportClient } from "./clientDiagnostics";
+import { isStaleChunkError } from "@intentic/ui/chunk";
 import { noteReload, RELOAD_TAB_KEYS } from "@intentic/ui/reload-reason";
 import { ACCOUNT_POINTER_KEY, accountPartition, storedValue, storeValue } from "@intentic/ui/storage";
 import { TURN_DEFAULT_KEYS } from "./turnDefaultKeys";
@@ -108,7 +112,7 @@ const heal = (error: unknown): void => {
 
 /** Routes an error that may mean this browser's stored state is poisoned; called by the handlers below and by Vue's errorHandler (main.ts). */
 export const reportStartupError = (error: unknown): void => {
-    if (healing || performance.now() - startedAt > STARTUP_WINDOW_MS) {
+    if (healing || performance.now() - startedAt > STARTUP_WINDOW_MS || isStaleChunkError(error)) {
         return;
     }
     if (marked()) {
