@@ -5894,6 +5894,10 @@
                     "taxes": "Steuern"
                 }
             },
+            "sandboxWay": {
+                "lead": "Kein Abo?",
+                "press": "Kostenlos in einer Sandbox testen"
+            },
             "mode": {
                 "ask": "Erst fragen",
                 "askNote": "Der Agent fragt, bevor er handelt, außer bei dem, was seine eigenen Einstellungen auf diesem Computer bereits erlauben.",
@@ -5920,7 +5924,8 @@
                 "failedSetUp": "{harness} konnte nicht eingerichtet werden: {reason}",
                 "failedSignIn": "{harness} konnte nicht angemeldet werden: {reason}",
                 "timedOut": "Zeitüberschreitung",
-                "terminal": "Melde dich in einem Terminal auf diesem Computer bei {harness} an und sende dann erneut."
+                "terminal": "Melde dich in einem Terminal auf diesem Computer bei {harness} an und sende dann erneut.",
+                "noneHere": "Auf diesem Computer ist kein Coding-Agent. Installiere Claude Code oder Codex, um hier einen auszuführen."
             },
             "picker": {
                 "none": "Auf diesem Computer wurde kein Coding-Agent gefunden. Installiere Claude Code oder Codex und öffne dies dann erneut.",

@@ -3,7 +3,7 @@ import { resetSandboxScope } from "@intentic/extension-api";
 import type { AgentProvider } from "@intentic/sandbox-contract/schemas/agent";
 import type { OauthAccount } from "@intentic/sandbox-contract/schemas/providers/provider-oauth";
 import { IconStub } from "@intentic/ui/testing";
-import { computed, createApp, h, nextTick } from "vue";
+import { computed, createApp, h, nextTick, ref } from "vue";
 import { harnessAttempts } from "../../../../models/conversations/accounts/computerSignIn";
 import { conversationView, PANE_VIEW } from "../../../../models/conversations/panel/useChat-view";
 import { Conversation } from "../../../../models/conversations/session/conversation";
@@ -13,6 +13,7 @@ import { acpProviders, nativeReady, perProvider } from "../../../../models/provi
 import { noteHarnessAccountsRead } from "../../../../models/providers/computer/computerHarnesses";
 import ComputerHarnessStrip from "./ComputerHarnessStrip.vue";
 import { HARNESS_PRESSES } from "./harnessAttempt";
+import { SANDBOX_PITCH } from "./sandboxPitch";
 
 // What stands between a chat on this computer and its first turn, above the composer. A new reader's chat opens on the
 // sandbox's default provider, which says nothing of what they want: with nothing here able to run, the card offers every
@@ -22,8 +23,13 @@ import { HARNESS_PRESSES } from "./harnessAttempt";
 const starts: AgentProvider[] = [];
 const cancels: AgentProvider[] = [];
 
+// The window's way to a sandbox (sandboxPitch.ts), counted; a sandbox's own chat hands none in.
+let adds = 0;
+const hasSandboxes = ref(false);
+const pitch = { add: () => void adds++, hasSandboxes: computed(() => hasSandboxes.value) };
+
 let unmount: (() => void) | undefined;
-const mountStrip = (chat: Conversation) => {
+const mountStrip = (chat: Conversation, options: { pitched?: boolean } = {}) => {
     const element = document.createElement(`div`);
     document.body.append(element);
     const app = createApp({ render: () => h(ComputerHarnessStrip) });
@@ -37,6 +43,9 @@ const mountStrip = (chat: Conversation) => {
             cancels.push(id);
         },
     });
+    if (options.pitched === true) {
+        app.provide(SANDBOX_PITCH, pitch);
+    }
     app.component(`Icon`, IconStub);
     app.directive(`tooltip`, {});
     app.mount(element);
@@ -59,6 +68,8 @@ const listCodexOpencodeClaudeGemini = (): void => {
 const account = (): OauthAccount => ({ id: `this-computer`, label: `Claude Max`, connectedAt: 1 });
 
 beforeEach(() => {
+    adds = 0;
+    hasSandboxes.value = false;
     starts.length = 0;
     cancels.length = 0;
     nativeReady.value = [];
@@ -209,5 +220,69 @@ describe(`with another agent here able to run`, () => {
         expect(element.querySelector(`[data-harness-chooser]`)).toBeNull();
         expect(element.textContent).toContain(`Codex is not set up on this computer yet.`);
         expect(squash(element.querySelector(`[data-harness-press]`))).toBe(`Set up Codex on this computer`);
+    });
+});
+
+describe(`a sandbox as the way on, where the window offers one`, () => {
+    const sandboxPress = (element: HTMLElement): HTMLButtonElement | null => element.querySelector(`[data-computer-sandbox-press]`);
+
+    it(`stands apart under the agents to pick, for a reader with no subscription, and makes one on a press`, async () => {
+        listCodexOpencodeClaudeGemini();
+        const element = mountStrip(new Conversation(`c1`), { pitched: true });
+        await nextTick();
+
+        const way = element.querySelector(`[data-harness-chooser] [data-harness-sandbox-way]`);
+        expect(way?.textContent).toContain(`No subscription?`);
+        expect(squash(sandboxPress(element))).toBe(`Try free in a sandbox`);
+        // Not one of the agents: the picks stay the three a subscription runs.
+        expect(options(element)).toEqual([`claude`, `gemini`, `codex`]);
+        sandboxPress(element)?.click();
+        expect(adds).toBe(1);
+        expect(starts).toEqual([]);
+    });
+
+    it(`offers another rather than the first to an account that has one`, async () => {
+        listCodexOpencodeClaudeGemini();
+        hasSandboxes.value = true;
+        const element = mountStrip(new Conversation(`c1`), { pitched: true });
+        await nextTick();
+        expect(squash(sandboxPress(element))).toBe(`Create a sandbox`);
+    });
+
+    it(`is the one press where this computer has no coding agent at all`, async () => {
+        advertisedLoops.value = {};
+        const element = mountStrip(new Conversation(`c1`), { pitched: true });
+        await nextTick();
+
+        const row = element.querySelector(`[data-harness-none]`);
+        expect(row?.textContent).toContain(`No coding agent on this computer. Install Claude Code or Codex to run one here.`);
+        sandboxPress(element)?.click();
+        expect(adds).toBe(1);
+    });
+
+    it(`is not drawn where no window hands it in`, async () => {
+        listCodexOpencodeClaudeGemini();
+        const chooser = mountStrip(new Conversation(`c1`));
+        await nextTick();
+        expect(chooser.querySelector(`[data-harness-sandbox-way]`)).toBeNull();
+        unmount?.();
+
+        advertisedLoops.value = {};
+        const none = mountStrip(new Conversation(`c2`));
+        await nextTick();
+        expect(none.querySelector(`[data-harness-none]`)).not.toBeNull();
+        expect(sandboxPress(none)).toBeNull();
+    });
+
+    it(`is not drawn while an agent here can run`, async () => {
+        listCodexOpencodeClaudeGemini();
+        nativeReady.value = [`claude`];
+        noteHarnessAccountsRead(`claude`);
+        providerAccounts.value = { ...perProvider(() => []), claude: [account()] };
+        const chat = new Conversation(`c1`);
+        chat.selection.apply({ kind: `selectModel`, pick: { provider: `claude`, value: `` } });
+        const element = mountStrip(chat, { pitched: true });
+        await nextTick();
+        expect(sandboxPress(element)).toBeNull();
     });
 });

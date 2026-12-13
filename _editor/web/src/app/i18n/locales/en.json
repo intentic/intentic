@@ -5894,6 +5894,10 @@
                     "taxes": "Taxes"
                 }
             },
+            "sandboxWay": {
+                "lead": "No subscription?",
+                "press": "Try free in a sandbox"
+            },
             "mode": {
                 "ask": "Ask first",
                 "askNote": "The agent asks before it acts, except for what its own settings on this computer already allow.",
@@ -5920,7 +5924,8 @@
                 "failedSetUp": "Couldn't set up {harness}: {reason}",
                 "failedSignIn": "Couldn't sign in to {harness}: {reason}",
                 "timedOut": "timed out",
-                "terminal": "Sign in to {harness} in a terminal on this computer, then send again."
+                "terminal": "Sign in to {harness} in a terminal on this computer, then send again.",
+                "noneHere": "No coding agent on this computer. Install Claude Code or Codex to run one here."
             },
             "picker": {
                 "none": "No coding agent was found on this computer. Install Claude Code or Codex, then open this again.",

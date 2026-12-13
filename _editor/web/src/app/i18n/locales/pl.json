@@ -5894,6 +5894,10 @@
                     "taxes": "Podatki"
                 }
             },
+            "sandboxWay": {
+                "lead": "Bez subskrypcji?",
+                "press": "Wypróbuj za darmo w sandboxie"
+            },
             "mode": {
                 "ask": "Najpierw pytaj",
                 "askNote": "Agent pyta, zanim coś zrobi, z wyjątkiem tego, na co już pozwalają jego własne ustawienia na tym komputerze.",
@@ -5920,7 +5924,8 @@
                 "failedSetUp": "Nie udało się skonfigurować {harness}: {reason}",
                 "failedSignIn": "Nie udało się zalogować do {harness}: {reason}",
                 "timedOut": "upłynął limit czasu",
-                "terminal": "Zaloguj się do {harness} w terminalu na tym komputerze, a potem wyślij ponownie."
+                "terminal": "Zaloguj się do {harness} w terminalu na tym komputerze, a potem wyślij ponownie.",
+                "noneHere": "Na tym komputerze nie ma agenta programistycznego. Zainstaluj Claude Code lub Codex, aby uruchomić go tutaj."
             },
             "picker": {
                 "none": "Na tym komputerze nie znaleziono żadnego agenta programistycznego. Zainstaluj Claude Code lub Codex i otwórz to ponownie.",

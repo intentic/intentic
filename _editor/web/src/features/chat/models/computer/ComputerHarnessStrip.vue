@@ -12,6 +12,7 @@ import ChatGateRow from "../../accounts/ChatGateRow.vue";
 import ChatChooseModelButton from "../ChatChooseModelButton.vue";
 import ComputerHarnessChooser from "./ComputerHarnessChooser.vue";
 import ComputerHarnessProgress from "./ComputerHarnessProgress.vue";
+import ComputerSandboxPress from "./ComputerSandboxPress.vue";
 import { useHarnessAttempt, useHarnessPresses } from "./harnessAttempt";
 
 // WHAT STANDS BETWEEN THIS CHAT AND ITS FIRST TURN ON THIS COMPUTER, above the composer, drawn as a sandbox's account gate
@@ -24,6 +25,8 @@ import { useHarnessAttempt, useHarnessPresses } from "./harnessAttempt";
 // - It ended without the agent running: one line saying why, with Try again.
 // - Another agent here runs and this chat's does not: one sentence, the way to another, and the one press that makes this
 //   one run, which a press on the composer's Send shakes (accountNudge.ts).
+// - No coding agent here at all, nor one this computer could set up: install one, or (2026-12-13) a sandbox, which runs
+//   agents with nothing installed (ComputerSandboxPress.vue). Until then the line ended the reader's way here.
 // Nothing while the agent can run. A sandbox's other lines (the privacy shield, the trial, hosted hours) have no meaning
 // here and are not drawn (ChatPaneNotices.vue).
 
@@ -114,5 +117,8 @@ const nudge = inject(ACCOUNT_NUDGE, ref(0));
         </template>
     </ChatGateRow>
 
-    <ChatGateRow v-else-if="none" icon="th-large" tone="text-subtle" wide data-harness-strip>{{ t(`chat.computer.picker.none`) }}</ChatGateRow>
+    <ChatGateRow v-else-if="none" icon="th-large" tone="text-subtle" wide data-harness-strip data-harness-none>
+        {{ t(`chat.computer.harness.noneHere`) }}
+        <template #actions><ComputerSandboxPress /></template>
+    </ChatGateRow>
 </template>

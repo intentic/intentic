@@ -5894,6 +5894,10 @@
                     "taxes": "Impuestos"
                 }
             },
+            "sandboxWay": {
+                "lead": "¿Sin suscripción?",
+                "press": "Prueba gratis en un sandbox"
+            },
             "mode": {
                 "ask": "Preguntar primero",
                 "askNote": "El agente pregunta antes de actuar, salvo en lo que su propia configuración en este equipo ya permite.",
@@ -5920,7 +5924,8 @@
                 "failedSetUp": "No se pudo configurar {harness}: {reason}",
                 "failedSignIn": "No se pudo iniciar sesión en {harness}: {reason}",
                 "timedOut": "se agotó el tiempo",
-                "terminal": "Inicia sesión en {harness} desde un terminal en este equipo y vuelve a enviar."
+                "terminal": "Inicia sesión en {harness} desde un terminal en este equipo y vuelve a enviar.",
+                "noneHere": "No hay ningún agente de programación en este equipo. Instala Claude Code o Codex para ejecutar uno aquí."
             },
             "picker": {
                 "none": "No se encontró ningún agente de programación en este equipo. Instala Claude Code o Codex y vuelve a abrir esto.",

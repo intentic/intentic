@@ -5894,6 +5894,10 @@
                     "taxes": "Impôts"
                 }
             },
+            "sandboxWay": {
+                "lead": "Pas d'abonnement ?",
+                "press": "Essayer gratuitement dans un sandbox"
+            },
             "mode": {
                 "ask": "Demander d'abord",
                 "askNote": "L'agent demande avant d'agir, sauf pour ce que ses propres réglages sur cet ordinateur autorisent déjà.",
@@ -5920,7 +5924,8 @@
                 "failedSetUp": "Impossible d'installer {harness} : {reason}",
                 "failedSignIn": "Impossible de connecter {harness} : {reason}",
                 "timedOut": "délai dépassé",
-                "terminal": "Connectez-vous à {harness} dans un terminal sur cet ordinateur, puis renvoyez."
+                "terminal": "Connectez-vous à {harness} dans un terminal sur cet ordinateur, puis renvoyez.",
+                "noneHere": "Aucun agent de code sur cet ordinateur. Installez Claude Code ou Codex pour en exécuter un ici."
             },
             "picker": {
                 "none": "Aucun agent de code n'a été trouvé sur cet ordinateur. Installez Claude Code ou Codex, puis rouvrez ceci.",
