@@ -29,9 +29,8 @@ appimage_refuse_nix_toolchain() {
         case "$resolved" in
             /nix/*)
                 root="$(git -C "$(dirname "$0")" rev-parse --show-toplevel 2>/dev/null || pwd)"
-                echo "error: $tool on PATH is Nix's ($resolved). A Linux bundle linked with it needs /nix/store at run time and would not start on a user's machine. Build it in the release's image instead (private on GHCR, so built here once, the way CI builds it):" >&2
-                echo "  docker build -t ghcr.io/intentic/ci-base:latest $root/_tools/ci-base && docker build -t ghcr.io/intentic/ci-desktop:latest $root/_tools/ci-desktop" >&2
-                echo "  docker run --rm -v $root:/src -w /src ghcr.io/intentic/ci-desktop:latest $(realpath --relative-to="$root" "$0") <the same arguments>" >&2
+                echo "error: $tool on PATH is Nix's ($resolved). A Linux bundle linked with it needs /nix/store at run time and would not start on a user's machine. Build it in the release's image instead, which in-desktop-image.sh does (building the image once here, as it is private on GHCR):" >&2
+                echo "  bash $root/_tools/scripts/desktop/in-desktop-image.sh $(realpath --relative-to="$root" "$0") <the same arguments>" >&2
                 return 1 ;;
         esac
     done

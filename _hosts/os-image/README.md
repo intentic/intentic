@@ -488,7 +488,8 @@ bash _hosts/os-image/view.sh down
 
 - **The editor's Run view starts it too, built from the checkout.** The `os` target in the repository's
   `.intentic/run.json` builds the desktop app's `.rpm` and `ic` in the sandbox from the checkout
-  (`build-desktop.sh 0.0.0 --linux-only`), carries them to a computer (z440 unless another is picked) with
+  (`build-desktop.sh 0.0.0 --linux-only`, through `in-desktop-image.sh`, which runs it in the release's ci-desktop
+  image when the sandbox's Rust is Nix's, whose bundle needs /nix/store at run time), carries them to a computer (z440 unless another is picked) with
   [view-run.sh](view-run.sh), view.sh, build.sh, disk.sh and the image's own files, and there build.sh makes both
   editions under local tags (`localhost/intentic-os-view/os-desktop:checkout`, channel `checkout`, never pushed) and
   `view.sh up --image` boots them. So the session, the app and `ic` are the checkout's, and so is the editor the app
