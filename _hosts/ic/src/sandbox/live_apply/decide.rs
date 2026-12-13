@@ -155,7 +155,7 @@ pub fn decide(
     }
     if !identity::is_built_on(&new.layers, &running.layers) {
         return Verdict::Refuse(
-            "a step this sandbox already runs was changed or removed, so the new build no longer adds to the one running"
+            "the new build does not add to the one running: a step this sandbox already runs was changed or removed, or Docker ran it again instead of reusing its cached layers"
                 .to_string(),
         );
     }

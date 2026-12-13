@@ -4,6 +4,7 @@ import { askedRestart, type RestartResume } from "../../system/restart-resume.js
 import type { Services } from "../../composition.js";
 import { errorMessage } from "@intentic/base/errors";
 import { publishRuntimeChange } from "../../seams/runtime-feed.js";
+import { failureForCard } from "./device-failure.js";
 
 // "REBUILD WHEN THEY'RE IDLE". A rebuild restarts the container every turn here runs in, and the owner pressing Rebuild
 // now while four agents were mid-turn cut all four. This holds the rebuild until nothing a restart would cut is in
@@ -18,6 +19,7 @@ import { publishRuntimeChange } from "../../seams/runtime-feed.js";
 // (2026-12-09) "APPLY NOW (NO RESTART)" is the same ask with `live`: the device puts the approved overlay's new layers
 // into the running container (`ic sandbox apply`), which cuts nothing, so it is handed over at once rather than held for
 // the agents, and nothing is asked of the next boot. Its stream ends in words either way (done, or how far it got).
+// Either failure is said on the card by its reason, not by the build log ic printed before it (device-failure.ts).
 
 // How often an idle sandbox is looked for: turns end at their own pace, and nothing is lost by a few seconds more.
 const POLL_MS = 5_000;
@@ -92,7 +94,7 @@ const applyLive = async (deps: RebuildWhenIdleDeps, request: Held, slug: string)
         return undefined;
     }
     deps.logger.warn({ host: request.host, failure: said }, "apply now: the device did not apply the environment to this sandbox");
-    return { ...request, phase: "failed", message: said };
+    return { ...request, phase: "failed", message: failureForCard(said) };
 };
 
 // The wait an ask starts as: failed at once when the relay would refuse the rebuild whenever it ran (`refusal`), so the
@@ -140,7 +142,7 @@ export const createRebuildWhenIdle = (deps: RebuildWhenIdleDeps): RebuildWhenIdl
             return;
         }
         deps.logger.warn({ host: request.host, failure }, "rebuild when idle: the device did not rebuild this sandbox");
-        held = told({ ...request, phase: "failed", message: failure });
+        held = told({ ...request, phase: "failed", message: failureForCard(failure) });
     };
 
     // A live apply, handed over at once (applyLive); a newer ask meanwhile is the one the card shows.

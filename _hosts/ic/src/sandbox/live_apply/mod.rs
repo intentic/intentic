@@ -8,6 +8,7 @@ use serde_json::json;
 
 use crate::docker;
 use crate::logfile::{intentic_home, Log};
+use crate::sandbox::layered;
 use crate::sandbox::lock::{self, Wait};
 use crate::sandbox::recreate::{self, APPROVED_FILE};
 use crate::sandbox::{container_of, now_ms};
@@ -32,8 +33,10 @@ use whiteout::{Protected, Translated};
 /* `ic sandbox apply <slug> <hash>`: THE APPROVED ENVIRONMENT, PUT INTO THE RUNNING SANDBOX WITHOUT RESTARTING IT.
 
 Rebuild builds the approved overlay and recreates the container from it, which ends every process the sandbox runs: its
-agents' turns, its terminals, its desktop and browser. This builds the very same image (same hash check, same tag, same
-build cache, so a later recreate takes it as it is) and then, when the new build only adds layers on top of the one the
+agents' turns, its terminals, its desktop and browser. This builds the same image (same hash check, same tag, same
+build cache, so a later recreate takes it as it is), laid out as the build the sandbox runs was (layered.rs
+`running_layout`: FROM the whole base, or on its tools stage with the same steps below the replay), and then, when the
+new build only adds layers on top of the one the
 sandbox runs (decide.rs), puts those layers' files into the running container and nothing else, as systemd-sysext puts
 an extension's files over a running system:
 
@@ -512,12 +515,6 @@ pub fn run(slug: String, hash: String) -> Result<()> {
             .collect();
     let new_runtime = decide::runtime_tokens(&recreate::runtime_lines(&overlay));
 
-    // The same tag and the same build as `ic sandbox rebuild` (recreate.rs, Mode::Rebuild), so its cache serves both and
-    // a later recreate runs exactly the image applied here.
-    let target = format!("intentic-sandbox-env-{slug}:{}", &hash[..12]);
-    ui::note(&format!("building {target} from the approved overlay…"));
-    recreate::build_overlay(&target, &slug, &overlay_path, false, &base, &log)?;
-
     let before = applied::of_container(&slug, &container);
     let Some(created_id) =
         docker::inspect(&container, "{{.Image}}").map(|id| id.trim().to_string())
@@ -527,6 +524,15 @@ pub fn run(slug: String, hash: String) -> Result<()> {
     let running_id = before
         .as_ref()
         .map_or(created_id.clone(), |applied| applied.image_id.clone());
+
+    // The same tag and the same build cache as `ic sandbox rebuild` (recreate.rs, Mode::Rebuild), so a later recreate
+    // runs exactly the image applied here. Laid out as the running build was, not as the recipe's weight would decide
+    // now: only then are the new build's lower layers the running build's own (layered.rs).
+    let target = format!("intentic-sandbox-env-{slug}:{}", &hash[..12]);
+    let layout = layered::running_layout(&overlay, &base, &running_id, &log);
+    ui::note(&format!("building {target} from the approved overlay…"));
+    recreate::build_overlay_laid_out(&target, &slug, &overlay_path, false, &base, &log, layout)?;
+
     let Some(running) = inspect_image(&running_id) else {
         return Err(refuse(
             &slug,

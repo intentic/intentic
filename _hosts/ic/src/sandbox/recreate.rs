@@ -2066,6 +2066,20 @@ pub(crate) fn build_overlay(
     base: &str,
     log: &Log,
 ) -> Result<()> {
+    build_overlay_laid_out(tag, slug, overlay, pull, base, log, layered::Layout::Decide)
+}
+
+/// [`build_overlay`], laid out as `layout` says rather than as the recipe's weight decides: a live apply builds the way
+/// the build the sandbox runs was built, so the new one only adds layers on top of it (layered.rs `running_layout`).
+pub(crate) fn build_overlay_laid_out(
+    tag: &str,
+    slug: &str,
+    overlay: &Path,
+    pull: bool,
+    base: &str,
+    log: &Log,
+    layout: layered::Layout,
+) -> Result<()> {
     if pull {
         docker::pull(base, log)?;
     }
@@ -2085,9 +2099,15 @@ pub(crate) fn build_overlay(
     /* In layers where the base says how (layered.rs): the recipe on the base's tools stage, the per-commit stage replayed
     on top, so a new daemon leaves the recipe's layers cached. The base's own labels ride along, since FROM its tools
     stage the build inherits none of them. */
-    let previous = docker::inspect(&crate::sandbox::container_of(slug), "{{.Image}}");
-    let (dockerfile, carried) = match layered::plan(&content, base, previous.as_deref(), pull, log)
-    {
+    let planned = match layout {
+        layered::Layout::Decide => {
+            let previous = docker::inspect(&crate::sandbox::container_of(slug), "{{.Image}}");
+            layered::plan(&content, base, previous.as_deref(), pull, log)
+        }
+        layered::Layout::Whole => None,
+        layered::Layout::Layers { below } => layered::plan_below(&content, base, below, log),
+    };
+    let (dockerfile, carried) = match planned {
         Some((built, carried)) => {
             ui::note(&format!(
                 "building in layers: {} of the recipe's steps on {base}'s tools stage, {} after its daemon.",

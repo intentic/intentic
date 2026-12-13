@@ -59,9 +59,14 @@ flowchart LR
   `~/.intentic/machine`, which holds restore points and the audit log (2026-10-05). A purge keeps the trash entry until
   every volume of the sandbox is gone, and a failed first setup removes the volumes it made.
 - **`ic sandbox apply <slug> <hash>` puts an approved environment into the running sandbox, without a restart**
-  (2026-12-09, [`src/sandbox/live_apply/`](src/sandbox/live_apply/)). It builds the overlay exactly as `rebuild` does
-  (the same hash check, image tag and build cache), then compares the new image's layers with the ones the container
-  runs. Only when the running layers are the start of the new ones does it go on: a step edited or taken out, a new base,
+  (2026-12-09, [`src/sandbox/live_apply/`](src/sandbox/live_apply/)). It builds the overlay as `rebuild` does (the same
+  hash check, image tag and build cache), but laid out as the build the sandbox runs was: FROM the whole image if it
+  was, else in layers with the same steps below the replay and every newer step after it (`layered.rs`
+  `running_layout`, read off the running build's layers and history). Left to `worth_layering`, the layout flipped with
+  the recipe's weight, and an added step that may go below the replay went in under it: on rog, 2026-12-13, adding
+  `apt-get install gdb` to a layered build was refused as "a step was changed or removed" when none was. It then
+  compares the new image's layers with the ones the container runs. Only when the running layers are the start of the
+  new ones does it go on: a step edited or taken out, Docker running a step again rather than reusing its cache, a new base,
   a changed `# intentic:runtime` line or a changed start setting (Entrypoint, Cmd, User, WorkingDir) is refused with
   that reason and nothing touched, and `rebuild` is the way. It reads the image through `docker save` (only the new
   layers are kept, so an image whose store hands them over late is read twice), turns each layer's deletion markers
@@ -400,7 +405,7 @@ flowchart LR
   an image without the labels (published before them, the core profile), a recipe whose first step must stay above, or
   a tools image that cannot be pulled builds FROM the whole image as before. The overlay's content, hash and stamp are the composed recipe's either
   way, and the build carries the base's labels, which FROM `tools` it would not inherit. Hosted rebuilds still build
-  FROM the whole image.
+  FROM the whole image. A live apply does not decide: it builds in the layout of the build it adds to (above).
 - **One record, one run at a time.** The channel record is fsynced, and copied onto the sandbox's own `/history`
   volume so every `ic` that drives the same Docker engine (the Windows side and a WSL distro, `sudo`) reads the same one
   (`mirror.rs`). A per-sandbox lock (`lock.rs`) orders ic runs from a terminal, the desktop app and the machine agent;

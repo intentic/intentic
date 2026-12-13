@@ -190,6 +190,20 @@ test("a refused live apply says the device's words, marked live, until dismissed
     expect(apply.state()).toBeUndefined();
 });
 
+test("a failed live apply is said by ic's reason, not by the build ic printed before it", async () => {
+    answer = [
+        { kind: "line", text: "#9 CACHED" },
+        {
+            kind: "error",
+            message: "That apply failed on this device.\n\n#1 [internal] load build definition\n#9 CACHED\nerror: Nothing changed: this change cannot go into the running sandbox.\n   fix:     rebuild it instead",
+        },
+    ];
+    const apply = make();
+    await apply.ask({ host: "rog", hash: "approved", live: true });
+    await tick();
+    expect(apply.state()?.message).toBe("That apply failed on this device.\n\nNothing changed: this change cannot go into the running sandbox.\n   fix:     rebuild it instead");
+});
+
 test("a live apply whose stream just stops is a lost device at once: nothing restarts to explain it", async () => {
     answer = [{ kind: "line", text: "building" }];
     const apply = make();
