@@ -446,12 +446,21 @@ function BusyRunners {
     return 0
 }
 function ClearUnready { Remove-Item '$UnreadySince' -Force -ErrorAction SilentlyContinue }
+# THROUGH THE CLI, NOT THE APP'S EXE. This pass runs at boot with nobody signed in (the task below), in session 0
+# where there is no desktop for Docker Desktop.exe to open on. docker desktop start starts the engine without one:
+# it is what brought omen's fleet back on 2026-12-09 and 2026-12-13, both times from the machine agent's boot task
+# after a Windows Update restart nobody signed in after. Detached, so the bounded wait below is the only wait. The
+# exe stays the fallback for a Docker Desktop too old to have the subcommand.
+function StartDesktop {
+    `$r = if (`$dockerExe) { RunBounded `$dockerExe 'desktop start --detach' 60 }
+    if (`$null -eq `$r -or `$r.Code -ne 0) { Start-Process `$desktopExe -ErrorAction SilentlyContinue }
+}
 
 if (`$dockerExe -and -not (EngineReady)) {
     if ((DockerProcesses).Count -eq 0) {
         if (Test-Path `$desktopExe) {
             Say 'docker engine not answering and Docker Desktop is not running -- starting it'
-            Start-Process `$desktopExe -ErrorAction SilentlyContinue
+            StartDesktop
         }
         WaitForEngine 4 | Out-Null
     } else {
@@ -511,7 +520,7 @@ if (`$dockerExe -and -not (EngineReady)) {
                 `$strays | Stop-Process -Force -ErrorAction SilentlyContinue
             }
             Start-Sleep -Seconds 8
-            if (Test-Path `$desktopExe) { Start-Process `$desktopExe -ErrorAction SilentlyContinue }
+            if (Test-Path `$desktopExe) { StartDesktop }
             WaitForEngine 4 | Out-Null
         }
     }
@@ -765,6 +774,9 @@ if ($Check) {
     Step 'check only -- nothing was registered or changed.'
     $task = Get-ScheduledTask -TaskName $TaskName -ErrorAction SilentlyContinue
     if ($task) { Step "the '$TaskName' task is registered." } else { Warn "the '$TaskName' task is NOT registered -- nothing starts this fleet after a reboot." }
+    if ($task -and $task.Principal.LogonType -ne 'S4U') {
+        Warn "the '$TaskName' task runs only while somebody is signed in ($($task.Principal.LogonType)): after a restart nobody signs in after, the fleet stays down. Re-run this script; if Windows refuses it a task that starts at boot, as administrator."
+    }
 
     # An exact text compare, not an age: the question is whether this host's pass differs from the one this
     # file writes now, and every guard added since a difference appeared is not running here.
@@ -868,6 +880,18 @@ if ($LauncherPath) {
 $atLogon = New-ScheduledTaskTrigger -AtLogOn -User "$env:USERDOMAIN\$env:USERNAME"
 $watchdog = New-ScheduledTaskTrigger -Once -At (Get-Date) -RepetitionInterval (New-TimeSpan -Minutes $WatchdogMinutes)
 
+# AT STARTUP, WITH NOBODY SIGNED IN, and the logon trigger alone was not that. An Interactive task runs only in a
+# signed-in session, so after a Windows Update restart at night the fleet stayed down until a person came to the PC:
+# omen's eight runners were offline from 2026-12-09 04:29 and again from 2026-12-11 05:16 to 2026-12-13 19:30 with
+# CI queued the whole time, and this file's own reason to exist (section 3) never ran. S4U runs the same account's
+# task in session 0 without a stored password, which reaches WSL and Docker Desktop's CLI (the machine agent's boot
+# task is the same kind and started both). omen registers one without elevation (2026-12-13); where Windows refuses,
+# the registration below falls back to the logon-only shape and says what that leaves open.
+$userId = "$env:USERDOMAIN\$env:USERNAME"
+$atStartup = New-ScheduledTaskTrigger -AtStartup
+$bootPrincipal = New-ScheduledTaskPrincipal -UserId $userId -LogonType S4U -RunLevel Limited
+$logonPrincipal = New-ScheduledTaskPrincipal -UserId $userId -LogonType Interactive -RunLevel Limited
+
 # A FINITE ExecutionTimeLimit, unlike the Windows runner's task, and the difference is what the action IS. That
 # one hosts a listener and is meant to live forever, so a limit would kill the runner. This one is a pass that
 # should take seconds: if it ever hangs -- on a `wsl.exe` that never returns, on an engine that never answers --
@@ -881,10 +905,16 @@ $settingsSet = New-ScheduledTaskSettingsSet -AllowStartIfOnBatteries -DontStopIf
 # where a non-zero exit is the answer being sought. A registration is not a probe: it either happened or this
 # script has nothing to report.
 try {
-    Register-ScheduledTask -TaskName $TaskName -Action $action -Trigger @($atLogon, $watchdog) `
+    Register-ScheduledTask -TaskName $TaskName -Action $action -Trigger @($atStartup, $atLogon, $watchdog) -Principal $bootPrincipal `
         -Settings $settingsSet -Force -ErrorAction Stop | Out-Null
 } catch {
-    Die "could not register the '$TaskName' task, so this machine is unchanged: $($_.Exception.Message)"
+    Warn "Windows refused a task that starts at boot with nobody signed in ($($_.Exception.Message)), so it runs only while somebody is signed in: after a restart nobody signs in after (Windows Update at night), the fleet stays down until someone does. Re-run this script as administrator."
+    try {
+        Register-ScheduledTask -TaskName $TaskName -Action $action -Trigger @($atLogon, $watchdog) -Principal $logonPrincipal `
+            -Settings $settingsSet -Force -ErrorAction Stop | Out-Null
+    } catch {
+        Die "could not register the '$TaskName' task, so this machine is unchanged: $($_.Exception.Message)"
+    }
 }
 
 # -- restarting the VM, which is the only way a new .wslconfig is read ---------------------------------------------
@@ -1015,10 +1045,11 @@ if (-not $server) {
 Write-Host ''
 Step "ready: $Distro is up with $($units.Count) runner units $(if ($diskHeld) { 'held down for the host drive' } else { 'active' })."
 Step "the fleet's own docker answers in $Distro (server $server), so a container job can start. That is the property nothing checked on 7 September, when the engine answered on Windows all day and every job died on 'docker: command not found'; the pass now asks it too, links the shared mount's CLI back in, and re-applies a dropped integration with 'docker desktop restart' once no job is working. A job that lands meanwhile waits for docker in its job-started hook ($HookPath) for up to $DockerWaitSeconds s."
-Step "it is reconciled at every sign-in and every $WatchdogMinutes minutes ($repetition, read back off the registered task) -- nothing to keep open, nothing to babysit."
+$bootNote = if ($registered.Principal.LogonType -eq 'S4U') { 'at boot with nobody signed in, at every sign-in' } else { 'at every sign-in (NOT at boot: see the warning above)' }
+Step "it is reconciled $bootNote and every $WatchdogMinutes minutes ($repetition, read back off the registered task) -- nothing to keep open, nothing to babysit."
 Step "every probe is bounded ($EngineProbeSeconds s for the engine), so a wedged docker can no longer park a pass and take the supervision down with it."
 Step "free space on this host is read and logged every pass, and rebuildable docker state is reclaimed under $LowDiskGb GB. Nothing tagged and no volume is ever pruned -- this daemon also runs your sandboxes."
 Step "inside $Distro, the CI fleet service ($FleetUnit) keeps the runner units up and caps each runner's _temp, /ci-cache and the intentic-cache buildkit state hourly."
 Step "the pass logs to $LogPath."
 if (-not $LauncherPath) { Warn 'without the launcher stub this task maps a console window for a moment on every pass, on the machine whose desktop tiers read window titles. See -LauncherPath.' }
-Step 'after an unattended reboot this still waits for a sign-in. Windows signs itself back in after its own update restarts; for anything else, see -AutoLogon in setup-windows-runner.ps1.'
+if ($registered.Principal.LogonType -ne 'S4U') { Warn 'after an unattended reboot this still waits for a sign-in, and Windows Update restarts do not sign anyone back in: omen sat offline from 2026-12-11 to 12-13 that way. Re-run this script as administrator, or see -AutoLogon in setup-windows-runner.ps1.' }

@@ -142,7 +142,7 @@ From the Pipelines view: Runners, then Add a runner on the computer, with a name
 1. In the distro, create `/ci-cache` and turn on Docker Desktop's WSL integration for the distro.
 2. Settings > Actions > Runners > New self-hosted runner (Linux x64) gives a token. In a new directory per instance (`~/actions-runner-<n>`, which the janitor's glob covers): `./config.sh --url https://github.com/intentic/intentic --token <token> --name <host>-<n> --labels intentic,desktop --unattended`. A light-lane instance is `--name <host>-light-<n> --labels intentic-light`, nothing else: a runner that also carried `intentic` would be handed any job and be busy when a pipeline's first job needs it.
 3. `sudo ./svc.sh install && sudo ./svc.sh start`.
-4. On Windows, from an ordinary PowerShell, run [`setup-wsl-fleet.ps1`](../../_tools/scripts/ci/setup-wsl-fleet.ps1). The first time add `-Restart`, which applies `vmIdleTimeout=-1`. It also points each runner's `.env` at the job-started hook (`ACTIONS_RUNNER_HOOK_JOB_STARTED`) and restarts that runner once it is idle.
+4. On Windows, from an ordinary PowerShell, run [`setup-wsl-fleet.ps1`](../../_tools/scripts/ci/setup-wsl-fleet.ps1). The first time add `-Restart`, which applies `vmIdleTimeout=-1`. It also points each runner's `.env` at the job-started hook (`ACTIONS_RUNNER_HOOK_JOB_STARTED`) and restarts that runner once it is idle. It registers the `Intentic CI Fleet` task to run at boot with nobody signed in (S4U), as well as at sign-in and every three minutes, and the task starts Docker Desktop with `docker desktop start`, which needs no session. Until 2026-12-13 the task ran only in a signed-in session, so each Windows Update restart at night left omen's runners offline until someone signed in (2026-12-09, and 2026-12-11 to 12-13). Where Windows refuses the boot task, the script says so and registers the sign-in one: re-run it as administrator.
 
 ## A Linux host
 
@@ -165,7 +165,7 @@ z440 (`radarsu-ops-01`, 192.168.0.227: 8 cores, 15 GB RAM, 15 GB swap, 922 GB on
 ## When jobs sit queued
 
 1. The Pipelines view's Runners section, or `intentic-machine ci-fleet status` on the host, says which runners are down, held, draining or not installed.
-1. `setup-wsl-fleet.ps1 -Check` reports the engine, the distro, the units and the disk without changing anything; `%LOCALAPPDATA%\intentic\ci-fleet\fleet.log` has every pass.
+1. `setup-wsl-fleet.ps1 -Check` reports the engine, the distro, the units, the disk and whether the task starts at boot without changing anything; `%LOCALAPPDATA%\intentic\ci-fleet\fleet.log` has every pass.
 2. `pnpm ci:audit --logs` groups recent failures by step and marks runner-side steps as infra.
 
 ## When docker is missing in the distro
