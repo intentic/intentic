@@ -21,6 +21,8 @@ import { sandboxRaw } from "../../../client/sandbox/sandboxRaw";
 import { useSandbox } from "../../../client/sandbox/useSandbox";
 import { bundleDownloadUrl, useBundleExports } from "./useBundleExports";
 import ExportBundleDialog from "./ExportBundleDialog.vue";
+import SyncCopyRow from "./SyncCopyRow.vue";
+import { useSyncStatus } from "../../../models/sandbox/devices/useSyncStatus";
 import { workspaceRepoOf } from "../overview/workspaceRepo";
 import { PUBLISH_ANCHOR } from "./publishAnchor";
 import { useOperation } from "../../../workbench/operations/operations";
@@ -31,9 +33,9 @@ import { rpcPrefix } from "../../../lib/queryKeys";
 import { invalidatePushedQueries } from "../../../lib/pushInvalidation";
 import { here, page } from "../../../lib/routes/links";
 
-// Body of <ExportCard>: everything that leaves this sandbox, at three fidelities (published workspace,
-// sandbox.toml document, bundle), in that order since publishing unlocks what a definition can carry and comparing
-// writes nothing. Card chrome and the role check belong to <ExportCard>, not here.
+// Body of <ExportCard>: everything that leaves this sandbox, at three fidelities (published workspace, with folder sync
+// beside it as the other way to keep a copy; sandbox.toml document; bundle), in that order since publishing unlocks
+// what a definition can carry and comparing writes nothing. Card chrome and the role check belong to <ExportCard>, not here.
 
 // The workspace repo, the half a definition cannot supply for itself.
 const t = useT();
@@ -67,6 +69,7 @@ const loadWorkspace = async (): Promise<void> => {
 // Read once the sandbox answers, not on opening: opened while it woke, the read went to a sandbox not yet up, said
 // "Could not read the workspace repo" and never asked again, though the sandbox answered seconds later (2026-12-03).
 const { reachable } = useSandbox();
+const { status: syncStatus } = useSyncStatus();
 watch(
     reachable,
     (answering) => {
@@ -269,6 +272,7 @@ const compare = async (event: Event): Promise<void> => {
                     </i18n-t>
                 </template>
             </Row>
+            <SyncCopyRow :status="syncStatus" />
         </RowGroup>
 
         <!-- Publishable and private export choices remain visible together. -->

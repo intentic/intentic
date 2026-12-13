@@ -54,8 +54,8 @@ export const useRunStep = ({ command, row, reader, cmdOs, mode, cfToken, project
     // The compose tab is this page's own: choosing it must not overwrite the unix/windows preference.
     const composeSelected = ref(false);
     const showCommand = ref(false);
-    // Desktop sync, on by default: the folder rides the command as SYNC_DIR.
-    const syncEnabled = ref(true);
+    // Desktop sync, off by default since 2026-12-13 (a second full copy of /work on disk); on, the folder rides as SYNC_DIR.
+    const syncEnabled = ref(false);
     // The local-dev platform this build runs against, if any.
     const platformUrl = platformUrlOf(environment.api.url);
     const webOrigin = webOriginOf(globalThis.location.origin);

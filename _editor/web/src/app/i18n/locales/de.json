@@ -9897,6 +9897,13 @@
             "turnOnSync": "Desktop-Sync einrichten",
             "whatSyncDoes": "Verbindet diesen Computer mit der Sandbox und spiegelt einen Ordner in beide Richtungen."
         },
+        "syncCopyRow": {
+            "synced": "Mit deinem Computer synchronisiert",
+            "notSynced": "Mit keinem Computer synchronisiert",
+            "costsDisk": "Eine vollständige Kopie von /work in einem Ordner auf deinem Computer. Belegt so viel Speicher wie der Workspace.",
+            "manage": "Verwalten",
+            "setUp": "Synchronisierung einrichten"
+        },
         "sandboxBehindCard": {
             "restartTipTitle": "Schneller Neustart",
             "restartTipOn": "Baut neu auf",

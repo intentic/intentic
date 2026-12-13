@@ -84,9 +84,11 @@ describe(`what rides with the command`, () => {
         expect(stage().step.selectedCommand.value).toBe(``);
     });
 
-    it(`carries the sync folder while sync is on, and the token only on the own-zone path`, () => {
+    it(`carries the sync folder only once sync is switched on, and the token only on the own-zone path`, () => {
         const { mode, cfToken, step, ready } = stage();
         ready();
+        expect(step.syncEnabled.value).toBe(false);
+        step.syncEnabled.value = true;
         const folder = syncFolder(`workspace`, minted.hostname);
         const dev = ` PLATFORM_URL=${shellQuote(`http://localhost`)} INTENTIC_AGENT_AUTH_VOLUME='intentic-dev-agent-auth' SANDBOX_IMAGE='intentic-sandbox:dev'`;
         const origin = step.webOrigin === undefined ? `` : ` WEB_ORIGIN=${shellQuote(step.webOrigin)}`;
@@ -124,6 +126,7 @@ describe(`the handoff to the app`, () => {
     it(`hands over the code, the row and what the command would carry, and marks the code as launched`, () => {
         const { command, openDesktopLink, step, ready } = stage({ inApp: true });
         ready();
+        step.syncEnabled.value = true;
         step.runHere();
         expect(command.launched.value).toBe(true);
         expect(openDesktopLink.mock.calls).toEqual([
@@ -170,7 +173,7 @@ describe(`a project setup`, () => {
         ready();
         const dev = ` PLATFORM_URL=${shellQuote(`http://localhost`)} INTENTIC_AGENT_AUTH_VOLUME='intentic-dev-agent-auth' SANDBOX_IMAGE='intentic-sandbox:dev'`;
         const origin = step.webOrigin === undefined ? `` : ` WEB_ORIGIN=${shellQuote(step.webOrigin)}`;
-        expect(step.syncEnabled.value).toBe(true);
+        step.syncEnabled.value = true;
         expect(step.selectedCommand.value).toBe(bashCommand(`sh`, `env${dev}${origin} `, minted.code));
     });
 

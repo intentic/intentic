@@ -9113,6 +9113,13 @@
             "turnOnSync": "Skonfiguruj synchronizację z pulpitem",
             "whatSyncDoes": "Paruje ten komputer z sandboxem i odzwierciedla folder w obie strony."
         },
+        "syncCopyRow": {
+            "synced": "Synchronizowane z twoim komputerem",
+            "notSynced": "Niesynchronizowane z żadnym komputerem",
+            "costsDisk": "Pełna kopia /work w folderze na twoim komputerze. Zajmuje tyle miejsca na dysku co cały workspace.",
+            "manage": "Zarządzaj",
+            "setUp": "Skonfiguruj synchronizację"
+        },
         "sandboxBehindCard": {
             "restartTipTitle": "Szybki restart",
             "restartTipOn": "Przebudowa na",

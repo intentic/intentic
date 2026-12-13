@@ -9897,6 +9897,13 @@
             "turnOnSync": "Configurer la synchronisation bureau",
             "whatSyncDoes": "Associe cet ordinateur au bac à sable et miroite un dossier dans les deux sens."
         },
+        "syncCopyRow": {
+            "synced": "Synchronisé avec votre ordinateur",
+            "notSynced": "Synchronisé avec aucun ordinateur",
+            "costsDisk": "Une copie complète de /work dans un dossier de votre ordinateur. Elle occupe autant de disque que l'espace de travail.",
+            "manage": "Gérer",
+            "setUp": "Configurer la synchronisation"
+        },
         "sandboxBehindCard": {
             "restartTipTitle": "Redémarrage rapide",
             "restartTipOn": "Reconstruit sur",

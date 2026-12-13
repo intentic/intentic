@@ -9897,6 +9897,13 @@
             "turnOnSync": "Configurar la sincronización de escritorio",
             "whatSyncDoes": "Empareja este ordenador con el sandbox y refleja una carpeta en ambos sentidos."
         },
+        "syncCopyRow": {
+            "synced": "Sincronizado con tu ordenador",
+            "notSynced": "No sincronizado con ningún ordenador",
+            "costsDisk": "Una copia completa de /work en una carpeta de tu ordenador. Ocupa tanto disco como el espacio de trabajo.",
+            "manage": "Gestionar",
+            "setUp": "Configurar sincronización"
+        },
         "sandboxBehindCard": {
             "restartTipTitle": "Reinicio rápido",
             "restartTipOn": "Reconstruye en",

@@ -9897,6 +9897,13 @@
             "turnOnSync": "Set up desktop sync",
             "whatSyncDoes": "Pairs this computer with the sandbox and mirrors a folder both ways."
         },
+        "syncCopyRow": {
+            "synced": "Synced to your computer",
+            "notSynced": "Not synced to a computer",
+            "costsDisk": "A full copy of /work in a folder on your computer. It takes as much disk as the workspace.",
+            "manage": "Manage",
+            "setUp": "Set up sync"
+        },
         "sandboxBehindCard": {
             "restartTipTitle": "Quick restart",
             "restartTipOn": "Rebuilds on",

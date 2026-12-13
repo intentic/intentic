@@ -1,6 +1,5 @@
 import type { SandboxSummary, SetupCode } from "@intentic/api-contract";
 import { DEFAULT_SANDBOX_MODE, FREE_TIER, type HostedTierId, type SandboxMode } from "@intentic/constants";
-import { syncFolder } from "@intentic/sandbox-contract/ids/hostnames";
 import type { NoticeModel } from "@intentic/ui";
 import { engineCapacity, type OsMark } from "@intentic/ui/device-machine";
 import { noticeFrom } from "@intentic/ui/async";
@@ -252,14 +251,14 @@ const useAddForm = (
     return { name, pick, problem: computed(() => nameProblem(name.value)) };
 };
 
-// The app on this computer, handed the code as /setup's button hands it, syncing a folder of this computer by default. The
-// code was minted with the mode already; the link carries it again in the app's own spelling, for a re-mint.
+// The app on this computer, handed the code as /setup's button hands it, with no folder sync (2026-12-13: opt-in from the
+// Devices tab, since a synced folder is a second copy of /work on disk). The code was minted with the mode already; the
+// link carries it again in the app's own spelling, for a re-mint.
 const handToApp = (host: AddSandboxHost, minted: SetupCode, sandboxId: string, sandboxName: string, mode: SandboxMode): void => {
     const link: DesktopSetupArgs = {
         code: minted.code,
         sandboxId,
         name: sandboxName,
-        syncDir: syncFolder(sandboxName, minted.hostname),
         profile: profileForMode(mode),
     };
     if (host.platformUrl !== undefined) {
