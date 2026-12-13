@@ -264,9 +264,6 @@ catalog:
     "@anthropic-ai/claude-agent-sdk": 0.3.346
     "@astrojs/check": 0.9.12
     "@astrojs/sitemap": 3.7.4
-    "@commitlint/cli": 21.2.4
-    "@commitlint/config-conventional": 21.2.4
-    "@commitlint/types": 21.2.3
     # Cursor's own agent runtime (cursor/ in the daemon), and the ONE entry in this catalog that is not
     # open-source: its licence is "all rights reserved, use subject to Cursor's Terms of Service", which grants
     # no redistribution. So it is a repo dependency for TYPES and for a dev run, and never rides a published

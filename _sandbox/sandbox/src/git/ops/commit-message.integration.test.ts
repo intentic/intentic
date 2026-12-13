@@ -293,7 +293,7 @@ test("the commit seam repairs the header spellings a conventional parser cannot 
     expect(parsableMessage("update!(api): drop the legacy token route")).toBe("update(api)!: drop the legacy token route");
 
     // What must not be touched: every rule below should reach the hook as an accurate verdict, since this daemon can't
-    // know which rules a given repo enforces (commitlint.config.ts).
+    // know which rules a given repo enforces (this one: .githooks/commit-msg).
     expect(parsableMessage("Feat(git): Bulk verbs take a scope.")).toBe("Feat(git): Bulk verbs take a scope.");
     expect(parsableMessage("feat(git): bulk verbs take a scope")).toBe("feat(git): bulk verbs take a scope");
     // `http://` isn't a conventional header despite the colon; rewriting it would invent a convention.

@@ -65,9 +65,6 @@
         "perf:chat": "turbo run build --filter=@intentic/perf... --output-logs=errors-only && pnpm --filter @intentic/perf perf:chat"
     },
     "devDependencies": {
-        "@commitlint/cli": "catalog:",
-        "@commitlint/config-conventional": "catalog:",
-        "@commitlint/types": "catalog:",
         "@intentic/constants": "workspace:*",
         "@oxlint/plugins": "catalog:",
         "@semantic-release/exec": "catalog:",

@@ -104,7 +104,7 @@ const commitClaim = async (services: Services, id: string, drafted = true): Prom
     }
     // Trailed with the conversation like its branch commits: this commit is one conversation's land, so the trailer is
     // how `git log` on main says which conversation it came from. It joins the Test-Note/Allow paragraph rather than
-    // following it, and passes commitlint as an ordinary footer. The person who answers for the conversation is named as
+    // following it, and passes the commit-msg check as an ordinary footer. The person who answers for the conversation is named as
     // the owner's policy says (git/attribution/commit-attribution.ts): as its author, in a Co-authored-by line, or not.
     const attribution = await attributionFor(services, memberOfConversation(services, id));
     const message = withTrailers(
