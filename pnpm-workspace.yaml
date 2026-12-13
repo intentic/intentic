@@ -58,12 +58,6 @@ audit:
   level: moderate
   ignorePrune: true
 
-# pdfjs-dist names @napi-rs/canvas as optional, for drawing pages in Node. Nothing here draws a PDF in Node (the
-# viewers draw in the browser; fileq reads only text through unpdf), and once installed pnpm also binds it as unpdf's
-# optional peer, which would carry a native canvas into the daemon's deployed tree.
-ignoredOptionalDependencies:
-  - "@napi-rs/canvas"
-
 # Its .ts config loader calls the JavaScript compiler API. The patch imports the official legacy wrapper
 # explicitly: pnpm binds the optional TypeScript peer to root 7 even when a legacy dependency is added beside it.
 packageExtensions:
@@ -79,6 +73,10 @@ packageExtensions:
       "@emnapi/runtime": 1.11.3
 
 overrides:
+  # pdfjs-dist names @napi-rs/canvas as optional, for drawing pages in Node. Nothing here draws a PDF in Node (the
+  # viewers draw in the browser; fileq reads only text through unpdf), and once installed pnpm also binds it as unpdf's
+  # optional peer, which would carry a native canvas into the daemon's deployed tree.
+  "@napi-rs/canvas:optional": "-"
   # The official legacy API wrapper uses an alias with a ^6 range. Keep its implementation aligned with
   # the Vue/Astro compatibility catalog rather than letting it resolve a separate compiler patch.
   "@typescript/typescript6>@typescript/old": "npm:typescript@6.0.3"
@@ -240,245 +238,246 @@ allowBuilds:
   # runs it, so its binary-download build script is skipped.
   workerd: false
 
-# ONE CATALOG ACROSS ALL PRODUCTS, enforced rather than reviewed: `pnpm add` refuses a version the catalog
-# does not carry, so a second pin for a package cannot enter by hand. Without this the drift is invisible —
-# _platform/ingress carried a literal `bun: 1.4.0-canary.20260903.1` beside the catalog entry naming the same
-# version, two places to bump and nothing to notice when only one moved.
-catalogMode: strict
-
-# Remove catalog entries no manifest references any more. `@modelcontextprotocol/sdk` sat here unreferenced,
-# its comment citing a directory (_platform/api/src/mcp) that no longer exists, pinning a version only ever
-# reached transitively — a pin with no effect that still read like policy.
-catalogPrune: true
-
-# Version conflicts are resolved to the newest compatible release. Held to a single copy per package, which is
-# what lets the overrides above dedupe rather than add.
 catalog:
-  "@agentclientprotocol/sdk": 2.0.2
-  "@anthropic-ai/claude-agent-sdk": 0.3.346
-  "@astrojs/check": 0.9.12
-  "@astrojs/sitemap": 3.7.4
-  "@commitlint/cli": 21.2.4
-  "@commitlint/config-conventional": 21.2.4
-  "@commitlint/types": 21.2.3
-  # Cursor's own agent runtime (cursor/ in the daemon), and the ONE entry in this catalog that is not
-  # open-source: its licence is "all rights reserved, use subject to Cursor's Terms of Service", which grants
-  # no redistribution. So it is a repo dependency for TYPES and for a dev run, and never rides a published
-  # image: prepare-image-trees.sh prunes it and its platform packages out of the deployed tree, and
-  # image-packs/cursor.Dockerfile installs the same pin back on the owner's OWN machine when they connect a Cursor
-  # account. packs.integration.test.ts holds the two in step, the @openai/codex precedent.
-  # ponytail: bump together with image-packs/cursor.Dockerfile.
-  "@cursor/sdk": 1.6.0
-  "@dagrejs/dagre": 3.1.1
-  "@discordjs/voice": 0.19.2
-  "@hono/node-server": 2.1.11
-  "@hono/otel": 1.2.0
-  "@huggingface/hub": 2.17.5
-  "@huggingface/transformers": 4.3.0
-  "@jitl/quickjs-singlefile-cjs-release-sync": 0.32.0
-  # Meta's MSP client for Muse Code (runtimes/muse in the daemon). MIT, zero runtime deps, and versioned in lockstep
-  # with the Muse Code release it speaks to: engines.json blesses the matching CLI build (1.4.6-R…), and
-  # _tools/scripts/engines/engine-pins.mjs reads this line as the version it tracks.
-  "@muse-code/sdk": 1.4.28
-  # The sandbox-to-sandbox protocol's hybrid primitives (sandbox-contract protocol/s2s/): pure JS, the same under
-  # Node, Bun and a browser, where node:crypto under Bun has no ML-KEM encapsulate. post-quantum is the one
-  # @puristic/env already pulled in.
-  "@noble/ciphers": 2.4.0
-  "@noble/curves": 2.2.0
-  "@noble/hashes": 2.4.0
-  "@noble/post-quantum": 0.6.1
-  # The Network extension's feed parser (RSS, Atom) and the canonical JSON Atlas Protocol hashes envelopes over.
-  htmlparser2: 10.1.0
-  safe-stable-stringify: 2.5.0
-  "@openai/codex-sdk": 0.177.3
-  "@opencode/client": 2.5.1
-  "@opentelemetry/api": 1.10.0
-  "@opentelemetry/context-async-hooks": 3.0.0
-  "@opentelemetry/core": 3.0.0
-  "@opentelemetry/exporter-trace-otlp-proto": 0.300.0
-  "@opentelemetry/resources": 3.0.0
-  "@opentelemetry/sdk-node": 0.300.0
-  "@opentelemetry/semantic-conventions": 1.43.0
-  "@parcel/watcher": 2.6.0
-  "@orpc/client": 1.16.1
-  "@orpc/contract": 1.16.1
-  "@orpc/openapi": 1.16.1
-  "@orpc/openapi-client": 1.16.1
-  "@orpc/server": 1.16.1
-  # The plugin API the vendored anti-slop rules compile against, pinned to `oxlint` — see the override above.
-  "@oxlint/plugins": 1.90.0
-  "@playwright/mcp": 0.0.83
-  "@playwright/test": 1.64.1
-  # Held on the PrimeVue 4 line on purpose: PrimeVue 5 (and @primeuix/themes 3, which it pairs with) left MIT for
-  # the commercial "PrimeUI License": a licence key checked by @primeui/license-manager, a revenue/headcount cap on
-  # the free tier, and no redistribution "as a component library or development tool", which is what
-  # @intentic/extension-ui hands every extension author. 4.5.5 and 2.0.3 are the last MIT releases. Moving past
-  # them is a licensing decision for the owner, not a version bump.
-  # ponytail: primevue and @primeuix/themes move together.
-  "@primeuix/themes": 2.0.3
-  "@prisma/adapter-pg": 7.10.1
-  "@prisma/client": 7.10.1
-  "@puristic/env": 1.6.1
-  "@resvg/resvg-js": 2.6.2
-  "@semantic-release/exec": 7.1.0
-  "@shikijs/langs": 4.5.0
-  "@shikijs/monaco": 4.5.0
-  "@shikijs/themes": 4.5.0
-  "@slack/socket-mode": 3.1.0
-  "@slack/web-api": 8.2.0
-  "@stricli/core": 1.3.0
-  # Types for stryker.conf.mjs's options, held to core's own version.
-  "@stryker-mutator/api": 10.0.0
-  # Mutation testing, behind the `test-strength` chore and opted into by stryker.conf.mjs at the repo root. A real
-  # dependency rather than `pnpm dlx`: under dlx Stryker resolves its plugins from the working directory and finds none.
-  "@stryker-mutator/core": 10.0.0
-  "@tailwindcss/vite": 4.3.3
-  "@tanstack/query-persist-client-core": 5.104.5
-  "@tanstack/vue-query": 5.104.5
-  "@tauri-apps/api": 2.12.4
-  "@tauri-apps/cli": 2.12.3
-  "@tauri-apps/plugin-dialog": 2.8.3
-  "@types/bun": 1.4.4
-  "@types/node": 24.19.2
-  "@types/pg": 8.23.1
-  "@types/semver": 7.8.0
-  "@types/ssh2": 1.15.6
-  "@types/web-push": 3.6.4
-  "@types/ws": 8.18.2
-  "@typescript/typescript6": 6.0.2
-  "@vitejs/plugin-vue": 6.0.10
-  "@vue-flow/core": 1.48.2
-  "@xterm/addon-search": 0.16.0
-  "@xterm/addon-web-links": 0.12.0
-  "@xterm/addon-webgl": 0.19.0
-  "@xterm/headless": 6.0.0
-  "@xterm/xterm": 6.0.0
-  astro: 7.4.7
-  # The WhatsApp gateway's protocol library. Its `latest` tag is a release candidate — 7.0.0 has been in rc for
-  # the whole of the 7.x line — so the pin looks provisional but is in fact the newest published build.
-  baileys: 7.0.0-rc14
-  better-auth: 1.7.12
-  bun: 1.4.5
-  chokidar: 6.0.0
-  croner: 10.0.1
-  discord.js: 14.27.0
-  docx-preview: 0.4.1
-  dompurify: 3.4.17
-  esbuild: 0.28.2
-  # fileq's image deriver: EXIF facts off a photo without decoding pixels.
-  exifr: 7.1.3
-  fast-check: 4.10.2
-  # fileq's zip surgeon: pptx slide parts out, binary test fixtures built in code.
-  fflate: 0.8.3
-  file-type: 22.2.0
-  hono: 4.13.20
-  idb-keyval: 6.3.0
-  # fileq's image dimensions, header-only (no pixel decode, no native code).
-  image-size: 2.0.4
-  ignore: 7.0.12
-  imapflow: 2.9.1
-  jose: 6.2.13
-  jsdom: 30.1.3
-  # Types only, and pinned to what @orpc/openapi itself resolves: it is the JSON Schema dialect oRPC's
-  # generator declares in its own signatures, so a converter feeding that generator has to speak the same one.
-  json-schema-typed: 9.0.0
-  knip: 6.43.0
-  mailparser: 3.12.4
-  # fileq's docx deriver: docx → semantic HTML, which webq's markdown writer then renders.
-  mammoth: 1.13.0
-  marked: 18.1.0
-  # fileq's audio/video deriver: duration, codec facts and tags without decoding a frame.
-  music-metadata: 12.3.2
-  # Opus through libopus: the Discord gateway decodes received voice to PCM for transcription, and the daemon's voice
-  # sockets decode the editor's microphone and encode its spoken replies (_sandbox/speech/src/opus.ts). napi-rs: the platform binding ships as a prebuilt optional dependency, one
-  # per target and sixteen of them — including musl, which the binding it replaced had no prebuild for — and
-  # there is no install script, so nothing is compiled or unpacked on install. That is the whole reason it is
-  # here rather than @discordjs/opus, whose node-pre-gyp installer fetched a tarball over the network at install
-  # time and dragged in a `tar` override to stay clear of a live path-traversal advisory.
-  mediaplex: 1.0.0
-  mermaid: 12.2.0
-  monaco-editor-core: 0.57.0
-  # The daemon's pre-save test of a MySQL card signs in with it (capabilities/probe-databases.ts); the same version the
-  # override below holds the tree on.
-  mysql2: 3.24.6
-  # The privacy shield's text reader (_sandbox/ocr) runs PP-OCRv6 with it directly. The same pin as
-  # @huggingface/transformers' own, so the daemon carries one runtime, not two.
-  onnxruntime-node: 1.30.0
-  oxlint: 1.90.0
-  # Cyclomatic AND cognitive complexity as one rule. Cognitive is the metric worth having: it charges nothing
-  # for flat dispatch, compounds for nesting, and names the lines that cost the most, which is what makes the
-  # diagnostic actionable rather than a number to argue with. Its own peers (oxc-parser, estree-walker, diff)
-  # are auto-installed.
-  oxlint-plugin-complexity: 4.0.0
-  # webq's HTML parser. parse5 rather than jsdom for the sandbox-image path: webq is baked into the daemon's
-  # deployed tree, and parse5 is the spec-compliant parser alone (one dependency, no DOM emulation layer) —
-  # the traversal webq needs is fifty lines of its own helpers.
-  parse5: 8.0.1
-  # The viewers' PDF reader: pdf.js and its viewer layer (pages drawn only near the screen, text and link layers,
-  # find), so a PDF reads the same in every webview instead of depending on a browser plugin WebKitGTK and Android lack.
-  pdfjs-dist: 6.5.438
-  pg: 8.23.1
-  pino: 10.3.1
-  pino-pretty: 13.2.0
-  playwright: 1.64.1
-  posthog-js: 1.455.4
-  prettier: 3.9.10
-  primevue: 4.5.5
-  prisma: 7.10.1
-  quickjs-emscripten-core: 0.32.0
-  read-excel-file: 9.3.12
-  # The OpenGraph cards' layout (@intentic/astro-integrations og-images.mjs); resvg above draws them.
-  satori: 0.33.5
-  semantic-release: 25.0.9
-  semver: 7.8.5
-  # astro:assets' default image service loads `sharp` from the PROJECT, not from astro's own tree — so the
-  # site has to declare it even though astro carries the same optional dependency. astro 7.4 asks for ^0.35.4,
-  # so the two share one copy without an override.
-  sharp: 0.35.5
-  # The daemon's local speech-to-text (_sandbox/speech): k2-fsa's prebuilt N-API addon over its own ONNX Runtime,
-  # loaded only in the speech worker process. The per-platform binaries (linux-x64, linux-arm64) arrive as its
-  # optionalDependencies, so each natively built image half installs its own; no install script runs.
-  # v2 ignores espeak-ng dataDir; Piper now needs an external phonemizer or lexicon. Keep v1 until the adapter supplies
-  # phonemeCodepoints: the pinned Polish Piper model produces no audio with v2, while v1 passes the real voice suite.
-  sherpa-onnx-node: 1.13.8
-  shiki: 4.5.0
-  # TOML for the sandbox-definition surface (sandbox.toml): a strict 1.0 parser with no coercion surprises.
-  smol-toml: 1.9.0
-  ssh2: 1.17.0
-  tailwind-merge: 3.7.0
-  # The kit's variant recipes (_editor/ui/src/lib): variants, compound rules and slots over twMerge, which it
-  # already carries as a peer. Runtime only in @intentic/ui; extensions reach the recipes through the host.
-  tailwind-variants: 3.3.1
-  tailwindcss: 4.3.3
-  tar-stream: 3.2.2
-  testcontainers: 12.2.1
-  tsx: 4.23.15
-  turbo: 2.11.10
-  # The released native compiler replaces tsgo. Compiler-API scripts use @typescript/typescript6 explicitly;
-  # Vue and Astro keep the typescript6 catalog below until their checkers support the native compiler.
-  typescript: 7.0.2
-  # fileq's pdf deriver: a serverless pdf.js build that extracts text layers in plain Node — no worker, no
-  # canvas, no DOM shims — at a fraction of pdfjs-dist's install.
-  unpdf: 1.9.1
-  # The viewers' TIFF decoder (photopea's UTIF.js): LZW, deflate, PackBits, JPEG and CCITT fax scans, 1 to 32 bits, CMYK,
-  # so a .tif draws in every webview rather than only in Safari, the one browser that decodes TIFF itself.
-  utif2: 4.1.0
-  # QR codes drawn in the browser (the phone pairing dialog): the code carries a live pairing token, so it is never
-  # rendered by a third-party service. Zero dependencies.
-  uqr: 0.1.3
-  vite: 8.3.5
-  vitest: 5.0.5
-  vue: 3.5.44
-  vue-i18n: 11.4.16
-  vue-router: 5.4.0
-  vue-tsc: 3.3.13
-  web-push: 3.6.7
-  wrangler: 4.154.0
-  ws: 8.23.1
-  yaml: 2.9.1
-  zod: 4.6.7
-  '@axe-core/playwright': 4.13.0
-  playwright-core: 1.64.1
+  # ONE CATALOG ACROSS ALL PRODUCTS, enforced rather than reviewed: `pnpm add` refuses a version the catalog
+  # does not carry, so a second pin for a package cannot enter by hand. Without this the drift is invisible —
+  # _platform/ingress carried a literal `bun: 1.4.0-canary.20260903.1` beside the catalog entry naming the same
+  # version, two places to bump and nothing to notice when only one moved.
+  mode: strict
+
+  # Remove catalog entries no manifest references any more. `@modelcontextprotocol/sdk` sat here unreferenced,
+  # its comment citing a directory (_platform/api/src/mcp) that no longer exists, pinning a version only ever
+  # reached transitively — a pin with no effect that still read like policy.
+  unused: prune
+
+  # Version conflicts are resolved to the newest compatible release. Held to a single copy per package, which is
+  # what lets the overrides above dedupe rather than add.
+  entries:
+    "@agentclientprotocol/sdk": 2.0.2
+    "@anthropic-ai/claude-agent-sdk": 0.3.346
+    "@astrojs/check": 0.9.12
+    "@astrojs/sitemap": 3.7.4
+    "@commitlint/cli": 21.2.4
+    "@commitlint/config-conventional": 21.2.4
+    "@commitlint/types": 21.2.3
+    # Cursor's own agent runtime (cursor/ in the daemon), and the ONE entry in this catalog that is not
+    # open-source: its licence is "all rights reserved, use subject to Cursor's Terms of Service", which grants
+    # no redistribution. So it is a repo dependency for TYPES and for a dev run, and never rides a published
+    # image: prepare-image-trees.sh prunes it and its platform packages out of the deployed tree, and
+    # image-packs/cursor.Dockerfile installs the same pin back on the owner's OWN machine when they connect a Cursor
+    # account. packs.integration.test.ts holds the two in step, the @openai/codex precedent.
+    # ponytail: bump together with image-packs/cursor.Dockerfile.
+    "@cursor/sdk": 1.6.0
+    "@dagrejs/dagre": 3.1.1
+    "@discordjs/voice": 0.19.2
+    "@hono/node-server": 2.1.11
+    "@hono/otel": 1.2.0
+    "@huggingface/hub": 2.17.5
+    "@huggingface/transformers": 4.3.0
+    "@jitl/quickjs-singlefile-cjs-release-sync": 0.32.0
+    # Meta's MSP client for Muse Code (runtimes/muse in the daemon). MIT, zero runtime deps, and versioned in lockstep
+    # with the Muse Code release it speaks to: engines.json blesses the matching CLI build (1.4.6-R…), and
+    # _tools/scripts/engines/engine-pins.mjs reads this line as the version it tracks.
+    "@muse-code/sdk": 1.4.28
+    # The sandbox-to-sandbox protocol's hybrid primitives (sandbox-contract protocol/s2s/): pure JS, the same under
+    # Node, Bun and a browser, where node:crypto under Bun has no ML-KEM encapsulate. post-quantum is the one
+    # @puristic/env already pulled in.
+    "@noble/ciphers": 2.4.0
+    "@noble/curves": 2.2.0
+    "@noble/hashes": 2.4.0
+    "@noble/post-quantum": 0.6.1
+    # The Network extension's feed parser (RSS, Atom) and the canonical JSON Atlas Protocol hashes envelopes over.
+    htmlparser2: 10.1.0
+    safe-stable-stringify: 2.5.0
+    "@openai/codex-sdk": 0.177.3
+    "@opencode/client": 2.5.1
+    "@opentelemetry/api": 1.10.0
+    "@opentelemetry/context-async-hooks": 3.0.0
+    "@opentelemetry/core": 3.0.0
+    "@opentelemetry/exporter-trace-otlp-proto": 0.300.0
+    "@opentelemetry/resources": 3.0.0
+    "@opentelemetry/sdk-node": 0.300.0
+    "@opentelemetry/semantic-conventions": 1.43.0
+    "@parcel/watcher": 2.6.0
+    "@orpc/client": 1.16.1
+    "@orpc/contract": 1.16.1
+    "@orpc/openapi": 1.16.1
+    "@orpc/openapi-client": 1.16.1
+    "@orpc/server": 1.16.1
+    # The plugin API the vendored anti-slop rules compile against, pinned to `oxlint` — see the override above.
+    "@oxlint/plugins": 1.90.0
+    "@playwright/mcp": 0.0.83
+    "@playwright/test": 1.64.1
+    # Held on the PrimeVue 4 line on purpose: PrimeVue 5 (and @primeuix/themes 3, which it pairs with) left MIT for
+    # the commercial "PrimeUI License": a licence key checked by @primeui/license-manager, a revenue/headcount cap on
+    # the free tier, and no redistribution "as a component library or development tool", which is what
+    # @intentic/extension-ui hands every extension author. 4.5.5 and 2.0.3 are the last MIT releases. Moving past
+    # them is a licensing decision for the owner, not a version bump.
+    # ponytail: primevue and @primeuix/themes move together.
+    "@primeuix/themes": 2.0.3
+    "@prisma/adapter-pg": 7.10.1
+    "@prisma/client": 7.10.1
+    "@puristic/env": 1.6.1
+    "@resvg/resvg-js": 2.6.2
+    "@semantic-release/exec": 7.1.0
+    "@shikijs/langs": 4.5.0
+    "@shikijs/monaco": 4.5.0
+    "@shikijs/themes": 4.5.0
+    "@slack/socket-mode": 3.1.0
+    "@slack/web-api": 8.2.0
+    "@stricli/core": 1.3.0
+    # Types for stryker.conf.mjs's options, held to core's own version.
+    "@stryker-mutator/api": 10.0.0
+    # Mutation testing, behind the `test-strength` chore and opted into by stryker.conf.mjs at the repo root. A real
+    # dependency rather than `pnpm dlx`: under dlx Stryker resolves its plugins from the working directory and finds none.
+    "@stryker-mutator/core": 10.0.0
+    "@tailwindcss/vite": 4.3.3
+    "@tanstack/query-persist-client-core": 5.104.5
+    "@tanstack/vue-query": 5.104.5
+    "@tauri-apps/api": 2.12.4
+    "@tauri-apps/cli": 2.12.3
+    "@tauri-apps/plugin-dialog": 2.8.3
+    "@types/bun": 1.4.4
+    "@types/node": 24.19.2
+    "@types/pg": 8.23.1
+    "@types/semver": 7.8.0
+    "@types/ssh2": 1.15.6
+    "@types/web-push": 3.6.4
+    "@types/ws": 8.18.2
+    "@typescript/typescript6": 6.0.2
+    "@vitejs/plugin-vue": 6.0.10
+    "@vue-flow/core": 1.48.2
+    "@xterm/addon-search": 0.16.0
+    "@xterm/addon-web-links": 0.12.0
+    "@xterm/addon-webgl": 0.19.0
+    "@xterm/headless": 6.0.0
+    "@xterm/xterm": 6.0.0
+    astro: 7.4.7
+    # The WhatsApp gateway's protocol library. Its `latest` tag is a release candidate — 7.0.0 has been in rc for
+    # the whole of the 7.x line — so the pin looks provisional but is in fact the newest published build.
+    baileys: 7.0.0-rc14
+    better-auth: 1.7.12
+    bun: 1.4.5
+    chokidar: 6.0.0
+    croner: 10.0.1
+    discord.js: 14.27.0
+    docx-preview: 0.4.1
+    dompurify: 3.4.17
+    esbuild: 0.28.2
+    # fileq's image deriver: EXIF facts off a photo without decoding pixels.
+    exifr: 7.1.3
+    fast-check: 4.10.2
+    # fileq's zip surgeon: pptx slide parts out, binary test fixtures built in code.
+    fflate: 0.8.3
+    file-type: 22.2.0
+    hono: 4.13.20
+    idb-keyval: 6.3.0
+    # fileq's image dimensions, header-only (no pixel decode, no native code).
+    image-size: 2.0.4
+    ignore: 7.0.12
+    imapflow: 2.9.1
+    jose: 6.2.13
+    jsdom: 30.1.3
+    # Types only, and pinned to what @orpc/openapi itself resolves: it is the JSON Schema dialect oRPC's
+    # generator declares in its own signatures, so a converter feeding that generator has to speak the same one.
+    json-schema-typed: 9.0.0
+    knip: 6.43.0
+    mailparser: 3.12.4
+    # fileq's docx deriver: docx → semantic HTML, which webq's markdown writer then renders.
+    mammoth: 1.13.0
+    marked: 18.1.0
+    # fileq's audio/video deriver: duration, codec facts and tags without decoding a frame.
+    music-metadata: 12.3.2
+    # Opus through libopus: the Discord gateway decodes received voice to PCM for transcription, and the daemon's voice
+    # sockets decode the editor's microphone and encode its spoken replies (_sandbox/speech/src/opus.ts). napi-rs: the platform binding ships as a prebuilt optional dependency, one
+    # per target and sixteen of them — including musl, which the binding it replaced had no prebuild for — and
+    # there is no install script, so nothing is compiled or unpacked on install. That is the whole reason it is
+    # here rather than @discordjs/opus, whose node-pre-gyp installer fetched a tarball over the network at install
+    # time and dragged in a `tar` override to stay clear of a live path-traversal advisory.
+    mediaplex: 1.0.0
+    mermaid: 12.2.0
+    monaco-editor-core: 0.57.0
+    # The daemon's pre-save test of a MySQL card signs in with it (capabilities/probe-databases.ts); the same version the
+    # override below holds the tree on.
+    mysql2: 3.24.6
+    # The privacy shield's text reader (_sandbox/ocr) runs PP-OCRv6 with it directly. The same pin as
+    # @huggingface/transformers' own, so the daemon carries one runtime, not two.
+    onnxruntime-node: 1.30.0
+    oxlint: 1.90.0
+    # Cyclomatic AND cognitive complexity as one rule. Cognitive is the metric worth having: it charges nothing
+    # for flat dispatch, compounds for nesting, and names the lines that cost the most, which is what makes the
+    # diagnostic actionable rather than a number to argue with. Its own peers (oxc-parser, estree-walker, diff)
+    # are auto-installed.
+    oxlint-plugin-complexity: 4.0.0
+    # webq's HTML parser. parse5 rather than jsdom for the sandbox-image path: webq is baked into the daemon's
+    # deployed tree, and parse5 is the spec-compliant parser alone (one dependency, no DOM emulation layer) —
+    # the traversal webq needs is fifty lines of its own helpers.
+    parse5: 8.0.1
+    # The viewers' PDF reader: pdf.js and its viewer layer (pages drawn only near the screen, text and link layers,
+    # find), so a PDF reads the same in every webview instead of depending on a browser plugin WebKitGTK and Android lack.
+    pdfjs-dist: 6.5.438
+    pg: 8.23.1
+    pino: 10.3.1
+    pino-pretty: 13.2.0
+    playwright: 1.64.1
+    posthog-js: 1.455.4
+    prettier: 3.9.10
+    primevue: 4.5.5
+    prisma: 7.10.1
+    quickjs-emscripten-core: 0.32.0
+    read-excel-file: 9.3.12
+    # The OpenGraph cards' layout (@intentic/astro-integrations og-images.mjs); resvg above draws them.
+    satori: 0.33.5
+    semantic-release: 25.0.9
+    semver: 7.8.5
+    # astro:assets' default image service loads `sharp` from the PROJECT, not from astro's own tree — so the
+    # site has to declare it even though astro carries the same optional dependency. astro 7.4 asks for ^0.35.4,
+    # so the two share one copy without an override.
+    sharp: 0.35.5
+    # The daemon's local speech-to-text (_sandbox/speech): k2-fsa's prebuilt N-API addon over its own ONNX Runtime,
+    # loaded only in the speech worker process. The per-platform binaries (linux-x64, linux-arm64) arrive as its
+    # optionalDependencies, so each natively built image half installs its own; no install script runs.
+    # v2 ignores espeak-ng dataDir; Piper now needs an external phonemizer or lexicon. Keep v1 until the adapter supplies
+    # phonemeCodepoints: the pinned Polish Piper model produces no audio with v2, while v1 passes the real voice suite.
+    sherpa-onnx-node: 1.13.8
+    shiki: 4.5.0
+    # TOML for the sandbox-definition surface (sandbox.toml): a strict 1.0 parser with no coercion surprises.
+    smol-toml: 1.9.0
+    ssh2: 1.17.0
+    tailwind-merge: 3.7.0
+    # The kit's variant recipes (_editor/ui/src/lib): variants, compound rules and slots over twMerge, which it
+    # already carries as a peer. Runtime only in @intentic/ui; extensions reach the recipes through the host.
+    tailwind-variants: 3.3.1
+    tailwindcss: 4.3.3
+    tar-stream: 3.2.2
+    testcontainers: 12.2.1
+    tsx: 4.23.15
+    turbo: 2.11.10
+    # The released native compiler replaces tsgo. Compiler-API scripts use @typescript/typescript6 explicitly;
+    # Vue and Astro keep the typescript6 catalog below until their checkers support the native compiler.
+    typescript: 7.0.2
+    # fileq's pdf deriver: a serverless pdf.js build that extracts text layers in plain Node — no worker, no
+    # canvas, no DOM shims — at a fraction of pdfjs-dist's install.
+    unpdf: 1.9.1
+    # The viewers' TIFF decoder (photopea's UTIF.js): LZW, deflate, PackBits, JPEG and CCITT fax scans, 1 to 32 bits, CMYK,
+    # so a .tif draws in every webview rather than only in Safari, the one browser that decodes TIFF itself.
+    utif2: 4.1.0
+    # QR codes drawn in the browser (the phone pairing dialog): the code carries a live pairing token, so it is never
+    # rendered by a third-party service. Zero dependencies.
+    uqr: 0.1.3
+    vite: 8.3.5
+    vitest: 5.0.5
+    vue: 3.5.44
+    vue-i18n: 11.4.16
+    vue-router: 5.4.0
+    vue-tsc: 3.3.13
+    web-push: 3.6.7
+    wrangler: 4.154.0
+    ws: 8.23.1
+    yaml: 2.9.1
+    zod: 4.6.7
+    '@axe-core/playwright': 4.13.0
+    playwright-core: 1.64.1
 
 # These checkers require the JavaScript compiler API and cannot consume TypeScript 7's native launcher yet.
 catalogs:

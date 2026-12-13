@@ -94,7 +94,7 @@ export const ENGINE_PINS = [
             ].map((platform) => `@anthropic-ai/claude-agent-sdk-${platform}`),
         },
         sites: [
-            site(WORKSPACE, /^ {2}"@anthropic-ai\/claude-agent-sdk": (\S+)$/gm, 1),
+            site(WORKSPACE, /^ {4}"@anthropic-ai\/claude-agent-sdk": (\S+)$/gm, 1),
             // pnpm holds a just-published version back until it has aged; the SDK and its eight platform packages are
             // excused by exact name@version, so the exclusions are part of the pin, not a separate chore.
             site(WORKSPACE, /^ {2}- '@anthropic-ai\/claude-agent-sdk(?:-[a-z0-9-]+)?@(\S+)'$/gm, 9),
@@ -106,7 +106,7 @@ export const ENGINE_PINS = [
         upstream: { kind: "npm", package: "@openai/codex-sdk" },
         blessedOf: codexCliOf,
         sites: [
-            site(WORKSPACE, /^ {2}"@openai\/codex-sdk": (\S+)$/gm, 1, "tracked"),
+            site(WORKSPACE, /^ {4}"@openai\/codex-sdk": (\S+)$/gm, 1, "tracked"),
             site(pack("codex"), /@openai\/codex@(\S+) /g, 1),
             ...nixSites("codex"),
         ],
@@ -118,7 +118,7 @@ export const ENGINE_PINS = [
         // owner's own machine, at the version the daemon compiled against.
         upstream: { kind: "npm", package: "@cursor/sdk" },
         sites: [
-            site(WORKSPACE, /^ {2}"@cursor\/sdk": (\S+)$/gm, 1),
+            site(WORKSPACE, /^ {4}"@cursor\/sdk": (\S+)$/gm, 1),
             site(pack("cursor"), /@cursor\/sdk@(\S+) /g, 1),
             ...nixLockSites("cursor", "@cursor/sdk"),
         ],
@@ -155,7 +155,7 @@ export const ENGINE_PINS = [
         upstream: { kind: "npm", package: "@muse-code/sdk" },
         blessedOf: museBuildOf,
         sites: [
-            site(WORKSPACE, /^ {2}"@muse-code\/sdk": (\S+)$/gm, 1, "tracked"),
+            site(WORKSPACE, /^ {4}"@muse-code\/sdk": (\S+)$/gm, 1, "tracked"),
             // The SDK excused from pnpm's release-age hold by exact name@version, as the other freshly pinned SDKs are.
             site(WORKSPACE, /^ {2}- "@muse-code\/sdk@(\S+)"$/gm, 1, "tracked"),
             site(pack("muse"), /\bversion=([0-9][^;\s]*);/g, 1),
@@ -172,7 +172,7 @@ export const ENGINE_PINS = [
         // fail the lockstep test, so both have to have it.
         upstream: { kind: "npm", package: "@opencode/client", alsoPublished: ["@opencode/cli"] },
         sites: [
-            site(WORKSPACE, /^ {2}"@opencode\/client": (\S+)$/gm, 1),
+            site(WORKSPACE, /^ {4}"@opencode\/client": (\S+)$/gm, 1),
             // The client's own packages, excused from pnpm's release-age hold by exact name@version, as Claude's are.
             site(WORKSPACE, /^ {2}- "@opencode\/(?:client|protocol|schema)@(\S+)"$/gm, 3),
             site(pack("opencode"), /@opencode\/cli@(\S+) /g, 1),

@@ -28,15 +28,17 @@ const WORKSPACE = `minimumReleaseAgeExclude:
   - '@anthropic-ai/claude-agent-sdk@0.3.257'
 
 catalog:
-  "@agentclientprotocol/sdk": 1.3.0
-  "@anthropic-ai/claude-agent-sdk": 0.3.257
-  "@astrojs/check": 0.9.10
+  mode: strict
+  entries:
+    "@agentclientprotocol/sdk": 1.3.0
+    "@anthropic-ai/claude-agent-sdk": 0.3.257
+    "@astrojs/check": 0.9.10
 `;
 
 test("the catalog pin moves and nothing beside it does", () => {
     const { text, count } = rewrite(WORKSPACE, CATALOG, "0.3.270");
     assert.equal(count, 1);
-    assert.match(text, /^ {2}"@anthropic-ai\/claude-agent-sdk": 0\.3\.270$/m);
+    assert.match(text, /^ {4}"@anthropic-ai\/claude-agent-sdk": 0\.3\.270$/m);
     // The excludes carry the same version string and must not be caught by the catalog's pattern.
     assert.equal(text.match(/0\.3\.257/g).length, 3);
     assert.match(text, /"@agentclientprotocol\/sdk": 1\.3\.0/);

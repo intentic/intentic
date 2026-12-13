@@ -5,7 +5,8 @@ import { readFileSync } from "node:fs";
 import { join } from "node:path";
 import { root } from "./repo.mjs";
 
-export const unquote = (value) => (/^'.*'$/s.test(value) ? value.slice(1, -1).replaceAll("''", "'") : /^".*"$/s.test(value) ? value.slice(1, -1) : value);
+export const unquote = (value) =>
+    /^'.*'$/s.test(value) ? value.slice(1, -1).replaceAll("''", "'") : /^".*"$/s.test(value) ? value.slice(1, -1) : value;
 
 const LEVELS = [
     { depth: 2, of: "importer" },
@@ -92,7 +93,8 @@ const readCatalogued = (lines) => {
     return catalogued;
 };
 
-export const idOf = (name, value) => (value.startsWith("link:") ? undefined : value.startsWith("file:") || /^\d/.test(value) ? `${name}@${value}` : value);
+export const idOf = (name, value) =>
+    value.startsWith("link:") ? undefined : value.startsWith("file:") || /^\d/.test(value) ? `${name}@${value}` : value;
 
 // Reads `snapshots:` as package id -> [package id], from each entry's `dependencies:`/`optionalDependencies:` edges
 // (including pnpm's alias form). `link:` targets are dropped; `file:` ones are kept, via idOf.
@@ -223,30 +225,57 @@ export const withoutPackageManagerPins = (text, drop) => {
     return [...withoutRecords(kept, orphaned), ...(second === -1 ? [] : lines.slice(second))].join("\n");
 };
 
-// The catalogs pnpm-workspace.yaml declares, catalog name -> { dependency: version }. Same scanner: `catalog:` at
-// column 0 is the default catalog, `catalogs:` is a level of named ones above it.
-export const readCatalogs = () => {
-    const catalogs = new Map([["default", new Map()]]);
-    let catalogName;
-    for (const line of readFileSync(join(root, "pnpm-workspace.yaml"), "utf8").split("\n")) {
+// The catalogs pnpm-workspace.yaml declares, catalog name -> { dependency: version }. Same scanner. `catalog:` at column 0
+// is the default catalog, its versions under `entries:` beside the catalog's own settings (`mode`, `unused`), or
+// directly under `catalog:` in the older flat form; `catalogs:` is a level of named ones above it, each of which may
+// also hold its versions under `entries:`.
+// Which block a column-0 line opens: the default catalog, the level of named ones, or neither.
+const topLevelOf = (line) => (line.startsWith("catalog:") ? "default" : line.startsWith("catalogs:") ? "named" : undefined);
+
+// Each catalog's lines, comments and blanks dropped, re-indented as if the catalog itself sat at column 0.
+const catalogBlocks = (lines) => {
+    const blocks = new Map();
+    let top, name;
+    for (const line of lines) {
         if (/^\S/.test(line)) {
-            catalogName = line.startsWith("catalog:") ? "default" : line.startsWith("catalogs:") ? "" : undefined;
+            top = topLevelOf(line);
+            name = top === "default" ? "default" : undefined;
+            if (name !== undefined) blocks.set(name, []);
             continue;
         }
-        if (catalogName === undefined || /^\s*(#|$)/.test(line)) {
+        if (top === undefined || /^\s*(#|$)/.test(line)) continue;
+        // A 2-space key inside `catalogs:` names the catalog the deeper lines below belong to.
+        const named = top === "named" ? /^ {2}(\S.*?):[ \t]*$/.exec(line) : null;
+        if (named === null) {
+            blocks.get(name)?.push(line.slice(top === "default" ? 2 : 4));
             continue;
         }
-        const mapping = /^ {2}(\S.*?):[ \t]*(.*?)[ \t]*$/.exec(line) ?? /^ {4}(\S.*?):[ \t]*(.*?)[ \t]*$/.exec(line);
-        if (mapping === null) {
-            continue;
-        }
-        // A 2-space key with no value inside `catalogs:` names the catalog the 4-space entries below belong to.
-        if (catalogName === "" || (mapping[2] === "" && /^ {2}\S/.test(line))) {
-            catalogName = unquote(mapping[1]);
-            catalogs.set(catalogName, new Map());
-            continue;
-        }
-        catalogs.get(catalogName).set(unquote(mapping[1]), unquote(mapping[2]));
+        name = unquote(named[1]);
+        blocks.set(name, []);
     }
+    return blocks;
+};
+
+// One catalog's versions: its `entries:` when it has them beside its settings, otherwise every key of the flat form.
+const versionsOf = (lines) => {
+    const nested = lines.includes("entries:");
+    const entry = nested ? /^ {2}(\S.*?):[ \t]*(.+?)[ \t]*$/ : /^(\S.*?):[ \t]*(.+?)[ \t]*$/;
+    const versions = new Map();
+    let inEntries = !nested;
+    for (const line of lines) {
+        if (nested && /^\S/.test(line)) {
+            inEntries = line === "entries:";
+            continue;
+        }
+        const mapping = inEntries ? entry.exec(line) : null;
+        if (mapping !== null) versions.set(unquote(mapping[1]), unquote(mapping[2]));
+    }
+    return versions;
+};
+
+export const readCatalogs = () => {
+    const blocks = catalogBlocks(readFileSync(join(root, "pnpm-workspace.yaml"), "utf8").split("\n"));
+    const catalogs = new Map([["default", new Map()]]);
+    for (const [name, lines] of blocks) catalogs.set(name, versionsOf(lines));
     return catalogs;
 };

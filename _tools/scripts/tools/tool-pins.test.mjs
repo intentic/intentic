@@ -58,7 +58,7 @@ test("a bun image reference moves its tag and its digest as two values, in a COP
 // pnpm-workspace.yaml names bun three ways: the catalog's version, the release-age exclusions, and `bun: true` under
 // allowBuilds, which is a switch and no version.
 test("bun's catalog entry and its exclusions move together, and allowBuilds' `bun: true` stays", () => {
-    const yaml = `minimumReleaseAgeExclude:\n  - "@oven/bun-linux-x64@1.4.3"\n  - bun@1.4.3\nallowBuilds:\n  bun: true\ncatalog:\n  bun: 1.4.3\n`;
+    const yaml = `minimumReleaseAgeExclude:\n  - "@oven/bun-linux-x64@1.4.3"\n  - bun@1.4.3\nallowBuilds:\n  bun: true\ncatalog:\n  entries:\n    bun: 1.4.3\n`;
     const [catalog, exclusions] = toolPin("bun").sites.filter((spot) => spot.file === "pnpm-workspace.yaml");
     const excluded = rewrite(yaml, exclusions.pattern, "1.4.4");
     const both = rewrite(excluded.text, catalog.pattern, "1.4.4");

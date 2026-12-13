@@ -202,7 +202,7 @@ export const TOOL_PINS = [
         // `alsoPublished`: npm gets a release after GitHub does, and a version the catalog cannot install is no pin.
         upstream: { kind: "github-release", repo: "oven-sh/bun", tagPrefix: "bun-v", alsoPublished: ["bun"] },
         sites: [
-            site("pnpm-workspace.yaml", /^ {2}bun: (\d+\.\d+\.\d+)$/gm, 1),
+            site("pnpm-workspace.yaml", /^ {4}bun: (\d+\.\d+\.\d+)$/gm, 1),
             site("pnpm-workspace.yaml", /^ {2}- "?(?:@oven\/bun-[a-z0-9-]+|bun)@(\d+\.\d+\.\d+)"?$/gm, 13),
             ...[DOCKERFILE, CI_BASE, "_platform/api/Dockerfile"].flatMap((file) => [
                 site(file, /oven\/bun:(\d+\.\d+\.\d+)-slim@sha256:[a-f0-9]{64}/g, 1),
