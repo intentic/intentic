@@ -227,4 +227,7 @@
 // stream opens and again each time one comes or goes, the whole set each time (the wire's `devices` frame). Main's fix
 // agent, whose owner step waited on a computer that went away, is woken when it comes back. Additive: a manifest that
 // does not declare it is unchanged, and `fakeExtensionApi` emits the frame. The recorded surface's manifest schema moves.
-export const extensionApiVersion = "2.66.0";
+// 2.67.0 (2026-12-13) adds `GitStopTrackingSchema` and `GitlinkKindSchema` to `@intentic/sandbox-contract/schemas/git/git`
+// for Stop Tracking an embedded repository (GitHub issue #69): a change row can say its path is an embedded repository's
+// gitlink. Additive. The recorded digests of `.../schemas/git/git` and `.../schemas/git/git-history` move.
+export const extensionApiVersion = "2.67.0";
