@@ -1096,7 +1096,12 @@ flowchart LR
 
 `intentic://` is the only channel from the workspace's page into the app, and a local window's for its own title bar
 and folder (its other verbs are Tauri commands, above). Navigations in the app's own windows are intercepted
-in `windows.rs`. Links from anywhere else arrive through the OS scheme handler, which on Linux is the desktop entry
+in `windows.rs`. On Linux a hosted page's web navigations are decided at their answer, not as they start
+([src-tauri/src/windows/hosted.rs](src-tauri/src/windows/hosted.rs) `watch_leaving`, 2026-12-13): WebKitGTK asks the
+navigation hook about a frame's load exactly as about the window's own, and only the answer says which it is, so the
+window leaving the page goes outside there while a frame the page holds (a preview, a sandbox's app) loads in its frame.
+_(Until 2026-12-13) every off-origin frame was refused and its address opened outside, on Intentic OS as a new tab in
+the docked sandbox's browser each time the frame mounted._ Links from anywhere else arrive through the OS scheme handler, which on Linux is the desktop entry
 built from [src-tauri/main.desktop](src-tauri/main.desktop). [setup_link.rs](src-tauri/src/setup_link.rs) parses
 every link and drops what an outside sender may not ask for. The editor builds them in
 `_editor/web/src/app/environments/desktop.ts`.

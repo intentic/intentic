@@ -11,9 +11,11 @@ const fakePicture = () => {
     const offers: MediaOffer[] = [];
     let stops = 0;
     const hello = shallowRef<MediaPicture[`hello`][`value`]>();
-    const picture: Pick<MediaPicture, `hello` | `live` | `offer` | `stop` | `dispose`> = {
+    const picture: Pick<MediaPicture, `hello` | `live` | `pictured` | `carrier` | `offer` | `stop` | `dispose`> = {
         hello,
         live: ref(false),
+        pictured: ref(false),
+        carrier: ref(`socket`),
         offer: (offer) => offers.push(offer),
         stop: () => (stops += 1),
         dispose: () => undefined,
@@ -28,6 +30,7 @@ const setup = () => {
     let helloSeen: MediaPicture[`hello`][`value`];
     let capturedHello: ((hello: NonNullable<MediaPicture[`hello`][`value`]>) => void) | undefined;
     let capturedFailed: ((message: string) => void) | undefined;
+    const reports: { event: string; message: string; fields: unknown }[] = [];
     const media = screencastMedia({
         askFresh: () => undefined,
         redial: () => (redials += 1),
@@ -37,7 +40,8 @@ const setup = () => {
         picture: (options) => {
             capturedHello = options.onHello;
             capturedFailed = options.onFailed;
-            // SAFETY: the path under test reads only the members the fake carries (hello, live, offer, stop, dispose).
+            // SAFETY: the path under test reads only the members the fake carries (hello, live, pictured, carrier, offer,
+            // stop, dispose).
             return fake.picture as MediaPicture;
         },
         later: (run, ms) => {
@@ -45,12 +49,14 @@ const setup = () => {
             timers.push(timer);
             return () => (timer.cancelled = true);
         },
+        report: (event, message, options) => reports.push({ event, message, fields: options?.fields }),
     });
     return {
         media,
         fake,
         timers,
         redials: () => redials,
+        reports,
         sayHello: () => capturedHello?.({ type: `hello`, width: 10, height: 10, scale: 1, codec: `avc1`, readOnly: false, audio: undefined }),
         helloSeen: () => helloSeen,
         decoderFailed: (message: string) => capturedFailed?.(message),
@@ -76,12 +82,13 @@ it("steps aside when the window's socket sends its own picture", () => {
 });
 
 it("gives up on a media socket that never says hello, and asks the window's socket again without castd", () => {
-    const { media, fake, timers, redials } = setup();
+    const { media, fake, timers, redials, reports } = setup();
     media.take(offer);
     expect(timers.map((timer) => timer.ms)).toEqual([GIVE_UP_MS]);
     timers[0]!.run();
     expect(redials()).toBe(1);
     expect(fake.stops()).toBe(1);
+    expect(reports).toEqual([{ event: `browsers.media-fallback`, message: `no hello from castd within ${GIVE_UP_MS / 1000} s`, fields: { carrier: `socket`, pictured: false } }]);
     expect(media.address(`wss://x/v?a=1`)).toBe(`wss://x/v?a=1`);
     // Another window tries castd again.
     media.reset();
@@ -125,14 +132,23 @@ it("stops waiting to give up once castd says hello", () => {
     expect(helloSeen()).toMatchObject({ width: 10 });
 });
 
-it("goes back to the window's own pictures when this browser cannot decode castd's stream", () => {
-    const { media, fake, sayHello, redials, decoderFailed } = setup();
+it("goes back to the window's own pictures when this browser cannot decode castd's stream, and reports why", () => {
+    const { media, fake, sayHello, redials, decoderFailed, reports } = setup();
     media.take(offer);
     sayHello();
-    decoderFailed(`Unsupported configuration`);
+    fake.hello.value = { type: `hello`, width: 2560, height: 1600, scale: 1, codec: `avc1.42c033`, readOnly: false, audio: undefined };
+    decoderFailed(`Decode error`);
     expect(fake.stops()).toBe(1);
     expect(redials()).toBe(1);
     expect(media.address(`wss://x/v`)).toBe(`wss://x/v`);
+    // The pane goes on to say only what the window's own path makes of its stream: castd's refusal is said here.
+    expect(reports).toEqual([
+        {
+            event: `browsers.media-fallback`,
+            message: `Decode error`,
+            fields: { codec: `avc1.42c033`, width: 2560, height: 1600, scale: 1, carrier: `socket`, pictured: false },
+        },
+    ]);
 });
 
 it("takes no offer once disposed, so a window socket kept for a save is never dialled again", () => {

@@ -1,3 +1,4 @@
+import { type ReportFields, reportClient } from "../../../app/clientDiagnostics";
 import { webTransportDeclared } from "../../../client/transport/declared";
 import { useEndpoint } from "../../../client/endpoint/useEndpoint";
 import { type MediaHello, MediaOfferSchema } from "./mediaMessages";
@@ -9,7 +10,9 @@ import { mediaPicture, type MediaPicture, type MediaPictureOptions } from "./med
 // one thing to guard is a media socket that never comes up (a netd that cannot route it, a castd that refuses this
 // browser): with no `hello` within GIVE_UP_MS of the offer, the window's socket is dialled again without `media=1`, and
 // stays on its own pictures until the view moves to another window. A decoder that cannot read castd's stream falls
-// back the same way, where the window's own path says what this browser cannot play.
+// back the same way, where the window's own path says what this browser cannot play. Either fallback is reported to the
+// sandbox's browser diagnostics with its reason and the stream castd described, since the pane goes on to say only what
+// the window's own path made of its own stream, and the reason castd's was refused is otherwise seen by nobody.
 
 export const GIVE_UP_MS = 15_000;
 
@@ -24,6 +27,7 @@ export interface ScreencastMediaOptions {
     // Seams for a test.
     readonly picture?: (options: MediaPictureOptions) => MediaPicture;
     readonly later?: (run: () => void, ms: number) => () => void;
+    readonly report?: typeof reportClient;
 }
 
 export interface ScreencastMedia {
@@ -56,6 +60,7 @@ const timeout = (run: () => void, ms: number): (() => void) => {
 
 export const screencastMedia = (options: ScreencastMediaOptions): ScreencastMedia => {
     const later = options.later ?? timeout;
+    const report = options.report ?? reportClient;
     let fellBack = false;
     // A window socket can outlive its view (a save it waits on): the fresh tokens it is sent then are nobody's.
     let disposed = false;
@@ -65,7 +70,10 @@ export const screencastMedia = (options: ScreencastMediaOptions): ScreencastMedi
         giveUp?.();
         giveUp = undefined;
     };
-    const fallBack = (): void => {
+    const fallBack = (reason: string): void => {
+        const hello = picture.hello.value;
+        const stream: ReportFields = hello === undefined ? {} : { codec: hello.codec, width: hello.width, height: hello.height, scale: hello.scale };
+        report(`browsers.media-fallback`, reason, { level: `warn`, fields: { ...stream, carrier: picture.carrier.value, pictured: picture.pictured.value } });
         settle();
         fellBack = true;
         picture.stop();
@@ -99,7 +107,7 @@ export const screencastMedia = (options: ScreencastMediaOptions): ScreencastMedi
             const offer = MediaOfferSchema.safeParse(message);
             if (offer.success && !fellBack && !disposed) {
                 if (picture.hello.value === undefined && giveUp === undefined) {
-                    giveUp = later(fallBack, GIVE_UP_MS);
+                    giveUp = later(() => fallBack(`no hello from castd within ${GIVE_UP_MS / 1000} s`), GIVE_UP_MS);
                 }
                 picture.offer(offer.data);
             }

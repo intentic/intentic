@@ -192,7 +192,7 @@ pub fn watch(window: &tauri::Webview, app_origin: &url::Url) {
 /// takes out of the window) and a policy refusal (a navigation the window handler turned down) are not; everything else
 /// that fails a load (a name that does not resolve, a refused or reset connection, a timeout) is. Pure.
 #[cfg(target_os = "linux")]
-fn unreachable_on_webkit(error: &webkit2gtk::glib::Error) -> bool {
+pub(crate) fn unreachable_on_webkit(error: &webkit2gtk::glib::Error) -> bool {
     !error.matches(webkit2gtk::NetworkError::Cancelled)
         && error.kind::<webkit2gtk::PolicyError>().is_none()
 }

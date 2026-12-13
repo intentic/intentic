@@ -7,6 +7,7 @@
 // is sharp exactly while someone is reading it and the moving picture costs no scaling.
 
 import { t } from "@intentic/ui/i18n";
+import { reportClient } from "../../app/clientDiagnostics";
 import { readEdgeColour } from "./edgeColour";
 import { videoStream } from "./videoStream";
 
@@ -89,6 +90,7 @@ export const videoSink = (onError: (message: string) => void, events: VideoSinkE
     let motion = 0;
     // This browser cannot decode the stream: no still stands in for a picture that will never come.
     let refused = false;
+    let codec = ``;
 
     const hideStill = (): void => {
         if (stillCanvas !== undefined) {
@@ -134,12 +136,15 @@ export const videoSink = (onError: (message: string) => void, events: VideoSinkE
         refused: (reason) => {
             refused = true;
             hideStill();
+            // Said to the sandbox's browser diagnostics too: the pane's words reach only whoever is looking at it.
+            reportClient(`browsers.videocast-refused`, reason, { level: `warn`, fields: { codec } });
             onError(t(`browsers.browserView.cannotDecode`, { reason }));
         },
     });
 
     return {
-        configure: (codec) => {
+        configure: (next) => {
+            codec = next;
             refused = false;
             // A new stream is a new picture (a resize, another window); the still was of the old one.
             hideStill();

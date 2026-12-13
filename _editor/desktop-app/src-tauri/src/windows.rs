@@ -2,7 +2,7 @@ use self::bounds::{take_frame, window_on_screen};
 use self::chrome::{
     arm_frame_fallback, fit_decorations, screen_drawn_within, screen_follows, screen_is_drawn,
 };
-use self::hosted::{app_origin, page_webview};
+use self::hosted::{app_origin, page_webview, watch_leaving};
 use self::mode::settle_face_background;
 use self::present::Press;
 use self::scripts::open_in_place;
@@ -341,6 +341,8 @@ fn build_workspace(app: &AppHandle, url: Url) -> Option<Webview> {
     let origin = app_origin(&app.state::<AppState>());
     // A page that cannot be reached gets the app's own screen, not the browser's (offline.rs).
     crate::offline::watch(&face, &origin);
+    // A frame of the page stays in its frame; only the window leaving the page goes outside (hosted.rs).
+    watch_leaving(&face, &origin);
     // A big drop on the explorer, copied into a sandbox on this computer by the app (drop_copy.rs).
     crate::drop_copy::watch(&face, &origin);
     // The microphone for the wake word, granted to the workspace's own page and to nothing else (microphone.rs).

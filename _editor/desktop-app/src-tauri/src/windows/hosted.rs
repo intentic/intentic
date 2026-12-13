@@ -30,6 +30,90 @@ fn stays_in_webview(url: &Url, app_origin: &Url) -> bool {
     }
 }
 
+/// Whether a navigation stays in a page window of the hosted editor: its own origin ([`stays_in_webview`]), the app's
+/// page for a workspace that cannot be reached (offline.rs), and its own copy of the editor on this computer's
+/// sandboxes (machine_face.rs), which it offers.
+fn page_keeps(url: &Url, origin: &Url) -> bool {
+    stays_in_webview(url, origin)
+        || crate::offline::is_offline_page(url)
+        || crate::machine_face::is_face_page(url)
+}
+
+/* ON WEBKITGTK A WEB PAGE IS TAKEN OUT AT ITS ANSWER, NOT AT ITS NAVIGATION (2026-12-13). WebKitGTK asks the navigation
+hook about a frame's load exactly as about the window's own, and wry hands the hook nothing but the address, so a frame
+the page holds (a dev server's preview, a sandbox's app, a page an agent wrote) read as the window leaving: the frame
+was refused and its address opened outside, on Intentic OS as a new tab in the docked sandbox's browser each time the
+frame mounted, which the owner met as previews of their site piling up in that browser while the pane stayed empty.
+Only the answer says which frame it is for (`is_main_frame_main_resource`), so on Linux a web page's navigation is let
+through and [`watch_leaving`] turns the window's own away there. WebView2's NavigationStarting is the window's alone,
+so Windows still decides at the navigation. Measured on WebKitGTK 2.54.3: an iframe's load and a script's `src`
+change on it each raise a NAVIGATION_ACTION indistinguishable from the window's. */
+
+/// Whether the navigation hook lets a navigation it would take out go on, for [`watch_leaving`] to decide at its
+/// answer: a web page's, where the engine asks about frames too (`frames_asked`, WebKitGTK). Anything else (mail, a
+/// call) has no answer to wait for and is decided at once. Pure.
+fn decided_at_answer(url: &Url, frames_asked: bool) -> bool {
+    frames_asked && matches!(url.scheme(), "http" | "https")
+}
+
+/// Linux: the window's own navigation away from the page, turned away at its answer and opened outside as the
+/// navigation hook did before (see above), while a frame's load goes on in its frame. A navigation away that gets no
+/// answer at all (a name that does not resolve) is opened outside too, and WebKitGTK draws no error page over the
+/// editor for it. Called once per window, after the window is built.
+#[cfg(target_os = "linux")]
+pub(crate) fn watch_leaving(window: &tauri::Webview, origin: &Url) {
+    use webkit2gtk::glib::prelude::*;
+    use webkit2gtk::{
+        PolicyDecisionExt, PolicyDecisionType, ResponsePolicyDecision, ResponsePolicyDecisionExt,
+        URIRequestExt, WebViewExt,
+    };
+
+    let app = window.app_handle().clone();
+    let origin = origin.clone();
+    let _ = window.with_webview(move |webview| {
+        let view = webview.inner();
+        let answered = (app.clone(), origin.clone());
+        view.connect_decide_policy(move |_view, decision, kind| {
+            let (app, origin) = &answered;
+            if kind != PolicyDecisionType::Response {
+                return false;
+            }
+            let Some(answer) = decision.downcast_ref::<ResponsePolicyDecision>() else {
+                return false;
+            };
+            let url = answer
+                .request()
+                .and_then(|request| request.uri())
+                .and_then(|uri| Url::parse(&uri).ok());
+            let Some(url) =
+                url.filter(|url| answer.is_main_frame_main_resource() && !page_keeps(url, origin))
+            else {
+                return false;
+            };
+            decision.ignore();
+            open_in_browser(app, url.as_str());
+            true
+        });
+        view.connect_load_failed(move |_view, _event, failing, error| {
+            let Ok(url) = Url::parse(failing) else {
+                return false;
+            };
+            // One turned away at its answer has opened already (a policy error), and a cancelled one went nowhere.
+            if page_keeps(&url, &origin)
+                || !decided_at_answer(&url, true)
+                || !crate::offline::unreachable_on_webkit(error)
+            {
+                return false;
+            }
+            open_in_browser(&app, url.as_str());
+            true
+        });
+    });
+}
+
+#[cfg(not(target_os = "linux"))]
+pub(crate) fn watch_leaving(_window: &tauri::Webview, _origin: &Url) {}
+
 /// Open a link in the default browser (on Intentic OS's screen, a web page on the app's link card: shell.rs
 /// `open_link`), off the webview thread. The workspace webview has no IPC surface, so this is the only way out for a
 /// link that leaves the app.
@@ -130,12 +214,9 @@ macro_rules! hosted_page {
                         });
                         return false;
                     }
-                    // The app's own page for a workspace that cannot be reached (offline.rs), which sends the window here,
-                    // and its own copy of the editor on this computer's sandboxes (machine_face.rs), which it offers.
-                    if stays_in_webview(url, &origin)
-                        || crate::offline::is_offline_page(url)
-                        || crate::machine_face::is_face_page(url)
-                    {
+                    // The app's own pages stay ([`page_keeps`]); so, on WebKitGTK, does a web page until its answer says
+                    // whether it is a frame's or the window's ([`watch_leaving`] takes the window's out there).
+                    if page_keeps(url, &origin) || decided_at_answer(url, cfg!(target_os = "linux")) {
                         return true;
                     }
                     open_in_browser(&app, url.as_str());
@@ -263,6 +344,8 @@ fn show_floating(
             crate::shown::watch(&window.as_ref().window());
             // A page that cannot be reached gets the app's own screen, not the browser's (offline.rs).
             crate::offline::watch(window.as_ref(), &app_origin(&app.state::<AppState>()));
+            // A frame of the page stays in its frame; only the window leaving the page goes outside.
+            watch_leaving(window.as_ref(), &app_origin(&app.state::<AppState>()));
             // A big drop on the explorer, copied into a sandbox on this computer by the app (drop_copy.rs).
             crate::drop_copy::watch(window.as_ref(), &app_origin(&app.state::<AppState>()));
             let handle = app.clone();
@@ -347,6 +430,42 @@ mod tests {
         ] {
             assert!(!openable(url), "{url} should be refused");
         }
+    }
+
+    /* ON WEBKITGTK A WEB PAGE WAITS FOR ITS ANSWER: a frame's load is asked about as the window's own is. */
+    #[test]
+    fn a_web_page_waits_for_its_answer_where_frames_are_asked_about_too() {
+        for url in [
+            "https://preview-site--landing-6e770be08898.sbx.intentic.dev/",
+            "http://localhost:3000/",
+        ] {
+            assert!(decided_at_answer(&origin(url), true), "{url}");
+            // WebView2 asks about the window's navigations alone: decided at once, as before.
+            assert!(!decided_at_answer(&origin(url), false), "{url}");
+        }
+        // Nothing answers a mail or a call: decided at once everywhere.
+        for url in [
+            "mailto:support@intentic.dev",
+            "tel:+48123456789",
+            "file:///etc/passwd",
+        ] {
+            assert!(!decided_at_answer(&origin(url), true), "{url}");
+        }
+    }
+
+    #[test]
+    fn the_page_keeps_its_own_origin_and_nothing_else_of_the_web() {
+        let app = origin("https://app.intentic.dev");
+        assert!(page_keeps(
+            &origin("https://app.intentic.dev/browsers/yours"),
+            &app
+        ));
+        assert!(page_keeps(&origin("about:blank"), &app));
+        assert!(!page_keeps(
+            &origin("https://preview-site--landing-6e770be08898.sbx.intentic.dev/"),
+            &app
+        ));
+        assert!(!page_keeps(&origin("https://www.wp.pl/"), &app));
     }
 
     #[test]
