@@ -15,7 +15,7 @@ import {
     useOsPreference,
 } from "@intentic/ui";
 import { useNow } from "@intentic/ui/async";
-import { computed, ref, watchEffect } from "vue";
+import { computed, ref, useId, watchEffect } from "vue";
 import DevRebuild from "../../environment/rebuild/DevRebuild.vue";
 import HostRecreate from "../../../capabilities/connect/hosts/HostRecreate.vue";
 import { turnInFlight } from "../../../../models/agent-status/agentStatus-standing";
@@ -94,6 +94,7 @@ const composeOffer = useComposeOffer(() => hosted.value !== undefined);
 // (sandbox.routes.ts `ownedHostedMachine`): a maintainer pressing either was answered "sandbox not found". They are told
 // whose press it is instead. A sandbox on somebody's own machine updates through that machine, which a maintainer reaches.
 const { isOwner } = useTier();
+const runSeat = useId();
 // The restart is this sandbox's, not this card's: in the operations ledger, so the card opened again during the half
 // minute the sandbox is down holds its button and keeps any refusal, and the ledger marks the hub row meanwhile.
 const restartOp = useOperation(`sandbox/update/hosted-restart`);
@@ -434,7 +435,7 @@ const finePrint = computed(
                             </template>
                             <!-- Downloaded already, the gold button is the restart; otherwise it downloads, builds and restarts.
                                  While the download runs there is nothing to press, and its progress is drawn under this row. -->
-                            <HostRecreate v-else-if="slug && !isDownloading" :slug="slug" action="Update" :ready="updateStaged" gilded bare keeps-said :label="retryLabel" />
+                            <HostRecreate v-else-if="slug && !isDownloading" :slug="slug" action="Update" :ready="updateStaged" gilded bare keeps-said :label="retryLabel" :output-to="`#${runSeat}`" />
 
                             <!-- In a row under the button while it has the card's width; a short list once it is a column. -->
                             <ul class="flex flex-wrap gap-x-5 gap-y-1.5 @xl/update:flex-col">
@@ -447,6 +448,8 @@ const finePrint = computed(
                         </div>
                     </div>
 
+                    <!-- What the button set running (log, outcome, folded command), across the decision's width rather than its button's column. -->
+                    <div :id="runSeat" class="flex min-w-0 flex-col gap-3 [&:not(:has(*))]:hidden" />
                     <!-- WHERE IT STANDS, under the row rather than squeezed into the button's side of it: the download the
                          card turns to the restart by itself once it is in, and, when updates take themselves, when this one
                          will and what it is politely waiting for. -->

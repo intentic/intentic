@@ -79,6 +79,9 @@ const props = defineProps<{
     // Only the command on a machine this page cannot reach: no explanation, label, cost or app pitch around it. For a
     // caller that already names the step (the rollback panel's title) and keeps its cost in a hover card.
     terse?: boolean;
+    // A selector for a seat the caller laid out elsewhere: what runs under the button (the log, how it ended, the folded
+    // command) is drawn there instead, so a caller can keep the button in a narrow column and give the output the width.
+    outputTo?: string;
 }>();
 // The sandbox answered again after a swap this ran: the caller's moment to say how it went.
 const emit = defineEmits<{ back: [] }>();
@@ -444,38 +447,40 @@ const command = (os: CommandOs): string => {
                 <slot name="beside" />
             </div>
             <p v-if="!bare && !gilded" class="text-2xs text-subtle">{{ t(`capabilities.hostRecreate.runsOnDeviceHosting`, { cost }) }}</p>
-            <DeviceRunLog
-                v-if="streaming || lines.length > 0"
-                :lines="lines"
-                :running="streaming"
-                :empty="t(`capabilities.hostRecreate.startingOnDevice`)"
-                :note="t(`capabilities.hostRecreate.runningOnDeviceKeeps`)"
-            />
-            <!-- The cutover, said as the restart it is rather than as the connection it cost. -->
-            <p v-if="awaiting" class="flex items-center gap-1.5 text-2xs text-muted" role="status">
-                <Icon name="spinner" spin class="shrink-0" aria-hidden="true" />{{ comingBack }}
-            </p>
-            <Notice v-else-if="failure" :of="failure" />
-            <p v-else-if="done" class="text-2xs text-muted">{{ done }}</p>
+            <Teleport :to="outputTo" :disabled="!outputTo" defer>
+                <DeviceRunLog
+                    v-if="streaming || lines.length > 0"
+                    :lines="lines"
+                    :running="streaming"
+                    :empty="t(`capabilities.hostRecreate.startingOnDevice`)"
+                    :note="t(`capabilities.hostRecreate.runningOnDeviceKeeps`)"
+                />
+                <!-- The cutover, said as the restart it is rather than as the connection it cost. -->
+                <p v-if="awaiting" class="flex items-center gap-1.5 text-2xs text-muted" role="status">
+                    <Icon name="spinner" spin class="shrink-0" aria-hidden="true" />{{ comingBack }}
+                </p>
+                <Notice v-else-if="failure" :of="failure" />
+                <p v-else-if="done" class="text-2xs text-muted">{{ done }}</p>
 
-            <!-- A rebuild the sandbox holds until nobody is working: who it waits on, and the way out. The button above
-                 stays, as the way to rebuild now instead. -->
-            <div v-if="idleWait?.phase === `waiting`" class="flex flex-wrap items-center gap-x-2 gap-y-1 text-2xs text-muted" role="status">
-                <Icon name="clock" class="shrink-0" aria-hidden="true" />
-                <span>{{
-                    idleWait.waitingOn.length > 0
-                        ? t(`capabilities.hostRecreate.waitingForAgents`, { names: idleWait.waitingOn.join(`, `) }, idleWait.waitingOn.length)
-                        : t(`capabilities.hostRecreate.startingOnceIdle`)
-                }}</span>
-                <Button :label="t(`capabilities.hostRecreate.stopWaiting`)" size="small" tier="quiet" @click="stopWaiting" />
-            </div>
-            <p v-else-if="idleWait?.phase === `rebuilding` && !awaiting" class="flex items-center gap-1.5 text-2xs text-muted" role="status">
-                <Icon name="spinner" spin class="shrink-0" aria-hidden="true" />{{ t(`capabilities.hostRecreate.rebuildingNowIdle`) }}
-            </p>
-            <div v-else-if="idleWait?.phase === `failed`" class="flex flex-col gap-1">
-                <Notice :of="{ tone: `warning`, title: t(`capabilities.hostRecreate.idleRebuildFailed`), detail: idleWait.message }" />
-                <Button :label="t(`ui.action.dismiss`)" size="small" tier="quiet" class="self-start" @click="stopWaiting" />
-            </div>
+                <!-- A rebuild the sandbox holds until nobody is working: who it waits on, and the way out. The button above
+                     stays, as the way to rebuild now instead. -->
+                <div v-if="idleWait?.phase === `waiting`" class="flex flex-wrap items-center gap-x-2 gap-y-1 text-2xs text-muted" role="status">
+                    <Icon name="clock" class="shrink-0" aria-hidden="true" />
+                    <span>{{
+                        idleWait.waitingOn.length > 0
+                            ? t(`capabilities.hostRecreate.waitingForAgents`, { names: idleWait.waitingOn.join(`, `) }, idleWait.waitingOn.length)
+                            : t(`capabilities.hostRecreate.startingOnceIdle`)
+                    }}</span>
+                    <Button :label="t(`capabilities.hostRecreate.stopWaiting`)" size="small" tier="quiet" @click="stopWaiting" />
+                </div>
+                <p v-else-if="idleWait?.phase === `rebuilding` && !awaiting" class="flex items-center gap-1.5 text-2xs text-muted" role="status">
+                    <Icon name="spinner" spin class="shrink-0" aria-hidden="true" />{{ t(`capabilities.hostRecreate.rebuildingNowIdle`) }}
+                </p>
+                <div v-else-if="idleWait?.phase === `failed`" class="flex flex-col gap-1">
+                    <Notice :of="{ tone: `warning`, title: t(`capabilities.hostRecreate.idleRebuildFailed`), detail: idleWait.message }" />
+                    <Button :label="t(`ui.action.dismiss`)" size="small" tier="quiet" class="self-start" @click="stopWaiting" />
+                </div>
+            </Teleport>
 
             <!-- Not destructive: every action here keeps the sandbox's files and just moves it to another image. -->
             <ConfirmDialog
@@ -529,28 +534,30 @@ const command = (os: CommandOs): string => {
                 </Button>
                 <slot name="beside" />
             </div>
-            <div
-                v-if="!gilded || open"
-                :class="gilded ? `flex flex-col gap-2.5 rounded-lg border border-line-subtle bg-canvas/50 p-3.5` : `flex flex-col gap-2`"
-            >
-                <RunCommand
-                    :command="command"
-                    :explanation="terse ? undefined : t(`capabilities.hostRecreate.runInTerminal`)"
-                    :label="terse ? `` : undefined"
-                />
-                <p v-if="!gilded && !bare" class="text-2xs text-subtle">{{ cost }}</p>
-                <ComposeUpdateHint v-if="action === `Update`" />
-                <!-- The cheaper way out where it exists: the machine is already talking to this sandbox, and one tile turns that into the button above. -->
-                <ConnectDeviceHint :slug="slug" :gains="t(`capabilities.hostRecreate.becomesButtonHere`, { action: verb })" />
-                <!-- Offered here, not just at setup, since this is the moment reaching for the app repeatedly starts to pay off. -->
-                <p v-if="!terse" class="flex flex-wrap items-center gap-x-1.5 gap-y-1 text-2xs text-subtle">
-                    <span>{{ t(`capabilities.hostRecreate.skipTerminalNextTime`) }}</span>
-                    <a :href="DESKTOP_DOWNLOADS.windows" class="text-link hover:underline">{{ t(`capabilities.hostRecreate.intenticWindows`) }}</a>
-                    <span>·</span>
-                    <a :href="DESKTOP_DOWNLOADS.linuxAppImage" class="text-link hover:underline">Linux</a>
-                    <span>{{ t(`capabilities.hostRecreate.doesButton`) }}</span>
-                </p>
-            </div>
+            <Teleport :to="outputTo" :disabled="!outputTo" defer>
+                <div
+                    v-if="!gilded || open"
+                    :class="gilded ? `flex flex-col gap-2.5 rounded-lg border border-line-subtle bg-canvas/50 p-3.5` : `flex flex-col gap-2`"
+                >
+                    <RunCommand
+                        :command="command"
+                        :explanation="terse ? undefined : t(`capabilities.hostRecreate.runInTerminal`)"
+                        :label="terse ? `` : undefined"
+                    />
+                    <p v-if="!gilded && !bare" class="text-2xs text-subtle">{{ cost }}</p>
+                    <ComposeUpdateHint v-if="action === `Update`" />
+                    <!-- The cheaper way out where it exists: the machine is already talking to this sandbox, and one tile turns that into the button above. -->
+                    <ConnectDeviceHint :slug="slug" :gains="t(`capabilities.hostRecreate.becomesButtonHere`, { action: verb })" />
+                    <!-- Offered here, not just at setup, since this is the moment reaching for the app repeatedly starts to pay off. -->
+                    <p v-if="!terse" class="flex flex-wrap items-center gap-x-1.5 gap-y-1 text-2xs text-subtle">
+                        <span>{{ t(`capabilities.hostRecreate.skipTerminalNextTime`) }}</span>
+                        <a :href="DESKTOP_DOWNLOADS.windows" class="text-link hover:underline">{{ t(`capabilities.hostRecreate.intenticWindows`) }}</a>
+                        <span>·</span>
+                        <a :href="DESKTOP_DOWNLOADS.linuxAppImage" class="text-link hover:underline">Linux</a>
+                        <span>{{ t(`capabilities.hostRecreate.doesButton`) }}</span>
+                    </p>
+                </div>
+            </Teleport>
         </template>
     </div>
 </template>
