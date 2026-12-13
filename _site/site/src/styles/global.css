@@ -2,7 +2,7 @@
 /* House metals stay shared with the app entry screens and Sanctum skin. */
 @import "../../../../_shared/entry-css/house.css";
 /* The light skin. Ordered first because it cannot lose: its selector outscores the `:root` Tailwind emits. */
-@import "./desk.css";
+@import "./desk.css" (prefers-color-scheme: light);
 /* Every face the site serves, self-hosted. Regenerate with `node _tools/scripts/fonts.mjs`. */
 @import "./faces.css";
 /* The design system's own tokens: motion, display steps, rhythm, niches, the lamp, the Tip, figures (DESIGN.md). */
@@ -92,21 +92,22 @@
    lighter in dark mode and the two then LOOK like the same weight. The site's dark skin was using the full scale,
    which is why its `font-semibold` came out at 600 where the app would have drawn 500.
 
-   Both selectors carry `html` deliberately: Tailwind emits its own defaults into `:root`, which scores the same as
-   a bare attribute selector, and `html[...]` outscores it whichever order the bundler picks. */
-html:not([data-variant="desk"]) {
-    /* Scrollbars, form controls and the space past the scroll end are the browser's to paint, and it needs telling
-       which skin is on — the attribute is ours, not something it reads. */
-    color-scheme: dark;
-    --font-weight-normal: 300;
-    --font-weight-medium: 400;
-    --font-weight-semibold: 500;
+   html:root outranks the defaults Tailwind emits on :root. */
+@media (prefers-color-scheme: dark) {
+    html:root {
+        color-scheme: dark;
+        --font-weight-normal: 300;
+        --font-weight-medium: 400;
+        --font-weight-semibold: 500;
+    }
 }
-html[data-variant="desk"] {
-    color-scheme: light;
-    --font-weight-normal: 400;
-    --font-weight-medium: 500;
-    --font-weight-semibold: 600;
+@media (prefers-color-scheme: light) {
+    html:root {
+        color-scheme: light;
+        --font-weight-normal: 400;
+        --font-weight-medium: 500;
+        --font-weight-semibold: 600;
+    }
 }
 
 /* THE DARK SCHEME'S MATERIALS the colours that live inside a component rule rather than in the Tailwind namespace
@@ -243,9 +244,11 @@ html[data-variant="desk"] {
        the same type dark-on-light; greyscale antialiasing thins it back. Applied to BOTH skins — which is what this
        was doing — it thins the light one too, where there is no bloom to correct and the strokes were already the
        thing being complained about. */
-    html:not([data-variant="desk"]) body {
-        -webkit-font-smoothing: antialiased;
-        -moz-osx-font-smoothing: grayscale;
+    @media (prefers-color-scheme: dark) {
+        html:root body {
+            -webkit-font-smoothing: antialiased;
+            -moz-osx-font-smoothing: grayscale;
+        }
     }
     /* Borders degrade to the line token, never to white. */
     *,
@@ -1096,21 +1099,6 @@ html[data-variant="desk"] {
         text-decoration: none;
     }
 
-    /* The other product's door, in the footer of every page. Both links are in the markup so one cached document
-       serves both editions, and each is shown only where it leads somewhere else. */
-    .variant-exit {
-        display: none;
-    }
-    html[data-variant="desk"] .variant-exit {
-        display: inline-flex;
-    }
-    .variant-enter {
-        display: inline-flex;
-    }
-    html[data-variant="desk"] .variant-enter {
-        display: none;
-    }
-
     /* Keyboard keys named in prose ("press /"). */
     .docs-body kbd {
         border: 1px solid var(--color-line-strong);
@@ -1311,10 +1299,14 @@ html[data-variant="desk"] {
    UNLAYERED ON PURPOSE, and the specificity is counted rather than guessed. home.css is unlayered, so its
    `.home .stage-shot { display: block }` beats anything in `@layer components` however specific — which is exactly
    what happened: four dark screenshots went on painting on the light pages because this pair lived in a layer.
-   Out here the fight is decided on specificity, and `html[data-variant] .shot-*` (0,2,1) outscores it (0,2,0). */
-html:not([data-variant="desk"]) .shot-light {
-    display: none;
+   Out here the fight is decided on specificity, and `html:root .shot-*` (0,2,1) outscores it (0,2,0). */
+@media (prefers-color-scheme: dark) {
+    html:root .shot-light {
+        display: none;
+    }
 }
-html[data-variant="desk"] .shot-dark {
-    display: none;
+@media (prefers-color-scheme: light) {
+    html:root .shot-dark {
+        display: none;
+    }
 }

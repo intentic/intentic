@@ -8,8 +8,7 @@ import { PROVIDER_BRAND_PATHS, providerFillRule } from "@intentic/constants";
 import { buildSoftwareAppSchema } from "@intentic/site-content/structured-data";
 import BaseLayout from "../layouts/BaseLayout.astro";
 import { DESKTOP_DOWNLOADS_PAGE, desktopPlatforms } from "../lib/desktop-downloads";
-import Lozenge from "./Lozenge.astro";
-import { DESK_VARIANT } from "../lib/variant";
+import Bullet from "./Bullet.astro";
 import ProductShot from "./ProductShot.astro";
 import Corners from "./Corners.astro";
 import DownloadCta from "./DownloadCta.astro";
@@ -31,8 +30,6 @@ import Window from "./Window.astro";
 import "../styles/home.css";
 import "../styles/focused-hero.css";
 
-/* THE DEVELOPER PAGE. intentic desk, the other product, is DeskLanding.astro at /desk/: its own words and pictures
-   over the same shell, never a second edition of this document. */
 interface Props {
     noindex?: boolean;
 }
@@ -99,7 +96,7 @@ const { steps: appSteps, alternatives } = content.connect;
                                 {
                                     chip.platforms.map((platform, index) => (
                                         <>
-                                            {index > 0 && <Lozenge class="hero-chip-sep" />}
+                                            {index > 0 && <Bullet mark="lozenge" markClass="hero-chip-sep" />}
                                             <span class="hero-chip-platform">
                                                 {platform.mark === "browser" ? (
                                                     <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" aria-hidden="true">
@@ -154,19 +151,13 @@ const { steps: appSteps, alternatives } = content.connect;
                             <DownloadCta primary menu />
                             <a class="btn btn-secondary btn-quiet" href={HOSTED_START_URL}>{HOSTED_START_LABEL}</a>
                         </div>
-
-                        {/* The other product, for the reader who is in the wrong place: /desk/ is its own page. */}
-                        <p class="hero-cross">
-                            {content.crossLink.lead}{" "}
-                            <a href={content.crossLink.href} class="link">{content.crossLink.label} →</a>
-                        </p>
                     </div>
 
                     {/* THE HERO IS THE APP, LIVE (landing/live-demo.ts): the demo runs in the frame and answers clicks. The poster
                         is a screenshot of the view the frame opens on, so it is the LCP and stands until the app has drawn,
                         and it is all a phone or a reader saving data gets until they press for the live one. */}
                     <a class="live-skip sr-only focus:not-sr-only" href="#build">{demo.skipLabel}</a>
-                    <figure class="hero-visual live" data-live data-state="poster" data-src={DEMO_PATH} data-light-variant={DESK_VARIANT}>
+                    <figure class="hero-visual live" data-live data-state="poster" data-src={DEMO_PATH}>
                         <div class="hero-stack">
                             {/* THE LAMPLIGHT: the light the lotus over the frame throws up the wall and along the frame's top edge. */}
                             <span class="hero-lamp" aria-hidden="true"></span>

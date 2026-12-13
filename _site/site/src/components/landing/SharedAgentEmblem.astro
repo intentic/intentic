@@ -100,8 +100,10 @@
         opacity: 0.45;
     }
 
-    :global(html[data-variant="desk"]) .shared-agent-glow {
-        opacity: 0;
+    @media (prefers-color-scheme: light) {
+        .shared-agent-glow {
+            opacity: 0;
+        }
     }
 
     /* Scales and turns pivot on a shape's own bottom centre: the flame on its stem, the eyes on their lids' line. */
@@ -158,8 +160,10 @@
         .shared-agent-glow {
             animation: shared-agent-breathe 3.6s ease-in-out infinite alternate;
         }
-        :global(html[data-variant="desk"]) .shared-agent-glow {
-            animation: none;
+        @media (prefers-color-scheme: light) {
+            .shared-agent-glow {
+                animation: none;
+            }
         }
     }
 

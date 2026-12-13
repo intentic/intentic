@@ -1,11 +1,5 @@
 ---
-/* ONE SCREENSHOT, IN BOTH SKINS. The site ships two looks and the app has two of its own, so every product shot
-   exists twice and the page carries both — the skin is decided in the browser, after this HTML is cached, so it
-   cannot be decided here. CSS shows one and hides the other (`.shot-dark` / `.shot-light` in global.css).
-
-   Only the dark copy may be eager. It is the copy the public, indexed site paints, so its LCP is the one that
-   counts; the light twin is always lazy, which also means a `display: none` twin is never fetched at all. The one
-   cost is that a desk reader with a priority shot above the fold fetches the dark copy they will not see. */
+/* global.css selects one screenshot from the pair using the system colour scheme. */
 import { Image } from "astro:assets";
 import { shotPair, SHOT_WIDTHS } from "../lib/shots";
 

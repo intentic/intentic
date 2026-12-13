@@ -6,8 +6,8 @@ import { resolve } from "node:path";
 
 const root = resolve(import.meta.dirname, "..");
 
-// Pages with marks (both product pages, pricing, about, a feature page); a route with none at any width fails outright.
-const ROUTES = ["/", "/desk/", "/pricing/", "/about/", "/features/review/"];
+// Pages with marks (homepage, pricing, about, a feature page); a route with none at any width fails outright.
+const ROUTES = ["/", "/pricing/", "/about/", "/features/review/"];
 // Wide (two-column layouts) and phone; the bar redraws its wordmark at a second size below 30rem.
 const VIEWPORTS = [
     { label: "wide", width: 1280, height: 900 },
@@ -152,9 +152,12 @@ try {
     for (const viewport of VIEWPORTS) {
         const page = await browser.newPage({ viewport: { width: viewport.width, height: viewport.height } });
         for (const route of ROUTES) {
-            const result = await visit(page, route, viewport);
-            perRoute.set(route, perRoute.get(route) + result.measured);
-            problems.push(...result.problems);
+            for (const colorScheme of route === "/" ? ["light", "dark"] : ["light"]) {
+                await page.emulateMedia({ colorScheme });
+                const result = await visit(page, route, viewport);
+                perRoute.set(route, perRoute.get(route) + result.measured);
+                problems.push(...result.problems.map((problem) => `${colorScheme} ${problem}`));
+            }
         }
         await page.close();
     }

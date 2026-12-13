@@ -88,52 +88,21 @@
     margin-top: 2.1rem;
 }
 
-/* THE OTHER PRODUCT, one line under the actions, for the reader who is in the wrong place. */
-.home .hero-cross {
-    margin: 1.2rem 0 0;
-    font-size: 0.8125rem;
-    line-height: 1.6;
-    color: var(--color-subtle);
-    text-wrap: balance;
-}
-
-/* The product uses three frames on one horizontal axis. */
 .home .hero-visual {
     position: relative;
     margin: 2.6rem 0 0;
 }
-/* THE STACK TAKES A CEILING, so the three frames stop filling the whole window on a wide screen. */
 .home .hero-stack {
     position: relative;
     max-width: 74rem;
     margin-inline: auto;
 }
-/* The centre frame is the only one in flow, so it sets the block's height, and it carries a deeper shadow than the shared frame style gives it. */
 .home .window-app {
     position: relative;
     z-index: 2;
-    width: 62%;
     margin: 0 auto;
     box-shadow: var(--role-stage-shadow);
 }
-/* THE WINGS RISE INTO THE FIGURES, and that is the point of them. */
-.home .window-plan,
-.home .window-chat {
-    position: absolute;
-    z-index: 1;
-    pointer-events: none;
-}
-.home .window-plan {
-    top: -27%;
-    left: 0;
-    width: 21%;
-}
-.home .window-chat {
-    top: -21%;
-    right: 0;
-    width: 21%;
-}
-
 .home .window-crop {
     position: relative;
     overflow: hidden;
@@ -142,28 +111,12 @@
 .home .window-crop-app {
     aspect-ratio: 16 / 9;
 }
-/* The wings are PORTRAITS. */
-.home .window-crop-plan {
-    aspect-ratio: 1 / 2;
-}
-.home .window-crop-chat {
-    aspect-ratio: 5 / 9;
-}
 .home .screen {
     position: absolute;
     top: 0;
     left: 0;
     max-width: none;
 }
-/* EVERY SHOT IS TAKEN IN ITS FRAME'S OWN SHAPE (capture.mts): 16:9 for the centre, 1:2 and 5:9 for the wings. So each
-   is drawn whole, edge to edge, and nothing is cropped off its right side. They used to be drawn 112%, 135% and 222%
-   wide to fill boxes of another shape, which cut the board's last lane and left only the left edge of each wing. */
-.home .screen-app,
-.home .screen-plan,
-.home .screen-chat {
-    width: 100%;
-}
-
 /* The demo press covers the complete centre frame. */
 .home .play {
     position: absolute;
@@ -562,34 +515,6 @@
     font-size: 0.8125rem;
     color: var(--color-subtle);
 }
-.home .desktop {
-    display: flex;
-    flex-wrap: wrap;
-    align-items: center;
-    gap: 1rem 2rem;
-    max-width: 52rem;
-    margin-top: 1.6rem;
-    padding: 1.2rem 1.4rem;
-}
-.home .desktop > div {
-    flex: 1;
-    min-width: 16rem;
-}
-.home .desktop-lead {
-    margin: 0;
-    font-family: var(--font-mark);
-    font-size: 1.0625rem;
-    font-weight: var(--font-weight-semibold);
-    color: var(--color-content);
-}
-.home .desktop-note {
-    margin: 0.35rem 0 0;
-    max-width: 52ch;
-    font-size: 0.8125rem;
-    line-height: 1.6;
-    color: var(--color-muted);
-}
-
 /* 8 · FAQ THREE REGISTERS SIDE BY SIDE, rather than three stacked down one column. */
 .home .faq {
     display: grid;
@@ -732,20 +657,7 @@
         padding-top: 4rem;
         padding-bottom: 4rem;
     }
-/* THE WINGS STOP CLIMBING HERE, and the reason is that the two things they are measured against shrink at different rates. */
-    .home .window-app {
-        width: 56%;
-    }
-    .home .window-plan {
-        top: -8%;
-        width: 25%;
-    }
-    .home .window-chat {
-        top: -4%;
-        width: 25%;
-    }
 }
-/* THE WINGS COME OFF ON A PHONE. */
 @media (max-width: 48rem) {
     .home .hero-grid {
         padding: calc(var(--bar-height) + 2rem) 1.5rem 3.5rem;
@@ -768,13 +680,6 @@
     }
     .home .hero-visual {
         margin-top: 2.75rem;
-    }
-    .home .window-plan,
-    .home .window-chat {
-        display: none;
-    }
-    .home .window-app {
-        width: 100%;
     }
     .home .window-crop-app {
         aspect-ratio: 5 / 4;

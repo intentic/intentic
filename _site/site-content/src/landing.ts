@@ -1,7 +1,6 @@
 import type { ProviderBrand } from "@intentic/constants";
 
 import { productHref } from "./product";
-import { DEMO_PATH, DESK_PATH } from "./site";
 
 export interface LandingFact {
     title: string;
@@ -37,8 +36,6 @@ export interface HeroDemo {
     closeLabel: string;
     /** Passes the frame by for a keyboard reader, who would otherwise tab through the whole app. */
     skipLabel: string;
-    /** On /desk/'s hero, which still opens the demo in its own page. */
-    playLabel: string;
     /** Under the frame: what the visitor is looking at, and that it answers. */
     note: string;
 }
@@ -105,24 +102,14 @@ export interface LandingContent {
             hosted: { title: string; body: string };
         };
     };
-    /** The other product, named under the hero: the one line a reader in the wrong place needs. */
-    crossLink: CrossLink;
-}
-
-export interface CrossLink {
-    lead: string;
-    label: string;
-    href: string;
 }
 
 // One claim shown once: agents keep running, resumable anywhere; the tour shows it, bands answer objections.
 export const landingContent: LandingContent = {
     meta: {
-        // Title ≤60 chars, description ≤160 (search truncates past that); title spends its room on the filter word.
-        title: "intentic · Open-source workspace for parallel coding agents",
-        // Providers appear here only as plural examples (messaging.md); "parallel" and "sandbox" are the searched words.
+        title: "intentic · Open-source workspace for shared AI agents",
         description:
-            "An orchestrator for coding agents. Run Claude Code, Codex and more in parallel, each in a sandbox on your machine. They keep running when you close the browser.",
+            "Share AI agents with your team to draft replies, organize files and build software. Run them on your computer or in the cloud with your existing AI plan.",
     },
     hero: {
         headlineLines: ["Shared AI agents."],
@@ -136,7 +123,7 @@ export const landingContent: LandingContent = {
         },
         // The headline's "Shared" answered in the first clause, the plans it runs on named with their marks.
         pitch: {
-            lead: "Agents that do anything you ask, shared with your team, on your",
+            lead: "Your team can draft replies, organize files and build apps with your",
             providers: [
                 { name: "Claude", logo: "claude" },
                 { name: "Codex", logo: "codex" },
@@ -155,7 +142,6 @@ export const landingContent: LandingContent = {
             expandLabel: "Full screen",
             closeLabel: "Back to the page",
             skipLabel: "Skip the live demo",
-            playLabel: "Open the live workspace",
             note: "The real app, live, on a recorded workspace. Approve a plan, answer an agent, read a diff.",
         },
     },
@@ -309,267 +295,4 @@ export const landingContent: LandingContent = {
             },
         },
     },
-    crossLink: { lead: "Not a programmer?", label: "intentic desk, the same assistant for your documents", href: DESK_PATH },
-};
-
-/** A picture in the light set: a shot of the desk recording (`capture.mts --desk`), or a default shot's light twin. */
-export interface DeskShot {
-    name: string;
-    alt: string;
-}
-
-/** One row of the desk page's tour. Links to the shared feature page; a row with no shot draws the Automations figure. */
-export interface DeskTourItem {
-    label: string;
-    href: string;
-    line: string;
-    shot?: DeskShot & { label: string };
-    figure?: "automate";
-}
-
-export interface DeskFaqItem {
-    /** Anchor id, its own namespace so it can never collide with the developer page's questions. */
-    id: string;
-    question: string;
-    answer: string[];
-    more?: { label: string; href: string };
-}
-
-// INTENTIC DESK: the same assistant sold to the reader who does not write code, as a product page of its own at
-// /desk/ (site pages/desk.astro, DeskLanding.astro). Its own words from the first line to the last question, its
-// own pictures (the desk recording, _site/demo/src/fixture/desk.ts), its own title and description, its own place in
-// the sitemap. What it shares with the developer page is the shell and the parts that are true of both products —
-// the nav and footer, the cost band's account list, the trust band — never a paragraph of copy, so search never
-// meets the same page twice under two addresses. Nothing here names git, a repository or a terminal.
-export interface DeskLandingContent {
-    meta: { title: string; description: string };
-    hero: {
-        headlineLines: string[];
-        subhead: string;
-        screens: { app: (DeskShot & { frameLabel: string })[]; plan: DeskShot; chat: DeskShot & { frameLabel: string } };
-        /** Where the frame's press goes: the desk recording, not the code one. */
-        demoHref: string;
-        /** The two doors: browser first for this reader; download stays for Windows and Linux. */
-        actions: { download: string; browser: string };
-    };
-    tour: { eyebrow: string; items: DeskTourItem[]; cta: string };
-    workspace: LandingSectionIntro & { comparison: WorkspaceComparison; cta: { label: string; href: string } };
-    /** The account list is shared with the developer page (landingContent.economics.accounts): the plans are the same plans. */
-    economics: LandingSectionIntro & { flatLabel: string; points: string[] };
-    // Browser first: for this reader the app is the way in, and the install is optional.
-    connect: LandingSectionIntro & {
-        zones: { computer: string; app: string };
-        computerStep: LandingFact;
-        appSteps: LandingFact[];
-        browser: { lead: string; note: string; cta: string };
-    };
-    faq: { eyebrow: string; heading: string; lede: string; items: DeskFaqItem[] };
-    crossLink: CrossLink;
-}
-
-export const deskLanding: DeskLandingContent = {
-    meta: {
-        title: "intentic desk · An assistant for your documents",
-        description:
-            "An assistant that writes, edits and files your documents on your own computer. Every change is saved, so you can always go back. Free.",
-    },
-    hero: {
-        headlineLines: ["More work. Less AI waste.", "Same subscriptions."],
-        subhead: "An assistant for your documents, on your own computer.",
-        screens: {
-            app: [
-                {
-                    name: "desk-hero-agents",
-                    alt: "The intentic board on a desk of documents: an Attention lane holding an assistant waiting on a question about a supplier letter, an Active lane where one is rewriting the October newsletter, and a Finished lane with a draft of the September newsletter to read and a receipts sort already accepted.",
-                    frameLabel: "my-desk · Assistants",
-                },
-                {
-                    name: "desk-hero-files",
-                    alt: "The desk's files with the newsletter folder open, and last month's newsletter, September at the studio, open beside it as a document rather than as code.",
-                    frameLabel: "my-desk · Files",
-                },
-            ],
-            plan: {
-                name: "desk-hero-plan",
-                alt: "The chat beside the desk, holding the plan the assistant wrote for rewriting the October newsletter around the sale, with Approve and No, keep planning under it.",
-            },
-            chat: {
-                name: "desk-hero-chat",
-                alt: "The chat about a finished draft: the September newsletter moved into the new template, then a Word copy to print for the counter and a page for the shop's website, both ready to open.",
-                frameLabel: "Chat · September newsletter",
-            },
-        },
-        demoHref: `${DEMO_PATH}agents?mode=desk`,
-        actions: { download: "Download the app", browser: "Use it in the browser" },
-    },
-    tour: {
-        eyebrow: "What you do",
-        items: [
-            {
-                label: "Your assistant",
-                href: productHref("run"),
-                line: "One board shows everything you have asked for, and puts the one that needs you first.",
-                shot: {
-                    name: "desk-stage-run",
-                    alt: "The intentic workspace on the board: one assistant rewriting the October newsletter, one waiting on a question about a letter to the supplier, a finished draft of the September newsletter, and the docked chat holding the plan with Approve under it.",
-                    label: "my-desk · Assistants",
-                },
-            },
-            {
-                label: "Connections",
-                href: productHref("connect"),
-                line: "Give it your mail, your calendar, your files or your shop. Your passwords stay on your computer.",
-                shot: {
-                    name: "desk-stage-connect",
-                    alt: "The connections for mail and messages: Google Workspace, Microsoft 365, any inbox over IMAP, Telegram and WhatsApp, each with what it lets the assistant do.",
-                    label: "my-desk · Connections",
-                },
-            },
-            {
-                label: "On a schedule",
-                href: productHref("automate"),
-                line: "Have it read your inbox every morning, or answer a message the moment one arrives. Every run shows up on your board.",
-                figure: "automate",
-            },
-            {
-                label: "Your say",
-                href: productHref("review"),
-                line: "It writes a plan first and waits for your yes. Every change is saved as a version, so you can always go back.",
-                shot: {
-                    name: "desk-stage-review",
-                    alt: "A finished draft waiting for a yes, opened to check before accepting it: the September newsletter as a page in the shop's own style, made from the new template, over the review with its Accept button and the assistant's chat.",
-                    label: "my-desk · Ready to accept",
-                },
-            },
-            {
-                label: "Anywhere",
-                href: productHref("host"),
-                line: "Keep it on your computer, or move it to a server so it works while your laptop is closed.",
-                shot: {
-                    name: "desk-stage-host",
-                    alt: "The Devices page: the computers the desk can run on, a Windows desktop, a Linux server and a Mac, each live, with what each one is running.",
-                    label: "my-desk · Devices",
-                },
-            },
-        ],
-        cta: "Every feature, in detail",
-    },
-    workspace: {
-        eyebrow: "Why a workspace",
-        heading: "You can see exactly what it changed.",
-        sub: "An assistant that edits your files has to show you what it did. Here, every change is on screen before you accept it.",
-        comparison: {
-            ours: {
-                label: "Here",
-                note: "What you get to look at.",
-                items: [
-                    "What changed in every document, before you accept it",
-                    "Your files, in folders you can open any time",
-                    "The work as it happens, stoppable at any moment",
-                    "A saved version of every accepted change, to go back to",
-                    "What every task cost",
-                ],
-            },
-            chat: {
-                label: "In a chat box",
-                note: "What you get instead.",
-                items: ["A wall of text", "An assurance that it worked"],
-                missing: "Nothing to open, and nothing to check.",
-            },
-            footnote: "Every task works on its own copy, so nothing touches the file you have open until you say so.",
-        },
-        cta: { label: "How accepting a change works", href: productHref("review") },
-    },
-    economics: {
-        eyebrow: "What it costs",
-        heading: "intentic is free. It uses the AI plan you already pay for.",
-        sub: "Bring your Claude, ChatGPT or Google account. Your computer does the work, and there is nothing to pay us unless you rent one of our machines instead.",
-        flatLabel: "Flat, not metered",
-        points: [
-            "We never meter what it uses or add a markup.",
-            "Nothing to rent. The assistant runs on the computer you start it on.",
-            "Everything is included. No feature tiers, no card.",
-        ],
-    },
-    connect: {
-        eyebrow: "Getting started",
-        heading: "Three steps to your first task.",
-        sub: "Download the app, sign in, and ask for something.",
-        zones: { computer: "on your computer", app: "in the app" },
-        computerStep: {
-            title: "Download the app",
-            body: "Windows and Linux. It installs what it needs, asks before it does, and opens your workspace when it is done.",
-        },
-        appSteps: [
-            {
-                title: "Sign in with Google or email",
-                body: "Google, or a code mailed to an address on any domain. No password and no card. We keep your email address and your workspace's address, and nothing else.",
-            },
-            {
-                title: "Ask for something",
-                body: "Type what you want done, in your own words. The plan comes back first, and nothing changes until you say yes.",
-            },
-        ],
-        browser: {
-            lead: "Rather not install anything?",
-            note: "Sign in from your browser and it walks you through the same setup, one command included.",
-            cta: "Use it in the browser",
-        },
-    },
-    faq: {
-        eyebrow: "FAQ",
-        heading: "Before you install it.",
-        lede: "What it costs, where your files stay, and what is not built yet.",
-        items: [
-            {
-                id: "desk-what-do-i-need",
-                question: "What do I need to run it?",
-                answer: [
-                    "A Windows or Linux computer, and a Google account or any email address to sign in with. The app installs everything else it needs, and asks before it does.",
-                    "It works with the AI plan you already have: Claude, ChatGPT, or a free Google sign-in.",
-                ],
-                more: { label: "Download the app", href: "/download/" },
-            },
-            {
-                id: "desk-where-are-my-files",
-                question: "Where do my files live?",
-                answer: [
-                    "On your own computer, in an ordinary folder you can open with anything else. Nothing is uploaded to us.",
-                    "The assistant works on a copy of its own, and nothing touches your file until you accept the change. Every accepted change is saved as a version, so you can always go back.",
-                ],
-            },
-            {
-                id: "desk-what-does-it-cost",
-                question: "What does it cost?",
-                answer: [
-                    "Nothing. intentic is free and open source. The assistant runs on the AI plan you bring, and we never meter or mark up what it uses.",
-                ],
-            },
-            {
-                id: "desk-can-it-read-my-mail",
-                question: "Can it read my mail or my calendar?",
-                answer: [
-                    "Only if you connect them, and you can disconnect them at any time. Your passwords stay on your computer; the assistant is handed what it needs for one task at a time, and every connection is listed where you can see it.",
-                ],
-                more: { label: "What it can connect to", href: productHref("connect") },
-            },
-            {
-                id: "desk-do-i-need-to-learn-anything",
-                question: "Do I need to learn anything technical?",
-                answer: [
-                    "No. You type what you want in your own words, read the plan it writes back, and say yes or no. The words on screen are plain ones: a draft, a version, what changed.",
-                    "If you do write code, the same product has a developer edition, with the file tree and every panel.",
-                ],
-                more: { label: "The developer edition", href: "/?variant=default" },
-            },
-            {
-                id: "desk-is-there-a-mac-version",
-                question: "Is there a Mac version?",
-                answer: [
-                    "Not yet. On a Mac, use it in the browser: sign in at app.intentic.dev and it walks you through the setup, one command included.",
-                ],
-            },
-        ],
-    },
-    crossLink: { lead: "Write code?", label: "The developer edition of intentic", href: "/?variant=default" },
 };

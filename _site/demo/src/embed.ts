@@ -18,30 +18,24 @@
 //   pull-to-refresh), which inside a frame would leave the landing page stuck while the pointer is over the hero.
 // - It says when it has drawn, so the page can swap its poster for the live frame without showing a half-built app.
 
-/** The hero frame's name; live-demo.ts gives its iframe the same one, with LIGHT_SUFFIX on the site's light skin. */
+/** The hero frame's name; live-demo.ts gives its iframe the same one, regardless of the system colour scheme. */
 const EMBED_NAME = `intentic-demo-hero`;
-const LIGHT_SUFFIX = `:light`;
 
 /** What the frame posts to the page once its first view has drawn; live-demo.ts listens for the same message. */
 const READY_MESSAGE = `intentic-demo:ready`;
 
 /** Whether this page load is the landing page's hero. */
-const embedded = window.name === EMBED_NAME || window.name === `${EMBED_NAME}${LIGHT_SUFFIX}`;
+const embedded = window.name === EMBED_NAME;
 
-// What the hero is: the home view the poster was taken of, in the look the page around it wears, as the screenshots
-// take it (_tools/e2e/shots/capture.mts): the site's dark skin is the app in Sanctum, its light one the app unskinned in
-// daylight, the Mist wallpaper under both. index.html's pre-paint script reads the same name for the first frame.
+// Leave the colour scheme and skin unset so the editor follows system changes while the demo stays open.
 const SESSION_SEED = { "intentic.demo.mode": `hero` };
-const LOOK = window.name.endsWith(LIGHT_SUFFIX)
-    ? { "ui-color-scheme": `light`, "ui-skin": `none`, "ui-wallpaper": `mist` }
-    : { "ui-color-scheme": `dark`, "ui-skin": `sanctum`, "ui-wallpaper": `mist` };
 // Tool calls stay folded, as the app's own default: the hero shows the plan an agent wrote, not the files it read on the
 // way (until 2026-12-08 they were shown, and a Read row above the plan read as noise).
 // The chat docks at HERO_CHAT_WIDTH (app px): the narrowest width at which its reading column and composer reach their
 // cap (chat.css, the 36rem `--chat-measure`), so the chat is as wide as it gets and every pixel past it is the board's.
 // The frame's 1792px width (live-demo.ts LOGICAL_WIDTH) is what leaves the board three lanes beside it.
 const HERO_CHAT_WIDTH = `644`;
-const LOCAL_SEED = { ...LOOK, "ui-chat-width": HERO_CHAT_WIDTH };
+const LOCAL_SEED = { "ui-wallpaper": `mist`, "ui-chat-width": HERO_CHAT_WIDTH };
 
 /** A Storage that lives as long as the page: the same methods, kept in a Map. */
 const memoryStorage = (seed: Record<string, string>) => {

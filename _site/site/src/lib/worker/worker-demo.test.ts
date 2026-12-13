@@ -20,10 +20,18 @@ const env = { ASSETS: { fetch: Object.assign(assets, { preconnect: fetch.preconn
 const request = (path: string, accept?: string) =>
     worker.fetch(new Request(`https://intentic.dev${path}`, { headers: accept === undefined ? {} : { accept } }), env);
 
+test("retired Desk links lead to the homepage and keep campaign parameters", async () => {
+    for (const path of ["/desk", "/desk/"]) {
+        const response = await request(`${path}?utm_source=bookmark`);
+        expect(response.status).toBe(301);
+        expect(response.headers.get("location")).toBe("https://intentic.dev/?utm_source=bookmark");
+    }
+});
+
 test("a navigation under /demo gets the demo's document at its own address, whatever it accepts", async () => {
     const github = jest.spyOn(globalThis, "fetch");
     try {
-        // A browser sends text/html; an AI fetcher sends */* or nothing. All three are the landing's desk link.
+        // A browser sends text/html; an AI fetcher sends */* or nothing. All three can follow old demo links.
         for (const accept of ["text/html,application/xhtml+xml,*/*;q=0.8", "*/*", undefined]) {
             const response = await request("/demo/agents?mode=desk", accept);
             expect(response.status).toBe(200);

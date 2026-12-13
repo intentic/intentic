@@ -1,28 +1,20 @@
 import type { SandboxMode } from "./sandbox-mode.js";
 
-// A PROFILE is one named answer to "who is arriving", decided at intentic.dev and carried to the app on the link they
-// click. It decides nothing by itself any more (2026-11). All it still says is which answer the app preselects when
-// this reader makes a sandbox ("Who handles the code here?"), a question they see and can answer the other way.
+// Legacy app links and desktop setup handoffs can preselect how a new sandbox runs.
+// The public site no longer sends profiles. Its colour scheme follows the system.
 //
-// It used to seed the look and the audience into the browser, and a definition into the sandbox, which let one link
+// A profile used to seed the look and the audience into the browser, and a definition into the sandbox, which let one link
 // decide every sandbox that browser would ever open. Those are now three different owners: how a sandbox runs is the
 // sandbox's own setting (sandbox-mode.ts), the words follow that setting unless a person overrides them for
 // themselves, and how the app looks belongs to the person and travels with their account.
-//
-// Here so the site, the app's pre-paint script and the platform cannot drift on the names; every value below is
-// spelled somewhere that cannot import it (an inline <script>), and that place is pinned by a test that reads this
-// module.
 
-/** Names the profile on a link from the site to the app. */
+/** Names the profile on an app link. */
 export const PROFILE_PARAM = "profile";
 
 /** Where the app remembers which profile brought this browser: read when it asks how a new sandbox should run. */
 export const PROFILE_STORAGE_KEY = "ui-profile";
 
-// The site's edition cookie. Only the site reads it now, to keep its own skin from page to page; the app stopped
-// taking a profile from it in 2026-11, since a cookie nobody sees deciding how a sandbox runs is exactly what the
-// creation question replaced. Still set on the registrable domain both origins share (sharedCookieDomain).
-/** The site's edition cookie. */
+/** Legacy site cookie. The app ignores it even in browsers where it has yet to expire. */
 export const PROFILE_COOKIE = "variant";
 
 /**

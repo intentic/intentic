@@ -39,6 +39,7 @@ const MOVED_VERBS: Record<string, string> = {
 const MOVED_PAGES: Record<string, string> = {
     "/developers/http": "/api/",
     "/earn": "/pricing/",
+    "/desk": "/",
 };
 
 function movedPath(pathname: string): string | undefined {

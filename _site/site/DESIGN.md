@@ -228,7 +228,7 @@ In use today: `/about/` (its figures strip and its trust tiles) and `/features/`
 - [ ] Every icon carries meaning, comes from the registry, and is the same size as its row.
 - [ ] One lit thing is in view.
 - [ ] It moves only to explain, pauses off screen, and has a still frame under reduced motion.
-- [ ] It reads in both skins (`?variant=default`, `?variant=desk`), at 1440px and at 390px.
+- [ ] It reads in both system colour schemes (emulate `prefers-color-scheme` in the browser), at 1440px and at 390px.
 
 ## What this system leaves alone
 

@@ -13,10 +13,8 @@
 //   state both ways. Moving an iframe in the document reloads it.
 // - The frame's storage is sealed and its focus held until it is pressed; that half is the demo's (_site/demo/src/embed.ts).
 
-/** The frame's name, which is how the demo knows it is the hero and which look to wear (EMBED_NAME in _site/demo/src/embed.ts). */
+/** The frame's name, which is how the demo knows it is the hero (EMBED_NAME in _site/demo/src/embed.ts). */
 const EMBED_NAME = `intentic-demo-hero`;
-/** On the site's light skin the app is drawn unskinned in daylight, as the light poster was. */
-const LIGHT_SUFFIX = `:light`;
 /** What the frame posts once its first view has drawn (READY_MESSAGE in _site/demo/src/embed.ts). */
 const READY_MESSAGE = `intentic-demo:ready`;
 
@@ -136,9 +134,7 @@ class LiveHero {
         }
         const { stage, src } = this.#parts;
         const frame = document.createElement(`iframe`);
-        // The light skin's `data-variant` value comes from the markup (lib/variant.ts DESK_VARIANT), not a copy here.
-        const light = document.documentElement.dataset[`variant`] === this.#parts.root.dataset[`lightVariant`];
-        frame.name = light ? `${EMBED_NAME}${LIGHT_SUFFIX}` : EMBED_NAME;
+        frame.name = EMBED_NAME;
         frame.title = stage.getAttribute(`aria-label`) ?? ``;
         frame.src = src;
         stage.append(frame);

@@ -3,17 +3,14 @@ import type { LandingContent } from "@intentic/site-content/landing";
 import AutomateFigure from "../figures/AutomateFigure.astro";
 import Bullet from "../Bullet.astro";
 import Corners from "../Corners.astro";
-import DeskShot from "../DeskShot.astro";
 import ProductShot from "../ProductShot.astro";
 import Window from "../Window.astro";
 
 interface Props {
     content: LandingContent["verbs"];
-    desk?: boolean;
 }
 
-const { content, desk = false } = Astro.props;
-const Shot = desk ? DeskShot : ProductShot;
+const { content } = Astro.props;
 // Stage screenshots size from the shell and viewport bleed.
 const STAGE_SIZES = "(min-width: 102rem) 1440px, (min-width: 84rem) calc(50vw + 624px), (min-width: 48rem) calc(100vw - 3rem), calc(275vw - 11rem)";
 ---
@@ -42,7 +39,7 @@ const STAGE_SIZES = "(min-width: 102rem) 1440px, (min-width: 84rem) calc(50vw + 
                     {item.shot !== undefined && (
                         <Window class="stage-frame" finial label={item.shot.label}>
                             <div class="stage-crop">
-                                <Shot name={item.shot.name} alt={item.shot.alt} sizes={STAGE_SIZES} class="stage-shot" />
+                                <ProductShot name={item.shot.name} alt={item.shot.alt} sizes={STAGE_SIZES} class="stage-shot" />
                             </div>
                         </Window>
                     )}

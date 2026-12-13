@@ -1,8 +1,7 @@
 ---
 import { githubStars } from "@intentic/astro-integrations";
-import { deskLanding } from "@intentic/site-content/landing";
 import { navEntries } from "@intentic/site-content/nav";
-import { APP_URL, discordUrl, githubUrl } from "@intentic/site-content/site";
+import { discordUrl, githubUrl } from "@intentic/site-content/site";
 import DownloadCta from "./DownloadCta.astro";
 import { GITHUB_MARK, STAR_MARK } from "../lib/marks";
 import { formatStars, starsPhrase } from "../lib/stars";
@@ -11,12 +10,6 @@ import DiscordIcon from "./DiscordIcon.astro";
 import ExternalIcon from "./ExternalIcon.astro";
 import NavNiche from "./NavNiche.astro";
 
-// Which product's page this is on (Nav.astro decides and passes it): the sheet's one action is that product's door.
-interface Props {
-    product?: "default" | "desk";
-}
-
-const { product = "default" } = Astro.props;
 const currentPath = Astro.url.pathname;
 // The bar's read (one per build); null leaves the door with its name alone.
 const stars = await githubStars();
@@ -134,15 +127,7 @@ const stars = await githubStars();
             </a>
         </div>
 
-        {
-            product === "desk" ? (
-                <a class="btn btn-primary mobile-cta" href={APP_URL}>
-                    {deskLanding.hero.actions.browser}
-                </a>
-            ) : (
-                <DownloadCta primary class="mobile-cta" icon={false} />
-            )
-        }
+        <DownloadCta primary class="mobile-cta" icon={false} />
     </div>
 </div>
 

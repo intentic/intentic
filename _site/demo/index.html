@@ -24,13 +24,12 @@
                     var own = localStorage.getItem(drawer + name);
                     return own === null && drawer ? localStorage.getItem(name) : own;
                 };
-                // THE LANDING PAGE'S HERO (src/embed.ts) wears the look of the page around it, which its frame's name
-                // carries, and never reads the visitor's storage: dark in Sanctum, or unskinned daylight.
+                // The embedded demo follows the same media query as the surrounding page.
                 if (window.name === "intentic-demo-hero") {
-                    document.documentElement.setAttribute("data-mode", "dark");
-                    document.documentElement.setAttribute("data-skin", "sanctum");
-                } else if (window.name === "intentic-demo-hero:light") {
-                    // Daylight is the attributes' absence.
+                    if (window.matchMedia("(prefers-color-scheme: dark)").matches) {
+                        document.documentElement.setAttribute("data-mode", "dark");
+                        document.documentElement.setAttribute("data-skin", "sanctum");
+                    }
                 } else {
                     // THE DESK RECORDING IS READ IN DAYLIGHT, UNSKINNED, AS A MAKER (src/mode.ts DESK_LOOK says why).
                     // Written here so the first frame is already in it; a `?mode=desk` link is this page's own, and the

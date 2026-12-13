@@ -124,9 +124,6 @@ function eyebrowFor(pathname) {
     return "intentic.dev";
 }
 
-/** The two routes that render the landing page. Both get the brand line instead of the page title; see `ogCard`. */
-const LANDING = new Set(["", "desk"]);
-
 /**
  * @param {Record<string, string | number>} style
  * @param {string | OgNode[]} children
@@ -185,12 +182,12 @@ export async function ogCard({ pathname, title, description, card }, tools) {
     if (card !== undefined) {
         return benchCard(BENCH_CARD.parse(card), pictures.mark);
     }
-    const landing = LANDING.has(routeOf(pathname));
+    const landing = routeOf(pathname) === "";
     // The platform renders the page title as the link's own heading, directly under this picture. Repeating it here
     // spends the card's only headline on a sentence the reader is already being shown, so the landing card says the
     // one thing nothing else on the post says.
     const headline = landing ? "More work. Less AI waste. Same subscriptions." : title;
-    const sub = landing ? "A workspace for coding agents." : description;
+    const sub = landing ? "AI agents for documents, email and code." : description;
     const { board, mark } = pictures;
     const windowShadowLayer = board === undefined ? undefined : await (shadow ??= windowShadow(tools));
 

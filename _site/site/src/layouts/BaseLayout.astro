@@ -9,7 +9,6 @@ import { lastModForUrl, ogImageUrl } from "@intentic/astro-integrations";
 import VisitorChat from "../components/VisitorChat.astro";
 import LiveNotice from "../components/LiveNotice.astro";
 import PageBackdrop from "../components/PageBackdrop.astro";
-import { platePreloadScript, THEME_COLOR, variantScript } from "../lib/variant";
 
 interface Props {
     lang?: string;
@@ -120,14 +119,27 @@ const cfBeaconToken = import.meta.env.CF_BEACON_TOKEN;
         <meta name="twitter:image" content={ogImage.href} />
         <meta name="twitter:image:alt" content={title} />
 
-        {/* Media-scoped so browser chrome follows the reader's system on its own; the script pins both once a
-            reader has chosen a skin. */}
-        <meta name="theme-color" content={THEME_COLOR.default} media="(prefers-color-scheme: dark)" />
-        <meta name="theme-color" content={THEME_COLOR.desk} media="(prefers-color-scheme: light)" />
-        {/* After the tags it rewrites, and before the body it skins. */}
-        <script is:inline set:html={variantScript()} />
-        {/* Once the skin is known: the plate is the LCP and would otherwise wait for the body's styles to be found. */}
-        <script is:inline set:html={platePreloadScript()} />
+        <meta name="theme-color" content="#0c0907" media="(prefers-color-scheme: dark)" />
+        <meta name="theme-color" content="#f5ede7" media="(prefers-color-scheme: light)" />
+        {/* Fetch only the background the stylesheet will use, even before CSS or scripts load. */}
+        {
+            ["dark", "light"].map((scheme) =>
+                [
+                    { width: 900, media: "(width <= 48rem)" },
+                    { width: 1600, media: "(48rem < width < 100rem)" },
+                    { width: 2400, media: "(width >= 100rem)" },
+                ].map(({ width, media }) => (
+                    <link
+                        rel="preload"
+                        as="image"
+                        type="image/avif"
+                        fetchpriority="high"
+                        media={`(prefers-color-scheme: ${scheme}) and ${media}`}
+                        href={`/assets/plate/temple${scheme === "light" ? "-desk" : ""}-${width}.avif`}
+                    />
+                )),
+            )
+        }
         {/* Preload the reading face used by every page. One variable file covers the whole 100–900 axis. */}
         <link rel="preload" as="font" type="font/woff2" href="/fonts/public-sans-100-900-latin.woff2" crossorigin />
         <link rel="preload" as="font" type="font/woff2" href="/fonts/lora-400-700-latin.woff2" crossorigin />

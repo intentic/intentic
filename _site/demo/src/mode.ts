@@ -91,13 +91,12 @@ const SHOWCASE: DemoMode = {
     quiet: true,
 };
 
-// A different workspace rather than a fullness: documents instead of code, one assistant, the maker's own words. What
-// intentic.dev/desk's screenshots are taken of, and where its "open the live workspace" link lands. The roster is its
+// A sample document workspace retained for existing demo links. The roster is its
 // own (fixture/desk.ts), so `agents` is not a filter here; the one extension is the viewers that draw a document.
 const DESK: DemoMode = {
     id: `desk`,
-    label: `Desk`,
-    note: `Documents, not code: one assistant on your files.`,
+    label: `Documents`,
+    note: `One assistant working on your files.`,
     extensions: [`intentic.viewers`],
     teammate: false,
     openChats: true,
@@ -323,11 +322,8 @@ const resolveSeats = (): boolean => {
 /** Whether every Claude account on this page load is turned off by its organization, resolved once before boot. */
 export const seatsOff = resolveSeats();
 
-// The look and the words the desk recording is read in: light and unskinned, like the intentic.dev/desk page its
-// screenshots are taken for, and a maker's, the words a hands-off sandbox speaks. The recording's own, not a profile's:
-// a desk link stopped choosing look or words in 2026-11 (@intentic/constants profile.ts). index.html's pre-paint script
-// writes them for the first frame; this writes them on a switch, and takes them back on the way out so the code
-// recording opens in the reader's own light again.
+// The standalone documents recording keeps its original light look and simplified wording.
+// index.html sets them before paint. Switching recordings restores the reader's preferences.
 const DESK_LOOK: Record<string, string> = { "ui-color-scheme": `light`, "ui-skin": `none`, "ui-audience": `maker` };
 
 const applyLook = (desk: boolean): void => {

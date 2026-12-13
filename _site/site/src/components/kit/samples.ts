@@ -7,12 +7,11 @@ import type { FlowNode, TipContent } from "./kit";
 export const kitPage = {
     eyebrow: "Dev only",
     heading: "The design kit, in both skins.",
-    lede: "Every token and component DESIGN.md names, on one page. All copy here is sample copy.",
+    lede: "Every token and component DESIGN.md names, on one page. Switch your system theme to see each look. All copy here is sample copy.",
     tip: {
         title: "Not shipped",
         body: "This page is built only by astro dev: its route returns no paths in production, and it is marked noindex.",
     } satisfies TipContent,
-    skins: { dark: "Dark skin", light: "Light skin" },
     sample: "Sample copy",
 };
 

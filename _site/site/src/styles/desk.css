@@ -1,15 +1,10 @@
-/* THE DESK SKIN the same pages, relit for a reader who was sent a link and is not here to look at a terminal.
-   Turned on by /desk (see lib/variant.ts); carried by `<html data-variant="desk">`, which BaseLayout's inline script
-   writes before the first paint.
-
+/* Imported by global.css for the system light scheme.
    Every colour below is the app's own light scheme, not a second light design: the ramp steps are copied from
    _editor/ui/src/styles/primitive-colors.css and the roles are rebuilt with the recipes in semantic-colors.css, mix
    for mix. scripts/check-desk-palette.mjs fails the build if either side moves.
 
-   The element qualifier on the selector is load-bearing. Tailwind emits `@theme` into `:root`, which scores the same
-   as a bare attribute selector; `html[...]` outscores it, so this file wins no matter what order the bundler picks. */
-
-html[data-variant="desk"] {
+   html:root outranks the :root defaults Tailwind emits. */
+html:root {
     /* ── Tier 1 · the app's ramp steps this skin borrows ──────────────────────────────── */
     --desk-neutral-0: oklch(99% 0.002 65);
     --desk-neutral-50: oklch(98% 0.003 65);
@@ -262,7 +257,7 @@ html[data-variant="desk"] {
    border still shows, then most of the way to paper by the time the first heading starts (bar + 7rem), and held
    there. The home page never sees this rule — its hero is composed against the art on purpose, and it renders its
    own plate without a veil. */
-html[data-variant="desk"] .page-backdrop-veil {
+html:root .page-backdrop-veil {
     background: linear-gradient(
         180deg,
         transparent 0,
@@ -274,19 +269,19 @@ html[data-variant="desk"] .page-backdrop-veil {
 }
 
 /* The seam at the foot of the plated band has to reach the canvas on paper too, or the art stops on a visible edge. */
-html[data-variant="desk"] .plate-fade {
+html:root .plate-fade {
     background: linear-gradient(180deg, transparent, rgb(var(--role-scrim) / 0.72) 55%, var(--color-canvas) 96%);
 }
 
 /* The plate's other two rungs. Same breakpoints as the dark skin's, and they have to come after the block above:
-   `html[data-variant]` and a `:root` inside a media query score the same, so order is what separates them. */
+   `html:root` and another `html:root` inside a media query score the same, so order is what separates them. */
 @media (max-width: 48rem) {
-    html[data-variant="desk"] {
+    html:root {
         --role-plate-art: url("/assets/plate/temple-desk-900.avif");
     }
 }
 @media (min-width: 100rem) {
-    html[data-variant="desk"] {
+    html:root {
         --role-plate-art: url("/assets/plate/temple-desk-2400.avif");
     }
 }
@@ -294,7 +289,7 @@ html[data-variant="desk"] .plate-fade {
 /* SHIKI'S OTHER HALF. `<Code themes={...} defaultColor="dark">` writes the dark colour inline on every span and the
    light one beside it as `--shiki-light`. Inline styles cannot be overridden from a stylesheet without `!important`,
    which is the whole reason this rule carries one. Same mechanism the app's code.css uses for its two schemes. */
-html[data-variant="desk"] :is(.astro-code, .astro-code span) {
+html:root :is(.astro-code, .astro-code span) {
     color: var(--shiki-light) !important;
     font-style: var(--shiki-light-font-style, inherit);
 }

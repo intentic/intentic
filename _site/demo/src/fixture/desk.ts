@@ -4,8 +4,7 @@ import type { FileDiff } from "@intentic/sandbox-contract/schemas/history";
 import type { SessionSummary } from "@intentic/sandbox-contract/schemas/sessions";
 import { buildDocx } from "./document";
 
-// THE DESK RECORDING: the same app on a workspace of documents rather than code, for the reader who came from
-// intentic.dev/desk. One person, Ada, who runs a small ceramics studio: a newsletter, the shop's website, letters and
+// The documents recording follows Ada, who runs a small ceramics studio. It includes a newsletter, the shop's website, letters and
 // receipts. Served in place of acme-shop when the demo's mode is `desk` (mode.ts); every seam that reads a fixture
 // picks this one there, so nothing here is applied by rewriting the code fixtures.
 
