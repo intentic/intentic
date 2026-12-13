@@ -12,6 +12,7 @@ import { latchedMainBranch } from "../main-line-lock.js";
 import type { WorkspacePaths } from "../../workspace/workspace.js";
 import { commitIndex, stageAll, unstagePaths } from "../changes/changes-index.js";
 import { scratchOf, scratchScopeOf } from "../changes/scratch.js";
+import { submodulePaths } from "../gitlinks/gitlinks.js";
 import { AGENT_GIT_AUTHOR } from "../../git-identity.js";
 import { ignoreFileMode, keepWorktreeRecords } from "./repo-git-dirs.js";
 import { ensureLines } from "../../store/plain-files/text-file.js";
@@ -38,29 +39,7 @@ const trackedGitlinks = async (root: string, git: GitRunner): Promise<string[]> 
         .filter((entry) => entry.startsWith(GITLINK_MODE))
         .map((entry) => entry.slice(entry.indexOf("\t") + 1));
 
-// A gitlink declared in .gitmodules is the user's own submodule, never dropped by this convergence. Uses `git config
-// -f` (git's own parser, spaces survive); exit 1 is no .gitmodules or no path in it, an empty set. Any other failure (a
-// .gitmodules git cannot parse) throws: read as empty, it would drop every submodule it declares.
-const submodulePaths = async (root: string, git: GitRunner): Promise<Set<string>> => {
-    const listing = await git(root, ["config", "-f", ".gitmodules", "-z", "--get-regexp", "^submodule\\..*\\.path$"]).catch((error: unknown) => {
-        if ((error as { code?: unknown }).code === 1) {
-            return undefined;
-        }
-        throw error;
-    });
-    if (listing === undefined) {
-        return new Set();
-    }
-    // -z entries are "<key>\n<value>", NUL-terminated.
-    return new Set(
-        listing.stdout
-            .split("\0")
-            .filter((entry) => entry.includes("\n"))
-            .map((entry) => entry.slice(entry.indexOf("\n") + 1)),
-    );
-};
-
-// Gitlinks the invariant forbids: tracked nested repos minus declared submodules.
+// Gitlinks the invariant forbids: tracked nested repos minus declared submodules, the user's own and never dropped.
 const strayGitlinks = async (root: string, git: GitRunner): Promise<string[]> => {
     const gitlinks = await trackedGitlinks(root, git);
     if (gitlinks.length === 0) {

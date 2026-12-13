@@ -49,7 +49,9 @@ offers to switch on the two automatic rules in steps 2 and 3 below.
    start from the last commit, so later agents do not see it. The plain-words **Save** panel commits the whole tree,
    named by the subject written for the landing when the tree holds only that one, else "Your edits". Like every
    stage-everything in the main tree (Commit all, the automatic version commits), it leaves out scratch and any new
-   folder of more than 2,000 files or 256 MB, which Changes lists as one "Left out of saves" row with a Delete. A
+   folder of more than 2,000 files or 256 MB, which Changes lists as one "Left out of saves" row with a Delete. A folder
+   that is a git repository of its own is left out too unless the repository's `.gitmodules` declares it; one an older
+   save already recorded (a gitlink) shows as a "repository" row whose **Stop tracking** takes it out, folder kept. A
    discard that is waiting on its restore point shows as "Discarding…" in every tab, and a second press joins it. With **Save a
    version of accepted work** on, this happens by itself after each land, and the owner's own edits are committed
    before the next agent starts.

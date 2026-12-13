@@ -7,6 +7,7 @@ import { defaultGit, type GitRunner } from "@intentic/base/git";
 import { currentRepos } from "../../workspace/watch/repo-watch.js";
 import { materializedPaths } from "./changes-porcelain.js";
 import { headSha } from "./changes.js";
+import { submodulePaths } from "../gitlinks/gitlinks.js";
 import { readOnFeed } from "../feed/checkout-feed.js";
 
 // What a stage-everything leaves out: untracked paths shaped like scratch, judged by shape since the names scratch
@@ -65,8 +66,9 @@ export const BULK_BYTES = 256 * 1024 * 1024;
 const KEPT_ROOT_FILES = new Set([".editorconfig", ".gitattributes", ".gitignore", ".ignore", ".mcp.json"]);
 
 export interface ScratchScope {
-    // The workspace's own repo, which never records another repository: a checkout inside it is scratch, where a project
-    // repo keeps one as a gitlink since it may be the owner's submodule.
+    // The workspace's own repo, which never records another repository: every checkout inside it is scratch. A project
+    // repo records one only as a submodule its `.gitmodules` declares; any other is scratch there too, since `add -A`
+    // would commit it as a gitlink no clone can fill and no commit can clear (GitHub issue #69).
     readonly root: boolean;
     // That root when its projects are the repositories inside it, so no dotfile new at its top configures one.
     readonly container: boolean;
@@ -226,8 +228,23 @@ const insideVerdict = (
     if (directories.some((directory) => found.has(directory))) {
         return undefined;
     }
-    const reason = isDirectoryRow(path) ? (scope.root ? "checkout" : undefined) : fileReason(path, bytes, scope);
+    const reason = isDirectoryRow(path) ? "checkout" : fileReason(path, bytes, scope);
     return reason === undefined ? undefined : [path, reason];
+};
+
+// A project repo's declared submodules are its owner's to record (ScratchScope.root); only read when a checkout turned up.
+const dropDeclaredSubmodules = async (dir: string, scope: ScratchScope, found: Map<string, ScratchReason>, git: GitRunner): Promise<void> => {
+    const checkouts = [...found].filter(([, reason]) => reason === "checkout").map(([path]) => path);
+    if (scope.root || checkouts.length === 0) {
+        return;
+    }
+    // allow(silent-catch): a .gitmodules git cannot parse declares nothing here; leaving a checkout out loses no work.
+    const declared = await submodulePaths(dir, git).catch(() => new Set<string>());
+    for (const path of checkouts) {
+        if (declared.has(path.slice(0, -1))) {
+            found.delete(path);
+        }
+    }
 };
 
 // Inside the new directories no rule took whole. A checkout of its own lists as one `dir/` row git does not descend
@@ -299,6 +316,7 @@ const readScratch = async (dir: string, scope: ScratchScope, git: GitRunner): Pr
     if (open.length > 0) {
         await judgeInside(dir, open, scope, found, committed, git);
     }
+    await dropDeclaredSubmodules(dir, scope, found, git);
     return withCounts(dir, found, git);
 };
 

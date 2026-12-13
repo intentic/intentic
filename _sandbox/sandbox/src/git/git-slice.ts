@@ -40,6 +40,7 @@ import { commitFileDiff, conflictedFileDiff, refFileDiff, stagedFileDiff, unstag
 import { commitIndex, commitOnly, discardPaths, stageAll, stagePaths, unstagePaths } from "./changes/changes-index.js";
 import { type IndexEntries, indexEntries, writeIndexEntries } from "./changes/chip-staging.js";
 import { type ScratchScope, scratchOf } from "./changes/scratch.js";
+import { stopTracking } from "./gitlinks/gitlinks.js";
 import { createBranch, deleteBranch, listBranches, listRemoteBranches } from "./ops/branches.js";
 import { type CommitScope, collectRepoDiff, type RepoDiff } from "./ops/commit-message.js";
 import { abortOperation, type GitOperation, operationInProgress } from "./ops/operation.js";
@@ -84,6 +85,8 @@ export interface GitSlice {
         // What a stage-everything leaves out of the checkout at `dir` because it looks like scratch.
         readonly scratchOf: (dir: string, scope: ScratchScope) => Promise<ScratchPath[]>;
         readonly unstagePaths: (dir: string, paths: readonly string[]) => Promise<void>;
+        // Embedded repositories' gitlinks out of the index, their folders kept; refuses any other path (gitlinks.ts).
+        readonly stopTracking: (dir: string, paths: readonly string[]) => Promise<void>;
         // Index entries read and written exactly, so an origin chip can put back the staging it replaced (chip-staging.ts).
         readonly indexEntries: (dir: string, paths: readonly string[]) => Promise<IndexEntries>;
         readonly writeIndexEntries: (dir: string, entries: ReadonlyMap<string, string | undefined>) => Promise<void>;
@@ -193,6 +196,7 @@ const createGitSlice = ({ whole }: CompositionCore): GitSlice => ({
         stageAll,
         scratchOf,
         unstagePaths,
+        stopTracking,
         indexEntries,
         writeIndexEntries,
         commitIndex,

@@ -116,6 +116,8 @@ export interface StatusV2 {
     untracked: string[];
     // HEAD's and the index's object names per path, free here; code-counts.ts caches on them (same name, same bytes).
     blobs: Map<string, { head?: string; index?: string }>;
+    // Paths recorded as another repository (a gitlink), read off the record's `<sub>` field: `S…` for a submodule.
+    gitlinks: Set<string>;
 }
 
 // One space-separated field of a v2 record, by position; the path (may hold spaces) is read via recordPath instead.
@@ -143,6 +145,15 @@ const blobsOf = (record: string): { head?: string; index?: string } => {
     };
 };
 
+// What a `1`/`2` record says of the objects at `path`: both sides' names, and whether it is a gitlink (`<sub>`, field 2,
+// reads `S…` for one and `N...` for anything else).
+const noteObjects = (record: string, path: string, blobs: StatusV2["blobs"], gitlinks: StatusV2["gitlinks"]): void => {
+    blobs.set(path, blobsOf(record));
+    if (recordField(record, 2)?.startsWith("S") === true) {
+        gitlinks.add(path);
+    }
+};
+
 export const parseStatusV2 = (stdout: string): StatusV2 => {
     const records = stdout.split("\0");
     const conflicted: GitChange[] = [];
@@ -150,6 +161,7 @@ export const parseStatusV2 = (stdout: string): StatusV2 => {
     const unstaged: GitChange[] = [];
     const untracked: string[] = [];
     const blobs = new Map<string, { head?: string; index?: string }>();
+    const gitlinks = new Set<string>();
     let branch: string | undefined;
     let head: string | undefined;
     let cursor = 0;
@@ -194,7 +206,7 @@ export const parseStatusV2 = (stdout: string): StatusV2 => {
             conflicted.push({ path, status: "conflicted" });
             continue;
         }
-        blobs.set(path, blobsOf(record));
+        noteObjects(record, path, blobs, gitlinks);
         const index = record[2] ?? ".";
         const worktree = record[3] ?? ".";
         if (index !== ".") {
@@ -204,5 +216,5 @@ export const parseStatusV2 = (stdout: string): StatusV2 => {
             unstaged.push(changeAt(worktree, path, from));
         }
     }
-    return { ...(branch !== undefined ? { branch } : {}), ...(head !== undefined ? { head } : {}), conflicted, staged, unstaged, untracked, blobs };
+    return { ...(branch !== undefined ? { branch } : {}), ...(head !== undefined ? { head } : {}), conflicted, staged, unstaged, untracked, blobs, gitlinks };
 };

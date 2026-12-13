@@ -1,6 +1,7 @@
 import { ChangeRevisionSchema } from "./change-revision.js";
 import { GitRepoParamSchema } from "./git-view.js";
 import { z } from "zod";
+import { GitChangeSchema } from "./git-change.js";
 import { AgentProviderSchema } from "../agent.js";
 import { LandConflictSchema, LandedMessageSchema, LandingExtensionsSchema } from "../agents.js";
 import { CommandRunSchema } from "../ci.js";
@@ -96,6 +97,13 @@ export const GitIndexMoveSchema = GitRepoParamSchema.extend(GitTargetSchema.shap
     })
     .describe("What to move across the index. Nothing on disk changes either way.")
     .refine(oneIndexMove, { message: "name paths, a scope or a chip, not more than one" });
+// Index-only like the moves above: each path leaves the index and stays on disk, where the stage-everything's scratch
+// rule (an embedded checkout is scratch) keeps it from coming back. Only an embedded repository's gitlink is taken.
+export const GitStopTrackingSchema = GitRepoParamSchema.extend({
+    paths: ActionPathsSchema.min(1).describe(
+        "The embedded repositories to stop recording, by their repository-relative paths, each one a row whose `repository` is `embedded`.",
+    ),
+}).describe("Which embedded repositories to stop recording. Their folders stay on disk, untouched.");
 // No separate "set upstream" flag: the daemon runs `push -u` exactly when the branch has none yet, which is never
 // destructive.
 export const PushSchema = GitRepoParamSchema.extend({
@@ -156,33 +164,7 @@ export const RepoTargetSchema = z
     .extend(GitTargetSchema.shape)
     .refine(oneTarget, ONE_TARGET);
 export type RepoTarget = z.infer<typeof RepoTargetSchema>;
-// Git's vocabulary for what happened to a file, the one every change list, diff tab and status letter reads. Conflicted is
-// git's unmerged state (`U`), not a kind of modification.
-export const ChangeStatusSchema = z.enum(["added", "modified", "deleted", "renamed", "type-changed", "conflicted"]);
-export type ChangeStatus = z.infer<typeof ChangeStatusSchema>;
-// One change to a file, by its forward-slash path: an uncommitted working-tree change, an agent worktree's delta vs its
-// base, or a file in a commit. `additions`/`deletions` are numstat counts, absent for binary or untracked files.
-export const GitChangeSchema = z.object({
-    path: z.string().describe("The path, relative to the repository root. For a rename this is the new one."),
-    // Git's unmerged state (`U`): stages 2/3 hold "ours"/"theirs", no stage 0 to commit.
-    status: ChangeStatusSchema.describe(
-        "What happened to it. Conflicted is not a kind of edit: nothing can be committed anywhere in the repository while one exists.",
-    ),
-    from: z.string().optional().describe("Where a renamed file came from."),
-    additions: z
-        .number()
-        .optional()
-        .describe("Lines added. Absent for a binary file, and for an untracked one, which has nothing to compare against."),
-    deletions: z.number().optional().describe("Lines removed. Absent for the same reasons additions is."),
-    // Precomputed once and shipped with the list, so a row's number never changes under the reader as it renders.
-    code: z
-        .object({ additions: z.number(), deletions: z.number() })
-        .optional()
-        .describe(
-            "The same +/− with every comment stripped from both sides, which is what a review shows beside a diff that opens on code alone. Absent when the file cannot be read that way (binary, too large, or a language this build ships no grammar for): git's own counts above are then the reading.",
-        ),
-});
-export type GitChange = z.infer<typeof GitChangeSchema>;
+export { ChangeStatusSchema, type ChangeStatus, GitChangeSchema, type GitChange, GitlinkKindSchema, type GitlinkKind } from "./git-change.js";
 // Where the checked-out branch stands against its remote; every field can legitimately be absent (no remote, unpushed
 // branch, detached HEAD). `behind` is only as fresh as the last fetch.
 export const GitRemoteStateSchema = z.object({

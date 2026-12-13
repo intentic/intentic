@@ -1,7 +1,7 @@
 <script setup lang="ts">
 import { workspaceView, scopeKey, scopeFields } from "../../../app/workspaceScope";
 import { DISCARDABLE_SIDES, discardOutcome, scopedPaths } from "@intentic/sandbox-contract/schemas/git/git-scope";
-import { isScratch, type GitChange, type GitDiffSide, type RepoChanges, type RepoTarget, type ScratchPath } from "@intentic/sandbox-contract/schemas/git/git";
+import type { GitChange, GitDiffSide, RepoChanges, RepoTarget, ScratchPath } from "@intentic/sandbox-contract/schemas/git/git";
 import type { LandedMessage, LandedMessageDraft } from "@intentic/sandbox-contract/schemas/agents";
 import {
     Button,
@@ -86,6 +86,8 @@ import { useVocabulary } from "../../../workbench/views/vocabulary";
 import { useT } from "@intentic/ui/i18n";
 import type { MenuItem } from "primevue/menuitem";
 import { changeRowMenuItems } from "./changeRowMenu";
+import { distinctPaths, type Row, rowKey, stopsTracking, workspacePath } from "./changeRows";
+import ChangeRowTags from "./ChangeRowTags.vue";
 import { useHome } from "../../../models/workspace/home/useHome";
 import { useNotifications } from "../../../workbench/notifications/notifications";
 import { formatChord, isApplePlatform } from "../../../workbench/commands/keybindings";
@@ -433,14 +435,6 @@ const heaviest = computed(() => {
     return most;
 });
 
-// List selection only, never a commit target — the index alone decides what Commit records. Keyed by
-// repo+side+path as JSON, since a delimited string risks collision with an arbitrary repo or file name.
-interface Row {
-    readonly repo: string;
-    readonly side: GitDiffSide;
-    readonly path: string;
-}
-const rowKey = (row: Row): string => JSON.stringify([row.repo, row.side, row.path]);
 
 // Flattens the module buckets into a plain row list, since a range selection drags across headings as if they weren't
 // there.
@@ -729,6 +723,11 @@ const sideVerbTip = (repo: RepoChanges, side: GitDiffSide): TooltipValue =>
 
 // Row action: moves the acting rows across the index, in the direction their side implies.
 const stageRow = (row: Row): Promise<void> => changes.stageGroups(byRepo(actingRows(row, true)), movesIntoIndex(row.side));
+// The row's own glyph: Stop tracking on an embedded repository's gitlink, which no stage clears (GitHub issue #69).
+const rowVerb = (repo: string, side: GitDiffSide, change: GitChange): { label: string; icon: "plus" | "minus" | "check" | "link-broken"; run: () => Promise<void> } =>
+    stopsTracking(side, change)
+        ? { label: t(`workspace.reviewPanel.stopTracking`), icon: `link-broken`, run: () => changes.stopTracking(repo, [change.path]) }
+        : { label: INDEX_VERB.value[side].one, icon: INDEX_VERB.value[side].icon, run: () => stageRow({ repo, side, path: change.path }) };
 // Section action: the whole side, sent as a scope rather than the rows drawn — the change that ended staging
 // a truncated repo five hundred files at a time.
 const stageSide = (repo: RepoChanges, side: GitDiffSide): Promise<void> => changes.stageGroups([scoped(repo.repo, side)], movesIntoIndex(side));
@@ -748,9 +747,6 @@ const copyLines = (lines: readonly string[]): void =>
         .then(() => say(t(`workspace.fileVerbs.pathCopied`)))
         // allow(silent-catch): a clipboard the page may not write (no focus, no permission) is the only failure, and the missing "copied" says so.
         .catch(() => undefined);
-// Distinct paths, in the order drawn: a file staged and edited again is two rows over one path.
-const distinctPaths = (rows: readonly Row[], label: (row: Row) => string): string[] => [...new Set(rows.map(label))];
-const workspacePath = (row: Row): string => (row.repo === `root` ? row.path : `${row.repo}/${row.path}`);
 
 const rowMenuItems = computed<MenuItem[]>(() => {
     const target = menuRow.value;
@@ -783,6 +779,7 @@ const rowMenuItems = computed<MenuItem[]>(() => {
             discard: () => askDiscardRow(row, change),
             copyPath: () => copyLines(paths),
             copyRepoPath: () => copyLines(distinctPaths(all, (candidate) => candidate.path)),
+            stopTracking: stopsTracking(row.side, change) ? () => void changes.stopTracking(row.repo, [row.path]) : undefined,
         },
     });
 });
@@ -1582,9 +1579,7 @@ const strayFailures = computed<readonly ({ readonly repo: string } & ActionFailu
                                             :label="changeLabel(group.repo, change)"
                                             :named="viewOf(group.repo, section.side).named"
                                         />
-                                        <span v-if="isScratch(change.path, group.scratch ?? [])" class="shrink-0 text-2xs text-subtle">{{
-                                            t(`workspace.reviewPanel.scratchTag`)
-                                        }}</span>
+                                        <ChangeRowTags :change="change" :scratch="group.scratch ?? []" />
                                         <!-- Provider chips show before the file name when the panel has room. -->
                                         <span
                                             v-if="showRowOrigins(group, change)"
@@ -1620,11 +1615,11 @@ const strayFailures = computed<readonly ({ readonly repo: string } & ActionFailu
                                         type="button"
                                         :class="rowGlyph(`subtle`, `self-center`)"
                                         :disabled="changes.actionBusy.value"
-                                        v-action="() => stageRow({ repo: group.repo, side: section.side, path: change.path })"
-                                        v-tooltip.top="INDEX_VERB[section.side].one"
-                                        :aria-label="`${INDEX_VERB[section.side].one}: ${change.path}`"
+                                        v-action="() => rowVerb(group.repo, section.side, change).run()"
+                                        v-tooltip.top="rowVerb(group.repo, section.side, change).label"
+                                        :aria-label="`${rowVerb(group.repo, section.side, change).label}: ${change.path}`"
                                     >
-                                        <Icon :name="INDEX_VERB[section.side].icon" class="text-2xs" />
+                                        <Icon :name="rowVerb(group.repo, section.side, change).icon" class="text-2xs" />
                                     </button>
                                     <!-- Touch spacing keeps Discard separate from the unconfirmed Stage action. -->
                                     <button

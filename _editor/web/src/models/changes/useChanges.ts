@@ -372,6 +372,13 @@ const stageGroups = (groups: readonly RepoTarget[], staged: boolean, view: ViewS
         view,
     );
 
+// Each embedded repository's gitlink out of the index, its folder kept and left out of saves (GitHub issue #69).
+const stopTracking = (repo: string, paths: readonly string[], view: ViewScope = SHARED_SCOPE): Promise<void> => {
+    // allow(sandbox-scope): acts where the panel's scan read, the active sandbox, as every git verb in this file does.
+    const run = (): Promise<void> => sandboxRpc.git.stopTracking({ repo, paths: [...paths] }, { context: { gitView: view } }).then(() => undefined);
+    return runBatch([{ scope: repo, action: t(`workspace.useChanges.stopTrackingFailed`), run }], invalidateChanges, view);
+};
+
 // An origin chip's reversible move (GitIndexMove.chip): clearing writes back what the daemon remembers that chip
 // replaced, lighting stages the origin's unstaged files and remembers. One task per repo, the clear before the light, so
 // swapping chips over a file both landed ends with the new chip's staging.
@@ -574,6 +581,7 @@ export function useChanges(view: MaybeRefOrGetter<ViewScope> = SHARED_SCOPE) {
         discardGroups: (groups: readonly RepoTarget[]) => discardGroups(groups, toValue(view)),
         abortOperation: (repo: string) => abortOperation(repo, toValue(view)),
         stageGroups: (groups: readonly RepoTarget[], staged: boolean) => stageGroups(groups, staged, toValue(view)),
+        stopTracking: (repo: string, paths: readonly string[]) => stopTracking(repo, paths, toValue(view)),
         swapChip: (clear: ChipMove, light: ChipMove) => swapChip(clear, light, toValue(view)),
         fetchRepos: (repoIds: readonly string[]) => fetchRepos(repoIds, toValue(view)),
         syncAll: (targets: readonly SyncTarget[]) => syncAll(targets, toValue(view)),

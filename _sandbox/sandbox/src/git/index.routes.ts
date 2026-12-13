@@ -8,6 +8,7 @@ import { memberOfCaller } from "./attribution/commit-attribution.js";
 import { commitAsPanel } from "./attribution/panel-commit.js";
 import { syncProjectExcludes } from "../workspace/layout/git-layout.js";
 import { stageHold } from "./changes/index-preflight.js";
+import { NotEmbeddedRepository } from "./gitlinks/gitlinks.js";
 import type { IndexTargets } from "./changes/index-targets.js";
 import { gitFailureReason } from "./git.js";
 import { parsableMessage } from "./ops/commit-message.js";
@@ -40,6 +41,26 @@ const onReadyRepo = async <T>(deps: IndexRouteDeps, repo: string, task: (dir: st
     const dir = await deps.repoDir(repo);
     return withRederivedRepo(dir, (run) => deps.onRepo(repo, run), () => task(dir));
 };
+
+// Index-only like stage: the folder stays on disk, so no checkpoint either. A path that is no embedded repository's gitlink
+// refuses the call whole, as a BAD_REQUEST naming it (GitHub issue #69).
+const stopTrackingRoute = (i: GitImplementer, deps: IndexRouteDeps) =>
+    i.stopTracking.handler(({ input }) =>
+        onReadyRepo(deps, input.repo, (dir) =>
+            deps.services.perf.track("git.stage", { repo: input.repo }, async () => {
+                try {
+                    await deps.services.git.stopTracking(dir, input.paths);
+                } catch (error) {
+                    if (error instanceof NotEmbeddedRepository) {
+                        throw new ORPCError("BAD_REQUEST", { message: error.message });
+                    }
+                    throw error;
+                }
+                deps.invalidateScan();
+                return { ok: true } as const;
+            }),
+        ),
+    );
 
 export const indexRoutes = (i: GitImplementer, deps: IndexRouteDeps) => {
     const { services, targets } = deps;
@@ -119,6 +140,7 @@ export const indexRoutes = (i: GitImplementer, deps: IndexRouteDeps) => {
                 }),
             ),
         ),
+        stopTracking: stopTrackingRoute(i, deps),
         // Resolved before the run exists, so an unknown repo is a NOT_FOUND rather than a run that fails at once.
         indexRunStart: i.indexRunStart.handler(async ({ input: { repo, ...request }, context }) => {
             await deps.repoDir(repo);

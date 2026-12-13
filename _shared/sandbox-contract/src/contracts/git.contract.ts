@@ -17,6 +17,7 @@ import {
     GitOperationStateSchema,
     GitRemoteStateSchema,
     GitStatusSchema,
+    GitStopTrackingSchema,
     PushRunSchema,
     PushSchema,
 } from "../schemas/git/git.js";
@@ -406,6 +407,17 @@ export const gitContract = {
                 "Removes changes from the index and leaves the files themselves untouched, on the same terms as staging. The exact reverse of it.",
         })
         .input(GitIndexMoveSchema)
+        .output(OkSchema),
+    // GitHub issue #69: an embedded repository committed as a gitlink left a row no commit could clear.
+    stopTracking: procedure
+        .route({
+            method: "POST",
+            path: "/git/{repo}/stop-tracking",
+            summary: "Stop recording an embedded repository",
+            description:
+                "Takes each named embedded repository's gitlink out of the index, staged as a removal for the next commit, and leaves its folder on disk untouched. From then on staging or committing everything leaves the folder out. Refused for any path that is not an embedded repository's gitlink, a declared submodule included.",
+        })
+        .input(GitStopTrackingSchema)
         .output(OkSchema),
     // `branches` includes per-branch ahead/behind, so the switcher renders sync state without a call per branch.
     branches: procedure

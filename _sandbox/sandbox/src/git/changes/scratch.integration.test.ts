@@ -91,13 +91,40 @@ test("a checkout of its own is scratch in the workspace's root repo, and not wal
     expect(await scratchOf(dir, ROOT)).toEqual([{ path: "vendor/lib/", reason: "checkout" }]);
 });
 
-// A project repo records a nested repository as a gitlink, which may be its owner's submodule in the making.
-test("a checkout inside a project repo is carried as the project's own business", async () => {
+// GitHub issue #69: `add -A` committed a project's embedded repository as a gitlink, which no clone can fill and no
+// commit can clear once the checkout holds edits of its own.
+test("a checkout inside a project repo is scratch too, wherever it sits, and a stage-everything leaves it", async () => {
     const dir = await tempRepo();
     await put(dir, "vendor/lib/readme.md", "clone\n");
     await sh(join(dir, "vendor/lib"), "init", "-q");
+    await sh(join(dir, "vendor/lib"), "add", "-A");
+    await sh(join(dir, "vendor/lib"), "-c", "user.name=t", "-c", "user.email=t@t", "commit", "-q", "-m", "lib");
+    // One beside the project's tracked files, listed as its own row rather than inside a wholly new folder.
+    await put(dir, "src/tool/readme.md", "clone\n");
+    await sh(join(dir, "src/tool"), "init", "-q");
+    await put(dir, "src/feature.ts", "export {};\n");
 
-    expect(await scratchOf(dir, PROJECT)).toEqual([]);
+    const scratch = await scratchOf(dir, PROJECT);
+    expect(scratch).toEqual([
+        { path: "src/tool/", reason: "checkout" },
+        { path: "vendor/lib/", reason: "checkout" },
+    ]);
+    await withScratchExcluded(scratch, (pathspecArgs) => exec("git", ["-C", dir, "add", "-A", ...pathspecArgs]));
+    expect(await sh(dir, "ls-files", "--stage", "--", "vendor", "src/tool")).toBe("");
+    expect(await sh(dir, "diff", "--cached", "--name-only")).toBe("src/feature.ts");
+});
+
+test("a checkout its project's .gitmodules declares is the owner's submodule, and carried", async () => {
+    const dir = await tempRepo();
+    await put(dir, "vendor/lib/readme.md", "clone\n");
+    await sh(join(dir, "vendor/lib"), "init", "-q");
+    await put(dir, "vendor/other/readme.md", "clone\n");
+    await sh(join(dir, "vendor/other"), "init", "-q");
+    await put(dir, ".gitmodules", `[submodule "lib"]\n\tpath = vendor/lib\n\turl = https://example.com/lib.git\n`);
+
+    expect(await scratchOf(dir, PROJECT)).toEqual([{ path: "vendor/other/", reason: "checkout" }]);
+    // The workspace's own repo records no other repository, declared or not.
+    expect((await scratchOf(dir, ROOT)).map(({ path }) => path)).toEqual(["vendor/lib/", "vendor/other/"]);
 });
 
 test("a new file past the size source reaches is scratch", async () => {

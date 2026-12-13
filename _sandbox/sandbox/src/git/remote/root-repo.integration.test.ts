@@ -363,15 +363,21 @@ test("a capture of a root holding repositories leaves scratch untracked and comm
     expect(await sh(worktree, "status", "--porcelain")).toBe(["?? .task-ps.txt", "?? .trun/", "?? repro-display.log"].join("\n"));
 });
 
-test("a NESTED repo of the composition keeps a gitlink of its own: that one is the user's submodule", async () => {
+// GitHub issue #69: the remainder commit took a project's embedded repository as a gitlink, and the Changes panel then
+// showed a row for it that no commit could clear.
+test("a NESTED repo of the composition records only the checkouts its .gitmodules declares, never a stray one", async () => {
     const { work, historyRoot } = await tempBase();
     await ensureRootRepo(workspacePaths(work), historyRoot);
     const app = await nestedRepo(work, "app");
     await nestedRepo(app, "vendor");
+    await nestedRepo(app, "lib");
+    await writeFile(join(app, ".gitmodules"), `[submodule "lib"]\n\tpath = lib\n\turl = https://example.com/lib.git\n`);
+    await writeFile(join(app, "notes.md"), "mine\n");
 
     expect(await commitWorktreeRemainder("app", app, "Agent: one", work)).toBe(true);
 
-    expect(await sh(app, "ls-files")).toBe("app.ts\nvendor");
+    expect(await sh(app, "ls-files")).toBe(".gitmodules\napp.ts\nlib\nnotes.md");
+    expect(await sh(app, "status", "--porcelain")).toBe("?? vendor/");
 });
 
 test("re-ensure is idempotent and heals a deleted .git pointer without a new baseline", async () => {

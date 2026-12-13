@@ -1,4 +1,5 @@
 import { gitView, viewKey } from "./gitView";
+import { refuse } from "@intentic/contract-serve";
 import type { CommitResult, GitChange, GitChanges, GitScope, GitTarget, RepoChanges } from "@intentic/sandbox-contract/schemas/git/git";
 import type { IndexRun, IndexRunStart } from "@intentic/sandbox-contract/schemas/git/index-run";
 import { UNATTRIBUTED_ORIGIN } from "@intentic/sandbox-contract/schemas/git/git";
@@ -125,6 +126,21 @@ export const stage = (repo: string, target: IndexMove) => {
 export const unstage = (repo: string, target: IndexMove) => {
     const scoped = target.chip !== undefined ? { scope: { origin: target.chip, side: `staged` as const } } : target;
     moveIndex(repo, resolve(repo, scoped, `staged`), `unstaged`);
+    return OK;
+};
+
+// Stop tracking (GitHub issue #69) takes only an embedded repository's gitlink, refusing any other path as the daemon
+// does; the recording holds no gitlink row, so a fixture that adds one sees it settle rather than turn into a removal.
+export const stopTracking = (repo: string, paths: readonly string[]) => {
+    const now = repoNow(repo);
+    const embedded = new Set([...(now?.staged ?? []), ...(now?.unstaged ?? [])].filter((row) => row.repository === `embedded`).map((row) => row.path));
+    const refused = paths.filter((path) => !embedded.has(path));
+    if (refused.length > 0) {
+        return refuse(`not an embedded repository's gitlink: ${refused.join(`, `)}`, 400);
+    }
+    for (const path of paths) {
+        settled.add(keyOf(repo, path));
+    }
     return OK;
 };
 

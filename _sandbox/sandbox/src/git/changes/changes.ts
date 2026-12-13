@@ -6,6 +6,7 @@ import { readOnFeed } from "../feed/checkout-feed.js";
 import { headShaFromFiles } from "../../store/git/head-files.js";
 import { readWorkspaceFile, statWorkspaceFileSize } from "../../workspace/files/workspace-files.js";
 import { parseNameStatusZ, parseNumstatZ, parseStatusV2 } from "./changes-porcelain.js";
+import { gitlinkKinds } from "../gitlinks/gitlinks.js";
 import { MAX_FILE_DIFF_BYTES } from "./diff-partial.js";
 
 // Working-tree review: uncommitted changes (status vs HEAD) and the cumulative delta of an agent's checkout or branch.
@@ -127,7 +128,15 @@ export const changedFiles = (dir: string, git: GitRunner = defaultGit): Promise<
 
 const readChangedFiles = async (dir: string, git: GitRunner): Promise<ChangedFiles> => {
     const { stdout } = await git(dir, ["--no-optional-locks", "status", "--porcelain=v2", "-z", "--branch", "-uall", "--find-renames"]);
-    const { branch, head, conflicted, staged: stagedNames, unstaged: unstagedNames, untracked, blobs } = parseStatusV2(stdout);
+    const { branch, head, conflicted, staged: parsedStaged, unstaged: parsedUnstaged, untracked, blobs, gitlinks } = parseStatusV2(stdout);
+    // A row that is another repository says which kind, so the panel can offer the one move that clears it (gitlinks.ts).
+    const kinds = await gitlinkKinds(dir, gitlinks, git);
+    const kindOf = (change: GitChange): GitChange => {
+        const repository = kinds.get(change.path);
+        return repository === undefined ? change : { ...change, repository };
+    };
+    const stagedNames = kinds.size === 0 ? parsedStaged : parsedStaged.map(kindOf);
+    const unstagedNames = kinds.size === 0 ? parsedUnstaged : parsedUnstaged.map(kindOf);
     // On an unborn HEAD the empty tree stands in for a commit, so a first commit in progress reports staged files.
     const base = head ?? EMPTY_TREE;
     // Untracked files are unstaged by definition; appended at the end so tracked rows keep git's order.

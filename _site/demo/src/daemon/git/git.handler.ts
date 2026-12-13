@@ -2,7 +2,7 @@ import { inGitView } from "./gitView";
 import { refuse } from "@intentic/contract-serve";
 import { fileBody, fileDiff, REMOTE_REPOS, REPOS } from "../../fixture/workspace";
 import { graphOf } from "./gitGraph";
-import { commit, dirtyPaths, discard, gitChanges, indexRunState, stage, startIndexRun, unstage } from "./gitIndex";
+import { commit, dirtyPaths, discard, gitChanges, indexRunState, stage, startIndexRun, stopTracking, unstage } from "./gitIndex";
 import { pendingDiff } from "./gitPending";
 import { cancelPush, fetch, publishFile, pull, pushState, pushTag, startPush } from "./gitPush";
 import { branchList, commitDiff, commitFileDiff, gitLog, stashDiff, stashList, undoableOf } from "./gitReads";
@@ -31,6 +31,7 @@ export const gitDoors = {
     branches: ({ view, repo }) => inGitView(view, () => branchList(repo)),
     stage: ({ view, repo, ...target }) => inGitView(view, () => stage(repo, target)),
     unstage: ({ view, repo, ...target }) => inGitView(view, () => unstage(repo, target)),
+    stopTracking: ({ view, repo, paths }) => inGitView(view, () => stopTracking(repo, paths)),
     commit: ({ view, repo, message, stage: stageFirst }) => inGitView(view, () => commit(repo, message, stageFirst)),
     indexRunStart: (start) => inGitView(start.view, () => startIndexRun(start)),
     indexRunState: ({ view, repo }) => inGitView(view, () => indexRunState(repo)),

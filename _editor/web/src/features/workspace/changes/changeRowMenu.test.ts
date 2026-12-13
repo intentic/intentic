@@ -75,3 +75,14 @@ it(`runs the verb behind the row`, () => {
     copy?.command?.({ originalEvent: new Event(`click`), item: copy });
     expect(given.copyPath).toHaveBeenCalledTimes(1);
 });
+
+// GitHub issue #69: an embedded repository's gitlink row, which no stage or commit clears, offers the way out.
+it(`offers a lone embedded repository's row Stop Tracking beside its index verb, and a selection never`, () => {
+    const stopTracking = jest.fn();
+    const one = changeRowMenuItems(input({ verbs: { ...verbs(), stopTracking } }));
+    expect(labels(one).slice(4, 7)).toEqual([`Stage`, `Stop Tracking`, `Discard Changes`]);
+    const item = one.find((candidate) => candidate.label === `Stop Tracking`);
+    item?.command?.({ originalEvent: new Event(`click`), item });
+    expect(stopTracking).toHaveBeenCalledTimes(1);
+    expect(labels(changeRowMenuItems(input({ multi: true, verbs: { ...verbs(), stopTracking } })))).not.toContain(`Stop Tracking`);
+});
