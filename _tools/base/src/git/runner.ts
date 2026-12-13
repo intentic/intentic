@@ -7,7 +7,7 @@ import { sleep } from "../async.js";
 import { stderrOf } from "../errors.js";
 import { untranslatedEnv } from "../node/untranslated-env.js";
 import { GIT_DURABILITY_ARGS, reportGitFailure } from "./durability.js";
-import type { ForkRequest, ForkResponse } from "./forker.js";
+import type { ForkKill, ForkRequest, ForkResponse } from "./forker.js";
 import { clearStaleLock } from "./locks.js";
 
 // Import this rather than re-wrapping execFile elsewhere.
@@ -99,6 +99,17 @@ const forkerFailure = (response: ForkResponse, failure: NonNullable<ForkResponse
         execMs: response.execMs,
     });
 
+// execFile's rejection for a run its signal stopped (an AbortError, once the command has exited), so a caller reads a
+// forked stop exactly as it reads a direct one.
+const abortedRun = (response: ForkResponse): Error =>
+    Object.assign(new Error("The operation was aborted"), {
+        name: "AbortError",
+        code: "ABORT_ERR",
+        stdout: response.stdout,
+        stderr: response.stderr,
+        execMs: response.execMs,
+    });
+
 // Zero when the failure happened before any child ran: a dead channel, or a fork that never started.
 const failedExecMs = (error: unknown): number => {
     const reported = (error as { execMs?: unknown }).execMs;
@@ -125,6 +136,10 @@ const residentForker = (): ChildProcess | undefined => {
             return;
         }
         settle(response.id);
+        if (response.aborted === true) {
+            waiting.reject(abortedRun(response));
+            return;
+        }
         if (response.failure !== undefined) {
             waiting.reject(forkerFailure(response, response.failure));
             return;
@@ -228,8 +243,7 @@ interface ForkedOptions {
     // Messages pinned to gettext's C locale (untranslatedEnv), for a command whose stderr is read rather than only
     // shown: every git, never tmux, whose server would hand the pin on to every shell it starts.
     readonly untranslated?: boolean;
-    // Kills the command when aborted. The resident forker has no way to kill what it started, so a run carrying one
-    // execs directly, paying the parent's fork cost for a command a person can stop.
+    // Kills the command when aborted: the forker's own kill (ForkKill), or execFile's where there is no forker.
     readonly signal?: AbortSignal;
 }
 
@@ -252,12 +266,13 @@ const runForked = async (command: string, args: readonly string[], options: Fork
         ...(options.timeout !== undefined ? { timeout: options.timeout } : {}),
         ...(options.cwd !== undefined ? { cwd: options.cwd } : {}),
     };
-    const channel = options.signal === undefined ? residentForker() : undefined;
+    const { signal } = options;
+    const channel = residentForker();
     if (channel === undefined) {
         // No forker: this process execs directly, so there is one clock, not the two the forked path needs.
         const from = process.hrtime.bigint();
         try {
-            const output = await exec(command, [...args], { ...limits, env: resolved, ...(options.signal !== undefined ? { signal: options.signal } : {}) });
+            const output = await exec(command, [...args], { ...limits, env: resolved, ...(signal !== undefined ? { signal } : {}) });
             return { ...output, execMs: Number(process.hrtime.bigint() - from) / 1e6 };
         } catch (error) {
             // Guards a non-object throw, which is rethrown untouched instead of being boxed.
@@ -267,16 +282,36 @@ const runForked = async (command: string, args: readonly string[], options: Fork
             throw error;
         }
     }
+    // Nothing starts once stopped, as execFile starts nothing for an aborted signal.
+    signal?.throwIfAborted();
     const id = nextRequestId;
     nextRequestId += 1;
     const request: ForkRequest = { id, command, args, ...limits, env: resolved };
+    // Asks the forker to end this request; the answer then arrives `aborted`, once the command has exited.
+    const stop = (): void => {
+        const kill: ForkKill = { kill: id };
+        // A channel that cannot carry the kill is a dead forker, whose exit rejects this run anyway.
+        channel.send(kill, () => undefined);
+    };
+    signal?.addEventListener("abort", stop, { once: true });
+    const done = (): void => signal?.removeEventListener("abort", stop);
     return await new Promise<GitRun>((resolve, reject) => {
-        inFlight.set(id, { resolve, reject });
+        inFlight.set(id, {
+            resolve: (value) => {
+                done();
+                resolve(value);
+            },
+            reject: (error) => {
+                done();
+                reject(error);
+            },
+        });
         channel.channel?.ref?.();
         channel.send(request, (error) => {
             // The exit handler may already have rejected this id; settle/reject are then no-ops.
             if (error !== null) {
                 settle(id);
+                done();
                 reject(error);
             }
         });
@@ -507,7 +542,7 @@ export const defaultGit: GitRunner = gitRunnerVia(["git"], { bulk: false, global
 
 // `defaultGit` that dies with `signal`: aborting kills the git it is running (SIGTERM, which git answers by removing
 // its own index.lock) and refuses to start another. For a long write a person can stop, a stage-all over a dependency
-// tree; it skips the resident forker (see ForkedOptions.signal), so nothing run on a timer should take it.
+// tree or a commit run; it still forks from the resident child, which kills on the runner's behalf (ForkKill).
 export const cancellableGit = (signal: AbortSignal): GitRunner =>
     gitRunnerVia(["git"], { bulk: false, globals: GIT_GLOBAL_ARGS, gated: true, signal });
 

@@ -1,4 +1,4 @@
-import { execFile } from "node:child_process";
+import { type ChildProcess, execFile } from "node:child_process";
 
 // Child half of the resident forker (runner.ts has the rationale): execs what the parent asks and sends back the result.
 // Nothing else may be added; every git and tmux the daemon runs forks from this address space, so it must stay minimal.
@@ -16,6 +16,12 @@ export interface ForkRequest {
     readonly env?: Readonly<Record<string, string | undefined>>;
 }
 
+// Ends the command a request started (SIGTERM, which git answers by removing its own index.lock), for a run a person
+// can stop; a request that already finished is past stopping and answers as it would have.
+export interface ForkKill {
+    readonly kill: number;
+}
+
 // `failure` reduces execFile's error to `message` and `code`; stdout/stderr ride outside since execFile always reports
 // them.
 export interface ForkResponse {
@@ -25,6 +31,8 @@ export interface ForkResponse {
     // Timed here, not by the parent; the gap to the parent's clock is its own event-loop stall, not git's time.
     readonly execMs: number;
     readonly failure?: { readonly message: string; readonly code?: number | string };
+    // Set when a ForkKill ended the command, the one ending the parent reads as an abort rather than as git's failure.
+    readonly aborted?: true;
 }
 
 const send = process.send?.bind(process);
@@ -32,10 +40,22 @@ if (send === undefined) {
     throw new Error("the forker started without an IPC channel");
 }
 
-process.on("message", (request: ForkRequest) => {
+// The commands still running, by request id, for a ForkKill to reach; `stopped` holds the ones it reached.
+const running = new Map<number, ChildProcess>();
+const stopped = new Set<number>();
+
+process.on("message", (message: ForkRequest | ForkKill) => {
+    if ("kill" in message) {
+        // kill() is false for a command that already exited, whose own answer then stands.
+        if (running.get(message.kill)?.kill("SIGTERM") === true) {
+            stopped.add(message.kill);
+        }
+        return;
+    }
+    const request = message;
     const from = process.hrtime.bigint();
     try {
-        execFile(
+        const child = execFile(
             request.command,
             [...request.args],
             {
@@ -45,7 +65,8 @@ process.on("message", (request: ForkRequest) => {
                 ...(request.env !== undefined ? { env: request.env } : {}),
             },
             (error, stdout, stderr) => {
-                const response: ForkResponse = {
+                running.delete(request.id);
+                const answer: ForkResponse = {
                     id: request.id,
                     stdout,
                     stderr,
@@ -60,9 +81,10 @@ process.on("message", (request: ForkRequest) => {
                               },
                           }),
                 };
-                send(response);
+                send(stopped.delete(request.id) ? { ...answer, aborted: true } : answer);
             },
         );
+        running.set(request.id, child);
     } catch (error) {
         // posix_spawn reports an argv past the OS's ARG_MAX by throwing synchronously (spawn E2BIG), ahead of the
         // callback; uncaught here it would kill the forker and reject every git in flight with it. The call itself

@@ -1,6 +1,6 @@
 import { fork, type ChildProcess } from "node:child_process";
 import { fileURLToPath } from "node:url";
-import type { ForkRequest, ForkResponse } from "./forker.js";
+import type { ForkKill, ForkRequest, ForkResponse } from "./forker.js";
 
 // Pins the forker's survival contract against its real child half: a command whose argv is past the OS's ARG_MAX makes
 // posix_spawn throw synchronously (spawn E2BIG), which must come back as that one call's failure, never as the
@@ -10,7 +10,9 @@ const forkerModule = fileURLToPath(new URL("./forker.ts", import.meta.url));
 
 interface ForkerProbe {
     readonly child: ChildProcess;
+    readonly start: (request: Omit<ForkRequest, "id">) => { readonly id: number; readonly answer: Promise<ForkResponse> };
     readonly ask: (request: Omit<ForkRequest, "id">) => Promise<ForkResponse>;
+    readonly kill: (id: number) => void;
     readonly stop: () => void;
 }
 
@@ -25,13 +27,20 @@ const startForker = (): ForkerProbe => {
         waiting.get(response.id)?.(response);
         waiting.delete(response.id);
     });
-    const ask = (request: Omit<ForkRequest, "id">): Promise<ForkResponse> =>
-        new Promise<ForkResponse>((resolve) => {
-            nextId += 1;
-            waiting.set(nextId, resolve);
-            child.send({ id: nextId, ...request } satisfies ForkRequest);
-        });
-    return { child, ask, stop: () => child.kill() };
+    const start = (request: Omit<ForkRequest, "id">) => {
+        nextId += 1;
+        const id = nextId;
+        const answer = new Promise<ForkResponse>((resolve) => waiting.set(id, resolve));
+        child.send({ id, ...request } satisfies ForkRequest);
+        return { id, answer };
+    };
+    return {
+        child,
+        start,
+        ask: (request) => start(request).answer,
+        kill: (id) => child.send({ kill: id } satisfies ForkKill),
+        stop: () => child.kill(),
+    };
 };
 
 test("an argv past ARG_MAX fails that one call (E2BIG) and the forker answers the next call", async () => {
@@ -52,6 +61,33 @@ test("an argv past ARG_MAX fails that one call (E2BIG) and the forker answers th
         const after = await probe.ask({ command: "echo", args: ["after"], maxBuffer: 1024 * 1024, env: {} });
         expect(after.stdout.trim()).toBe("after");
         expect(probe.child.exitCode).toBeNull();
+    } finally {
+        probe.stop();
+    }
+});
+
+// A commit or stage run a person stops (cancellableGit) forks from this child too, so the child kills for it: the one
+// request named, answered `aborted` once its command has exited, and nothing else in flight.
+test("a kill ends the one request it names, as aborted, and leaves a finished request's answer as it was", async () => {
+    const probe = startForker();
+    try {
+        const limits = { maxBuffer: 1024 * 1024 };
+        const hung = probe.start({ command: "sleep", args: ["30"], ...limits });
+        const neighbour = probe.start({ command: "sh", args: ["-c", "sleep 0.2; echo neighbour"], ...limits });
+        probe.kill(hung.id);
+        // Answered at all inside the test's timeout means killed: `sleep 30` outlasts it.
+        const stopped = await hung.answer;
+        expect(stopped.aborted).toBe(true);
+        const spared = await neighbour.answer;
+        expect(spared.aborted).toBeUndefined();
+        expect(spared.stdout.trim()).toBe("neighbour");
+        // Already answered: a late kill reaches nothing, and the next request is answered as usual.
+        const finished = await probe.ask({ command: "echo", args: ["done"], ...limits });
+        probe.kill(neighbour.id);
+        const after = await probe.ask({ command: "echo", args: ["after"], ...limits });
+        expect(finished.aborted).toBeUndefined();
+        expect(after.aborted).toBeUndefined();
+        expect(after.stdout.trim()).toBe("after");
     } finally {
         probe.stop();
     }

@@ -278,6 +278,46 @@ test.skipIf(!dist.runs)(dist.title("the forker passes git's output, env and fail
     expect(result.failure.message).toBe("string");
 });
 
+// A commit or stage run (cancellableGit) is pressed by a person and waited on; forked from the daemon itself, each of
+// its gits paid the daemon's page-table copy (~15 ms at 700 MB against ~2 ms from the child). It forks from the child
+// and the child kills for it, the stop still answered as execFile's AbortError.
+test.skipIf(!dist.runs)(dist.title("cancellableGit forks from the resident child and still kills on abort"), async () => {
+    const dir = await tempRepo();
+    const probe = `
+        const { cancellableGit } = await import(${JSON.stringify(built.href)});
+        const dir = ${JSON.stringify(dir)};
+        const stop = new AbortController();
+        const git = cancellableGit(stop.signal);
+        // git's own parent, read by the shell git starts for the alias: the forker, or this process.
+        const parent = (await git(dir, ["-c", "alias.parent=!awk '{print $4}' /proc/$PPID/stat", "parent"])).stdout.trim();
+        const hung = git(dir, ["hash-object", "--stdin"]);
+        setTimeout(() => stop.abort(), 50);
+        // Settled at all means killed: nothing ever closes the stdin it waits on.
+        let stopped;
+        try {
+            await hung;
+        } catch (error) {
+            stopped = { name: error.name, code: error.code };
+        }
+        let refused;
+        try {
+            await git(dir, ["status"]);
+        } catch (error) {
+            refused = error.name;
+        }
+        process.stdout.write(JSON.stringify({ pid: process.pid, parent: Number(parent), stopped, refused }));
+    `;
+    const { stdout } = await exec("node", ["--input-type=module", "-e", probe]);
+    // SAFETY: the probe above writes exactly this one JSON object and nothing else to stdout.
+    const result = JSON.parse(stdout) as { pid: number; parent: number; stopped: { name: string; code: string }; refused: string };
+    if (process.platform === "linux") {
+        expect(result.parent).toBeGreaterThan(0);
+        expect(result.parent).not.toBe(result.pid);
+    }
+    expect(result.stopped).toEqual({ name: "AbortError", code: "ABORT_ERR" });
+    expect(result.refused).toBe("AbortError");
+});
+
 // A tmux poll or a status probe from the daemon must fork from the resident child as git does, carrying its directory,
 // environment and time limit, or the daemon's own page tables are copied on every call.
 test.skipIf(!dist.runs)(dist.title("forkedExec runs any command from the forker, with its directory, env and time limit"), async () => {
