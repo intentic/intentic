@@ -212,6 +212,13 @@ minimumReleaseAgeExclude:
   - "@cursor/sdk@1.6.0"
   - "@openai/codex-sdk@0.177.3"
   - "@openai/codex@0.177.3-darwin-arm64 || 0.177.3-darwin-x64 || 0.177.3-linux-arm64 || 0.177.3-linux-x64 || 0.177.3-win32-arm64 || 0.177.3-win32-x64 || 0.177.3"
+  - "@turbo/darwin-64@2.11.15-canary.4"
+  - "@turbo/darwin-arm64@2.11.15-canary.4"
+  - "@turbo/linux-64@2.11.15-canary.4"
+  - "@turbo/linux-arm64@2.11.15-canary.4"
+  - "@turbo/windows-64@2.11.15-canary.4"
+  - "@turbo/windows-arm64@2.11.15-canary.4"
+  - turbo@2.11.15-canary.4
 
 allowBuilds:
   # The workspace watcher's native backend. Its `install` script only builds from source; the platform binding
@@ -452,7 +459,9 @@ catalog:
     tar-stream: 3.2.2
     testcontainers: 12.2.1
     tsx: 4.23.15
-    turbo: 2.11.10
+    # Canary: releases through 2.11.14 cannot parse the `catalog: {mode, unused, entries}` layout above and silently
+    # fall back to single-package mode (which rejects turbo.json's `pkg#task` entries). Move to 2.11.15 once released.
+    turbo: 2.11.15-canary.4
     # The released native compiler replaces tsgo. Compiler-API scripts use @typescript/typescript6 explicitly;
     # Vue and Astro keep the typescript6 catalog below until their checkers support the native compiler.
     typescript: 7.0.2

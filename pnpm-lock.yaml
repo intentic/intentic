@@ -590,8 +590,8 @@ catalogs:
       specifier: 4.23.15
       version: 4.23.15
     turbo:
-      specifier: 2.11.10
-      version: 2.11.10
+      specifier: 2.11.15-canary.4
+      version: 2.11.15-canary.4
     typescript:
       specifier: 7.0.2
       version: 7.0.2
@@ -729,7 +729,7 @@ importers:
         version: 25.0.9(supports-color@10.2.2)(typescript@7.0.2)
       turbo:
         specifier: 'catalog:'
-        version: 2.11.10
+        version: 2.11.15-canary.4
       typescript:
         specifier: 'catalog:'
         version: 7.0.2
@@ -7739,33 +7739,33 @@ packages:
   '@tokenizer/token@0.3.0':
     resolution: {integrity: sha512-OvjF+z51L3ov0OyAU0duzsYuvO01PH7x4t6DJx+guahgTnBHkhJdG7soQeTSFLWN3efnHyibZ4Z8l2EuWwJN3A==}
 
-  '@turbo/darwin-64@2.11.10':
-    resolution: {integrity: sha512-By4idRap5+nLnMuRzLB4qkOPRlvNdyY1ne4VJYDyUoUB11H94k7uif9mbe3JT8JSNXs1D68uMcBj6hJ/jMQRvA==}
+  '@turbo/darwin-64@2.11.15-canary.4':
+    resolution: {integrity: sha512-fxuenqzohDalzC5JaZWK3sO+xPOmleVemz7FEXqlO3uhhyGXUNgzwRHft2Zfk+WnfQD7doVaIkYzd7ktRs+LmA==}
     cpu: [x64]
     os: [darwin]
 
-  '@turbo/darwin-arm64@2.11.10':
-    resolution: {integrity: sha512-pyEYlVcuexOPa92p0Wlwl9YT1Is5D60lxN3ItWm3g30YLvFaUq86TF4BBWg5ZAc0uMTnrOzCvuCsOBTdzUWnRQ==}
+  '@turbo/darwin-arm64@2.11.15-canary.4':
+    resolution: {integrity: sha512-DZ4Pub+H2+GGRZtv8QAsMUiTHDcj5QlsriFkuNf+VNW0u9fI2HvdSJ2pTwvJNZ1tZ5Tvyc5hVrgfl9XpsvUduQ==}
     cpu: [arm64]
     os: [darwin]
 
-  '@turbo/linux-64@2.11.10':
-    resolution: {integrity: sha512-1tYeR/IDZ5HEdsb0jNq2L2xam5nMQ+g80tlV2BZmv4OFw+pMcUM0mMmUcfc5wXPPNHVNPuDMjh9Y8G8HgXPLZA==}
+  '@turbo/linux-64@2.11.15-canary.4':
+    resolution: {integrity: sha512-t/xS/Pky9k3Fgl/t2AFma5wekSvtng3X+kVI/4LS44OmA6HmJK0WM/HYU6LMILUoDsgDUpKQev+MmXSFd+Zk5g==}
     cpu: [x64]
     os: [android, linux]
 
-  '@turbo/linux-arm64@2.11.10':
-    resolution: {integrity: sha512-HuekQxvVGhUd46g1Im/DKdOtglHr4/gguZAvzEpPUgtxNkztSa8lWhQEGQ+EmPQ0n7w19qjThFU+OfEEd0uvlw==}
+  '@turbo/linux-arm64@2.11.15-canary.4':
+    resolution: {integrity: sha512-GvjjPM3WcKsL3xmE0TPenqXubvF3qKddb9fjeDq0nN8yW5gxkUYARcSYwBdPOpNwT+mQBOnm/OCuLocYxo94aQ==}
     cpu: [arm64]
     os: [android, linux]
 
-  '@turbo/windows-64@2.11.10':
-    resolution: {integrity: sha512-UJOP3BkbreY3/JlMgJR6ZiimxYIBn+c+B4tnBIxD0E9c3Estmk+XoVNVBNBottZLNRXe3/ScgOU4+/k8tIWysg==}
+  '@turbo/windows-64@2.11.15-canary.4':
+    resolution: {integrity: sha512-9OeXbdCmAIzXBovlaIjIaYpUqiUsAQCQxolDl5FYpy7aeaQES7bGOQtfh0K+fbjrmyovkZ3RJztsKlBbj7EZhA==}
     cpu: [x64]
     os: [win32]
 
-  '@turbo/windows-arm64@2.11.10':
-    resolution: {integrity: sha512-xOkEjF3ws/b/YNlc+bvJHMYBn+vL+QbEISZFVi0qS+ImmhA1X3/gmNmBrjjIG3dg6aeN+n6gQitzSkXQ286qJQ==}
+  '@turbo/windows-arm64@2.11.15-canary.4':
+    resolution: {integrity: sha512-fxu+AYw25Nx4RZ22SJDL+ZyjB3bEnBL9TlTaItUOjBbQuTEP8HkUNcXHEIrizFwiKOTuWA2aK9ig6pB6ESv8mA==}
     cpu: [arm64]
     os: [win32]
 
@@ -12236,8 +12236,8 @@ packages:
     resolution: {integrity: sha512-1h/Lnq9yajKY2PEbBadPXj3VxsDDu844OnaAo52UVmIzIvwwtBPIuNvkjuzBlTWpfJyUbG3ez0KSBibQkj4ojg==}
     engines: {node: '>=0.6.11 <=0.7.0 || >=0.7.3'}
 
-  turbo@2.11.10:
-    resolution: {integrity: sha512-3GJYwig8ygEI89oaOZdduJX8/aw6O9eRPYHoIt6T3FZl9hkKjiyIspufJoVgqXihPoJu8M5CSV0DlZvzfohBCw==}
+  turbo@2.11.15-canary.4:
+    resolution: {integrity: sha512-6Y8FA60weJrPJHJEDDJQQ+Al/J1OHWhe8NHUJiwFSPTnr6haC0hqWiePQUQkjqTXN6m3vNPSKoX4+WI5SQz0ag==}
     hasBin: true
 
   tweetnacl@0.14.5:
@@ -16631,22 +16631,22 @@ snapshots:
 
   '@tokenizer/token@0.3.0': {}
 
-  '@turbo/darwin-64@2.11.10':
+  '@turbo/darwin-64@2.11.15-canary.4':
     optional: true
 
-  '@turbo/darwin-arm64@2.11.10':
+  '@turbo/darwin-arm64@2.11.15-canary.4':
     optional: true
 
-  '@turbo/linux-64@2.11.10':
+  '@turbo/linux-64@2.11.15-canary.4':
     optional: true
 
-  '@turbo/linux-arm64@2.11.10':
+  '@turbo/linux-arm64@2.11.15-canary.4':
     optional: true
 
-  '@turbo/windows-64@2.11.10':
+  '@turbo/windows-64@2.11.15-canary.4':
     optional: true
 
-  '@turbo/windows-arm64@2.11.10':
+  '@turbo/windows-arm64@2.11.15-canary.4':
     optional: true
 
   '@tybys/wasm-util@0.10.4':
@@ -21398,14 +21398,14 @@ snapshots:
 
   tunnel@0.0.6: {}
 
-  turbo@2.11.10:
+  turbo@2.11.15-canary.4:
     optionalDependencies:
-      '@turbo/darwin-64': 2.11.10
-      '@turbo/darwin-arm64': 2.11.10
-      '@turbo/linux-64': 2.11.10
-      '@turbo/linux-arm64': 2.11.10
-      '@turbo/windows-64': 2.11.10
-      '@turbo/windows-arm64': 2.11.10
+      '@turbo/darwin-64': 2.11.15-canary.4
+      '@turbo/darwin-arm64': 2.11.15-canary.4
+      '@turbo/linux-64': 2.11.15-canary.4
+      '@turbo/linux-arm64': 2.11.15-canary.4
+      '@turbo/windows-64': 2.11.15-canary.4
+      '@turbo/windows-arm64': 2.11.15-canary.4
 
   tweetnacl@0.14.5: {}
 
