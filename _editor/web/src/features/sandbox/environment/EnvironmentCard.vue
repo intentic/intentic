@@ -18,6 +18,7 @@ import { useLiveApply } from "./rebuild/useLiveApply";
 import { rebuildRouteOf } from "./rebuild/rebuildRoute";
 import { REBUILD_ANCHOR } from "./rebuildAnchor";
 import { turnedOffAt } from "./environmentItem";
+import { environmentVisual, runtimeInstallVisual } from "./environmentVisual";
 import HostRecreate from "../../capabilities/connect/hosts/HostRecreate.vue";
 import EnvironmentContents from "./EnvironmentContents.vue";
 import NixMigrationOffer from "./NixMigrationOffer.vue";
@@ -237,12 +238,15 @@ const route = computed(() =>
 const { offered: liveOffered } = useLiveApply(() => slug.value);
 
 // The way from the image's hand-written steps to the Nix profile (NixMigrationOffer.vue): for whoever may decide on the
-// environment, and not over a proposal waiting for its decision, which is this card's first business. Named as their
-// chips name them once Contents has read them.
+// environment, and not over a proposal waiting for its decision, which is this card's first business. Named and marked as
+// their chips are once Contents has read them.
 const nixBlocks = computed(() => (canOperate.value && proposal.value === undefined ? (state.value?.nixMigration?.blocks ?? []) : []));
-const nixNames = computed(() => {
+const nixTools = computed(() => {
     const items = groups.value.flatMap((group) => group.items);
-    return nixBlocks.value.map((block) => items.find((item) => item.block === block)?.name ?? block);
+    return nixBlocks.value.map((block) => {
+        const item = items.find((candidate) => candidate.block === block);
+        return { name: item?.name ?? block, visual: item === undefined ? runtimeInstallVisual(block, ``) : environmentVisual(item) };
+    });
 });
 
 // Whether the first row has anything to hold: a proposal to decide, or the rebuild and what stands in for it.
@@ -383,7 +387,7 @@ watch(
         </RowNote>
 
         <RowNote v-if="nixBlocks.length > 0" variant="block">
-            <NixMigrationOffer :blocks="nixBlocks" :names="nixNames" />
+            <NixMigrationOffer :blocks="nixBlocks" :tools="nixTools" />
         </RowNote>
 
         <!-- `gap-5` must match the section spacing in <EnvironmentContents>, so sections keep one rhythm. -->

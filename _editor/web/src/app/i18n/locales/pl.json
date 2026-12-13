@@ -8210,8 +8210,9 @@
             "applyingNow": "Stosowanie środowiska",
             "applyDidntGoThrough": "Nie udało się zastosować zmiany",
             "applyFailed": "Zmiana nie trafiła do działającego sandboxa. Przebudowa nadal działa.",
-            "nixOffer": "Mogłoby zamiast tego pochodzić z Nix: {names}.",
-            "nixOfferWhy": "Każda aktualizacja Intentic instaluje kroki obrazu od nowa, a Nix zostawia swoje narzędzia na miejscu i zmienia je bez przebudowy. Agent je przeniesie, sprawdzi, czy przestrzeń robocza nadal się buduje, i zapyta cię, zanim cokolwiek opuści obraz.",
+            "nixTitle": "Szybsze aktualizacje z Nix",
+            "nixFaster": "Aktualizacje nie instalują już od nowa {count} narzędzia | Aktualizacje nie instalują już od nowa {count} narzędzi | Aktualizacje nie instalują już od nowa {count} narzędzi",
+            "nixLive": "Zmieniaj narzędzia bez przebudowy",
             "nixMove": "Przenieś do Nix"
         },
         "environmentContents": {

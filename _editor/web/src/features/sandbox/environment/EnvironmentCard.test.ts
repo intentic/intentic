@@ -626,7 +626,7 @@ it(`says a request still waiting is only dropped, and offers no Remove to a read
     expect(document.body.textContent).not.toContain(`Remove from environment`);
 });
 
-it(`offers to move what Nix could carry to an agent, by its chips' names, and not over a proposal or to a reader who cannot decide`, async () => {
+it(`offers to move what Nix could carry to an agent, marked as its chips are, and not over a proposal or to a reader who cannot decide`, async () => {
     state.value = { ...environment, nixMigration: { blocks: [`ffmpeg`, `rust-tauri`] } };
     contentsGroups.value = [
         {
@@ -638,7 +638,8 @@ it(`offers to move what Nix could carry to an agent, by its chips' names, and no
     const el = mount();
     await nextTick();
     const offer = el.querySelector(`[data-nix-migration]`);
-    expect(offer?.textContent).toContain(`Could come from Nix instead: ffmpeg, Rust tauri.`);
+    expect(offer?.textContent).toContain(`Updates stop reinstalling 2 tools`);
+    expect([...(offer?.querySelectorAll(`[data-nix-tools] [aria-label]`) ?? [])].map((mark) => mark.getAttribute(`aria-label`))).toEqual([`ffmpeg`, `Rust tauri`]);
     offer?.querySelector<HTMLButtonElement>(`button`)?.click();
     expect(startAgent).toHaveBeenCalledTimes(1);
     expect(startAgent.mock.calls[0]?.[0]).toContain(`The blocks that could move: ffmpeg, rust-tauri.`);

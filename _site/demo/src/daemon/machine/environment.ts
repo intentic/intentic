@@ -71,6 +71,8 @@ export const environmentNow = (): Environment => {
         rebuildWhenIdle: state.rebuild,
         devSwapWhenIdle: state.devSwap,
         waitsForAgents: true,
+        // The blocks Nix could carry instead, which the card offers to move once no proposal waits on the owner.
+        nixMigration: { blocks: [`postgresql-client`, `imagemagick`] },
     };
 };
 

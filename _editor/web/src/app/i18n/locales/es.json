@@ -8883,8 +8883,9 @@
             "applyingNow": "Aplicando el entorno",
             "applyDidntGoThrough": "No se pudo aplicar",
             "applyFailed": "El cambio no entró en el sandbox en ejecución. Reconstruir sigue funcionando.",
-            "nixOffer": "Podría venir de Nix en su lugar: {names}.",
-            "nixOfferWhy": "Cada actualización de Intentic vuelve a instalar los pasos de la imagen, mientras que Nix deja sus herramientas donde están y las cambia sin reconstruir. Un agente las mueve, comprueba que el espacio de trabajo sigue compilando y te pregunta antes de que nada salga de la imagen.",
+            "nixTitle": "Actualizaciones más rápidas con Nix",
+            "nixFaster": "Las actualizaciones ya no reinstalan {count} herramienta | Las actualizaciones ya no reinstalan {count} herramientas",
+            "nixLive": "Cambia herramientas sin reconstruir",
             "nixMove": "Mover a Nix"
         },
         "environmentContents": {

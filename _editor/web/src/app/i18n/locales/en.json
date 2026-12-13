@@ -8883,8 +8883,9 @@
             "applyingNow": "Applying the environment",
             "applyDidntGoThrough": "The apply didn't go through",
             "applyFailed": "The change didn't go into the running sandbox. Rebuilding still works.",
-            "nixOffer": "Could come from Nix instead: {names}.",
-            "nixOfferWhy": "Every Intentic update installs the image's steps again, while Nix keeps its tools where they are and changes them without a rebuild. An agent moves them, checks the workspace still builds, and asks you before anything leaves the image.",
+            "nixTitle": "Faster updates with Nix",
+            "nixFaster": "Updates stop reinstalling {count} tool | Updates stop reinstalling {count} tools",
+            "nixLive": "Change tools without a rebuild",
             "nixMove": "Move to Nix"
         },
         "environmentContents": {
