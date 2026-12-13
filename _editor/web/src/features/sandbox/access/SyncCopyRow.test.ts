@@ -1,7 +1,7 @@
 // Folder sync offered beside publishing, as the other way to keep a copy of /work: absent where the daemon cannot do it,
 // "Set up" with the disk it costs while nothing syncs, and each folder by computer once something does.
 import "@intentic/testing/dom";
-import type { DevicePairing, SyncStatus } from "@intentic/sandbox-contract/schemas/devices";
+import type { DevicePairing, DeviceReport, SyncStatus } from "@intentic/sandbox-contract/schemas/devices";
 import PrimeVue from "primevue/config";
 import { createApp, h, nextTick } from "vue";
 import { createMemoryHistory, createRouter } from "vue-router";
@@ -22,12 +22,12 @@ const mount = async (status?: SyncStatus): Promise<HTMLElement> => {
     return el;
 };
 
-const machine = (localDir?: string) => {
+const machine = (localDir?: string): DeviceReport => {
     const pairing: DevicePairing = { sandboxId: `s1`, mode: `sync` };
     if (localDir !== undefined) {
         pairing.localDir = localDir;
     }
-    return { hostname: `rog`, pairings: [pairing] };
+    return { hostname: `rog`, os: `windows`, pairings: [pairing], ports: [], agent: { running: true, installed: `0.1.0` }, capturedAt: Date.now() };
 };
 
 afterEach(() => {
