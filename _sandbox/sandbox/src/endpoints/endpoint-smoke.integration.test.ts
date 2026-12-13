@@ -148,5 +148,6 @@ test("an Anthropic-protocol endpoint is asked on the Messages API, and its tool_
         kind: "failed",
         reason: "answered in text without calling the tool: It is sunny.",
     });
-    expect(prose.sent[0]?.body).toMatchObject({ temperature: 0 });
+    // Newer Claude models refuse a temperature, so the Messages test never sends one.
+    expect(prose.sent[0]?.body).not.toHaveProperty("temperature");
 });

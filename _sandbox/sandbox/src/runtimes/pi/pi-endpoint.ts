@@ -165,9 +165,13 @@ const serverCompat = (server: PiServer, protocol: EndpointConfig["protocol"]) =>
 };
 
 // The window Pi measures the turn against: the row's, else for a lean turn the smallest one it is sent to, so a window
-// nothing published is not taken for Pi's default 128k. Absent leaves Pi's default.
+// nothing published is not taken for Pi's default 128k. Absent leaves Pi's default. A hosted provider is never given the
+// floor: its models' windows are far larger, and a 32k guess with a quarter reserved stopped every reply at one token.
 const windowOf = (turn: PiEndpointTurn): number | undefined =>
-    turn.row.contextWindow ?? (turn.profile === "lean" ? LEAN_MINIMUM_WINDOW : undefined);
+    turn.row.contextWindow ?? (turn.profile === "lean" && turn.server.kind !== "hosted" ? LEAN_MINIMUM_WINDOW : undefined);
+
+// Every Claude model on a hosted Messages endpoint thinks; nothing badges it, so absent a declared profile it is told so.
+const hostedClaude = (turn: PiEndpointTurn): boolean => turn.server.kind === "hosted" && turn.row.id.startsWith("claude-");
 
 // The share of the window kept free for the reply, at which Pi compacts (`reserveTokens`): the profile's own trigger
 // (lean compacts at 75%), else a quarter.
@@ -197,7 +201,7 @@ export const piModelsJson = (turn: PiEndpointTurn) => {
     const window = windowOf(turn);
     const headers = Object.entries(parseHeaders(config.headers)).map(([name, value]) => [name, piLiteral(value)] as const);
     const fields = anthropic
-        ? { reasoning: row.reasoning?.thinking ?? row.badges?.includes("reasoning") === true, compat: {} }
+        ? { reasoning: row.reasoning?.thinking ?? (row.badges?.includes("reasoning") === true || hostedClaude(turn)), compat: {} }
         : reasoningFields(row.reasoning, server, row.badges?.includes("reasoning") === true);
     const compat = { ...serverCompat(server, config.protocol), ...fields.compat };
     return {

@@ -186,8 +186,9 @@ const openAiRequest = (model: Model) => ({
     ...opt("chat_template_kwargs", templateArgsToSend(model.reasoning)),
 });
 
-// Thinking on the Messages API takes no temperature but the default and needs max_tokens above its budget, so a profile
-// that turns it on drops the temperature and widens the cap.
+// No temperature: newer Claude models refuse the field outright ("`temperature` is deprecated for this model"), which
+// would fail the test on a model that calls tools fine. Thinking needs max_tokens above its budget, so a profile that
+// turns it on widens the cap.
 const anthropicRequest = (model: Model) => {
     const profile = model.reasoning;
     const base = {
@@ -200,7 +201,7 @@ const anthropicRequest = (model: Model) => {
         return { ...base, max_tokens: budget + SMOKE_MAX_TOKENS, thinking: { type: "enabled", budget_tokens: budget } };
     }
     const disabled = profile?.thinking === false ? { type: "disabled" } : undefined;
-    return { ...base, temperature: 0, max_tokens: SMOKE_MAX_TOKENS, ...opt("thinking", disabled) };
+    return { ...base, max_tokens: SMOKE_MAX_TOKENS, ...opt("thinking", disabled) };
 };
 
 // The message a server put in its error body, in the shapes OpenAI, Anthropic, Ollama, vLLM and llama.cpp use.

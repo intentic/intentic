@@ -138,6 +138,14 @@ test("a lean model with no published window is measured against the smallest one
     expect(model?.contextWindow).toBe(LEAN_MINIMUM_WINDOW);
 });
 
+test("a hosted Claude model with no published window keeps Pi's default window and is told it reasons", () => {
+    const config = { baseUrl: "https://api.anthropic.com", protocol: "anthropic", apiKey: "sk-1" } as const;
+    const { model } = modelOf(turnOf({ kind: "hosted" }, undefined, { config, row: { id: "claude-opus-5-5", label: "Opus" } }));
+    expect(model).not.toHaveProperty("contextWindow");
+    expect(model).not.toHaveProperty("maxTokens");
+    expect(model?.reasoning).toBe(true);
+});
+
 // A fetch that answers /props with `body`, or refuses when none is given; records what it was asked.
 const propsFetch = (body?: object) => {
     const asked: string[] = [];
