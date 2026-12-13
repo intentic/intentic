@@ -33,6 +33,9 @@ try {
 `;
 
 // NetUserGetInfo level 24 returns the Microsoft account principal attached to a SAM account.
+// LsaLogonUser stands in for LogonUser, which reports every refusal as ERROR_LOGON_FAILURE: its sub-status tells a
+// wrong password (STATUS_WRONG_PASSWORD) from an account Windows lets no password sign in (STATUS_LOGON_TYPE_NOT_GRANTED,
+// which a passwordless Microsoft account answers whatever is typed).
 // The LSA policy handle needs POLICY_CREATE_SECRET to write the same secret used by Sysinternals Autologon.
 export const AUTO_SIGN_IN_NATIVE = String.raw`using System;
 using System.Runtime.InteropServices;
@@ -55,8 +58,27 @@ public static class IntenticAutoSignIn {
     }
     [DllImport("Netapi32.dll", CharSet = CharSet.Unicode, ExactSpelling = true)] static extern uint NetUserGetInfo(string server, string user, int level, out IntPtr buffer);
     [DllImport("Netapi32.dll")] static extern uint NetApiBufferFree(IntPtr buffer);
-    [DllImport("Advapi32.dll", CharSet = CharSet.Unicode, SetLastError = true)]
-    static extern bool LogonUser(string user, string domain, IntPtr password, int type, int provider, out IntPtr token);
+    [StructLayout(LayoutKind.Sequential)] struct AnsiString {
+        public ushort Length, MaximumLength;
+        public IntPtr Buffer;
+    }
+    [StructLayout(LayoutKind.Sequential)] struct TokenSource {
+        [MarshalAs(UnmanagedType.ByValArray, SizeConst = 8)] public byte[] Name;
+        public uint Low;
+        public int High;
+    }
+    [StructLayout(LayoutKind.Sequential)] struct QuotaLimits {
+        public IntPtr Paged, NonPaged, MinimumWorkingSet, MaximumWorkingSet, Pagefile;
+        public long Time;
+    }
+    [DllImport("Secur32.dll")] static extern uint LsaConnectUntrusted(out IntPtr handle);
+    [DllImport("Secur32.dll")] static extern uint LsaLookupAuthenticationPackage(IntPtr handle, ref AnsiString name, out uint package);
+    [DllImport("Secur32.dll")]
+    static extern uint LsaLogonUser(IntPtr handle, ref AnsiString origin, int type, uint package, IntPtr auth, uint authLength,
+        IntPtr groups, ref TokenSource source, out IntPtr profile, out uint profileLength, out long logonId, out IntPtr token,
+        out QuotaLimits quotas, out uint subStatus);
+    [DllImport("Secur32.dll")] static extern uint LsaFreeReturnBuffer(IntPtr buffer);
+    [DllImport("Secur32.dll")] static extern uint LsaDeregisterLogonProcess(IntPtr handle);
     [DllImport("Kernel32.dll")] static extern bool CloseHandle(IntPtr handle);
     [DllImport("Advapi32.dll")] static extern uint LsaOpenPolicy(IntPtr system, ref ObjectAttributes attrs, uint access, out IntPtr policy);
     [DllImport("Advapi32.dll")] static extern uint LsaStorePrivateData(IntPtr policy, ref UnicodeString key, ref UnicodeString value);
@@ -73,16 +95,87 @@ public static class IntenticAutoSignIn {
         } finally { NetApiBufferFree(data); }
     }
 
+    static AnsiString Ansi(string text) {
+        return new AnsiString { Length = (ushort)text.Length, MaximumLength = (ushort)(text.Length + 1), Buffer = Marshal.StringToHGlobalAnsi(text) };
+    }
+
+    static void PutString(IntPtr block, int field, ref int cursor, IntPtr source, int bytes) {
+        IntPtr target = IntPtr.Add(block, cursor);
+        for (int i = 0; i < bytes; i++) Marshal.WriteByte(target, i, Marshal.ReadByte(source, i));
+        Marshal.WriteInt16(block, field, (short)bytes);
+        Marshal.WriteInt16(block, field + 2, (short)bytes);
+        Marshal.WriteIntPtr(block, field + IntPtr.Size, target);
+        cursor += bytes;
+    }
+
+    // MSV1_0_INTERACTIVE_LOGON through Negotiate, as LogonUser builds it: the submit type, then the domain, user and
+    // password UNICODE_STRINGs, their characters after them in the same block.
+    static uint LogOn(string user, string domain, IntPtr password, int passwordLength, out IntPtr token, out uint subStatus) {
+        token = IntPtr.Zero;
+        subStatus = 0;
+        int size = IntPtr.Size, stride = 2 * size, header = 7 * size;
+        int domainBytes = domain.Length * 2, userBytes = user.Length * 2;
+        int total = header + domainBytes + userBytes + passwordLength;
+        IntPtr block = Marshal.AllocHGlobal(total);
+        IntPtr domainText = Marshal.StringToHGlobalUni(domain), userText = Marshal.StringToHGlobalUni(user);
+        var package = Ansi("Negotiate");
+        var origin = Ansi("Intentic");
+        IntPtr lsa = IntPtr.Zero;
+        try {
+            for (int i = 0; i < total; i++) Marshal.WriteByte(block, i, 0);
+            Marshal.WriteInt32(block, 0, 2);
+            int cursor = header;
+            PutString(block, size, ref cursor, domainText, domainBytes);
+            PutString(block, size + stride, ref cursor, userText, userBytes);
+            PutString(block, size + 2 * stride, ref cursor, password, passwordLength);
+            uint status = LsaConnectUntrusted(out lsa);
+            if (status != 0) return status;
+            uint id;
+            status = LsaLookupAuthenticationPackage(lsa, ref package, out id);
+            if (status != 0) return status;
+            var source = new TokenSource { Name = System.Text.Encoding.ASCII.GetBytes("Intentic") };
+            IntPtr profile;
+            uint profileLength;
+            long logonId;
+            QuotaLimits quotas;
+            status = LsaLogonUser(lsa, ref origin, 2, id, block, (uint)total, IntPtr.Zero, ref source,
+                out profile, out profileLength, out logonId, out token, out quotas, out subStatus);
+            if (profile != IntPtr.Zero) LsaFreeReturnBuffer(profile);
+            return status;
+        } finally {
+            for (int i = 0; i < total; i++) Marshal.WriteByte(block, i, 0);
+            Marshal.FreeHGlobal(block);
+            Marshal.FreeHGlobal(domainText);
+            Marshal.FreeHGlobal(userText);
+            Marshal.FreeHGlobal(package.Buffer);
+            Marshal.FreeHGlobal(origin.Buffer);
+            if (lsa != IntPtr.Zero) LsaDeregisterLogonProcess(lsa);
+        }
+    }
+
+    public static string Refusal(uint status, uint subStatus) {
+        uint cause = status == 0xC000006D && subStatus != 0 ? subStatus : status;
+        switch (cause) {
+            case 0xC000006D:
+            case 0xC000006A: return "password";
+            case 0xC000015B: return "refused";
+            case 0xC0000234: return "locked";
+            case 0xC0000072: return "disabled";
+            case 0xC0000071:
+            case 0xC0000224: return "expired";
+            default: return "logon:0x" + cause.ToString("X8");
+        }
+    }
+
     public static string ValidateAndStore(string user, string domain, string sid, byte[] password) {
         IntPtr clear = Marshal.AllocHGlobal(password.Length + 2);
         try {
             Marshal.Copy(password, 0, clear, password.Length);
             Marshal.WriteInt16(clear, password.Length, 0);
             IntPtr token;
-            if (!LogonUser(user, domain, clear, 2, 0, out token)) {
-                int error = Marshal.GetLastWin32Error();
-                return error == 1326 ? "password" : "logon:" + error;
-            }
+            uint subStatus;
+            uint status = LogOn(user, domain, clear, password.Length, out token, out subStatus);
+            if (status != 0) return Refusal(status, subStatus);
             try {
                 using (var identity = new WindowsIdentity(token)) {
                     if (identity.User.Value != sid) return "account";

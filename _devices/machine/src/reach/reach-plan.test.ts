@@ -1,6 +1,7 @@
 import { join } from "node:path";
 import { gunzipSync } from "node:zlib";
 import { REACH_CHECK as CHECK, type ReachCheck } from "@intentic/sandbox-contract/schemas/host-reach";
+import { elevatedScriptCommand } from "../admin/elevated.js";
 import { buildReachPlan } from "./reach-plan.js";
 import { uacReachScript } from "./windows-fix-script.js";
 import { prepareReachDirectory } from "./windows-password.js";
@@ -58,9 +59,11 @@ test("credential staging restricts access before writing ciphertext and consumes
     expect(staging.indexOf("CreateDirectory($folder, $acl)")).toBeLessThan(staging.indexOf("WriteAllBytes("));
     expect(staging).toContain("::Protect($clear, $null, 'LocalMachine')");
     expect(script.indexOf("[IO.File]::Delete")).toBeLessThan(script.indexOf("$outcomes ="));
-    expect(script.indexOf("if (!LogonUser")).toBeLessThan(script.indexOf("return LsaStorePrivateData"));
+    expect(script.indexOf("if (status != 0) return Refusal(")).toBeLessThan(script.indexOf("return LsaStorePrivateData"));
     expect(script.indexOf("ValidateAndStore($name")).toBeLessThan(script.indexOf("-Name AutoAdminLogon"));
     expect(script).toContain("Windows rejected the password for the signed-in account");
+    expect(script).toContain("case 0xC000015B: return \"refused\";");
+    expect(script).toContain("turn off Passwordless account");
     expect(script).toContain("MicrosoftAccount");
     expect(script).toContain("Remove-ItemProperty -LiteralPath $winlogon -Name DefaultPassword");
     expect(script).toContain('{"ok":true,"changed":true}');
@@ -74,4 +77,22 @@ test("a missing Windows session and a user-only Linux request require no adminis
     const linux = buildReachPlan({ ...base, kind: "linux", requested: [CHECK.wakeLock], checks });
     expect(linux.user).toEqual([CHECK.wakeLock]);
     expect(linux.answer.adminCommand).toBeUndefined();
+});
+
+test("every Windows fix at once, the display driver included, fits one elevated command line", () => {
+    const fixes = {
+        [CHECK.wakeLock]: "admin",
+        [CHECK.idleLock]: "admin",
+        [CHECK.screenSaverLock]: "admin",
+        [CHECK.dynamicLock]: "admin",
+        [CHECK.helloOnly]: "admin",
+        [CHECK.autoSignIn]: "password",
+        [CHECK.lidScreen]: "driver",
+    } as const;
+    const checks = Object.entries(fixes).map(([id, fix]) => risk(id, fix));
+    const work = buildReachPlan({ ...base, requested: Object.keys(fixes), checks });
+    expect(work.admin).toHaveLength(checks.length);
+    const { command, args } = elevatedScriptCommand(uacReachScript(work.answer.adminCommand!), "win32");
+    // CreateProcess refuses a command line of 32,767 characters or more.
+    expect([command, ...args].join(" ").length + 2 * args.length).toBeLessThan(32_767);
 });

@@ -33,10 +33,21 @@ try {
 } finally {
     if ($null -ne $clear) { [Array]::Clear($clear, 0, $clear.Length) }
 }
+$microsoft = $domain -eq 'MicrosoftAccount'
 switch -Wildcard ($rejected) {
-    'password' { throw 'Windows rejected the password for the signed-in account. Enter its password instead of its PIN.' }
+    'password' {
+        if ($microsoft) { throw "Windows rejected the password. Enter the password of the Microsoft account $name, not the PIN." }
+        throw 'Windows rejected the password for the signed-in account. Enter its password instead of its PIN.'
+    }
+    'refused' {
+        if ($microsoft) { throw "Windows accepts no password for $name, whatever is typed, so it cannot sign in automatically. The Microsoft account is most likely passwordless: at account.microsoft.com, Security, Advanced security options, turn off Passwordless account and set a password, sign in to Windows once with it, then Fix again." }
+        throw 'Windows does not let this account sign in with a password here. A policy denies it local sign-in.'
+    }
+    'locked' { throw 'Windows locked the account after too many wrong passwords. Wait for the lockout to end, then Fix again.' }
+    'disabled' { throw 'The signed-in Windows account is disabled.' }
+    'expired' { throw 'The password of the signed-in account has expired. Change it in Windows, then Fix again.' }
     'account' { throw 'The password authenticated a different Windows account.' }
-    'logon:*' { throw 'Windows could not verify the password for the signed-in account.' }
+    'logon:*' { throw "Windows could not verify the password for the signed-in account ($($rejected.Substring(6)))." }
     'lsa' { throw 'Windows could not save the automatic sign-in password in LSA.' }
 }
 ${setHello}
