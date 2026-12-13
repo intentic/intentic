@@ -103,6 +103,47 @@ test("files a model the plan will not serve as its own spent pool, gating that m
     });
 });
 
+// A Team workspace with credits keeps serving past its plan pool (2026-12-13: read spent, so every Codex turn was told
+// to wait, while the turns ran billed to credits). The pool is at the line, never proven spent, until a cap is hit.
+describe("a ChatGPT plan whose credits carry it past its allowance", () => {
+    const measuredAt = 1_800_000_000_000;
+    const spentTeam = (extra: Record<string, unknown>) => ({
+        plan_type: "team",
+        rate_limit: {
+            allowed: false,
+            limit_reached: true,
+            primary_window: { used_percent: 100, limit_window_seconds: 18_000, reset_at: 1_797_199_702 },
+            secondary_window: { used_percent: 16, limit_window_seconds: 604_800, reset_at: 1_797_786_502 },
+        },
+        code_review_rate_limit: { primary_window: { used_percent: 100, limit_window_seconds: 18_000 } },
+        rate_limit_reached_type: null,
+        ...extra,
+    });
+    const plan = (usage: ReturnType<typeof codexUsageFromPayload>) => usage?.windows.map((window) => [window.kind, window.utilization, window.rounded]);
+
+    it("files the plan pools at the line, leaving the named features as they read", () => {
+        expect(plan(codexUsageFromPayload(spentTeam({ credits: { has_credits: true, unlimited: false, overage_limit_reached: false }, spend_control: { reached: false } }), measuredAt))).toEqual([
+            ["five_hour", 100, true],
+            ["seven_day", 16, true],
+            ["code-review:five_hour", 100, undefined],
+        ]);
+    });
+
+    it("reads an unlimited workspace the same way", () => {
+        expect(plan(codexUsageFromPayload(spentTeam({ credits: { has_credits: false, unlimited: true } }), measuredAt))?.[0]).toEqual(["five_hour", 100, true]);
+    });
+
+    it.each([
+        ["no credits", { credits: { has_credits: false, unlimited: false, overage_limit_reached: false } }],
+        ["the overage cap reached", { credits: { has_credits: true, overage_limit_reached: true } }],
+        ["the workspace's spend cap reached", { credits: { has_credits: true }, spend_control: { reached: true } }],
+        ["no credits block at all", {}],
+        ["a credits block of another shape", { credits: "plenty" }],
+    ])("leaves the plan spent with %s", (_, extra) => {
+        expect(plan(codexUsageFromPayload(spentTeam(extra), measuredAt))?.[0]).toEqual(["five_hour", 100, undefined]);
+    });
+});
+
 // A plan that publishes only a long allowance (ChatGPT free: one 30-day window, no per-model list) must not have an
 // entitlement invented for it. Silence about a model is not a reading that it is unavailable.
 test("files nothing per model when the plan publishes no per-model availability", () => {

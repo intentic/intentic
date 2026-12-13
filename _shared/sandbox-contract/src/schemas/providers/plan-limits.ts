@@ -43,7 +43,7 @@ export const UsageWindowSchema = z.object({
         .boolean()
         .optional()
         .describe(
-            "The provider rounds this figure to a whole percent (Anthropic does), so a reading of 100 may be 99.5 and the pool can still serve. Such a pool reads as at the line, not spent: only the provider's refusal proves it empty.",
+            "A reading of 100 here does not prove the pool empty: the provider rounds this figure to a whole percent (Anthropic does), so 100 may be 99.5, or the plan carries turns past it (a ChatGPT workspace's credits). Such a pool reads as at the line, not spent: only the provider's refusal proves it empty.",
         ),
     lapsedAt: z
         .number()

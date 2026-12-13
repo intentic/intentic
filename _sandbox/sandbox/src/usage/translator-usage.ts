@@ -1,3 +1,4 @@
+import { z } from "zod";
 import type { AccountUsage, ModelCooldown, UsageWindow, WindowGates } from "@intentic/sandbox-contract/schemas/providers/plan-limits";
 import type { KeyedProvider } from "@intentic/sandbox-contract/schemas/providers/provider-subscriptions";
 import { reportsPlanLimits } from "@intentic/sandbox-contract/models/agent-catalog";
@@ -239,13 +240,36 @@ const appendCodexAdditional = (windows: UsageWindow[], value: unknown, measuredA
     }
 };
 
+/* WHETHER CREDITS CARRY THE PLAN PAST ITS ALLOWANCE. A ChatGPT workspace holding credits keeps serving once its plan
+   pool reads 100% and `limit_reached`: the turn is billed to the credits until they or the workspace's spend cap run
+   out. Read as spent, the pool sent every Codex turn to "out of allowance, schedule it" while those turns ran on a Team
+   account doing exactly that (2026-12-13: five-hour pool 100%, `allowed: false`, `credits.has_credits: true`,
+   `rate_limit_reached_type: null`). Such a pool is filed `rounded` (UsageWindow.rounded): at the line, not proven
+   spent, ranked after every account with plan room left so credits are spent last, and proven empty only by a
+   refusal. An overage or spend cap already reached leaves the pool to speak for itself. */
+// Each flag read alone: a field of another shape is a flag not raised, never a reason to drop the rest.
+const flag = z.boolean().optional().catch(undefined);
+const CodexCreditsSchema = z.looseObject({
+    credits: z.looseObject({ has_credits: flag, unlimited: flag, overage_limit_reached: flag }).nullish().catch(undefined),
+    spend_control: z.looseObject({ reached: flag }).nullish().catch(undefined),
+});
+
+const creditsCarryPastLimit = (payload: z.infer<typeof CodexCreditsSchema>): boolean => {
+    const funded = payload.credits?.has_credits === true || payload.credits?.unlimited === true;
+    const capped = payload.credits?.overage_limit_reached === true || payload.spend_control?.reached === true;
+    return funded && !capped;
+};
+
 export const codexUsageFromPayload = (payload: unknown, measuredAt: number = Date.now()): AccountUsage | undefined => {
     const body = asRecord(payload);
     if (body === undefined) {
         return undefined;
     }
-    const windows: UsageWindow[] = [];
-    appendCodexLimit(windows, body[`rate_limit`] ?? body[`rateLimit`], measuredAt, undefined, "codex", "all");
+    const plan: UsageWindow[] = [];
+    appendCodexLimit(plan, body[`rate_limit`] ?? body[`rateLimit`], measuredAt, undefined, "codex", "all");
+    const credits = CodexCreditsSchema.safeParse(body);
+    const carried = credits.success && creditsCarryPastLimit(credits.data);
+    const windows: UsageWindow[] = carried ? plan.map((window) => ({ ...window, rounded: true })) : plan;
     appendCodexModelUsage(windows, body[`model_usage`] ?? body[`modelUsage`]);
     appendCodexLimit(windows, body[`code_review_rate_limit`] ?? body[`codeReviewRateLimit`], measuredAt, "Code review", "code-review", "none");
     appendCodexAdditional(windows, body[`additional_rate_limits`] ?? body[`additionalRateLimits`], measuredAt);
