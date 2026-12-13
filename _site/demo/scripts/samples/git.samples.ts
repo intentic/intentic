@@ -24,6 +24,7 @@ const GIT_SAMPLES: Samples[`git`] = {
     indexRunState: { repo: `web` },
     indexRunCancel: { repo: `web` },
     discard: { repo: `web`, paths: [`tests/checkout.spec.ts`] },
+    stopTracking: { repo: `web`, paths: [`vendor/payments-sdk`] },
     log: { repo: `web`, limit: 50 },
     commitDiff: { repo: `web`, sha: web(`w8`) },
     commitFileDiff: { repo: `web`, sha: web(`w8`), path: `src/lib/checkout.ts` },
