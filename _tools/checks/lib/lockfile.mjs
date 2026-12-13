@@ -240,10 +240,10 @@ const catalogBlocks = (lines) => {
         if (/^\S/.test(line)) {
             top = topLevelOf(line);
             name = top === "default" ? "default" : undefined;
-            if (name !== undefined) blocks.set(name, []);
+            if (name !== undefined) {blocks.set(name, []);}
             continue;
         }
-        if (top === undefined || /^\s*(#|$)/.test(line)) continue;
+        if (top === undefined || /^\s*(#|$)/.test(line)) {continue;}
         // A 2-space key inside `catalogs:` names the catalog the deeper lines below belong to.
         const named = top === "named" ? /^ {2}(\S.*?):[ \t]*$/.exec(line) : null;
         if (named === null) {
@@ -268,7 +268,7 @@ const versionsOf = (lines) => {
             continue;
         }
         const mapping = inEntries ? entry.exec(line) : null;
-        if (mapping !== null) versions.set(unquote(mapping[1]), unquote(mapping[2]));
+        if (mapping !== null) {versions.set(unquote(mapping[1]), unquote(mapping[2]));}
     }
     return versions;
 };
@@ -276,6 +276,6 @@ const versionsOf = (lines) => {
 export const readCatalogs = () => {
     const blocks = catalogBlocks(readFileSync(join(root, "pnpm-workspace.yaml"), "utf8").split("\n"));
     const catalogs = new Map([["default", new Map()]]);
-    for (const [name, lines] of blocks) catalogs.set(name, versionsOf(lines));
+    for (const [name, lines] of blocks) {catalogs.set(name, versionsOf(lines));}
     return catalogs;
 };
