@@ -99,6 +99,31 @@ azure_token() {
     printf '%s' "$response" | jq -er .access_token
 }
 
+# Jsign uses separate requests to fetch the Azure certificate chain and to sign the file. A rollover between them can
+# fail verification before Jsign writes a signature. A fresh process fetches the chain again.
+run_jsign() {
+    if [ "$WINDOWS_SIGN_STORETYPE" != "TRUSTEDSIGNING" ]; then
+        jsign "$@"
+        return
+    fi
+
+    local output status delay
+    for delay in 5 15 45 0; do
+        if output="$(jsign "$@" 2>&1)"; then
+            printf '%s\n' "$output"
+            return
+        else
+            status=$?
+        fi
+        printf '%s\n' "$output" >&2
+        if [ "$delay" -eq 0 ] || [[ "$output" != *"java.security.SignatureException: Signature verification failed, the private key doesn't match the certificate"* ]]; then
+            return "$status"
+        fi
+        echo "==> Azure Artifact Signing certificate mismatch for $(basename "$TARGET"). Retrying in ${delay}s." >&2
+        sleep "$delay"
+    done
+}
+
 case "${WINDOWS_SIGN_TOOL:-}" in
     "")
         # The unsigned path, and it is a normal one: every local build, every CI build that is not a release.
@@ -133,7 +158,7 @@ case "${WINDOWS_SIGN_TOOL:-}" in
         # Read by jsign from the environment rather than argv, so the credential never shows in a process list.
         export WINDOWS_SIGN_STOREPASS
         echo "==> signing $(basename "$TARGET") with jsign (${WINDOWS_SIGN_STORETYPE})"
-        jsign \
+        run_jsign \
             --storetype "$WINDOWS_SIGN_STORETYPE" \
             --keystore "$WINDOWS_SIGN_STORE" \
             --alias "$WINDOWS_SIGN_ALIAS" \
