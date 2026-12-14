@@ -8,8 +8,10 @@ import { COMMIT_IDENTITY_KEY, useCommitIdentity } from "../../../../models/sandb
 
 // Each person's own (settings.commitIdentity), never their sign-in address, since a pushed commit publishes it for good.
 // Until 2026-12-09 this was a row of two empty fields that stayed open after a save, with the connected account's
-// suggestion a bordered line under it that read as a setting of its own. Now the row says the value (or that there is
-// none, and what that means), the suggestion is part of the same row, and the fields open only to change it.
+// suggestion a bordered line under it that read as a setting of its own. Until 2026-12-14 the suggestion was a sentence
+// on a line of its own under the row ("Your connected git account commits as …") with its two buttons, three lines for
+// one fact. Now the row is one row: it says the value (or that there is none, and what that means), a suggestion stands
+// where the value will, beside the press that keeps it, and the fields open only to change it.
 
 const { attribution } = defineProps<{ attribution: CommitAttribution }>();
 
@@ -95,8 +97,8 @@ const rowRefusal = computed(() => (open.value ? undefined : refusal.value));
 <template>
     <!-- compat(daemon<1.395.0): the settings.commitIdentity routes. An older daemon keeps no commit identity, so it is not offered. -->
     <template v-if="supported">
-        <Row icon="user" :title="t(`sandbox.agentCommitAuthor.yours`)" :description indent data-commit-identity>
-            <template v-if="state === undefined || kept !== undefined || suggested === undefined" #control>
+        <Row icon="user" :title="t(`sandbox.agentCommitAuthor.yours`)" :description data-commit-identity>
+            <template #control>
                 <span v-if="state === undefined" class="skeleton block h-5 w-40 rounded" aria-hidden="true" />
                 <!-- The value is the press that changes it, as a profile's facts are: no box at rest, the wash on hover. Pulled out by its
                      own padding so the words keep the row's edge, and allowed that much wider than its cluster, or it clips them. -->
@@ -113,37 +115,29 @@ const rowRefusal = computed(() => (open.value ? undefined : refusal.value));
                     <span class="max-w-full truncate text-sm text-content">{{ kept.name }}</span>
                     <span class="max-w-full truncate text-xs text-muted">{{ kept.email }}</span>
                 </button>
+                <!-- The connected account's name and address, set as the value will be once kept and a step quieter until then, so
+                     "Use these" names what is beside it and its press leaves the words where they are. -->
+                <template v-else-if="suggested !== undefined">
+                    <span class="flex min-w-0 max-w-full flex-col items-end text-right" data-commit-identity-suggested>
+                        <span class="max-w-full truncate text-sm text-muted">{{ suggested.name }}</span>
+                        <span class="max-w-full truncate text-xs text-subtle">{{ suggested.email }}</span>
+                    </span>
+                    <!-- The extra room sits on the buttons' leading side, so where the cluster wraps the words keep the right edge. -->
+                    <span :ref="setAnchor" class="ml-2 inline-flex">
+                        <Button :label="t(`sandbox.agentCommitAuthor.typeAnother`)" size="small" tier="boring" :disabled="saving" @click="edit" />
+                    </span>
+                    <Button
+                        :label="t(`sandbox.agentCommitAuthor.useSuggested`)"
+                        size="small"
+                        :tier="used ? `accent` : `boring`"
+                        :loading="saving && !open"
+                        :disabled="saving"
+                        @click="useSuggested"
+                    />
+                </template>
                 <span v-else :ref="setAnchor" class="inline-flex">
                     <Button :label="t(`sandbox.agentCommitAuthor.set`)" size="small" :tier="used ? `accent` : `boring`" @click="edit" />
                 </span>
-            </template>
-
-            <!-- Part of this row, starting under its title: the same question's quickest answer, not a setting of its own. The
-                 sentence keeps a readable width and the buttons take a line of their own under it before squeezing it. -->
-            <template v-if="suggested !== undefined" #below>
-                <div class="flex flex-wrap items-center gap-x-3 gap-y-2" data-commit-identity-suggested>
-                    <i18n-t keypath="sandbox.agentCommitAuthor.suggested" tag="p" scope="global" class="min-w-56 flex-1 break-words text-xs text-muted">
-                        <template #name
-                            ><span class="text-content">{{ suggested.name }}</span></template
-                        >
-                        <template #email
-                            ><span class="text-content">{{ suggested.email }}</span></template
-                        >
-                    </i18n-t>
-                    <div class="flex items-center gap-2">
-                        <span :ref="setAnchor" class="inline-flex">
-                            <Button :label="t(`sandbox.agentCommitAuthor.typeAnother`)" size="small" tier="boring" :disabled="saving" @click="edit" />
-                        </span>
-                        <Button
-                            :label="t(`sandbox.agentCommitAuthor.useSuggested`)"
-                            size="small"
-                            :tier="used ? `accent` : `boring`"
-                            :loading="saving && !open"
-                            :disabled="saving"
-                            @click="useSuggested"
-                        />
-                    </div>
-                </div>
             </template>
         </Row>
         <RowNote v-if="rowRefusal !== undefined" variant="block"><Notice :of="rowRefusal" /></RowNote>

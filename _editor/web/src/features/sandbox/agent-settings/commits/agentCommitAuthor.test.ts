@@ -1,6 +1,6 @@
 // Commit author (2026-12-09): the reader's commit name and address read where it stands and changed in a panel off it,
-// the connected account's suggestion part of that same row and saved only by its own press, and each choice above saying
-// what it does in the line under it. jsdom: mounts the group with its two seams (the sandbox's settings, the reader's
+// the connected account's suggestion standing where the value will (2026-12-14) and saved only by its own press, and each
+// choice above saying what it does in the line under it. jsdom: mounts the group with its two seams (the sandbox's settings, the reader's
 // commit identity) handed fakes through provide.
 import "@intentic/testing/dom";
 import {
@@ -79,7 +79,6 @@ const mount = (settings: SandboxSettingsSeam, identity: CommitIdentityModel): vo
     document.body.append(el);
     app = createApp(AgentCommitAuthor);
     app.use(PrimeVue);
-    // The suggestion is a sentence with the name and address set in it (an <i18n-t>).
     installI18n(app);
     app.provide(SANDBOX_SETTINGS_KEY, settings);
     app.provide(COMMIT_IDENTITY_KEY, identity);
@@ -122,16 +121,15 @@ const type = async (input: HTMLInputElement, value: string): Promise<void> => {
 };
 const fields = (): HTMLInputElement[] => [...document.body.querySelectorAll<HTMLInputElement>(`[data-commit-identity-editor] input`)];
 
-test(`the connected account's suggestion is part of the row, and only its own press saves it`, async () => {
+test(`the connected account's suggestion stands where the value will, and only its own press saves it`, async () => {
     const { model, writes } = identityHolding(undefined);
     mount(settingsHolding(`trailer`).seam, model);
     await waitFor(() => expect(document.body.querySelector(`[data-commit-identity-suggested]`)).not.toBeNull());
     // Inside the row it answers, not a line of the list of its own.
     expect(one(`[data-commit-identity]`).contains(one(`[data-commit-identity-suggested]`))).toBe(true);
     expect(one(`[data-commit-identity]`).textContent).toContain(`Not set, so your commits name nobody.`);
-    expect(one(`[data-commit-identity-suggested]`).textContent?.replace(/\s+/g, ` `)).toContain(
-        `Your connected git account commits as Ada Lovelace, 81234+ada@users.noreply.github.com.`,
-    );
+    // The name and address alone, as the kept value reads, not a sentence about them on a line of its own.
+    expect([...one(`[data-commit-identity-suggested]`).children].map((line) => line.textContent?.trim())).toEqual([ADA.name, ADA.email]);
     // No field stands open, and nothing is written until the press that names the suggestion.
     expect(document.body.querySelector(`input`)).toBeNull();
     expect(writes).toEqual([]);

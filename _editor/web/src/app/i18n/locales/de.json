@@ -7425,7 +7425,6 @@
             "email": "E-Mail-Adresse",
             "emailNote": "Gepushte Commits veröffentlichen sie. Die noreply-Adresse eines Anbieters hält Ihre eigene privat.",
             "forget": "Vergessen",
-            "suggested": "Ihr verbundenes Git-Konto committet als {name}, {email}.",
             "typeAnother": "Andere eingeben",
             "useSuggested": "Übernehmen",
             "couldntSave": "Ihr Commit-Name und Ihre Adresse konnten nicht gespeichert werden.",

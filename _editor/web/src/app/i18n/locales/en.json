@@ -7425,7 +7425,6 @@
             "email": "Email address",
             "emailNote": "Pushed commits publish it. A provider's noreply address keeps yours private.",
             "forget": "Forget",
-            "suggested": "Your connected git account commits as {name}, {email}.",
             "typeAnother": "Type another",
             "useSuggested": "Use these",
             "couldntSave": "Couldn't save your commit name and address.",

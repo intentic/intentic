@@ -7425,7 +7425,6 @@
             "email": "Correo electrónico",
             "emailNote": "Los commits subidos la publican. La dirección noreply de un proveedor mantiene la tuya en privado.",
             "forget": "Olvidar",
-            "suggested": "Tu cuenta de git conectada hace commits como {name}, {email}.",
             "typeAnother": "Escribir otros",
             "useSuggested": "Usar estos",
             "couldntSave": "No se pudieron guardar tu nombre y dirección de commit.",

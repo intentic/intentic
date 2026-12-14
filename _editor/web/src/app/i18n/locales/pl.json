@@ -6702,7 +6702,6 @@
             "email": "Adres e-mail",
             "emailNote": "Wypchnięte commity go publikują. Adres noreply dostawcy zachowuje Twój w tajemnicy.",
             "forget": "Zapomnij",
-            "suggested": "Twoje połączone konto git commituje jako {name}, {email}.",
             "typeAnother": "Wpisz inne",
             "useSuggested": "Użyj tych",
             "couldntSave": "Nie udało się zapisać Twojej nazwy i adresu do commitów.",

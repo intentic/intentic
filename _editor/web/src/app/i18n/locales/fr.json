@@ -7425,7 +7425,6 @@
             "email": "Adresse e-mail",
             "emailNote": "Les commits poussés la publient. L'adresse noreply d'un fournisseur garde la vôtre privée.",
             "forget": "Oublier",
-            "suggested": "Votre compte git connecté committe sous le nom {name}, {email}.",
             "typeAnother": "En saisir d'autres",
             "useSuggested": "Utiliser",
             "couldntSave": "Impossible d'enregistrer votre nom et adresse de commit.",
