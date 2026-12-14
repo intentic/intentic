@@ -204,6 +204,7 @@ test("a clean turn streams every frame once, stamps the ones that name an accoun
             cacheCreationTokens: 0,
             costUsd: 0.75,
             durationMs: 1_500,
+            time: expect.objectContaining({ wallMs: expect.any(Number), parts: expect.any(Object) }),
             verification: "verified",
             check: "pnpm test src/parser.test.ts",
             filesEdited: 1,
@@ -347,6 +348,9 @@ test("a spent allowance naming its reset is held whole, filed as a limit, and re
     const measured = writes.usage[0]?.durationMs ?? -1;
     expect(measured).toBeGreaterThanOrEqual(0);
     expect(measured).toBeLessThanOrEqual(took);
+    const wallMs = writes.usage[0]?.time?.wallMs ?? -1;
+    expect(wallMs).toBeGreaterThanOrEqual(measured);
+    expect(wallMs).toBeLessThanOrEqual(took);
     expect(writes.usage).toStrictEqual([
         {
             provider: "claude",
@@ -368,6 +372,7 @@ test("a spent allowance naming its reset is held whole, filed as a limit, and re
             cacheCreationTokens: 0,
             costUsd: 0,
             durationMs: measured,
+            time: { wallMs, parts: expect.any(Object) },
             turnIndex: 0,
             ...armsOf("frames-limit"),
             autoPicked: undefined,
