@@ -372,6 +372,10 @@ export const SandboxSummarySchema = z.object({
     // (2026-10-05) Two copies of this sandbox announcing side by side (`DuplicateCopiesSchema`), on the owner's row;
     // null while one copy announces alone, absent from an older platform.
     duplicateCopies: DuplicateCopiesSchema.nullable().optional(),
+    // (2026-12-14) True on a row pinned to the s2s identity of a sandbox whose home is another platform (sandbox.pinIdentity),
+    // so this platform's directory takes its card with no connect token; absent from an older platform and on every
+    // other row, which reads the same as false.
+    identityPinned: z.boolean().optional(),
 });
 export type SandboxSummary = z.infer<typeof SandboxSummarySchema>;
 

@@ -63,6 +63,10 @@ export interface S2sListingService {
     readonly dueAt: () => Promise<number | undefined>;
     // Ticks now, then again whenever the last tick left something due; answers the stop.
     readonly start: () => () => void;
+    // Told after a person's change and whenever a new card is signed (its words, the identity under it, its renewal):
+    // what the platforms this sandbox is listed on besides its home (listed-on.ts) announce, or withdraw, on. Answers
+    // the unsubscribe.
+    readonly onCardChanged: (listener: () => void) => () => void;
 }
 
 // What of the identity document a card is made from: a change in any of it signs a new card.
@@ -111,7 +115,7 @@ const cardFor = (file: ListingFile, doc: SandboxIdentityV2, keySet: S2sKeySetV2,
         keySet,
     );
 
-const backoffMs = (misses: number): number => Math.min(BACKOFF_FLOOR_MS * 2 ** Math.min(misses, 20), BACKOFF_CAP_MS);
+export const backoffMs = (misses: number): number => Math.min(BACKOFF_FLOOR_MS * 2 ** Math.min(misses, 20), BACKOFF_CAP_MS);
 
 // The file once a person set the listing: turned off, the card is served no more from this moment and the directory is
 // told next, and again until it hears; turned on or reworded, it waits on the directory again.
@@ -217,7 +221,7 @@ export const listingDueAt = (held: Pick<ListingFile, "listing" | "card" | "withd
 };
 
 // The one timer, set after every tick for whatever that tick left due; none at all while nothing is, or before `start`.
-const dueTimer = (dueAt: () => Promise<number | undefined>, fire: () => void, now: () => number) => {
+export const dueTimer = (dueAt: () => Promise<number | undefined>, fire: () => void, now: () => number) => {
     let timer: ReturnType<typeof setTimeout> | undefined;
     let started = false;
     return {
@@ -245,6 +249,12 @@ export const createListing = (deps: ListingDeps): S2sListingService => {
     // One signing at a time, so two callers never sign two cards with the same seq.
     const signing = serialLock();
     const talk = talkerOf(file, deps);
+    const listeners = new Set<() => void>();
+    const cardChanged = (): void => {
+        for (const listener of listeners) {
+            listener();
+        }
+    };
 
     const refresh = async (): Promise<ListingFile> =>
         signing(async () => {
@@ -260,7 +270,8 @@ export const createListing = (deps: ListingDeps): S2sListingService => {
                 return held;
             }
             const keySet = await identity.current();
-            return file.update((current) => {
+            let signed = false;
+            const written = await file.update((current) => {
                 if (!current.listing.listed) {
                     return current;
                 }
@@ -268,6 +279,7 @@ export const createListing = (deps: ListingDeps): S2sListingService => {
                     const card = cardFor(current, doc, keySet, now);
                     // A new card is announced at once: the directory keeps the highest seq it was shown.
                     const { nextAt: _next, ...rest } = current;
+                    signed = true;
                     return { ...rest, seq: card.seq, card, basis, misses: 0 };
                 } catch (error) {
                     return {
@@ -277,6 +289,10 @@ export const createListing = (deps: ListingDeps): S2sListingService => {
                     };
                 }
             });
+            if (signed) {
+                cardChanged();
+            }
+            return written;
         });
 
     const dueAt = async (): Promise<number | undefined> => listingDueAt(await file.read(), deps.platform !== undefined, deps.now());
@@ -304,7 +320,9 @@ export const createListing = (deps: ListingDeps): S2sListingService => {
         put: async (listing) => {
             const now = deps.now();
             await file.update((current) => afterPut(current, listing, now));
-            return viewOf(await refresh());
+            const view = viewOf(await refresh());
+            cardChanged();
+            return view;
         },
         card: async () => {
             const held = await refresh();
@@ -317,6 +335,10 @@ export const createListing = (deps: ListingDeps): S2sListingService => {
             timer.start();
             kick();
             return timer.stop;
+        },
+        onCardChanged: (listener) => {
+            listeners.add(listener);
+            return () => void listeners.delete(listener);
         },
     };
 };

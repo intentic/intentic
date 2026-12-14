@@ -1,6 +1,6 @@
 import { DEMO_SANDBOX } from "../world/account";
 import { hostedPower, provisionHosted, releaseHosted, runCommandLater, wakeHosted } from "../world/machines";
-import { attachRow, createRow, deleteRow, leaveRow, mintSetupCode, restoreRow, rowOf, sandboxRows, trashRows, updateRow } from "../world/sandboxRegistry";
+import { attachRow, createRow, deleteRow, leaveRow, mintSetupCode, pinRow, restoreRow, rowOf, sandboxRows, trashRows, updateRow } from "../world/sandboxRegistry";
 import { FREE_TIER } from "@intentic/constants";
 import { buildStatus, building, hashOf, rollBack, startBuild } from "../world/builds";
 import { dropMachine, placeMachine, provisionRefusal, startableAt } from "../world/plan";
@@ -127,6 +127,9 @@ export const sandboxAnswers = {
     },
     // The address the visitor's own sandbox answered the probe at (world/addresses.ts), recorded on the row.
     attach: ({ sandboxId, daemonUrl }) => attachRow(sandboxId, daemonUrl) ?? refusePlatform(`No sandbox ${sandboxId} on this account.`, 404),
+    // A sandbox the visitor attached by its address is home elsewhere, and its consent pins the row; nothing is checked.
+    pinIdentity: ({ sandboxId }) =>
+        owned(sandboxId).providedAddress ? (pinRow(sandboxId) ?? refusePlatform(`No sandbox ${sandboxId} on this account.`, 404)) : refusePlatform(`This platform is that sandbox's home.`, 409),
     ownerTicket: ({ sandboxId }) => {
         owned(sandboxId);
         const { value, expiresAt } = minted(`demo-owner-ticket`);

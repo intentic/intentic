@@ -74,6 +74,8 @@ export interface AddSandboxHost {
     // The browser's own sandbox credential, which an address already answering is probed with before it is recorded.
     readonly getIdToken: () => Promise<string | undefined>;
     readonly probe: typeof probeDaemon;
+    // Lists an address's sandbox, once in, in this platform's directory too where its home is another (useAddAttach.ts).
+    readonly listHere: (sandboxId: string) => void;
     // The account's plans, where a machine of ours can be made on a paid one (2026-11-26); without it, every machine of
     // ours is made as the address asked, as before plans belonged to sandboxes.
     readonly plans?: AddPlans;

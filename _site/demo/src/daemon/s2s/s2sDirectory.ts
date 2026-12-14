@@ -7,6 +7,15 @@ import {
     S2sListingSchema,
     type S2sListingView,
 } from "@intentic/sandbox-contract/schemas/s2s";
+import {
+    S2S_LISTING_STATEMENT_VALID_MAX_MS,
+    type S2sListedOn,
+    type S2sListingConsent,
+    type S2sListingPlatforms,
+} from "@intentic/sandbox-contract/schemas/s2s-listing";
+import { refuse } from "@intentic/contract-serve";
+import { DEMO_USER } from "../../platform";
+import { rowAt } from "../../world/sandboxRegistry";
 import { fingerprintOf, identityDocument } from "./s2sIdentity";
 
 // The directory (schemas/s2s-directory.ts), the editor's side of it: this sandbox's listing, off until the owner lists
@@ -117,4 +126,92 @@ export const searchDirectory = (url: URL): S2sDirectoryResults => {
     );
     // A card the address contradicts is left out and counted: one, for any search the translator answers.
     return { hits, dropped: hits.some((hit) => hit.card.sandbox === `lexicon`) ? 1 : 0 };
+};
+
+/* THE OTHER PLATFORMS a sandbox is listed on besides its home (schemas/s2s-listing.ts), each sandbox's own by the address
+   it was asked at. The demo's own sandboxes are home on the demo's platform and listed on intentic.dev as well, where
+   their card stands as the listing does; one the visitor attached by its address is home on a platform of its own, so
+   the editor asks it for a consent to be listed on the demo's platform too. A platform removed drops its card a moment
+   later, as a withdrawal the platform answers. */
+
+const ELSEWHERE = `https://api.intentic.dev`;
+const DEMO_PLATFORM = `https://api.demo.invalid`;
+
+interface ListedOnHere {
+    readonly platform: string;
+    readonly addedAt: number;
+    withdrawnAt?: number;
+}
+const listedOn = new Map<string, ListedOnHere[]>();
+
+// Home here unless the visitor attached it by its address, which says it runs under a platform of its own.
+const homedHere = (at: URL): boolean => rowAt(at.origin)?.providedAddress !== true;
+
+const entriesAt = (at: URL): ListedOnHere[] => {
+    const held = listedOn.get(at.origin) ?? (homedHere(at) ? [{ platform: ELSEWHERE, addedAt: Date.now() - 30 * DAY }] : []);
+    listedOn.set(at.origin, held);
+    return held;
+};
+
+const stateOf = ({ platform, addedAt, withdrawnAt }: ListedOnHere, now: number): S2sListedOn => {
+    if (withdrawnAt !== undefined) {
+        return { platform, addedAt, state: `withdrawing` };
+    }
+    if (!listing.listed || announcedAt === undefined) {
+        return { platform, addedAt, state: `off` };
+    }
+    const since = Math.max(announcedAt, addedAt);
+    return now - since >= ANNOUNCE_MS ? { platform, addedAt, state: `listed`, at: since + ANNOUNCE_MS } : { platform, addedAt, state: `announcing` };
+};
+
+export const listedOnAt = (at: URL): S2sListingPlatforms => {
+    const now = Date.now();
+    const kept = entriesAt(at).filter((entry) => entry.withdrawnAt === undefined || now - entry.withdrawnAt < ANNOUNCE_MS);
+    listedOn.set(at.origin, kept);
+    const row = rowAt(at.origin);
+    const home = row === undefined ? {} : { platformId: homedHere(at) ? row.id : `elsewhere-${row.id}` };
+    return { home, platforms: kept.map((entry) => stateOf(entry, now)) };
+};
+
+// The consent the editor hands its platform: an s2s/2 document of this sandbox's, and the statement signed under it.
+export const listingConsent = (at: URL, platform: string): S2sListingConsent => {
+    if (platform === DEMO_PLATFORM && homedHere(at)) {
+        refuse(`That platform is this sandbox's home, which lists it already.`, 409);
+    }
+    listedOn.set(at.origin, [...entriesAt(at).filter((entry) => entry.platform !== platform), { platform, addedAt: Date.now() }]);
+    const document = identityDocument(at);
+    const fingerprint = fingerprintOf(document.sandbox, `isk2:`);
+    const issuedAt = Date.now();
+    return {
+        identity: {
+            v: 2,
+            sandbox: document.sandbox,
+            name: document.name,
+            host: document.host,
+            domains: document.domains,
+            keys: { hsig: fingerprint.slice(5), hkem: fingerprintOf(`${document.sandbox}/kem`).slice(5) },
+            fingerprint,
+            protocols: [`s2s/2`],
+            issuedAt: document.issuedAt,
+            sig: SIG,
+        },
+        consent: {
+            v: 1,
+            type: `listing`,
+            act: `consent`,
+            sandbox: document.sandbox,
+            fingerprint,
+            platform,
+            account: DEMO_USER.email,
+            issuedAt,
+            validUntil: issuedAt + S2S_LISTING_STATEMENT_VALID_MAX_MS,
+            sig: SIG,
+        },
+    };
+};
+
+export const unlistFrom = (at: URL, host: string): S2sListingPlatforms => {
+    const entry = entriesAt(at).find((each) => new URL(each.platform).host === host) ?? refuse(`${host} does not list this sandbox.`, 404);
+    entry.withdrawnAt ??= Date.now();
+    return listedOnAt(at);
 };

@@ -45,6 +45,7 @@ import { ingressEnabled } from "./reachability.js";
 import { ADOPTION_TICKET_TTL_MS, mintAdoptionTicketFor, standingsOf } from "./recovery.js";
 import { hostedSummaryOf } from "./hosted/fly/hosted-state.js";
 import { buildRefusal } from "./hosted-refusals.js";
+import { pinListedIdentity } from "../directory/listed-identity.js";
 import {
     assertHostedAllowance,
     keptVersion,
@@ -80,6 +81,8 @@ const connectTokenFor = (config: Config, encryptedToken: string, tier: MemberTie
 
 // Every timestamp on the wire is ISO or null; one spelling, so the summary below reads as a list of fields.
 const isoOrNull = (at: Date | null): string | null => (at === null ? null : at.toISOString());
+// Whether the row is pinned to a listed identity (listed-identity.ts): a key fingerprint is held.
+const isPinned = (listedKey: string | null | undefined): boolean => listedKey !== null && listedKey !== undefined;
 
 // Shape a sandbox row for the browser. `tier` is the caller's relationship, owner rows drive management, member
 // rows are access-only. daemonUrl is what the browser needs to reach the daemon directly (plus, for the owner,
@@ -122,6 +125,8 @@ const toSummary = async (
         duplicateSince?: Date | null;
         // Absent likewise; reads as no active copy known.
         activeHost?: Prisma.JsonValue;
+        // Absent likewise; reads as pinned to no identity.
+        listedKey?: string | null;
         // Hosted machine relation; optional so a caller that skipped the include reads as not-hosted, never crashes.
         hosted?: { region: string; warm: boolean; previousImage?: string | null; appName?: string; machineId?: string } | null;
         token: string;
@@ -165,6 +170,7 @@ const toSummary = async (
         localHostname: loopbackHostname(context.config, sandbox.token),
         // The edge's own declaration, and only for an address it is in front of; `list` reads it fresh before shaping.
         ...(providedAddress && edgeTransports.held().length > 0 ? { edgeTransports: [...edgeTransports.held()] } : {}),
+        identityPinned: isPinned(sandbox.listedKey),
     };
 };
 
@@ -633,5 +639,11 @@ export const sandboxRoutes = {
             include: { hosted: true },
         });
         return toSummary(sandbox, `owner`, context);
+    }),
+    // (2026-12-14) Pins an attached row to the s2s identity of a sandbox whose home is another platform, on its signed
+    // consent for this platform and the session's email (listed-identity.ts), so the directory takes its card tokenless.
+    pinIdentity: os.sandbox.pinIdentity.handler(async ({ context, input }) => {
+        const row = await requireOwnedSandbox(context, input.sandboxId);
+        return toSummary(await pinListedIdentity(context, row, input), `owner`, context);
     }),
 };

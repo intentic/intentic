@@ -215,7 +215,7 @@ const directory = () => {
         c.set(`logger`, logger);
         await next();
     });
-    host.route(`/directory`, directoryHttpRoutes({ prisma, allowances: memoryAllowances(), now: () => new Date(now) }));
+    host.route(`/directory`, directoryHttpRoutes({ prisma, platform: `https://api.platform.test`, allowances: memoryAllowances(), now: () => new Date(now) }));
     const call = async (path: string, token: string | undefined, body?: unknown) => {
         const headers = new Headers({ "content-type": `application/json` });
         if (token !== undefined) {

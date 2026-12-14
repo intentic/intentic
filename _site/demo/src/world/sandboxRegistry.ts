@@ -229,5 +229,8 @@ export const reportBoot = (sandboxId: string, report: Omit<BootReport, `at`>): v
 export const attachRow = (sandboxId: string, daemonUrl: string): SandboxSummary | undefined =>
     patch(sandboxId, { daemonUrl, providedAddress: true, lastSeenAt: new Date().toISOString() });
 
+/** sandbox.pinIdentity: a row whose sandbox is home on another platform, pinned to its key on its consent. */
+export const pinRow = (sandboxId: string): SandboxSummary | undefined => patch(sandboxId, { identityPinned: true });
+
 /** A machine of ours placed on the row, or taken off it (`null`). */
 export const placeHosted = (sandboxId: string, hosted: SandboxHosted | null): SandboxSummary | undefined => patch(sandboxId, { hosted });

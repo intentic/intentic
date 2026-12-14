@@ -13043,6 +13043,16 @@
                     "announcingLine": "Wpisany, gdy tylko katalog odpowie.",
                     "listedLine": "Każdy z sandboxem może go znaleźć i poprosić o kontakt."
                 },
+                "platforms": {
+                    "withdrawing": "Usuwanie",
+                    "notHere": "Nie ma go w katalogu tej aplikacji",
+                    "listHere": "Wpisz tutaj",
+                    "listHereFailed": "Nie udało się go wpisać na {platform}",
+                    "removeFailed": "Nie udało się usunąć {platform}",
+                    "daemonTooOld": "Ten sandbox wymaga aktualizacji, zanim będzie można go tu wpisać.",
+                    "platformTooOld": "{platform} nie umie jeszcze wpisywać sandboxów z innych platform.",
+                    "noPlatform": "Platforma tej aplikacji nie wpisuje sandboxów z innych platform."
+                },
                 "problem": {
                     "description": "Opis jest za długi albo zawiera niedozwolone znaki.",
                     "keywords": "Do 12 słów kluczowych, każde najwyżej 40 znaków.",

@@ -13766,6 +13766,16 @@
                     "announcingLine": "Aparecerá en cuanto el directorio responda.",
                     "listedLine": "Cualquiera con un sandbox puede encontrarlo y pedir contacto."
                 },
+                "platforms": {
+                    "withdrawing": "Quitándose",
+                    "notHere": "No está en el directorio de esta app",
+                    "listHere": "Listar aquí",
+                    "listHereFailed": "No se pudo listar en {platform}",
+                    "removeFailed": "No se pudo quitar {platform}",
+                    "daemonTooOld": "Este sandbox necesita una actualización antes de poder listarse aquí.",
+                    "platformTooOld": "{platform} aún no puede listar sandboxes de otras plataformas.",
+                    "noPlatform": "La plataforma de esta app no puede listar sandboxes de otras plataformas."
+                },
                 "problem": {
                     "description": "La descripción es demasiado larga o tiene caracteres no válidos.",
                     "keywords": "Hasta 12 palabras clave, de 40 caracteres como mucho cada una.",

@@ -74,6 +74,7 @@ const stage = (world: World = {}) => {
     const enter = jest.fn(async () => undefined);
     const attach = jest.fn(async (_id: string, _url: string) => undefined);
     const probe = jest.fn(async (): Promise<AttachOutcome> => world.probe ?? { kind: `ok` });
+    const listHere = jest.fn((_sandboxId: string) => undefined);
     const scope = effectScope();
     scopes.push(scope);
     const add = scope.run(() =>
@@ -99,9 +100,10 @@ const stage = (world: World = {}) => {
             enter,
             getIdToken: jest.fn(async () => `id-token`),
             probe,
+            listHere,
         }),
     )!;
-    return { add, create, remove, hostedProvision, platform, openDesktopLink, enter, sandboxes, attach, probe };
+    return { add, create, remove, hostedProvision, platform, openDesktopLink, enter, sandboxes, attach, probe, listHere };
 };
 
 const rog = listedDevice({ key: `rog`, label: `rog`, hostId: `rog`, online: true, sandboxes: [] });
@@ -432,8 +434,8 @@ describe(`a command whose code runs out`, () => {
 });
 
 describe(`an address already answering`, () => {
-    it(`probes it first and makes the row only once the sandbox there let this account in`, async () => {
-        const { add, create, attach, enter } = stage();
+    it(`probes it first and makes the row only once the sandbox there let this account in, then lists it here once`, async () => {
+        const { add, create, attach, enter, listHere } = stage();
         await add.read();
         add.name.value = `lab`;
         add.pick.value = ATTACH;
@@ -444,19 +446,21 @@ describe(`an address already answering`, () => {
             recorded: attach.mock.calls.map(([id, url]) => [id, url]),
             started: add.started.value?.kind,
             entered: enter.mock.calls.length,
-        }).toEqual({ made: [`lab`], recorded: [[`new`, `https://lab.example.com`]], started: `attach`, entered: 1 });
+            listed: listHere.mock.calls,
+        }).toEqual({ made: [`lab`], recorded: [[`new`, `https://lab.example.com`]], started: `attach`, entered: 1, listed: [[`new`]] });
     });
 
     it(`makes nothing for one that does not answer, and says so`, async () => {
-        const { add, create } = stage({ probe: { kind: `unreachable` } });
+        const { add, create, listHere } = stage({ probe: { kind: `unreachable` } });
         await add.read();
         add.pick.value = ATTACH;
         add.attach.domain.value = `nowhere.example.com`;
         await add.create();
-        expect({ made: create.mock.calls.length, started: add.started.value, outcome: add.attach.outcome.value?.kind }).toEqual({
+        expect({ made: create.mock.calls.length, started: add.started.value, outcome: add.attach.outcome.value?.kind, listed: listHere.mock.calls.length }).toEqual({
             made: 0,
             started: undefined,
             outcome: `unreachable`,
+            listed: 0,
         });
     });
 

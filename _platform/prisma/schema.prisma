@@ -354,6 +354,14 @@ model Sandbox {
     projectClaims      ProjectClaim[]
     // Its card in the platform's directory, when it chose to be listed (DirectoryListing below).
     directoryListing   DirectoryListing?
+    // (2026-12-14) For a row attached here whose sandbox's home is another platform: the s2s identity its owner pinned it
+    // to (api sandbox.pinIdentity), on that sandbox's signed consent. `listedSandbox` is the sandbox's own id as its
+    // identity document names it (its home platform's tunnel id, not this row's), `listedKey` the `isk2:` fingerprint of
+    // the key set that signed the consent, moved forward when an announce's document shows the key rotated from it. The
+    // directory takes this row's card with no connect token while the two match (api directory/listed.routes.ts). One
+    // row per key: a consent pinning another row moves the pin there. Null on every other row.
+    listedSandbox      String?
+    listedKey          String?         @unique
     // The run-outs this sandbox reported for a provider account it shares with its owner's other sandboxes.
     poolSignals        ProviderPoolSignal[]
     // (2026-11-27) The connections its owner let the platform hold while it sleeps, and where the messages they heard are

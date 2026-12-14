@@ -5,6 +5,7 @@ import {
     S2sDirectoryCardSchema,
 } from "@intentic/sandbox-contract/schemas/s2s-directory";
 import { SandboxIdentityV2Schema } from "@intentic/sandbox-contract/schemas/s2s-identity";
+import { S2sListingStatementSchema } from "@intentic/sandbox-contract/schemas/s2s-listing";
 import { z } from "zod";
 
 /* THE PLATFORM'S DIRECTORY: where listed sandboxes announce their signed
@@ -32,6 +33,18 @@ export type DirectoryAnnounced = z.infer<typeof DirectoryAnnouncedSchema>;
 
 // POST /directory/withdraw: drop this sandbox's card, whatever it was. Answers IngressOkSchema, listed or not.
 export const DirectoryWithdrawBodySchema = z.object({});
+
+// (2026-12-14) POST /directory/listed/announce takes DirectoryAnnounceBodySchema with no connect token, from a sandbox
+// whose home is another platform and whose row here an owner pinned to its identity (api-contract sandbox.pinIdentity,
+// sandbox-contract schemas/s2s-listing.ts): the card and the document are the whole credential, held to the pinned key
+// (or the key the document's `prev` says it rotated from), and to the row's address. POST /directory/listed/withdraw
+// drops that card on the sandbox's signed `withdraw`, made for this platform. Each answers 404 for an identity no row
+// here is pinned to.
+export const ListedWithdrawBodySchema = z.object({
+    identity: SandboxIdentityV2Schema,
+    statement: S2sListingStatementSchema,
+});
+export type ListedWithdrawBody = z.infer<typeof ListedWithdrawBodySchema>;
 
 // POST /directory/search: what the asking sandbox looks for. Every filter narrows; none at all answers the most
 // recently announced cards.

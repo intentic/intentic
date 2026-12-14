@@ -31,6 +31,47 @@ The api is [`_platform/api`](../../_platform/api): its oRPC router ([`router.ts`
 
 When the editor cannot reach a sandbox on the owner's own machine, the machine says why. `ic sandbox fix` checks it (Docker, WSL, disk, container, daemon, tunnel), repairs what it can, and posts what it found to `/host-report` under the sandbox's report key: HMAC-SHA256 over a fixed label keyed with the connect token, which `ic` derives from the container's env. A run started from the editor's recovery panel carries a thirty-minute fix code instead, redeemed at `/host-report/claim` for that key. The platform keeps the newest report of each reporter on the sandbox's row (the machine, its OS and the environment on it, three at most) and shows the newest of them on the owner's sandbox list, with the others beside it (`hostReporters`), so a browser on another device can say what the machine is doing. It never calls the machine; the machine only reports ([`host-report.ts`](../../_platform/api/src/sandbox/host-report.ts)). (2026-10-05) It kept one report, so a PC whose Windows agent and WSL agent both report had each overwrite the other's. Waking a sandbox asleep on the owner's machine goes the same way round: `sandbox.wake` leaves a request, and the machine's keeper collects it at `/host-report/wakes`. (2026-10-19) That ask may be held, up to 25 seconds, until a request arrives, and the replica that took the browser's wake tells the one holding the ask through Postgres `NOTIFY` ([`wake-signals.ts`](../../_platform/api/src/sandbox/local-wake/wake-signals.ts)), so a wake no longer waits out the 15 seconds between two asks.
 
+## Listed on another platform
+
+(2026-12-14) A sandbox has one home platform: the one whose connect token it holds. That platform signed its edge grant,
+gave it its id and address, and is the only one whose word it takes for email sign-in. A sandbox may also be listed on
+other platforms, so their editors list it for its people and their directories find it. Two cases need this: a sandbox
+that develops the platform against a local one and is still opened from app.intentic.dev, and a self-hosted platform's
+sandbox that intentic.dev's directory should find.
+
+A listing platform gets a registry row and a directory card, and nothing else:
+
+1. The owner attaches the sandbox there by its address (`sandbox.attach`), as any sandbox behind a domain of its own is
+   attached. That alone makes it open from that platform's editor. The daemon still checks every sign-in itself, so its
+   `WEB_ORIGIN` must name that editor's origin. The first origin listed is also where its links open.
+2. That editor asks the daemon for a consent (`POST /s2s/me/listing/platforms`): a statement signed with the sandbox's
+   s2s key, for this platform's api origin and for the asking person's own account, valid for ten minutes
+   ([`s2s-listing.ts`](../../_shared/sandbox-contract/src/schemas/s2s-listing.ts),
+   [`listing-statement.ts`](../../_shared/sandbox-contract/src/protocol/s2s/listing-statement.ts)). The daemon adds the
+   platform to the ones it is listed on.
+3. The editor hands the consent and the identity document to its platform (`sandbox.pinIdentity`). The platform pins the
+   row to that key, and refuses when it is the sandbox's home or the document's host is not the row's address.
+4. While the sandbox is listed, its daemon announces its card to every platform it is listed on, as it does to its home,
+   with no connect token (`/directory/listed/announce`). The card and the document are the whole credential, held to the
+   pinned key (or the one the document's `prev` says it rotated from) and to the row's address. Turning the listing off,
+   or removing the platform on the daemon, sends a signed withdrawal (`/directory/listed/withdraw`).
+
+The sandbox takes nothing from a listing platform: no grant, no identity key, no owner ticket. That platform cannot
+wake it, hold its shares, route reports to it or sign anyone in to it. A person whose account signs in only by email
+code reaches it from there with a passkey made on that editor, or not at all.
+
+- **One home, not two** (2026-12-14). Announcing to both platforms as equals was rejected. Two homes mean two ids and two
+  addresses for one sandbox, and two platforms whose word signs people in, which widens who can sign in as its owner.
+  Every route keyed on the connect token (shares, claims, host reports, wake) would also have to choose a platform.
+- **A key, not a second token** (2026-12-14). Having the listing platform mint its own connect token and handing it to the
+  daemon was rejected. The daemon would hold a second platform's secret, and the s2s id would still not match the row,
+  since a sandbox's id comes from its home's token. The signed card already proves who is speaking, and compatibility
+  reports already ride on the identity document the same way.
+- **The owner's row is the accountability** (2026-12-14). Taking a card from any sandbox that serves one at its address
+  was rejected: nobody would answer for a listing, and the platform would have to fetch from sandboxes, which it never
+  does. The consent names the account, so nobody else can pin a sandbox's identity to their own row. A newer consent
+  for the same key moves the pin, since only that key's holder can sign one.
+
 ## When the platform forgets
 
 A registry can lose rows without anyone deleting a sandbox: a restore from an older backup, an api pointed at the wrong

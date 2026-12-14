@@ -55,6 +55,7 @@ import {
     DirectorySearchAnswerSchema,
     DirectorySearchBodySchema,
     DirectoryWithdrawBodySchema,
+    ListedWithdrawBodySchema,
 } from "./directory-schemas.js";
 import { PoolSignalBodySchema, PoolSignalKeySchema, PoolSignalsBodySchema, PoolSignalsSchema } from "./pool-signal-schemas.js";
 import { CompatReportBodySchema, CompatSummarySchema } from "./compat-schemas.js";
@@ -330,6 +331,27 @@ export const PLATFORM_INGRESS = {
         answer: "json",
         input: DirectorySearchBodySchema,
         output: DirectorySearchAnswerSchema,
+    },
+    // (2026-12-14) The same card from a sandbox whose home is another platform, listed here on its owner's pin
+    // (directory-schemas.ts ListedWithdrawBodySchema): no connect token, the identity document and the signature the
+    // body carries are the credential, as for a compatibility report. A platform from before these answers 404.
+    listedAnnounce: {
+        method: "POST",
+        path: "/directory/listed/announce",
+        auth: "none",
+        body: "json",
+        answer: "json",
+        input: DirectoryAnnounceBodySchema,
+        output: DirectoryAnnouncedSchema,
+    },
+    listedWithdraw: {
+        method: "POST",
+        path: "/directory/listed/withdraw",
+        auth: "none",
+        body: "json",
+        answer: "json",
+        input: ListedWithdrawBodySchema,
+        output: IngressOkSchema,
     },
 
     // (2026-12-10) Compatibility reports (compat-schemas.ts): a sandbox's signed word on how a windows-apps catalog

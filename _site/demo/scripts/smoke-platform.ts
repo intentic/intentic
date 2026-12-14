@@ -63,6 +63,33 @@ const OVERLAY = `FROM ghcr.io/intentic/sandbox:stable\nRUN apt-get install -y ri
 const OVERLAY_HASH = createHash(`sha256`).update(OVERLAY).digest(`hex`);
 // Long enough for the build to finish and the machine to restart onto it (world/builds.ts), past the move before it.
 const BUILD_MS = 12_000;
+// A sandbox's consent to be listed here, as its daemon answers it (schemas/s2s-listing.ts); the demo checks no signature.
+const LISTING_FINGERPRINT = `isk2:${`a`.repeat(52)}`;
+const LISTING_CONSENT: import("@intentic/sandbox-contract/schemas/s2s-listing").S2sListingConsent = {
+    identity: {
+        v: 2,
+        sandbox: `smoke`,
+        name: `smoke`,
+        host: `smoke.demo.invalid`,
+        domains: [],
+        keys: { hsig: `k`, hkem: `k` },
+        fingerprint: LISTING_FINGERPRINT,
+        protocols: [`s2s/2`],
+        issuedAt: 1,
+        sig: { hsig: `s` },
+    },
+    consent: {
+        v: 1,
+        type: `listing`,
+        act: `consent`,
+        sandbox: `smoke`,
+        fingerprint: LISTING_FINGERPRINT,
+        platform: ORIGIN,
+        issuedAt: 1,
+        validUntil: 2,
+        sig: { hsig: `s` },
+    },
+};
 
 const store = (): Storage => {
     const held = new Map<string, string>();
@@ -227,6 +254,12 @@ const STEPS: readonly Step[] = [
     },
     { group: `projects`, name: `list`, input: () => undefined, check: (list) => said(list.claims.length === 0, `the released project stays absent`) },
     { group: `sandbox`, name: `attach`, input: (seen) => ({ sandboxId: createdId(seen), daemonUrl: `https://smoke.demo.invalid` }) },
+    {
+        group: `sandbox`,
+        name: `pinIdentity`,
+        input: (seen) => ({ sandboxId: createdId(seen), ...LISTING_CONSENT }),
+        check: (row) => said(row.identityPinned === true, `a sandbox attached by its address is pinned on its consent`),
+    },
     { group: `sandbox`, name: `delete`, input: (seen) => ({ sandboxId: createdId(seen) }) },
     { group: `sandbox`, name: `trash`, input: () => undefined },
     { group: `sandbox`, name: `restore`, input: (seen) => ({ trashId: seen.sandbox?.trash?.sandboxes[0]?.id ?? `` }) },

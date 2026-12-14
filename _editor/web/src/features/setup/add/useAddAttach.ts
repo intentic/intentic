@@ -9,13 +9,16 @@ import type { SetupRow, SetupRowHost } from "../flow/useSetupRow";
 // AN ADDRESS A SANDBOX ALREADY ANSWERS ON, as Home's new sandbox takes one (flow/useAttachLane.ts, the lane /setup ran):
 // probed from this browser first, and the row made under the typed name only once the sandbox there let this account in,
 // so a typo leaves nothing behind. A row made and then refused its address goes again. An address this account already
-// lists opens that sandbox instead of naming it twice.
+// lists opens that sandbox instead of naming it twice. Either way, once in, the sandbox is listed in this platform's
+// directory too where its home is another platform (`listHere`), on the side, never holding the workspace back.
 
 export interface AddAttachHost {
     readonly host: {
         readonly sandbox: AttachLaneHost[`sandbox`] & Pick<SetupRowHost[`sandbox`], `create`>;
         readonly getIdToken: () => Promise<string | undefined>;
         readonly probe: typeof probeDaemon;
+        // models/messages/listedOn.ts `listHereQuietly`: started, never awaited, and never failing the attach.
+        readonly listHere: (sandboxId: string) => void;
     };
     readonly row: SetupRow;
     readonly error: Ref<NoticeModel | null>;
@@ -36,9 +39,11 @@ export const useAddAttach = ({ host, row, error, name, started, minted }: AddAtt
             error.value = noticeFrom(err, t(`setup.setup.couldNotCreateSandbox`));
         }
     };
-    // Recorded and in: the run's page takes over from the form, and what is left is the sandbox's first start.
+    // Recorded and in: the run's page takes over from the form, and what is left is the sandbox's first start. Its row has
+    // the address by now, so the reader's own session there asks it to be listed here too.
     const connected = async (id: string, detail?: { readonly attached?: true }): Promise<void> => {
         started.value = { kind: `attach` };
+        host.listHere(id);
         await row.connected(id, detail);
     };
     const lane = useAttachLane({

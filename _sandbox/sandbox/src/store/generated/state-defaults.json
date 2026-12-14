@@ -378,7 +378,7 @@
     "backupDestination": [
       {
         "value": "branch",
-        "since": "unreleased"
+        "since": "v1.449.0"
       }
     ],
     "buildOutputIdleHours": [

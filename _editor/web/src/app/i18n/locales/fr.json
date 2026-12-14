@@ -13766,6 +13766,16 @@
                     "announcingLine": "Inscrit dès que l'annuaire répond.",
                     "listedLine": "Quiconque a un sandbox peut le trouver et demander à entrer en contact."
                 },
+                "platforms": {
+                    "withdrawing": "En cours de retrait",
+                    "notHere": "Absente de l'annuaire de cette app",
+                    "listHere": "Inscrire ici",
+                    "listHereFailed": "Impossible de l'inscrire sur {platform}",
+                    "removeFailed": "Impossible de retirer {platform}",
+                    "daemonTooOld": "Cette sandbox doit être mise à jour avant de pouvoir être inscrite ici.",
+                    "platformTooOld": "{platform} ne peut pas encore inscrire les sandboxes d'autres plateformes.",
+                    "noPlatform": "La plateforme de cette app ne peut pas inscrire les sandboxes d'autres plateformes."
+                },
                 "problem": {
                     "description": "La description est trop longue ou contient des caractères non admis.",
                     "keywords": "Jusqu'à 12 mots-clés, de 40 caractères au plus chacun.",

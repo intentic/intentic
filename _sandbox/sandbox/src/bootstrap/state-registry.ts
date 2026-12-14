@@ -107,6 +107,7 @@ import { ruleFiringsDocument } from "../rules/rule-firings.js";
 import { runnerIdentityDocument } from "../runners/runner-identity.js";
 import { s2sContactsDocument } from "../s2s/contacts/contacts-store.js";
 import { s2sSecretsDocument } from "../s2s/contacts/s2s-secrets.js";
+import { s2sListedOnDocument } from "../s2s/directory/listed-on-store.js";
 import { s2sListingDocument } from "../s2s/directory/listing-store.js";
 import { identityAttestationsDocument } from "../s2s/identity/identity-attestations.js";
 import { identityDomainsDocument } from "../s2s/identity/identity-domains.js";
@@ -294,13 +295,14 @@ const documentsPart2 = (): readonly DocumentSpec[] => [
     runnerIdentityDocument,
     s2sContactsDocument,
     s2sSecretsDocument,
+    s2sListedOnDocument,
     s2sListingDocument,
     identityAttestationsDocument,
     identityDomainsDocument,
-    sandboxIdentityDocument,
 ];
 
 const documentsPart3 = (): readonly DocumentSpec[] => [
+    sandboxIdentityDocument,
     s2sOutboxDocument,
     s2sThreadsDocument,
     s2sSeenIdsDocument,

@@ -3,6 +3,8 @@ import { GrantedTierSchema } from "@intentic/sandbox-contract/schemas/shared";
 import { ManageRightSchema } from "@intentic/sandbox-contract/schemas/members";
 import { isProjectDirName } from "@intentic/sandbox-contract/ids/project-dir";
 import { SANDBOX_ID } from "@intentic/sandbox-contract/ids/sandbox-id";
+import { SandboxIdentityV2Schema } from "@intentic/sandbox-contract/schemas/s2s-identity";
+import { S2sListingStatementSchema } from "@intentic/sandbox-contract/schemas/s2s-listing";
 import { oc } from "@orpc/contract";
 import { z } from "zod";
 import { orgContract } from "./organisations.js";
@@ -188,6 +190,14 @@ export const sandboxRegistryContract = {
     attach: oc
         .route({ method: "POST", path: "/sandbox/attach" })
         .input(z.object({ sandboxId: z.string(), daemonUrl: DaemonUrlSchema }))
+        .output(SandboxSummarySchema),
+    // (2026-12-14) Pins the owner's row to the s2s identity of a sandbox whose home is another platform, on that sandbox's
+    // signed consent for this platform and this account (sandbox-contract schemas/s2s-listing.ts), so its directory card
+    // is taken here with no connect token (ingress listedAnnounce). BAD_REQUEST for a consent or document that does not
+    // check out or a document whose host is not the row's address, CONFLICT when this platform is the sandbox's home.
+    pinIdentity: oc
+        .route({ method: "POST", path: "/sandbox/pin-identity" })
+        .input(z.object({ sandboxId: z.string(), identity: SandboxIdentityV2Schema, consent: S2sListingStatementSchema }))
         .output(SandboxSummarySchema),
     leave: oc
         .route({ method: "POST", path: "/sandbox/leave" })

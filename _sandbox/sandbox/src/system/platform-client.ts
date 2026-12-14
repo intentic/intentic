@@ -58,8 +58,12 @@ const contentHeaders = (call: PlatformExchange) => {
 };
 
 // Resolves with whatever the platform answered, a refusal included; rejects only when it could not be reached.
-export const exchangeWithPlatform = async (config: Config, call: PlatformExchange): Promise<PlatformAnswer> => {
-    const url = new URL(call.path, config.platform.url);
+export const exchangeWithPlatform = async (config: Config, call: PlatformExchange): Promise<PlatformAnswer> => exchangeAt(config.platform.url, call);
+
+// The same exchange with the platform whose api answers at `base`: this sandbox's home (exchangeWithPlatform), or another
+// it is listed on (callListedIngress).
+const exchangeAt = async (base: string, call: PlatformExchange): Promise<PlatformAnswer> => {
+    const url = new URL(call.path, base);
     const idleError = call.idleError ?? "the platform did not respond in time";
     const answer = await nodeRequest(url, {
         method: call.method,
@@ -134,7 +138,7 @@ export interface IngressAnswer<O> {
     readonly body: string;
 }
 
-const answerOf = <K extends DaemonIngressRoute>(route: K, status: number, body: string): IngressAnswer<IngressOutput<K>> => {
+const answerOf = <K extends IngressRouteName>(route: K, status: number, body: string): IngressAnswer<IngressOutput<K>> => {
     if (status < 200 || status >= 300) {
         return { status, data: undefined, refusal: ingressRefusalOf(body) ?? `the platform answered HTTP ${status}`, body };
     }
@@ -155,6 +159,32 @@ export const callIngress = async <K extends DaemonIngressRoute>(config: Config, 
         throw new Error("this sandbox holds no credential for that platform route");
     }
     const answer = await exchangeWithPlatform(config, exchange);
+    return answerOf(call.route, answer.status, answer.body);
+};
+
+/* A PLATFORM THIS SANDBOX IS LISTED ON BESIDES ITS HOME (sandbox-contract schemas/s2s-listing.ts): it holds no token of
+ * this sandbox's, so its routes take none, the body being the whole proof (a card and the identity document it verifies
+ * against, or a statement signed under the sandbox's key). Called at that platform's api origin, never the home's. */
+
+export type ListedIngressRoute = "listedAnnounce" | "listedWithdraw";
+
+export interface ListedIngressCall<K extends ListedIngressRoute> {
+    readonly route: K;
+    readonly input: IngressInput<K>;
+    readonly signal?: AbortSignal;
+}
+
+// Calls one of those routes on the platform at `platform` (an https origin) and reads its answer, a refusal included;
+// rejects only when it could not be reached.
+export const callListedIngress = async <K extends ListedIngressRoute>(platform: string, call: ListedIngressCall<K>): Promise<IngressAnswer<IngressOutput<K>>> => {
+    const route: IngressRouteSpec = PLATFORM_INGRESS[call.route];
+    const answer = await exchangeAt(platform, {
+        method: route.method,
+        path: ingressPath(call.route),
+        headers: {},
+        payload: JSON.stringify(call.input),
+        ...opt("signal", call.signal),
+    });
     return answerOf(call.route, answer.status, answer.body);
 };
 

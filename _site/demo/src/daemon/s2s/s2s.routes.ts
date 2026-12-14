@@ -16,16 +16,17 @@ import {
     S2sTakeSchema,
     S2sTrustKeySchema,
 } from "@intentic/sandbox-contract/schemas/s2s";
+import { S2sListingPlatformInputSchema } from "@intentic/sandbox-contract/schemas/s2s-listing";
 import { json } from "../../transport";
 import { acceptAttestation, askVouch, attestationsList, issueVouch, removeAttestation } from "./s2sAttestations";
 import { acceptContact, addContact, blockContact, changeContact, contactsList, pairHere, paired, removeContact, trustKey } from "./s2sContacts";
 import { checkDomain, claimDomain, dropDomain, identityDocument, meAt, mintRecovery, recover, rotate } from "./s2sIdentity";
-import { listingAt, saveListing, searchDirectory } from "./s2sDirectory";
+import { listedOnAt, listingAt, listingConsent, saveListing, searchDirectory, unlistFrom } from "./s2sDirectory";
 import { contactTasks, decideTask } from "./s2sTasks";
 import { deleteThread, fileOf, markRead, outbox, send, take, threadOf, threadsList } from "./s2sThreads";
 
 // Contacts and messages, the editor's side of them: this sandbox's identity, its
-// domains and what other sandboxes vouched for it, its directory listing and a search of the directory, its contacts and the pairing between two of the owner's sandboxes, the tasks contacts handed it and the owner's
+// domains and what other sandboxes vouched for it, its directory listing, the other platforms it is listed on and a search of the directory, its contacts and the pairing between two of the owner's sandboxes, the tasks contacts handed it and the owner's
 // Allow or Decline for one that waits, its threads, their files and the outbox,
 // each against the store of the sandbox the call was sent to. Bodies are parsed here, as the daemon's routes parse them,
 // and refused whole. Spread into daemon/raw.ts's table.
@@ -49,6 +50,9 @@ export const s2sRoutes = {
     "POST /s2s/attestations/issue": async ({ request }) => json(issueVouch(accepted(S2sAttestationIssueSchema.safeParse(await request.json())))),
     "GET /s2s/me/listing": ({ url }) => json(listingAt(url)),
     "PUT /s2s/me/listing": async ({ request, url }) => json(saveListing(url, accepted(S2sListingInputSchema.safeParse(await request.json())))),
+    "GET /s2s/me/listing/platforms": ({ url }) => json(listedOnAt(url)),
+    "POST /s2s/me/listing/platforms": async ({ request, url }) => json(listingConsent(url, accepted(S2sListingPlatformInputSchema.safeParse(await request.json())).platform)),
+    "DELETE /s2s/me/listing/platforms/{host}": ({ url, param }) => json(unlistFrom(url, param(`host`))),
     "GET /s2s/directory": ({ url }) => json(searchDirectory(url)),
     "GET /s2s/contacts": ({ url }) => json(contactsList(url)),
     "POST /s2s/contacts/paired": async ({ request, url }) => json(paired(url, accepted(S2sPairedSchema.safeParse(await request.json())))),

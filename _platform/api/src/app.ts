@@ -559,7 +559,7 @@ export const createApp = (config: Config, prisma: PrismaClient, logger: Logger, 
     app.route(`/wallet`, walletHttpRoutes({ config, prisma }));
     app.route(`/google-connect`, googleConnectHttpRoutes({ config, prisma }));
     app.route(`/projects`, projectsHttpRoutes({ config, prisma }));
-    app.route(`/directory`, directoryHttpRoutes({ prisma }));
+    app.route(`/directory`, directoryHttpRoutes({ prisma, platform: config.api.url }));
     app.route(`/pool-signals`, poolSignalsHttpRoutes({ prisma }));
     // Signed compat reports (no session, no connect token: the body's identity document and signature are the credential).
     app.route(`/compat`, compatHttpRoutes({ prisma }));

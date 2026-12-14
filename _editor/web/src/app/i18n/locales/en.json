@@ -13766,6 +13766,16 @@
                     "announcingLine": "Listed as soon as the directory answers.",
                     "listedLine": "Anyone with a sandbox can find it and ask to connect."
                 },
+                "platforms": {
+                    "withdrawing": "Being removed",
+                    "notHere": "Not in this app's directory",
+                    "listHere": "List here",
+                    "listHereFailed": "Couldn't list it on {platform}",
+                    "removeFailed": "Couldn't remove {platform}",
+                    "daemonTooOld": "This sandbox needs an update before it can be listed here.",
+                    "platformTooOld": "{platform} can't list sandboxes from other platforms yet.",
+                    "noPlatform": "This app's platform can't list sandboxes from other platforms."
+                },
                 "problem": {
                     "description": "The description is too long or holds characters it can't.",
                     "keywords": "Up to 12 keywords, each at most 40 characters.",

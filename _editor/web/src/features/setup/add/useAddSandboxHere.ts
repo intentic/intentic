@@ -9,6 +9,7 @@ import { useSandbox } from "../../../client/sandbox/useSandbox";
 import { apiClient } from "../../../lib/useApi";
 import { useHostedPlan } from "../../../models/hosted-plan/useHostedPlan";
 import { useStripeErrand } from "../../settings/hosted-plan/useStripeErrand";
+import { listHereQuietly } from "../../../models/messages/listedOn";
 import { markJustSetUp } from "../../../models/sandbox/live/justSetUp";
 import { useDesktopSetup } from "../desktopSetup";
 import { platformUrlOf } from "../flow/installCommand";
@@ -74,6 +75,7 @@ export const useAddSandboxHere = (options: AddSandboxHereOptions) => {
         },
         getIdToken: () => getIdToken(),
         probe: probeDaemon,
+        listHere: (sandboxId) => void listHereQuietly(sandboxId),
         warmCredential: async () => {
             await warmIdToken();
             if ((await getIdToken({ interactive: false })) === undefined) {

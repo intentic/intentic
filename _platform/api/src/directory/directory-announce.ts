@@ -1,4 +1,4 @@
-import type { DirectoryAnnounceBody } from "@intentic/api-contract/ingress";
+import type { DirectoryAnnounceBody, DirectoryAnnounced } from "@intentic/api-contract/ingress";
 import type { Prisma, PrismaClient } from "@intentic/prisma";
 import { normalizeAddress, speaksS2s, verifyDirectoryCard, verifyIdentity } from "@intentic/sandbox-contract/s2s";
 import type { S2sDirectoryCard } from "@intentic/sandbox-contract/schemas/s2s-directory";
@@ -49,6 +49,15 @@ export interface KeptListing {
     readonly validUntil: Date;
     readonly hiddenAt: Date | null;
 }
+
+// What an announce answers once its card is kept, and the 409 for one the directory holds a later card than.
+export const announcedOf = (row: KeptListing): DirectoryAnnounced => ({
+    state: row.hiddenAt === null ? `listed` : `hidden`,
+    seq: row.seq,
+    validUntil: row.validUntil.getTime(),
+});
+export const staleCardError = (held: number, seq: number): string =>
+    `stale card: the directory holds card ${held} and this one is ${seq}; sign one numbered ${held} or higher`;
 
 /* A checked card into the sandbox's listing, unless the directory holds a later one (`stale`, its seq): an equal seq
  * replaces it, so a daemon that lost its answer may send the same card again. `listedAt` and any hiding are left as they

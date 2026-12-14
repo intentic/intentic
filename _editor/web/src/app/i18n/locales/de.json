@@ -13766,6 +13766,16 @@
                     "announcingLine": "Eingetragen, sobald das Verzeichnis antwortet.",
                     "listedLine": "Alle mit einer Sandbox können sie finden und eine Kontaktanfrage stellen."
                 },
+                "platforms": {
+                    "withdrawing": "Wird entfernt",
+                    "notHere": "Nicht im Verzeichnis dieser App",
+                    "listHere": "Hier eintragen",
+                    "listHereFailed": "Konnte nicht auf {platform} eingetragen werden",
+                    "removeFailed": "{platform} konnte nicht entfernt werden",
+                    "daemonTooOld": "Diese Sandbox braucht ein Update, bevor sie hier eingetragen werden kann.",
+                    "platformTooOld": "{platform} kann Sandboxes anderer Plattformen noch nicht eintragen.",
+                    "noPlatform": "Die Plattform dieser App kann keine Sandboxes anderer Plattformen eintragen."
+                },
                 "problem": {
                     "description": "Die Beschreibung ist zu lang oder enthält unzulässige Zeichen.",
                     "keywords": "Bis zu 12 Schlagwörter, jedes höchstens 40 Zeichen.",

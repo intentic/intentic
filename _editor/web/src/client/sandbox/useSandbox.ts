@@ -374,6 +374,14 @@ const attach = async (id: string, url: string): Promise<void> => {
     persistActive(updated.id);
 };
 
+// Pins a sandbox whose home is another platform to its s2s identity here, on its signed consent, so this platform's
+// directory takes its card (models/messages/listedOn.ts); the row comes back saying so (`identityPinned`).
+const pinIdentity = async (input: Parameters<typeof apiClient.sandbox.pinIdentity>[0]): Promise<SandboxSummary> => {
+    const updated = await apiClient.sandbox.pinIdentity(input);
+    await landOnList(updated);
+    return updated;
+};
+
 // Removes a sandbox from this account: an owner drops the row and its tunnel, a member leaves (leaveSandbox: the
 // sandbox's own member list first, then the row), and says how the sandbox's side went. Local containers keep running.
 const remove = async (id: string): Promise<LeaveOutcome | undefined> => {
@@ -435,6 +443,7 @@ export function useSandbox() {
         hostedRelease,
         update,
         attach,
+        pinIdentity,
         remove,
     };
 }

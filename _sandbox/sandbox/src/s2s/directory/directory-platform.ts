@@ -1,10 +1,17 @@
-import type { DirectoryAnnounceBody, DirectoryAnnounced, DirectorySearchAnswer, DirectorySearchBody } from "@intentic/api-contract/ingress";
+import type {
+    DirectoryAnnounceBody,
+    DirectoryAnnounced,
+    DirectorySearchAnswer,
+    DirectorySearchBody,
+    ListedWithdrawBody,
+} from "@intentic/api-contract/ingress";
 import { errorMessage } from "@intentic/base/errors";
 import type { Config } from "../../env.config.js";
-import { callIngress, type IngressAnswer } from "../../system/platform-client.js";
+import { callIngress, callListedIngress, type IngressAnswer } from "../../system/platform-client.js";
 
 // THE PLATFORM'S DIRECTORY as this daemon calls it (api-contract ingress `directoryAnnounce`, `directoryWithdraw`,
-// `directorySearch`, all under the connect token): announce this sandbox's card, withdraw it, search for others. Each
+// `directorySearch`, all under the connect token): announce this sandbox's card, withdraw it, search for others; and
+// the directory of each other platform it is listed on (`listedAnnounce`, `listedWithdraw`, under no token). Each
 // answers what came of it rather than throwing, since every caller retries or reports it in words.
 
 // What one call came to: the answer, the platform's refusal in its own words, or that it could not be reached.
@@ -49,5 +56,31 @@ export const ingressDirectory = (config: Config): DirectoryPlatform | undefined 
         announce: async (body) => called(() => callIngress(config, { route: "directoryAnnounce", input: body, signal: signal() })),
         withdraw: async () => called(() => callIngress(config, { route: "directoryWithdraw", input: {}, signal: signal() })),
         search: async (body) => called(() => callIngress(config, { route: "directorySearch", input: body, signal: signal() })),
+    };
+};
+
+// The directory of a platform this sandbox is listed on besides its home (api-contract ingress `listedAnnounce`,
+// `listedWithdraw`): no connect token, the card with its identity document, or a signed withdraw, being the whole proof.
+// A 404 from either means that platform holds no row pinned to this identity.
+export interface ListedPlatform {
+    readonly announce: (body: DirectoryAnnounceBody) => Promise<PlatformOutcome<DirectoryAnnounced>>;
+    readonly withdraw: (body: ListedWithdrawBody) => Promise<PlatformOutcome<unknown>>;
+}
+
+/**
+ * The directory at `platform` (an https origin), never asked while its host is one `hostProblem` refuses (a loopback,
+ * private or link-local one, unless the private-hosts switch is on): that reads as a refusal in words, as the
+ * identity fetch does.
+ */
+export const listedDirectory = (platform: string, hostProblem: (host: string) => string | undefined): ListedPlatform => {
+    const signal = (): AbortSignal => AbortSignal.timeout(DIRECTORY_CALL_MS);
+    const { host } = new URL(platform);
+    const guarded = async <O>(run: () => Promise<IngressAnswer<O>>): Promise<PlatformOutcome<O>> => {
+        const problem = hostProblem(host);
+        return problem === undefined ? called(run) : { kind: "refused", status: 403, error: `${host} is no address this sandbox posts to: ${problem}` };
+    };
+    return {
+        announce: async (body) => guarded(() => callListedIngress(platform, { route: "listedAnnounce", input: body, signal: signal() })),
+        withdraw: async (body) => guarded(() => callListedIngress(platform, { route: "listedWithdraw", input: body, signal: signal() })),
     };
 };

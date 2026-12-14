@@ -1,4 +1,4 @@
-import type { RawJsonInput } from "@intentic/sandbox-contract/protocol/raw/raw-json-routes";
+import { RAW_JSON_ROUTES, type RawJsonInput } from "@intentic/sandbox-contract/protocol/raw/raw-json-routes";
 import { rawRouteUrl } from "@intentic/sandbox-contract/protocol/raw/raw-routes";
 import type {
     S2sAttestations,
@@ -18,9 +18,10 @@ import type {
     S2sThreadsList,
     SandboxIdentity,
 } from "@intentic/sandbox-contract/schemas/s2s";
+import type { S2sListingConsent, S2sListingPlatforms } from "@intentic/sandbox-contract/schemas/s2s-listing";
 import type { DropTaken } from "@intentic/sandbox-contract/schemas/account-routes";
 import { hasInjectionContext, inject, type InjectionKey } from "vue";
-import { sandboxBlob } from "../../client/sandbox/sandboxClient";
+import { sandboxBlob, sandboxJsonAt } from "../../client/sandbox/sandboxClient";
 import { sandboxRaw } from "../../client/sandbox/sandboxRaw";
 import { daemonContactPairingApi } from "../../components/contactPairing";
 
@@ -28,7 +29,8 @@ import { daemonContactPairingApi } from "../../components/contactPairing";
 // `sandboxRaw` by the route's contract key, so the path, the body and the answer's schema come from the contract; the
 // one file route answers bytes, read with `sandboxBlob` at the path the route table spells. A pairing's far half is
 // posted on the other sandbox under the reader's session there (components/contactPairing.ts, shared with the link
-// pairing and the route card). Injected through MESSAGES_API so a suite hands a composable its fake.
+// pairing and the route card), as the listing's platform calls are on a sandbox just attached (`listingApiAt`). Injected
+// through MESSAGES_API so a suite hands a composable its fake.
 
 // What each write takes, as the route's own input schema reads it (defaults left to the daemon).
 export type S2sMessageSendInput = RawJsonInput<`POST /s2s/messages`>;
@@ -96,6 +98,12 @@ export interface MessagesApi {
     readonly saveListing: (listing: S2sListingWrite) => Promise<S2sListingView>;
     /** Searches the platform's directory, each card checked by the daemon at its own address first. */
     readonly directory: (search: S2sDirectorySearch) => Promise<S2sDirectoryResults>;
+    /** The platforms this sandbox is listed on besides its home, and which row its home knows it by (listedOn.ts). */
+    readonly listingPlatforms: () => Promise<S2sListingPlatforms>;
+    /** This sandbox's signed consent to be listed on `platform` under the reader's account, which also adds it there. */
+    readonly listingConsent: (platform: string) => Promise<S2sListingConsent>;
+    /** Stops listing it on the platform at `host` (`api.intentic.dev`), its card there withdrawn. */
+    readonly removeListingPlatform: (host: string) => Promise<S2sListingPlatforms>;
 }
 
 // The search's query string, its empty fields left out.
@@ -142,7 +150,26 @@ const sandboxMessagesApi: MessagesApi = {
     listing: () => sandboxRaw(`GET /s2s/me/listing`),
     saveListing: (listing) => sandboxRaw(`PUT /s2s/me/listing`, { input: listing }),
     directory: (search) => sandboxRaw(`GET /s2s/directory`, { query: searchQuery(search) }),
+    listingPlatforms: () => sandboxRaw(`GET /s2s/me/listing/platforms`),
+    listingConsent: (platform) => sandboxRaw(`POST /s2s/me/listing/platforms`, { input: { platform } }),
+    removeListingPlatform: (host) => sandboxRaw(`DELETE /s2s/me/listing/platforms/{host}`, { params: { host } }),
 };
+
+/** The listing's platform calls on a sandbox by id, under the reader's session there, which need not be the active one:
+ *  what the attach lane lists a sandbox just attached with (listedOn.ts `listHereQuietly`). */
+export const listingApiAt = (sandboxId: string): Pick<MessagesApi, `listingPlatforms` | `listingConsent` | `removeListingPlatform`> => ({
+    listingPlatforms: () => sandboxJsonAt(sandboxId, rawRouteUrl(`GET /s2s/me/listing/platforms`), RAW_JSON_ROUTES[`GET /s2s/me/listing/platforms`].output),
+    listingConsent: (platform) =>
+        sandboxJsonAt(sandboxId, rawRouteUrl(`POST /s2s/me/listing/platforms`), RAW_JSON_ROUTES[`POST /s2s/me/listing/platforms`].output, {
+            method: `POST`,
+            headers: { "content-type": `application/json` },
+            body: JSON.stringify({ platform }),
+        }),
+    removeListingPlatform: (host) =>
+        sandboxJsonAt(sandboxId, rawRouteUrl(`DELETE /s2s/me/listing/platforms/{host}`, { host }), RAW_JSON_ROUTES[`DELETE /s2s/me/listing/platforms/{host}`].output, {
+            method: `DELETE`,
+        }),
+});
 
 export const MESSAGES_API: InjectionKey<MessagesApi> = Symbol.for(`intentic.messages-api`);
 

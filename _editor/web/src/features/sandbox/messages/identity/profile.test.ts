@@ -47,6 +47,7 @@ const daemon = (start: S2sListingView, answer?: (saved: S2sListingInput) => S2sL
     const saved: S2sListingInput[] = [];
     const api = unstubbed<MessagesApi>(`messages`, {
         listing: async () => now,
+        listingPlatforms: async () => ({ home: { platformId: `s1` }, platforms: [] }),
         saveListing: async (listing) => {
             saved.push(listing);
             now = answer?.(listing) ?? { listing: { ...now.listing, ...listing }, card: null, directory: { state: listing.listed === true ? `announcing` : `off` } };

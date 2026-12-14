@@ -15,6 +15,7 @@ import {
     NixCoverageSchema,
 } from "../../schemas/environment.js";
 import { SyncChangesSchema, SyncStatusSchema } from "../../schemas/devices.js";
+import { S2sListingConsentSchema, S2sListingPlatformInputSchema, S2sListingPlatformsSchema } from "../../schemas/s2s-listing.js";
 import { ConversationBundleSchema, DiagnosticsAnswerSchema, DiagnosticsAskSchema, DiagnosticsQuerySchema } from "../../schemas/diagnostics.js";
 import { HostsListSchema } from "../../schemas/hosts.js";
 import { VoicesViewSchema } from "../../schemas/voice.js";
@@ -335,6 +336,9 @@ export const RAW_JSON_ROUTES = {
     // The directory: the listing as it stands after each read or change, and a search, each card checked at its address.
     "GET /s2s/me/listing": { output: S2sListingViewSchema },
     "PUT /s2s/me/listing": { input: S2sListingInputSchema, output: S2sListingViewSchema },
+    "GET /s2s/me/listing/platforms": { output: S2sListingPlatformsSchema },
+    "POST /s2s/me/listing/platforms": { input: S2sListingPlatformInputSchema, output: S2sListingConsentSchema },
+    "DELETE /s2s/me/listing/platforms/{host}": { output: S2sListingPlatformsSchema },
     "GET /s2s/directory": { output: S2sDirectoryResultsSchema },
     // Contacts: every write answers the contact after it.
     "GET /s2s/contacts": { output: S2sContactsListSchema },
