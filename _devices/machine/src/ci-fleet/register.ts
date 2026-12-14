@@ -192,8 +192,11 @@ export const removeRunner = async (context: FleetContext, args: CiRunnerRemoveAr
         }
         if (runner.state !== "not-installed") {
             answered(`svc.sh stop in ${runner.dir}`, await context.sys.run("./svc.sh", ["stop"], { timeoutMs: CONFIGURE_MS, cwd: runner.dir }));
-            answered(`svc.sh uninstall in ${runner.dir}`, await context.sys.run("./svc.sh", ["uninstall"], { timeoutMs: CONFIGURE_MS, cwd: runner.dir }));
         }
+        // Even for a runner whose unit is gone: its folder's `.service` still names the unit, and `config.sh remove`
+        // refuses with "Uninstall service first" while that file is there (z440's four, 2026-12-14). svc.sh's uninstall
+        // skips a unit it cannot find and deletes the file.
+        answered(`svc.sh uninstall in ${runner.dir}`, await context.sys.run("./svc.sh", ["uninstall"], { timeoutMs: CONFIGURE_MS, cwd: runner.dir }));
         const removed = await context.sys.run("runuser", asUser(runner.user, ["./config.sh", "remove", "--token", args.token]), { timeoutMs: CONFIGURE_MS, cwd: runner.dir });
         if (removed.status !== 0) {
             throw new Error(redacted(`config.sh did not remove ${args.name} from GitHub: ${`${removed.stdout}${removed.stderr}`.trim().split(/\r?\n/u).slice(-4).join(" / ")}`, args.token));

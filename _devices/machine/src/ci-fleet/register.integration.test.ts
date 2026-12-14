@@ -103,3 +103,16 @@ test("removal refuses a busy runner; an idle one is unregistered, its unit unins
     expect(sys.calls.filter((call) => call[0] === "./svc.sh").map((call) => call[1])).toEqual(["stop", "uninstall"]);
     expect(existsSync(dir)).toBe(false);
 });
+
+test("removing a runner whose unit is gone still uninstalls its service file, which config.sh remove refuses to run past", async () => {
+    const home = tempDir("ci-fleet-home-");
+    const dir = join(home, "actions-runner-3");
+    mkdirSync(dir);
+    const orphan: FakeRunner[] = [{ unit: "actions.runner.intentic-intentic.z440-worker-3.service", dir, name: "z440-worker-3", user: "radarsu", state: "not-installed" }];
+    const sys = computer(home, orphan);
+    const { context } = await testContext(sys);
+    expect(await removeRunner(context, { name: "z440-worker-3", token: TOKEN })).toMatch(/Removed z440-worker-3/u);
+    const steps = sys.calls.filter((call) => call[0] === "./svc.sh" || call.includes("./config.sh")).map((call) => (call[0] === "./svc.sh" ? call[1] : "config.sh"));
+    expect(steps).toEqual(["uninstall", "config.sh"]);
+    expect(existsSync(dir)).toBe(false);
+});
