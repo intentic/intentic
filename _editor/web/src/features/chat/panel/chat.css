@@ -531,7 +531,8 @@
    then the words. As its own row it never rides in the pinned band. Shut, it is no row at all: it takes back the gap
    below it, and its paperclip stands in the seam above the message, the way a run's figure stands above the words it
    led to. It paints outside its box, so it is not paint-contained. Opened, the list sits between the paperclip and
-   the message and gives the gap back. */
+   the message and gives the gap back. A conversation's first message stands its Context figure here instead
+   (ChatSystemPrompt), which opens a dialog and never the row. */
 .chat-notes-row {
     margin-bottom: calc(-1 * var(--chat-gap));
     content-visibility: visible;

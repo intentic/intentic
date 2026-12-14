@@ -65,7 +65,7 @@ afterEach(() => {
     document.body.innerHTML = ``;
 });
 
-test("nothing is read until the chip is pressed", async () => {
+test("nothing is read until the figure is pressed", async () => {
     const element = mount();
     expect(toValue(asked?.enabled)).toBe(false);
     element.querySelector(`button`)?.click();

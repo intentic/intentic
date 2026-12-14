@@ -151,6 +151,27 @@ it(`keeps a collapsed prompt pinned when the scroll's pixel snap drops it a litt
     expect(prompt.said.at(-1)).toBe(true);
 });
 
+// A long first prompt, pinned at the foot, scrolled back to the very top: it sits below the edge by less than its
+// collapse freed, but nothing up there can carry it back over the edge, so it opens again.
+it(`lets a collapsed prompt go at the top of a transcript taller than the pane`, async () => {
+    const scroller = scrollerAt(100);
+    Object.defineProperty(scroller, `scrollHeight`, { value: 3_000 });
+    Object.defineProperty(scroller, `clientHeight`, { value: 800 });
+    const prompt = promptAt(scroller, { top: 50, height: 200 });
+    pinPrompt(scroller, prompt);
+    await settle();
+    intersections[0]!.callback([{ target: prompt.element, isIntersecting: true }]);
+    expect(prompt.said.at(-1)).toBe(true);
+
+    prompt.element.classList.add(`chat-prompt-pinned`);
+    prompt.box.height = 60;
+    // Scrolled all the way up: the row stands where it is laid out, 40px under the edge, well inside the 142px it freed.
+    scroller.scrollTop = 0;
+    prompt.box.top = 140;
+    scroller.dispatchEvent(new Event(`scroll`));
+    expect(prompt.said.at(-1)).toBe(false);
+});
+
 it(`remeasures when the content grows, and lets go of everything with its last prompt`, async () => {
     const scroller = scrollerAt(100);
     const prompt = promptAt(scroller, { top: 300, height: 40 });

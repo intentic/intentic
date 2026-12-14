@@ -4441,7 +4441,7 @@
             "baseRuntime": "Der eigene Prompt von {runtime}",
             "baseTrimmed": "Ein kurzer Prompt, für das kleine Fenster dieses Modells",
             "charactersShort": "{size} Zeichen",
-            "chip": "Kontext",
+            "label": "Kontext",
             "composed": "Aus der zuletzt gesendeten Runde, auf {runtime}, {when}",
             "copyAll": "Den ganzen Prompt kopieren",
             "lede": "All das erreichte das Modell vor Ihren Worten, und nichts davon steht im Transkript.",

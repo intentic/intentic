@@ -53,6 +53,13 @@ const groups = new WeakMap<HTMLElement, Group>();
 // width the rounding cannot cross; heights are read fractional so it is the scroll snap alone that slack has to cover.
 const PIN_SLACK = 2;
 
+// SCROLLED TO THE TOP OF A TRANSCRIPT TALLER THAN THE PANE, NOTHING CAN CARRY A ROW BACK OVER THE EDGE, so there is no
+// hold. What does is the foot: the clamp, and stick-to-bottom following the regrown row down. A reader at the top of an
+// overflowing transcript is not at its foot, and the browser does not anchor a scroller at offset 0. Without this, a long
+// first prompt pinned at the foot never let go: scrolled all the way up it still sat within its own collapse of the edge,
+// one line over the Context figure in the seam above it (ChatSystemPrompt).
+const atTop = (scroller: HTMLElement): boolean => scroller.scrollTop <= 0 && scroller.scrollHeight > scroller.clientHeight;
+
 const measure = (group: Group): void => {
     const rows = [...group.rows.values()].filter((row) => row.visible || group.dirty.has(row));
     group.dirty.clear();
@@ -60,6 +67,7 @@ const measure = (group: Group): void => {
         return;
     }
     const edge = group.scroller.getBoundingClientRect().top + group.scroller.clientTop;
+    const top = atTop(group.scroller);
     const readings = rows.map((row) => {
         // Read off the row rather than off its `pinned` state, which leads the DOM by a render: the next measurement has
         // to account for the geometry on screen, not the intent.
@@ -68,7 +76,7 @@ const measure = (group: Group): void => {
         if (!collapsed) {
             row.loose = box.height;
         }
-        const hold = collapsed ? Math.max(0, row.loose - box.height) + PIN_SLACK : 0;
+        const hold = collapsed && !top ? Math.max(0, row.loose - box.height) + PIN_SLACK : 0;
         return { row, height: box.height, stuck: box.top < edge - 0.5 + hold };
     });
     for (const { row, height, stuck } of readings) {

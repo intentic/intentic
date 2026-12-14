@@ -4441,7 +4441,7 @@
             "baseRuntime": "{runtime}'s own prompt",
             "baseTrimmed": "A short prompt, for this model's small window",
             "charactersShort": "{size} chars",
-            "chip": "Context",
+            "label": "Context",
             "composed": "From the last turn sent, on {runtime}, {when}",
             "copyAll": "Copy the whole prompt",
             "lede": "All of this reached the model ahead of your words, and none of it appears in the transcript.",

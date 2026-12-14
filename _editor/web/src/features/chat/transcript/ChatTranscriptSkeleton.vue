@@ -4,7 +4,7 @@ import { onScopeDispose, ref } from "vue";
 import { useT } from "@intentic/ui/i18n";
 
 // Placeholder for a transcript that hasn't arrived. Before the conversation has been seen once it promises what a
-// transcript's first screen is: the context chip and the day it started at the top, then turns of a prompt bubble, its
+// transcript's first screen is: the day it started at the top, then turns of a prompt bubble, its
 // folded steps and an answer, in the transcript's own classes, filling down until the pane clips them. From then on its own
 // last turns, as they were last drawn, stand in for them, anchored to the bottom where a restored transcript lands
 // (useStickToBottom). Without a name (a host that asked for a quiet wait, transcriptWait.ts) there is no outline at all:
@@ -60,9 +60,8 @@ const retry = (): void => {
             <!-- Only the bars are remembered: the notes below keep timing the wait and offering to ask again. The status
                  above already announces it, so the remembered turns stay silent. -->
             <SkeletonSnapshot v-if="of !== undefined" :of="of">
-                <!-- The column's head as ChatPaneTurns draws it: the context chip (ChatSystemPrompt), then the turns' stack
-                     opening on the day mark. The stack takes the rest and clips, so the notes below stay at the foot. -->
-                <div class="flex shrink-0 justify-center pb-1" aria-hidden="true"><span class="ui-chip"><span class="skeleton block h-2 w-14" /></span></div>
+                <!-- The column's head as ChatPaneTurns draws it: the turns' stack opening on the day mark. The stack takes
+                     the rest and clips, so the notes below stay at the foot. -->
                 <div class="chat-stack flex min-h-0 flex-1 flex-col overflow-hidden" aria-hidden="true">
                     <div class="flex shrink-0 justify-center pb-0.5 text-2xs">
                         <span class="flex h-[1lh] items-center"><span class="skeleton block h-2 w-20" /></span>

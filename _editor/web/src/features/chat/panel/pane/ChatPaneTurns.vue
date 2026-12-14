@@ -21,7 +21,6 @@ import NoticeReceipt from "../../transcript/notices/NoticeReceipt.vue";
 import { useNoticeWait } from "../../transcript/notices/noticeWait";
 import { isHomeConversationId } from "@intentic/sandbox-contract/ids/conversation-ids";
 import { useAudience } from "../../../../app/useAudience";
-import ChatSystemPrompt from "../../transcript/prompt/ChatSystemPrompt.vue";
 import ChatShotViewer from "../../transcript/shots/ChatShotViewer.vue";
 import ChatTurnShots from "../../transcript/shots/ChatTurnShots.vue";
 import ChatTurnDeliverables from "../../transcript/deliverables/ChatTurnDeliverables.vue";
@@ -132,13 +131,13 @@ const drawnRows = (turn: ChatTurn): readonly ChatMessage[] => {
 const home = computed(() => isHomeConversationId(conversation.value.conversationId));
 // Every row is drawn: only then is the column's top the conversation's (the paging press, the fork line, the prompt).
 const whole = computed(() => budget.value >= messages.value.length);
-// The top of the conversation is on screen, so the chip that says what it was told before its first word is drawn.
-// The context chip (system prompt, injected notes) is agent plumbing: plain-words readers don't get it, and their first
+// The top of the conversation is on screen, so the figure that says what it was told before its first word is drawn.
+// That context (system prompt, injected notes) is agent plumbing: plain-words readers don't get it, and their first
 // message then draws its own paperclip, since `opening` follows this.
 const { maker } = useAudience();
 const showsPrompt = computed(() => !maker.value && !conversation.value.transcript.historyMore.value && whole.value && messages.value.length > 0 && !props.subagent);
-// The first message the reader sent: the context it went out with was also said before their first word, so the chip
-// reads it out (ChatSystemPrompt) and that message draws no paperclip of its own.
+// The first message the reader sent: the figure in the seam above it reads out everything said before their first
+// word (ChatSystemPrompt), the context that message went out with included, so it draws no paperclip of its own.
 const opening = computed(() => (showsPrompt.value ? messages.value.find((message) => message.role === `user`) : undefined));
 const doomed = computed(() => conversation.value.transcript.doomed.value);
 const backgroundJobs = computed(() => agentById(conversation.value.conversationId)?.jobs);
@@ -212,10 +211,6 @@ const imprint = computed(() => (quiet ? undefined : `chat.transcript:${conversat
         <!-- Where a forked chat says so, above its inherited turns; held back until the reader reaches that point. -->
         <ChatForkLine v-if="!conversation.transcript.historyMore.value && whole && !props.subagent" />
         <ChatFreshLine v-if="!conversation.transcript.historyMore.value && whole && !props.subagent" />
-        <!-- What the conversation was told before its first word, at the one place in the column where that is
-             true: above everything it has said. Drawn only at the real top, since in the middle of a paged
-             history it would claim a beginning that isn't on screen. -->
-        <ChatSystemPrompt v-if="showsPrompt" :conversation-id="conversation.conversationId" :notes="opening?.notes" />
         <!-- Rows above the window are not drawn: this mark, within a screen of the top, draws the next slice of them. -->
         <div v-if="messages.length > 0 && !whole" ref="edge" class="h-px shrink-0" aria-hidden="true"></div>
         <!-- The turns as one element, so the skeleton has one thing to remember them by; stacked by the column's own gap. -->
@@ -300,7 +295,7 @@ const imprint = computed(() => (quiet ? undefined : `chat.transcript:${conversat
                             :folded="message.id === turn.id ? turn.folded : undefined"
                             :doomed="doomed.has(message.id)"
                             :checklist-view="checklistViews.get(message.id)"
-                            :notes-above="opening?.id === message.id"
+                            :opening="opening?.id === message.id"
                             :steps="steps.tailSteps(message.id)"
                         />
                     </div>

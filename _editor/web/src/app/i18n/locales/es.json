@@ -4441,7 +4441,7 @@
             "baseRuntime": "El propio prompt de {runtime}",
             "baseTrimmed": "Un prompt corto, para la ventana pequeña de este modelo",
             "charactersShort": "{size} caract.",
-            "chip": "Contexto",
+            "label": "Contexto",
             "composed": "Del último turno enviado, en {runtime}, {when}",
             "copyAll": "Copiar el prompt entero",
             "lede": "Todo esto llegó al modelo antes que tus palabras, y nada de ello aparece en la transcripción.",

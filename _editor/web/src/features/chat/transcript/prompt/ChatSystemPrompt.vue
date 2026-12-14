@@ -1,27 +1,29 @@
 <script setup lang="ts">
 import type { ConversationPrompt, PromptSection } from "@intentic/sandbox-contract/schemas/system-prompt";
 import type { TurnNote } from "@intentic/sandbox-contract/events/transcript";
-import { CopyButton, MarkdownDocument, Modal, Notice, type Tip, ui } from "@intentic/ui";
+import { CopyButton, MarkdownDocument, Modal, Notice, type Tip } from "@intentic/ui";
 import { formatCount, formatTokens, timeAgo } from "@intentic/ui/format";
 import { computed, ref } from "vue";
 import { rpcQuery } from "../../../../client/sandbox/rpcQuery";
 import { useSandboxQuery } from "../../../../client/sandbox/useSandboxQuery";
 import { useT } from "@intentic/ui/i18n";
+import ChatSpineNode from "../asides/ChatSpineNode.vue";
 
 // THE ONE PART OF A TURN THE TRANSCRIPT CANNOT SHOW. A preamble note rides the message and is drawn beside it; the
 // system prompt — this product's guidance, the role, the workspace's standing rules —
 // reaches the model and leaves no trace in the chat, so without this an arriving AGENTS.md and a dropped one look
 // alike.
 //
-// It sits above the first prompt because that is where it sits in the conversation: all of it was said before the
-// reader's first word. So is the context the sandbox sent with that first message (the project map, the checks, the
-// skills), which is why it is read here too, as a second group, rather than as a paperclip a line below this chip that
-// says the same thing. Context added to a LATER message stays beside that message (ChatNotes): there the paperclip
-// answers "what changed on this turn", which a list at the top could not.
+// It is one figure on the spine, in the seam above the first prompt, where a later message's paperclip stands
+// (ChatNotes): all of it was said before the reader's first word. A figure and not a chip: it is looked up rarely, so it
+// takes no row of the column and keeps to the gutter's faint ink until pointed at. The context the sandbox sent with
+// that first message (the project map, the checks, the skills) is read here too, as a second group, rather than as a
+// paperclip beside this figure that says the same thing. Context added to a LATER message stays beside that message
+// (ChatNotes): there the paperclip answers "what changed on this turn", which a list at the top could not.
 
 const props = defineProps<{
     conversationId: string;
-    // The notes the first message went out with, drawn here instead of on it (ChatPaneTurns).
+    // The notes the first message went out with, drawn here instead of on it (ChatMessageView).
     notes?: readonly TurnNote[];
 }>();
 
@@ -134,7 +136,7 @@ const groups = computed(() => [
     ...(noteRows.value.length > 0 ? [{ key: `notes`, heading: t(`chat.chatSystemPrompt.notesHeading`), rows: noteRows.value }] : []),
 ]);
 
-// One row open at a time: the list is what the chip is for, and two open sections bury it.
+// One row open at a time: the list is what the dialog is for, and two open sections bury it.
 const opened = ref<string>();
 const toggle = (key: string): void => {
     opened.value = opened.value === key ? undefined : key;
@@ -157,22 +159,20 @@ const shown = (text: string, title: string): string => {
 </script>
 
 <template>
-    <div class="flex justify-center pb-1">
-        <button
-            type="button"
-            :class="ui.chip({ on: open }, `cursor-pointer`)"
-            :aria-label="t(`chat.chatSystemPrompt.chip`)"
-            v-tooltip.bottom="{ title: t(`chat.chatSystemPrompt.tipTitle`), note: t(`chat.chatSystemPrompt.tipNote`) }"
-            @click="open = true"
-        >
-            <Icon name="align-left" class="text-2xs" />
-            {{ t(`chat.chatSystemPrompt.chip`) }}
-        </button>
+    <!-- The spine's bar, as ChatNotes stands its paperclip: no height of its own, the figure out in the left gutter. -->
+    <div class="chat-spine-bar">
+        <ChatSpineNode
+            icon="align-left"
+            :open="open"
+            :label="t(`chat.chatSystemPrompt.label`)"
+            :tip="{ title: t(`chat.chatSystemPrompt.tipTitle`), note: t(`chat.chatSystemPrompt.tipNote`) }"
+            @toggle="open = true"
+        />
     </div>
 
     <Modal v-model:open="open" size="lg" :header="t(`chat.chatSystemPrompt.title`)" :description="t(`chat.chatSystemPrompt.lede`)">
         <div class="flex flex-col gap-5">
-            <!-- Two groups, each headed: the chip's own word is "Context", so the heading is where "System prompt" is said. -->
+            <!-- Two groups, each headed: the figure's own word is "Context", so the heading is where "System prompt" is said. -->
             <section v-for="group in groups" :key="group.key" class="flex flex-col gap-2">
                 <h3 class="text-xs font-medium text-content">{{ group.heading }}</h3>
                 <template v-if="group.key === `prompt`">
