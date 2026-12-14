@@ -1,0 +1,93 @@
+<script setup lang="ts">
+import { Button, Icon, type IconName, type TooltipValue } from "@intentic/ui";
+import { useT } from "@intentic/ui/i18n";
+import { type ComponentPublicInstance, computed } from "vue";
+
+// The controls depend on whether there is a draft and where it goes. Keep their tooltips and button renders out of the
+// pane's per-keystroke update.
+defineProps<{
+    reachable: boolean;
+    stopShown: boolean;
+    stopHint: TooltipValue;
+    stopLabel: string;
+    sendShown: boolean;
+    sendDisabled: boolean;
+    sendHint: TooltipValue;
+    caretShown: boolean;
+    holdCaret: (held: Element | ComponentPublicInstance | null) => void;
+    anyway: boolean;
+    micShares: boolean;
+    flashLater: boolean;
+    scheduledLabel?: string;
+    scheduledKind?: `picked` | `reopen`;
+    scheduledWhen?: string;
+    scheduledIcon: IconName;
+}>();
+const emit = defineEmits<{ stop: [] }>();
+const laterOpen = defineModel<boolean>(`laterOpen`, { required: true });
+const t = useT();
+const caretHint = computed((): TooltipValue => ({ title: t(`chat.sendLater.title`), note: t(`chat.sendLater.caretNote`) }));
+</script>
+
+<template>
+    <!-- Stop covers the entire live turn, including parked cards and one only the card says runs (ConversationView.turnStoppable), never a resume, which runs nothing to stop; once pressed (or the turn ended any other way) the turn reads as over, and Send takes the slot back. -->
+    <Button
+        v-if="stopShown"
+        tier="boring"
+        class="composer-send composer-stop shrink-0"
+        :disabled="!reachable"
+        @click="emit('stop')"
+        v-tooltip.top="stopHint"
+        :aria-label="stopLabel"
+    >
+        <Icon name="stop" class="text-sm" />
+    </Button>
+    <!-- Send, split: the press sends now (Enter too), the caret picks when else. A time on the press is when it
+         goes: a spent allowance's reopen, or a booking the words came back with. Both halves are the kit's accent
+         Button, painted by each look (chat.css gives only the shape); Send anyway wears the warning tone. -->
+    <div v-if="sendShown" class="flex shrink-0 items-center" :class="{ 'composer-yields': micShares && !scheduledLabel }">
+        <Button
+            type="submit"
+            tier="accent"
+            :tone="anyway ? `warning` : undefined"
+            class="composer-send"
+            :class="{
+                'composer-scheduled': scheduledLabel,
+                'composer-split-main': caretShown,
+                'composer-flash': flashLater,
+            }"
+            :disabled="sendDisabled"
+            v-tooltip.top="sendHint"
+            :aria-label="
+                !scheduledLabel
+                    ? t(`ui.action.send`)
+                    : scheduledKind === `picked`
+                      ? t(`chat.sendLater.scheduleAria`, { when: scheduledWhen ?? scheduledLabel })
+                      : t(`chat.composerIntent.scheduleAria`, { when: scheduledLabel })
+            "
+        >
+            <template v-if="scheduledLabel">
+                <Icon :name="scheduledIcon" class="text-xs" />
+                <span class="max-w-32 truncate text-xs tabular-nums">{{ scheduledLabel }}</span>
+            </template>
+            <Icon v-else name="send" class="text-sm" />
+        </Button>
+        <!-- allow(buttons): the caret is the send's own other half, one split press rather than a second step. -->
+        <Button
+            v-if="caretShown"
+            :ref="holdCaret"
+            tier="accent"
+            :tone="anyway ? `warning` : undefined"
+            class="composer-send composer-split-caret"
+            :class="{ 'composer-scheduled': scheduledLabel }"
+            :disabled="!reachable"
+            @click="laterOpen = !laterOpen"
+            v-tooltip.top="caretHint"
+            :aria-expanded="laterOpen"
+            :aria-haspopup="true"
+            :aria-label="t(`chat.sendLater.title`)"
+        >
+            <Icon name="chevron-down" class="text-2xs" />
+        </Button>
+    </div>
+</template>
