@@ -244,4 +244,6 @@
 // schema digests move.
 // 2.71.0 (2026-12-14) adds optional `extension` to `AgentSummarySchema` in `@intentic/sandbox-contract/schemas/agents`.
 // It identifies the workspace extension that opened a conversation and the job it named, if any.
-export const extensionApiVersion = "2.71.0";
+// 2.72.0 (2026-12-14) adds `drawsNatively` to `@intentic/sandbox-contract/models/agent-catalog`.
+// It reports whether a provider and harness can generate images with their own tool.
+export const extensionApiVersion = "2.72.0";
