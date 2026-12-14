@@ -17,9 +17,14 @@ import type { UsageStore } from "./usage-store.js";
 // from the comparisons before them (experiments.ts MAP_COMPARISON). Every earlier one also compared the map against none
 // and may stand in while the current one is early, except the compact-vs-full rows, whose arms were two maps.
 const OTHER_MAP_COMPARISONS: ReadonlySet<string | undefined> = new Set(["compact-vs-full"]);
+// A treated opening turn carries the size of the map it was sent (mapChars, stamped on every one since September). One
+// without it was sent no map, since the map came out empty, and it is no sample of either arm: shinobi-society's
+// wrapper-directory layout mapped to nothing until 2026-11-05, and its 61 empty "treated" openings against 43 held out
+// read "79% more listed directories" for a map no turn ever saw.
+const sentNoMap = (turn: UsageTurn): boolean => turn.mapArm === true && turn.turnIndex === 0 && turn.mapChars === undefined;
 const MAP_DESIGN: Design<UsageTurn> = {
     ...MECHANISMS.map,
-    arm: (turn) => turn.mapArm,
+    arm: (turn) => (sentNoMap(turn) ? undefined : turn.mapArm),
     cohort: (turn) => turn.mapCohort,
     comparable: (cohort) => !OTHER_MAP_COMPARISONS.has(cohort),
 };

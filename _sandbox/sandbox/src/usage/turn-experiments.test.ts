@@ -2,6 +2,7 @@ import type { UsageTurn } from "@intentic/sandbox-contract/schemas/providers/usa
 import { MIN_ARM_TURNS } from "@intentic/agent-context/arm-stats";
 import { GUIDANCE_ON_DEMAND_REVISION } from "../agent/run/decide/experiments.js";
 import { readTurnExperiments } from "./turn-experiments.js";
+import { opt } from "../opt.js";
 import type { UsageStore } from "./usage-store.js";
 
 const turn = (overrides: Partial<UsageTurn>): UsageTurn => ({
@@ -90,8 +91,11 @@ test("failed and cancelled turns are dropped from the population", async () => {
 
 /* ---- the project map, judged on the opening turn it was sent to ---- */
 
+// A treated opening turn carries the size of the map it was sent, as the ledger's rows do.
 const mapConversation = (id: string, arm: boolean, listings: readonly number[], over: Partial<UsageTurn> = {}): UsageTurn[] =>
-    listings.map((openingListings, index) => turn({ conversationId: id, mapArm: arm, turnIndex: index, at: index + 1, openingListings, ...over }));
+    listings.map((openingListings, index) =>
+        turn({ conversationId: id, mapArm: arm, turnIndex: index, at: index + 1, openingListings, ...opt("mapChars", arm && index === 0 ? 1200 : undefined), ...over }),
+    );
 
 // `onShare` of the treated conversations' opening turns list the root once and the rest list nothing; likewise `offShare`.
 const mapArms = (on: number, off: number, onShare: number, offShare: number, over: Partial<UsageTurn> = {}): UsageTurn[] => [
@@ -105,6 +109,13 @@ test("the map is judged on the share of opening turns that listed directories", 
     expect(map?.sampleUnit).toBe("opening turns");
     expect(map?.metrics[0]).toMatchObject({ on: { turns: 40, mean: 0.3 }, off: { turns: 40, mean: 0.6 } });
     expect(map?.metrics[0].deltaPct).toBeCloseTo(-50, 0);
+});
+
+// A map that came out empty was never sent: its "treated" openings saw what the held-out ones did and are no sample.
+test("a treated opening that was sent no map counts in neither arm", async () => {
+    const empty = Array.from({ length: 40 }, (_, index) => turn({ conversationId: `empty-${index}`, mapArm: true, turnIndex: 0, openingListings: 1 }));
+    const { map } = await readTurnExperiments(storeOf([...mapArms(40, 40, 0.3, 0.6), ...empty]), {});
+    expect(map?.metrics[0]).toMatchObject({ on: { turns: 40, mean: 0.3 }, off: { turns: 40, mean: 0.6 } });
 });
 
 // Three listings are one turn that listed, not three times the evidence.
