@@ -45,6 +45,7 @@ import { sandboxMovesDoors } from "./moves/sandboxMoves.handler";
 import { sessionsDoors } from "./board/sessions.handler";
 import { settingsDoors } from "./account/settings.handler";
 import { shareDoors } from "./extensions/share.handler";
+import { shareLinksDoors } from "./extensions/share-links.handler";
 import { sealDoors } from "./seal/seal.handler";
 import { systemDoors } from "./machine/system.handler";
 import { translatorDoors } from "./account/translator.handler";
@@ -114,6 +115,8 @@ export const procedures = {
     // The PC's cameras as the sandbox sees them, and the watching sessions keeping their frames (camera/camera.handler.ts).
     camera: cameraDoors,
     share: shareDoors,
+    // Shared as a link that opens while the sandbox is off, from a sealed copy the platform keeps (share-links.ts).
+    shareLinks: shareLinksDoors,
     // Private conversations: who reads whose, and the ways into one (seal/seal.handler.ts).
     seal: sealDoors,
     // Connections kept on the owner's computer for their other sandboxes, and taken from there (hub.handler.ts).
