@@ -4,6 +4,7 @@
 // translator's built-in catalog, not what each account may call: a row Google refuses is learned from the refusal
 // (gemini-catalog.ts `refused`), never predicted from Google's own metadata, whose ids differ from the translator's.
 import { EFFORT_TIERS } from "@intentic/sandbox-contract/models/agent-catalog";
+import { SMALLEST_TURN_WINDOW } from "@intentic/sandbox-contract/models/endpoints/window-rungs";
 import { humanizeModelId } from "@intentic/sandbox-contract/models/model-label";
 import { z } from "zod";
 import { getJson } from "../../agent/models/model-discovery.js";
@@ -22,6 +23,13 @@ export interface GeminiModel {
     // The reasoning tiers the translator takes for this model, in the shared vocabulary (EFFORT_TIERS); absent where it
     // publishes none, which offers no effort rather than a guessed one.
     readonly efforts?: string[];
+    // The tokens one request may carry, and one answer may take, as the translator publishes them (`inputTokenLimit`,
+    // `outputTokenLimit`); absent where it publishes none. OpenCode has no catalog row for this channel, and a model it
+    // is not told the window of runs as a 200k one, compacting at 170k: with ~90k of every request taken by the prompt and
+    // tool list, a 1M-window Gemini turn compacted every few steps and re-read what each summary dropped, for hours,
+    // until the account's allowance ran out (bucket-h64c, desert-5jyu, carpet-576n, 2026-11/12).
+    readonly contextWindow?: number;
+    readonly outputLimit?: number;
 }
 
 
@@ -54,23 +62,31 @@ const base = (translatorUrl: string): string => translatorUrl.replace(/\/$/, "")
 // Parse HTTP JSON before catalog membership is trusted. Optional display metadata can be discarded independently.
 const AdvertisedCatalog = z.object({ data: z.array(z.object({ id: z.string().min(1), owned_by: z.string().optional() })) });
 const PublishedCatalog = z.object({ models: z.array(z.unknown()) });
+// A token limit as Google's model list spells one; anything but a positive whole number reads as unpublished.
+const TokenLimit = z.number().int().positive().optional().catch(undefined);
 const PublishedModel = z.object({
     name: z.string(),
     displayName: z.string().optional().catch(undefined),
     supportedInputModalities: z.array(z.string().catch("")).optional().catch(undefined),
+    inputTokenLimit: TokenLimit,
+    outputTokenLimit: TokenLimit,
 });
 
-// Display names and input modalities keyed by id, from /v1beta/models (which lacks the channel but has both); the
-// catalog joins this with /v1/models's channel tag. Humanizing an id alone gets the name wrong (`gemini-pro-agent`
-// isn't "Gemini Pro Agent").
-const publishedModels = async (
-    translatorUrl: string,
-    token: string,
-    fetchImpl: typeof fetch,
-): Promise<Map<string, { label?: string; inputModalities?: readonly InputModality[] }>> => {
+// What /v1beta/models says of one model beyond its id.
+interface Published {
+    readonly label?: string;
+    readonly inputModalities?: readonly InputModality[];
+    readonly contextWindow?: number;
+    readonly outputLimit?: number;
+}
+
+// Display names, input modalities and token limits keyed by id, from /v1beta/models (which lacks the channel but has
+// all three); the catalog joins this with /v1/models's channel tag. Humanizing an id alone gets the name wrong
+// (`gemini-pro-agent` isn't "Gemini Pro Agent").
+const publishedModels = async (translatorUrl: string, token: string, fetchImpl: typeof fetch): Promise<Map<string, Published>> => {
     const json = await getJson<unknown>(`${base(translatorUrl)}/v1beta/models`, token, fetchImpl);
     const catalog = PublishedCatalog.safeParse(json);
-    const published = new Map<string, { label?: string; inputModalities?: readonly InputModality[] }>();
+    const published = new Map<string, Published>();
     for (const entry of catalog.success ? catalog.data.models : []) {
         const parsed = PublishedModel.safeParse(entry);
         if (!parsed.success) {
@@ -84,6 +100,8 @@ const publishedModels = async (
             ...(model.displayName !== undefined && model.displayName !== "" && model.displayName !== id ? { label: model.displayName } : {}),
             // An empty list means nothing usable was published, not that the model takes no input; left absent instead.
             ...(modalities.length > 0 ? { inputModalities: modalities } : {}),
+            ...opt("contextWindow", model.inputTokenLimit),
+            ...opt("outputLimit", model.outputTokenLimit),
         });
     }
     return published;
@@ -126,18 +144,26 @@ export const discoverGeminiModels = async (
         if (!parsed.success) {
             return undefined;
         }
-        return parsed.data.data
-            // The translator registers credential-pinned routes as `P/<model>` (e.g. `ic-{hash}/...`); exclude them.
-            .filter((model) => model.owned_by === CHANNEL && !model.id.includes("/") && isChatModel(model.id))
-            .map((model) => {
-                const tiers = effortsOf(scales.get(model.id));
-                return {
-                    id: model.id,
-                    label: published.get(model.id)?.label ?? humanizeModelId(model.id),
-                    inputModalities: published.get(model.id)?.inputModalities ?? ASSUMED_MODALITIES,
-                    ...opt("efforts", tiers),
-                };
-            });
+        return (
+            parsed.data.data
+                // The translator registers credential-pinned routes as `P/<model>` (e.g. `ic-{hash}/...`); exclude them.
+                .filter((model) => model.owned_by === CHANNEL && !model.id.includes("/") && isChatModel(model.id))
+                // A model whose published window cannot hold an agent turn (the channel's 16k tab-completion models) is
+                // no chat model: picked, every turn on it would overflow before the first step.
+                .filter((model) => (published.get(model.id)?.contextWindow ?? SMALLEST_TURN_WINDOW) >= SMALLEST_TURN_WINDOW)
+                .map((model) => {
+                    const tiers = effortsOf(scales.get(model.id));
+                    const facts = published.get(model.id);
+                    return {
+                        id: model.id,
+                        label: facts?.label ?? humanizeModelId(model.id),
+                        inputModalities: facts?.inputModalities ?? ASSUMED_MODALITIES,
+                        ...opt("efforts", tiers),
+                        ...opt("contextWindow", facts?.contextWindow),
+                        ...opt("outputLimit", facts?.outputLimit),
+                    };
+                })
+        );
     } finally {
         clearTimeout(timeout);
     }

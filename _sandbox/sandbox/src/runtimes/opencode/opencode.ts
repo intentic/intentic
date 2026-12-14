@@ -197,11 +197,13 @@ const readRoutes = async (routes: (() => Promise<readonly OpenCodeRouteEntry[]>)
     }
 };
 
-// Provider registration depends on membership, capabilities and reasoning tiers, not the discovery order or the
-// catalog's default.
+// Provider registration depends on membership, capabilities, reasoning tiers and token limits, not the discovery order or
+// the catalog's default.
 const geminiModelSignature = (models: GeminiModels): string =>
     JSON.stringify(
-        [...models].sort((a, b) => a.id.localeCompare(b.id)).map(({ id, inputModalities, efforts }) => [id, [...inputModalities].sort(), [...(efforts ?? [])]]),
+        [...models]
+            .sort((a, b) => a.id.localeCompare(b.id))
+            .map(({ id, inputModalities, efforts, contextWindow, outputLimit }) => [id, [...inputModalities].sort(), [...(efforts ?? [])], contextWindow ?? 0, outputLimit ?? 0]),
     );
 
 // What a failure sentence calls the backend: one opencode serve drives every provider, so a Gemini or hosted turn is the

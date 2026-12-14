@@ -19,10 +19,14 @@ import {
     noteExecution,
     noteInbox,
     noteOutside,
+    ownHandover,
+    RAPID_COMPACTION_STEPS,
     readBack,
     sendSteer,
     SETTLED,
     settling,
+    THRASH_RUN,
+    thrashHandover,
     type TurnAsk,
     turnProgress,
     turnQueue,
@@ -469,6 +473,87 @@ describe("a retry OpenCode scheduled", () => {
             type: "intentic.failed",
             frame: { kind: "error", code: "provider-outage", message: "No capacity" },
         });
+    });
+});
+
+describe("a session compacting over and over", () => {
+    const stepEnded = (sessionID = "s1"): EventOf<"session.step.ended"> => ({
+        id: "evt_step",
+        created: 1,
+        type: "session.step.ended",
+        durable: durable(sessionID, 7),
+        data: { sessionID, assistantMessageID: "m1", finish: "tool-calls", cost: 0, tokens: { input: 1, output: 1, reasoning: 0, cache: { read: 0, write: 0 } } },
+    });
+    const compacted = (reason: "auto" | "manual" = "auto", sessionID = "s1"): EventOf<"session.compaction.ended"> => ({
+        id: "evt_compacted",
+        created: 2,
+        type: "session.compaction.ended",
+        durable: durable(sessionID, 8),
+        data: { sessionID, reason, text: "summary" },
+    });
+    // Reads one session's events in order, answering what each ended the turn with.
+    const read = (progress: ReturnType<typeof turnProgress>, events: readonly OpenCodeEvent[]) => {
+        const clock = turnWatchdog(TIMEOUTS);
+        return events.map((event) => ownHandover(progress, event, "s1", clock));
+    };
+    const steps = (count: number): OpenCodeEvent[] => Array.from({ length: count }, () => stepEnded());
+
+    // bucket-h64c, 2026-12-14: 11, 5, 3 and 4 steps between its first compactions, then on like that for 22 of them.
+    test("is stopped at the third compaction in a row that came within a few steps of the one before", () => {
+        const progress = turnProgress();
+        const ended = read(progress, [
+            ...steps(11),
+            compacted(),
+            ...steps(5),
+            compacted(),
+            ...steps(3),
+            compacted(),
+            ...steps(RAPID_COMPACTION_STEPS - 1),
+            compacted(),
+        ]);
+
+        expect(ended.slice(0, -1).every((handed) => handed === undefined)).toBe(true);
+        expect(ended.at(-1)).toEqual(thrashHandover());
+        expect(ended.at(-1)?.frame).toMatchObject({ kind: "error", code: "context-overflow", own: true });
+        expect(progress.compaction.rapid).toBe(THRASH_RUN);
+    });
+
+    test("goes on while compactions are far apart, and a long stretch between two starts the count again", () => {
+        const progress = turnProgress();
+        const rapid = [...steps(2), compacted()];
+        const ended = read(progress, [
+            compacted(),
+            ...rapid,
+            ...rapid,
+            // Room enough between these two: the run so far is forgotten.
+            ...steps(RAPID_COMPACTION_STEPS),
+            compacted(),
+            ...rapid,
+            ...rapid,
+        ]);
+
+        expect(ended.every((handed) => handed === undefined)).toBe(true);
+        expect(progress.compaction.rapid).toBe(THRASH_RUN - 1);
+    });
+
+    test("never counts a turn's first compaction, a person's own, or another session's events", () => {
+        const progress = turnProgress();
+        const ended = read(progress, [
+            // The session may come into the turn nearly full: its first compaction is not measured against anything.
+            compacted(),
+            compacted("manual"),
+            compacted("manual"),
+            compacted("manual"),
+            // Another session's steps and compactions are its own.
+            stepEnded("s2"),
+            compacted("auto", "s2"),
+            compacted("auto", "s2"),
+            compacted("auto", "s2"),
+            compacted("auto", "s2"),
+        ]);
+
+        expect(ended.every((handed) => handed === undefined)).toBe(true);
+        expect(progress.compaction).toEqual({ steps: 0, seen: true, rapid: 0 });
     });
 });
 

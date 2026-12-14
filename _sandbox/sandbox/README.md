@@ -1265,14 +1265,20 @@ flowchart LR
   blank (`opencode-config.ts`). Failures are coded from OpenCode's own failure types, and a provider retry the turn
   would not outlive, or would wait minutes for, is handed to the daemon's hold and resume (`opencode-failures.ts`).
   A foreground command holds the silence limit while it runs, and a shell left in the background is waited on for 10
-  minutes at most (`opencode-turn.ts`). Grok's
+  minutes at most (`opencode-turn.ts`). OpenCode compacts as often as the context fills, with no breaker of its own:
+  three compactions in a row each within 8 model steps of the one before end the turn coded `context-overflow`, as the
+  Claude CLI's own breaker is (`opencode-turn.ts` `noteCompaction`). _(2026-12-14)_ Gemini sessions compacted every
+  few steps for 10 minutes to 15 hours without a word or an edit, until the account's weekly allowance ran out. Grok's
   sign-in lives in OpenCode's database, read from disk so asking whether Grok is connected never boots the server
   (`opencode-credentials.ts`). The engine store refuses an OpenCode 1 copy an older daemon installed, and the blessed
   list carries OpenCode 2 under `opencode-v2`, so daemons still on OpenCode 1 never read a 2.x number
   (`engines/engine-descriptors.ts`).
 - OpenCode fixes its provider config at spawn, so a Google turn compares the translator's catalog (ids, input
-  modalities and reasoning tiers) with what the running server registered, and restarts the server onto the new list only when it is idle
-  (`runtimes/opencode/opencode.ts`). A turn holds the server from setup through cleanup, helpers and Grok sign-in
+  modalities, reasoning tiers and token limits) with what the running server registered, and restarts the server onto the new list only when it is idle
+  (`runtimes/opencode/opencode.ts`). Each Google model is declared with the window and answer size the translator
+  publishes (`inputTokenLimit`, `outputTokenLimit`): OpenCode has no catalog row for this provider, and a model declared
+  without a window runs as a 200k one, compacting at 170k. A model whose published window cannot hold an agent turn
+  (the channel's 16k tab-completion models) is left off the catalog (`runtimes/gemini/gemini-models.ts`). A turn holds the server from setup through cleanup, helpers and Grok sign-in
   included; while it is busy, registered models keep working and a newly listed one asks for a retry. Grok turns
   never read Google's catalog. A failed, empty or stalled read keeps the working registration. The providers OpenCode
   hosts from a route (a ChatGPT plan, Kimi, each Z.ai key, each model endpoint) are written into the same config and

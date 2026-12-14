@@ -146,6 +146,27 @@ test("the Google provider declares each model's published modalities, so a scree
     });
 });
 
+// Left out, OpenCode takes a model for a 200k window and compacts at 170k: a 1M-window Gemini session, ~90k of it prompt
+// and tool list, compacted every few steps (bucket-h64c, 2026-12-14). Only what was published is said; OpenCode merges a
+// half-declared limit over its own default.
+test("the Google provider declares each model's published window and answer size, and nothing where none was published", () => {
+    const config = geminiProviderConfig({ baseUrl: "http://127.0.0.1:8789", token: "local", models: async () => [] }, [
+        { id: "gemini-4-hydrogen-high", inputModalities: ["text"], contextWindow: 1_048_576, outputLimit: 262_144 },
+        { id: "gemini-3-flash", inputModalities: ["text"], contextWindow: 1_048_576 },
+        { id: "kimi-k3", inputModalities: ["text"] },
+    ]);
+
+    expect(config[OPENCODE_GEMINI_PROVIDER]?.models).toStrictEqual({
+        "gemini-4-hydrogen-high": {
+            name: "gemini-4-hydrogen-high",
+            capabilities: { tools: true, input: ["text"], output: ["text"] },
+            limit: { context: 1_048_576, output: 262_144 },
+        },
+        "gemini-3-flash": { name: "gemini-3-flash", capabilities: { tools: true, input: ["text"], output: ["text"] }, limit: { context: 1_048_576 } },
+        "kimi-k3": { name: "kimi-k3", capabilities: { tools: true, input: ["text"], output: ["text"] } },
+    });
+});
+
 // A catalog read that failed must cost Google its provider, not Grok its runtime: one opencode serve is both.
 test("no Google models means no Google provider at all, rather than one registered serving nothing", () => {
     expect(geminiProviderConfig({ baseUrl: "http://127.0.0.1:8789", token: "local", models: async () => [] }, [])).toStrictEqual({});

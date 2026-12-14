@@ -769,6 +769,20 @@ describe("acquisitions", () => {
         lease.release();
     });
 
+    // A server booted before the translator's windows were read runs every Google model as a 200k one until it restarts.
+    test("a window-only catalog change restarts an idle server with the model's published window", async () => {
+        const fake = googleRuntime();
+        const previous = await fake.service.client();
+        fake.models.mockResolvedValue([{ ...OLD_MODEL, contextWindow: 1_048_576, outputLimit: 262_144 }]);
+
+        const lease = await fake.service.acquire(OLD_SELECTION);
+
+        expect(lease.client).not.toBe(previous);
+        expect(fake.spawnServer).toHaveBeenCalledTimes(2);
+        expect(registeredGoogleModels(fake.at(1))?.[OLD_MODEL.id]).toMatchObject({ limit: { context: 1_048_576, output: 262_144 } });
+        lease.release();
+    });
+
     test("an identical catalog, or the same one reordered, reuses the server", async () => {
         const fake = googleRuntime();
         fake.models.mockResolvedValue([OLD_MODEL, NEW_MODEL]);

@@ -10,6 +10,7 @@ import type { EventOf } from "./opencode-frames.js";
 import { sessionOf } from "./opencode-frames.js";
 import { retryHandover } from "./opencode-failures.js";
 import { outsideSourceOf } from "../../guard/outside-results.js";
+import { contextOverflowFrame } from "../../agent/run/frames/error-frames.js";
 
 // The parts of reading one OpenCode turn that are about waiting rather than about frames: what the turn's queue holds,
 // how long its silence may last while a shell runs or a background one is left, the steers it sends, the forms it asks
@@ -171,6 +172,10 @@ export interface TurnProgress {
     // after a reopened stream starts after, and skips.
     readonly heard: Set<string>;
     readonly seq: Map<string, number>;
+    // What the compaction breaker reads (noteCompaction): the model steps the turn's own session took since its last
+    // compaction in this turn, whether it has compacted in this turn yet, and how many compactions in a row came within
+    // RAPID_COMPACTION_STEPS of the one before.
+    readonly compaction: { steps: number; seen: boolean; rapid: number };
 }
 
 export const turnProgress = (): TurnProgress => ({
@@ -188,6 +193,7 @@ export const turnProgress = (): TurnProgress => ({
     outside: new Map(),
     heard: new Set(),
     seq: new Map(),
+    compaction: { steps: 0, seen: false, rapid: 0 },
 });
 
 const EXECUTION_ENDS: ReadonlySet<string> = new Set(["session.execution.succeeded", "session.execution.failed", "session.execution.interrupted"]);
@@ -366,10 +372,72 @@ export const answerForm = (reading: TurnReading, progress: TurnProgress, form: O
     })();
 };
 
+/* A SESSION THAT COMPACTS AGAIN BEFORE IT CAN DO ANYTHING IS STOPPED. OpenCode compacts a session as its context nears
+   the model's window and carries on, with no limit on how often: the Claude CLI stops a session whose window refills
+   right after each compaction ("Autocompact is thrashing"), OpenCode 2.5.1 has nothing of the kind. Where the room a
+   compaction frees is small (a window OpenCode was not told and took for 200k, under ~90k of prompt and tool list),
+   every compaction drops what the last few steps read, the model reads it again, and the session compacts again: on
+   Gemini that ran for 10 minutes (bucket-h64c), 6 hours (carpet-576n) and 15 hours (desert-5jyu), 22 to 69 compactions
+   each, without one word or edit, until the account's weekly allowance ran out. Healthy sessions took 43 to 71 steps
+   between compactions; these took 2 to 14. So a compaction within RAPID_COMPACTION_STEPS of the turn's previous one is
+   rapid, and THRASH_RUN rapid ones in a row end the turn, coded as the window it ran out of (context-overflow), as the
+   Claude CLI's breaker is: the daemon tries it once in a fresh session, then leaves it to a person. The first
+   compaction of a turn is never rapid, since the session may have come into the turn nearly full. */
+export const RAPID_COMPACTION_STEPS = 8;
+export const THRASH_RUN = 3;
+
+/** Counts the own session's steps and compactions; true once its compactions are thrashing. */
+const noteCompaction = (progress: TurnProgress, event: OpenCodeEvent, own: string): boolean => {
+    if (sessionOf(event) !== own) {
+        return false;
+    }
+    const counts = progress.compaction;
+    if (event.type === "session.step.ended") {
+        counts.steps += 1;
+        return false;
+    }
+    if (event.type !== "session.compaction.ended") {
+        return false;
+    }
+    // A person's own compaction says nothing of the room the session has; the count starts again from it.
+    const rapid = event.data.reason === "auto" && counts.seen && counts.steps < RAPID_COMPACTION_STEPS;
+    counts.rapid = rapid ? counts.rapid + 1 : 0;
+    counts.steps = 0;
+    counts.seen = true;
+    return counts.rapid >= THRASH_RUN;
+};
+
+/** The failure a thrashing session's turn ends with, handed to the daemon as a scheduled retry's is. */
+export const thrashHandover = (): HandedOver => ({
+    type: "intentic.failed",
+    frame: {
+        ...contextOverflowFrame(
+            `The session's context kept filling up: it was compacted ${String(THRASH_RUN)} times in a row within ${String(RAPID_COMPACTION_STEPS)} model steps of the compaction before, each time going back to read again what the summary had dropped. The turn was stopped there rather than spend the allowance on the same steps.`,
+        ),
+        own: true,
+    },
+});
+
 /** The failure a scheduled retry is handed to the daemon as, or undefined to let OpenCode wait it out. */
 export const handover = (event: EventOf<"session.retry.scheduled">, clock: TurnWatchdog): HandedOver | undefined => {
     const frame = retryHandover(event.data, clock.capRemaining());
     return frame === undefined ? undefined : { type: "intentic.failed", frame };
+};
+
+/**
+ * What one of the turn's own session's events ends the turn with, before it is read for frames: a retry handed to the
+ * daemon, or compactions thrashing. A retry OpenCode waits out moves the silence clock past its next attempt, still
+ * bounded by the hard turn cap.
+ */
+export const ownHandover = (progress: TurnProgress, event: OpenCodeEvent, own: string, clock: TurnWatchdog): HandedOver | undefined => {
+    if (event.type === "session.retry.scheduled") {
+        const handed = handover(event, clock);
+        if (handed === undefined) {
+            clock.extendPast(event.data.at);
+        }
+        return handed;
+    }
+    return noteCompaction(progress, event, own) ? thrashHandover() : undefined;
 };
 
 /**

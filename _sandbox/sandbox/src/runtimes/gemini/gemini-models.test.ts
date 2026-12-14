@@ -8,7 +8,8 @@ const jsonResponse = (body: unknown, status = 200): Response => new Response(JSO
 // (Gemini's own display names and modalities).
 const translator = (
     models: { id: string; owned_by: string }[],
-    published: { name: string; displayName?: string; supportedInputModalities?: string[] }[] = [],
+    // Token limits as Google spells them, malformed ones included, which discovery must drop.
+    published: { name: string; displayName?: string; supportedInputModalities?: string[]; inputTokenLimit?: unknown; outputTokenLimit?: unknown }[] = [],
 ) =>
     Object.assign(
         async (url: Parameters<typeof fetch>[0], init?: Parameters<typeof fetch>[1]) => {
@@ -226,4 +227,42 @@ test("a thinking scale that cannot be read costs the efforts, never the catalog"
 
     expect(models?.map((model) => model.id)).toEqual(["gemini-pro-agent"]);
     expect(models?.[0]?.efforts).toBeUndefined();
+});
+
+// OpenCode takes a model it is not told the window of for a 200k one, and compacted 1M-window Gemini sessions at 170k
+// every few steps (bucket-h64c, 2026-12-14): the window the translator publishes is carried to it, a malformed one dropped.
+test("carries each model's published token limits, and none where nothing usable is published", async () => {
+    const fake = translator(
+        [
+            { id: "gemini-4-hydrogen-high", owned_by: "antigravity" },
+            { id: "gemini-3-flash", owned_by: "antigravity" },
+            { id: "kimi-k3", owned_by: "antigravity" },
+        ],
+        [
+            { name: "models/gemini-4-hydrogen-high", inputTokenLimit: 1_048_576, outputTokenLimit: 262_144 },
+            { name: "models/gemini-3-flash", inputTokenLimit: "lots", outputTokenLimit: -1 },
+        ],
+    );
+
+    expect((await discoverGeminiModels("http://127.0.0.1:8788", "local-bearer", fake))?.map(({ id, contextWindow, outputLimit }) => [id, contextWindow, outputLimit])).toEqual([
+        ["gemini-4-hydrogen-high", 1_048_576, 262_144],
+        ["gemini-3-flash", undefined, undefined],
+        ["kimi-k3", undefined, undefined],
+    ]);
+});
+
+// The channel vends its 16k tab-completion models beside its chat models; an agent turn's opening prompt alone is larger.
+test("drops a model whose published window cannot hold an agent turn", async () => {
+    const fake = translator(
+        [
+            { id: "tab_flash_lite_preview", owned_by: "antigravity" },
+            { id: "gemini-nano-banana-3", owned_by: "antigravity" },
+        ],
+        [
+            { name: "models/tab_flash_lite_preview", inputTokenLimit: 16_384, outputTokenLimit: 4_096 },
+            { name: "models/gemini-nano-banana-3", inputTokenLimit: 131_072, outputTokenLimit: 65_536 },
+        ],
+    );
+
+    expect((await discoverGeminiModels("http://127.0.0.1:8788", "local-bearer", fake))?.map((model) => model.id)).toEqual(["gemini-nano-banana-3"]);
 });

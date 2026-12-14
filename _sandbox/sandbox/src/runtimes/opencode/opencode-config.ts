@@ -85,6 +85,9 @@ export interface GeminiModelRow {
     readonly inputModalities: readonly InputModality[];
     // The shared tiers (EFFORT_TIERS) the translator takes as this model's `reasoning_effort`; absent or empty, none.
     readonly efforts?: readonly string[];
+    // The tokens one request may carry and one answer may take, as the translator publishes them; absent, unknown.
+    readonly contextWindow?: number;
+    readonly outputLimit?: number;
 }
 
 type ProviderConfigs = NonNullable<OpenCodeConfig["providers"]>;
@@ -102,9 +105,18 @@ export const GEMINI_CHUNK_TIMEOUT_MS = 100_000;
 const effortVariants = (efforts: readonly string[] | undefined): ModelVariants | undefined =>
     efforts === undefined || efforts.length === 0 ? undefined : efforts.map((tier) => ({ id: tier, body: { reasoning_effort: tier } }));
 
+// A model's token limits as OpenCode reads them, where the translator published any. Left out, OpenCode takes the model
+// for a 200k window with 32k answers (2.5.1 `Model.Info.default`) and compacts at 170k, whatever the model serves; a
+// half declared is merged over that default by OpenCode, so each is said only where it is known.
+const limitOf = (model: GeminiModelRow): { context?: number; output?: number } | undefined =>
+    model.contextWindow === undefined && model.outputLimit === undefined
+        ? undefined
+        : { ...opt("context", model.contextWindow), ...opt("output", model.outputLimit) };
+
 // Declares Gemini as an OpenAI-compatible endpoint. OpenCode has no catalog row for it, so a capability left out reads
-// as absent: no tools, and an image stripped from the request. Modalities come off the translator's own published list;
-// output is always text since image generators are filtered upstream (isChatModel). No models means no provider.
+// as absent: no tools, and an image stripped from the request; a window left out reads as 200k. Modalities and limits
+// come off the translator's own published list; output is always text since image generators are filtered upstream
+// (isChatModel). No models means no provider.
 export const geminiProviderConfig = (gemini: OpenCodeGeminiConfig | undefined, models: readonly GeminiModelRow[]): ProviderConfigs =>
     gemini === undefined || models.length === 0
         ? {}
@@ -125,6 +137,7 @@ export const geminiProviderConfig = (gemini: OpenCodeGeminiConfig | undefined, m
                               name: model.id,
                               capabilities: { tools: true, input: [...model.inputModalities], output: ["text"] },
                               ...opt("variants", effortVariants(model.efforts)),
+                              ...opt("limit", limitOf(model)),
                           },
                       ]),
                   ),

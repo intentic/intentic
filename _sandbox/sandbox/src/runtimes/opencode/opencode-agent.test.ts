@@ -31,7 +31,7 @@ import { memoryFleet } from "../../conversations/registry/agents-registry.testin
 import { createTurnRelay } from "../daemon-tools/turn-relay.js";
 import { createTurnTaint } from "../../guard/turn-taint.js";
 import { HANDED_BACK, stoppedNote, stoppedNotice } from "./shell/opencode-leftovers.js";
-import { BACKGROUND_WAIT_MS, FOLLOW_UP_MS } from "./opencode-turn.js";
+import { BACKGROUND_WAIT_MS, FOLLOW_UP_MS, thrashHandover } from "./opencode-turn.js";
 import type { ShellRoute } from "./shell/opencode-shell.js";
 
 // The OpenCode 2 turn: the adapter's events-to-frames mapping over a faked runner, and the runner's session setup, event
@@ -1472,6 +1472,26 @@ test("a retry's announced next attempt pushes the inactivity deadline past it", 
     expect((await events).at(-1)).toEqual(
         timedOut("Grok turn on the OpenCode loop timed out: nothing arrived for 1m 1s, past the 1s silence limit, 1m 1s into the turn."),
     );
+});
+
+// bucket-h64c, 2026-12-14: a Gemini session compacted 22 times in 10 minutes, a few steps apart, re-reading the same
+// files, until its account's allowance ran out. The breaker interrupts it and ends the turn on why; nothing after is read.
+test("a session compacting again within a few steps, three times in a row, is interrupted and the turn ends out of room", async () => {
+    const compacted = (): EventOf<"session.compaction.ended"> => ({
+        ...stamp(),
+        type: "session.compaction.ended",
+        durable: durable("s1", 1),
+        data: { sessionID: "s1", reason: "auto", text: "summary" },
+    });
+    const cycle = (steps: number): OpenCodeEvent[] => [...Array.from({ length: steps }, () => stepEnded("s1", { input: 90_000, output: 10, cost: 0 })), compacted()];
+    const fake = fakeOpenCode({ replies: [[started("s1"), ...cycle(11), ...cycle(5), ...cycle(3), ...cycle(4), textDelta("s1", "Never read.")]] });
+
+    const events = await drain(createOpenCodeRunner(fake.openCode)(runnerTurn));
+
+    expect(events.at(-1)).toEqual(thrashHandover());
+    expect(events.filter((event) => event.type === "session.compaction.ended")).toHaveLength(4);
+    expect(events.some((event) => event.type === "session.text.delta")).toBe(false);
+    expect(fake.calls.interrupt).toEqual([{ sessionID: "s1" }]);
 });
 
 // The detached permission watcher answers asks, but the card it raises is this turn's: it goes out on the turn's own

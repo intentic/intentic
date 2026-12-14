@@ -41,7 +41,6 @@ import {
     backgroundWaitOver,
     type DaemonItem,
     FOLLOW_UP_MS,
-    handover,
     type HandedOver,
     heardBefore,
     isDaemonItem,
@@ -50,6 +49,7 @@ import {
     noteExecution,
     noteOutside,
     noteInbox,
+    ownHandover,
     type RaisedFrame,
     readBack,
     sendSteer,
@@ -405,16 +405,13 @@ async function* ownEvent(
         return undefined;
     }
     if (session === sessionId) {
-        if (item.type === "session.retry.scheduled") {
-            const handed = handover(item, clock);
-            if (handed !== undefined) {
-                await interrupt(reading.client, sessionId);
-                yield item;
-                yield handed;
-                return "ended";
-            }
-            // Move inactivity past a retry's next attempt, still bounded by the hard turn cap.
-            clock.extendPast(item.data.at);
+        const handed = ownHandover(progress, item, sessionId, clock);
+        if (handed !== undefined) {
+            await interrupt(reading.client, sessionId);
+            // The event is filed as every one is (a retry, a compaction), then the turn ends on why it was stopped.
+            yield item;
+            yield handed;
+            return "ended";
         }
         if ((await ownEnding(consumed, item, label)) === "healed") {
             return undefined;

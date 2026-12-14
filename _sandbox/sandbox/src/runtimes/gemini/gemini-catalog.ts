@@ -17,8 +17,13 @@ export interface GeminiCatalog {
 
 const MODELS_TTL_MS = 60_000;
 
-// A row stored before efforts were read has none, which is a row with no effort choice, not a damaged one.
-const StoredEffortsSchema = z.object({ efforts: z.array(z.string()).optional() });
+// A row stored before efforts or token limits were read has none, which is a row with no effort choice and an unknown
+// window, not a damaged one; the next discovery adds them.
+const StoredFactsSchema = z.object({
+    efforts: z.array(z.string()).optional(),
+    contextWindow: z.number().int().positive().optional(),
+    outputLimit: z.number().int().positive().optional(),
+});
 
 const isGeminiModel = (entry: unknown): entry is GeminiModel => {
     const model = entry as { id?: unknown; label?: unknown; inputModalities?: unknown };
@@ -27,7 +32,7 @@ const isGeminiModel = (entry: unknown): entry is GeminiModel => {
         typeof model.label === "string" &&
         Array.isArray(model.inputModalities) &&
         model.inputModalities.every((modality) => typeof modality === "string") &&
-        StoredEffortsSchema.safeParse(entry).success
+        StoredFactsSchema.safeParse(entry).success
     );
 };
 
