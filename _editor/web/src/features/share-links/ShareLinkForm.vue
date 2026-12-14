@@ -1,6 +1,12 @@
-<!-- The Share dialog's answers: the title, a conversation's depth, who can open it, until when, and whether its owner hears
-     when it is opened. One form for a new link and for a link already made, which differ only in what an empty password
-     field and an unpicked expiry mean (keep what the link has). -->
+<!-- The Share panel's answers: a conversation's depth, who can open it, until when, and whether its owner hears when it is
+     opened (the title is the panel's head, ShareLinkDialog.vue). One form for a new link and for a link already made, which
+     differ only in what an empty password field and an unpicked expiry mean (keep what the link has).
+     LAID OUT FOR A NARROW PANEL, ONE ANSWER A LINE (2026-12-14). Three access answers side by side in a 33rem dialog left
+     each about 110px: every title broke over two lines, the notes over three, the glyphs floated beside them, and the
+     owner called it cluttered. So the answers stand one under another and never go across, each a glyph and a title that
+     says it all; the one thing an answer asks for (a password, the addresses) opens under the rows, in line with their
+     titles; how long it lasts and the email are each a label and its control on one line, and a line under one only
+     says what is true now. -->
 <script setup lang="ts">
 import type { ShareLink, ShareLinkExpiry } from "@intentic/sandbox-contract/schemas/share-link";
 import { ChoiceRows, type ChoiceRow, formatDayMonth, Icon, SegmentedControl, ui } from "@intentic/ui";
@@ -9,7 +15,7 @@ import ToggleSwitch from "primevue/toggleswitch";
 import { computed, ref, useId } from "vue";
 import type { ShareDetail } from "@intentic/sandbox-contract/schemas/share";
 import { ACCESS_GLYPH } from "../../models/share-links/shareLinkWords";
-import { type DraftProblem, EXPIRIES, PASSWORD_MIN, type ShareAccessKind, type ShareDraft, TITLE_MAX } from "../../models/share-links/shareLinkDraft";
+import { type DraftProblem, EXPIRIES, PASSWORD_MIN, type ShareAccessKind, type ShareDraft } from "../../models/share-links/shareLinkDraft";
 import EmailChipsField from "./EmailChipsField.vue";
 
 const t = useT();
@@ -26,7 +32,7 @@ const {
     editing?: ShareLink | undefined;
     /** The field holding the press back, once the reader has pressed. */
     problem?: DraftProblem | undefined;
-    /** Only the title and the depth: the page a conversation falls back to has no access to choose. */
+    /** Only the depth: the page a conversation falls back to has no access to choose. */
     accessOnly?: boolean;
 }>();
 const draft = defineModel<ShareDraft>({ required: true });
@@ -35,17 +41,18 @@ const set = <K extends keyof ShareDraft>(key: K, value: ShareDraft[K]): void => 
     draft.value = { ...draft.value, [key]: value };
 };
 
-const ids = { access: useId(), expiry: useId(), notify: useId() };
+const ids = { detail: useId(), access: useId(), expiry: useId(), notify: useId() };
 
 const DETAILS = computed((): ChoiceRow<ShareDetail>[] => [
     { value: `messages`, title: t(`shareLinks.shareLinkForm.messagesOnly`), note: t(`shareLinks.shareLinkForm.messagesOnlyNote`) },
     { value: `everything`, title: t(`shareLinks.shareLinkForm.everything`), note: t(`shareLinks.shareLinkForm.everythingNote`) },
 ]);
 
+// No line under these: each title says what it means, and what an invite asks of its readers is said under its field.
 const ACCESS = computed((): ChoiceRow<ShareAccessKind>[] => [
-    { value: `link`, title: t(`shareLinks.words.accessLink`), note: t(`shareLinks.shareLinkForm.accessLinkNote`) },
-    { value: `password`, title: t(`shareLinks.words.accessPassword`), note: t(`shareLinks.shareLinkForm.accessPasswordNote`) },
-    { value: `invite`, title: t(`shareLinks.words.accessInvite`), note: t(`shareLinks.shareLinkForm.accessInviteNote`) },
+    { value: `link`, title: t(`shareLinks.words.accessLink`) },
+    { value: `password`, title: t(`shareLinks.words.accessPassword`) },
+    { value: `invite`, title: t(`shareLinks.words.accessInvite`) },
 ]);
 
 const EXPIRY_OPTIONS = computed(() =>
@@ -56,7 +63,7 @@ const EXPIRY_OPTIONS = computed(() =>
 const expiryPicked = computed((): ShareLinkExpiry | `` => draft.value.expiry ?? ``);
 const pickExpiry = (value: ShareLinkExpiry | ``): void => set(`expiry`, value === `` ? undefined : value);
 
-// What the link being changed has now, beside the question, so an unpicked expiry reads as "keep this".
+// What the link being changed has now, under the label, so an unpicked expiry reads as "keep this".
 const expiresNow = computed(() => {
     if (editing === undefined) {
         return undefined;
@@ -72,24 +79,13 @@ const showPassword = ref(false);
 
 <template>
     <div class="flex flex-col gap-5">
-        <label class="ui-field">
-            <span class="ui-field-label">{{ t(`shareLinks.shareLinkForm.title`) }}</span>
-            <input
-                :value="draft.title"
-                :maxlength="TITLE_MAX"
-                :class="ui.input()"
-                :aria-invalid="problem === `title` || undefined"
-                @input="set(`title`, ($event.target as HTMLInputElement).value)"
-            />
-        </label>
-
         <div v-if="conversation" class="flex flex-col gap-1.5">
-            <span :id="`${ids.access}-detail`" class="text-sm font-medium text-content">{{ t(`shareLinks.shareLinkForm.whatToInclude`) }}</span>
+            <span :id="ids.detail" class="text-sm font-medium text-content">{{ t(`shareLinks.shareLinkForm.whatToInclude`) }}</span>
             <ChoiceRows
                 :model-value="draft.detail"
                 :options="DETAILS"
-                :labelled-by="`${ids.access}-detail`"
-                across="sm"
+                :labelled-by="ids.detail"
+                across="never"
                 @update:model-value="$event !== undefined && set(`detail`, $event)"
             />
         </div>
@@ -102,15 +98,16 @@ const showPassword = ref(false);
                     :model-value="draft.access"
                     :options="ACCESS"
                     :labelled-by="ids.access"
+                    across="never"
                     @update:model-value="$event !== undefined && set(`access`, $event)"
                 >
                     <template #lead="{ option, on }">
-                        <Icon :name="ACCESS_GLYPH[option.value]" class="text-base" :class="on ? `text-accent` : `text-subtle`" />
+                        <Icon :name="ACCESS_GLYPH[option.value]" class="w-4 text-base" :class="on ? `text-accent` : `text-subtle`" />
                     </template>
                 </ChoiceRows>
 
-                <label v-if="draft.access === `password`" class="ui-field mt-1">
-                    <span class="ui-field-label">{{ t(`shareLinks.shareLinkForm.password`) }}</span>
+                <!-- In line with the titles above (the glyph's 16px and the row's 12px gap), so it reads as the answer's own. -->
+                <div v-if="draft.access === `password`" class="mt-1 flex flex-col gap-1.5 pl-7">
                     <span class="relative flex">
                         <input
                             :value="draft.password"
@@ -118,7 +115,10 @@ const showPassword = ref(false);
                             autocomplete="new-password"
                             spellcheck="false"
                             :class="ui.input({}, `w-full pr-9`)"
-                            :placeholder="keepsPassword ? t(`shareLinks.shareLinkForm.keepPassword`) : t(`shareLinks.shareLinkForm.atLeast`, { n: PASSWORD_MIN })"
+                            :aria-label="t(`shareLinks.shareLinkForm.password`)"
+                            :placeholder="
+                                keepsPassword ? t(`shareLinks.shareLinkForm.keepPassword`) : t(`shareLinks.shareLinkForm.passwordAtLeast`, { n: PASSWORD_MIN })
+                            "
                             :aria-invalid="problem === `password` || undefined"
                             @input="set(`password`, ($event.target as HTMLInputElement).value)"
                         />
@@ -133,43 +133,45 @@ const showPassword = ref(false);
                             <Icon :name="showPassword ? `eye-slash` : `eye`" class="text-xs" />
                         </button>
                     </span>
-                    <span v-if="problem === `password`" class="ui-field-hint text-danger">{{
-                        t(`shareLinks.shareLinkForm.atLeast`, { n: PASSWORD_MIN })
-                    }}</span>
-                </label>
+                    <span v-if="problem === `password`" class="ui-field-error">{{ t(`shareLinks.shareLinkForm.atLeast`, { n: PASSWORD_MIN }) }}</span>
+                </div>
 
-                <div v-else-if="draft.access === `invite`" class="mt-1 flex flex-col gap-1">
+                <div v-else-if="draft.access === `invite`" class="mt-1 flex flex-col gap-1.5 pl-7">
                     <EmailChipsField
                         :model-value="draft.emails"
                         :label="t(`shareLinks.shareLinkForm.invite`)"
                         :invalid="problem === `emails` || problem === `bad-email`"
                         @update:model-value="set(`emails`, $event)"
                     />
-                    <span v-if="problem === `emails`" class="ui-field-hint text-danger">{{ t(`shareLinks.shareLinkForm.addAnAddress`) }}</span>
-                    <span v-else-if="problem === `bad-email`" class="ui-field-hint text-danger">{{ t(`shareLinks.shareLinkForm.notAnAddress`) }}</span>
+                    <span v-if="problem === `emails`" class="ui-field-error">{{ t(`shareLinks.shareLinkForm.addAnAddress`) }}</span>
+                    <span v-else-if="problem === `bad-email`" class="ui-field-error">{{ t(`shareLinks.shareLinkForm.notAnAddress`) }}</span>
+                    <span v-else class="text-xs text-subtle">{{ t(`shareLinks.shareLinkForm.accessInviteNote`) }}</span>
                 </div>
             </div>
 
-            <div class="flex flex-col gap-1.5">
-                <span class="flex items-baseline gap-2">
-                    <span :id="ids.expiry" class="text-sm font-medium text-content">{{ t(`shareLinks.shareLinkForm.linkExpires`) }}</span>
-                    <span v-if="expiresNow" class="text-xs text-subtle">{{ expiresNow }}</span>
-                </span>
-                <SegmentedControl
-                    :model-value="expiryPicked"
-                    :options="EXPIRY_OPTIONS"
-                    :aria-labelledby="ids.expiry"
-                    @update:model-value="pickExpiry"
-                />
-            </div>
+            <div class="flex flex-col gap-3">
+                <div class="flex flex-wrap items-center justify-between gap-x-4 gap-y-1.5">
+                    <span class="flex min-w-0 flex-col">
+                        <span :id="ids.expiry" class="text-sm text-content">{{ t(`shareLinks.shareLinkForm.expires`) }}</span>
+                        <span v-if="expiresNow" class="text-xs text-subtle">{{ expiresNow }}</span>
+                    </span>
+                    <SegmentedControl
+                        :model-value="expiryPicked"
+                        :options="EXPIRY_OPTIONS"
+                        :aria-labelledby="ids.expiry"
+                        @update:model-value="pickExpiry"
+                    />
+                </div>
 
-            <label :for="ids.notify" class="flex cursor-pointer items-start justify-between gap-4">
-                <span class="flex min-w-0 flex-col gap-0.5">
-                    <span class="text-sm text-content">{{ t(`shareLinks.shareLinkForm.emailMe`) }}</span>
-                    <span class="text-xs text-subtle">{{ t(`shareLinks.shareLinkForm.emailMeNote`) }}</span>
-                </span>
-                <ToggleSwitch :input-id="ids.notify" :model-value="draft.notify" class="shrink-0" @update:model-value="set(`notify`, $event)" />
-            </label>
+                <div class="flex flex-col gap-0.5">
+                    <label :for="ids.notify" class="flex cursor-pointer items-center justify-between gap-4">
+                        <span class="min-w-0 text-sm text-content">{{ t(`shareLinks.shareLinkForm.emailMe`) }}</span>
+                        <ToggleSwitch :input-id="ids.notify" :model-value="draft.notify" class="shrink-0" @update:model-value="set(`notify`, $event)" />
+                    </label>
+                    <!-- Only once it is on: what turning it on gives away. -->
+                    <span v-if="draft.notify" class="text-xs text-subtle">{{ t(`shareLinks.shareLinkForm.emailMeNote`) }}</span>
+                </div>
+            </div>
         </template>
     </div>
 </template>

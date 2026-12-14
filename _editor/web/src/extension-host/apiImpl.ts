@@ -537,9 +537,10 @@ export const createExtensionApi = (
                 };
             },
         },
-        // The shell's own Share dialog (models/share-links/shareLinkAsk.ts), the one every file and chat surface opens; its
-        // reads and writes are the app's, so they are not gated on the asking extension's manifest.
-        shareLinks: { open: askShareLink },
+        // The shell's own Share panel (models/share-links/shareLinkAsk.ts), the one every file and chat surface opens; its
+        // reads and writes are the app's, so they are not gated on the asking extension's manifest. Centred: an extension's
+        // ask has no press of the app's to hang off.
+        shareLinks: { open: (target) => askShareLink(target) },
         // The app's pages, and the way to each from a view (apiLinks.ts).
         ...linksApi,
         // `navigation().currentRoute` rather than `useRoute()`: an extension may read this outside any component's setup,

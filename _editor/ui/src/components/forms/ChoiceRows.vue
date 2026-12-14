@@ -25,13 +25,15 @@ const {
     labelledBy?: string | undefined;
     label?: string | undefined;
     disabled?: boolean;
-    /** The container width from which the rows stand side by side: `sm` for a narrow pane's two or three short rows. */
-    across?: `sm` | `lg`;
+    /** The container width from which the rows stand side by side: `sm` for a narrow pane's two or three short rows;
+     *  `never` for a panel that is narrow by design (a popover, a compact dialog), where side by side would break every
+     *  title over two lines and the notes over three (the Share panel, 2026-12-14). */
+    across?: `sm` | `lg` | `never`;
 }>();
 const pick = defineModel<T | undefined>({ required: true });
 
 // Literal classes, so Tailwind sees them.
-const ACROSS = { sm: `@sm:auto-cols-fr @sm:grid-flow-col @sm:gap-x-1`, lg: `@lg:auto-cols-fr @lg:grid-flow-col @lg:gap-x-1` } as const;
+const ACROSS = { sm: `@sm:auto-cols-fr @sm:grid-flow-col @sm:gap-x-1`, lg: `@lg:auto-cols-fr @lg:grid-flow-col @lg:gap-x-1`, never: `` } as const;
 
 /** A row pressed (a click, Enter or Space), the current pick's included, which the model alone does not report: for a row
  *  that does something when pressed, as a Custom row opening the switches it stands for. An arrow only moves the pick. */

@@ -1,9 +1,11 @@
 import type { ShareLink, ShareLinkSource } from "@intentic/sandbox-contract/schemas/share-link";
-import { readonly, shallowRef } from "vue";
+import { computed, shallowRef } from "vue";
 
 // The app's one Share dialog, asked for from wherever a file, a folder or a conversation is (an answer's file chips, the
 // file tree's menu, an open file's bar, a chat's menu, the preview extension's list through `api.shareLinks`) and drawn
 // once by the shell (features/share-links/ShareLinkHost.vue). Each ask answers the link the dialog closed on, or nothing.
+// An ask made by a press on screen hands over what was pressed, and the panel hangs off it; one with nothing left to point
+// at (a menu that has closed, an extension) gets the centred dialog.
 
 export type ShareLinkTarget =
     /** A new link to `source`, headed `title` (a conversation's name; a path's own name when absent). */
@@ -13,12 +15,15 @@ export type ShareLinkTarget =
 
 interface ShareLinkAsk {
     readonly target: ShareLinkTarget;
+    /** The press the panel hangs off, when one is still on screen. */
+    readonly anchor: HTMLElement | undefined;
     readonly settle: (link: ShareLink | undefined) => void;
 }
 
 // allow(module-state): the one dialog on screen, asked for by any surface and drawn by the shell
 const asked = shallowRef<ShareLinkAsk>();
-export const shareLinkAsk = readonly(asked);
+// Read-only to the rest of the app, and shallow: a deep `readonly` would type the anchor as a frozen copy of an element.
+export const shareLinkAsk = computed(() => asked.value);
 
 /** Puts the dialog away, answering whoever asked with what it made, if anything. */
 export const settleShareLink = (link?: ShareLink): void => {
@@ -27,10 +32,17 @@ export const settleShareLink = (link?: ShareLink): void => {
     ask?.settle(link);
 };
 
-/** Opens the Share dialog on `target`, closing one already open (whose asker hears nothing was made). */
-export const askShareLink = (target: ShareLinkTarget): Promise<ShareLink | undefined> => {
+/**
+ * Opens the Share panel on `target`, closing one already open (whose asker hears nothing was made). Given `anchor`, the
+ * panel hangs off it, and a second press on the same anchor puts it away, as any popover's button does.
+ */
+export const askShareLink = (target: ShareLinkTarget, anchor?: HTMLElement): Promise<ShareLink | undefined> => {
+    const again = anchor !== undefined && asked.value?.anchor === anchor;
     settleShareLink();
+    if (again) {
+        return Promise.resolve(undefined);
+    }
     return new Promise((resolve) => {
-        asked.value = { target, settle: resolve };
+        asked.value = { target, anchor, settle: resolve };
     });
 };

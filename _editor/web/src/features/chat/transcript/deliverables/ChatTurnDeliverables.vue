@@ -77,8 +77,10 @@ const openable = computed(() => inPlace.value || openFile !== undefined);
 // A link that opens while the sandbox is off, for whoever the document was made for: offered to a reader with Files, since
 // a guest reading the results over the chat has no workspace to share from.
 const shareable = computed(() => openFile !== undefined && surface.resultsInPlace?.() !== true);
-const share = (deliverable: ChatDeliverable): void => {
-    void askShareLink({ source: { kind: `file`, path: deliverable.path } });
+// The panel hangs off the chip's own Share, so the link is made beside the document it is for.
+const share = (deliverable: ChatDeliverable, event: MouseEvent): void => {
+    const pressed = event.currentTarget;
+    void askShareLink({ source: { kind: `file`, path: deliverable.path } }, pressed instanceof HTMLElement ? pressed : undefined);
 };
 
 const open = (deliverable: ChatDeliverable): void => {
@@ -126,7 +128,7 @@ const ACTION = `flex shrink-0 items-center gap-1 px-2 text-2xs text-muted transi
                 type="button"
                 :class="[ACTION, `border-l border-line`]"
                 :aria-label="t(`workspace.results.shareNamed`, { name: chip.name })"
-                @click="share(chip.deliverable)"
+                @click="share(chip.deliverable, $event)"
             >
                 <Icon name="send" />
                 <span>{{ t(`workspace.results.share`) }}</span>

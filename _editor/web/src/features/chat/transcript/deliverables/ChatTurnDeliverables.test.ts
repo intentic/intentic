@@ -121,11 +121,16 @@ describe(`ChatTurnDeliverables`, () => {
     });
 
     // The link opens while the sandbox is off, for whoever the document was made for (models/share-links).
-    it(`a reader with Files shares a document as a link from the shell's dialog; a guest is not offered it`, () => {
+    it(`a reader with Files shares a document as a link from the shell's panel, hung off the chip's Share; a guest is not offered it`, () => {
         const share = (element: HTMLElement): HTMLButtonElement | undefined =>
             buttons(element).find((button) => button.getAttribute(`aria-label`) === `Share minutes.pdf`);
-        share(mount(made(`board/minutes.pdf`)))?.click();
+        const press = share(mount(made(`board/minutes.pdf`)));
+        press?.click();
         expect(shareLinkAsk.value?.target).toEqual({ source: { kind: `file`, path: `board/minutes.pdf` } });
+        expect(shareLinkAsk.value?.anchor).toBe(press);
+        // A second press on the same Share puts the panel away, as a popover's button does.
+        press?.click();
+        expect(shareLinkAsk.value).toBeUndefined();
         settleShareLink();
         app?.unmount();
         const guest = mount(made(`board/minutes.pdf`), { imageUrl: () => undefined, openFile: opened, resultConversation: () => `c1`, resultsInPlace: () => true });
