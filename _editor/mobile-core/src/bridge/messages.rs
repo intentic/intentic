@@ -46,6 +46,12 @@ pub enum Request {
     SignInWithGoogle {
         id_token: String,
     },
+    /// The answer to [`Event::GoogleTokenWanted`]: a fresh Google ID token for the signed-in account, got without
+    /// showing anything, or absent when Google would not give one silently. Sandboxes waiting on it connect with it.
+    #[serde(rename_all = "camelCase")]
+    GoogleToken {
+        id_token: Option<String>,
+    },
     /// Finishes a sign-in made in the browser: the handoff the `intentic://` link carried and the PKCE verifier the
     /// app kept when it opened the browser.
     RedeemHandoff {
@@ -277,6 +283,10 @@ pub enum Event {
     },
     /// How the connection to the open sandbox stands.
     Link { sandbox: String, state: LinkState },
+    /// A sandbox needs a fresh Google ID token to sign this account in, and the one held has run out (they live an
+    /// hour). The app asks Credential Manager for one without showing anything and answers with
+    /// [`Request::GoogleToken`], absent when it could not. Said once however many sandboxes wait on it.
+    GoogleTokenWanted,
     /// `agent`'s rows changed: there are `count` now, and `change` says which, in a list adapter's terms.
     Rows {
         agent: String,

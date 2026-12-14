@@ -144,10 +144,7 @@ impl Client {
                 .secret(&key)?
                 .and_then(|json| serde_json::from_str(&json).ok()))
         });
-        let session = self
-            .platform()
-            .daemon_session(cookie, sandbox, held.as_ref(), super::link::now())
-            .await?;
+        let session = self.session_for(cookie, sandbox, held.as_ref()).await?;
         if held.as_ref() != Some(&session) {
             let json = serde_json::to_string(&session).unwrap_or_default();
             self.stored(|store| store.put_secret(&key, &json));

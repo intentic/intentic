@@ -5,6 +5,7 @@
 mod act;
 mod board;
 mod conversations;
+mod google;
 mod link;
 mod listed;
 mod passkey;
@@ -27,7 +28,8 @@ use tokio::task::JoinHandle;
 
 pub(crate) type Sink = Box<dyn Fn(Event) + Send + Sync>;
 
-// Store keys. Secrets: the platform cookie, and one daemon session per sandbox (`sandbox:<id>`).
+// Store keys. Secrets: the platform cookie, one daemon session per sandbox (`sandbox:<id>`), and the Google token
+// sessions are minted from (google.rs).
 const PLATFORM: &str = "platform";
 const EMAIL: &str = "email";
 const SANDBOXES: &str = "sandboxes";
@@ -80,6 +82,10 @@ pub(crate) struct Client {
     /// Rung when what [`Client::daemon`] answers may have changed: the link minted a session (link.rs), the sandboxes'
     /// list (their addresses) changed. A conversation waiting for its daemon waits on it rather than looking every second.
     daemon_known: tokio::sync::Notify,
+    /// The one outstanding ask for a fresh Google token (google.rs).
+    google_ask: Mutex<google::Ask>,
+    /// Counts the app's answers to that ask: every sandbox waiting on one watches it.
+    google_fresh: tokio::sync::watch::Sender<u64>,
 }
 
 impl Client {
@@ -92,6 +98,8 @@ impl Client {
             state: tokio::sync::Mutex::new(State::default()),
             conversations: Mutex::new(HashMap::new()),
             daemon_known: tokio::sync::Notify::new(),
+            google_ask: Mutex::new(google::Ask::default()),
+            google_fresh: tokio::sync::watch::Sender::new(0),
         }
     }
 
@@ -316,7 +324,20 @@ impl Client {
             }
             Request::SignInWithGoogle { id_token } => {
                 let signed_in = self.platform().sign_in_google(&id_token).await;
+                if let Ok(signed_in) = &signed_in {
+                    // The same token opens the sandboxes this account bound with Google, for its hour (google.rs).
+                    self.stored(|store| store.put(google::VIA_GOOGLE, "1"));
+                    self.keep_google(&id_token, &signed_in.email);
+                }
                 self.signed_in(signed_in).await
+            }
+            Request::GoogleToken { id_token } => {
+                // An answer that came after the open sandbox stopped waiting (Google's chooser waits on the person)
+                // opens it again, now with the token.
+                if self.google_answered(id_token).await {
+                    self.visible(true).await;
+                }
+                Ok(())
             }
             Request::RedeemHandoff { handoff, verifier } => {
                 let signed_in = self.platform().redeem(&handoff, &verifier).await;

@@ -75,13 +75,9 @@ async fn attempt(client: &'static Client, sandbox: &SandboxSummary, cookie: &str
             .secret(&key)?
             .and_then(|json| serde_json::from_str(&json).ok()))
     });
-    let session = match client
-        .platform()
-        .daemon_session(cookie, sandbox, held.as_ref(), now())
-        .await
-    {
+    let session = match client.session_for(cookie, sandbox, held.as_ref()).await {
         Ok(session) => session,
-        Err(error) => return refused(error),
+        Err(error) => return refused(error, client.via_google()),
     };
     if held.as_ref() != Some(&session) {
         let json = serde_json::to_string(&session).unwrap_or_default();
@@ -166,13 +162,18 @@ fn lost(client: &Client, key: &str, error: HttpError) -> Ended {
     }
 }
 
-fn refused(error: SessionError) -> Ended {
+/// Why the link stops on `error`. `via_google`: this account signed in here with Google, so a sandbox asking for
+/// Google's proof met no fresh token (google.rs), which signing in again gives.
+fn refused(error: SessionError, via_google: bool) -> Ended {
     let reason = match error {
         SessionError::SignedOut => return Ended::Stop(LinkState::SignInRequired),
         SessionError::Refused(SessionRefusal::StepUp(required)) => {
             return Ended::Stop(LinkState::PasskeyRequired {
                 enrolled: required.enrolled,
             });
+        }
+        SessionError::Refused(SessionRefusal::EmailSignInOff) if via_google => {
+            "This sandbox needs Google to sign you in again: sign out, then continue with Google."
         }
         SessionError::Refused(SessionRefusal::EmailSignInOff) => {
             "This sandbox does not allow email sign-in for you: ask its owner."

@@ -7,11 +7,13 @@ import android.os.Handler
 import android.os.Looper
 import android.os.SystemClock
 import android.util.Log
+import dev.intentic.app.auth.GoogleRefresh
 import dev.intentic.app.auth.PasskeyOrigin
 import dev.intentic.app.core.Calls
 import dev.intentic.app.core.Config
 import dev.intentic.app.core.Core
 import dev.intentic.app.core.CoreStart
+import dev.intentic.app.core.Event
 import dev.intentic.app.core.Request
 import dev.intentic.app.core.RequestVisibleInner
 import dev.intentic.app.secret.CoreSecret
@@ -52,6 +54,7 @@ class IntenticApp : Application() {
             Core.observe { event ->
                 Calls.answer(event)
                 AppState.apply(event)
+                if (event is Event.GoogleTokenWanted) GoogleRefresh.wanted()
             }
             val config = Config(apiUrl = BuildConfig.API_URL, webUrl = BuildConfig.WEB_URL, secretKey = secret, passkeyOrigin = PasskeyOrigin.installed(this))
             Core.launch(filesDir, config)
@@ -86,9 +89,9 @@ class IntenticApp : Application() {
 
         override fun onActivityCreated(activity: Activity, savedInstanceState: Bundle?) = Unit
 
-        override fun onActivityResumed(activity: Activity) = Unit
+        override fun onActivityResumed(activity: Activity) = GoogleRefresh.inFront(activity)
 
-        override fun onActivityPaused(activity: Activity) = Unit
+        override fun onActivityPaused(activity: Activity) = GoogleRefresh.leaves(activity)
 
         override fun onActivitySaveInstanceState(activity: Activity, outState: Bundle) = Unit
 

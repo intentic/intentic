@@ -1,7 +1,8 @@
 //! Who the app is signed in as, on the platform and on each sandbox. The platform session is Better Auth's cookie:
 //! the platform runs no bearer plugin, so the signed cookie value is the credential, kept whole. A sandbox's session
-//! is the daemon's own 30-day token, minted from a proof the platform vouches for (an identity assertion) and renewed
-//! with itself inside its last week, the way the web client keeps it (`sandboxSession.ts`).
+//! is the daemon's own 30-day token, renewed with itself inside its last week, the way the web client keeps it
+//! (`sandboxSession.ts`). It is minted from the person's Google ID token where one is held, which every daemon verifies
+//! itself, or from a proof the platform vouches for (an identity assertion). The client picks which (`client/google.rs`).
 
 use crate::net::{Answer, Auth, Http, HttpError, refusal_names};
 use crate::wire::auth::{
@@ -44,6 +45,53 @@ pub struct SignedInAs {
     pub cookie: String,
     pub email: String,
 }
+
+/// What a daemon session is minted from.
+#[derive(Debug, Clone, Copy)]
+pub enum Proof<'a> {
+    /// A Google ID token minted for the web client id: every daemon verifies it itself, as the web client's is.
+    Google(&'a str),
+    /// The platform's identity assertion, minted for the one call.
+    Assertion,
+}
+
+/// A Google ID token kept to mint daemon sessions with, for as long as Google says it lives (an hour).
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, serde::Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct GoogleToken {
+    pub token: String,
+    pub expires_at: Millis,
+    /// Whose it is, lowercased: a token for another of the phone's accounts is never kept for this one.
+    pub email: String,
+}
+
+impl GoogleToken {
+    /// Reads the token's own `exp` and `email`. `None` for anything that is not a JWT carrying both: a token whose
+    /// life cannot be told is not kept, since spending a dead one costs a refused call per sandbox.
+    pub fn read(token: &str) -> Option<GoogleToken> {
+        use base64::Engine;
+        let payload = token.split('.').nth(1)?;
+        let bytes = base64::engine::general_purpose::URL_SAFE_NO_PAD
+            .decode(payload.trim_end_matches('='))
+            .ok()?;
+        let claims: serde_json::Value = serde_json::from_slice(&bytes).ok()?;
+        let exp = claims.get("exp")?.as_i64()?;
+        let email = claims.get("email")?.as_str()?.to_lowercase();
+        Some(GoogleToken {
+            token: token.to_owned(),
+            expires_at: Millis(exp.saturating_mul(1000)),
+            email,
+        })
+    }
+
+    /// Still good to spend at `now`, with a minute to spare for the call it rides on.
+    pub fn usable(&self, now: Millis) -> bool {
+        self.expires_at.0 - now.0 > GOOGLE_MARGIN_MS
+    }
+}
+
+/// How long before its `exp` a Google token stops being spent.
+const GOOGLE_MARGIN_MS: i64 = 60 * 1000;
 
 fn method(endpoint: &Endpoint) -> reqwest::Method {
     match endpoint.method {
@@ -215,31 +263,53 @@ impl Platform<'_> {
         Ok(())
     }
 
-    /// A session on `sandbox`'s daemon: `held` itself while it has more than a week left, `held` renewed while it is
-    /// still alive, or a fresh one minted from an identity assertion.
-    pub async fn daemon_session(
+    /// The session `held` for `sandbox`'s daemon, while it is worth keeping: itself while it has more than a week left,
+    /// renewed with itself while it is still alive. `None` when a new one has to be minted ([`Platform::mint_session`]).
+    pub async fn kept_session(
         &self,
-        cookie: &str,
         sandbox: &SandboxSummary,
         held: Option<&DaemonSession>,
         now: Millis,
+    ) -> Result<Option<DaemonSession>, SessionError> {
+        let base = sandbox
+            .daemon_url
+            .as_deref()
+            .ok_or(SessionError::NoAddress)?;
+        let Some(held) = held else {
+            return Ok(None);
+        };
+        if held.expires_at.0 - now.0 > RENEW_WITHIN_MS {
+            return Ok(Some(held.clone()));
+        }
+        if held.expires_at > now
+            && let Ok(renewed) = exchange(self.http, base, &held.token, None).await
+        {
+            return Ok(Some(renewed));
+        }
+        Ok(None)
+    }
+
+    /// A fresh session on `sandbox`'s daemon, minted from `proof`: the person's Google ID token, which the daemon
+    /// verifies itself, or an identity assertion the platform mints for this one call.
+    pub async fn mint_session(
+        &self,
+        cookie: &str,
+        sandbox: &SandboxSummary,
+        proof: Proof<'_>,
     ) -> Result<DaemonSession, SessionError> {
         let base = sandbox
             .daemon_url
             .as_deref()
             .ok_or(SessionError::NoAddress)?;
-        if let Some(held) = held {
-            if held.expires_at.0 - now.0 > RENEW_WITHIN_MS {
-                return Ok(held.clone());
+        let assertion;
+        let bearer = match proof {
+            Proof::Google(token) => token,
+            Proof::Assertion => {
+                assertion = self.identity_assertion(cookie, &sandbox.id).await?;
+                assertion.as_str()
             }
-            if held.expires_at > now
-                && let Ok(renewed) = exchange(self.http, base, &held.token, None).await
-            {
-                return Ok(renewed);
-            }
-        }
-        let proof = self.identity_assertion(cookie, &sandbox.id).await?;
-        exchange(self.http, base, &proof, sandbox.token.as_deref()).await
+        };
+        exchange(self.http, base, bearer, sandbox.token.as_deref()).await
     }
 
     /// A proof the platform vouches for, good for one call on `sandbox`'s daemon within two minutes.

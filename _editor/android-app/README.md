@@ -19,6 +19,12 @@ The native Android app `dev.intentic.app`: Kotlin views over the Rust core in [.
   six-digit code works without that. "Continue in your browser" is the desktop app's PKCE (proof key) handoff: the web's
   `/desktop-auth` signs in in a Custom Tab and comes back on `intentic://auth`. The verifier the app kept is what makes
   that link worth anything.
+- **Google's proof opens the sandboxes, too.** A sandbox its owner bound with Google signs the owner in only with a
+  Google ID token, which lives an hour. When the core needs a fresh one it says `GoogleTokenWanted`, and
+  `auth/GoogleRefresh.kt` asks Credential Manager for one (authorized accounts, auto-select) once one of the app's
+  screens is in front, holding the ask until then. With one of the phone's accounts signed in here before, Google
+  picks it and shows "Signing in as" for a moment; with several, it shows its chooser. When it gives nothing, the
+  sandbox says that signing in again with Google opens it.
 - **A conversation is drawn the way the spike measured it.** The core renders each row to one string plus style spans
   (`Core.row`). A pool of background threads turns those into styled `StaticLayout`s ahead of the scroll, and a plain
   `View` replays them, so binding a row is an array read. `Event.Rows` tells the list exactly which rows moved. A

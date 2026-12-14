@@ -21,6 +21,15 @@ struct Registered {
 }
 
 impl Client {
+    /// What proves the person to a daemon before their first passkey: the kept Google token, as the web proves them
+    /// with the one it took the step-up on, else the platform's assertion.
+    async fn register_proof(&self, cookie: &str, sandbox: &str) -> Result<String, SessionError> {
+        match self.google_token() {
+            Some(google) => Ok(google.token),
+            None => self.platform().identity_assertion(cookie, sandbox).await,
+        }
+    }
+
     /// The daemon's base, the platform cookie and this app's passkey origin, for `sandbox`.
     async fn passkey_target(
         &self,
@@ -54,8 +63,9 @@ impl Client {
         let (base, cookie, origin) = self.passkey_target(sandbox).await?;
         let headers = [("origin", origin.as_str())];
         let mut options: Value = if register {
-            // Adding a passkey needs the person proven another way first: a fresh assertion, spent on this call.
-            let proof = self.platform().identity_assertion(&cookie, sandbox).await?;
+            // Adding a passkey needs the person proven another way first: their Google token, or a fresh assertion
+            // spent on this call.
+            let proof = self.register_proof(&cookie, sandbox).await?;
             let url = format!("{base}{REGISTER_OPTIONS}");
             self.http
                 .json(
@@ -105,10 +115,7 @@ impl Client {
         })?;
         let body = serde_json::json!({ "response": response });
         let session: DaemonSession = if register {
-            let proof = self
-                .platform()
-                .identity_assertion(&cookie, &sandbox)
-                .await?;
+            let proof = self.register_proof(&cookie, &sandbox).await?;
             let url = format!("{base}{REGISTER}");
             self.http
                 .json::<Registered>(

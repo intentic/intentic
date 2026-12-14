@@ -12,6 +12,7 @@ import androidx.credentials.exceptions.GetCredentialCancellationException
 import androidx.credentials.exceptions.GetCredentialException
 import androidx.credentials.exceptions.NoCredentialException
 import androidx.core.content.ContextCompat
+import com.google.android.libraries.identity.googleid.GetGoogleIdOption
 import com.google.android.libraries.identity.googleid.GetSignInWithGoogleOption
 import com.google.android.libraries.identity.googleid.GoogleIdTokenCredential
 import com.google.android.libraries.identity.googleid.GoogleIdTokenParsingException
@@ -28,6 +29,29 @@ class GoogleSignIn(private val activity: Activity) {
         val request = GetCredentialRequest.Builder()
             .addCredentialOption(GetSignInWithGoogleOption.Builder(BuildConfig.GOOGLE_CLIENT_ID).build())
             .build()
+        ask(request, token, failed)
+    }
+
+    /**
+     * A fresh ID token for an account that has signed in to this app before: [token] gets it, or null when Google
+     * gives none (no such account, the person closed the chooser, or a cooldown after a sign-out). With one such account
+     * on the phone Google picks it and shows only a moment's "Signing in as"; with more, it shows its chooser and waits
+     * on the person.
+     */
+    fun silent(token: (String?) -> Unit) {
+        val option = GetGoogleIdOption.Builder()
+            .setServerClientId(BuildConfig.GOOGLE_CLIENT_ID)
+            .setFilterByAuthorizedAccounts(true)
+            .setAutoSelectEnabled(true)
+            .build()
+        val request = GetCredentialRequest.Builder().addCredentialOption(option).build()
+        ask(request, { token(it) }, { why ->
+            Log.i("GoogleSignIn", "no silent token: $why")
+            token(null)
+        })
+    }
+
+    private fun ask(request: GetCredentialRequest, token: (String) -> Unit, failed: (String?) -> Unit) {
         val answer = object : CredentialManagerCallback<GetCredentialResponse, GetCredentialException> {
             override fun onResult(result: GetCredentialResponse) {
                 val credential = result.credential

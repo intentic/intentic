@@ -276,6 +276,12 @@ sealed class Event {
 	@Serializable
 	@SerialName("Link")
 	data class Link(val content: EventLinkInner): Event()
+	/// A sandbox needs a fresh Google ID token to sign this account in, and the one held has run out (they live an
+	/// hour). The app asks Credential Manager for one without showing anything and answers with
+	/// [`Request::GoogleToken`], absent when it could not. Said once however many sandboxes wait on it.
+	@Serializable
+	@SerialName("GoogleTokenWanted")
+	object GoogleTokenWanted: Event()
 	/// `agent`'s rows changed: there are `count` now, and `change` says which, in a list adapter's terms.
 	@Serializable
 	@SerialName("Rows")
@@ -458,6 +464,12 @@ data class RequestSignInWithGoogleInner (
 	val idToken: String
 )
 
+/// Generated type representing the anonymous struct variant `GoogleToken` of the `Request` Rust enum
+@Serializable
+data class RequestGoogleTokenInner (
+	val idToken: String? = null
+)
+
 /// Generated type representing the anonymous struct variant `RedeemHandoff` of the `Request` Rust enum
 @Serializable
 data class RequestRedeemHandoffInner (
@@ -585,6 +597,11 @@ sealed class Request {
 	@Serializable
 	@SerialName("SignInWithGoogle")
 	data class SignInWithGoogle(val content: RequestSignInWithGoogleInner): Request()
+	/// The answer to [`Event::GoogleTokenWanted`]: a fresh Google ID token for the signed-in account, got without
+	/// showing anything, or absent when Google would not give one silently. Sandboxes waiting on it connect with it.
+	@Serializable
+	@SerialName("GoogleToken")
+	data class GoogleToken(val content: RequestGoogleTokenInner): Request()
 	/// Finishes a sign-in made in the browser: the handoff the `intentic://` link carried and the PKCE verifier the
 	/// app kept when it opened the browser.
 	@Serializable

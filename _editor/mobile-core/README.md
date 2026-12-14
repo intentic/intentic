@@ -20,10 +20,18 @@ The native mobile client's Rust core: everything the app does that is not drawin
   generators tried (typify, quicktype) failed on the contract's unions, or flattened them into structs of optional
   fields.
 - **Sign-in and the board, store first.** `src/session/` holds the platform's Better Auth session (the signed cookie
-  itself: the platform runs no bearer plugin) and each daemon's own 30-day token, minted from a platform identity
-  assertion. `src/client/` sends the kept session, sandboxes and board as the core starts, then refreshes them and
-  follows the open sandbox's `/events` stream, reconnecting with backoff. `tests/flow.rs` runs the whole path against a
-  fake platform and daemon.
+  itself: the platform runs no bearer plugin) and each daemon's own 30-day token. `src/client/` sends the kept
+  session, sandboxes and board as the core starts, then refreshes them and follows the open sandbox's `/events`
+  stream, reconnecting with backoff. `tests/flow.rs` runs the whole path against a fake platform and daemon.
+- **A daemon session is minted from Google's proof first, as on the web.** A sandbox whose owner bound it with Google
+  opens for that person's Google ID token and refuses the platform's identity assertion (`email-sign-in-off`) unless
+  the owner let them in by email. So the token a Google sign-in used is kept, sealed, for its hour, and spent first;
+  the assertion comes after it ([google.rs](src/client/google.rs)). Once the hour is up, a sandbox that needs a new
+  session and meets that refusal sends `Event::GoogleTokenWanted`. The app answers with a token from Credential Manager,
+  or with nothing, and every sandbox waiting at that moment shares the one answer. A token that comes after they
+  stopped waiting (Google's chooser waits on the person) opens the sandbox again.
+  2026-12-14: before this the core minted only from the assertion, so after a Google sign-in on a phone every sandbox
+  its owner had bound with Google refused to open. `tests/google.rs` holds the order against two fake daemons.
 - **Only the platform's clear word forgets anything.** Signing out forgets everything the store keeps, so the core
   signs out only when `/rpc/me` answers 200 with a body of JSON `null`, or a platform call answers 401 with the api's
   own JSON error (one naming its `code`). Better Auth and the api answer 500 when their database fails, so that pair
