@@ -22,3 +22,4 @@ flowchart LR
 2. Install a GitHub App on this repository; set `REGISTRY_APP_ID` as a variable and `REGISTRY_APP_PRIVATE_KEY` as a secret. Its commits and pull requests trigger the admission check, which the workflow token's would not.
 3. Start the gate sandbox and store its address as the secret `INTENTIC_EXTENSION_GATE_URL`.
 4. Create a `listing` label, and make `admission` a required check on the default branch.
+5. If the repository is public, allow `pull_request_target` for it with an organization Actions policy (Settings → Actions → Policies). GitHub blocks that event on public repositories by default, and a blocked admission run ends in `startup_failure` with no jobs and no error message.
