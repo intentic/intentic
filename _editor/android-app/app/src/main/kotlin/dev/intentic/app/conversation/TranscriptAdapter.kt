@@ -17,7 +17,11 @@ class TranscriptAdapter(
     private val cache: () -> RowCache,
     private val look: RowLook,
     private val ui: Ui,
-    actions: CardActions,
+    private val actions: CardActions,
+    /** A tap on a row's press: the row, the press's `Spans.ACT_*`, and what it acts on. */
+    private val pressed: (position: Int, action: Int, value: Int) -> Unit,
+    /** A row about to be swapped for its stand-in or back: the list keeps its top where it is. */
+    private val keep: (position: Int) -> Unit,
 ) : RecyclerView.Adapter<RecyclerView.ViewHolder>() {
     private val buttons = CardButtons(ui, actions)
     private val side = look.dp(SIDE)
@@ -54,10 +58,15 @@ class TranscriptAdapter(
             if (viewType == CARD) setMargins(side, look.dp(RowView.GAP), side, look.dp(RowView.GAP))
         }
         val holder = Holder(view)
-        // Long press, set once per holder: the row under the finger becomes selectable text.
+        val tapped = (view as? RowView) ?: ((view as? LinearLayout)?.getChildAt(0) as? RowView)
+        tapped?.onPress = { action, value -> holder.bindingAdapterPosition.takeIf { it != RecyclerView.NO_POSITION }?.let { pressed(it, action, value) } }
+        // Long press, set once per holder: what the row offers (its menu), selecting its text in place among them.
         val drawn = (view as? RowView) ?: ((view as? LinearLayout)?.getChildAt(0) as? RowView)
         drawn?.setOnLongClickListener {
-            select(holder.bindingAdapterPosition, drawn.touchX + (if (view === drawn) 0 else view.paddingLeft), drawn.touchY)
+            val position = holder.bindingAdapterPosition
+            val x = drawn.touchX + (if (view === drawn) 0 else view.paddingLeft)
+            val y = drawn.touchY
+            if (position != RecyclerView.NO_POSITION) actions.rowMenu(position, cache().get(position).text) { select(position, x, y) }
             true
         }
         return holder
@@ -67,9 +76,9 @@ class TranscriptAdapter(
         val row = cache().get(position)
         when (val view = holder.itemView) {
             is SelectableRow -> view.bind(row, side, touchX, touchY)
-            is RowView -> view.row = row
+            is RowView -> view.show(row, position)
             is LinearLayout -> {
-                (view.getChildAt(0) as RowView).row = row
+                (view.getChildAt(0) as RowView).show(row, position)
                 buttons.fill(view.getChildAt(1) as LinearLayout, row.card, page = row.kind == Spans.VIEW_PAGE, pageId = row.pageId)
             }
         }
@@ -82,6 +91,7 @@ class TranscriptAdapter(
         selecting = position
         touchX = x
         touchY = y
+        keep(position)
         notifyItemChanged(position)
     }
 
@@ -89,7 +99,10 @@ class TranscriptAdapter(
     fun unselect() {
         val was = selecting
         selecting = RecyclerView.NO_POSITION
-        if (was != RecyclerView.NO_POSITION && was < count) notifyItemChanged(was)
+        if (was != RecyclerView.NO_POSITION && was < count) {
+            keep(was)
+            notifyItemChanged(was)
+        }
     }
 
     /** A structural change moves the selected row with the rest, or ends the selection. */

@@ -1,0 +1,145 @@
+//! Area 3 on the daemon: what the composer's pickers read (models, accounts, runners, roles, branches, files,
+//! commands).
+
+use crate::contract::{Samples, assert_daemon_route, lock};
+use intentic_mobile::wire::commands::{self, AgentCommands};
+use intentic_mobile::wire::git::{self, GitBranches, GitChanges, GitRepos};
+use intentic_mobile::wire::providers::{
+    self, AccountList, EndpointKind, ModelBadge, Models, NATIVE_PROVIDERS, ReasoningMode,
+    RunnableProviders, WindowGates,
+};
+use intentic_mobile::wire::roles::{self, AccessProfiles, FilesCeiling, RolesList};
+use intentic_mobile::wire::runners::{self, RunnerParity, RunnersList};
+use intentic_mobile::wire::search::{self, FileSearch, SearchResult};
+
+#[test]
+fn models_and_accounts() {
+    let mut samples = Samples::load("providers.json");
+    let listings = samples.checked::<RunnableProviders>("RunnableProvidersSchema");
+    let listing = &listings[1].1;
+    assert_eq!(listing.native, ["claude", "grok"]);
+    assert_eq!(listing.endpoints[1].kind, EndpointKind::LocalModel);
+    assert_eq!(listing.endpoints[0].beside.as_deref(), Some("claude"));
+    let catalogs = samples.checked::<Models>("ModelsSchema");
+    let claude = &catalogs[1].1;
+    assert_eq!(claude.default, "claude-opus-5-5");
+    assert_eq!(
+        claude.models[1].badges.as_deref(),
+        Some(&[ModelBadge::Reasoning, ModelBadge::Fast][..])
+    );
+    assert_eq!(
+        claude.models[2].helper_only.as_deref(),
+        Some("instant-tier")
+    );
+    let local = &catalogs[0].1;
+    assert_eq!(
+        local.models[1].reasoning.as_ref().unwrap().mode,
+        ReasoningMode::Omit
+    );
+    let lists = samples.checked::<AccountList>("OauthAccountListSchema");
+    let spent = &lists[1].1.accounts;
+    assert_eq!(spent[1].needs_reauth, Some(true));
+    let windows = &spent[0].usage.as_ref().unwrap().windows;
+    assert!(windows[2].gates.gates_nothing() && !windows[0].gates.gates_nothing());
+    assert!(matches!(
+        &spent[1].usage.as_ref().unwrap().windows[0].gates,
+        WindowGates::Models { models } if models == &["fable"]
+    ));
+    samples.finish();
+    for route in [
+        providers::PROVIDERS,
+        providers::PROVIDER_MODELS,
+        providers::ENDPOINT_MODELS,
+        providers::ACCOUNTS,
+    ] {
+        assert_daemon_route(route);
+    }
+    // A native provider the contract adds must be listed here, in its place.
+    let natives: Vec<&str> = lock()["NativeProviderParamSchema"]["properties"]["provider"]["enum"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .map(|id| id.as_str().unwrap())
+        .collect();
+    let ours: Vec<&str> = NATIVE_PROVIDERS.iter().map(|(id, _)| *id).collect();
+    assert_eq!(ours, natives);
+}
+
+#[test]
+fn runners() {
+    let mut samples = Samples::load("runners.json");
+    let lists = samples.checked::<RunnersList>("RunnersListSchema");
+    let runners = &lists[1].1.runners;
+    assert_eq!(runners[1].parity, RunnerParity::Outdated);
+    assert_eq!(runners[0].facts.as_ref().unwrap().cpus, 16);
+    assert!(!runners[2].online);
+    samples.finish();
+    assert_daemon_route(runners::RUNNERS);
+}
+
+#[test]
+fn roles() {
+    let mut samples = Samples::load("roles.json");
+    let lists = samples.checked::<RolesList>("RolesListSchema");
+    let roles = &lists[0].1.roles;
+    assert_eq!(roles[0].capabilities, ["x-company", "reddit-work"]);
+    assert_eq!(roles[2].label, None);
+    let profiles = samples.checked::<AccessProfiles>("AccessProfilesListSchema");
+    let tools = profiles[0].1.profiles[0].tools.as_ref().unwrap();
+    assert_eq!(tools.files, Some(FilesCeiling::Read));
+    assert_eq!(tools.shell, Some(false));
+    samples.finish();
+    for route in [roles::ROLES, roles::ACCESS_PROFILES] {
+        assert_daemon_route(route);
+    }
+}
+
+#[test]
+fn branches() {
+    let mut samples = Samples::load("git.json");
+    samples.checked::<GitRepos>("GitReposSchema");
+    let listings = samples.checked::<GitBranches>("GitBranchesSchema");
+    assert!(
+        listings
+            .iter()
+            .any(|(_, listing)| listing.remotes.len() == 4)
+    );
+    let changes = samples.checked::<GitChanges>("GitChangesSchema");
+    assert_eq!(
+        changes[0].1.repos[1].main_branch.as_deref(),
+        Some("develop")
+    );
+    samples.finish();
+    for route in [git::REPOS, git::BRANCHES, git::CHANGES] {
+        assert_daemon_route(route);
+    }
+}
+
+#[test]
+fn files() {
+    let mut samples = Samples::load("search.json");
+    let asked = samples.checked::<FileSearch>("WorkspaceSearchQuerySchema");
+    assert_eq!(asked[0].1, FileSearch::new("export", 8));
+    let found = samples.checked::<SearchResult>("WorkspaceSearchResultSchema");
+    assert_eq!(found[1].1.groups[0].path, "src/invoices/export.ts");
+    samples.finish();
+    assert_daemon_route(search::SEARCH);
+    assert_eq!(
+        FileSearch::new("a b/c", 8).query(),
+        "?query=a%20b%2Fc&mode=files&limit=8"
+    );
+}
+
+#[test]
+fn slash_commands() {
+    let mut samples = Samples::load("commands.json");
+    samples.checked::<serde_json::Value>("AgentCommandsQuerySchema");
+    let published = samples.checked::<AgentCommands>("AgentCommandsSchema");
+    let claude = &published[0].1.commands;
+    assert_eq!(claude[1].hint.as_deref(), Some("[model]"));
+    assert_eq!(claude[5].builtin, None);
+    samples.finish();
+    assert_daemon_route(commands::COMMANDS);
+    assert_eq!(commands::commands_query(Some("codex")), "?agent=codex");
+    assert_eq!(commands::commands_query(None), "");
+}

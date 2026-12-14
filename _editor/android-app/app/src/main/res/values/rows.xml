@@ -1,0 +1,5 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <!-- The first of a transcript row's accessibility actions (RowView): its presses and its code blocks' Copy count on from it. -->
+    <item name="row_action" type="id" />
+</resources>

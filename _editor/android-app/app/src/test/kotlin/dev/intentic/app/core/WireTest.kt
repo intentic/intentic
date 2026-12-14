@@ -36,11 +36,17 @@ class WireTest {
         val event = Wire.decodeEvent(
             """{"type":"Board","content":{"sandbox":"s1","cards":[{"id":"a1","title":null,"lane":"Attention",""" +
                 """"status":"awaiting","working":false,"unread":true,"model":null,"activity":null,"failure":null,""" +
-                """"updatedAt":1760900000000.0,"parent":null,"checklistDone":2,"checklistTotal":5}]}}""",
+                """"updatedAt":1760900000000.0,"parent":null,"checklistDone":2,"checklistTotal":5,"standing":"WaitingOn",""" +
+                """"familyCalls":0,"failureOwn":false,"ring":{"segments":5,"filled":2,"active":1,"asking":true,"seal":"Open"},""" +
+                """"answeredAt":1760900000000.0,"calls":false,"archived":false,"canArchive":true,"clearable":false,""" +
+                """"familyGoing":false,"watching":false,"reactions":[{"emoji":"👍","count":2,"mine":true}]}]}}""",
         )
         val card = (event as Event.Board).content.cards.single()
         assertEquals(BoardLane.Attention, card.lane)
         assertEquals(2u, card.checklistDone)
+        assertEquals(Standing.WaitingOn, card.standing)
+        assertEquals(RingSeal.Open, card.ring.seal)
+        assertEquals(true, card.reactions.single().mine)
     }
 
     @Test

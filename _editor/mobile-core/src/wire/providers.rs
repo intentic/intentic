@@ -1,0 +1,180 @@
+//! What a message can go to: the providers a sandbox runs (`GET /providers`), each one's models, and the accounts that
+//! pay for a native provider, with how full their plans are. Read for the composer's model picker (client/pickers.rs).
+
+use super::endpoint::Endpoint;
+use super::lenient::{Millis, Secs, open_enum};
+use serde::{Deserialize, Serialize};
+
+/// Which providers can run here: [`RunnableProviders`]. Every reader may ask, guests included.
+pub const PROVIDERS: Endpoint = Endpoint::get("/providers");
+/// A native provider's catalog, `{provider}` one of [`NATIVE_PROVIDERS`]: [`Models`].
+pub const PROVIDER_MODELS: Endpoint = Endpoint::get("/providers/{provider}/models");
+/// An endpoint's catalog, `{id}` its id without the `endpoint/` prefix: [`Models`]. A gone endpoint is a 404.
+pub const ENDPOINT_MODELS: Endpoint = Endpoint::get("/endpoints/{id}/models");
+/// A native provider's own connected accounts, `{provider}`: [`AccountList`]. A provider whose credential the
+/// translator holds instead (Codex, Google) answers 404, and a reader below the right answers 403.
+pub const ACCOUNTS: Endpoint = Endpoint::get("/accounts/{provider}");
+
+/// The native providers in the contract's order (`NativeProviderParamSchema`), with the name the web gives each
+/// (`provider-specs.ts` `label`).
+pub const NATIVE_PROVIDERS: [(&str, &str); 9] = [
+    ("claude", "Claude Code"),
+    ("codex", "Codex"),
+    ("grok", "Grok"),
+    ("kimi", "Kimi Code"),
+    ("gemini", "Google"),
+    ("cursor", "Cursor"),
+    ("devin", "Devin"),
+    ("meta", "Meta"),
+    ("zai", "Z.ai"),
+];
+
+/// What an endpoint provider's id starts with: `endpoint/<id>`.
+pub const ENDPOINT_PREFIX: &str = "endpoint/";
+
+/// `RunnableProvidersSchema`, without the loops each provider runs on.
+#[derive(Debug, Clone, PartialEq, Eq, Default, Serialize, Deserialize)]
+pub struct RunnableProviders {
+    /// Native providers with a working credential here, by id; an open string, since the enum grows.
+    pub native: Vec<String>,
+    /// ACP agents installed here; the id is the provider id itself.
+    pub agents: Vec<AcpAgent>,
+    /// Model endpoints, ids already prefixed `endpoint/`, the free trial among them.
+    pub endpoints: Vec<EndpointProvider>,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct AcpAgent {
+    pub id: String,
+    pub label: String,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct EndpointProvider {
+    pub id: String,
+    pub label: String,
+    pub kind: EndpointKind,
+    /// The native sign-in this endpoint is a vendor's API key beside (an Anthropic key beside `claude`).
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub beside: Option<String>,
+}
+
+open_enum! {
+    /// Weights the sandbox runs itself, or a server it was pointed at.
+    pub enum EndpointKind {
+        Endpoint = "endpoint",
+        LocalModel = "localmodel",
+    }
+}
+
+/// A provider's catalog (`ModelsSchema`).
+#[derive(Debug, Clone, PartialEq, Default, Serialize, Deserialize)]
+pub struct Models {
+    /// In the provider's own order.
+    pub models: Vec<Model>,
+    /// Which model a fresh conversation starts on.
+    pub default: String,
+}
+
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct Model {
+    pub id: String,
+    pub label: String,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub description: Option<String>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub badges: Option<Vec<ModelBadge>>,
+    /// The effort levels the provider publishes for it.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub efforts: Option<Vec<String>>,
+    /// Set where it may only write one-shot jobs (a commit message, a title), never run a chat turn, and why.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub helper_only: Option<String>,
+    /// What an endpoint's Reasoning field declares for it.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub reasoning: Option<Reasoning>,
+}
+
+open_enum! {
+    pub enum ModelBadge {
+        Reasoning = "reasoning",
+        Fast = "fast",
+    }
+}
+
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct Reasoning {
+    pub mode: ReasoningMode,
+    /// The effort tiers its template takes, in any order.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub allowed_efforts: Option<Vec<String>>,
+}
+
+open_enum! {
+    /// `inherit` sends an effort as any route does; `omit` never sends one.
+    pub enum ReasoningMode {
+        Inherit = "inherit",
+        Omit = "omit",
+    }
+}
+
+/// A provider's connected accounts (`OauthAccountListSchema`).
+#[derive(Debug, Clone, PartialEq, Default, Serialize, Deserialize)]
+pub struct AccountList {
+    pub accounts: Vec<Account>,
+}
+
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct Account {
+    /// What a message's `account` names.
+    pub id: String,
+    pub label: String,
+    pub connected_at: Millis,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub email: Option<String>,
+    /// Its credential can no longer be renewed: somebody has to sign in again.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub needs_reauth: Option<bool>,
+    /// The last reading of its plan limits; absent where the provider publishes none.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub usage: Option<AccountUsage>,
+}
+
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct AccountUsage {
+    pub windows: Vec<UsageWindow>,
+    pub measured_at: Millis,
+}
+
+/// One plan limit (`UsageWindowSchema`).
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct UsageWindow {
+    /// The provider's own key for the pool.
+    pub kind: String,
+    /// How full it is, 0 to 100.
+    pub utilization: f64,
+    /// When it opens again, in epoch seconds.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub resets_at: Option<Secs>,
+    pub gates: WindowGates,
+}
+
+/// Which models spend a pool: `all`, `none` (shown, never binding), or those its names match.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(untagged)]
+pub enum WindowGates {
+    Word(String),
+    Models { models: Vec<String> },
+}
+
+impl WindowGates {
+    /// A pool nothing spends, which never binds a turn.
+    pub fn gates_nothing(&self) -> bool {
+        matches!(self, WindowGates::Word(word) if word == "none")
+    }
+}

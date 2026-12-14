@@ -95,6 +95,9 @@ pub struct TranscriptRow {
     pub need_wake: Option<NeedWake>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub agent_words: Option<AgentWords>,
+    /// What the sandbox told this conversation about one of its subagents (it moved, stopped, a message did not go).
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub child_news: Option<ChildNews>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub background_job: Option<BackgroundJob>,
     /// Something the agent asked a person for, as raised; its live state is read by its id.
@@ -384,6 +387,33 @@ pub struct AgentWords {
     pub title: Option<String>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub failed: Option<bool>,
+    /// The runner a child's turn ran on; absent for one that ran in this sandbox.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub machine: Option<String>,
+    /// A child's report from a code review (`review`) or test pass (`test`) a person opened on this work.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub review: Option<String>,
+    pub sent: String,
+}
+
+/// What became of one of the conversation's subagents, as the sandbox told it.
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+pub struct ChildNews {
+    /// movedHere, stopped, restarted, otherModel, fellBack, working, notStarted, allowed, messageLost, answerLost,
+    /// question, landed, landConflict, drift.
+    pub kind: String,
+    /// The subagent's id.
+    pub from: String,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub title: Option<String>,
+    /// The model it runs on now (otherModel, fellBack).
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub model: Option<String>,
+    /// The runner it could not start on (movedHere).
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub runner: Option<String>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub cause: Option<String>,
     pub sent: String,
 }
 

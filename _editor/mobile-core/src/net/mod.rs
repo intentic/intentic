@@ -123,6 +123,37 @@ impl Http {
         })
     }
 
+    /// Posts `body` as raw bytes (a file into a workspace) and reads the answer as JSON. Given minutes rather than
+    /// seconds, since a phone's upload of a photo or a recording is slow where a JSON call is not.
+    pub async fn bytes<O: DeserializeOwned>(
+        &self,
+        url: &str,
+        auth: Auth<'_>,
+        body: Vec<u8>,
+    ) -> Result<O, HttpError> {
+        let response = self
+            .request(reqwest::Method::POST, url, auth, &[])
+            .timeout(Duration::from_secs(300))
+            .header(reqwest::header::CONTENT_TYPE, "application/octet-stream")
+            .body(body)
+            .send()
+            .await?;
+        let status = response.status();
+        let bytes = response.bytes().await?;
+        if !status.is_success() {
+            return Err(HttpError::Status {
+                status: status.as_u16(),
+                body: String::from_utf8_lossy(&bytes).into_owned(),
+            });
+        }
+        let text = if bytes.is_empty() {
+            &b"null"[..]
+        } else {
+            &bytes[..]
+        };
+        serde_json::from_slice(text).map_err(|error| HttpError::Decode(error.to_string()))
+    }
+
     /// Opens an oRPC event iterator and hands each frame to `each` until the stream ends, goes quiet, or `each`
     /// returns false.
     pub async fn events<T: DeserializeOwned>(

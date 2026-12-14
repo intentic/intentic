@@ -5,7 +5,11 @@ import android.os.Process
 import android.os.Trace
 import android.text.Layout
 import android.text.Spannable
+import android.text.Spanned
 import android.text.StaticLayout
+import android.text.TextPaint
+import android.text.style.LeadingMarginSpan
+import android.text.style.TabStopSpan
 import dev.intentic.app.core.CardRow
 import dev.intentic.app.core.Spans
 import dev.intentic.app.core.Wire
@@ -24,16 +28,46 @@ interface RowSource {
     fun pageId(index: Int): String?
 }
 
+/**
+ * A run of a row's text laid out as one: most of a row is one piece wrapped at the list's width, but a code block, a
+ * tool's output and a table are pieces of their own, laid out unwrapped ([wide]) and scrolled sideways (RowView).
+ * [start] and [end] are offsets into the row's text, which the layout's own offsets are too.
+ */
+class Piece(
+    val layout: StaticLayout,
+    val top: Int,
+    val start: Int,
+    val end: Int,
+    val wide: Boolean,
+    /** A fenced code block: it has a Copy, and stands on its [wash] with room around its text, as on the web. */
+    val code: Boolean,
+    /** Where its lines start (a hung output's indent): a wide piece scrolls under a clip from there. */
+    val indent: Int = 0,
+    /** Room above and below a code block's text, and before it. */
+    val pad: Int = 0,
+    val inset: Int = 0,
+    val wash: Int = 0,
+) {
+    val bottom: Int get() = top + layout.height
+
+    /** Where the next piece starts. */
+    val next: Int get() = bottom + pad
+}
+
 /** One row ready to draw: styled, broken into lines at the list's width, and its card's buttons' needs read. */
 class Built(
     val version: Int,
     val kind: Int,
     val text: Spannable,
-    val layout: StaticLayout,
+    /** Top to bottom; none for a hidden row. */
+    val pieces: Array<Piece>,
+    val height: Int,
     val bubbleWidth: Int,
     val card: CardRow?,
     /** The page a page row or a page's card opens: what `/agents/<agent>/pages/<id>` names. */
     val pageId: String?,
+    /** What a tap on the row can do: `[start, end, arg]` per press span, arg as [Spans.PRESS] has it. */
+    val presses: IntArray,
 )
 
 /**
@@ -81,8 +115,6 @@ class RowCache(private val source: RowSource, private val look: RowLook, val wid
         }
     }
 
-    // Layout's break strategy constants are LineBreaker's under other names (API 29); lint reads them as wrong.
-    @SuppressLint("WrongConstant")
     private fun make(index: Int): Built {
         val set = slots
         val version = if (index in 0 until set.size) set.versions[index] else -1
@@ -97,26 +129,174 @@ class RowCache(private val source: RowSource, private val look: RowLook, val wid
         // A row the core no longer has (a change the list has not been told yet) draws empty, at a version that is
         // never current, so the next bind asks again.
         val kind = spans?.firstOrNull() ?: Spans.VIEW_ASSISTANT
-        val styled = styled(text, if (spans == null) emptyList() else marksOf(spans, 1, text.length, look.inks), look)
+        val marks = if (spans == null) emptyList() else marksOf(spans, 1, text.length, look.inks)
+        val styled = styled(text, marks, look)
         val user = kind == Spans.VIEW_USER
-        val available = if (user) (width * USER_SHARE).toInt() - 2 * look.dp(BUBBLE_PADDING) else width - 2 * cardInset(kind)
-        val layout = StaticLayout.Builder.obtain(styled, 0, styled.length, look.paintFor(kind), available.coerceAtLeast(1))
+        val available = (if (user) (width * USER_SHARE).toInt() - 2 * look.dp(BUBBLE_PADDING) else width - 2 * inset(kind)).coerceAtLeast(1)
+        val paint = look.paintFor(kind)
+        val pieces = if (kind == Spans.VIEW_HIDDEN) NO_PIECES else {
+            if (spans != null) pushEnds(styled, marks, paint, available)
+            lay(styled, if (spans == null || user) null else spans, paint, available)
+        }
+        var widest = 0f
+        if (user) {
+            for (piece in pieces) for (line in 0 until piece.layout.lineCount) widest = maxOf(widest, piece.layout.getLineWidth(line))
+        }
+        val card = if (kind == Spans.VIEW_CARD) source.card(index)?.let(Wire::decodeCard) else null
+        val page = if (kind == Spans.VIEW_PAGE) source.pageId(index) else card?.pageId
+        val height = pieces.lastOrNull()?.next ?: 0
+        val presses = if (spans == null) NO_PRESSES else pressesOf(spans, text.length)
+        val row = Built(if (spans == null) -1 else version, kind, styled, pieces, height, ceil(widest).toInt(), card, page, presses)
+        if (spans != null && index in 0 until set.size && (set.built[index]?.version ?: -1) <= version) {
+            set.built.set(index, row)
+        }
+        return row
+    }
+
+    /**
+     * The row's pieces: the text wrapped at [available], except the lines a code block, an output or a table covers,
+     * each run of which is laid out at its widest line instead. Without such spans (or for a prompt, [spans] null) the
+     * row is one piece, as before.
+     */
+    private fun lay(text: Spannable, spans: IntArray?, paint: TextPaint, available: Int): Array<Piece> {
+        val wide = if (spans == null) null else wideRuns(text, spans)
+        if (wide == null) return arrayOf(Piece(layout(text, 0, text.length, paint, available), 0, 0, text.length, wide = false, code = false))
+        val pieces = ArrayList<Piece>(wide.size / 2 + 1)
+        var at = 0
+        var top = 0
+        fun add(start: Int, end: Int, isWide: Boolean, code: Boolean = false, wash: Int = 0) {
+            val pad = if (code) look.dp(CODE_PAD) else 0
+            val inset = if (code) look.dp(CODE_INSET) else 0
+            val indent = if (isWide) indentAt(text, start) else 0
+            val width = if (!isWide) available else maxOf(available - inset, ceil(Layout.getDesiredWidth(text, start, end, paint)).toInt() + indent + look.dp(WIDE_END))
+            val piece = Piece(layout(text, start, end, paint, width), top + pad, start, end, isWide, code, indent, pad, inset, wash)
+            top = piece.next
+            pieces.add(piece)
+        }
+        var run = 0
+        while (run < wide.size) {
+            val start = wide[run]
+            val end = wide[run + 1]
+            // The newline before a run and the one after it end the lines around it: no piece draws them.
+            if (start > at) add(at, start - 1, isWide = false)
+            add(start, end, isWide = true, code = wide[run + 2] == 1, wash = wide[run + 3])
+            at = end + 1
+            run += 4
+        }
+        if (at < text.length) add(at, text.length, isWide = false)
+        return pieces.toTypedArray()
+    }
+
+    /**
+     * The whole lines the row's unwrapped spans cover, `[start, end, code, wash]` per run in order: `end` before the
+     * newline that ends its last line, `code` 1 for a fenced block, whose background `wash` is. Runs that touch are
+     * merged; null when there are none.
+     */
+    private fun wideRuns(text: CharSequence, spans: IntArray): IntArray? {
+        var runs: IntArray? = null
+        var count = 0
+        var at = 1
+        while (at + 3 < spans.size) {
+            val kind = spans[at + 2]
+            val start = spans[at].coerceIn(0, text.length)
+            val end = spans[at + 1].coerceIn(start, text.length)
+            if ((kind == Spans.BLOCK || kind == Spans.OUTPUT || kind == Spans.TABLE) && end > start) {
+                var held = runs ?: IntArray(RUN * 4)
+                if (count + RUN > held.size) held = held.copyOf(held.size * 2)
+                runs = held
+                // Kept sorted by start as it goes: the core writes them in order, so this rarely moves anything.
+                var into = count
+                while (into > 0 && held[into - RUN] > start) {
+                    held.copyInto(held, into, into - RUN, into)
+                    into -= RUN
+                }
+                held[into] = lineStart(text, start)
+                held[into + 1] = lineEnd(text, if (text[end - 1] == '\n') end - 1 else end)
+                held[into + 2] = if (kind == Spans.BLOCK) 1 else 0
+                held[into + 3] = if (kind == Spans.BLOCK) spans[at + 3] else 0
+                count += RUN
+            }
+            at += 4
+        }
+        val held = runs ?: return null
+        var merged = 0
+        for (run in 0 until count step RUN) {
+            if (merged > 0 && held[run] <= held[merged - 3] + 1) {
+                held[merged - 3] = maxOf(held[merged - 3], held[run + 1])
+                if (held[run + 2] == 1) {
+                    held[merged - 2] = 1
+                    held[merged - 1] = held[run + 3]
+                }
+            } else {
+                held.copyInto(held, merged, run, run + RUN)
+                merged += RUN
+            }
+        }
+        return held.copyOf(merged)
+    }
+
+    private fun lineStart(text: CharSequence, at: Int): Int {
+        var start = at
+        while (start > 0 && text[start - 1] != '\n') start--
+        return start
+    }
+
+    private fun lineEnd(text: CharSequence, at: Int): Int {
+        var end = at
+        while (end < text.length && text[end] != '\n') end++
+        return end
+    }
+
+    // How far in the lines at [at] start: the indent a hung output or diff sits at.
+    private fun indentAt(text: Spannable, at: Int): Int =
+        if (at >= text.length) 0 else text.getSpans(at, at + 1, LeadingMarginSpan::class.java).sumOf { it.getLeadingMargin(true) }
+
+    /**
+     * A tool's "3 matches", a receipt's "3 events": what follows the tab before an end span goes to the line's far edge,
+     * by a tab stop set where the rest of that line ends flush right. A line too full for it keeps the tab's own width.
+     */
+    private fun pushEnds(text: Spannable, marks: List<Mark>, paint: TextPaint, available: Int) {
+        for (mark in marks) {
+            if (mark.style != Style.END) continue
+            val start = lineStart(text, mark.start)
+            val end = lineEnd(text, mark.start)
+            val tail = Layout.getDesiredWidth(text, mark.start, end, paint)
+            val stop = (available - indentAt(text, start) - ceil(tail).toInt() - 1)
+            if (stop > 0) text.setSpan(TabStopSpan.Standard(stop), start, end, Spanned.SPAN_EXCLUSIVE_EXCLUSIVE)
+        }
+    }
+
+    // Layout's break strategy constants are LineBreaker's under other names (API 29); lint reads them as wrong.
+    @SuppressLint("WrongConstant")
+    private fun layout(text: CharSequence, start: Int, end: Int, paint: TextPaint, width: Int): StaticLayout =
+        StaticLayout.Builder.obtain(text, start, end, paint, width.coerceAtLeast(1))
             .setLineSpacing(0f, LINE_SPACING)
             .setIncludePad(false)
             .setBreakStrategy(Layout.BREAK_STRATEGY_SIMPLE)
             .setHyphenationFrequency(Layout.HYPHENATION_FREQUENCY_NONE)
             .build()
-        var widest = 0f
-        if (user) {
-            for (line in 0 until layout.lineCount) widest = maxOf(widest, layout.getLineWidth(line))
+
+    private fun pressesOf(spans: IntArray, length: Int): IntArray {
+        var count = 0
+        var at = 1
+        while (at + 3 < spans.size) {
+            if (spans[at + 2] == Spans.PRESS) count++
+            at += 4
         }
-        val card = if (kind == Spans.VIEW_CARD) source.card(index)?.let(Wire::decodeCard) else null
-        val page = if (kind == Spans.VIEW_PAGE) source.pageId(index) else card?.pageId
-        val row = Built(if (spans == null) -1 else version, kind, styled, layout, ceil(widest).toInt(), card, page)
-        if (spans != null && index in 0 until set.size && (set.built[index]?.version ?: -1) <= version) {
-            set.built.set(index, row)
+        if (count == 0) return NO_PRESSES
+        val presses = IntArray(3 * count)
+        var into = 0
+        at = 1
+        while (at + 3 < spans.size) {
+            if (spans[at + 2] == Spans.PRESS) {
+                presses[into] = spans[at].coerceIn(0, length)
+                presses[into + 1] = spans[at + 1].coerceIn(0, length)
+                presses[into + 2] = spans[at + 3]
+                into += 3
+            }
+            at += 4
         }
-        return row
+        return presses
     }
 
     /** Queues the rows of `[from, until)` that are not current on the workers. */
@@ -200,8 +380,24 @@ class RowCache(private val source: RowSource, private val look: RowLook, val wid
         const val USER_SHARE = 0.82f
         const val BUBBLE_PADDING = 12f
         const val CARD_PADDING = 14f
+        /** Inside a framed row (a report, a subagent's news): the web's `p-3`. */
+        const val BOX_PADDING = 12f
         const val LINE_SPACING = 1.25f
+        /** Room after a wide piece's longest line, so scrolled to its end the last character is off the edge. */
+        private const val WIDE_END = 12f
+        /** Around a code block's text, as the web's `py-2 px-3` give it, a little tighter for a phone. */
+        private const val CODE_PAD = 8f
+        private const val CODE_INSET = 10f
+        /** A wide run's ints: start, end, code, wash. */
+        private const val RUN = 4
+        private val NO_PIECES = emptyArray<Piece>()
+        private val NO_PRESSES = IntArray(0)
     }
 
-    private fun cardInset(kind: Int): Int = if (kind == Spans.VIEW_CARD || kind == Spans.VIEW_PAGE) look.dp(CARD_PADDING) else 0
+    private fun inset(kind: Int): Int =
+        when (kind) {
+            Spans.VIEW_CARD, Spans.VIEW_PAGE -> look.dp(CARD_PADDING)
+            Spans.VIEW_BOX -> look.dp(BOX_PADDING)
+            else -> 0
+        }
 }

@@ -4,9 +4,9 @@
 //! with what became of it the first time (`duplicate`), never a second delivery, which is what lets an offline outbox
 //! resend blindly.
 
-use super::agents::AgentHarness;
+use super::agents::{AgentHarness, AgentSummary};
 use super::endpoint::Endpoint;
-use super::lenient::True;
+use super::lenient::{Seq, True};
 use serde::{Deserialize, Serialize};
 use std::collections::BTreeMap;
 
@@ -19,6 +19,8 @@ pub const STEER: Endpoint = Endpoint::post("/agent/steer");
 pub const REPLY: Endpoint = Endpoint::post("/agent/reply");
 /// Cancels a running turn on the daemon: [`StopTurn`] in, [`StopResult`] out.
 pub const STOP: Endpoint = Endpoint::post("/agent/stop");
+/// Reads a new conversation's first message and picks its model (Auto): [`RouteChat`] in, [`ChatRoute`] out.
+pub const ROUTE_CHAT: Endpoint = Endpoint::post("/agent/route-chat");
 
 /// The composer's message (`AgentRunSchema`, of which this is the part a phone sends). Every choice left out keeps
 /// what the conversation already runs with.
@@ -64,6 +66,128 @@ pub struct SendMessage {
     /// Work in the conversation's own copy of the repos rather than the shared tree.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub isolated: Option<bool>,
+    /// Where this conversation was cut from, on its first turn only.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub fork_of: Option<ForkOf>,
+    /// Carry on from where the last turn stopped instead of saying anything; `prompt` is ignored.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub continues: Option<True>,
+    // The composer's choices beyond the model (area 3).
+    /// `account` was picked by hand: the turn runs there even where the sandbox's records call it spent.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub account_picked: Option<bool>,
+    /// This turn's model came from Auto's reading of the message, not a hand.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub auto_picked: Option<bool>,
+    /// First message: this sandbox (left out) or one of its runners.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub placement: Option<Placement>,
+    /// First message: start it private (true) or shared (false).
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub private: Option<bool>,
+    /// First message: whether its finished work lands by itself from now on.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub conversation_auto_land: Option<bool>,
+    /// First message: start from a branch of one repository rather than the main line.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub from_branch: Option<FromBranch>,
+    /// First message: start on another conversation's work as it stands.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub fresh_of: Option<FreshOf>,
+    /// Hold the message until then, epoch milliseconds, instead of starting a turn now.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub send_at: Option<u64>,
+    /// Hold the message until that conversation has finished and its work has landed.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub send_after: Option<String>,
+    /// With `send_after`: wait only for that conversation's turn to end.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub send_after_turn: Option<True>,
+}
+
+/// Where a new conversation runs.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(tag = "kind", rename_all = "lowercase")]
+pub enum Placement {
+    Local,
+    Runner { id: String },
+}
+
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct FromBranch {
+    /// `root` for the workspace itself.
+    pub repo: String,
+    pub branch: String,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct FreshOf {
+    pub conversation_id: String,
+    pub kind: FreshKind,
+}
+
+/// What a conversation opened on another's work is for: a review, a test pass, or the person's own ask.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "lowercase")]
+pub enum FreshKind {
+    Review,
+    Test,
+    Ask,
+}
+
+/// What Auto asks of the sandbox about a new conversation's first message (`ChatRouteAskSchema`): only the model.
+#[derive(Debug, Clone, PartialEq, Eq, Default, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct RouteChat {
+    pub prompt: String,
+    /// Workspace paths the message names: its attachments and mentions.
+    pub paths: Vec<String>,
+    pub model: bool,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub plan_mode: Option<bool>,
+}
+
+/// The sandbox's reading (`ChatRouteSchema`), of which the app reads the model half.
+#[derive(Debug, Clone, PartialEq, Eq, Default, Serialize, Deserialize)]
+pub struct ChatRoute {
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub model: Option<RoutedModel>,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq, Default, Serialize, Deserialize)]
+pub struct RoutedModel {
+    /// Absent when nothing could be chosen and the usual pick stands.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub pick: Option<ModelPick>,
+    pub reason: String,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq, Default, Serialize, Deserialize)]
+pub struct ModelPick {
+    pub provider: String,
+    pub model: String,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub effort: Option<String>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub account: Option<String>,
+}
+
+/// `ForkOfSchema`: the conversation cut from, how many of its messages to copy in, and which files to open on.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct ForkOf {
+    pub conversation_id: String,
+    pub keep: u64,
+    pub files: ForkFiles,
+}
+
+/// `now` is the workspace as it stands; `then` the files as they were at the cut, in a private copy.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "lowercase")]
+pub enum ForkFiles {
+    Then,
+    Now,
 }
 
 #[derive(Debug, Clone, PartialEq, Default, Serialize, Deserialize)]
@@ -130,6 +254,9 @@ pub enum Reply {
         decision: Decision,
         #[serde(default, skip_serializing_if = "Option::is_none")]
         feedback: Option<String>,
+        /// With `always`: the card's keep-label answer rather than its always-label one.
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        keep: Option<True>,
         /// For a request to start a subagent: the whole run to start it on instead.
         #[serde(default, skip_serializing_if = "Option::is_none")]
         child: Option<serde_json::Value>,
@@ -212,4 +339,188 @@ pub struct StopResult {
     /// The run live instead of the one named, left running.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub running: Option<String>,
+}
+
+// Area 1 (board & navigation): acting on agents by id, from a card's menu and a conversation's alike.
+
+/// Puts conversations away: [`AgentIds`] in, [`AgentsArchived`] out.
+pub const ARCHIVE: Endpoint = Endpoint::post("/agents/archive");
+/// Brings them back: [`AgentIds`] in, [`AgentsMoved`] out.
+pub const UNARCHIVE: Endpoint = Endpoint::post("/agents/unarchive");
+/// [`AgentRename`] in, the card out.
+pub const RENAME: Endpoint = Endpoint::post("/agents/{id}/rename");
+/// Merges a conversation's work into the workspace: [`AgentLand`] in, [`LandResult`] out.
+pub const LAND: Endpoint = Endpoint::post("/agents/{id}/land");
+/// [`AgentReact`] in, the card out.
+pub const REACT: Endpoint = Endpoint::post("/agents/{id}/react");
+/// [`AgentAutoApprove`] in, [`AutoApproved`] out. A maintainer's, never a program's.
+pub const AUTO_APPROVE: Endpoint = Endpoint::post("/agents/auto-approve");
+/// Its turn, its workflow runs and every agent below it: [`AgentStopFamily`] in, [`FamilyStopped`] out.
+pub const STOP_FAMILY: Endpoint = Endpoint::post("/agents/{id}/stop-family");
+/// Disarms its watches: [`AgentStopWatching`] in, the card (with `stopped`) out.
+pub const STOP_WATCHING: Endpoint = Endpoint::post("/agents/{id}/stop-watching");
+/// What was said, in the live fleet and the archive: [`AgentSearchQuery`] as the query string, [`AgentSearchResult`]
+/// out.
+pub const SEARCH: Endpoint = Endpoint::get("/agents/search");
+/// The archive, in the live fleet's shape: `agents::AgentsList`.
+pub const ARCHIVED: Endpoint = Endpoint::get("/agents/archived");
+
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct AgentIds {
+    /// 1 to 500 of them.
+    pub ids: Vec<String>,
+}
+
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+pub struct AgentsArchived {
+    /// What actually moved, whole.
+    pub moved: Vec<AgentSummary>,
+    /// What stayed on the board, each with the daemon's reason.
+    pub failed: Vec<ArchiveRefusal>,
+    pub rev: Seq,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct ArchiveRefusal {
+    pub id: String,
+    pub reason: String,
+}
+
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+pub struct AgentsMoved {
+    pub moved: Vec<AgentSummary>,
+    pub rev: Seq,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct AgentRename {
+    pub id: String,
+    /// 1 to 80 characters.
+    pub title: String,
+}
+
+/// Every repository or none, everything not merged yet: the press a card's Land makes.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct AgentLand {
+    pub id: String,
+}
+
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+pub struct LandResult {
+    /// The whole composed change was applied.
+    pub landed: bool,
+    /// Anything actually moved.
+    pub changed: bool,
+    /// What stopped it, per repository.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub conflicts: Option<Vec<LandConflict>>,
+    /// Nothing applied and nothing failed: work waits on the branch for a deliberate merge.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub held: Option<bool>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub resolving: Option<serde_json::Value>,
+}
+
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct LandConflict {
+    pub repo: String,
+    pub paths: Vec<ConflictPath>,
+    pub clean: f64,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub main_branch: Option<String>,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct ConflictPath {
+    pub path: String,
+    /// workspace (the reader's own edits), diverged, binary.
+    pub reason: String,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct AgentReact {
+    pub id: String,
+    /// One emoji character.
+    pub emoji: String,
+    pub on: bool,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct AgentAutoApprove {
+    pub ids: Vec<String>,
+    pub on: bool,
+}
+
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+pub struct AutoApproved {
+    /// Each conversation named, as its card reads with the mark on or off.
+    pub agents: Vec<AgentSummary>,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct AgentStopFamily {
+    pub id: String,
+    /// One of its workflow runs; absent stops everything.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub run: Option<String>,
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+pub struct FamilyStopped {
+    pub turn: bool,
+    pub runs: u32,
+    pub agents: u32,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct AgentStopWatching {
+    pub id: String,
+    /// One watch; absent disarms them all, which is what a card's press means.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub watch_id: Option<String>,
+}
+
+/// The query string of [`SEARCH`]: the words as typed (spaces kept), and whether capitals matter.
+pub fn search_query(query: &str, case_sensitive: bool) -> String {
+    super::endpoint::query(&[
+        ("query", Some(query.to_owned())),
+        ("caseSensitive", case_sensitive.then(|| "true".to_owned())),
+    ])
+}
+
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+pub struct AgentSearchResult {
+    pub matches: Vec<SearchMatch>,
+    /// How many conversations were read.
+    pub scanned: f64,
+    /// Still reading in the background: the answer can grow.
+    pub indexing: bool,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct SearchMatch {
+    pub id: String,
+    /// Absent when the title was the match.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub snippet: Option<SearchSnippet>,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct SearchSnippet {
+    pub text: String,
+    /// `user` or `agent`.
+    pub speaker: String,
+}
+
+/// A stop's answer: the card, and whether anything was disarmed (and why not).
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct StopAnswer {
+    #[serde(flatten)]
+    pub card: AgentSummary,
+    pub stopped: bool,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub stop_reason: Option<String>,
 }

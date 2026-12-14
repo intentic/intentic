@@ -1,0 +1,5 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- What the composer's FileProvider hands out: only the camera's folder in the cache, never the rest of it. -->
+<paths>
+    <cache-path name="camera" path="camera/" />
+</paths>

@@ -39,6 +39,12 @@ object Core {
     /** The id of the page a row of view kind [Spans.VIEW_PAGE] shows, what `/agents/<agent>/pages/<id>` names; else null. */
     @JvmStatic external fun pageId(agent: String, index: Int): String?
 
+    /**
+     * Where press [n] of row [index] goes (a [Spans.PRESS] whose action is [Spans.ACT_TARGET]): a web address,
+     * `file:<path>[:line]`, or `agent:<id>`; null for a row or a press that is not there.
+     */
+    @JvmStatic external fun rowTarget(agent: String, index: Int, n: Int): String?
+
     /** Called by the core, on its own thread, with one event as JSON. */
     fun interface Listener {
         fun onEvent(eventJson: String)

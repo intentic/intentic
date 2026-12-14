@@ -122,6 +122,24 @@
             "landFailure": { "reason": "your uncommitted edits touch the same lines", "at": 1760859000000 },
             "updatedAt": 1760859000000,
             "attention": { "plan": false, "question": false, "permission": false, "capability": false, "credential": false, "conflict": true }
+        },
+        "a marked child with a workflow run, answered before it failed": {
+            "id": "cnv_marked",
+            "title": "Retry with backoff",
+            "status": "error",
+            "provider": "claude",
+            "harness": "native",
+            "startedBy": "agent:cnv_soft_deletes",
+            "autoApprove": "inherited",
+            "answeredAt": 1760869000000,
+            "unfinished": { "at": 1760869500000 },
+            "failure": "The workspace copy can't be set up.",
+            "failureCode": "workspace-setup",
+            "failureOwn": true,
+            "checklist": { "done": 1, "total": 4, "doing": 1 },
+            "scriptRuns": [{ "id": "run_1", "name": "review", "calls": 2, "working": 1, "failed": 0, "startedAt": 1760868000000, "phase": "running" }],
+            "updatedAt": 1760870000000,
+            "attention": { "plan": false, "question": false, "permission": false, "capability": false, "credential": false, "conflict": false }
         }
     },
     "AgentsListSchema": {

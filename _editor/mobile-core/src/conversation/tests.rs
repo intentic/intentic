@@ -187,3 +187,76 @@ fn keeps_only_the_rows_read_last_drawn() {
     );
     assert!(conversation.rendered[KEPT + 39].drawn.is_some());
 }
+
+#[test]
+fn a_press_opens_a_part_that_stays_open_as_its_row_streams_on() {
+    let mut conversation = Conversation::default();
+    let mut answer = row(Role::Assistant, "", Some("r"));
+    answer.thinking = Some("Looking".into());
+    answer.tools = Some(vec![tool("t1", ToolStatus::Completed)]);
+    conversation.attached("r".into(), vec![answer]);
+    assert!(
+        conversation
+            .rendered(0)
+            .unwrap()
+            .1
+            .text
+            .contains("Show thinking and 1 step")
+    );
+    assert_eq!(
+        conversation.fold(0, row::PART_STEPS),
+        Some(Change::Changed { at: 0, count: 1 })
+    );
+    // A call's press names it by its place and holds it by its id, so another call arriving leaves it as it was.
+    conversation.fold(0, row::PART_TOOLS);
+    conversation.apply(TranscriptPatch::Text {
+        index: 0,
+        text: "Done".into(),
+    });
+    let text = conversation.rendered(0).unwrap().1.text.clone();
+    assert!(text.contains("1 step\n"), "the band stays open: {text}");
+    assert_eq!(conversation.rendered[0].keys.len(), 1);
+    conversation.apply(TranscriptPatch::Tool {
+        index: 0,
+        tool: Box::new(tool("t0", ToolStatus::Completed)),
+        parent: None,
+    });
+    let key = steps::key("t1", false);
+    assert_eq!(conversation.rendered[0].keys, [key]);
+    // Pressed again, it folds.
+    conversation.fold(0, row::PART_TOOLS);
+    assert!(conversation.rendered[0].keys.is_empty());
+}
+
+#[test]
+fn a_row_arriving_redraws_the_rows_of_its_turn_that_read_it() {
+    let mut conversation = Conversation::default();
+    conversation.attached(
+        "r".into(),
+        vec![
+            row(Role::User, "go", Some("r")),
+            row(Role::Assistant, "Done.", Some("r")),
+        ],
+    );
+    let mut landed = row(Role::Notice, "Landed in your workspace.", Some("r"));
+    landed.notice_code = Some(serde_json::json!({"code": "landed"}));
+    let changes = conversation.apply(TranscriptPatch::Append {
+        row: Box::new(landed),
+    });
+    // The notice, and the answer before it, whose turn now ends elsewhere.
+    assert_eq!(
+        changes,
+        [
+            Change::Inserted { at: 2, count: 1 },
+            Change::Changed { at: 1, count: 1 }
+        ]
+    );
+    assert_eq!(conversation.rendered(1).unwrap().1.text, "Done.");
+    // The run ends: its rows are drawn again as settled, the receipt now saying how the turn ended.
+    assert_eq!(conversation.ended(), Change::Changed { at: 0, count: 3 });
+    let receipt = conversation.rendered(2).unwrap().1.text.clone();
+    assert!(
+        receipt.contains("Done") && receipt.contains("Landed"),
+        "{receipt}"
+    );
+}

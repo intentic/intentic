@@ -1,0 +1,19 @@
+{
+    "AgentCommandsQuerySchema": {
+        "codex's": { "agent": "codex" },
+        "claude's": {}
+    },
+    "AgentCommandsSchema": {
+        "claude's, some for the terminal only": {
+            "commands": [
+                { "name": "review", "description": "Review a pull request", "builtin": true },
+                { "name": "model", "description": "Set the AI model", "hint": "[model]", "builtin": true },
+                { "name": "color", "description": "Set the prompt bar colour", "builtin": true },
+                { "name": "__probe", "description": "", "builtin": true },
+                { "name": "focus", "description": "A skill somebody named focus", "builtin": false },
+                { "name": "deploy", "description": "Deploy the preview", "hint": "<env>" }
+            ]
+        },
+        "none published yet": { "commands": [] }
+    }
+}

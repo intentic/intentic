@@ -1,13 +1,20 @@
 //! A transcript row as the conversation list draws it: which view it goes in (`KIND_*`, mirrored by the app's
-//! `Spans.kt`) and one string with its spans. Interactive parts (a card's buttons, a page's WebView) are the app's;
-//! here a card is its title and the words it asks with, so the list can draw and measure it like any row.
+//! `Spans.kt`) and one string with its spans, drawn the way the web's phone transcript draws the same row
+//! (`_editor/web/src/features/chat/transcript`). Interactive parts are presses over the text (`SPAN_PRESS`): a fold
+//! opens in place by `Request::Fold`, a link goes where the row's targets say. A card's answer buttons and a page's
+//! WebView are the app's; here a card is its title, its words and how it ended.
 
+use super::layout::{Context, is_arrival};
+use super::{cards, checklist, notices, steps};
 use crate::bridge::{CardOption, CardQuestion, CardRow, CardRowKind};
+use crate::render::catalog as w;
+use crate::render::words::Arg;
 use crate::render::{
-    Builder, Rendered, SPAN_MUTED, SPAN_THINKING, SPAN_TITLE, SPAN_TODO, SPAN_TOOL,
+    ACT_FOLD, ACT_TARGET, Builder, META, Rendered, SPAN_INDENT, SPAN_MONO, SPAN_PRESS, SPAN_SIZE,
+    SPAN_THINKING, SPAN_TITLE, TONE_MUTED, TONE_SUBTLE, press,
 };
-use crate::wire::cards::{Card, CardKind};
-use crate::wire::transcript::{Role, TodoStatus, Tool, ToolStatus, TranscriptRow};
+use crate::wire::cards::CardKind;
+use crate::wire::transcript::{Role, TranscriptRow};
 
 pub const KIND_USER: i32 = 0;
 pub const KIND_ASSISTANT: i32 = 1;
@@ -16,16 +23,113 @@ pub const KIND_NOTICE: i32 = 2;
 pub const KIND_CARD: i32 = 3;
 /// A page the agent showed: the app draws it in a WebView.
 pub const KIND_PAGE: i32 = 4;
+/// Something that arrived for the agent (a report, a message, a watch that fired, news of a subagent): framed, with no
+/// buttons.
+pub const KIND_BOX: i32 = 5;
+/// Drawn elsewhere (on its turn's receipt, in an earlier row's block): no height at all.
+pub const KIND_HIDDEN: i32 = 6;
 
-/// How deep a delegation's nested calls are drawn before they are counted instead.
-const TOOL_DEPTH: usize = 2;
+// The parts of a row a press opens or folds, one bit each of a slot's `open`. A tool's part is `PART_TOOLS` plus its
+// place among the row's calls, depth first.
+pub const PART_STEPS: u32 = 0;
+pub const PART_THINKING: u32 = 1;
+pub const PART_PROMPT: u32 = 2;
+pub const PART_CHECKLIST: u32 = 3;
+pub const PART_RECEIPT: u32 = 4;
+pub const PART_ARRIVAL: u32 = 5;
+pub const PART_DETAILS: u32 = 6;
+pub const PART_CARD: u32 = 7;
+pub const PART_NOTES: u32 = 8;
+/// A grouped block's members: `PART_MEMBERS + k` opens member k's words.
+pub const PART_MEMBERS: u32 = 16;
+pub const PART_TOOLS: u32 = 32;
+
+/// The web's glyphs a row draws, by the names its icon pack gives them (`_editor/ui/src/icons/iconSets.ts`); the app
+/// draws each from the same path (`scripts/glyphs.mjs` reads this table). An icon span's `arg` holds the number.
+pub mod glyph {
+    macro_rules! glyphs {
+        ($($name:ident = $id:literal => $web:literal,)*) => {
+            $(pub const $name: i32 = $id;)*
+            /// Each glyph's number and its name on the web.
+            pub const NAMES: &[(i32, &str)] = &[$(($id, $web)),*];
+        };
+    }
+
+    glyphs! {
+        CHEVRON_RIGHT = 1 => "chevron-right",
+        CHEVRON_DOWN = 2 => "chevron-down",
+        CHEVRON_UP = 3 => "chevron-up",
+        FILE = 4 => "file",
+        FILE_EDIT = 5 => "file-edit",
+        SEARCH = 6 => "search",
+        CODE = 7 => "code",
+        USERS = 8 => "users",
+        GLOBE = 9 => "globe",
+        COG = 10 => "cog",
+        TRASH = 11 => "trash",
+        FORWARD = 12 => "forward",
+        SPARKLES = 13 => "sparkles",
+        BOOK = 14 => "book",
+        LIST_CHECK = 15 => "list-check",
+        QUESTION_CIRCLE = 16 => "question-circle",
+        CHECK_CIRCLE = 17 => "check-circle",
+        CIRCLE = 18 => "circle",
+        CIRCLE_FILL = 19 => "circle-fill",
+        CLOCK = 20 => "clock",
+        SPINNER = 21 => "spinner",
+        ARROW_RIGHT = 22 => "arrow-right",
+        CHECK = 23 => "check",
+        TIMES = 24 => "times",
+        PENCIL = 25 => "pencil",
+        STOP = 26 => "stop",
+        EYE = 27 => "eye",
+        SHIELD = 28 => "shield",
+        TERMINAL = 29 => "terminal",
+        KEY = 30 => "key",
+        CREDIT_CARD = 31 => "credit-card",
+        COMMENTS = 32 => "comments",
+        DESKTOP = 33 => "desktop",
+        BOLT = 34 => "bolt",
+        EXCLAMATION_CIRCLE = 35 => "exclamation-circle",
+        EXCLAMATION_TRIANGLE = 36 => "exclamation-triangle",
+        INFO_CIRCLE = 37 => "info-circle",
+        PAPERCLIP = 38 => "paperclip",
+        IMAGE = 39 => "image",
+        ARROW_UP_RIGHT = 40 => "arrow-up-right",
+        WRENCH = 41 => "wrench",
+        REFRESH = 42 => "refresh",
+        ARROW_DOWN_LEFT = 43 => "arrow-down-left",
+        DOWNLOAD = 44 => "download",
+        REPEAT = 45 => "repeat",
+        ARROW_DOWN = 46 => "arrow-down",
+        PLAY = 47 => "play",
+        LINK_BROKEN = 48 => "link-broken",
+        GIT_BRANCH = 49 => "git-branch",
+        FILE_PDF = 50 => "file-pdf",
+        COPY = 51 => "copy",
+    }
+
+    /// Glyph `id`'s name on the web.
+    pub fn name(id: i32) -> Option<&'static str> {
+        NAMES
+            .iter()
+            .find(|(held, _)| *held == id)
+            .map(|(_, name)| *name)
+    }
+}
+
+/// How long a prompt stays before it folds behind its chevron, as the web clamps a long one.
+const PROMPT_LINES: usize = 12;
+const PROMPT_CHARS: usize = 600;
 const THINKING_CHARS: usize = 120;
-const TARGET_CHARS: usize = 72;
 
-pub fn render(row: &TranscriptRow) -> (i32, Rendered) {
+pub fn render(row: &TranscriptRow, context: &Context) -> (i32, Rendered) {
     let mut builder = Builder::with_capacity(row.text.len() + 64);
+    if context.hidden {
+        return (KIND_HIDDEN, builder.finish());
+    }
     let kind = if let Some((kind, card)) = row.card() {
-        self::card(&mut builder, kind, card);
+        cards::card(&mut builder, row, kind, card, context);
         KIND_CARD
     } else if row.page.is_some() {
         let title = row
@@ -35,151 +139,259 @@ pub fn render(row: &TranscriptRow) -> (i32, Rendered) {
             .and_then(|title| title.as_str())
             .unwrap_or("Page");
         titled(&mut builder, title);
+        if !row.text.trim().is_empty() {
+            builder.block(false);
+            builder.markdown(&row.text);
+        }
         KIND_PAGE
+    } else if is_arrival(row) {
+        notices::arrival(&mut builder, row, context);
+        KIND_BOX
+    } else if row.child_news.is_some() {
+        notices::news(&mut builder, row, context);
+        KIND_BOX
+    } else if row.need_wake.is_some() {
+        notices::need_wake(&mut builder, row);
+        KIND_NOTICE
+    } else if row.role == Role::User
+        && row.errand.is_some()
+        && notices::errand(&mut builder, row, context)
+    {
+        KIND_NOTICE
     } else {
         match row.role {
             Role::User => {
-                builder.push(row.text.trim_end());
-                for path in row.attachments.iter().flatten() {
-                    builder.block(true);
-                    let name = path.rsplit('/').next().unwrap_or(path);
-                    muted(&mut builder, &format!("📎 {name}"));
-                }
+                user(&mut builder, row, context);
                 KIND_USER
             }
             Role::Notice => {
-                muted(&mut builder, row.text.trim());
+                if context.receipt.is_none() {
+                    notices::notice(&mut builder, row, context);
+                }
                 KIND_NOTICE
             }
             _ => {
-                assistant(&mut builder, row);
+                assistant(&mut builder, row, context);
                 KIND_ASSISTANT
             }
         }
     };
+    if let Some(receipt) = &context.receipt {
+        notices::receipt(&mut builder, receipt, context);
+    }
     (kind, builder.finish())
 }
 
-fn assistant(builder: &mut Builder, row: &TranscriptRow) {
-    if let Some(thinking) = row
-        .thinking
-        .as_deref()
-        .map(str::trim)
-        .filter(|thinking| !thinking.is_empty())
-    {
-        // One line of it: the latest paragraph's start, which is what the agent is thinking about now.
-        let latest = thinking
-            .rsplit("\n\n")
-            .next()
-            .unwrap_or(thinking)
-            .replace('\n', " ");
+/// A person's prompt: what it carried (each file a chip), what the sandbox put before it, and the words, folded behind
+/// a chevron past a screenful, then when it was sent.
+fn user(builder: &mut Builder, row: &TranscriptRow, context: &Context) {
+    for path in row.attachments.iter().flatten() {
+        let name = path.rsplit('/').next().unwrap_or(path);
         let start = builder.utf16();
-        builder.push(&cut(&latest, THINKING_CHARS));
-        builder.span(start, builder.utf16(), SPAN_THINKING, 0);
+        builder.icon(
+            if is_picture(name) {
+                glyph::IMAGE
+            } else {
+                glyph::PAPERCLIP
+            },
+            TONE_SUBTLE,
+        );
+        builder.push(name);
+        let target = builder.target(format!("file:{path}"));
+        builder.span(
+            start,
+            builder.utf16(),
+            SPAN_PRESS,
+            press(ACT_TARGET, target),
+        );
+        builder.span(start, builder.utf16(), SPAN_SIZE, META);
+        builder.push("\n");
+    }
+    notes(builder, row, context);
+    let text = row.text.trim_end();
+    let long = text.lines().count() > PROMPT_LINES || text.chars().count() > PROMPT_CHARS;
+    let opened = context.is_open(PART_PROMPT);
+    if long && !opened {
+        let cut = text
+            .lines()
+            .take(PROMPT_LINES)
+            .collect::<Vec<_>>()
+            .join("\n");
+        builder.linkified(&self::cut(&cut, PROMPT_CHARS));
+    } else {
+        builder.linkified(text);
+    }
+    if long {
+        builder.push(" ");
+        let start = builder.utf16();
+        builder.icon(
+            if opened {
+                glyph::CHEVRON_UP
+            } else {
+                glyph::CHEVRON_DOWN
+            },
+            TONE_SUBTLE,
+        );
+        builder.trim_space();
+        builder.span(
+            start,
+            builder.utf16(),
+            SPAN_PRESS,
+            press(ACT_FOLD, PART_PROMPT as i32),
+        );
+    }
+    if let Some(sent) = row.sent_at {
+        builder.push("\n");
+        let start = builder.utf16();
+        clock(builder, sent.0, context.clock_offset);
+        builder.span(
+            start,
+            builder.utf16(),
+            crate::render::SPAN_TONE,
+            TONE_SUBTLE,
+        );
+        builder.span(start, builder.utf16(), SPAN_SIZE, 80);
+    }
+}
+
+/// What the sandbox put before a message: one quiet line each, opening to what the model was told.
+fn notes(builder: &mut Builder, row: &TranscriptRow, context: &Context) {
+    let Some(notes) = row.notes.as_ref().filter(|notes| !notes.is_empty()) else {
+        return;
+    };
+    let opened = context.is_open(PART_NOTES);
+    for note in notes {
+        let start = builder.utf16();
+        builder.icon(glyph::INFO_CIRCLE, TONE_SUBTLE);
+        builder.toned(&note.title, TONE_SUBTLE);
+        builder.span(
+            start,
+            builder.utf16(),
+            SPAN_PRESS,
+            press(ACT_FOLD, PART_NOTES as i32),
+        );
+        builder.span(start, builder.utf16(), SPAN_SIZE, META);
+        builder.push("\n");
+        if opened {
+            let start = builder.utf16();
+            builder.toned(note.text.trim(), TONE_MUTED);
+            builder.span(start, builder.utf16(), SPAN_SIZE, META);
+            builder.push("\n");
+        }
+    }
+}
+
+fn is_picture(name: &str) -> bool {
+    let lower = name.to_ascii_lowercase();
+    [".png", ".jpg", ".jpeg", ".gif", ".webp", ".heic", ".svg"]
+        .iter()
+        .any(|extension| lower.ends_with(extension))
+}
+
+/// The agent's row, in the web's order: what it thought and did (folded under one line), its checklist, its words, a
+/// note that a person wrote them, a review's findings, a background job it started, and the documents it made.
+fn assistant(builder: &mut Builder, row: &TranscriptRow, context: &Context) {
+    steps::steps(builder, row, context);
+    if row.todos.as_ref().is_some_and(|todos| !todos.is_empty()) && !context.unmoved {
+        builder.block(false);
+        checklist::checklist(builder, row, context);
     }
     if !row.text.trim().is_empty() {
         builder.block(false);
         builder.markdown(&row.text);
     }
-    for tool in row.tools.iter().flatten() {
-        self::tool(builder, tool, 0);
-    }
-    for todo in row.todos.iter().flatten() {
-        builder.block(true);
-        let (mark, state, words) = match todo.status {
-            TodoStatus::Completed => ("☑ ", 2, &todo.content),
-            TodoStatus::InProgress => ("◐ ", 1, todo.active_form.as_ref().unwrap_or(&todo.content)),
-            _ => ("☐ ", 0, &todo.content),
-        };
-        let start = builder.utf16();
-        builder.push(mark);
-        builder.push(words);
-        builder.span(start, builder.utf16(), SPAN_TODO, state);
-    }
-}
-
-fn tool(builder: &mut Builder, tool: &Tool, depth: usize) {
-    builder.block(true);
-    let start = builder.utf16();
-    builder.push(&"    ".repeat(depth));
-    let (mark, state) = match tool.status {
-        ToolStatus::Completed => ("▸ ", 1),
-        ToolStatus::Failed => ("✕ ", 2),
-        _ => ("◌ ", 0),
-    };
-    builder.push(mark);
-    builder.push(&tool.name);
-    if let Some(target) = tool.target.as_deref().filter(|target| !target.is_empty()) {
-        builder.push("  ");
-        builder.push(&cut(target, TARGET_CHARS));
-    }
-    builder.span(start, builder.utf16(), SPAN_TOOL, state);
-    let children = tool.children.as_deref().unwrap_or_default();
-    if depth + 1 < TOOL_DEPTH {
-        for child in children {
-            self::tool(builder, child, depth + 1);
-        }
-    } else {
-        let hidden = children.len() as u64 + tool.nested.unwrap_or(0);
-        if hidden > 0 {
-            builder.block(true);
-            muted(
-                builder,
-                &format!("{}+{hidden} calls", "    ".repeat(depth + 1)),
-            );
-        }
-    }
-}
-
-fn card(builder: &mut Builder, kind: CardKind, card: &Card) {
-    let title = match kind {
-        CardKind::Plan => "Plan",
-        CardKind::Question => "Question",
-        CardKind::Permission => "Permission",
-        CardKind::BrowserHelp => "Help in the browser",
-        CardKind::TerminalHelp => "Help in the terminal",
-        CardKind::CapabilityOffer => "Connect",
-        CardKind::PaymentOffer => "Payment",
-        CardKind::CredentialOffer => "Credential",
-        CardKind::PageAsk => "Page",
-    };
-    titled(builder, title);
-    let words: Vec<String> = match kind {
-        CardKind::Question => card
-            .payload
-            .get("questions")
-            .and_then(|questions| questions.as_array())
-            .map(|questions| {
-                questions
-                    .iter()
-                    .filter_map(|question| question.get("question").and_then(|text| text.as_str()))
-                    .map(str::to_owned)
-                    .collect()
-            })
-            .unwrap_or_default(),
-        CardKind::Permission => ["title", "toolName"]
-            .iter()
-            .find_map(|field| card.text(field))
-            .map(|text| vec![text.to_owned()])
-            .unwrap_or_default(),
-        _ => ["text", "message", "title", "reason"]
-            .iter()
-            .find_map(|field| card.text(field))
-            .map(|text| vec![text.to_owned()])
-            .unwrap_or_default(),
-    };
-    for text in words {
+    if row.placed == Some(true) {
         builder.block(false);
-        if card.status.is_pending() {
-            builder.markdown(&text);
-        } else {
-            muted(builder, &text);
+        let start = builder.utf16();
+        builder.icon(glyph::PENCIL, TONE_SUBTLE);
+        builder.say(&w::CHAT_CHAT_MESSAGE_VIEW_PLACED_BY, &[]);
+        builder.span(
+            start,
+            builder.utf16(),
+            crate::render::SPAN_TONE,
+            TONE_SUBTLE,
+        );
+        builder.span(start, builder.utf16(), SPAN_SIZE, META);
+    }
+    if let Some(review) = &row.review {
+        builder.block(false);
+        notices::review(builder, review);
+    }
+    if row.background_job.is_some() {
+        builder.block(false);
+        notices::job(builder, row, context);
+    }
+    if let Some(need) = &row.need {
+        builder.block(false);
+        notices::need(builder, need);
+    }
+    notices::documents(builder, row);
+}
+
+/// One line of the agent's reasoning: the latest paragraph's start, which is what it is thinking about now.
+pub fn thinking_line(builder: &mut Builder, thinking: &str) {
+    let latest = thinking
+        .rsplit("\n\n")
+        .next()
+        .unwrap_or(thinking)
+        .replace('\n', " ");
+    let start = builder.utf16();
+    builder.push(&cut(latest.trim(), THINKING_CHARS));
+    builder.span(start, builder.utf16(), SPAN_THINKING, 0);
+}
+
+/// The whole of a reasoning, hung under the line that opened it.
+pub fn thinking_whole(builder: &mut Builder, thinking: &str, indent: i32) {
+    builder.line();
+    let start = builder.utf16();
+    builder.push(thinking.trim());
+    builder.span(start, builder.utf16(), SPAN_THINKING, 0);
+    builder.span(start, builder.utf16(), SPAN_SIZE, META);
+    builder.span(start, builder.utf16(), SPAN_INDENT, indent);
+}
+
+/// `at` (epoch milliseconds) as the wall clock's minute, `15:45`, at the phone's offset from UTC.
+pub fn clock(builder: &mut Builder, at: i64, offset_minutes: i32) {
+    let minutes = at.div_euclid(60_000) + i64::from(offset_minutes);
+    let of_day = minutes.rem_euclid(24 * 60);
+    let (hours, minutes) = (of_day / 60, of_day % 60);
+    builder.number(hours);
+    builder.push(if minutes < 10 { ":0" } else { ":" });
+    builder.number(minutes);
+}
+
+/// A span of seconds as the web says one (`formatElapsed`): its two largest units, `12m 8s`, `3h`, `2d 4h`.
+pub fn elapsed(builder: &mut Builder, seconds: f64) {
+    let mut left = seconds.max(0.0).floor() as i64;
+    let units = [("d", 86_400), ("h", 3_600), ("m", 60), ("s", 1)];
+    let mut said = 0;
+    for (unit, size) in units {
+        let amount = left / size;
+        left -= amount * size;
+        if said == 0 && amount == 0 {
+            continue;
+        }
+        if said == 1 && amount == 0 {
+            break;
+        }
+        if said == 1 {
+            builder.push(" ");
+        }
+        builder.number(amount);
+        builder.push(unit);
+        said += 1;
+        if said == 2 {
+            break;
         }
     }
-    if !card.status.is_pending() {
-        builder.block(true);
-        muted(builder, card.status.as_str());
+    if said == 0 {
+        builder.push("0s");
     }
+}
+
+/// A code-faced piece: a path, a command.
+pub fn mono(builder: &mut Builder, text: &str) {
+    builder.styled(text, SPAN_MONO, 0);
 }
 
 /// What a card row's buttons need: its kind, its request id, and a question's questions or a permission's
@@ -253,77 +465,51 @@ pub fn page_id(row: &TranscriptRow) -> Option<String> {
     row.page.as_ref()?.get("id")?.as_str().map(str::to_owned)
 }
 
-fn titled(builder: &mut Builder, title: &str) {
+/// Where row `index`'s press `n` goes: a web address, `file:<path>`, or `agent:<id>`.
+pub fn target(rendered: &Rendered, n: usize) -> Option<&str> {
+    rendered.targets.get(n).map(String::as_str)
+}
+
+pub fn titled(builder: &mut Builder, title: &str) {
     let start = builder.utf16();
     builder.push(title);
     builder.span(start, builder.utf16(), SPAN_TITLE, 0);
 }
 
-fn muted(builder: &mut Builder, text: &str) {
-    let start = builder.utf16();
-    builder.push(text);
-    builder.span(start, builder.utf16(), SPAN_MUTED, 0);
+pub fn muted(builder: &mut Builder, text: &str) {
+    builder.toned(text, TONE_MUTED);
 }
 
-fn cut(text: &str, chars: usize) -> String {
-    if text.chars().count() <= chars {
-        return text.to_owned();
+/// `text` cut to `chars` characters, an ellipsis standing for the rest.
+pub fn cut(text: &str, chars: usize) -> String {
+    match text.char_indices().nth(chars.saturating_sub(1)) {
+        Some((at, _)) if text[at..].chars().nth(1).is_some() => {
+            let mut cut = text[..at].to_owned();
+            cut.push('…');
+            cut
+        }
+        _ => text.to_owned(),
     }
-    let mut cut: String = text.chars().take(chars - 1).collect();
-    cut.push('…');
-    cut
+}
+
+/// `text`'s first line with words, as a one-line preview: markdown's marks left out.
+pub fn gist(text: &str) -> Option<&str> {
+    text.lines()
+        .map(|line| {
+            line.trim_start_matches([' ', '#', '>', '*', '-', '\t'])
+                .trim()
+        })
+        .find(|line| !line.is_empty())
+}
+
+/// A muted count of `n` calls, `+3 calls`, cut from a delegation's depth.
+pub fn more(builder: &mut Builder, hidden: u64) {
+    builder.count(
+        &w::CHAT_CHAT_TOOL_CARD_MORE,
+        hidden as i64,
+        &[("hidden", Arg::N(hidden as i64))],
+    );
 }
 
 #[cfg(test)]
-mod tests {
-    use super::*;
-
-    fn row(json: serde_json::Value) -> TranscriptRow {
-        serde_json::from_value(json).unwrap()
-    }
-
-    #[test]
-    fn draws_an_answer_with_its_thinking_tools_and_checklist() {
-        let (kind, rendered) = render(&row(serde_json::json!({
-            "role": "assistant",
-            "text": "Done.",
-            "thinking": "First idea.\n\nNow checking the schema",
-            "tools": [{"id": "t", "name": "Read", "category": "read", "status": "completed", "target": "a.ts"}],
-            "todos": [{"content": "Write it", "status": "completed"}, {"content": "Test it", "status": "in_progress", "activeForm": "Testing it"}],
-        })));
-        assert_eq!(kind, KIND_ASSISTANT);
-        assert_eq!(
-            rendered.text,
-            "Now checking the schema\n\nDone.\n▸ Read  a.ts\n☑ Write it\n◐ Testing it"
-        );
-    }
-
-    #[test]
-    fn gives_a_question_cards_buttons_their_options() {
-        let card = card_row(&row(serde_json::json!({
-            "role": "assistant",
-            "text": "",
-            "question": {"requestId": "q1", "status": "pending", "questions": [
-                {"question": "Which?", "header": "Pick", "multiSelect": false, "options": [{"label": "A"}, {"label": "B", "description": "the other"}]},
-            ]},
-        })))
-        .unwrap();
-        assert_eq!(card.kind, CardRowKind::Question);
-        assert!(card.pending);
-        assert_eq!(
-            card.questions[0].options[1].description.as_deref(),
-            Some("the other")
-        );
-    }
-
-    #[test]
-    fn draws_a_pending_question_card_by_its_questions() {
-        let (kind, rendered) = render(&row(serde_json::json!({
-            "role": "assistant",
-            "text": "",
-            "question": {"requestId": "q1", "status": "pending", "questions": [{"question": "Which **one**?"}]},
-        })));
-        assert_eq!(kind, KIND_CARD);
-        assert_eq!(rendered.text, "Question\n\nWhich one?");
-    }
-}
+mod tests;

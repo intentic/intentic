@@ -1,0 +1,42 @@
+{
+    "GitReposSchema": {
+        "two nested repositories": { "repos": ["intentic", "marketing"] }
+    },
+    "GitBranchesSchema": {
+        "the workspace's own": {
+            "branches": [
+                { "name": "main", "current": true, "ahead": 0, "behind": 0, "at": 1765700000000, "upstream": "origin/main" },
+                { "name": "agent/cnv_8b1e", "current": false, "ahead": 3, "behind": 1, "at": 1765690000000 },
+                { "name": "feature/soft-deletes", "current": false, "ahead": 2, "behind": 0, "at": 1765650000000, "upstream": "origin/feature/soft-deletes" }
+            ],
+            "remotes": [
+                { "name": "origin/main", "remote": "origin", "branch": "main", "at": 1765700000000 },
+                { "name": "origin/HEAD", "remote": "origin", "branch": "HEAD", "at": 1765700000000 },
+                { "name": "origin/release-2", "remote": "origin", "branch": "release-2", "at": 1765680000000 },
+                { "name": "fork/experiment", "remote": "fork", "branch": "experiment", "at": 1765699000000 }
+            ]
+        },
+        "a repository on a branch of its own": {
+            "branches": [
+                { "name": "develop", "current": false, "ahead": 0, "behind": 4, "at": 1765660000000, "gone": true },
+                { "name": "hotfix", "current": true, "ahead": 1, "behind": 0, "at": 1765670000000 }
+            ],
+            "remotes": []
+        }
+    },
+    "GitChangesSchema": {
+        "two repositories, one with changes": {
+            "repos": [
+                {
+                    "repo": "root",
+                    "branch": "main",
+                    "mainBranch": "main",
+                    "conflicted": [],
+                    "staged": [],
+                    "unstaged": [{ "path": "README.md", "status": "modified" }]
+                },
+                { "repo": "intentic", "branch": "hotfix", "mainBranch": "develop", "conflicted": [], "staged": [], "unstaged": [] }
+            ]
+        }
+    }
+}

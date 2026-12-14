@@ -170,15 +170,8 @@ async fn attach(
                         true
                     }
                     Ok(Frame::Message(AttachFrame::End) | Frame::Done(_)) => {
-                        held.ended();
-                        let count = held.len();
-                        say(
-                            &held,
-                            Change::Changed {
-                                at: count,
-                                count: 0,
-                            },
-                        );
+                        let change = held.ended();
+                        say(&held, change);
                         ended = Some(Attached::Ended);
                         false
                     }
@@ -223,6 +216,65 @@ pub(super) fn row_change(change: Change) -> RowChange {
             let (at, count) = both(at, count);
             RowChange::Removed { at, count }
         }
+    }
+}
+
+fn said(client: &'static Client, agent: &str, held: &Conversation, change: Change) {
+    client.emit(Event::Rows {
+        agent: agent.to_owned(),
+        count: held.len() as u32,
+        change: row_change(change),
+        live: held.live(),
+        more: held.more(),
+    });
+}
+
+/// A press opened or folded part of a row (`Request::Fold`).
+pub(super) fn fold(client: &'static Client, agent: &str, index: usize, part: u32) {
+    let Some(rows) = client.conversation(agent) else {
+        return;
+    };
+    let Ok(mut held) = rows.lock() else {
+        return;
+    };
+    if let Some(change) = held.fold(index, part) {
+        said(client, agent, &held, change);
+    }
+}
+
+/// What every row reads changed (`Request::RowSettings`): every open conversation is drawn again.
+pub(super) fn settle(client: &'static Client, locale: &str, steps: bool, offset_minutes: i32) {
+    let worded = crate::render::words::set_locale(locale);
+    let laid = crate::conversation::layout::settle(steps, offset_minutes);
+    if !(worded || laid) {
+        return;
+    }
+    let open: Vec<(String, Arc<Mutex<Conversation>>)> = match client.conversations.lock() {
+        Ok(open) => open
+            .iter()
+            .map(|(agent, open)| (agent.clone(), open.rows.clone()))
+            .collect(),
+        Err(_) => return,
+    };
+    for (agent, rows) in open {
+        if let Ok(mut held) = rows.lock()
+            && let Some(change) = held.redraw()
+        {
+            said(client, &agent, &held, change);
+        }
+    }
+}
+
+/// The specimen conversation (`Request::OpenSpecimen`): its rows, as a finished page.
+pub(super) fn specimen(
+    client: &'static Client,
+    agent: &str,
+    rows: &Arc<Mutex<Conversation>>,
+    specimen: Vec<crate::wire::transcript::TranscriptRow>,
+) {
+    if let Ok(mut held) = rows.lock() {
+        let change = held.local(specimen);
+        said(client, agent, &held, change);
     }
 }
 
@@ -278,15 +330,8 @@ pub(super) async fn fixture(
         }
     }
     if let Ok(mut held) = rows.lock() {
-        held.ended();
-        let count = held.len();
-        say(
-            &held,
-            Change::Changed {
-                at: count,
-                count: 0,
-            },
-        );
+        let change = held.ended();
+        say(&held, change);
     }
     log::info!("SPIKE_STREAM_DONE arm=app");
 }

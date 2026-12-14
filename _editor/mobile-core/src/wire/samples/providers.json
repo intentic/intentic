@@ -1,0 +1,91 @@
+{
+    "RunnableProvidersSchema": {
+        "two sign-ins, a key, a local model, the trial and an agent": {
+            "native": ["claude", "grok"],
+            "agents": [{ "id": "goose", "label": "Goose" }],
+            "endpoints": [
+                { "id": "endpoint/anthropic", "label": "anthropic", "kind": "endpoint", "beside": "claude" },
+                { "id": "endpoint/qwen-local", "label": "Qwen 3 32B", "kind": "localmodel" },
+                { "id": "endpoint/free-trial", "label": "Free trial", "kind": "endpoint" }
+            ],
+            "loops": { "claude": ["claude-code"], "grok": ["opencode", "vendor"] }
+        },
+        "nothing connected yet": {
+            "native": [],
+            "agents": [],
+            "endpoints": []
+        }
+    },
+    "ModelsSchema": {
+        "claude's catalog": {
+            "models": [
+                {
+                    "id": "claude-opus-5-5",
+                    "label": "Claude Opus 5.5",
+                    "description": "The most capable, for hard problems.",
+                    "badges": ["reasoning"],
+                    "efforts": ["low", "medium", "high", "xhigh", "max"],
+                    "contextWindow": 1000000
+                },
+                {
+                    "id": "claude-sonnet-5",
+                    "label": "Claude Sonnet 5",
+                    "badges": ["reasoning", "fast"]
+                },
+                { "id": "claude-haiku-5", "label": "Claude Haiku 5", "helperOnly": "instant-tier" }
+            ],
+            "default": "claude-opus-5-5"
+        },
+        "a local model's endpoint": {
+            "models": [
+                {
+                    "id": "qwen3-32b",
+                    "label": "Qwen3 32B",
+                    "servedBy": "ollama",
+                    "toolCalls": "verified",
+                    "reasoning": { "mode": "inherit", "allowedEfforts": ["high", "low"] }
+                },
+                { "id": "qwen3-32b-nothink", "label": "Qwen3 32B", "reasoning": { "mode": "omit" } }
+            ],
+            "default": "qwen3-32b"
+        }
+    },
+    "OauthAccountListSchema": {
+        "two accounts, one spent": {
+            "accounts": [
+                {
+                    "id": "claude-ada",
+                    "label": "Ada",
+                    "email": "ada@example.com",
+                    "connectedAt": 1765000000000,
+                    "connectedBy": "ada@example.com",
+                    "usage": {
+                        "measuredAt": 1765700000000,
+                        "windows": [
+                            { "kind": "five_hour", "utilization": 42, "resetsAt": 1765710000, "periodSeconds": 18000, "gates": "all" },
+                            { "kind": "seven_day", "utilization": 71.5, "resetsAt": 1766200000, "gates": "all" },
+                            { "kind": "seven_day_opus", "utilization": 100, "resetsAt": 1766100000, "gates": "none" }
+                        ]
+                    }
+                },
+                {
+                    "id": "claude-team",
+                    "label": "Team",
+                    "organization": "Example Ltd",
+                    "connectedAt": 1765100000000,
+                    "needsReauth": true,
+                    "detail": "Sign in again: the refresh token was revoked.",
+                    "usage": {
+                        "measuredAt": 1765700000000,
+                        "windows": [
+                            { "kind": "seven_day_fable", "utilization": 100, "resetsAt": 1766000000, "rounded": true, "gates": { "models": ["fable"] } }
+                        ]
+                    }
+                }
+            ]
+        },
+        "a provider that publishes no limits": {
+            "accounts": [{ "id": "cursor-1", "label": "Cursor", "connectedAt": 1765000000000 }]
+        }
+    }
+}

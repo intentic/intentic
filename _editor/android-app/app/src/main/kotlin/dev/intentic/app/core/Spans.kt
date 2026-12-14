@@ -11,6 +11,10 @@ object Spans {
     const val VIEW_NOTICE = 2
     const val VIEW_CARD = 3
     const val VIEW_PAGE = 4
+    /** Something that arrived for the agent (a report, a message, news of a subagent): framed, with no buttons. */
+    const val VIEW_BOX = 5
+    /** Drawn by another row (its turn's receipt, the block of reports before it): no height at all. */
+    const val VIEW_HIDDEN = 6
 
     // A span's kind, the third int of each quad; what its fourth (`arg`) means is noted where it means anything.
     const val BOLD = 1
@@ -36,4 +40,40 @@ object Spans {
     const val MUTED = 14
     /** A card's title. */
     const val TITLE = 15
+    /** A range a tap acts on; arg: the action ([ACT_FOLD], [ACT_TARGET], [ACT_STEPS]) << 16 | its value. */
+    const val PRESS = 16
+    /** One of the web's glyphs over the one placeholder character it covers; arg: glyph | tone << 8 (Glyphs.kt). */
+    const val ICON = 17
+    /** arg: one of the theme's inks, a TONE_*. */
+    const val TONE = 18
+    /** arg: the size, in percent of the row's. */
+    const val SIZE = 19
+    /** The code face, with no background. */
+    const val MONO = 20
+    /** The lines it covers start arg dp in. */
+    const val INDENT = 21
+    /** A tool's output: monospace on the inset, scrolled sideways rather than wrapped. */
+    const val OUTPUT = 22
+    /** A diff line; arg: 1 added, 2 removed. */
+    const val DIFF = 23
+    /** Pushed to the far edge of its line, after the tab before it. */
+    const val END = 24
+
+    // What a press does.
+    /** Opens or folds part `value` of the row: Request.Fold. */
+    const val ACT_FOLD = 1
+    /** Goes where the row's target `value` says (Core.rowTarget): a web address, `file:<path>`, `agent:<id>`. */
+    const val ACT_TARGET = 2
+    /** Shows every run's steps (`value` 1) or folds them again (0): the app's own setting, sent as RowSettings. */
+    const val ACT_STEPS = 3
+
+    // The theme's inks.
+    const val TONE_CONTENT = 0
+    const val TONE_MUTED = 1
+    const val TONE_SUBTLE = 2
+    const val TONE_ACCENT = 3
+    const val TONE_LINK = 4
+    const val TONE_DANGER = 5
+    const val TONE_SUCCESS = 6
+    const val TONE_WARNING = 7
 }

@@ -26,8 +26,10 @@ pub struct Config {
 
 /// What the app asks the core to do. Each call is numbered; its answer comes back as [`Event::Reply`].
 #[typeshare]
-#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
 #[serde(tag = "type", content = "content")]
+// A request is made once per tap and dropped once handled: `Send`'s options being larger than the rest costs nothing.
+#[allow(clippy::large_enum_variant)]
 pub enum Request {
     /// Answered with the same text: proves the round trip, and is what the bridge benchmark times.
     Ping {
@@ -84,13 +86,25 @@ pub enum Request {
     Send {
         agent: Option<String>,
         text: String,
-        /// Files already uploaded, as workspace paths.
+        /// Files already uploaded, as workspace paths ([`Request::Upload`]).
         attachments: Vec<String>,
+        /// A fork's first send: the conversation it was cut from (area 4, conversation chrome).
+        #[serde(default, rename = "forkOf")]
+        fork_of: Option<ForkOf>,
+        /// Every choice the composer made for this message: model, mode, where it runs, when it goes.
+        #[serde(default)]
+        options: SendOptions,
     },
     /// Says something into `agent`'s running turn between its tool calls; sent as a message when none runs.
     Steer {
         agent: String,
         text: String,
+        /// Files already uploaded, as workspace paths.
+        #[serde(default)]
+        attachments: Vec<String>,
+        /// Workspace paths the words `@`-mention.
+        #[serde(default)]
+        mentions: Vec<String>,
     },
     /// Stops `agent`'s running turn.
     Stop {
@@ -100,6 +114,57 @@ pub enum Request {
     Answer {
         answer: CardAnswer,
     },
+    // Area 1 (board & navigation): acting on agents by id, from the board and the conversation alike. Each answers
+    // Done or Failed; the board itself follows from the roster the daemon publishes, and from the write's own answer
+    // at once.
+    /// Puts conversations away: their work is committed to their branches and kept. Failed with code
+    /// `ARCHIVE_REFUSED` (the daemon's reason as the message) when none moved, `NOTHING_TO_ARCHIVE` when none could.
+    Archive {
+        agents: Vec<String>,
+    },
+    /// Brings archived conversations back to the board: the archive's Restore, and an archive's Undo.
+    Restore {
+        agents: Vec<String>,
+    },
+    /// Retitles a conversation (1 to 80 characters).
+    Rename {
+        agent: String,
+        title: String,
+    },
+    /// Merges a conversation's work into the workspace. Failed with code `LAND_REFUSED` when the daemon applied
+    /// nothing; the message then names the files that would not merge.
+    Land {
+        agent: String,
+    },
+    /// Puts the signed-in person's emoji on a conversation, or takes it back.
+    React {
+        agent: String,
+        emoji: String,
+        on: bool,
+    },
+    /// Marks conversations so their permission cards (and their subagents') are approved without asking, or takes
+    /// the mark off.
+    AutoApprove {
+        agents: Vec<String>,
+        on: bool,
+    },
+    /// Stops a conversation's turn, its workflow runs and every agent below it: [`Outcome::FamilyStopped`].
+    StopFamily {
+        agent: String,
+    },
+    /// Disarms every outside condition a conversation watches.
+    StopWatching {
+        agent: String,
+    },
+    /// What was said, searched in the live fleet and the archive together (two characters at least):
+    /// [`Outcome::AgentHits`].
+    #[serde(rename_all = "camelCase")]
+    SearchAgents {
+        query: String,
+        match_case: bool,
+    },
+    /// The open sandbox's archive, newest first: [`Outcome::Cards`].
+    ArchivedAgents,
     /// This phone's FCM token, new or rotated: registered on the platform's relay and subscribed on each sandbox.
     RegisterPush {
         token: String,
@@ -134,6 +199,106 @@ pub enum Request {
     Visible {
         visible: bool,
     },
+    // Area 4 (conversation chrome): the session sheet, the strips and the dock over the composer, message actions.
+    /// What the header, the session sheet and the strips over the composer say about `agent`, read from the open
+    /// sandbox's roster as it last came: answered with [`Outcome::SessionFacts`], `facts` absent for an agent the roster
+    /// does not hold (a draft).
+    SessionFacts {
+        agent: String,
+    },
+    /// The open sandbox's own answers the session sheet's toggles fall back to: answered with
+    /// [`Outcome::SessionDefaults`]. Either reads false when the sandbox would not say (a reader below maintainer).
+    SessionDefaults,
+    /// Whether `agent`'s finished work lands by itself; absent clears its own answer, so it follows the sandbox's.
+    #[serde(rename_all = "camelCase")]
+    SetAutoLand {
+        agent: String,
+        auto_land: Option<bool>,
+    },
+    /// Whether `agent`'s turns go ahead with their own recommendation; absent follows its starter or the guardrails.
+    SetProceed {
+        agent: String,
+        proceed: Option<bool>,
+    },
+    /// How much of `agent` reaches this person; absent goes back to the default.
+    Notify {
+        agent: String,
+        level: Option<NotifyLevel>,
+    },
+    /// Throws `agent`'s work away: its working copies, its branches and its entry.
+    Discard {
+        agent: String,
+    },
+    /// Ends `job`, a command `agent` left running past its own call.
+    StopJob {
+        agent: String,
+        job: String,
+    },
+    /// Carries `agent` on from where its last turn stopped: a turn the sandbox holds runs again as it was, else the
+    /// agent is told to continue. Nothing of the person's is added.
+    Continue {
+        agent: String,
+    },
+    /// What waits on a person in `agent`'s open conversation, oldest first: answered with [`Outcome::Asks`].
+    Asks {
+        agent: String,
+    },
+    /// What a long press on row `index` of `agent`'s open conversation offers: answered with
+    /// [`Outcome::MessageActions`], absent for a row that is not there.
+    MessageActions {
+        agent: String,
+        index: u32,
+    },
+    /// Goes back to `message_id` (a person's message): the files as they stood then, every later message dropped, and
+    /// the rows read again. Refused while a turn runs.
+    #[serde(rename_all = "camelCase")]
+    Rewind {
+        agent: String,
+        message_id: String,
+    },
+    // Area 4 (conversation chrome), previews only.
+    /// Debug builds and the bench only: adds a pending card of each kind to `agent`'s open conversation (the fixture's),
+    /// so the dock over the composer can be looked at without a sandbox.
+    FixtureAsks {
+        agent: String,
+    },
+    // Area 3, the composer: what its pickers list, a file to attach, and the draft kept per conversation.
+    /// The models a message can go to here, by provider, with the accounts that pay for each and how full their plans
+    /// are. Answered with [`Outcome::Models`].
+    Models,
+    /// This sandbox's runners, the other computers a new conversation can run on. Answered with [`Outcome::Runners`].
+    Runners,
+    /// The roles a turn can act as. Answered with [`Outcome::Roles`].
+    Roles,
+    /// Every repository's branches, newest first, for a new conversation's "Start from". Answered with
+    /// [`Outcome::Branches`].
+    Branches,
+    /// Workspace files whose names match `query` (two characters or more), for `@`. Answered with [`Outcome::Files`].
+    FindFiles {
+        query: String,
+    },
+    /// The `/` commands `provider`'s agent publishes (Claude when absent). Answered with [`Outcome::Commands`].
+    Commands {
+        provider: Option<String>,
+    },
+    /// Copies `file` (a path in the app's own storage, which the core reads and leaves where it is) into the open
+    /// sandbox's workspace as `name`, for the next message. Answered with [`Outcome::Uploaded`].
+    Upload {
+        file: String,
+        name: String,
+    },
+    /// Keeps what the composer holds for `agent`'s conversation (a new one when absent), so closing the screen loses
+    /// nothing. Empty text forgets it.
+    KeepDraft {
+        agent: Option<String>,
+        text: String,
+    },
+    /// What [`Request::KeepDraft`] kept for `agent`. Answered with [`Outcome::Draft`].
+    Draft {
+        agent: Option<String>,
+    },
+    /// Whether a new conversation here can be private, and whether it starts so. Answered with [`Outcome::Seal`].
+    Seal,
     /// Debug builds and the bench only: holds `agent`'s conversation as the spike's fixture (`json`, the contents of
     /// `_editor/android-native/fixture/soft-deletes.json`) inflated to `rows` rows, with no sandbox. When `stream_ms`
     /// is above 0, the fixture's turn then streams in for that long, starting `stream_delay_ms` later, as live rows.
@@ -145,6 +310,192 @@ pub enum Request {
         stream_ms: u32,
         stream_delay_ms: u32,
     },
+    // Transcript rows (the parity work's area 2): a press on a row's fold, the settings every row reads, and the
+    // specimen transcript the bench draws.
+    /// Opens or folds part `part` of row `index` of `agent`'s conversation: a press on a `SPAN_PRESS` whose action is
+    /// `ACT_FOLD`, its value the part. Said back as the [`Event::Rows`] that redraws the row.
+    Fold {
+        agent: String,
+        index: u32,
+        part: u32,
+    },
+    /// What every row reads: the language it is worded in (a BCP 47 tag; English for one the web has no catalog for),
+    /// whether every run shows its steps rather than folding them ("Always show steps"), and the phone's offset from
+    /// UTC in minutes, for a row's clock. Every open conversation is drawn again when one of them changed.
+    #[serde(rename_all = "camelCase")]
+    RowSettings {
+        locale: String,
+        show_steps: bool,
+        utc_offset_minutes: i32,
+    },
+    /// Debug builds and the bench only: holds `agent`'s conversation as `json`, a JSON list of transcript rows (the
+    /// core's `fixtures/specimen.json`), finished and with no sandbox.
+    OpenSpecimen {
+        agent: String,
+        json: String,
+    },
+}
+
+// Area 3, the composer: what a message carries beside its words, and what its pickers list.
+
+/// What a message carries beside its words. Each choice left out keeps what the conversation already runs with; those
+/// marked "first message" are read only from the message that opens a conversation.
+#[typeshare]
+#[derive(Debug, Clone, PartialEq, Default, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase", default)]
+pub struct SendOptions {
+    /// Workspace paths the words `@`-mention; one that names no file is dropped rather than refused.
+    pub mentions: Vec<String>,
+    /// The model provider (`claude`, `codex`, `endpoint/<id>`…); Claude when absent.
+    pub provider: Option<String>,
+    pub model: Option<String>,
+    /// Auto, first message: the sandbox reads the message and picks the model (and its account and effort) before it
+    /// goes; `provider` and `model` are what it goes on when the reading names none.
+    pub auto: bool,
+    /// How hard the model thinks: `low`, `medium`, `high`, or a level the model lists.
+    pub effort: Option<String>,
+    pub thinking: Option<bool>,
+    pub fast: Option<bool>,
+    /// Which agentic loop runs it (`native`, `claude-code`…); the provider's own when absent.
+    pub harness: Option<String>,
+    /// Which connected account pays, picked by hand.
+    pub account: Option<String>,
+    /// Which role the turn acts as; every account when absent.
+    pub acts_as: Option<String>,
+    /// How much it may do before asking.
+    pub mode: Option<AgentMode>,
+    /// Work in the conversation's own copy of the repositories rather than the shared tree.
+    pub isolated: Option<bool>,
+    /// First message: one of this sandbox's runners to run on, by id; this sandbox when absent.
+    pub runner: Option<String>,
+    /// First message: start it private (true) or shared (false).
+    pub private: Option<bool>,
+    /// First message: whether its finished work lands by itself, as its own answer to the sandbox's setting.
+    pub lands: Option<bool>,
+    /// First message: start from this branch of one repository rather than the main line.
+    pub from_branch: Option<StartBranch>,
+    /// First message: start from another conversation's copy, by its id, as the person's own ask.
+    pub from_copy: Option<String>,
+    /// Hold it until then (epoch milliseconds) instead of starting a turn now.
+    pub send_at: Option<f64>,
+    /// Hold it until this conversation has finished and its work has landed.
+    pub send_after: Option<String>,
+    /// With `send_after`: wait only for that conversation's turn to end, not for its work to land.
+    pub send_after_turn: bool,
+}
+
+/// How much a turn may do before asking (the contract's `permissionMode`).
+#[typeshare]
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub enum AgentMode {
+    /// Manual: asks before each tool.
+    Default,
+    /// Proposes a plan and waits for approval.
+    Plan,
+    /// Auto: runs everything without asking.
+    BypassPermissions,
+}
+
+#[typeshare]
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct StartBranch {
+    /// `root` for the workspace itself, else a repository's folder.
+    pub repo: String,
+    pub branch: String,
+}
+
+/// One provider a message can go to, as the model picker lists it.
+#[typeshare]
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct ModelProvider {
+    /// What a message names (`claude`, `codex`, `endpoint/<id>`, an ACP agent's id).
+    pub id: String,
+    /// What to call it: "Claude Code", "Codex", an endpoint's own label.
+    pub label: String,
+    /// Something here can run it now: connected, and the reader's to spend.
+    pub runnable: bool,
+    /// Which model a fresh conversation starts on.
+    pub default_model: Option<String>,
+    /// In the provider's own order. Empty when it publishes no catalog (an ACP agent).
+    pub models: Vec<ModelChoice>,
+    /// The connected accounts that pay for it, where the reader may see them.
+    pub accounts: Vec<AccountChoice>,
+}
+
+#[typeshare]
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+pub struct ModelChoice {
+    pub id: String,
+    pub label: String,
+    /// What it is good for, in the provider's words.
+    pub description: Option<String>,
+    /// The provider marks it as a reasoning model.
+    pub reasoning: bool,
+    /// The provider marks it as fast.
+    pub fast: bool,
+    /// The effort levels it takes; empty means the usual low, medium and high.
+    pub efforts: Vec<String>,
+}
+
+/// A connected account and how full its plan is.
+#[typeshare]
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct AccountChoice {
+    pub id: String,
+    pub label: String,
+    pub email: Option<String>,
+    /// How full its fullest plan limit was at the last reading, 0 to 1; absent until one exists.
+    pub used: Option<f64>,
+    /// When that limit opens again, epoch milliseconds.
+    pub resets_at: Option<f64>,
+    /// Somebody has to sign in to it again before a turn can run on it.
+    pub needs_sign_in: bool,
+}
+
+#[typeshare]
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct RunnerChoice {
+    pub id: String,
+    pub label: String,
+    /// Connected now; an offline runner is listed but cannot be picked.
+    pub online: bool,
+    /// What it is, in a few words (its cores and load, or why it is offline).
+    pub detail: Option<String>,
+}
+
+#[typeshare]
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct RoleChoice {
+    /// What `SendOptions.acts_as` names.
+    pub id: String,
+    pub label: String,
+    /// The accounts it carries, by name.
+    pub accounts: Vec<String>,
+    pub read_only: bool,
+}
+
+#[typeshare]
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+pub struct BranchChoice {
+    /// `root` for the workspace itself, else a repository's folder.
+    pub repo: String,
+    pub branch: String,
+    /// When its tip was committed, epoch milliseconds.
+    pub at: Option<f64>,
+}
+
+#[typeshare]
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct CommandChoice {
+    /// Without its slash.
+    pub name: String,
+    pub description: Option<String>,
+    /// What it takes after its name (`[model]`).
+    pub hint: Option<String>,
 }
 
 /// An answer to a card, by the card's request id.
@@ -169,6 +520,12 @@ pub enum CardAnswer {
     Permission {
         request_id: String,
         decision: PermissionDecision,
+        /// Words for the agent with a refusal: a Skip's "keep going without this call".
+        #[serde(default)]
+        feedback: Option<String>,
+        /// With `Always`: the card's keep-label answer rather than its always-label one.
+        #[serde(default)]
+        keep: bool,
     },
     /// A hand-over in the browser (`terminal` false) or the terminal, done or declined.
     #[serde(rename_all = "camelCase")]
@@ -347,6 +704,73 @@ pub enum Outcome {
     Pong {
         echo: String,
     },
+    // Area 4 (conversation chrome).
+    SessionFacts {
+        facts: Option<SessionFacts>,
+    },
+    #[serde(rename_all = "camelCase")]
+    SessionDefaults {
+        lands_by_default: bool,
+        proceeds_by_default: bool,
+    },
+    Asks {
+        asks: Vec<AskCard>,
+    },
+    MessageActions {
+        actions: Option<MessageActions>,
+    },
+    // Area 3, the composer's reads.
+    Models {
+        providers: Vec<ModelProvider>,
+    },
+    Runners {
+        runners: Vec<RunnerChoice>,
+    },
+    Roles {
+        roles: Vec<RoleChoice>,
+    },
+    #[serde(rename_all = "camelCase")]
+    Branches {
+        branches: Vec<BranchChoice>,
+        /// The workspace's own main line by name ("main"), what a new conversation starts from by default.
+        main_line: Option<String>,
+    },
+    Files {
+        paths: Vec<String>,
+    },
+    Commands {
+        commands: Vec<CommandChoice>,
+    },
+    /// A file is in the workspace at `path`, ready to attach.
+    Uploaded {
+        path: String,
+    },
+    Draft {
+        text: String,
+    },
+    /// `offered`: the house rule lets a new conversation be private, so the composer offers Shared or Private before
+    /// its first message; `starts_private`: which one it starts on.
+    #[serde(rename_all = "camelCase")]
+    Seal {
+        offered: bool,
+        starts_private: bool,
+    },
+    // Area 1 (board & navigation).
+    /// What a Stop all stopped: its own turn, and how many agents below it and workflow runs.
+    FamilyStopped {
+        turn: bool,
+        agents: u32,
+        runs: u32,
+    },
+    /// What a search found; `indexing` while the daemon is still reading, so the list may grow.
+    AgentHits {
+        hits: Vec<AgentHit>,
+        indexing: bool,
+    },
+    /// Cards outside the board's own roster (the archive), drawn as the board draws its own.
+    Cards {
+        cards: Vec<BoardCard>,
+    },
     /// `code` is the server's own name for what went wrong when it gave one (Better Auth's `INVALID_OTP`,
     /// `OTP_EXPIRED`, `TOO_MANY_ATTEMPTS`; oRPC's `NOT_FOUND`, `FORBIDDEN`), for the app to say in its own words.
     Failed {
@@ -377,14 +801,34 @@ pub enum SessionState {
 
 #[typeshare]
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
 pub struct SandboxRow {
     /// The platform's id, what [`Request::OpenSandbox`] names.
     pub id: String,
     pub name: String,
-    /// owner, admin, member or viewer: what the account may do there.
+    /// The account's tier there (`MemberTierSchema`): guest, viewer, collaborator, writer, maintainer or owner.
     pub role: String,
     /// A hosted sandbox that is asleep, which opening wakes.
     pub asleep: bool,
+    // Area 1 (board & navigation): what the switcher says of each.
+    /// Where it runs (`placement.ts`): Intentic's cloud, a named device, the owner's own machine, or someone else's.
+    pub placement: Placement,
+    /// The hosted machine's region, or the daemon's host for one of the owner's own.
+    pub placement_detail: Option<String>,
+    /// Someone else's sandbox shared with this account: the web's "Shared" pill.
+    pub shared: bool,
+    /// A hosted machine's state word (awake, asleep, starting, down), absent off the platform's machines.
+    pub hosted_state: Option<String>,
+    /// The reader's own, never checked in: its setup was left unfinished, which the web's Home finishes.
+    pub unfinished: bool,
+}
+
+#[typeshare]
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+pub enum Placement {
+    Cloud,
+    Own,
+    Shared,
 }
 
 /// One agent on the board, as its card draws it.
@@ -413,6 +857,163 @@ pub struct BoardCard {
     pub parent: Option<String>,
     pub checklist_done: Option<u32>,
     pub checklist_total: Option<u32>,
+    // Area 1 (board & navigation): what the web's phone card draws, and what its long press may offer.
+    /// The word its corner says (the web's standing chip, `agentStatus-chips.ts`); absent when its resting glyph,
+    /// read off `status`, speaks instead.
+    pub standing: Option<Standing>,
+    /// The standing is its family's: children calling the reader through this card (`calls` on each), this many.
+    /// Above one the corner counts them; at one it is that child's own word.
+    pub family_calls: u32,
+    /// What kind of failure its last turn ended on, when the sandbox coded it: the app says the kind's line, unless
+    /// `failure_own`.
+    pub failure_kind: Option<FailureKind>,
+    /// `failure` is the sandbox's own sentence, to show as it is.
+    pub failure_own: bool,
+    /// A land that broke: git's verdict, or the sandbox's sentence for it.
+    pub land_failure: Option<String>,
+    /// The progress ring around its tile.
+    pub ring: Ring,
+    /// When its running turn started, epoch milliseconds: the live elapsed clock counts from it.
+    pub started_at: Option<f64>,
+    /// When its model last answered, epoch milliseconds: what a resting card's age counts from.
+    pub answered_at: f64,
+    /// Its worktree branch (`agent/<id>`), whose bare name is the session's name.
+    pub branch: Option<String>,
+    /// The provider session behind its last turn, which the filter finds it by.
+    pub session_id: Option<String>,
+    /// Who answers for it (an email); absent until somebody claims it.
+    pub owner: Option<String>,
+    pub auto_approve: Option<AutoApproveMark>,
+    /// The card this one rides under in its tray, for a child the board folds; absent for a card of its own. A host
+    /// card's `lane` is already the one its family asks for.
+    pub host: Option<String>,
+    /// A child in a tray that calls the reader through its host.
+    pub calls: bool,
+    /// Filed away: drawn only in the archive, its age counted from `archived_at` (epoch milliseconds).
+    pub archived: bool,
+    pub archived_at: Option<f64>,
+    /// What its long press and swipe may offer, by the web's rules (`cardMenu.ts`, `cardSwipe.ts`).
+    pub can_archive: bool,
+    /// The Finished lane's Clear takes it.
+    pub clearable: bool,
+    /// A workflow run or a subagent below it is at work: Stop all is offered.
+    pub family_going: bool,
+    /// Waiting on outside conditions it watches: Stop watching is offered.
+    pub watching: bool,
+    /// Marks people left on it, in the order they were first used.
+    pub reactions: Vec<CardReaction>,
+    /// The tool a running turn is in (Edit, Bash, Read, Grep, ...), which picks the clock's icon (`activityIcon`);
+    /// absent while it is on a checklist line with no tool.
+    pub tool: Option<String>,
+}
+
+/// The word a card's corner says, in the web's precedence: why it needs the reader, else that it goes by itself
+/// later, else that it has news. The app says each in the reader's language.
+#[typeshare]
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+pub enum Standing {
+    /// A spent usage limit (muted: nothing is wrong).
+    Limit,
+    /// Held for memory.
+    Held,
+    ApprovalNeeded,
+    SetupNeeded,
+    NeedsYou,
+    ReleaseNeeded,
+    Question,
+    Permission,
+    LandConflict,
+    /// A land only the reader's own uncommitted edits block.
+    Edits,
+    CouldntLand,
+    /// A command it left waits at a prompt.
+    NeedsInput,
+    /// A coded failure: the corner names its kind (`failure_kind`).
+    Failure,
+    Error,
+    Interrupted,
+    Stopping,
+    Stopped,
+    /// Parked on a hand-off no flag names (a browser or terminal one).
+    WaitingOn,
+    /// Messages booked for later (muted).
+    Scheduled,
+    /// Never opened, with activity.
+    New,
+    /// Opened, then worked on since.
+    Updated,
+}
+
+/// What kind of failure a turn ended on (sandbox-contract `policy/failure-codes.ts`).
+#[typeshare]
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+pub enum FailureKind {
+    Access,
+    SignedOut,
+    Outage,
+    Model,
+    Settings,
+    ContextFull,
+    Update,
+    Flagged,
+    Limit,
+    Privacy,
+    Held,
+    CutShort,
+    Command,
+    Advisory,
+}
+
+/// The ring around a card's tile (`agentStatus-lanes.ts` `tileRim`): one segment per checklist item (one for a
+/// session that kept none), `filled` done, `active` in hand, in the info ink while it `asking`; `seal` the bead at
+/// 12 o'clock, closed once the card is finished.
+#[typeshare]
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Default, Serialize, Deserialize)]
+pub struct Ring {
+    pub segments: u32,
+    pub filled: u32,
+    pub active: u32,
+    pub asking: bool,
+    pub seal: RingSeal,
+}
+
+#[typeshare]
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Default, Serialize, Deserialize)]
+pub enum RingSeal {
+    #[default]
+    Open,
+    Active,
+    Closed,
+}
+
+#[typeshare]
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+pub enum AutoApproveMark {
+    /// Marked itself.
+    Own,
+    /// Follows the conversation that started it.
+    Inherited,
+}
+
+/// One emoji people left on a card.
+#[typeshare]
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct CardReaction {
+    pub emoji: String,
+    pub count: u32,
+    /// The signed-in person is among them.
+    pub mine: bool,
+}
+
+/// A match the daemon's search found (`Request::SearchAgents`): the card's id, and the line that matched with who
+/// said it, absent when the title was the match.
+#[typeshare]
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct AgentHit {
+    pub id: String,
+    pub snippet: Option<String>,
+    /// The person said the snippet (else the agent did).
+    pub by_user: bool,
 }
 
 /// The board's three lanes, as the web board draws them (`agent-lanes.ts`).
@@ -449,6 +1050,164 @@ pub enum LinkState {
     },
 }
 
+// Area 4 (conversation chrome): the session sheet, the strips and the dock over the composer, message actions.
+
+/// A fork's link to the conversation it was cut from.
+#[typeshare]
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct ForkOf {
+    pub conversation_id: String,
+    /// How many of that conversation's recorded messages it copies in before its first turn.
+    pub keep: u32,
+    pub files: ForkFiles,
+}
+
+/// `Then`: the files as they were at the cut, in a copy of its own. `Now`: the workspace as it stands.
+#[typeshare]
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+pub enum ForkFiles {
+    Then,
+    Now,
+}
+
+#[typeshare]
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+pub enum NotifyLevel {
+    /// Every finished turn and every card it waits on.
+    All,
+    /// Only the cards that wait on this person.
+    Asks,
+    Nothing,
+}
+
+/// One agent's session as the header, the session sheet and the strips over the composer draw it.
+#[typeshare]
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct SessionFacts {
+    pub title: Option<String>,
+    /// The daemon's own status word (running, ready, landed, error…).
+    pub status: String,
+    /// Its turn is writing now (running, resuming, landing): a land then asks first, and Discard waits.
+    pub writing: bool,
+    /// Its branch, the session's pasteable name; absent for one working in the shared tree.
+    pub branch: Option<String>,
+    pub archived: bool,
+    pub reactions: Vec<CardReaction>,
+    /// Its own answer to landing by itself; absent follows the sandbox (`SessionDefaults`).
+    pub auto_land: Option<bool>,
+    /// Its own answer to going ahead without asking; absent follows the sandbox.
+    pub proceed: Option<bool>,
+    pub auto_approve: Option<AutoApproveMark>,
+    /// How much of it reaches this reader now, their own answer or the default; absent when the reader is not known.
+    pub notify: Option<NotifyLevel>,
+    /// What clearing their answer goes back to: `All` for a conversation they took part in.
+    pub notify_default: NotifyLevel,
+    /// Everything it has written, measured from where it started.
+    pub diff_files: Option<u32>,
+    pub diff_insertions: Option<u32>,
+    pub diff_deletions: Option<u32>,
+    /// Commands it left running past their own call.
+    pub jobs: Vec<SessionJob>,
+    /// What Continue does now, when it does anything.
+    pub press: Option<SessionPress>,
+    /// A failure the same turn keeps hitting, where Continue would only fail again.
+    pub way_out: Option<WayOut>,
+}
+
+#[typeshare]
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct SessionJob {
+    pub id: String,
+    pub label: String,
+    /// Epoch milliseconds.
+    pub started_at: f64,
+    /// Waiting for input nobody in the sandbox will give, since then (epoch milliseconds).
+    pub waiting_since: Option<f64>,
+    pub program: Option<String>,
+}
+
+#[typeshare]
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+pub enum EndingKind {
+    /// A Stop, or the daemon died under it.
+    Stopped,
+    /// A spent usage allowance.
+    Limit,
+    /// The provider refused it.
+    Outage,
+    /// The provider's safety classifier stopped it partway.
+    Flagged,
+}
+
+#[typeshare]
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct SessionPress {
+    pub reason: EndingKind,
+    /// The sandbox holds the refused turn whole, and whether it ran at all before it was refused.
+    pub held: bool,
+    pub ran: bool,
+    /// When a spent allowance reopens, epoch milliseconds.
+    pub resets_at: Option<f64>,
+}
+
+#[typeshare]
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct WayOut {
+    /// The conversation's own copy of the workspace will not come up: another model would fail the same way.
+    pub workspace: bool,
+    pub repeats: u32,
+}
+
+/// A card waiting on a person, as the dock over the composer draws it whole.
+#[typeshare]
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct AskCard {
+    /// The row it was asked in, which "Show in chat" scrolls to.
+    pub index: u32,
+    pub card: CardRow,
+    /// What it asks, in a line: a question's text, a plan's or a permission's title.
+    pub label: String,
+    /// Its words under the title, as plain text: a plan's steps, why a permission is asked, an offer's reason.
+    pub body: Option<String>,
+    /// A permission's command, whole.
+    pub program: Option<String>,
+    /// A permission's lasting yes past this conversation (a host kept on a secret's guard).
+    pub keep_label: Option<String>,
+    /// A permission no standing yes answers (a hard rule): no "allow everything".
+    pub always_asks: bool,
+}
+
+/// What a long press on a row offers: the cut it acts at (above a person's message, or below the turn pressed) and what
+/// the message there allows.
+#[typeshare]
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct MessageActions {
+    /// The person's message below the cut, which Edit and Rewind name; absent at the end of the conversation.
+    pub message_id: Option<String>,
+    /// Its words, for Edit and for a fork's composer.
+    pub message_text: Option<String>,
+    /// The message has a saved state to go back to.
+    pub anchored: bool,
+    /// The message is a person's own words (not one the sandbox composed): Edit is offered.
+    pub editable: bool,
+    /// The cut is below everything: only "Fork the whole conversation".
+    pub whole: bool,
+    /// The cut is above the first message: a fork there would keep nothing.
+    pub head: bool,
+    /// How many recorded messages a fork at the cut copies in.
+    pub keep: u32,
+    /// How many messages a rewind to the cut drops.
+    pub drops: u32,
+    /// The pressed row's words as plain text, for Read aloud; absent for a row with nothing to read.
+    pub speech: Option<String>,
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -465,6 +1224,41 @@ mod tests {
         assert_eq!(
             serde_json::to_string(&event).unwrap(),
             r#"{"type":"Reply","content":{"id":7,"outcome":{"type":"Pong","content":{"echo":"hi"}}}}"#
+        );
+    }
+
+    // The JSON the app's own test pins (ComposerTest.aSendCarriesItsChoicesAsTheCoreReadsThem): Kotlin leaves every
+    // unset choice out, and an app from before the options sends none at all.
+    #[test]
+    fn a_send_carries_the_composers_choices_as_the_app_writes_them() {
+        let request: Request = serde_json::from_str(concat!(
+            r#"{"type":"Send","content":{"text":"hi","attachments":[".intentic/records/artifacts/attachments/u/a.png"],"#,
+            r#""options":{"mentions":["src/a.rs"],"provider":"codex","model":"gpt-5","auto":false,"mode":"plan","isolated":true,"#,
+            r#""sendAt":1.8E12,"sendAfterTurn":false}}}"#
+        ))
+        .unwrap();
+        let Request::Send { agent, options, .. } = request else {
+            panic!("not a send: {request:?}");
+        };
+        assert_eq!(agent, None);
+        assert_eq!(
+            options,
+            SendOptions {
+                mentions: vec!["src/a.rs".into()],
+                provider: Some("codex".into()),
+                model: Some("gpt-5".into()),
+                mode: Some(AgentMode::Plan),
+                isolated: Some(true),
+                send_at: Some(1.8e12),
+                ..SendOptions::default()
+            }
+        );
+        let older: Request = serde_json::from_str(
+            r#"{"type":"Send","content":{"agent":"a1","text":"hi","attachments":[]}}"#,
+        )
+        .unwrap();
+        assert!(
+            matches!(older, Request::Send { options, .. } if options == SendOptions::default())
         );
     }
 }

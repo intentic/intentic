@@ -11,12 +11,34 @@ data class Inks(
     val link: Int,
     val danger: Int,
     val success: Int,
-)
+    val warning: Int = success,
+    /** What a tool's output and a code block stand on. */
+    val inset: Int = 0,
+) {
+    /** The ink a [Spans.TONE] names. */
+    fun tone(tone: Int): Int =
+        when (tone) {
+            Spans.TONE_MUTED -> muted
+            Spans.TONE_SUBTLE -> subtle
+            Spans.TONE_ACCENT -> accent
+            Spans.TONE_LINK -> link
+            Spans.TONE_DANGER -> danger
+            Spans.TONE_SUCCESS -> success
+            Spans.TONE_WARNING -> warning
+            else -> content
+        }
+}
 
-/** One style over `[start, end)` of a row's text: what the core's span kinds become, before any Android span exists. */
-data class Mark(val start: Int, val end: Int, val style: Style, val value: Int = 0, val scale: Float = 1f)
+/**
+ * One style over `[start, end)` of a row's text: what the core's span kinds become, before any Android span exists. An
+ * [Style.ICON]'s value is its glyph and its [ink] the colour it is drawn in; an [Style.INDENT]'s value is in dp.
+ */
+data class Mark(val start: Int, val end: Int, val style: Style, val value: Int = 0, val scale: Float = 1f, val ink: Int = 0)
 
-enum class Style { BOLD, ITALIC, MONO, BACKGROUND, BLOCK, INK, UNDERLINE, SCALE, STRIKE, QUOTE }
+enum class Style { BOLD, ITALIC, MONO, BACKGROUND, BLOCK, INK, UNDERLINE, SCALE, STRIKE, QUOTE, ICON, INDENT, LINE, END }
+
+/** How strongly a diff line's colour washes its background, out of 255. */
+private const val DIFF_WASH = 0x2E
 
 private val HEADING_SCALES = floatArrayOf(1f, 1.4f, 1.25f, 1.12f, 1.05f, 1f, 1f)
 private const val CODE_SCALE = 0.88f
@@ -90,5 +112,18 @@ private fun add(marks: MutableList<Mark>, start: Int, end: Int, kind: Int, arg: 
         }
         Spans.MUTED -> mark(Style.INK, inks.muted)
         Spans.TITLE -> mark(Style.BOLD)
+        Spans.ICON -> marks.add(Mark(start, end, Style.ICON, arg and 0xFF, ink = inks.tone(arg shr 8)))
+        Spans.TONE -> mark(Style.INK, inks.tone(arg))
+        Spans.SIZE -> mark(Style.SCALE, scale = arg / 100f)
+        Spans.MONO -> mark(Style.MONO)
+        Spans.INDENT -> mark(Style.INDENT, arg)
+        // An output reads as a code block does, on the inset, and is laid out unwrapped (RowCache).
+        Spans.OUTPUT -> {
+            mark(Style.MONO)
+            mark(Style.SCALE, scale = CODE_SCALE)
+            mark(Style.BLOCK, inks.inset)
+        }
+        Spans.DIFF -> mark(Style.LINE, ((if (arg == 1) inks.success else inks.danger) and 0xFFFFFF) or (DIFF_WASH shl 24))
+        Spans.END -> mark(Style.END)
     }
 }

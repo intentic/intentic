@@ -155,6 +155,8 @@ abstract class FixtureAssets : Sync() {
 val fixtureAssets = tasks.register<FixtureAssets>("fixtureAssets") {
     outputDir.set(layout.buildDirectory.dir("generated/fixture"))
     from(rootProject.projectDir.resolve("../android-native/fixture/soft-deletes.json"))
+    // One of every kind of transcript row, which PreviewConversation shows with `--ez specimen true`.
+    from(rootProject.projectDir.resolve("../mobile-core/fixtures/specimen.json"))
     into(outputDir)
 }
 

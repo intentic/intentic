@@ -1,0 +1,44 @@
+{
+    "RolesListSchema": {
+        "a writer, a reviewer and a card with no label": {
+            "roles": [
+                {
+                    "id": "social",
+                    "label": "Ada · Social",
+                    "brief": "Posts and replies as the company.",
+                    "capabilities": ["x-company", "reddit-work"],
+                    "models": [{ "provider": "claude", "model": "claude-sonnet-5" }]
+                },
+                {
+                    "id": "reviewer",
+                    "label": "Reviewer",
+                    "capabilities": [],
+                    "context": { "repos": ["intentic"] },
+                    "workspace": { "startIn": "intentic" }
+                },
+                { "id": "ops-bot", "capabilities": ["github-ops"], "systemPromptMode": "intentic" }
+            ],
+            "connected": ["x-company", "github-ops"]
+        }
+    },
+    "AccessProfilesListSchema": {
+        "a read-only profile and a writer's": {
+            "profiles": [
+                {
+                    "id": "review",
+                    "label": "Review only",
+                    "origin": "sandbox",
+                    "roles": ["reviewer"],
+                    "tools": { "files": "read", "shell": false }
+                },
+                {
+                    "id": "outside",
+                    "origin": "org",
+                    "roles": ["reviewer", "social"],
+                    "tools": { "files": "write", "web": false }
+                },
+                { "id": "everyone", "origin": "sandbox", "agents": "chat" }
+            ]
+        }
+    }
+}

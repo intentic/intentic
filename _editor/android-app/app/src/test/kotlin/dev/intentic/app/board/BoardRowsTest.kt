@@ -1,13 +1,18 @@
 package dev.intentic.app.board
 
+import dev.intentic.app.boardCard
 import dev.intentic.app.core.BoardCard
 import dev.intentic.app.core.BoardLane
 import org.junit.Assert.assertEquals
+import org.junit.Assert.assertFalse
+import org.junit.Assert.assertNull
+import org.junit.Assert.assertTrue
 import org.junit.Test
 
 class BoardRowsTest {
-    private fun card(id: String, lane: BoardLane, updatedAt: Double, parent: String? = null) =
-        BoardCard(id = id, lane = lane, status = "idle", working = false, unread = false, updatedAt = updatedAt, parent = parent)
+    private fun card(id: String, lane: BoardLane, updatedAt: Double = 1.0) = boardCard(id, lane, updatedAt)
+
+    private fun cardsOf(rows: List<BoardRow>) = rows.filterIsInstance<BoardRow.Card>().map { it.card.id }
 
     @Test
     fun lanesComeInTheWebsOrderEachUnderItsHeadingKeepingTheCoresOrder() {
@@ -32,16 +37,112 @@ class BoardRowsTest {
     }
 
     @Test
-    fun anEmptyLaneHasNoHeading() {
-        val only = card("f1", BoardLane.Finished, 1.0)
+    fun anEmptyLaneHasNoHeadingButFinishedKeepsItsForTheArchivesDoor() {
+        val only = card("f1", BoardLane.Finished)
         assertEquals(listOf(BoardRow.Lane(BoardLane.Finished, 1), BoardRow.Card(only)), boardRows(listOf(only)))
         assertEquals(emptyList<BoardRow>(), boardRows(emptyList()))
+        assertEquals(emptyList<BoardRow>(), boardRows(emptyList(), archive = 0))
+        assertEquals(listOf(BoardRow.Lane(BoardLane.Finished, 0, archive = 4)), boardRows(emptyList(), archive = 4))
+        // A filter is no time for the door: the archive's hits are not drawn under it.
+        assertEquals(emptyList<BoardRow>(), boardRows(emptyList(), BoardFilter(query = "checkout"), archive = 4))
     }
 
     @Test
-    fun subagentsAreLeftOffTheTopLevel() {
-        val parent = card("p", BoardLane.Active, 2.0)
-        val child = card("c", BoardLane.Attention, 3.0, parent = "p")
-        assertEquals(listOf(BoardRow.Lane(BoardLane.Active, 1), BoardRow.Card(parent)), boardRows(listOf(child, parent)))
+    fun finishedCountsWhatItsClearWouldFileAway() {
+        val done = card("f1", BoardLane.Finished).copy(clearable = true)
+        val kept = card("f2", BoardLane.Finished)
+        val heading = boardRows(listOf(done, kept), archive = 2).first() as BoardRow.Lane
+        assertEquals(BoardRow.Lane(BoardLane.Finished, 2, archive = 2, clearable = 1), heading)
+    }
+
+    @Test
+    fun aRiderRidesInItsHostsTrayAsksFirstAndFinishedFolded() {
+        val host = card("p", BoardLane.Active, 5.0)
+        val asking = card("c1", BoardLane.Attention, 4.0).copy(host = "p", calls = true)
+        val resting = card("c2", BoardLane.Active, 3.0).copy(host = "p")
+        val running = card("c3", BoardLane.Active, 2.0).copy(host = "p", working = true)
+        val done = card("c4", BoardLane.Finished, 1.0).copy(host = "p")
+        val rows = boardRows(listOf(host, asking, resting, running, done))
+        assertEquals(listOf("p"), cardsOf(rows))
+        val tray = (rows[1] as BoardRow.Card).tray!!
+        assertEquals(listOf(asking), tray.asks)
+        assertEquals(listOf(running, resting), tray.rest)
+        assertEquals(listOf(done), tray.finished)
+        assertEquals(4, tray.total)
+        assertEquals(1, tray.working)
+        assertFalse(tray.open)
+        val opened = boardRows(listOf(host, asking, resting, running, done), trays = TrayState(open = setOf("p"), finished = setOf("p")))
+        assertTrue((opened[1] as BoardRow.Card).tray!!.open)
+        assertTrue((opened[1] as BoardRow.Card).tray!!.finishedOpen)
+    }
+
+    @Test
+    fun mineKeepsTheReadersOwnAndARiderWhoseHostIsOffStandsAlone() {
+        val theirs = card("p", BoardLane.Active).copy(owner = "bob@example.com")
+        val mine = card("c", BoardLane.Attention).copy(host = "p", owner = "Ada@Example.com")
+        val unclaimed = card("u", BoardLane.Active)
+        val rows = boardRows(listOf(theirs, mine, unclaimed), BoardFilter(mine = "ada@example.com"))
+        assertEquals(listOf("c"), cardsOf(rows))
+        assertNull((rows[1] as BoardRow.Card).tray)
+        assertEquals(listOf("p", "u"), cardsOf(boardRows(listOf(theirs, mine, unclaimed))))
+    }
+
+    @Test
+    fun theFilterReadsTitlesIdsAndWhatTheDaemonFoundSaid() {
+        val checkout = card("crisp-basin-z86j", BoardLane.Active).copy(title = "Add Stripe checkout", branch = "agent/crisp-basin-z86j")
+        val upload = card("sage-ridge-k2p1", BoardLane.Active).copy(title = "Retry the upload", sessionId = "4f1c-uuid")
+        val cards = listOf(checkout, upload)
+        assertEquals(listOf("crisp-basin-z86j"), cardsOf(boardRows(cards, BoardFilter(query = "stripe"))))
+        // Match case reads the capitals; an id never does.
+        assertEquals(emptyList<String>(), cardsOf(boardRows(cards, BoardFilter(query = "stripe", matchCase = true))))
+        assertEquals(listOf("crisp-basin-z86j"), cardsOf(boardRows(cards, BoardFilter(query = "CRISP-BASIN", matchCase = true))))
+        // A branch, a session id or a link names its card whole; a common word inside an id does not.
+        assertEquals(listOf("crisp-basin-z86j"), cardsOf(boardRows(cards, BoardFilter(query = "agent/crisp-basin-z86j"))))
+        assertEquals(listOf("sage-ridge-k2p1"), cardsOf(boardRows(cards, BoardFilter(query = "https://x/agents/sage-ridge-k2p1?sandbox=s"))))
+        assertEquals(listOf("sage-ridge-k2p1"), cardsOf(boardRows(cards, BoardFilter(query = "4F1C-UUID"))))
+        assertEquals(emptyList<String>(), cardsOf(boardRows(cards, BoardFilter(query = "sage"))))
+        // What the chats said, from the daemon, with what it quotes.
+        val said = boardRows(cards, BoardFilter(query = "backoff", hits = mapOf("sage-ridge-k2p1" to "retry with backoff")))
+        assertEquals(listOf("sage-ridge-k2p1"), cardsOf(said))
+        assertEquals("retry with backoff", (said[1] as BoardRow.Card).evidence)
+        // Spaces are the query's: " the " asks for the word, and one character besides them filters nothing.
+        assertEquals(listOf("sage-ridge-k2p1"), cardsOf(boardRows(cards, BoardFilter(query = " the "))))
+        assertEquals(listOf("crisp-basin-z86j", "sage-ridge-k2p1"), cardsOf(boardRows(cards, BoardFilter(query = " a "))))
+    }
+
+    @Test
+    fun aRiderThatMatchesBringsItsHostWithTheTrayOpenOnIt() {
+        val host = card("p", BoardLane.Active).copy(title = "Orchestrate")
+        val match = card("c1", BoardLane.Active).copy(host = "p", title = "Fix the checkout")
+        val other = card("c2", BoardLane.Active).copy(host = "p", title = "Lint")
+        val rows = boardRows(listOf(host, match, other), BoardFilter(query = "checkout"))
+        assertEquals(listOf("p"), cardsOf(rows))
+        val tray = (rows[1] as BoardRow.Card).tray!!
+        assertEquals(listOf(match), tray.rest)
+        assertTrue(tray.open)
+        // The header's count is every card the filter kept, riders too.
+        assertEquals(1, matchCount(listOf(host, match, other), BoardFilter(query = "checkout")))
+    }
+
+    @Test
+    fun theArchiveIsItsHeadingAndItsCards() {
+        val filed = listOf(card("x", BoardLane.Finished).copy(archived = true, title = "Old work"), card("y", BoardLane.Finished).copy(archived = true))
+        assertEquals(listOf(BoardRow.Archive(2), BoardRow.Card(filed[0]), BoardRow.Card(filed[1])), archiveRows(filed))
+        assertEquals(listOf(BoardRow.Archive(1), BoardRow.Card(filed[0])), archiveRows(filed, BoardFilter(query = "old")))
+    }
+
+    @Test
+    fun theNextTickIsWhenTheFirstClockChanges() {
+        val now = 1_760_900_000_000L
+        fun resting(agoMs: Long): BoardCard = card("r", BoardLane.Finished).copy(answeredAt = (now - agoMs).toDouble())
+        // An age under an hour moves at its next minute, under a day at its next hour, and none waits past a minute.
+        assertEquals(15_000L + 20, nextTick(listOf(resting(45_000)), now))
+        assertEquals(30_000L + 20, nextTick(listOf(resting(2 * 3_600_000L - 30_000)), now))
+        assertEquals(60_020L, nextTick(listOf(resting(2 * 3_600_000L + 5_000)), now))
+        // A running turn's clock moves at its next second, counted from when it started.
+        val running = card("w", BoardLane.Active).copy(working = true, startedAt = (now - 4_250).toDouble())
+        assertEquals(750L + 20, nextTick(listOf(resting(45_000), running), now))
+        // Nothing on the board: once a minute, in case one arrives.
+        assertEquals(60_020L, nextTick(emptyList(), now))
     }
 }

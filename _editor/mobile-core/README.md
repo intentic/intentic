@@ -43,6 +43,12 @@ The native mobile client's Rust core: everything the app does that is not drawin
   client keeps them ([listed.rs](src/client/listed.rs)). 2026-11-09: before this, any 401 signed out and any list
   replaced the kept one, so a platform answering off a restored or wrong database emptied the phone. `tests/outage.rs`
   holds both rules against a fake platform.
+- **The board's cards say the web's verdicts.** `src/client/board.rs` ports what the web's phone card decides from an
+  agent: its standing (`attentionReason`, then Scheduled, then New or Updated), its failure's kind, a broken land in
+  git's words, its progress ring, the child agents folded into a parent's tray, and what its long press may offer. The
+  board's and the conversation's presses act on agents by id (`src/client/act.rs`: archive, restore, rename, land,
+  react, auto-approve, stop the family, stop watching, search, the archive), on the daemon routes `src/wire/act.rs`
+  declares, and patch the kept board with what the daemon answered.
 - **A conversation is rows, not frames.** `src/conversation/` keeps an open conversation's rows: the newest page of
   its record, then its live run over `/agent/attach`, whose patches count rows from the run's first one. Each row is
   rendered once per change and read by the list through `Core.rowCount` and `Core.row`, as `Event::Rows` says what
@@ -50,6 +56,31 @@ The native mobile client's Rust core: everything the app does that is not drawin
   conversation attaches again. A sent message shows at once and is kept in an outbox until the daemon takes it: it
   carries its own id, and the daemon answers a repeated id with what became of the first, so a resend after an outage
   never delivers twice.
+- **A conversation's chrome is read, not kept.** `src/client/chrome.rs` answers the screen around the rows from what
+  the core already holds: the session's facts (status, how it lands, notifications, a held turn, a wall the turn keeps
+  hitting, jobs left running) from the board's roster, the cards waiting on a person from the open rows, and what a
+  long press on a row may do (edit, fork, rewind) from the rows around it. Its changes are the daemon's session
+  routes (`src/wire/session_acts.rs`), and one that answers with the conversation's card puts that card on the board at
+  once.
+- **A message carries the composer's choices.** `Request::Send` takes `SendOptions` (model, effort, account, acts-as,
+  agent mode, mentions, and for a first message where it runs, starts and lands and whether it is private, or a time to
+  send at), which `client/act.rs` maps onto the daemon's `POST /agent`. Auto asks `/agent/route-chat` first, for at most
+  seven seconds, and sends on what it picked. A staged file goes to the workspace on `Request::Upload`, in 8 MB parts,
+  before Send; drafts are kept per sandbox and conversation in the store (`client/composer.rs`). The pickers' lists
+  are core reads too (`client/pickers.rs`): models with their accounts, runners, roles, branches, files, commands.
+- **A row is drawn as the web's phone transcript draws it** (`src/conversation/row.rs` and the modules beside it):
+  the prompt's bubble, a run's steps folded behind one line, tool calls with their summaries, outputs and diffs, the
+  checklist, a turn's receipt, reports, news, notices and settled cards. A row still crosses as one string and its
+  span quads; what it reads from the rows around it (its turn, the receipt its notices fold into, the reports a
+  group draws) is worked out under the conversation's lock when it is drawn ([layout.rs](src/conversation/layout.rs)),
+  and a row that arrives redraws the rows of its turn that read it. A press span marks what a tap does: a part opened
+  or folded (`Request::Fold`, kept per row as the row streams on), a link, file or conversation (`Core.rowTarget`),
+  or "Always show steps" (`Request::RowSettings`). Glyphs are the web's icon pack by number (`row.rs`'s `glyphs!`).
+- **Its words are the web's.** `words.keys` lists the web catalog keys rows use, and
+  `node _editor/android-app/scripts/strings.mjs` writes them, in all five languages with the web's plural rules, to
+  [src/render/catalog.rs](src/render/catalog.rs); `Request::RowSettings` names the language. A notice's code is
+  translated here, as the web translates it. `fixtures/specimen.json` holds one of every kind of row; its rendering
+  is `fixtures/specimen.golden` (`GOLDEN=write cargo test specimen` rewrites it), and the app's preview opens it.
 - **The store is SQLite,** in the app's data directory (`src/store/`). Migrations are append-only, numbered by SQLite's
   `user_version`.
 - **Highlighting runs on Oniguruma.** It compiles a grammar's regexes about 15 times faster than the pure-Rust engine,
@@ -62,8 +93,11 @@ The native mobile client's Rust core: everything the app does that is not drawin
 - [src/bridge/messages.rs](src/bridge/messages.rs) — every request and event that crosses the bridge.
 - [src/bridge/jni.rs](src/bridge/jni.rs) — the JNI functions the app's `Core` binds, and the event thread.
 - [src/render/mod.rs](src/render/mod.rs) — markdown and code to one string plus span quads.
+- [src/conversation/row.rs](src/conversation/row.rs) — one transcript row to its text and spans; `steps.rs`,
+  `checklist.rs`, `notices.rs` and `cards.rs` draw the parts of a row they name.
 - [src/client/mod.rs](src/client/mod.rs) — what the app drives: session, sandboxes, the open sandbox's link.
 - [src/conversation/mod.rs](src/conversation/mod.rs) — an open conversation's rows and how a run's patches change them.
+- [src/client/chrome.rs](src/client/chrome.rs) — the header, session sheet, dock and message menu's reads and changes.
 
 ## Commands
 

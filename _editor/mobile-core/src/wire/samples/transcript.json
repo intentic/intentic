@@ -217,7 +217,13 @@
             "role": "user",
             "text": "The tests are written.",
             "speaker": { "kind": "agent", "conversationId": "cnv_tests" },
-            "agentWords": { "kind": "child", "from": "cnv_tests", "title": "Write tests for the soft deletes", "sent": "Done: 12 tests, all passing." }
+            "agentWords": { "kind": "child", "from": "cnv_tests", "title": "Write tests for the soft deletes", "machine": "omen", "sent": "Done: 12 tests, all passing." }
+        },
+        "a subagent's news": {
+            "role": "notice",
+            "text": "Subagent \"Lighter pnpm dev\" moved here from omen.",
+            "openedAt": 1760870700000,
+            "childNews": { "kind": "movedHere", "from": "cnv_pnpm", "title": "Lighter pnpm dev", "runner": "omen", "cause": "omen needs an update", "sent": "Your subagent cnv_pnpm moved here from omen." }
         },
         "a program's message, composed for an errand": {
             "role": "user",

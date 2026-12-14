@@ -1,8 +1,11 @@
 package dev.intentic.app.ui
 
+import android.Manifest
 import android.content.Context
 import android.content.Intent
+import android.content.pm.PackageManager
 import android.net.Uri
+import android.os.Build
 import android.os.Bundle
 import android.os.Looper
 import android.os.SystemClock
@@ -23,6 +26,7 @@ import dev.intentic.app.core.Calls
 import dev.intentic.app.core.Request
 import dev.intentic.app.core.RequestOpenSandboxInner
 import dev.intentic.app.core.SessionState
+import dev.intentic.app.push.PushSupport
 import dev.intentic.app.state.AppState
 import dev.intentic.app.state.Snapshot
 import dev.intentic.app.web.AgentLink
@@ -116,6 +120,7 @@ class MainActivity : ComponentActivity() {
                     board = it
                     show(it)
                     warmTheWeb()
+                    askForNotifications()
                 }
                 shown.render(snapshot)
                 agentLink?.let { link ->
@@ -132,6 +137,24 @@ class MainActivity : ComponentActivity() {
                 }
             }
         }
+    }
+
+    // Android 13 and later show an app no notifications until the person allows them. Asked once, the first time the
+    // board shows after signing in, which is when an agent can first need them; later the board's menu says they are
+    // off and opens Android's page for them.
+    private fun askForNotifications() {
+        if (Build.VERSION.SDK_INT < Build.VERSION_CODES.TIRAMISU || !PushSupport.configured) {
+            return
+        }
+        if (checkSelfPermission(Manifest.permission.POST_NOTIFICATIONS) == PackageManager.PERMISSION_GRANTED) {
+            return
+        }
+        val asked = getSharedPreferences(PROMPTS, MODE_PRIVATE)
+        if (asked.getBoolean(NOTIFICATIONS_ASKED, false)) {
+            return
+        }
+        asked.edit().putBoolean(NOTIFICATIONS_ASKED, true).apply()
+        requestPermissions(arrayOf(Manifest.permission.POST_NOTIFICATIONS), NOTIFICATIONS_REQUEST)
     }
 
     // The shared WebView, made once the board has drawn and the main thread has nothing else to do: making one loads
@@ -207,5 +230,8 @@ class MainActivity : ComponentActivity() {
     private companion object {
         const val TAG = "MainActivity"
         const val HOLD_MS = 2_000L
+        const val PROMPTS = "prompts"
+        const val NOTIFICATIONS_ASKED = "notifications-asked"
+        const val NOTIFICATIONS_REQUEST = 1
     }
 }

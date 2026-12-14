@@ -1,0 +1,29 @@
+{
+    "WorkspaceSearchQuerySchema": {
+        "what @ asks": { "query": "export", "mode": "files", "limit": 8 }
+    },
+    "WorkspaceSearchResultSchema": {
+        "two files by name": {
+            "mode": "files",
+            "total": 2,
+            "files": 2,
+            "shown": 2,
+            "groups": [
+                { "path": "src/invoices/export.ts", "score": 0.92, "hits": [] },
+                { "path": "docs/export-formats.md", "score": 0.61, "hits": [] }
+            ],
+            "freshness": { "state": "fresh" },
+            "truncated": false
+        },
+        "nothing found, with a note": {
+            "mode": "files",
+            "total": 0,
+            "files": 0,
+            "shown": 0,
+            "groups": [],
+            "freshness": { "state": "building", "progress": 0.4 },
+            "truncated": false,
+            "note": "Ignored folders were not searched."
+        }
+    }
+}

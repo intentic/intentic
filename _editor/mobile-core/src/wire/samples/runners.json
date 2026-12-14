@@ -1,0 +1,27 @@
+{
+    "RunnersListSchema": {
+        "one ready, one outdated, one asleep": {
+            "runners": [
+                {
+                    "id": "rog",
+                    "label": "Gaming PC",
+                    "host": "dev_rog",
+                    "online": true,
+                    "parity": "current",
+                    "version": "1.512.0",
+                    "lastSeen": 1765700000000,
+                    "facts": { "cpus": 16, "memoryMb": 65536, "freeDiskMb": 400000, "load": 1.375 }
+                },
+                {
+                    "id": "z440",
+                    "online": true,
+                    "parity": "outdated",
+                    "drift": [{ "subject": "image", "detail": "built from an older Dockerfile" }],
+                    "facts": { "cpus": 24, "memoryMb": 131072, "freeDiskMb": 900000, "load": 0.5 }
+                },
+                { "id": "omen", "label": "", "online": false, "parity": "unknown" }
+            ]
+        },
+        "none yet": { "runners": [] }
+    }
+}

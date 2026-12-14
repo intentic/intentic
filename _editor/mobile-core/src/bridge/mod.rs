@@ -11,3 +11,17 @@ pub use messages::{
     Event, LinkState, OfferKind, Outcome, PermissionDecision, Request, RowChange, SandboxRow,
     SessionState, WebDaemonSession,
 };
+// Area 4 (conversation chrome).
+pub use messages::{
+    AskCard, EndingKind, ForkFiles, ForkOf, MessageActions, NotifyLevel, SessionFacts, SessionJob,
+    SessionPress, WayOut,
+};
+// Area 3, the composer.
+pub use messages::{
+    AccountChoice, AgentMode, BranchChoice, CommandChoice, ModelChoice, ModelProvider, RoleChoice,
+    RunnerChoice, SendOptions, StartBranch,
+};
+// Area 1 (board & navigation).
+pub use messages::{
+    AgentHit, AutoApproveMark, CardReaction, FailureKind, Placement, Ring, RingSeal, Standing,
+};

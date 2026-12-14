@@ -179,6 +179,32 @@ pub extern "system" fn Java_dev_intentic_app_core_Core_row<'local>(
     array.into_raw()
 }
 
+/// `Core.rowTarget(agent, index, n)`: where row `index`'s press `n` goes (`SPAN_PRESS` with `ACT_TARGET`): a web
+/// address, `file:<path>[:line]`, or `agent:<id>`. Null for a row or a press that is not there.
+#[unsafe(no_mangle)]
+pub extern "system" fn Java_dev_intentic_app_core_Core_rowTarget<'local>(
+    mut env: JNIEnv<'local>,
+    _class: JClass<'local>,
+    agent: JString<'local>,
+    index: jint,
+    n: jint,
+) -> jni::sys::jstring {
+    let Ok(agent) = row_text(&mut env, &agent) else {
+        return std::ptr::null_mut();
+    };
+    let rendered = Core::get()
+        .and_then(|core| core.conversation(&agent))
+        .and_then(|rows| crate::conversation::read(&rows, usize::try_from(index).ok()?));
+    let target = rendered.and_then(|rendered| {
+        crate::conversation::row::target(&rendered.1, usize::try_from(n).ok()?).map(str::to_owned)
+    });
+    let Some(target) = target else {
+        return std::ptr::null_mut();
+    };
+    env.new_string(target)
+        .map_or(std::ptr::null_mut(), |target| target.into_raw())
+}
+
 /// `Core.card(agent, index)`: what row `index`'s card buttons need, as `CardRow` JSON; null for a row with no card.
 #[unsafe(no_mangle)]
 pub extern "system" fn Java_dev_intentic_app_core_Core_card<'local>(

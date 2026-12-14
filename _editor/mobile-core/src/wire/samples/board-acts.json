@@ -1,0 +1,211 @@
+{
+    "AgentIdsSchema": {
+        "one card": {
+            "ids": ["cnv_landed"]
+        },
+        "a sweep": {
+            "ids": ["cnv_a", "cnv_b"]
+        }
+    },
+    "AgentsArchivedSchema": {
+        "one moved": {
+            "moved": [
+                {
+                    "id": "cnv_landed",
+                    "status": "landed",
+                    "provider": "claude",
+                    "harness": "native",
+                    "updatedAt": 1760870000000,
+                    "attention": {
+                        "plan": false,
+                        "question": false,
+                        "permission": false,
+                        "capability": false,
+                        "credential": false,
+                        "conflict": false
+                    },
+                    "archivedAt": 1760871000000,
+                    "branch": "agent/cnv_landed"
+                }
+            ],
+            "failed": [],
+            "rev": 42
+        },
+        "one refused": {
+            "moved": [],
+            "failed": [
+                {
+                    "id": "cnv_b",
+                    "reason": "the working copy is locked"
+                }
+            ],
+            "rev": 42
+        }
+    },
+    "AgentsMovedSchema": {
+        "restored": {
+            "moved": [
+                {
+                    "id": "cnv_landed",
+                    "status": "landed",
+                    "provider": "claude",
+                    "harness": "native",
+                    "updatedAt": 1760870000000,
+                    "attention": {
+                        "plan": false,
+                        "question": false,
+                        "permission": false,
+                        "capability": false,
+                        "credential": false,
+                        "conflict": false
+                    },
+                    "archivedAt": 1760871000000
+                }
+            ],
+            "rev": 43
+        }
+    },
+    "AgentRenameSchema": {
+        "a new title": {
+            "id": "cnv_a",
+            "title": "Fix the flaky upload test"
+        }
+    },
+    "AgentLandSchema": {
+        "everything": {
+            "id": "cnv_a"
+        }
+    },
+    "LandResultSchema": {
+        "landed": {
+            "landed": true,
+            "changed": true
+        },
+        "refused by your edits": {
+            "landed": false,
+            "changed": false,
+            "conflicts": [
+                {
+                    "repo": "intentic",
+                    "paths": [
+                        {
+                            "path": "src/app.ts",
+                            "reason": "workspace"
+                        }
+                    ],
+                    "clean": 3,
+                    "mainBranch": "main"
+                }
+            ]
+        }
+    },
+    "AgentReactSchema": {
+        "a thumbs up": {
+            "id": "cnv_a",
+            "emoji": "👍",
+            "on": true
+        }
+    },
+    "AgentAutoApproveSchema": {
+        "marked": {
+            "ids": ["cnv_a"],
+            "on": true
+        }
+    },
+    "unschemed:AutoApproved": {
+        "the card marked": {
+            "agents": [
+                {
+                    "id": "cnv_a",
+                    "status": "idle",
+                    "provider": "claude",
+                    "harness": "native",
+                    "updatedAt": 1760870000000,
+                    "attention": {
+                        "plan": false,
+                        "question": false,
+                        "permission": false,
+                        "capability": false,
+                        "credential": false,
+                        "conflict": false
+                    },
+                    "autoApprove": "own"
+                }
+            ]
+        }
+    },
+    "AgentStopFamilySchema": {
+        "everything below": {
+            "id": "cnv_a"
+        },
+        "one run": {
+            "id": "cnv_a",
+            "run": "run_1"
+        }
+    },
+    "AgentFamilyStoppedSchema": {
+        "two agents and a run": {
+            "turn": true,
+            "runs": 1,
+            "agents": 2
+        }
+    },
+    "AgentStopWatchingSchema": {
+        "every watch": {
+            "id": "cnv_a"
+        }
+    },
+    "AgentStopAnswerSchema": {
+        "disarmed": {
+            "id": "cnv_a",
+            "status": "idle",
+            "provider": "claude",
+            "harness": "native",
+            "updatedAt": 1760870000000,
+            "attention": {
+                "plan": false,
+                "question": false,
+                "permission": false,
+                "capability": false,
+                "credential": false,
+                "conflict": false
+            },
+            "stopped": true
+        },
+        "nothing armed": {
+            "id": "cnv_a",
+            "status": "idle",
+            "provider": "claude",
+            "harness": "native",
+            "updatedAt": 1760870000000,
+            "attention": {
+                "plan": false,
+                "question": false,
+                "permission": false,
+                "capability": false,
+                "credential": false,
+                "conflict": false
+            },
+            "stopped": false,
+            "stopReason": "it watched nothing"
+        }
+    },
+    "AgentSearchResultSchema": {
+        "a line of yours": {
+            "matches": [
+                {
+                    "id": "cnv_a",
+                    "snippet": {
+                        "text": "…make the upload retry with backoff…",
+                        "speaker": "user"
+                    }
+                },
+                {
+                    "id": "cnv_b"
+                }
+            ],
+            "scanned": 12,
+            "indexing": false
+        }
+    }
+}

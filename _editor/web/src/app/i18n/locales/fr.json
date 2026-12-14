@@ -5087,6 +5087,7 @@
         },
         "composerVoice": {
             "failed": "Impossible de transcrire cela, réessayez.",
+            "dictate": "Dicter",
             "fetchFailed": "Impossible de télécharger le modèle vocal. Vérifiez la connexion de la sandbox et réessayez.",
             "listening": "À l'écoute : une pause envoie, Échap arrête",
             "listeningBridged": "À l'écoute : en attendant que la voix soit prête, votre navigateur écrit, sur cet appareil",

@@ -21,6 +21,56 @@
             "actsAs": "perf-reviewer",
             "permissionMode": "default",
             "isolated": true
+        },
+        "a first message with every opening choice": {
+            "prompt": "Rework the annual pricing copy",
+            "conversationId": "cnv_01J9ZQ",
+            "messageId": "msg_01J9ZQ",
+            "agent": "claude",
+            "model": "claude-opus-5-5",
+            "account": "acc_max",
+            "accountPicked": true,
+            "permissionMode": "bypassPermissions",
+            "isolated": true,
+            "placement": { "kind": "runner", "id": "build-server" },
+            "private": true,
+            "conversationAutoLand": false,
+            "fromBranch": { "repo": "root", "branch": "feature/annual-copy" }
+        },
+        "booked after another agent, on its copy, as Auto chose": {
+            "prompt": "Add tests for the checkout session",
+            "conversationId": "cnv_01J9ZR",
+            "messageId": "msg_01J9ZR",
+            "agent": "claude",
+            "model": "claude-sonnet-5",
+            "effort": "medium",
+            "autoPicked": true,
+            "isolated": true,
+            "placement": { "kind": "local" },
+            "freshOf": { "conversationId": "cnv_stripe", "kind": "ask" },
+            "sendAt": 1765000000000,
+            "sendAfter": "cnv_stripe",
+            "sendAfterTurn": true
+        }
+    },
+    "ChatRouteAskSchema": {
+        "the model half of a first message": {
+            "prompt": "Profile the invoice export",
+            "paths": ["src/invoices/export.ts"],
+            "model": true,
+            "planMode": true
+        }
+    },
+    "ChatRouteSchema": {
+        "a pick": {
+            "judge": "claude:claude-haiku-4-5",
+            "model": {
+                "pick": { "provider": "claude", "model": "claude-opus-5-5", "effort": "high", "account": "acc_max" },
+                "reason": "Deep refactor across many files"
+            }
+        },
+        "nothing chosen": {
+            "model": { "reason": "No model is connected here" }
         }
     },
     "MessageReceiptSchema": {

@@ -452,7 +452,7 @@ export const CHECKS = [
         about: "a hover label is a word or two; anything longer is a `Tip` card of a short title, figures and one short note",
     },
     {
-        id: "i18n-keys", applies: /\.(?:ts|vue|json)$/u,
+        id: "i18n-keys", applies: /(?:\.(?:ts|vue|json)|\/android-app\/strings\.keys)$/u,
         file: "i18n-keys.mjs",
         needs: "node_modules",
         gate: "code",

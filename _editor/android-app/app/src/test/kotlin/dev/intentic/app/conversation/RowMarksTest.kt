@@ -5,7 +5,7 @@ import org.junit.Assert.assertEquals
 import org.junit.Test
 
 class RowMarksTest {
-    private val inks = Inks(content = 1, muted = 2, subtle = 3, accent = 4, link = 5, danger = 6, success = 7)
+    private val inks = Inks(content = 1, muted = 2, subtle = 3, accent = 4, link = 5, danger = 6, success = 7, warning = 8, inset = 9)
 
     private fun marks(vararg quads: Int, length: Int = 100) = marksOf(intArrayOf(Spans.VIEW_ASSISTANT, *quads), 1, length, inks)
 
@@ -39,6 +39,30 @@ class RowMarksTest {
         assertEquals(listOf(Mark(0, 5, Style.INK, 2), Mark(0, 5, Style.STRIKE)), marks(0, 5, Spans.TODO, 2))
         assertEquals(listOf(Mark(0, 5, Style.INK, 2)), marks(0, 5, Spans.MUTED, 0))
         assertEquals(listOf(Mark(0, 5, Style.BOLD)), marks(0, 5, Spans.TITLE, 0))
+    }
+
+    @Test
+    fun theRowKindsReadTheirInksSizesAndPlaces() {
+        // An icon's glyph is its argument's low byte and its ink the tone above it.
+        assertEquals(listOf(Mark(0, 1, Style.ICON, Glyphs.COPY, ink = 6)), marks(0, 1, Spans.ICON, Glyphs.COPY or (Spans.TONE_DANGER shl 8)))
+        assertEquals(listOf(Mark(0, 5, Style.INK, 8)), marks(0, 5, Spans.TONE, Spans.TONE_WARNING))
+        assertEquals(listOf(Mark(0, 5, Style.INK, 1)), marks(0, 5, Spans.TONE, 42))
+        assertEquals(listOf(Mark(0, 5, Style.SCALE, scale = 0.87f)), marks(0, 5, Spans.SIZE, 87))
+        assertEquals(listOf(Mark(0, 5, Style.MONO)), marks(0, 5, Spans.MONO, 0))
+        assertEquals(listOf(Mark(0, 5, Style.INDENT, 18)), marks(0, 5, Spans.INDENT, 18))
+        assertEquals(
+            listOf(Mark(0, 5, Style.MONO), Mark(0, 5, Style.SCALE, scale = 0.88f), Mark(0, 5, Style.BLOCK, 9)),
+            marks(0, 5, Spans.OUTPUT, 0),
+        )
+        assertEquals(listOf(Mark(0, 5, Style.END)), marks(0, 5, Spans.END, 0))
+        // A press is no style: the row reads it apart (RowCache).
+        assertEquals(emptyList<Mark>(), marks(0, 5, Spans.PRESS, (Spans.ACT_FOLD shl 16) or 3))
+    }
+
+    @Test
+    fun aDiffLineIsWashedInItsColour() {
+        assertEquals(listOf(Mark(0, 5, Style.LINE, 0x2E000007)), marks(0, 5, Spans.DIFF, 1))
+        assertEquals(listOf(Mark(0, 5, Style.LINE, 0x2E000006)), marks(0, 5, Spans.DIFF, 2))
     }
 
     @Test

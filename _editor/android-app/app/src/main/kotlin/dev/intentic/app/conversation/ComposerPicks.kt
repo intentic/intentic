@@ -1,0 +1,113 @@
+package dev.intentic.app.conversation
+
+import dev.intentic.app.core.AgentMode
+import dev.intentic.app.core.ModelChoice
+import dev.intentic.app.core.ModelProvider
+import dev.intentic.app.core.SendOptions
+import dev.intentic.app.core.StartBranch
+
+/** What a message carries beside its words, as the activity hands it to the core: Send, Steer, an edit or a fork. */
+data class Composed(val text: String, val attachments: List<String>, val options: SendOptions)
+
+/** No choice made: each keeps what the conversation already runs with. */
+fun noOptions(): SendOptions = SendOptions(mentions = emptyList(), auto = false, sendAfterTurn = false)
+
+/** The controls the composer's row and its More menu share (`composerMore.ts`), in the order both read them. */
+enum class Control { MODE, PLACEMENT, START, ROLE, LAND }
+
+/**
+ * The composer's choices for the next message. Unset, each keeps what the conversation runs with: the model and effort
+ * it runs on, every account it may reach. Those a conversation reads only from the message that opens it (where it runs,
+ * whether it is private, where it starts, whether its work lands by itself) ride only that message.
+ */
+class Picks {
+    var provider: String? = null
+    var model: String? = null
+    /** A new conversation's first message picks its model (Auto). */
+    var auto = false
+    var effort: String? = null
+    var account: String? = null
+    var mode: AgentMode = STARTING_MODE
+    var runner: String? = null
+    var actsAs: String? = null
+    var private: Boolean? = null
+    var lands: Boolean? = null
+    var fromBranch: StartBranch? = null
+    var fromCopy: String? = null
+
+    /**
+     * The options for a message mentioning [mentions]; [opening] when it is the conversation's first, which also starts
+     * it on a private copy of its own, the web's default for a new agent.
+     */
+    fun options(mentions: List<String>, opening: Boolean): SendOptions {
+        val auto = auto && opening
+        return SendOptions(
+            mentions = mentions,
+            provider = provider,
+            model = model,
+            auto = auto,
+            effort = effort.takeUnless { auto },
+            account = account.takeUnless { auto },
+            actsAs = actsAs,
+            mode = mode,
+            isolated = if (opening) true else null,
+            runner = runner.takeIf { opening },
+            private = private.takeIf { opening },
+            lands = lands.takeIf { opening },
+            fromBranch = fromBranch.takeIf { opening },
+            fromCopy = fromCopy.takeIf { opening && fromBranch == null },
+            sendAfterTurn = false,
+        )
+    }
+
+    /** Whether [control] exists for this conversation at all; [opening] while nothing has been sent. */
+    fun offered(control: Control, opening: Boolean): Boolean =
+        when (control) {
+            Control.MODE, Control.ROLE, Control.PLACEMENT -> true
+            Control.START, Control.LAND -> opening
+        }
+
+    /** Whether [control] is set to something other than its default, which moves it from More onto the row. */
+    fun set(control: Control): Boolean =
+        when (control) {
+            Control.MODE -> mode != STARTING_MODE
+            Control.PLACEMENT -> runner != null
+            Control.START -> fromBranch != null || fromCopy != null
+            Control.ROLE -> actsAs != null
+            Control.LAND -> lands != null
+        }
+
+    /** The controls on the row as chips: offered, and set. */
+    fun chips(opening: Boolean): List<Control> = Control.entries.filter { offered(it, opening) && set(it) && (opening || it != Control.PLACEMENT) }
+
+    /** The controls waiting in More: offered, at their default. Where it runs stays listed once fixed, to say so. */
+    fun overflow(opening: Boolean): List<Control> = Control.entries.filter { offered(it, opening) && (!set(it) || (!opening && it == Control.PLACEMENT)) }
+
+    companion object {
+        /** What a new agent starts in: Auto on its own copy, as the web starts one (`startingMode`). */
+        val STARTING_MODE = AgentMode.BypassPermissions
+
+        /** The built-in role that reaches none of the signed-in accounts. */
+        const val NO_ACCOUNTS = "no-accounts"
+
+        /** The built-in role every account is reached through: picking it sends no role at all, as the web's does. */
+        const val ALL_ACCOUNTS = "full-access"
+    }
+}
+
+/** The model picker's list as last read, for labels: which provider serves a model, and what it is called. */
+object Catalog {
+    @Volatile var providers: List<ModelProvider> = emptyList()
+
+    fun provider(id: String?): ModelProvider? = providers.firstOrNull { it.id == id }
+
+    /** The provider that lists [model], [preferred] first, since one id can be offered by two. */
+    fun providerOf(model: String?, preferred: String? = null): ModelProvider? =
+        model?.let { id -> provider(preferred)?.takeIf { p -> p.models.any { it.id == id } } ?: providers.firstOrNull { p -> p.models.any { it.id == id } } }
+
+    fun model(provider: String?, model: String?): ModelChoice? =
+        model?.let { id -> (providerOf(id, provider))?.models?.firstOrNull { it.id == id } }
+
+    /** What a model is called on screen: its catalog label, else its id. */
+    fun label(provider: String?, model: String?): String? = model?.let { model(provider, it)?.label ?: it }
+}

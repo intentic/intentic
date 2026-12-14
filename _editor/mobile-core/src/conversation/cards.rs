@@ -1,0 +1,364 @@
+//! A card a turn parked on a person, as the web's transcript draws it (`transcript/cards`, `components/ChatCard.vue`):
+//! its glyph, its title, and once settled how it ended in the card's own word (cardStatus.ts) at the far edge; under
+//! them what it asks. A live card wears its tone; a settled one drops to the ink of the words around it. The answers
+//! themselves are the app's (`CardButtons`), drawn under the row or in the dock over the composer.
+
+use super::layout::Context;
+use super::row::{PART_CARD, glyph, mono};
+use crate::render::catalog as w;
+use crate::render::words::{Arg, Word};
+use crate::render::{
+    ACT_FOLD, Builder, META, SPAN_END, SPAN_PRESS, SPAN_SIZE, SPAN_TITLE, SPAN_TONE, TONE_ACCENT,
+    TONE_CONTENT, TONE_LINK, TONE_MUTED, TONE_SUBTLE, TONE_SUCCESS, press,
+};
+use crate::wire::cards::{Card, CardKind, CardStatus};
+use crate::wire::transcript::TranscriptRow;
+use serde_json::Value;
+
+const HANG: i32 = 22;
+/// A settled card's body past this many lines folds behind its header, a press away.
+const SETTLED_LINES: usize = 6;
+
+fn field<'a>(value: &'a Value, name: &str) -> Option<&'a str> {
+    value.get(name)?.as_str()
+}
+
+/// How a settled card ended, and whether that was the thing happening (`true`) or not.
+fn status(kind: CardKind, card: &Card) -> Option<(&'static Word, bool)> {
+    let night = card.payload.get("night");
+    Some(match (kind, &card.status) {
+        (_, CardStatus::Pending) => return None,
+        (CardKind::Plan, CardStatus::Approved) if night.is_some() => {
+            (&w::CHAT_CARD_STATUS_APPROVED_FOR_YOU, true)
+        }
+        (CardKind::Plan, CardStatus::Approved) => (&w::CHAT_CARD_STATUS_APPROVED, true),
+        (CardKind::Plan, CardStatus::Rejected) => (&w::CHAT_CARD_STATUS_KEPT_PLANNING, false),
+        (CardKind::Plan, CardStatus::Cancelled) => (&w::CHAT_CARD_STATUS_STOPPED, false),
+        (CardKind::Question | CardKind::PageAsk, CardStatus::Answered) => {
+            match night.and_then(|night| field(night, "outcome")) {
+                Some("picked") => (&w::CHAT_CARD_STATUS_PICKED_FOR_YOU, true),
+                Some("saved") => (&w::CHAT_CARD_STATUS_SAVED_FOR_MORNING, false),
+                _ => (&w::CHAT_CARD_STATUS_ANSWERED, true),
+            }
+        }
+        (CardKind::Question | CardKind::PageAsk, CardStatus::Cancelled) => {
+            (&w::CHAT_CARD_STATUS_DISMISSED, false)
+        }
+        (CardKind::Permission, CardStatus::Allowed) => (&w::CHAT_CARD_STATUS_ALLOWED, true),
+        (CardKind::Permission, CardStatus::Always) => (&w::CHAT_CARD_STATUS_ALWAYS_ALLOWED, true),
+        (CardKind::Permission, CardStatus::Everything) => {
+            (&w::CHAT_CARD_STATUS_EVERYTHING_ALLOWED, true)
+        }
+        (CardKind::Permission, CardStatus::Denied) => (&w::CHAT_CARD_STATUS_DENIED, false),
+        (CardKind::Permission, CardStatus::Cancelled) => (&w::CHAT_CARD_STATUS_STOPPED, false),
+        (CardKind::BrowserHelp | CardKind::TerminalHelp, CardStatus::Helped) => {
+            (&w::CHAT_CARD_STATUS_HELPED, true)
+        }
+        (CardKind::BrowserHelp | CardKind::TerminalHelp, CardStatus::Declined) => {
+            (&w::CHAT_CARD_STATUS_COULDNT_HELP, false)
+        }
+        (CardKind::BrowserHelp | CardKind::TerminalHelp, CardStatus::Cancelled) => {
+            (&w::CHAT_CARD_STATUS_STOPPED, false)
+        }
+        (CardKind::CapabilityOffer, _) if card.payload.get("outcome").is_some() => {
+            match card
+                .payload
+                .get("outcome")
+                .and_then(|outcome| field(outcome, "outcome"))
+            {
+                Some("connected") => (&w::SHARED_CONNECTED, true),
+                _ => (&w::CHAT_CARD_STATUS_SETUP_DIDNT_FINISH, false),
+            }
+        }
+        (CardKind::CapabilityOffer, CardStatus::Connecting) => return None,
+        (_, CardStatus::Approved) => (&w::CHAT_CARD_STATUS_APPROVED, true),
+        (_, CardStatus::Skipped) => (&w::CHAT_CARD_STATUS_SKIPPED, false),
+        (_, CardStatus::Cancelled) => (&w::CHAT_CARD_STATUS_NOT_ANSWERED, false),
+        _ => return None,
+    })
+}
+
+/// A plan's own heading as its title, and the rest as its body (title.ts `planParts`).
+fn plan_parts(text: &str) -> (Option<&str>, &str) {
+    let trimmed = text.trim_start();
+    let hashes = trimmed.chars().take_while(|c| *c == '#').count();
+    if (1..=6).contains(&hashes) && trimmed[hashes..].starts_with([' ', '\t']) {
+        let line_end = trimmed.find('\n').unwrap_or(trimmed.len());
+        let title = trimmed[hashes..line_end].trim();
+        if !title.is_empty() {
+            return (Some(title), trimmed[line_end..].trim_start());
+        }
+    }
+    (None, text)
+}
+
+pub fn card(
+    builder: &mut Builder,
+    _row: &TranscriptRow,
+    kind: CardKind,
+    card: &Card,
+    context: &Context,
+) {
+    let payload = Value::Object(card.payload.clone());
+    let offer = payload.get("offer").unwrap_or(&Value::Null);
+    let settled = status(kind, card);
+    let live = card.status.is_pending();
+    let icon = match kind {
+        CardKind::Plan => glyph::LIST_CHECK,
+        CardKind::Question => glyph::COMMENTS,
+        CardKind::Permission => glyph::SHIELD,
+        CardKind::BrowserHelp => glyph::DESKTOP,
+        CardKind::TerminalHelp => glyph::TERMINAL,
+        CardKind::CapabilityOffer => glyph::BOLT,
+        CardKind::PaymentOffer => glyph::CREDIT_CARD,
+        CardKind::CredentialOffer => glyph::KEY,
+        CardKind::PageAsk => glyph::GLOBE,
+    };
+    let tone = match (live, kind) {
+        (false, _) => TONE_SUBTLE,
+        (true, CardKind::Plan) => TONE_LINK,
+        (true, _) => TONE_ACCENT,
+    };
+    let start = builder.utf16();
+    builder.icon(icon, tone);
+    let at = builder.utf16();
+    let questions = payload
+        .get("questions")
+        .and_then(Value::as_array)
+        .map(Vec::as_slice)
+        .unwrap_or_default();
+    let plan = card.text("text").map(plan_parts);
+    match kind {
+        CardKind::Plan => match plan.and_then(|(title, _)| title) {
+            Some(title) => builder.push(title),
+            None => builder.say(&w::CHAT_CHAT_PLAN_CARD_PROPOSED_PLAN, &[]),
+        },
+        CardKind::Question => match questions {
+            [one] => builder.push(field(one, "question").unwrap_or("").trim()),
+            _ => builder.say(&w::CHAT_CHAT_QUESTION_CARD_FEW_QUESTIONS, &[]),
+        },
+        CardKind::Permission => builder.push(
+            ["title", "displayName", "toolName"]
+                .iter()
+                .find_map(|name| card.text(name).filter(|text| !text.is_empty()))
+                .unwrap_or(""),
+        ),
+        CardKind::BrowserHelp => builder.say(
+            &w::CHAT_CHAT_MESSAGE_VIEW_AGENTS_BROWSER_NEEDS,
+            &[("account", Arg::S(card.text("account").unwrap_or("")))],
+        ),
+        CardKind::TerminalHelp => {
+            builder.say(&w::CHAT_CHAT_MESSAGE_VIEW_AGENTS_TERMINAL_NEEDS, &[])
+        }
+        CardKind::CapabilityOffer => builder.say(
+            &w::CHAT_CHAT_MESSAGE_VIEW_ISNT_CONNECTED_YET,
+            &[("name", Arg::S(field(offer, "name").unwrap_or("")))],
+        ),
+        CardKind::PaymentOffer => builder.say(
+            &w::CHAT_CHAT_MESSAGE_VIEW_PAY,
+            &[
+                ("amountUsd", Arg::S(field(offer, "amountUsd").unwrap_or(""))),
+                ("assetName", Arg::S(field(offer, "assetName").unwrap_or(""))),
+            ],
+        ),
+        CardKind::CredentialOffer => builder.say(
+            &w::CHAT_CHAT_MESSAGE_VIEW_RELEASE_TO_AGENT,
+            &[("subject", Arg::S(field(offer, "subject").unwrap_or("")))],
+        ),
+        CardKind::PageAsk => builder.push(
+            payload
+                .get("page")
+                .and_then(|page| field(page, "title"))
+                .unwrap_or("Page"),
+        ),
+    }
+    builder.span(at, builder.utf16(), SPAN_TITLE, 0);
+    if let Some((word, done)) = settled {
+        builder.push("\t");
+        let end = builder.utf16();
+        builder.say(word, &[]);
+        builder.span(end, builder.utf16(), SPAN_END, 0);
+        builder.span(
+            end,
+            builder.utf16(),
+            SPAN_TONE,
+            if done { TONE_SUCCESS } else { TONE_SUBTLE },
+        );
+        builder.span(end, builder.utf16(), SPAN_SIZE, META);
+    }
+    let header_end = builder.utf16();
+    // What it asks. A settled card's long body folds behind its header, a press away.
+    let mut body = Builder::default();
+    match kind {
+        CardKind::Plan => {
+            if let Some((_, text)) = plan.filter(|(_, text)| !text.trim().is_empty()) {
+                body.markdown(text);
+            }
+        }
+        CardKind::Question => question_body(&mut body, &payload, questions),
+        CardKind::Permission => {
+            for name in ["description", "explain", "reason"] {
+                if let Some(text) = card.text(name).filter(|text| !text.trim().is_empty()) {
+                    body.line();
+                    body.toned(text.trim(), TONE_MUTED);
+                }
+            }
+            if let Some(path) = card.text("path") {
+                body.line();
+                let at = body.utf16();
+                mono(&mut body, path);
+                body.span(at, body.utf16(), SPAN_TONE, TONE_SUBTLE);
+            }
+        }
+        CardKind::BrowserHelp | CardKind::TerminalHelp => {
+            if let Some(message) = card.text("message").filter(|text| !text.trim().is_empty()) {
+                body.markdown(message);
+            }
+        }
+        CardKind::CapabilityOffer | CardKind::PaymentOffer => {
+            for name in ["description", "why"] {
+                if let Some(text) = field(offer, name).filter(|text| !text.trim().is_empty()) {
+                    body.line();
+                    body.toned(text.trim(), TONE_MUTED);
+                }
+            }
+            let receipt = payload.get("receipt");
+            if let Some(amount) = receipt
+                .filter(|receipt| field(receipt, "outcome") == Some("paid"))
+                .and_then(|receipt| field(receipt, "amountUsd"))
+            {
+                body.line();
+                let at = body.utf16();
+                body.say(
+                    &w::CHAT_CHAT_MESSAGE_VIEW_PAID,
+                    &[("amount", Arg::S(amount))],
+                );
+                body.span(at, body.utf16(), SPAN_TONE, TONE_CONTENT);
+            }
+        }
+        CardKind::CredentialOffer => {
+            let lane = match field(offer, "lane") {
+                Some("shell") => &w::CHAT_CARD_STATUS_LANE_SHELL,
+                Some("code") => &w::CHAT_CARD_STATUS_LANE_CODE,
+                Some("browser") => &w::CHAT_CARD_STATUS_LANE_BROWSER,
+                Some("otp") => &w::CHAT_CARD_STATUS_LANE_OTP,
+                Some("gateway") => &w::CHAT_CARD_STATUS_LANE_GATEWAY,
+                Some("ssh") => &w::CHAT_CARD_STATUS_LANE_SSH,
+                Some("mcp") => &w::CHAT_CARD_STATUS_LANE_MCP,
+                _ if field(offer, "kind") == Some("capability") => {
+                    &w::CHAT_CARD_STATUS_LANE_CAPABILITY
+                }
+                _ => &w::CHAT_CARD_STATUS_LANE_CREDENTIAL,
+            };
+            let at = body.utf16();
+            body.say(lane, &[]);
+            body.span(at, body.utf16(), SPAN_TONE, TONE_MUTED);
+            if let Some(why) = field(offer, "why").filter(|text| !text.trim().is_empty()) {
+                body.line();
+                body.toned(why.trim(), TONE_MUTED);
+            }
+        }
+        CardKind::PageAsk => {}
+    }
+    let body = body.finish();
+    if body.text.trim().is_empty() {
+        builder.span(start, header_end, SPAN_SIZE, 100);
+        return;
+    }
+    let long = body.text.lines().count() > SETTLED_LINES;
+    let folds = !live && long;
+    let open = !folds || context.is_open(PART_CARD);
+    if folds {
+        builder.push(" ");
+        builder.icon(
+            if open {
+                glyph::CHEVRON_UP
+            } else {
+                glyph::CHEVRON_DOWN
+            },
+            TONE_SUBTLE,
+        );
+        builder.trim_space();
+        builder.span(
+            start,
+            builder.utf16(),
+            SPAN_PRESS,
+            press(ACT_FOLD, PART_CARD as i32),
+        );
+    }
+    if open {
+        builder.push("\n\n");
+        builder.append(body, HANG);
+    }
+}
+
+/// A question card's questions: each one's words (its header over it where there are several), its options, and once
+/// answered what was chosen.
+fn question_body(body: &mut Builder, payload: &Value, questions: &[Value]) {
+    let answers = payload.get("answers");
+    let several = questions.len() > 1;
+    for (index, question) in questions.iter().enumerate() {
+        if index > 0 {
+            body.push("\n\n");
+        }
+        let text = field(question, "question").unwrap_or("");
+        if several {
+            if let Some(header) = field(question, "header").filter(|header| !header.is_empty()) {
+                let at = body.utf16();
+                body.toned(header, TONE_SUBTLE);
+                body.span(at, body.utf16(), SPAN_SIZE, META);
+                body.push("\n");
+            }
+            body.toned(text.trim(), TONE_CONTENT);
+        }
+        let chosen: Vec<&str> = answers
+            .and_then(|answers| answers.get(text))
+            .and_then(Value::as_array)
+            .map(|picks| picks.iter().filter_map(Value::as_str).collect())
+            .unwrap_or_default();
+        for option in question
+            .get("options")
+            .and_then(Value::as_array)
+            .map(Vec::as_slice)
+            .unwrap_or_default()
+        {
+            let label = field(option, "label").unwrap_or("");
+            body.line();
+            let at = body.utf16();
+            let picked = chosen.contains(&label);
+            body.icon(
+                if picked {
+                    glyph::CHECK_CIRCLE
+                } else {
+                    glyph::CIRCLE
+                },
+                if picked { TONE_SUCCESS } else { TONE_SUBTLE },
+            );
+            body.toned(label, if picked { TONE_CONTENT } else { TONE_MUTED });
+            if let Some(description) = field(option, "description").filter(|text| !text.is_empty())
+            {
+                body.toned(" — ", TONE_SUBTLE);
+                body.toned(description, TONE_SUBTLE);
+            }
+            body.span(at, body.utf16(), SPAN_SIZE, META);
+        }
+        // An answer in the person's own words, which no option holds.
+        let labels: Vec<&str> = question
+            .get("options")
+            .and_then(Value::as_array)
+            .map(|options| {
+                options
+                    .iter()
+                    .filter_map(|option| field(option, "label"))
+                    .collect()
+            })
+            .unwrap_or_default();
+        for own in chosen.iter().filter(|pick| !labels.contains(pick)) {
+            body.line();
+            let at = body.utf16();
+            body.icon(glyph::CHECK_CIRCLE, TONE_SUCCESS);
+            body.toned(own, TONE_CONTENT);
+            body.span(at, body.utf16(), SPAN_SIZE, META);
+        }
+    }
+}

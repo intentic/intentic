@@ -1,0 +1,21 @@
+{
+    "SealHouseSchema": {
+        "each person chooses": {
+            "mode": "chooses",
+            "locked": false,
+            "twoPerson": false,
+            "hosted": true,
+            "sealed": 3,
+            "ownDefault": true,
+            "startsPrivate": true
+        },
+        "everyone reads everything": {
+            "mode": "everyone",
+            "locked": true,
+            "twoPerson": false,
+            "hosted": false,
+            "sealed": 0,
+            "startsPrivate": false
+        }
+    }
+}

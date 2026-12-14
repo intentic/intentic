@@ -5032,6 +5032,7 @@
         },
         "composerVoice": {
             "failed": "Nie udało się tego rozpoznać, spróbuj ponownie.",
+            "dictate": "Dyktuj",
             "fetchFailed": "Nie udało się pobrać modelu mowy. Sprawdź połączenie sandboxa i spróbuj ponownie.",
             "listening": "Słucham: pauza wysyła, Esc zatrzymuje",
             "listeningBridged": "Słucham: do czasu gotowości głosu pisze przeglądarka, na tym urządzeniu",

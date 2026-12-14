@@ -1,0 +1,190 @@
+package dev.intentic.app.conversation
+
+import dev.intentic.app.boardCard
+import dev.intentic.app.core.AgentMode
+import dev.intentic.app.core.Request
+import dev.intentic.app.core.RequestSendInner
+import dev.intentic.app.core.StartBranch
+import dev.intentic.app.core.Wire
+import org.junit.Assert.assertEquals
+import org.junit.Assert.assertNull
+import org.junit.Test
+import java.util.Calendar
+
+class ComposerTest {
+    @Test
+    fun anAtTokenIsTheOneEndingAtTheCaret() {
+        assertEquals(ComposerText.Mention(4, "sr"), ComposerText.mentionAt("see @sr", 7))
+        assertEquals(ComposerText.Mention(0, ""), ComposerText.mentionAt("@", 1))
+        // An address is not a mention, and a space ends the token.
+        assertNull(ComposerText.mentionAt("me@home", 7))
+        assertNull(ComposerText.mentionAt("@src done", 9))
+    }
+
+    @Test
+    fun aPickedFileReplacesItsTokenAndAnEmptyPickDropsTheSpaceWithIt() {
+        val mention = ComposerText.Mention(4, "ma")
+        assertEquals("see @src/main.rs  now" to 17, ComposerText.replaceMention("see @ma now", mention, 7, ComposerText.fileMention("src/main.rs")))
+        assertEquals("see now" to 4, ComposerText.replaceMention("see @ma now", mention, 7, ""))
+    }
+
+    @Test
+    fun theFilesTheWordsMentionGoWithTheMessageAsTheWebReadsThem() {
+        assertEquals(
+            listOf("src/a.rs", "src/c.rs", "README.md"),
+            ComposerText.mentions("fix @src/a.rs and @src/c.rs, then @README.md. Not @someone, me@x.io, @/etc/passwd, @../up or @scope/pkg:test"),
+        )
+        assertEquals(ComposerText.MENTION_LIMIT, ComposerText.mentions((1..30).joinToString(" ") { "@f$it.txt" }).size)
+    }
+
+    @Test
+    fun aSlashCommandIsItsFirstWordAndTheRestItsArguments() {
+        assertEquals(ComposerText.Slash("model", "opus 4"), ComposerText.slash("  /model opus 4 "))
+        assertNull(ComposerText.slash("/ nothing"))
+        assertNull(ComposerText.slash("a /model"))
+        assertEquals("mo", ComposerText.slashTyping("/mo", 3))
+        assertNull(ComposerText.slashTyping("/model x", 8))
+    }
+
+    @Test
+    fun localCommandsAnswerToAliasesUnlessTheAgentPublishesTheName() {
+        assertEquals(LocalCommand.CLEAR, LocalCommand.of("reset"))
+        assertEquals(LocalCommand.USAGE, LocalCommand.of("cost"))
+        assertNull(LocalCommand.of("review"))
+        assertNull(LocalCommand.of("plan", agent = listOf("plan")))
+        // The list offers only what this app answers, the named one first.
+        assertEquals(listOf(LocalCommand.STATUS, LocalCommand.STOP), LocalCommand.matching("st"))
+        assertEquals(LocalCommand.MODEL, LocalCommand.matching("model").first())
+        assertEquals(emptyList<LocalCommand>(), LocalCommand.matching("usage"))
+    }
+
+    @Test
+    fun theOpeningMessageCarriesTheStartingChoicesAndLaterOnesDoNot() {
+        val picks = Picks().apply {
+            provider = "codex"
+            model = "gpt-5"
+            effort = "high"
+            runner = "build-1"
+            private = true
+            lands = true
+            fromBranch = StartBranch("root", "feature")
+            fromCopy = "agent-2"
+        }
+        val opening = picks.options(listOf("src/a.rs"), opening = true)
+        assertEquals(true, opening.isolated)
+        assertEquals("build-1", opening.runner)
+        assertEquals(StartBranch("root", "feature"), opening.fromBranch)
+        // A branch start wins over another agent's copy.
+        assertNull(opening.fromCopy)
+        assertEquals(AgentMode.BypassPermissions, opening.mode)
+        val later = picks.options(emptyList(), opening = false)
+        assertNull(later.isolated)
+        assertNull(later.runner)
+        assertNull(later.private)
+        assertNull(later.lands)
+        assertNull(later.fromBranch)
+        assertEquals("high", later.effort)
+    }
+
+    @Test
+    fun autoLeavesTheEffortAndAccountToItsReadingAndOnlyOpensAConversation() {
+        val picks = Picks().apply {
+            auto = true
+            effort = "low"
+            account = "acc-1"
+        }
+        val opening = picks.options(emptyList(), opening = true)
+        assertEquals(true, opening.auto)
+        assertNull(opening.effort)
+        assertNull(opening.account)
+        val later = picks.options(emptyList(), opening = false)
+        assertEquals(false, later.auto)
+        assertEquals("low", later.effort)
+    }
+
+    @Test
+    fun aControlRidesTheRowOnceSetAndWaitsInMoreUntilThen() {
+        val picks = Picks()
+        assertEquals(emptyList<Control>(), picks.chips(opening = true))
+        assertEquals(Control.entries.toList(), picks.overflow(opening = true))
+        picks.mode = AgentMode.Plan
+        picks.lands = true
+        assertEquals(listOf(Control.MODE, Control.LAND), picks.chips(opening = true))
+        assertEquals(listOf(Control.PLACEMENT, Control.START, Control.ROLE), picks.overflow(opening = true))
+        // After the first message, where it starts and lands are gone, and where it runs is only said, in More.
+        picks.runner = "build-1"
+        assertEquals(listOf(Control.MODE), picks.chips(opening = false))
+        assertEquals(listOf(Control.PLACEMENT, Control.ROLE), picks.overflow(opening = false))
+    }
+
+    @Test
+    fun aSendCarriesItsChoicesAsTheCoreReadsThem() {
+        val options = Picks().apply {
+            provider = "codex"
+            model = "gpt-5"
+            mode = AgentMode.Plan
+        }.options(listOf("src/a.rs"), opening = true).copy(sendAt = 1.8e12)
+        // The same JSON the Rust side reads in its own test (src/bridge/messages.rs).
+        assertEquals(
+            """{"type":"Send","content":{"text":"hi","attachments":[".intentic/records/artifacts/attachments/u/a.png"],""" +
+                """"options":{"mentions":["src/a.rs"],"provider":"codex","model":"gpt-5","auto":false,"mode":"plan","isolated":true,""" +
+                """"sendAt":1.8E12,"sendAfterTurn":false}}}""",
+            Wire.encode(Request.Send(RequestSendInner(text = "hi", attachments = listOf(".intentic/records/artifacts/attachments/u/a.png"), options = options))),
+        )
+    }
+
+    @Test
+    fun theHoursOfferedAreWholeAndAMinuteAheadAtLeast() {
+        val now = at(14, 59, 30)
+        val hours = ComposerTime.nextHours(now, 3)
+        assertEquals(listOf(at(16, 0), at(17, 0), at(18, 0)), hours)
+        assertEquals(listOf(at(15, 0), at(16, 0)), ComposerTime.nextHours(at(14, 20), 2))
+    }
+
+    @Test
+    fun aTypedTimeIsItsNextOccurrence() {
+        val now = at(14, 20)
+        assertEquals(at(15, 30), ComposerTime.typed("15:30", now))
+        assertEquals(at(9, 5) + DAY, ComposerTime.typed("9.05", now))
+        assertEquals(at(9, 30) + DAY, ComposerTime.typed("0930", now))
+        assertEquals(at(21, 0), ComposerTime.typed("9pm", now))
+        assertEquals(at(0, 15) + DAY, ComposerTime.typed("12:15 am", now))
+        assertNull(ComposerTime.typed("25:00", now))
+        assertNull(ComposerTime.typed("soon", now))
+    }
+
+    @Test
+    fun aBookingIsTakenFromAMinuteToThirtyDaysAhead() {
+        val now = at(14, 20)
+        assertEquals(ComposerTime.Check.PASSED, ComposerTime.check(now - 1, now))
+        assertEquals(ComposerTime.Check.OUT_OF_RANGE, ComposerTime.check(now + 30_000, now))
+        assertEquals(ComposerTime.Check.OUT_OF_RANGE, ComposerTime.check(now + ComposerTime.LONGEST + 1, now))
+        assertEquals(ComposerTime.Check.OK, ComposerTime.check(now + DAY, now))
+    }
+
+    @Test
+    fun aMessageWaitsOnlyForAgentsWithWorkStillToLand() {
+        val cards = listOf(
+            card("self", working = true),
+            card("idle", status = "idle", updated = 9.0),
+            card("ready", status = "ready", updated = 8.0),
+            card("child", working = true, parent = "ready"),
+            card("running", working = true, updated = 1.0),
+            card("stopped", status = "stopped", updated = 7.0),
+        )
+        assertEquals(listOf("running", "ready", "stopped"), ComposerTime.waitTargets(cards, "self").map { it.id })
+    }
+
+    private fun card(id: String, working: Boolean = false, status: String = "working", updated: Double = 0.0, parent: String? = null) =
+        boardCard(id = id, status = status, working = working, updatedAt = updated).copy(parent = parent)
+
+    private fun at(hour: Int, minute: Int, second: Int = 0): Long =
+        Calendar.getInstance().apply {
+            set(2026, Calendar.DECEMBER, 14, hour, minute, second)
+            set(Calendar.MILLISECOND, 0)
+        }.timeInMillis
+
+    private companion object {
+        const val DAY = 24L * 60 * 60 * 1000
+    }
+}

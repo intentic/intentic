@@ -245,6 +245,8 @@ async fn signs_in_and_shows_the_board_live() {
         agent: Some(agent.clone()),
         text: "Ship it".into(),
         attachments: Vec::new(),
+        fork_of: None,
+        options: Default::default(),
     });
     all(
         &events,

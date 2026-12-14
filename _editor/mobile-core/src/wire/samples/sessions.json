@@ -1,0 +1,423 @@
+{
+  "AgentSummarySchema": {
+    "held by a spent allowance, marked, with a server left running": {
+      "id": "cnv_session",
+      "title": "Add soft deletes to the invoices table",
+      "status": "stopped",
+      "provider": "claude",
+      "harness": "native",
+      "branch": "agent/cnv_session",
+      "startedBy": "ada@example.com",
+      "updatedAt": 1760870461000,
+      "attention": {
+        "plan": false,
+        "question": false,
+        "permission": false,
+        "capability": false,
+        "credential": false,
+        "conflict": false
+      },
+      "autoLand": false,
+      "proceedWithoutAsking": true,
+      "autoApprove": "own",
+      "notify": [
+        {
+          "email": "ada@example.com",
+          "level": "asks",
+          "at": 1760870000000
+        }
+      ],
+      "participants": [
+        {
+          "email": "bo@example.com",
+          "name": "Bo",
+          "since": 1760869000000,
+          "via": "answer"
+        }
+      ],
+      "press": {
+        "kind": "continue",
+        "ending": {
+          "reason": "limit",
+          "resetsAt": 1760885000,
+          "held": {
+            "ran": true
+          }
+        }
+      },
+      "jobs": [
+        {
+          "id": "job_1",
+          "label": "pnpm dev",
+          "session": "term_3",
+          "startedAt": 1760870100000
+        }
+      ],
+      "reactions": [
+        {
+          "emoji": "👍",
+          "by": [
+            {
+              "email": "bo@example.com",
+              "name": "Bo",
+              "at": 1760870200000
+            }
+          ]
+        }
+      ]
+    },
+    "failing the same way, with nothing to continue": {
+      "id": "cnv_wall",
+      "status": "error",
+      "failure": "The workspace copy could not be prepared.",
+      "failureCode": "workspace-broken",
+      "failureRepeats": 3,
+      "provider": "claude",
+      "harness": "native",
+      "updatedAt": 1760870461000,
+      "attention": {
+        "plan": false,
+        "question": false,
+        "permission": false,
+        "capability": false,
+        "credential": false,
+        "conflict": false
+      },
+      "press": {
+        "kind": "none"
+      },
+      "autoApprove": "inherited"
+    }
+  },
+  "AgentAutoLandSchema": {
+    "holds it": {
+      "id": "cnv_session",
+      "autoLand": false
+    },
+    "follows the sandbox again": {
+      "id": "cnv_session",
+      "autoLand": null
+    }
+  },
+  "AgentProceedSchema": {
+    "asks first": {
+      "id": "cnv_session",
+      "proceed": false
+    },
+    "follows the guardrails again": {
+      "id": "cnv_session",
+      "proceed": null
+    }
+  },
+  "AgentNotifySchema": {
+    "only what waits on me": {
+      "id": "cnv_session",
+      "level": "asks"
+    },
+    "nothing": {
+      "id": "cnv_session",
+      "level": "none"
+    },
+    "the default again": {
+      "id": "cnv_session",
+      "level": null
+    }
+  },
+  "AgentIdSchema": {
+    "discarded": {
+      "id": "cnv_session"
+    }
+  },
+  "AgentStopJobSchema": {
+    "the dev server": {
+      "id": "cnv_session",
+      "jobId": "job_1"
+    }
+  },
+  "RewindTurnSchema": {
+    "back to the second message": {
+      "conversationId": "cnv_session",
+      "index": 4,
+      "messageId": "msg_2"
+    }
+  },
+  "RewindResultSchema": {
+    "in its own copy": {
+      "dropped": 6
+    },
+    "in the shared tree": {
+      "dropped": 2,
+      "snapshot": "snap_77"
+    }
+  },
+  "GuardrailsViewSchema": {
+    "comfort": {
+      "guardrails": {
+        "posture": "comfort",
+        "useCases": {},
+        "items": {},
+        "paymentCapUsd": "10"
+      },
+      "unreadable": false,
+      "effective": [
+        {
+          "useCase": "sandbox.commands",
+          "rule": "allow",
+          "source": "posture"
+        },
+        {
+          "useCase": "agents.questions",
+          "rule": "allow",
+          "source": "posture"
+        }
+      ]
+    },
+    "secure": {
+      "guardrails": {
+        "posture": "secure",
+        "useCases": {},
+        "items": {},
+        "paymentCapUsd": "10"
+      },
+      "unreadable": false,
+      "effective": [
+        {
+          "useCase": "agents.questions",
+          "rule": "ask",
+          "source": "posture"
+        }
+      ]
+    }
+  },
+  "AgentRunSchema": {
+    "a fork's first turn, on the files as they were": {
+      "prompt": "Try it with a view instead",
+      "conversationId": "cnv_fork",
+      "messageId": "msg_f1",
+      "forkOf": {
+        "conversationId": "cnv_session",
+        "keep": 4,
+        "files": "then"
+      }
+    },
+    "Continue": {
+      "prompt": "Continue",
+      "conversationId": "cnv_session",
+      "messageId": "msg_c1",
+      "continues": true
+    }
+  },
+  "AgentReplySchema": {
+    "skip this call and keep going": {
+      "kind": "permission",
+      "requestId": "req_9",
+      "decision": "deny",
+      "feedback": "The user declined this one call but wants you to keep going."
+    },
+    "the lasting yes": {
+      "kind": "permission",
+      "requestId": "req_9",
+      "decision": "always",
+      "keep": true
+    }
+  },
+  "unschemed:SettingsRules": {
+    "lands by itself": {
+      "mode": "hands-on",
+      "rules": [
+        {
+          "id": "land",
+          "label": "Land finished work",
+          "moment": "agent.finished",
+          "enabled": true,
+          "action": {
+            "kind": "verdict",
+            "verdict": "allow"
+          }
+        }
+      ]
+    },
+    "holds, a narrower rule first": {
+      "rules": [
+        {
+          "id": "docs",
+          "label": "Land docs",
+          "moment": "agent.finished",
+          "enabled": true,
+          "when": {
+            "paths": [
+              "docs/**"
+            ]
+          },
+          "action": {
+            "kind": "verdict",
+            "verdict": "allow"
+          }
+        },
+        {
+          "id": "check",
+          "label": "Run checks",
+          "moment": "agent.finished",
+          "enabled": true,
+          "action": {
+            "kind": "command",
+            "command": "pnpm test",
+            "timeoutMs": 900000
+          }
+        },
+        {
+          "id": "hold",
+          "label": "Hold",
+          "moment": "agent.finished",
+          "enabled": false,
+          "action": {
+            "kind": "verdict",
+            "verdict": "allow"
+          }
+        }
+      ]
+    }
+  },
+  "AgentIdsSchema": {
+    "one card": {
+      "ids": [
+        "cnv_landed"
+      ]
+    },
+    "a sweep": {
+      "ids": [
+        "cnv_a",
+        "cnv_b"
+      ]
+    }
+  },
+  "AgentsArchivedSchema": {
+    "one moved": {
+      "moved": [
+        {
+          "id": "cnv_landed",
+          "status": "landed",
+          "provider": "claude",
+          "harness": "native",
+          "updatedAt": 1760870000000,
+          "attention": {
+            "plan": false,
+            "question": false,
+            "permission": false,
+            "capability": false,
+            "credential": false,
+            "conflict": false
+          },
+          "archivedAt": 1760871000000,
+          "branch": "agent/cnv_landed"
+        }
+      ],
+      "failed": [],
+      "rev": 42
+    },
+    "one refused": {
+      "moved": [],
+      "failed": [
+        {
+          "id": "cnv_b",
+          "reason": "the working copy is locked"
+        }
+      ],
+      "rev": 42
+    }
+  },
+  "AgentsMovedSchema": {
+    "restored": {
+      "moved": [
+        {
+          "id": "cnv_landed",
+          "status": "landed",
+          "provider": "claude",
+          "harness": "native",
+          "updatedAt": 1760870000000,
+          "attention": {
+            "plan": false,
+            "question": false,
+            "permission": false,
+            "capability": false,
+            "credential": false,
+            "conflict": false
+          },
+          "archivedAt": 1760871000000
+        }
+      ],
+      "rev": 43
+    }
+  },
+  "AgentRenameSchema": {
+    "a new title": {
+      "id": "cnv_a",
+      "title": "Fix the flaky upload test"
+    }
+  },
+  "AgentLandSchema": {
+    "everything": {
+      "id": "cnv_a"
+    }
+  },
+  "LandResultSchema": {
+    "landed": {
+      "landed": true,
+      "changed": true
+    },
+    "refused by your edits": {
+      "landed": false,
+      "changed": false,
+      "conflicts": [
+        {
+          "repo": "intentic",
+          "paths": [
+            {
+              "path": "src/app.ts",
+              "reason": "workspace"
+            }
+          ],
+          "clean": 3,
+          "mainBranch": "main"
+        }
+      ]
+    }
+  },
+  "AgentReactSchema": {
+    "a thumbs up": {
+      "id": "cnv_a",
+      "emoji": "👍",
+      "on": true
+    }
+  },
+  "AgentAutoApproveSchema": {
+    "marked": {
+      "ids": [
+        "cnv_a"
+      ],
+      "on": true
+    }
+  },
+  "unschemed:AutoApproved": {
+    "the card marked": {
+      "agents": [
+        {
+          "id": "cnv_a",
+          "status": "idle",
+          "provider": "claude",
+          "harness": "native",
+          "updatedAt": 1760870000000,
+          "attention": {
+            "plan": false,
+            "question": false,
+            "permission": false,
+            "capability": false,
+            "credential": false,
+            "conflict": false
+          },
+          "autoApprove": "own"
+        }
+      ]
+    }
+  }
+}

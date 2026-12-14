@@ -1,6 +1,6 @@
 package dev.intentic.app.state
 
-import dev.intentic.app.core.BoardCard
+import dev.intentic.app.boardCard
 import dev.intentic.app.core.BoardLane
 import dev.intentic.app.core.Event
 import dev.intentic.app.core.EventBoardInner
@@ -8,17 +8,17 @@ import dev.intentic.app.core.EventLinkInner
 import dev.intentic.app.core.EventSandboxesInner
 import dev.intentic.app.core.EventSessionInner
 import dev.intentic.app.core.LinkState
-import dev.intentic.app.core.SandboxRow
 import dev.intentic.app.core.SessionState
 import dev.intentic.app.core.SessionStateSignedInInner
+import dev.intentic.app.sandboxRow
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertNull
 import org.junit.Test
 
 class SnapshotTest {
     private val signedIn = Event.Session(EventSessionInner(SessionState.SignedIn(SessionStateSignedInInner("a@example.com"))))
-    private val card = BoardCard(id = "a1", lane = BoardLane.Active, status = "working", working = true, unread = false, updatedAt = 1.0)
-    private val row = SandboxRow(id = "s1", name = "one", role = "owner", asleep = false)
+    private val card = boardCard("a1", BoardLane.Active, status = "working", working = true)
+    private val row = sandboxRow("s1", "one")
 
     @Test
     fun aBoardSaidBeforeItsSandboxOpensIsThereWhenItDoes() {

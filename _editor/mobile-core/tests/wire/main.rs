@@ -4,7 +4,9 @@
 //! ones, so the last check fails on a field the Rust renamed, dropped while required, or typed wrongly.
 
 mod board;
+mod composer;
 mod contract;
 mod conversation;
 mod live;
 mod platform;
+mod sessions;

@@ -5087,6 +5087,7 @@
         },
         "composerVoice": {
             "failed": "Couldn't transcribe that, try again.",
+            "dictate": "Dictate",
             "fetchFailed": "Voice couldn't download its speech model. Check the sandbox's connection and retry.",
             "listening": "Listening, pause to send, Esc to stop",
             "listeningBridged": "Listening: your browser writes, on this device, until voice is ready",

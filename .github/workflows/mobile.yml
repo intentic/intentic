@@ -12,6 +12,7 @@ on:
       - "_editor/mobile-core/**"
       - "_editor/ui/src/styles/primitive-colors.css"
       - "_editor/ui/src/styles/semantic-colors.css"
+      - "_editor/ui/src/icons/**"
       - ".github/workflows/mobile.yml"
   pull_request:
     paths:
@@ -20,6 +21,7 @@ on:
       - "_editor/mobile-core/**"
       - "_editor/ui/src/styles/primitive-colors.css"
       - "_editor/ui/src/styles/semantic-colors.css"
+      - "_editor/ui/src/icons/**"
       - ".github/workflows/mobile.yml"
   workflow_dispatch:
   # Called by nightly.yml, so the same two jobs are the schedule's answer as well as the push's. A second copy
@@ -50,10 +52,11 @@ jobs:
         with:
           node-version-file: package.json
       # Seconds, and no toolchain: ahead of everything that compiles.
-      - name: Colours and strings match the web's
+      - name: Colours, strings and glyphs match the web's
         run: |
           node _editor/android-app/scripts/theme.mjs --check
           node _editor/android-app/scripts/strings.mjs --check
+          node _editor/android-app/scripts/glyphs.mjs --check
       - name: Generator tests
         run: node --test '_editor/android-app/scripts/**/*.test.mjs'
       - uses: actions/setup-java@b843ebf9b913146b38da2eaa7aeddf76074ae1ad # v6.1.0

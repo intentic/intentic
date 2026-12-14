@@ -104,6 +104,25 @@ pub struct AgentSummary {
     pub unsent_at: Option<Millis>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub archived_at: Option<Millis>,
+    // Area 1 (board & navigation): what a card's clock, ring, corner and menu read.
+    /// When its model provider last answered it: what a card's "how long ago" counts from.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub answered_at: Option<Millis>,
+    /// What its last turn left open; read for when that turn ended, on a sandbox older than `answered_at`.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub unfinished: Option<Unfinished>,
+    /// `failure` is the sandbox's own sentence rather than the provider's words.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub failure_own: Option<bool>,
+    /// The provider session behind the last turn, which the board's filter finds a card by.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub session_id: Option<String>,
+    /// Workflow runs it started that are still going; only their presence is read (a Stop all is offered).
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub script_runs: Option<Vec<serde_json::Value>>,
+    /// Its permission cards are approved without asking: marked itself, or following the conversation that started it.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub auto_approve: Option<AutoApprove>,
     pub attention: AgentAttention,
     /// The oldest permission its running turn waits on, answerable from the card.
     #[serde(default, skip_serializing_if = "Option::is_none")]
@@ -137,6 +156,95 @@ pub struct AgentSummary {
     pub needs: Option<Vec<NeedSummary>>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub reactions: Option<Vec<Reaction>>,
+    // Area 4 (conversation chrome): what the session sheet and the strips over the composer read.
+    /// Its own answer to whether finished work lands by itself; absent follows the sandbox's.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub auto_land: Option<bool>,
+    /// Its own answer to whether its turns go ahead without asking; absent follows its starter or the guardrails.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub proceed_without_asking: Option<bool>,
+    /// The reader's own answer to how much of it reaches them; nobody else's is sent.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub notify: Option<Vec<NotifyChoice>>,
+    /// Who took part besides its starter and owner: they hear its news by default.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub participants: Option<Vec<Participant>>,
+    /// The daemon's reading of what a person's Continue does now.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub press: Option<AgentPress>,
+    /// How many turns in a row ended on the same failure before the model answered; absent below two.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub failure_repeats: Option<u32>,
+}
+
+open_enum! {
+    /// What a person asked to hear of a conversation.
+    pub enum NotifyLevel {
+        All = "all",
+        Asks = "asks",
+        Nothing = "none",
+    }
+}
+
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+pub struct NotifyChoice {
+    /// Lowercased.
+    pub email: String,
+    pub level: NotifyLevel,
+    pub at: Millis,
+}
+
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+pub struct Participant {
+    /// Lowercased.
+    pub email: String,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub name: Option<String>,
+    pub since: Millis,
+    /// prompt, answer, land or mention.
+    pub via: String,
+}
+
+/// What Continue does now: nothing, or carry on from how the last turn ended.
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+#[serde(tag = "kind", rename_all = "camelCase")]
+pub enum AgentPress {
+    None,
+    Continue {
+        ending: PressEnding,
+    },
+    /// A kind this build does not know: nothing to offer.
+    #[serde(other)]
+    Other,
+}
+
+/// How the last turn ended (`TurnEndingSchema`), the part a phone says.
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct PressEnding {
+    pub reason: EndingReason,
+    /// The daemon holds the refused turn whole; kept as it came.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub held: Option<serde_json::Value>,
+    /// When a spent allowance reopens, epoch seconds.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub resets_at: Option<Secs>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub next_at: Option<Secs>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub retries: Option<serde_json::Value>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub scheduled: Option<bool>,
+}
+
+open_enum! {
+    /// A Stop or a daemon killed under the turn, a spent allowance, a provider that refused it, its safety classifier.
+    pub enum EndingReason {
+        Limit = "limit",
+        Outage = "outage",
+        Stopped = "stopped",
+        Flagged = "flagged",
+    }
 }
 
 open_enum! {
@@ -223,6 +331,24 @@ pub struct Checklist {
     pub done: f64,
     /// Never zero: a conversation that kept no list carries no checklist at all.
     pub total: f64,
+    /// Items marked in progress and not yet done; absent when none is.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub doing: Option<f64>,
+}
+
+/// What a turn left open; only when it ended is read here.
+#[derive(Debug, Clone, PartialEq, Default, Serialize, Deserialize)]
+pub struct Unfinished {
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub at: Option<Millis>,
+}
+
+open_enum! {
+    /// `own` when marked itself, `inherited` from the conversation that started it.
+    pub enum AutoApprove {
+        Own = "own",
+        Inherited = "inherited",
+    }
 }
 
 /// What carries a conversation on by itself (`AgentNextSchema`): the one reading its lane and its corner take.

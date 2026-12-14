@@ -7,55 +7,28 @@ package dev.intentic.app.core
 import kotlinx.serialization.Serializable
 import kotlinx.serialization.SerialName
 
-/// The board's three lanes, as the web board draws them (`agent-lanes.ts`).
+/// A connected account and how full its plan is.
 @Serializable
-enum class BoardLane(val string: String) {
-	@SerialName("Attention")
-	Attention("Attention"),
-	@SerialName("Active")
-	Active("Active"),
-	@SerialName("Finished")
-	Finished("Finished"),
-}
-
-/// One agent on the board, as its card draws it.
-@Serializable
-data class BoardCard (
+data class AccountChoice (
 	val id: String,
-	/// Absent until a turn has named it.
-	val title: String? = null,
-	val lane: BoardLane,
-	/// The daemon's own status word (working, awaiting, idle, failed, ...).
-	val status: String,
-	/// A turn is running and doing something.
-	val working: Boolean,
-	/// It did something since it was last opened.
-	val unread: Boolean,
-	val model: String? = null,
-	/// What a running turn is on: the last tool and its target, or the checklist item.
-	val activity: String? = null,
-	/// The sentence the last turn failed on.
-	val failure: String? = null,
-	/// When it last did something, epoch milliseconds.
-	val updatedAt: Double,
-	/// The agent that started it, for a subagent: the board nests it there.
-	val parent: String? = null,
-	val checklistDone: UInt? = null,
-	val checklistTotal: UInt? = null
-)
-
-@Serializable
-data class CardOption (
 	val label: String,
-	val description: String? = null
+	val email: String? = null,
+	/// How full its fullest plan limit was at the last reading, 0 to 1; absent until one exists.
+	val used: Double? = null,
+	/// When that limit opens again, epoch milliseconds.
+	val resetsAt: Double? = null,
+	/// Somebody has to sign in to it again before a turn can run on it.
+	val needsSignIn: Boolean
 )
 
+/// A match the daemon's search found (`Request::SearchAgents`): the card's id, and the line that matched with who
+/// said it, absent when the title was the match.
 @Serializable
-data class CardQuestion (
-	val question: String,
-	val header: String? = null,
-	val multiSelect: Boolean,
-	val options: List<CardOption>
+data class AgentHit (
+	val id: String,
+	val snippet: String? = null,
+	/// The person said the snippet (else the agent did).
+	val by_user: Boolean
 )
 
 @Serializable
@@ -80,6 +53,20 @@ enum class CardRowKind(val string: String) {
 	PageAsk("PageAsk"),
 }
 
+@Serializable
+data class CardOption (
+	val label: String,
+	val description: String? = null
+)
+
+@Serializable
+data class CardQuestion (
+	val question: String,
+	val header: String? = null,
+	val multiSelect: Boolean,
+	val options: List<CardOption>
+)
+
 /// What a card row offers to answer with, read by `Core.card(agent, index)` for a row of kind card: the text is in
 /// `Core.row`, this is what its buttons need.
 @Serializable
@@ -94,6 +81,257 @@ data class CardRow (
 	val alwaysLabel: String? = null,
 	/// A page-ask card's page, which the app opens at the web's `/agents/<id>/pages/<page_id>` to be answered there.
 	val pageId: String? = null
+)
+
+/// A card waiting on a person, as the dock over the composer draws it whole.
+@Serializable
+data class AskCard (
+	/// The row it was asked in, which "Show in chat" scrolls to.
+	val index: UInt,
+	val card: CardRow,
+	/// What it asks, in a line: a question's text, a plan's or a permission's title.
+	val label: String,
+	/// Its words under the title, as plain text: a plan's steps, why a permission is asked, an offer's reason.
+	val body: String? = null,
+	/// A permission's command, whole.
+	val program: String? = null,
+	/// A permission's lasting yes past this conversation (a host kept on a secret's guard).
+	val keepLabel: String? = null,
+	/// A permission no standing yes answers (a hard rule): no "allow everything".
+	val alwaysAsks: Boolean
+)
+
+/// The board's three lanes, as the web board draws them (`agent-lanes.ts`).
+@Serializable
+enum class BoardLane(val string: String) {
+	@SerialName("Attention")
+	Attention("Attention"),
+	@SerialName("Active")
+	Active("Active"),
+	@SerialName("Finished")
+	Finished("Finished"),
+}
+
+/// The word a card's corner says, in the web's precedence: why it needs the reader, else that it goes by itself
+/// later, else that it has news. The app says each in the reader's language.
+@Serializable
+enum class Standing(val string: String) {
+	/// A spent usage limit (muted: nothing is wrong).
+	@SerialName("Limit")
+	Limit("Limit"),
+	/// Held for memory.
+	@SerialName("Held")
+	Held("Held"),
+	@SerialName("ApprovalNeeded")
+	ApprovalNeeded("ApprovalNeeded"),
+	@SerialName("SetupNeeded")
+	SetupNeeded("SetupNeeded"),
+	@SerialName("NeedsYou")
+	NeedsYou("NeedsYou"),
+	@SerialName("ReleaseNeeded")
+	ReleaseNeeded("ReleaseNeeded"),
+	@SerialName("Question")
+	Question("Question"),
+	@SerialName("Permission")
+	Permission("Permission"),
+	@SerialName("LandConflict")
+	LandConflict("LandConflict"),
+	/// A land only the reader's own uncommitted edits block.
+	@SerialName("Edits")
+	Edits("Edits"),
+	@SerialName("CouldntLand")
+	CouldntLand("CouldntLand"),
+	/// A command it left waits at a prompt.
+	@SerialName("NeedsInput")
+	NeedsInput("NeedsInput"),
+	/// A coded failure: the corner names its kind (`failure_kind`).
+	@SerialName("Failure")
+	Failure("Failure"),
+	@SerialName("Error")
+	Error("Error"),
+	@SerialName("Interrupted")
+	Interrupted("Interrupted"),
+	@SerialName("Stopping")
+	Stopping("Stopping"),
+	@SerialName("Stopped")
+	Stopped("Stopped"),
+	/// Parked on a hand-off no flag names (a browser or terminal one).
+	@SerialName("WaitingOn")
+	WaitingOn("WaitingOn"),
+	/// Messages booked for later (muted).
+	@SerialName("Scheduled")
+	Scheduled("Scheduled"),
+	/// Never opened, with activity.
+	@SerialName("New")
+	New("New"),
+	/// Opened, then worked on since.
+	@SerialName("Updated")
+	Updated("Updated"),
+}
+
+/// What kind of failure a turn ended on (sandbox-contract `policy/failure-codes.ts`).
+@Serializable
+enum class FailureKind(val string: String) {
+	@SerialName("Access")
+	Access("Access"),
+	@SerialName("SignedOut")
+	SignedOut("SignedOut"),
+	@SerialName("Outage")
+	Outage("Outage"),
+	@SerialName("Model")
+	Model("Model"),
+	@SerialName("Settings")
+	Settings("Settings"),
+	@SerialName("ContextFull")
+	ContextFull("ContextFull"),
+	@SerialName("Update")
+	Update("Update"),
+	@SerialName("Flagged")
+	Flagged("Flagged"),
+	@SerialName("Limit")
+	Limit("Limit"),
+	@SerialName("Privacy")
+	Privacy("Privacy"),
+	@SerialName("Held")
+	Held("Held"),
+	@SerialName("CutShort")
+	CutShort("CutShort"),
+	@SerialName("Command")
+	Command("Command"),
+	@SerialName("Advisory")
+	Advisory("Advisory"),
+}
+
+@Serializable
+enum class RingSeal(val string: String) {
+	@SerialName("Open")
+	Open("Open"),
+	@SerialName("Active")
+	Active("Active"),
+	@SerialName("Closed")
+	Closed("Closed"),
+}
+
+/// The ring around a card's tile (`agentStatus-lanes.ts` `tileRim`): one segment per checklist item (one for a
+/// session that kept none), `filled` done, `active` in hand, in the info ink while it `asking`; `seal` the bead at
+/// 12 o'clock, closed once the card is finished.
+@Serializable
+data class Ring (
+	val segments: UInt,
+	val filled: UInt,
+	val active: UInt,
+	val asking: Boolean,
+	val seal: RingSeal
+)
+
+@Serializable
+enum class AutoApproveMark(val string: String) {
+	/// Marked itself.
+	@SerialName("Own")
+	Own("Own"),
+	/// Follows the conversation that started it.
+	@SerialName("Inherited")
+	Inherited("Inherited"),
+}
+
+/// One emoji people left on a card.
+@Serializable
+data class CardReaction (
+	val emoji: String,
+	val count: UInt,
+	/// The signed-in person is among them.
+	val mine: Boolean
+)
+
+/// One agent on the board, as its card draws it.
+@Serializable
+data class BoardCard (
+	val id: String,
+	/// Absent until a turn has named it.
+	val title: String? = null,
+	val lane: BoardLane,
+	/// The daemon's own status word (working, awaiting, idle, failed, ...).
+	val status: String,
+	/// A turn is running and doing something.
+	val working: Boolean,
+	/// It did something since it was last opened.
+	val unread: Boolean,
+	val model: String? = null,
+	/// What a running turn is on: the last tool and its target, or the checklist item.
+	val activity: String? = null,
+	/// The sentence the last turn failed on.
+	val failure: String? = null,
+	/// When it last did something, epoch milliseconds.
+	val updatedAt: Double,
+	/// The agent that started it, for a subagent: the board nests it there.
+	val parent: String? = null,
+	val checklistDone: UInt? = null,
+	val checklistTotal: UInt? = null,
+	/// The word its corner says (the web's standing chip, `agentStatus-chips.ts`); absent when its resting glyph,
+	/// read off `status`, speaks instead.
+	val standing: Standing? = null,
+	/// The standing is its family's: children calling the reader through this card (`calls` on each), this many.
+	/// Above one the corner counts them; at one it is that child's own word.
+	val familyCalls: UInt,
+	/// What kind of failure its last turn ended on, when the sandbox coded it: the app says the kind's line, unless
+	/// `failure_own`.
+	val failureKind: FailureKind? = null,
+	/// `failure` is the sandbox's own sentence, to show as it is.
+	val failureOwn: Boolean,
+	/// A land that broke: git's verdict, or the sandbox's sentence for it.
+	val landFailure: String? = null,
+	/// The progress ring around its tile.
+	val ring: Ring,
+	/// When its running turn started, epoch milliseconds: the live elapsed clock counts from it.
+	val startedAt: Double? = null,
+	/// When its model last answered, epoch milliseconds: what a resting card's age counts from.
+	val answeredAt: Double,
+	/// Its worktree branch (`agent/<id>`), whose bare name is the session's name.
+	val branch: String? = null,
+	/// The provider session behind its last turn, which the filter finds it by.
+	val sessionId: String? = null,
+	/// Who answers for it (an email); absent until somebody claims it.
+	val owner: String? = null,
+	val autoApprove: AutoApproveMark? = null,
+	/// The card this one rides under in its tray, for a child the board folds; absent for a card of its own. A host
+	/// card's `lane` is already the one its family asks for.
+	val host: String? = null,
+	/// A child in a tray that calls the reader through its host.
+	val calls: Boolean,
+	/// Filed away: drawn only in the archive, its age counted from `archived_at` (epoch milliseconds).
+	val archived: Boolean,
+	val archivedAt: Double? = null,
+	/// What its long press and swipe may offer, by the web's rules (`cardMenu.ts`, `cardSwipe.ts`).
+	val canArchive: Boolean,
+	/// The Finished lane's Clear takes it.
+	val clearable: Boolean,
+	/// A workflow run or a subagent below it is at work: Stop all is offered.
+	val familyGoing: Boolean,
+	/// Waiting on outside conditions it watches: Stop watching is offered.
+	val watching: Boolean,
+	/// Marks people left on it, in the order they were first used.
+	val reactions: List<CardReaction>,
+	/// The tool a running turn is in (Edit, Bash, Read, Grep, ...), which picks the clock's icon (`activityIcon`);
+	/// absent while it is on a checklist line with no tool.
+	val tool: String? = null
+)
+
+@Serializable
+data class BranchChoice (
+	/// `root` for the workspace itself, else a repository's folder.
+	val repo: String,
+	val branch: String,
+	/// When its tip was committed, epoch milliseconds.
+	val at: Double? = null
+)
+
+@Serializable
+data class CommandChoice (
+	/// Without its slash.
+	val name: String,
+	val description: String? = null,
+	/// What it takes after its name (`[model]`).
+	val hint: String? = null
 )
 
 /// What the core needs to start: where the platform and the web editor live.
@@ -112,15 +350,282 @@ data class Config (
 	val secretKey: String
 )
 
+/// `Then`: the files as they were at the cut, in a copy of its own. `Now`: the workspace as it stands.
+@Serializable
+enum class ForkFiles(val string: String) {
+	@SerialName("Then")
+	Then("Then"),
+	@SerialName("Now")
+	Now("Now"),
+}
+
+/// A fork's link to the conversation it was cut from.
+@Serializable
+data class ForkOf (
+	val conversationId: String,
+	/// How many of that conversation's recorded messages it copies in before its first turn.
+	val keep: UInt,
+	val files: ForkFiles
+)
+
+/// What a long press on a row offers: the cut it acts at (above a person's message, or below the turn pressed) and what
+/// the message there allows.
+@Serializable
+data class MessageActions (
+	/// The person's message below the cut, which Edit and Rewind name; absent at the end of the conversation.
+	val messageId: String? = null,
+	/// Its words, for Edit and for a fork's composer.
+	val messageText: String? = null,
+	/// The message has a saved state to go back to.
+	val anchored: Boolean,
+	/// The message is a person's own words (not one the sandbox composed): Edit is offered.
+	val editable: Boolean,
+	/// The cut is below everything: only "Fork the whole conversation".
+	val whole: Boolean,
+	/// The cut is above the first message: a fork there would keep nothing.
+	val head: Boolean,
+	/// How many recorded messages a fork at the cut copies in.
+	val keep: UInt,
+	/// How many messages a rewind to the cut drops.
+	val drops: UInt,
+	/// The pressed row's words as plain text, for Read aloud; absent for a row with nothing to read.
+	val speech: String? = null
+)
+
+@Serializable
+data class ModelChoice (
+	val id: String,
+	val label: String,
+	/// What it is good for, in the provider's words.
+	val description: String? = null,
+	/// The provider marks it as a reasoning model.
+	val reasoning: Boolean,
+	/// The provider marks it as fast.
+	val fast: Boolean,
+	/// The effort levels it takes; empty means the usual low, medium and high.
+	val efforts: List<String>
+)
+
+/// One provider a message can go to, as the model picker lists it.
+@Serializable
+data class ModelProvider (
+	/// What a message names (`claude`, `codex`, `endpoint/<id>`, an ACP agent's id).
+	val id: String,
+	/// What to call it: "Claude Code", "Codex", an endpoint's own label.
+	val label: String,
+	/// Something here can run it now: connected, and the reader's to spend.
+	val runnable: Boolean,
+	/// Which model a fresh conversation starts on.
+	val defaultModel: String? = null,
+	/// In the provider's own order. Empty when it publishes no catalog (an ACP agent).
+	val models: List<ModelChoice>,
+	/// The connected accounts that pay for it, where the reader may see them.
+	val accounts: List<AccountChoice>
+)
+
+@Serializable
+data class RoleChoice (
+	/// What `SendOptions.acts_as` names.
+	val id: String,
+	val label: String,
+	/// The accounts it carries, by name.
+	val accounts: List<String>,
+	val readOnly: Boolean
+)
+
+@Serializable
+data class RunnerChoice (
+	val id: String,
+	val label: String,
+	/// Connected now; an offline runner is listed but cannot be picked.
+	val online: Boolean,
+	/// What it is, in a few words (its cores and load, or why it is offline).
+	val detail: String? = null
+)
+
+@Serializable
+enum class Placement(val string: String) {
+	@SerialName("Cloud")
+	Cloud("Cloud"),
+	@SerialName("Own")
+	Own("Own"),
+	@SerialName("Shared")
+	Shared("Shared"),
+}
+
 @Serializable
 data class SandboxRow (
 	/// The platform's id, what [`Request::OpenSandbox`] names.
 	val id: String,
 	val name: String,
-	/// owner, admin, member or viewer: what the account may do there.
+	/// The account's tier there (`MemberTierSchema`): guest, viewer, collaborator, writer, maintainer or owner.
 	val role: String,
 	/// A hosted sandbox that is asleep, which opening wakes.
-	val asleep: Boolean
+	val asleep: Boolean,
+	/// Where it runs (`placement.ts`): Intentic's cloud, a named device, the owner's own machine, or someone else's.
+	val placement: Placement,
+	/// The hosted machine's region, or the daemon's host for one of the owner's own.
+	val placementDetail: String? = null,
+	/// Someone else's sandbox shared with this account: the web's "Shared" pill.
+	val shared: Boolean,
+	/// A hosted machine's state word (awake, asleep, starting, down), absent off the platform's machines.
+	val hostedState: String? = null,
+	/// The reader's own, never checked in: its setup was left unfinished, which the web's Home finishes.
+	val unfinished: Boolean
+)
+
+/// How much a turn may do before asking (the contract's `permissionMode`).
+@Serializable
+enum class AgentMode(val string: String) {
+	/// Manual: asks before each tool.
+	@SerialName("default")
+	Default("default"),
+	/// Proposes a plan and waits for approval.
+	@SerialName("plan")
+	Plan("plan"),
+	/// Auto: runs everything without asking.
+	@SerialName("bypassPermissions")
+	BypassPermissions("bypassPermissions"),
+}
+
+@Serializable
+data class StartBranch (
+	/// `root` for the workspace itself, else a repository's folder.
+	val repo: String,
+	val branch: String
+)
+
+/// What a message carries beside its words. Each choice left out keeps what the conversation already runs with; those
+/// marked "first message" are read only from the message that opens a conversation.
+@Serializable
+data class SendOptions (
+	/// Workspace paths the words `@`-mention; one that names no file is dropped rather than refused.
+	val mentions: List<String>,
+	/// The model provider (`claude`, `codex`, `endpoint/<id>`…); Claude when absent.
+	val provider: String? = null,
+	val model: String? = null,
+	/// Auto, first message: the sandbox reads the message and picks the model (and its account and effort) before it
+	/// goes; `provider` and `model` are what it goes on when the reading names none.
+	val auto: Boolean,
+	/// How hard the model thinks: `low`, `medium`, `high`, or a level the model lists.
+	val effort: String? = null,
+	val thinking: Boolean? = null,
+	val fast: Boolean? = null,
+	/// Which agentic loop runs it (`native`, `claude-code`…); the provider's own when absent.
+	val harness: String? = null,
+	/// Which connected account pays, picked by hand.
+	val account: String? = null,
+	/// Which role the turn acts as; every account when absent.
+	val actsAs: String? = null,
+	/// How much it may do before asking.
+	val mode: AgentMode? = null,
+	/// Work in the conversation's own copy of the repositories rather than the shared tree.
+	val isolated: Boolean? = null,
+	/// First message: one of this sandbox's runners to run on, by id; this sandbox when absent.
+	val runner: String? = null,
+	/// First message: start it private (true) or shared (false).
+	val private: Boolean? = null,
+	/// First message: whether its finished work lands by itself, as its own answer to the sandbox's setting.
+	val lands: Boolean? = null,
+	/// First message: start from this branch of one repository rather than the main line.
+	val fromBranch: StartBranch? = null,
+	/// First message: start from another conversation's copy, by its id, as the person's own ask.
+	val fromCopy: String? = null,
+	/// Hold it until then (epoch milliseconds) instead of starting a turn now.
+	val sendAt: Double? = null,
+	/// Hold it until this conversation has finished and its work has landed.
+	val sendAfter: String? = null,
+	/// With `send_after`: wait only for that conversation's turn to end, not for its work to land.
+	val sendAfterTurn: Boolean
+)
+
+@Serializable
+enum class NotifyLevel(val string: String) {
+	/// Every finished turn and every card it waits on.
+	@SerialName("All")
+	All("All"),
+	/// Only the cards that wait on this person.
+	@SerialName("Asks")
+	Asks("Asks"),
+	@SerialName("Nothing")
+	Nothing("Nothing"),
+}
+
+@Serializable
+data class SessionJob (
+	val id: String,
+	val label: String,
+	/// Epoch milliseconds.
+	val startedAt: Double,
+	/// Waiting for input nobody in the sandbox will give, since then (epoch milliseconds).
+	val waitingSince: Double? = null,
+	val program: String? = null
+)
+
+@Serializable
+enum class EndingKind(val string: String) {
+	/// A Stop, or the daemon died under it.
+	@SerialName("Stopped")
+	Stopped("Stopped"),
+	/// A spent usage allowance.
+	@SerialName("Limit")
+	Limit("Limit"),
+	/// The provider refused it.
+	@SerialName("Outage")
+	Outage("Outage"),
+	/// The provider's safety classifier stopped it partway.
+	@SerialName("Flagged")
+	Flagged("Flagged"),
+}
+
+@Serializable
+data class SessionPress (
+	val reason: EndingKind,
+	/// The sandbox holds the refused turn whole, and whether it ran at all before it was refused.
+	val held: Boolean,
+	val ran: Boolean,
+	/// When a spent allowance reopens, epoch milliseconds.
+	val resetsAt: Double? = null
+)
+
+@Serializable
+data class WayOut (
+	/// The conversation's own copy of the workspace will not come up: another model would fail the same way.
+	val workspace: Boolean,
+	val repeats: UInt
+)
+
+/// One agent's session as the header, the session sheet and the strips over the composer draw it.
+@Serializable
+data class SessionFacts (
+	val title: String? = null,
+	/// The daemon's own status word (running, ready, landed, error…).
+	val status: String,
+	/// Its turn is writing now (running, resuming, landing): a land then asks first, and Discard waits.
+	val writing: Boolean,
+	/// Its branch, the session's pasteable name; absent for one working in the shared tree.
+	val branch: String? = null,
+	val archived: Boolean,
+	val reactions: List<CardReaction>,
+	/// Its own answer to landing by itself; absent follows the sandbox (`SessionDefaults`).
+	val autoLand: Boolean? = null,
+	/// Its own answer to going ahead without asking; absent follows the sandbox.
+	val proceed: Boolean? = null,
+	val autoApprove: AutoApproveMark? = null,
+	/// How much of it reaches this reader now, their own answer or the default; absent when the reader is not known.
+	val notify: NotifyLevel? = null,
+	/// What clearing their answer goes back to: `All` for a conversation they took part in.
+	val notifyDefault: NotifyLevel,
+	/// Everything it has written, measured from where it started.
+	val diffFiles: UInt? = null,
+	val diffInsertions: UInt? = null,
+	val diffDeletions: UInt? = null,
+	/// Commands it left running past their own call.
+	val jobs: List<SessionJob>,
+	/// What Continue does now, when it does anything.
+	val press: SessionPress? = null,
+	/// A failure the same turn keeps hitting, where Continue would only fail again.
+	val wayOut: WayOut? = null
 )
 
 /// A daemon session as the web client keeps one (`{token, expiresAt, email}`), for the sandbox it opens.
@@ -153,7 +658,11 @@ data class CardAnswerQuestionInner (
 @Serializable
 data class CardAnswerPermissionInner (
 	val requestId: String,
-	val decision: PermissionDecision
+	val decision: PermissionDecision,
+	/// Words for the agent with a refusal: a Skip's "keep going without this call".
+	val feedback: String? = null,
+	/// With `Always`: the card's keep-label answer rather than its always-label one.
+	val keep: Boolean? = null
 )
 
 /// Generated type representing the anonymous struct variant `Help` of the `CardAnswer` Rust enum
@@ -383,6 +892,109 @@ data class OutcomePongInner (
 	val echo: String
 )
 
+/// Generated type representing the anonymous struct variant `SessionFacts` of the `Outcome` Rust enum
+@Serializable
+data class OutcomeSessionFactsInner (
+	val facts: SessionFacts? = null
+)
+
+/// Generated type representing the anonymous struct variant `SessionDefaults` of the `Outcome` Rust enum
+@Serializable
+data class OutcomeSessionDefaultsInner (
+	val landsByDefault: Boolean,
+	val proceedsByDefault: Boolean
+)
+
+/// Generated type representing the anonymous struct variant `Asks` of the `Outcome` Rust enum
+@Serializable
+data class OutcomeAsksInner (
+	val asks: List<AskCard>
+)
+
+/// Generated type representing the anonymous struct variant `MessageActions` of the `Outcome` Rust enum
+@Serializable
+data class OutcomeMessageActionsInner (
+	val actions: MessageActions? = null
+)
+
+/// Generated type representing the anonymous struct variant `Models` of the `Outcome` Rust enum
+@Serializable
+data class OutcomeModelsInner (
+	val providers: List<ModelProvider>
+)
+
+/// Generated type representing the anonymous struct variant `Runners` of the `Outcome` Rust enum
+@Serializable
+data class OutcomeRunnersInner (
+	val runners: List<RunnerChoice>
+)
+
+/// Generated type representing the anonymous struct variant `Roles` of the `Outcome` Rust enum
+@Serializable
+data class OutcomeRolesInner (
+	val roles: List<RoleChoice>
+)
+
+/// Generated type representing the anonymous struct variant `Branches` of the `Outcome` Rust enum
+@Serializable
+data class OutcomeBranchesInner (
+	val branches: List<BranchChoice>,
+	/// The workspace's own main line by name ("main"), what a new conversation starts from by default.
+	val mainLine: String? = null
+)
+
+/// Generated type representing the anonymous struct variant `Files` of the `Outcome` Rust enum
+@Serializable
+data class OutcomeFilesInner (
+	val paths: List<String>
+)
+
+/// Generated type representing the anonymous struct variant `Commands` of the `Outcome` Rust enum
+@Serializable
+data class OutcomeCommandsInner (
+	val commands: List<CommandChoice>
+)
+
+/// Generated type representing the anonymous struct variant `Uploaded` of the `Outcome` Rust enum
+@Serializable
+data class OutcomeUploadedInner (
+	val path: String
+)
+
+/// Generated type representing the anonymous struct variant `Draft` of the `Outcome` Rust enum
+@Serializable
+data class OutcomeDraftInner (
+	val text: String
+)
+
+/// Generated type representing the anonymous struct variant `Seal` of the `Outcome` Rust enum
+@Serializable
+data class OutcomeSealInner (
+	val offered: Boolean,
+	val startsPrivate: Boolean
+)
+
+/// Generated type representing the anonymous struct variant `FamilyStopped` of the `Outcome` Rust enum
+@Serializable
+data class OutcomeFamilyStoppedInner (
+	val turn: Boolean,
+	val agents: UInt,
+	val runs: UInt
+)
+
+/// Generated type representing the anonymous struct variant `AgentHits` of the `Outcome` Rust enum
+@Serializable
+data class OutcomeAgentHitsInner (
+	val hits: List<AgentHit>,
+	val indexing: Boolean
+)
+
+/// Generated type representing the anonymous struct variant `Cards` of the `Outcome` Rust enum
+@Serializable
+data class OutcomeCardsInner (
+	val cards: List<BoardCard>
+)
+
 /// Generated type representing the anonymous struct variant `Failed` of the `Outcome` Rust enum
 @Serializable
 data class OutcomeFailedInner (
@@ -417,6 +1029,60 @@ sealed class Outcome {
 	@Serializable
 	@SerialName("Pong")
 	data class Pong(val content: OutcomePongInner): Outcome()
+	@Serializable
+	@SerialName("SessionFacts")
+	data class SessionFacts(val content: OutcomeSessionFactsInner): Outcome()
+	@Serializable
+	@SerialName("SessionDefaults")
+	data class SessionDefaults(val content: OutcomeSessionDefaultsInner): Outcome()
+	@Serializable
+	@SerialName("Asks")
+	data class Asks(val content: OutcomeAsksInner): Outcome()
+	@Serializable
+	@SerialName("MessageActions")
+	data class MessageActions(val content: OutcomeMessageActionsInner): Outcome()
+	@Serializable
+	@SerialName("Models")
+	data class Models(val content: OutcomeModelsInner): Outcome()
+	@Serializable
+	@SerialName("Runners")
+	data class Runners(val content: OutcomeRunnersInner): Outcome()
+	@Serializable
+	@SerialName("Roles")
+	data class Roles(val content: OutcomeRolesInner): Outcome()
+	@Serializable
+	@SerialName("Branches")
+	data class Branches(val content: OutcomeBranchesInner): Outcome()
+	@Serializable
+	@SerialName("Files")
+	data class Files(val content: OutcomeFilesInner): Outcome()
+	@Serializable
+	@SerialName("Commands")
+	data class Commands(val content: OutcomeCommandsInner): Outcome()
+	/// A file is in the workspace at `path`, ready to attach.
+	@Serializable
+	@SerialName("Uploaded")
+	data class Uploaded(val content: OutcomeUploadedInner): Outcome()
+	@Serializable
+	@SerialName("Draft")
+	data class Draft(val content: OutcomeDraftInner): Outcome()
+	/// `offered`: the house rule lets a new conversation be private, so the composer offers Shared or Private before
+	/// its first message; `starts_private`: which one it starts on.
+	@Serializable
+	@SerialName("Seal")
+	data class Seal(val content: OutcomeSealInner): Outcome()
+	/// What a Stop all stopped: its own turn, and how many agents below it and workflow runs.
+	@Serializable
+	@SerialName("FamilyStopped")
+	data class FamilyStopped(val content: OutcomeFamilyStoppedInner): Outcome()
+	/// What a search found; `indexing` while the daemon is still reading, so the list may grow.
+	@Serializable
+	@SerialName("AgentHits")
+	data class AgentHits(val content: OutcomeAgentHitsInner): Outcome()
+	/// Cards outside the board's own roster (the archive), drawn as the board draws its own.
+	@Serializable
+	@SerialName("Cards")
+	data class Cards(val content: OutcomeCardsInner): Outcome()
 	/// `code` is the server's own name for what went wrong when it gave one (Better Auth's `INVALID_OTP`,
 	/// `OTP_EXPIRED`, `TOO_MANY_ATTEMPTS`; oRPC's `NOT_FOUND`, `FORBIDDEN`), for the app to say in its own words.
 	@Serializable
@@ -506,15 +1172,23 @@ data class RequestOlderRowsInner (
 data class RequestSendInner (
 	val agent: String? = null,
 	val text: String,
-	/// Files already uploaded, as workspace paths.
-	val attachments: List<String>
+	/// Files already uploaded, as workspace paths ([`Request::Upload`]).
+	val attachments: List<String>,
+	/// A fork's first send: the conversation it was cut from (area 4, conversation chrome).
+	val forkOf: ForkOf? = null,
+	/// Every choice the composer made for this message: model, mode, where it runs, when it goes.
+	val options: SendOptions? = null
 )
 
 /// Generated type representing the anonymous struct variant `Steer` of the `Request` Rust enum
 @Serializable
 data class RequestSteerInner (
 	val agent: String,
-	val text: String
+	val text: String,
+	/// Files already uploaded, as workspace paths.
+	val attachments: List<String>? = null,
+	/// Workspace paths the words `@`-mention.
+	val mentions: List<String>? = null
 )
 
 /// Generated type representing the anonymous struct variant `Stop` of the `Request` Rust enum
@@ -527,6 +1201,65 @@ data class RequestStopInner (
 @Serializable
 data class RequestAnswerInner (
 	val answer: CardAnswer
+)
+
+/// Generated type representing the anonymous struct variant `Archive` of the `Request` Rust enum
+@Serializable
+data class RequestArchiveInner (
+	val agents: List<String>
+)
+
+/// Generated type representing the anonymous struct variant `Restore` of the `Request` Rust enum
+@Serializable
+data class RequestRestoreInner (
+	val agents: List<String>
+)
+
+/// Generated type representing the anonymous struct variant `Rename` of the `Request` Rust enum
+@Serializable
+data class RequestRenameInner (
+	val agent: String,
+	val title: String
+)
+
+/// Generated type representing the anonymous struct variant `Land` of the `Request` Rust enum
+@Serializable
+data class RequestLandInner (
+	val agent: String
+)
+
+/// Generated type representing the anonymous struct variant `React` of the `Request` Rust enum
+@Serializable
+data class RequestReactInner (
+	val agent: String,
+	val emoji: String,
+	val on: Boolean
+)
+
+/// Generated type representing the anonymous struct variant `AutoApprove` of the `Request` Rust enum
+@Serializable
+data class RequestAutoApproveInner (
+	val agents: List<String>,
+	val on: Boolean
+)
+
+/// Generated type representing the anonymous struct variant `StopFamily` of the `Request` Rust enum
+@Serializable
+data class RequestStopFamilyInner (
+	val agent: String
+)
+
+/// Generated type representing the anonymous struct variant `StopWatching` of the `Request` Rust enum
+@Serializable
+data class RequestStopWatchingInner (
+	val agent: String
+)
+
+/// Generated type representing the anonymous struct variant `SearchAgents` of the `Request` Rust enum
+@Serializable
+data class RequestSearchAgentsInner (
+	val query: String,
+	val matchCase: Boolean
 )
 
 /// Generated type representing the anonymous struct variant `RegisterPush` of the `Request` Rust enum
@@ -569,6 +1302,110 @@ data class RequestVisibleInner (
 	val visible: Boolean
 )
 
+/// Generated type representing the anonymous struct variant `SessionFacts` of the `Request` Rust enum
+@Serializable
+data class RequestSessionFactsInner (
+	val agent: String
+)
+
+/// Generated type representing the anonymous struct variant `SetAutoLand` of the `Request` Rust enum
+@Serializable
+data class RequestSetAutoLandInner (
+	val agent: String,
+	val autoLand: Boolean? = null
+)
+
+/// Generated type representing the anonymous struct variant `SetProceed` of the `Request` Rust enum
+@Serializable
+data class RequestSetProceedInner (
+	val agent: String,
+	val proceed: Boolean? = null
+)
+
+/// Generated type representing the anonymous struct variant `Notify` of the `Request` Rust enum
+@Serializable
+data class RequestNotifyInner (
+	val agent: String,
+	val level: NotifyLevel? = null
+)
+
+/// Generated type representing the anonymous struct variant `Discard` of the `Request` Rust enum
+@Serializable
+data class RequestDiscardInner (
+	val agent: String
+)
+
+/// Generated type representing the anonymous struct variant `StopJob` of the `Request` Rust enum
+@Serializable
+data class RequestStopJobInner (
+	val agent: String,
+	val job: String
+)
+
+/// Generated type representing the anonymous struct variant `Continue` of the `Request` Rust enum
+@Serializable
+data class RequestContinueInner (
+	val agent: String
+)
+
+/// Generated type representing the anonymous struct variant `Asks` of the `Request` Rust enum
+@Serializable
+data class RequestAsksInner (
+	val agent: String
+)
+
+/// Generated type representing the anonymous struct variant `MessageActions` of the `Request` Rust enum
+@Serializable
+data class RequestMessageActionsInner (
+	val agent: String,
+	val index: UInt
+)
+
+/// Generated type representing the anonymous struct variant `Rewind` of the `Request` Rust enum
+@Serializable
+data class RequestRewindInner (
+	val agent: String,
+	val messageId: String
+)
+
+/// Generated type representing the anonymous struct variant `FixtureAsks` of the `Request` Rust enum
+@Serializable
+data class RequestFixtureAsksInner (
+	val agent: String
+)
+
+/// Generated type representing the anonymous struct variant `FindFiles` of the `Request` Rust enum
+@Serializable
+data class RequestFindFilesInner (
+	val query: String
+)
+
+/// Generated type representing the anonymous struct variant `Commands` of the `Request` Rust enum
+@Serializable
+data class RequestCommandsInner (
+	val provider: String? = null
+)
+
+/// Generated type representing the anonymous struct variant `Upload` of the `Request` Rust enum
+@Serializable
+data class RequestUploadInner (
+	val file: String,
+	val name: String
+)
+
+/// Generated type representing the anonymous struct variant `KeepDraft` of the `Request` Rust enum
+@Serializable
+data class RequestKeepDraftInner (
+	val agent: String? = null,
+	val text: String
+)
+
+/// Generated type representing the anonymous struct variant `Draft` of the `Request` Rust enum
+@Serializable
+data class RequestDraftInner (
+	val agent: String? = null
+)
+
 /// Generated type representing the anonymous struct variant `OpenFixture` of the `Request` Rust enum
 @Serializable
 data class RequestOpenFixtureInner (
@@ -577,6 +1414,29 @@ data class RequestOpenFixtureInner (
 	val rows: UInt,
 	val streamMs: UInt,
 	val streamDelayMs: UInt
+)
+
+/// Generated type representing the anonymous struct variant `Fold` of the `Request` Rust enum
+@Serializable
+data class RequestFoldInner (
+	val agent: String,
+	val index: UInt,
+	val part: UInt
+)
+
+/// Generated type representing the anonymous struct variant `RowSettings` of the `Request` Rust enum
+@Serializable
+data class RequestRowSettingsInner (
+	val locale: String,
+	val showSteps: Boolean,
+	val utcOffsetMinutes: Int
+)
+
+/// Generated type representing the anonymous struct variant `OpenSpecimen` of the `Request` Rust enum
+@Serializable
+data class RequestOpenSpecimenInner (
+	val agent: String,
+	val json: String
 )
 
 /// What the app asks the core to do. Each call is numbered; its answer comes back as [`Event::Reply`].
@@ -649,6 +1509,50 @@ sealed class Request {
 	@Serializable
 	@SerialName("Answer")
 	data class Answer(val content: RequestAnswerInner): Request()
+	/// Puts conversations away: their work is committed to their branches and kept. Failed with code
+	/// `ARCHIVE_REFUSED` (the daemon's reason as the message) when none moved, `NOTHING_TO_ARCHIVE` when none could.
+	@Serializable
+	@SerialName("Archive")
+	data class Archive(val content: RequestArchiveInner): Request()
+	/// Brings archived conversations back to the board: the archive's Restore, and an archive's Undo.
+	@Serializable
+	@SerialName("Restore")
+	data class Restore(val content: RequestRestoreInner): Request()
+	/// Retitles a conversation (1 to 80 characters).
+	@Serializable
+	@SerialName("Rename")
+	data class Rename(val content: RequestRenameInner): Request()
+	/// Merges a conversation's work into the workspace. Failed with code `LAND_REFUSED` when the daemon applied
+	/// nothing; the message then names the files that would not merge.
+	@Serializable
+	@SerialName("Land")
+	data class Land(val content: RequestLandInner): Request()
+	/// Puts the signed-in person's emoji on a conversation, or takes it back.
+	@Serializable
+	@SerialName("React")
+	data class React(val content: RequestReactInner): Request()
+	/// Marks conversations so their permission cards (and their subagents') are approved without asking, or takes
+	/// the mark off.
+	@Serializable
+	@SerialName("AutoApprove")
+	data class AutoApprove(val content: RequestAutoApproveInner): Request()
+	/// Stops a conversation's turn, its workflow runs and every agent below it: [`Outcome::FamilyStopped`].
+	@Serializable
+	@SerialName("StopFamily")
+	data class StopFamily(val content: RequestStopFamilyInner): Request()
+	/// Disarms every outside condition a conversation watches.
+	@Serializable
+	@SerialName("StopWatching")
+	data class StopWatching(val content: RequestStopWatchingInner): Request()
+	/// What was said, searched in the live fleet and the archive together (two characters at least):
+	/// [`Outcome::AgentHits`].
+	@Serializable
+	@SerialName("SearchAgents")
+	data class SearchAgents(val content: RequestSearchAgentsInner): Request()
+	/// The open sandbox's archive, newest first: [`Outcome::Cards`].
+	@Serializable
+	@SerialName("ArchivedAgents")
+	object ArchivedAgents: Request()
 	/// This phone's FCM token, new or rotated: registered on the platform's relay and subscribed on each sandbox.
 	@Serializable
 	@SerialName("RegisterPush")
@@ -679,12 +1583,127 @@ sealed class Request {
 	@Serializable
 	@SerialName("Visible")
 	data class Visible(val content: RequestVisibleInner): Request()
+	/// What the header, the session sheet and the strips over the composer say about `agent`, read from the open
+	/// sandbox's roster as it last came: answered with [`Outcome::SessionFacts`], `facts` absent for an agent the roster
+	/// does not hold (a draft).
+	@Serializable
+	@SerialName("SessionFacts")
+	data class SessionFacts(val content: RequestSessionFactsInner): Request()
+	/// The open sandbox's own answers the session sheet's toggles fall back to: answered with
+	/// [`Outcome::SessionDefaults`]. Either reads false when the sandbox would not say (a reader below maintainer).
+	@Serializable
+	@SerialName("SessionDefaults")
+	object SessionDefaults: Request()
+	/// Whether `agent`'s finished work lands by itself; absent clears its own answer, so it follows the sandbox's.
+	@Serializable
+	@SerialName("SetAutoLand")
+	data class SetAutoLand(val content: RequestSetAutoLandInner): Request()
+	/// Whether `agent`'s turns go ahead with their own recommendation; absent follows its starter or the guardrails.
+	@Serializable
+	@SerialName("SetProceed")
+	data class SetProceed(val content: RequestSetProceedInner): Request()
+	/// How much of `agent` reaches this person; absent goes back to the default.
+	@Serializable
+	@SerialName("Notify")
+	data class Notify(val content: RequestNotifyInner): Request()
+	/// Throws `agent`'s work away: its working copies, its branches and its entry.
+	@Serializable
+	@SerialName("Discard")
+	data class Discard(val content: RequestDiscardInner): Request()
+	/// Ends `job`, a command `agent` left running past its own call.
+	@Serializable
+	@SerialName("StopJob")
+	data class StopJob(val content: RequestStopJobInner): Request()
+	/// Carries `agent` on from where its last turn stopped: a turn the sandbox holds runs again as it was, else the
+	/// agent is told to continue. Nothing of the person's is added.
+	@Serializable
+	@SerialName("Continue")
+	data class Continue(val content: RequestContinueInner): Request()
+	/// What waits on a person in `agent`'s open conversation, oldest first: answered with [`Outcome::Asks`].
+	@Serializable
+	@SerialName("Asks")
+	data class Asks(val content: RequestAsksInner): Request()
+	/// What a long press on row `index` of `agent`'s open conversation offers: answered with
+	/// [`Outcome::MessageActions`], absent for a row that is not there.
+	@Serializable
+	@SerialName("MessageActions")
+	data class MessageActions(val content: RequestMessageActionsInner): Request()
+	/// Goes back to `message_id` (a person's message): the files as they stood then, every later message dropped, and
+	/// the rows read again. Refused while a turn runs.
+	@Serializable
+	@SerialName("Rewind")
+	data class Rewind(val content: RequestRewindInner): Request()
+	/// Debug builds and the bench only: adds a pending card of each kind to `agent`'s open conversation (the fixture's),
+	/// so the dock over the composer can be looked at without a sandbox.
+	@Serializable
+	@SerialName("FixtureAsks")
+	data class FixtureAsks(val content: RequestFixtureAsksInner): Request()
+	/// The models a message can go to here, by provider, with the accounts that pay for each and how full their plans
+	/// are. Answered with [`Outcome::Models`].
+	@Serializable
+	@SerialName("Models")
+	object Models: Request()
+	/// This sandbox's runners, the other computers a new conversation can run on. Answered with [`Outcome::Runners`].
+	@Serializable
+	@SerialName("Runners")
+	object Runners: Request()
+	/// The roles a turn can act as. Answered with [`Outcome::Roles`].
+	@Serializable
+	@SerialName("Roles")
+	object Roles: Request()
+	/// Every repository's branches, newest first, for a new conversation's "Start from". Answered with
+	/// [`Outcome::Branches`].
+	@Serializable
+	@SerialName("Branches")
+	object Branches: Request()
+	/// Workspace files whose names match `query` (two characters or more), for `@`. Answered with [`Outcome::Files`].
+	@Serializable
+	@SerialName("FindFiles")
+	data class FindFiles(val content: RequestFindFilesInner): Request()
+	/// The `/` commands `provider`'s agent publishes (Claude when absent). Answered with [`Outcome::Commands`].
+	@Serializable
+	@SerialName("Commands")
+	data class Commands(val content: RequestCommandsInner): Request()
+	/// Copies `file` (a path in the app's own storage, which the core reads and leaves where it is) into the open
+	/// sandbox's workspace as `name`, for the next message. Answered with [`Outcome::Uploaded`].
+	@Serializable
+	@SerialName("Upload")
+	data class Upload(val content: RequestUploadInner): Request()
+	/// Keeps what the composer holds for `agent`'s conversation (a new one when absent), so closing the screen loses
+	/// nothing. Empty text forgets it.
+	@Serializable
+	@SerialName("KeepDraft")
+	data class KeepDraft(val content: RequestKeepDraftInner): Request()
+	/// What [`Request::KeepDraft`] kept for `agent`. Answered with [`Outcome::Draft`].
+	@Serializable
+	@SerialName("Draft")
+	data class Draft(val content: RequestDraftInner): Request()
+	/// Whether a new conversation here can be private, and whether it starts so. Answered with [`Outcome::Seal`].
+	@Serializable
+	@SerialName("Seal")
+	object Seal: Request()
 	/// Debug builds and the bench only: holds `agent`'s conversation as the spike's fixture (`json`, the contents of
 	/// `_editor/android-native/fixture/soft-deletes.json`) inflated to `rows` rows, with no sandbox. When `stream_ms`
 	/// is above 0, the fixture's turn then streams in for that long, starting `stream_delay_ms` later, as live rows.
 	@Serializable
 	@SerialName("OpenFixture")
 	data class OpenFixture(val content: RequestOpenFixtureInner): Request()
+	/// Opens or folds part `part` of row `index` of `agent`'s conversation: a press on a `SPAN_PRESS` whose action is
+	/// `ACT_FOLD`, its value the part. Said back as the [`Event::Rows`] that redraws the row.
+	@Serializable
+	@SerialName("Fold")
+	data class Fold(val content: RequestFoldInner): Request()
+	/// What every row reads: the language it is worded in (a BCP 47 tag; English for one the web has no catalog for),
+	/// whether every run shows its steps rather than folding them ("Always show steps"), and the phone's offset from
+	/// UTC in minutes, for a row's clock. Every open conversation is drawn again when one of them changed.
+	@Serializable
+	@SerialName("RowSettings")
+	data class RowSettings(val content: RequestRowSettingsInner): Request()
+	/// Debug builds and the bench only: holds `agent`'s conversation as `json`, a JSON list of transcript rows (the
+	/// core's `fixtures/specimen.json`), finished and with no sandbox.
+	@Serializable
+	@SerialName("OpenSpecimen")
+	data class OpenSpecimen(val content: RequestOpenSpecimenInner): Request()
 }
 
 /// Generated type representing the anonymous struct variant `Inserted` of the `RowChange` Rust enum

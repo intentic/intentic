@@ -59,12 +59,12 @@ impl AgentSummary {
             )
     }
 
-    fn land_broken(&self) -> bool {
+    pub(crate) fn land_broken(&self) -> bool {
         self.land_failure.is_some() && !self.turn_in_flight()
     }
 
     /// Every armed watch is held by a job sitting at a prompt: nothing will wake it but a person.
-    fn held_by_prompt(&self) -> bool {
+    pub(crate) fn held_by_prompt(&self) -> bool {
         let watches = self.watches.as_deref().unwrap_or_default();
         if watches.is_empty() || self.turn_in_flight() {
             return false;
@@ -78,7 +78,7 @@ impl AgentSummary {
             .all(|watch| prompts.contains(watch.id.as_str()))
     }
 
-    fn blocking_ending(&self) -> bool {
+    pub(crate) fn blocking_ending(&self) -> bool {
         matches!(
             self.status,
             AgentStatus::Error
@@ -94,7 +94,7 @@ impl AgentSummary {
         self.status == AgentStatus::Stopping || (self.blocking_ending() && self.next.is_none())
     }
 
-    fn blocked(&self) -> bool {
+    pub(crate) fn blocked(&self) -> bool {
         let ask = &self.attention;
         ask.plan
             || ask.question
@@ -107,7 +107,7 @@ impl AgentSummary {
             || self.dead_end()
     }
 
-    fn conflict_is_yours(&self) -> bool {
+    pub(crate) fn conflict_is_yours(&self) -> bool {
         let causes = self.conflict_causes.as_deref().unwrap_or_default();
         !causes.is_empty() && causes.iter().all(|cause| cause == "workspace")
     }
@@ -141,6 +141,99 @@ impl AgentSummary {
                 && parent != Lane::Active
                 && !self.heard_by_parent(parent_at))
     }
+}
+
+/// How the board folds a family (the web's `childFold.ts`): a child rides in a tray under its eldest ancestor's card,
+/// unless something only its own card carries keeps it alone (a land owed or under way, words left in its composer),
+/// and a family's card stands in the most urgent lane any of it asks for.
+#[derive(Debug, Default, Clone, PartialEq)]
+pub struct Fold {
+    /// The card each riding child is drawn under, by the child's id.
+    pub host: HashMap<String, String>,
+    /// The riding children that call the reader through their host's card.
+    pub calls: HashSet<String>,
+    /// The lane each host's family asks for, where its children lifted it from its own.
+    pub lane: HashMap<String, Lane>,
+    /// For a card lifted into Attention: its children's newest call, which orders it there.
+    pub called_at: HashMap<String, i64>,
+}
+
+impl AgentSummary {
+    /// Keeps a card of its own whoever started it: a press a tray row cannot carry.
+    fn stands_alone(&self) -> bool {
+        matches!(self.status, AgentStatus::Ready | AgentStatus::Landing) || self.unsent_at.is_some()
+    }
+}
+
+fn urgency(lane: Lane) -> u8 {
+    match lane {
+        Lane::Attention => 0,
+        Lane::Active => 1,
+        Lane::Finished => 2,
+    }
+}
+
+pub fn fold(agents: &[AgentSummary]) -> Fold {
+    let by_id: HashMap<&str, &AgentSummary> = agents
+        .iter()
+        .map(|agent| (agent.id.as_str(), agent))
+        .collect();
+    let parent_in = |agent: &AgentSummary| agent.parent().and_then(|id| by_id.get(id).copied());
+    // The card a conversation rides under, walked with the path it came by so a loop in the records ends the walk.
+    let host_of = |agent: &AgentSummary| -> Option<String> {
+        let mut path = HashSet::from([agent.id.as_str()]);
+        let mut current = agent;
+        let mut host = None;
+        while !current.stands_alone() {
+            let Some(parent) = parent_in(current) else {
+                break;
+            };
+            if !path.insert(parent.id.as_str()) {
+                break;
+            }
+            host = Some(parent.id.clone());
+            current = parent;
+        }
+        host
+    };
+    let mut fold = Fold::default();
+    for agent in agents {
+        let (Some(host), Some(parent)) = (host_of(agent), parent_in(agent)) else {
+            continue;
+        };
+        let lane = agent.lane();
+        let calling = agent.calls_owner(lane, parent.lane(), parent.updated_at.0);
+        let heard = agent.heard_by_parent(parent.updated_at.0);
+        let wants = if calling {
+            Lane::Attention
+        } else if lane == Lane::Finished || heard {
+            Lane::Finished
+        } else {
+            Lane::Active
+        };
+        if calling {
+            fold.calls.insert(agent.id.clone());
+            let at = fold.called_at.entry(host.clone()).or_default();
+            *at = (*at).max(agent.updated_at.0);
+        }
+        let own = by_id
+            .get(host.as_str())
+            .map_or(Lane::Finished, |card| card.lane());
+        let lifted = fold.lane.entry(host.clone()).or_insert(own);
+        if urgency(wants) < urgency(*lifted) {
+            *lifted = wants;
+        }
+        fold.host.insert(agent.id.clone(), host);
+    }
+    // A lane no child moved says nothing, and only a card lifted INTO Attention orders there by its children's call.
+    fold.lane.retain(|id, lane| {
+        by_id
+            .get(id.as_str())
+            .is_some_and(|card| card.lane() != *lane)
+    });
+    fold.called_at
+        .retain(|id, _| fold.lane.get(id) == Some(&Lane::Attention));
+    fold
 }
 
 /// How many cards the Attention lane draws: a child rides under its eldest ancestor's one card and lifts it to

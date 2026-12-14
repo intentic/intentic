@@ -42,6 +42,13 @@ fn rows() {
         row("a child").speaker,
         Some(Speaker::Agent { .. })
     ));
+    let words = row("a child").agent_words.as_ref().unwrap();
+    assert_eq!(words.machine.as_deref(), Some("omen"));
+    let news = row("a subagent's news").child_news.as_ref().unwrap();
+    assert_eq!(
+        (news.kind.as_str(), news.runner.as_deref()),
+        ("movedHere", Some("omen"))
+    );
     samples.finish();
 }
 
@@ -104,10 +111,41 @@ fn acting() {
             .any(|(_, stop)| matches!(stop, StopTurn::Live { .. }))
     );
     samples.checked::<StopResult>("StopResultSchema");
+    // Area 3: Auto's reading of a first message.
+    samples.checked::<act::RouteChat>("ChatRouteAskSchema");
+    let routes = samples.checked::<act::ChatRoute>("ChatRouteSchema");
+    assert!(routes.iter().any(|(_, route)| {
+        route
+            .model
+            .as_ref()
+            .is_some_and(|model| model.pick.is_some())
+    }));
     samples.finish();
-    for route in [act::SEND, act::STEER, act::REPLY, act::STOP] {
+    for route in [
+        act::SEND,
+        act::STEER,
+        act::REPLY,
+        act::STOP,
+        act::ROUTE_CHAT,
+        intentic_mobile::wire::upload::UPLOAD,
+    ] {
         assert_daemon_route(route);
     }
+}
+
+/// Area 3: what the composer reads beside the send (the pickers' own reads are tested in composer.rs).
+#[test]
+fn composing() {
+    use intentic_mobile::wire::seal::{self, SealHouse, SealMode};
+    let mut samples = Samples::load("seal.json");
+    let houses = samples.checked::<SealHouse>("SealHouseSchema");
+    assert!(
+        houses
+            .iter()
+            .any(|(_, house)| house.mode == SealMode::Chooses)
+    );
+    samples.finish();
+    assert_daemon_route(seal::HOUSE);
 }
 
 #[test]

@@ -242,9 +242,8 @@ mod tests {
         // A prompt and at least one answer that grew and ran its tools.
         assert!(conversation.len() >= 2);
         assert_eq!(conversation.rendered(0).unwrap().1.text, PROMPT);
-        assert!(
-            conversation.rendered(1).unwrap().1.text.contains("◌ Read")
-                || conversation.rendered(1).unwrap().1.text.contains("▸ ")
-        );
+        // Its calls fold under the band that counts them.
+        let answer = conversation.rendered(1).unwrap().1.text.clone();
+        assert!(answer.contains(" step"), "{answer}");
     }
 }

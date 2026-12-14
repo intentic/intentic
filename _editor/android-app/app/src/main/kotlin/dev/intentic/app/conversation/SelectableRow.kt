@@ -23,6 +23,13 @@ class SelectableRow(context: Context, private val look: RowLook, private val don
     private val text = TextView(context).apply {
         setTextIsSelectable(true)
         typeface = look.sans
+        // Broken into lines as RowCache breaks the drawn row, so the stand-in is the same height and the word under
+        // the finger is the same word.
+        breakStrategy = android.text.Layout.BREAK_STRATEGY_SIMPLE
+        hyphenationFrequency = android.text.Layout.HYPHENATION_FREQUENCY_NONE
+        // A TextView makes a line with a fallback font's glyph (a bullet, a glyph's placeholder) taller; StaticLayout,
+        // which drew the row, does not by default.
+        if (android.os.Build.VERSION.SDK_INT >= android.os.Build.VERSION_CODES.P) isFallbackLineSpacing = false
         setLineSpacing(0f, RowCache.LINE_SPACING)
         includeFontPadding = false
         customSelectionActionModeCallback = object : ActionMode.Callback {
@@ -44,21 +51,26 @@ class SelectableRow(context: Context, private val look: RowLook, private val don
 
     fun bind(row: Built, sideways: Int, x: Float, y: Float) {
         val user = row.kind == Spans.VIEW_USER
+        val boxed = row.kind == Spans.VIEW_BOX
         val gap = look.dp(RowView.GAP)
-        val pad = if (user) look.dp(RowCache.BUBBLE_PADDING) else 0
+        // Framed and padded as the drawn row is, so the rows around it keep their places.
+        val pad = if (user) look.dp(RowCache.BUBBLE_PADDING) else if (boxed) look.dp(RowCache.BOX_PADDING) else 0
         text.text = row.text
         text.setTextSize(TypedValue.COMPLEX_UNIT_PX, look.paintFor(row.kind).textSize)
         text.setTextColor(look.paintFor(row.kind).color)
         text.setPadding(pad, pad, pad, pad)
-        text.background = if (user) android.graphics.drawable.GradientDrawable().apply {
+        text.background = if (user || boxed) android.graphics.drawable.GradientDrawable().apply {
             setColor(look.bubble)
-            cornerRadius = look.dp(14f).toFloat()
+            cornerRadius = look.dp(if (user) 14f else RowView.BOX_RADIUS).toFloat()
+            if (boxed) setStroke(look.dp(1f), look.cardLine)
         } else null
         text.layoutParams = LayoutParams(if (user) LayoutParams.WRAP_CONTENT else LayoutParams.MATCH_PARENT, LayoutParams.WRAP_CONTENT).apply {
             gravity = if (user) Gravity.END else Gravity.START
             setMargins(sideways, gap, sideways, gap)
         }
-        if (user) text.maxWidth = (resources.displayMetrics.widthPixels * RowCache.USER_SHARE).toInt()
+        // A wrapped TextView takes all of its maximum width, so the bubble's is its widest line's: the drawn row's
+        // lines all fit that, and each broke because the next word did not fit a wider one, so they break the same.
+        if (user) text.maxWidth = row.bubbleWidth + 2 * pad
         // Once laid out, the long press the drawn row took is played again on the text, so the word under the finger
         // is the one selected, as in any text view.
         post { pressAt(x - text.left, y - text.top) }

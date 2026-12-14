@@ -4,29 +4,51 @@ import android.content.Context
 import android.content.Intent
 import android.net.Uri
 import android.os.Bundle
+import android.os.Handler
+import android.os.Looper
+import android.os.SystemClock
+import android.view.Gravity
+import android.view.View
 import android.widget.FrameLayout
 import android.widget.LinearLayout
-import android.widget.PopupMenu
 import android.widget.TextView
+import android.widget.Toast
 import androidx.activity.ComponentActivity
 import androidx.activity.enableEdgeToEdge
 import androidx.browser.customtabs.CustomTabsIntent
 import dev.intentic.app.BuildConfig
 import dev.intentic.app.R
+import dev.intentic.app.board.AgeText
+import dev.intentic.app.board.bannerOf
+import dev.intentic.app.core.AskCard
 import dev.intentic.app.core.CardAnswer
+import dev.intentic.app.core.CardRowKind
 import dev.intentic.app.core.Calls
 import dev.intentic.app.core.Core
 import dev.intentic.app.core.CoreStart
 import dev.intentic.app.core.Event
+import dev.intentic.app.core.ForkFiles
+import dev.intentic.app.core.ForkOf
+import dev.intentic.app.core.MessageActions
 import dev.intentic.app.core.Outcome
+import dev.intentic.app.core.OutcomeSessionDefaultsInner
 import dev.intentic.app.core.Request
 import dev.intentic.app.core.RequestAnswerInner
+import dev.intentic.app.core.RequestAsksInner
 import dev.intentic.app.core.RequestCloseConversationInner
+import dev.intentic.app.core.RequestContinueInner
+import dev.intentic.app.core.RequestLandInner
+import dev.intentic.app.core.RequestMessageActionsInner
 import dev.intentic.app.core.RequestOlderRowsInner
 import dev.intentic.app.core.RequestOpenConversationInner
+import dev.intentic.app.core.RequestRestoreInner
+import dev.intentic.app.core.RequestRewindInner
 import dev.intentic.app.core.RequestSendInner
+import dev.intentic.app.core.RequestSessionFactsInner
 import dev.intentic.app.core.RequestSteerInner
 import dev.intentic.app.core.RequestStopInner
+import dev.intentic.app.core.RequestStopJobInner
+import dev.intentic.app.core.SessionFacts
 import dev.intentic.app.state.AppState
 import dev.intentic.app.ui.Looks
 import dev.intentic.app.ui.Ui
@@ -35,19 +57,37 @@ import dev.intentic.app.ui.padForBars
 import dev.intentic.app.web.WebActivity
 
 /**
- * One agent's conversation: its rows ([TranscriptList]), the cards' buttons, and the composer. Without an agent it is a
- * new conversation, whose first Send names the agent.
+ * One agent's conversation, laid out as the web's phone conversation: its bar ([ChatHeader]), its rows
+ * ([TranscriptList]), the dock of strips and waiting cards over the composer ([AskDock]), and the composer. Without an
+ * agent it is a new conversation, whose first Send names the agent; a fork's carries the conversation it was cut from.
  */
-open class ConversationActivity : ComponentActivity(), CardActions {
+open class ConversationActivity : ComponentActivity(), DockHost, MessageHost {
     protected var agent: String? = null
     private lateinit var ui: Ui
     private lateinit var transcript: TranscriptList
     private lateinit var composer: Composer
-    private lateinit var title: TextView
+    private lateinit var header: ChatHeader
+    private lateinit var dock: AskDock
+    private lateinit var loading: TextView
+    private lateinit var speech: Speech
+    private lateinit var messages: MessageMenu
     private var madeIn = 0
     @Volatile private var listening: AutoCloseable? = null
     @Volatile private var early: AutoCloseable? = null
     private var watching: AutoCloseable? = null
+    private val main = Handler(Looper.getMainLooper())
+
+    private var facts: SessionFacts? = null
+    private var defaults: OutcomeSessionDefaultsInner? = null
+    private var editing: Editing? = null
+    private var forkOf: ForkOf? = null
+    private var rowsCame = false
+    private var factsAsking = false
+    private var factsAgain = false
+    private var asksAsking = false
+    private var asksAgain = false
+    private var asksAt = 0L
+    private var waiting: List<AskCard> = emptyList()
 
     override fun attachBaseContext(base: Context) {
         super.attachBaseContext(base)
@@ -59,23 +99,47 @@ open class ConversationActivity : ComponentActivity(), CardActions {
         super.onCreate(savedInstanceState)
         madeIn = Looks.generation
         agent = savedInstanceState?.getString(AGENT) ?: intent.getStringExtra(EXTRA_AGENT)
+        forkOf = (savedInstanceState?.let(::forkIn) ?: forkIn(intent.extras)).takeIf { agent == null }
         ui = Ui(this)
+        speech = Speech(applicationContext)
+        messages = MessageMenu(this, this, speech)
         transcript = TranscriptList(this, ui, RowLook(this), this, agent, ::older, ::rowsDrawn)
-        composer = Composer(ui, ::send, ::stop).apply {
+        composer = Composer(this, ui, ::send, ::stop).apply {
+            agent(this@ConversationActivity.agent)
             savedInstanceState?.getString(DRAFT)?.let { draft = it }
             // Words a page offered for this conversation: added to the draft, never sent by themselves.
             if (savedInstanceState == null) intent.getStringExtra(EXTRA_COMPOSE)?.let { offered -> draft = listOf(draft, offered).filter(String::isNotBlank).joinToString("\n") }
             padForBars(top = false)
         }
-        val list = transcript.view.apply { layoutParams = LinearLayout.LayoutParams(LinearLayout.LayoutParams.MATCH_PARENT, 0, 1f) }
+        header = ChatHeader(ui, ::finish, ::showChats, ::review, ::showSession)
+        dock = AskDock(ui, this)
+        loading = ui.text(getString(R.string.ui_status_loading), 15f, 400, R.color.muted).apply {
+            gravity = Gravity.CENTER
+            setPadding(ui.dp(24), ui.dp(24), ui.dp(24), ui.dp(24))
+            visibility = if (agent == null) View.GONE else View.VISIBLE
+        }
+        val list = FrameLayout(this).apply {
+            addView(transcript.view, FrameLayout.LayoutParams(FrameLayout.LayoutParams.MATCH_PARENT, FrameLayout.LayoutParams.MATCH_PARENT))
+            addView(loading, FrameLayout.LayoutParams(FrameLayout.LayoutParams.MATCH_PARENT, FrameLayout.LayoutParams.WRAP_CONTENT, Gravity.CENTER))
+            layoutParams = LinearLayout.LayoutParams(LinearLayout.LayoutParams.MATCH_PARENT, 0, 1f)
+        }
         setContentView(FrameLayout(this).apply {
             fitKeyboard()
             setBackgroundColor(ui.color(R.color.canvas))
-            addView(ui.column(bar(), list, composer), FrameLayout.LayoutParams(FrameLayout.LayoutParams.MATCH_PARENT, FrameLayout.LayoutParams.MATCH_PARENT))
+            addView(ui.column(header, list, dock, composer), FrameLayout.LayoutParams(FrameLayout.LayoutParams.MATCH_PARENT, FrameLayout.LayoutParams.MATCH_PARENT))
         })
+        val ages = AgeText(this)
+        var board: Any? = null
         watching = AppState.watch { snapshot ->
-            title.text = snapshot.board?.firstOrNull { it.id == agent }?.title
-                ?: getString(if (agent == null) R.string.chat_words_new_agent else R.string.agents_agent_status_untitled_agent)
+            // Opened offline or before the link is up: says so where the rows will be, never a blank screen.
+            if (!rowsCame) {
+                loading.text = bannerOf(snapshot.link, snapshot.openSandbox?.name, this, ages)?.text ?: getString(R.string.ui_status_loading)
+            }
+            if (snapshot.board !== board) {
+                board = snapshot.board
+                askFacts()
+            }
+            render()
         }
         // The conversation is asked for the moment the core is up, from the thread that started it on a cold start, so
         // its rows are on their way while this screen draws its first, empty frame.
@@ -86,6 +150,10 @@ open class ConversationActivity : ComponentActivity(), CardActions {
             listening = Core.observe(::heard)
             early = Core.observeEarly { event -> if (event is Event.Rows) transcript.early(event.content) }
             opening?.let(::open)
+            main.post {
+                askFacts()
+                askDefaults()
+            }
         }
     }
 
@@ -107,6 +175,7 @@ open class ConversationActivity : ComponentActivity(), CardActions {
         super.onSaveInstanceState(outState)
         outState.putString(AGENT, agent)
         outState.putString(DRAFT, composer.draft)
+        forkOf?.let { fork -> forkOut(outState, fork) }
     }
 
     override fun onDestroy() {
@@ -114,6 +183,8 @@ open class ConversationActivity : ComponentActivity(), CardActions {
         early?.close()
         watching?.close()
         transcript.close()
+        speech.close()
+        main.removeCallbacksAndMessages(null)
         if (isFinishing) agent?.let(::unfollow)
         super.onDestroy()
     }
@@ -122,19 +193,129 @@ open class ConversationActivity : ComponentActivity(), CardActions {
         if (event is Event.Rows && event.content.agent == agent) {
             transcript.apply(event.content)
             composer.live(transcript.live)
+            if (!rowsCame) {
+                rowsCame = true
+                loading.visibility = View.GONE
+            }
+            askAsks()
+            render()
         }
+    }
+
+    // The header and the strips, from the session's facts and the run this screen follows.
+    private fun render() {
+        val to = agent
+        val card = AppState.snapshot.board?.firstOrNull { it.id == to }
+        val title = facts?.title ?: card?.title
+            ?: getString(if (to == null) R.string.chat_words_new_agent else R.string.agents_agent_status_untitled_agent)
+        val standing = if (to == null) ChatHeader.DRAFT else ChatHeader.standingOf(facts?.status ?: card?.status, transcript.live)
+        header.show(title, standing, draft = to == null)
+        dock.strips(facts, transcript.live, editing)
+        placeholder()
+    }
+
+    // What the empty box says typing does here, as the web's composer intent: an edit under way first, then a plan
+    // waiting (the words are notes), then a question (the words answer it); otherwise the composer's own.
+    private fun placeholder() {
+        composer.hint(
+            when {
+                editing != null -> getString(R.string.chat_composer_intent_placeholder_edit)
+                waiting.any { it.card.kind == CardRowKind.Plan } -> getString(R.string.chat_composer_intent_placeholder_plan)
+                waiting.any { it.card.kind == CardRowKind.Question } -> getString(R.string.chat_composer_intent_placeholder_answer)
+                else -> null
+            },
+        )
+    }
+
+    // The session's facts again, once per board the core says: one call at a time, and one more if the board moved on
+    // while it was out.
+    private fun askFacts() {
+        val to = agent ?: return
+        if (factsAsking) {
+            factsAgain = true
+            return
+        }
+        factsAsking = true
+        Calls.send(Request.SessionFacts(RequestSessionFactsInner(to))) { outcome ->
+            factsAsking = false
+            if (outcome is Outcome.SessionFacts && to == agent) {
+                facts = outcome.content.facts
+                render()
+            }
+            if (factsAgain) {
+                factsAgain = false
+                askFacts()
+            }
+        }
+    }
+
+    private fun askDefaults() {
+        if (agent == null || defaults != null) return
+        Calls.send(Request.SessionDefaults) { outcome -> if (outcome is Outcome.SessionDefaults) defaults = outcome.content }
+    }
+
+    // The cards waiting, again after rows changed: at most every ASKS_EVERY, so a streaming turn asks a few times a
+    // second rather than with every patch.
+    private fun askAsks() {
+        val to = agent ?: return
+        if (asksAsking) {
+            asksAgain = true
+            return
+        }
+        val wait = asksAt + ASKS_EVERY - SystemClock.uptimeMillis()
+        asksAsking = true
+        main.postDelayed({
+            asksAt = SystemClock.uptimeMillis()
+            Calls.send(Request.Asks(RequestAsksInner(to))) { outcome ->
+                asksAsking = false
+                if (outcome is Outcome.Asks && to == agent) {
+                    waiting = outcome.content.asks
+                    dock.asks(waiting)
+                    placeholder()
+                }
+                if (asksAgain) {
+                    asksAgain = false
+                    askAsks()
+                }
+            }
+        }, wait.coerceAtLeast(0))
     }
 
     private fun older() {
         agent?.let { Calls.send(Request.OlderRows(RequestOlderRowsInner(it))) }
     }
 
-    private fun send(text: String) {
+    // The composer's send: a steer into a live turn, a new conversation's first message (a fork's carrying where it was
+    // cut from), or a message; an edit goes back to the edited message first, which its new words then replace. A booked
+    // message (Send later) waits its time instead, so it is always a Send.
+    private fun send(composed: Composed) {
         val to = agent
-        val request = when {
-            to == null -> Request.Send(RequestSendInner(agent = null, text = text, attachments = emptyList()))
-            transcript.live -> Request.Steer(RequestSteerInner(agent = to, text = text))
-            else -> Request.Send(RequestSendInner(agent = to, text = text, attachments = emptyList()))
+        val edit = editing
+        if (to != null && edit != null && !transcript.live) {
+            composer.busy(true)
+            Calls.send(Request.Rewind(RequestRewindInner(to, edit.messageId))) { outcome ->
+                if (outcome is Outcome.Failed) {
+                    composer.busy(false)
+                    composer.say(getString(R.string.chat_chat_fork_cut_rewind_failed))
+                    return@send
+                }
+                editing = null
+                render()
+                val dropped = edit.drops - 1
+                if (dropped > 0) toast(resources.getQuantityString(R.plurals.chat_transcript_view_edited_dropped, dropped, dropped.toString()))
+                deliver(to, composed)
+            }
+            return
+        }
+        deliver(to, composed)
+    }
+
+    private fun deliver(to: String?, composed: Composed) {
+        val booked = composed.options.sendAt != null || composed.options.sendAfter != null
+        val request = if (to != null && transcript.live && !booked) {
+            Request.Steer(RequestSteerInner(agent = to, text = composed.text, attachments = composed.attachments, mentions = composed.options.mentions))
+        } else {
+            Request.Send(RequestSendInner(agent = to, text = composed.text, attachments = composed.attachments, forkOf = forkOf.takeIf { to == null }, options = composed.options))
         }
         composer.busy(true)
         Calls.send(request) { outcome ->
@@ -142,7 +323,7 @@ open class ConversationActivity : ComponentActivity(), CardActions {
             when (outcome) {
                 is Outcome.Failed -> composer.say(outcome.content.message)
                 is Outcome.Sent -> {
-                    composer.sent()
+                    composer.sent(outcome.content.queued)
                     if (to == null) adopt(outcome.content.agent)
                 }
                 else -> composer.sent()
@@ -153,9 +334,14 @@ open class ConversationActivity : ComponentActivity(), CardActions {
     // A new conversation's first send named its agent: this screen is that agent's from now on.
     private fun adopt(named: String) {
         agent = named
+        forkOf = null
         intent.putExtra(EXTRA_AGENT, named)
         transcript.agent = named
+        composer.agent(named)
         follow(named)
+        askFacts()
+        askDefaults()
+        render()
     }
 
     private fun stop() {
@@ -168,6 +354,7 @@ open class ConversationActivity : ComponentActivity(), CardActions {
     override fun answer(answer: CardAnswer, failed: (String?) -> Unit) {
         Calls.send(Request.Answer(RequestAnswerInner(answer))) { outcome ->
             failed((outcome as? Outcome.Failed)?.content?.message)
+            if (outcome !is Outcome.Failed) askAsks()
         }
     }
 
@@ -181,6 +368,149 @@ open class ConversationActivity : ComponentActivity(), CardActions {
         CustomTabsIntent.Builder().setShowTitle(true).build()
             .launchUrl(this, Uri.parse("${BuildConfig.WEB_URL.trimEnd('/')}/agents/${Uri.encode(to)}"))
     }
+
+    override fun showAsk(requestId: String) = dock.answer(requestId)
+
+    override fun notes(): String = composer.draft
+
+    override fun clearNotes() {
+        composer.draft = ""
+    }
+
+    override fun showInChat(index: Int) {
+        dock.fold()
+        transcript.view.scrollToPosition(index)
+    }
+
+    override fun rowMenu(position: Int, text: CharSequence, select: () -> Unit) {
+        val to = agent
+        if (to == null) {
+            messages.show(text, select, null, live = false, isolated = false)
+            return
+        }
+        Calls.send(Request.MessageActions(RequestMessageActionsInner(to, position.toUInt()))) { outcome ->
+            val actions = (outcome as? Outcome.MessageActions)?.content?.actions
+            messages.show(text, select, actions, live = transcript.live, isolated = facts?.branch != null)
+        }
+    }
+
+    override fun edit(actions: MessageActions) {
+        val id = actions.messageId ?: return
+        editing = Editing(id, actions.drops.toInt())
+        composer.draft = actions.messageText.orEmpty()
+        render()
+    }
+
+    override fun cancelEdit() {
+        editing = null
+        composer.draft = ""
+        render()
+    }
+
+    override fun fork(actions: MessageActions, files: ForkFiles, draft: String?) {
+        val from = agent ?: return
+        startActivity(intent(this, null, draft, ForkOf(from, actions.keep, files)))
+    }
+
+    override fun rewind(actions: MessageActions) {
+        val to = agent ?: return
+        val id = actions.messageId ?: return
+        Calls.send(Request.Rewind(RequestRewindInner(to, id))) { outcome ->
+            if (outcome is Outcome.Failed) {
+                toast(getString(R.string.chat_chat_fork_cut_rewind_failed))
+            } else {
+                val dropped = actions.drops.toInt()
+                toast(resources.getQuantityString(R.plurals.chat_transcript_view_went_back_dropped, dropped, dropped.toString()))
+            }
+        }
+    }
+
+    override fun carryOn() {
+        val to = agent ?: return
+        Calls.send(Request.Continue(RequestContinueInner(to))) { outcome -> failedSay(outcome) }
+    }
+
+    override fun restore() {
+        val to = agent ?: return
+        Calls.send(Request.Restore(RequestRestoreInner(listOf(to)))) { outcome -> failedSay(outcome) }
+    }
+
+    override fun land() {
+        val to = agent ?: return
+        Calls.send(Request.Land(RequestLandInner(to))) { outcome ->
+            if (outcome is Outcome.Failed && outcome.content.code == "LAND_REFUSED") {
+                toast("${getString(R.string.agents_agent_status_land_conflict)}: ${outcome.content.message}")
+            } else {
+                failedSay(outcome)
+            }
+        }
+    }
+
+    // The web's own screen for this agent's Changes, in the shared WebView.
+    override fun review() {
+        val to = agent ?: return
+        val changes = getString(R.string.shared_changes)
+        WebActivity.open(this, WebActivity.onSandbox("/agents/${Uri.encode(to)}?view=changes", AppState.snapshot.open), changes)
+    }
+
+    override fun stopJob(job: String) {
+        val to = agent ?: return
+        Calls.send(Request.StopJob(RequestStopJobInner(to, job))) { outcome ->
+            if (outcome is Outcome.Failed) toast(getString(R.string.chat_chat_left_running_stop_failed))
+        }
+    }
+
+    // Out of a wall the same turn keeps hitting: a new chat carrying this one, cut above the person's last words when
+    // nothing answered them (they reopen in its composer), else the whole of it.
+    override fun newChat() {
+        val to = agent ?: return
+        val last = transcript.view.adapter?.itemCount?.minus(1) ?: return
+        if (last < 0) return
+        Calls.send(Request.MessageActions(RequestMessageActionsInner(to, last.toUInt()))) { outcome ->
+            val actions = (outcome as? Outcome.MessageActions)?.content?.actions ?: return@send
+            fork(actions, ForkFiles.Now, actions.messageText.takeIf { !actions.whole })
+        }
+    }
+
+    private fun showChats() {
+        ChatsSheet(this, agent) { picked ->
+            if (picked != agent) {
+                startActivity(intent(this, picked))
+                // Switching, not stacking: back from the next chat is the board, as it is from this one.
+                finish()
+            }
+        }.show(AppState.snapshot.board.orEmpty())
+    }
+
+    private fun showSession() {
+        val to = agent ?: return
+        val known = facts
+        if (known != null) {
+            SessionSheet(this, to, ::refresh) { finish() }.show(known, defaults, transcript.live)
+            return
+        }
+        Calls.send(Request.SessionFacts(RequestSessionFactsInner(to))) { outcome ->
+            val read = (outcome as? Outcome.SessionFacts)?.content?.facts ?: return@send
+            facts = read
+            SessionSheet(this, to, ::refresh) { finish() }.show(read, defaults, transcript.live)
+        }
+    }
+
+    // Refresh: the newest page read again, and the session's facts and the sandbox's answers with it.
+    private fun refresh() {
+        val to = agent ?: return
+        Calls.send(Request.CloseConversation(RequestCloseConversationInner(to))) { open(to) }
+        defaults = null
+        askDefaults()
+        askFacts()
+        askAsks()
+    }
+
+    private fun failedSay(outcome: Outcome) {
+        if (outcome is Outcome.Failed) toast(outcome.content.message)
+    }
+
+    private fun toast(text: String) = Toast.makeText(this, text, Toast.LENGTH_LONG).show()
 
     // Two screens can show one agent (opened again from the board, or a notification): the core stops following it
     // only when the last one closes, so closing one cannot empty the other.
@@ -198,52 +528,42 @@ open class ConversationActivity : ComponentActivity(), CardActions {
         if (last) Calls.send(Request.CloseConversation(RequestCloseConversationInner(agent)))
     }
 
-    // The web's own screens for this agent: its Changes, in the shared WebView.
-    private fun showMenu(anchor: android.view.View) {
-        val to = agent ?: return
-        PopupMenu(this, anchor).apply {
-            val changes = getString(R.string.shared_changes)
-            menu.add(changes).setOnMenuItemClickListener {
-                WebActivity.open(screen(), WebActivity.onSandbox("/agents/${Uri.encode(to)}?view=changes", AppState.snapshot.open), changes)
-                true
-            }
-            show()
-        }
-    }
-
-    // This screen, named once: inside a menu listener `this` is the menu item.
-    private fun screen(): ConversationActivity = this
-
     override fun onResume() {
         super.onResume()
         Looks.refresh(this, madeIn)
     }
 
-    private fun bar(): LinearLayout {
-        val back = ui.iconButton(R.drawable.ic_back, getString(R.string.ui_action_back)) { finish() }
-        title = ui.barTitle("").apply {
-            layoutParams = LinearLayout.LayoutParams(0, LinearLayout.LayoutParams.WRAP_CONTENT, 1f).apply { marginStart = ui.dp(4) }
-        }
-        val more = ui.iconButton(R.drawable.ic_more, getString(R.string.browsers_browsers_more), ::showMenu)
-        return ui.row(back, title, more).apply {
-            setPadding(ui.dp(4), ui.dp(4), ui.dp(4), ui.dp(4))
-            padForBars(bottom = false)
-        }
-    }
-
     companion object {
         const val EXTRA_AGENT = "agent"
         const val EXTRA_COMPOSE = "compose"
+        private const val EXTRA_FORK_OF = "forkOf"
+        private const val EXTRA_FORK_KEEP = "forkKeep"
+        private const val EXTRA_FORK_FILES = "forkFiles"
         private const val AGENT = "agent"
         private const val DRAFT = "draft"
+        /** The least time between two asks for the waiting cards while rows change. */
+        private const val ASKS_EVERY = 300L
         // How many screens follow each agent; guarded by itself, since a screen opening on a cold start counts in on the
         // thread that started the core.
         private val following = HashMap<String, Int>()
 
-        fun intent(context: Context, agent: String?, compose: String? = null): Intent =
+        fun intent(context: Context, agent: String?, compose: String? = null, fork: ForkOf? = null): Intent =
             Intent(context, ConversationActivity::class.java).apply {
                 agent?.let { putExtra(EXTRA_AGENT, it) }
                 compose?.let { putExtra(EXTRA_COMPOSE, it) }
+                fork?.let { putExtras(Bundle().also { bundle -> forkOut(bundle, it) }) }
             }
+
+        private fun forkOut(into: Bundle, fork: ForkOf) {
+            into.putString(EXTRA_FORK_OF, fork.conversationId)
+            into.putLong(EXTRA_FORK_KEEP, fork.keep.toLong())
+            into.putString(EXTRA_FORK_FILES, fork.files.name)
+        }
+
+        private fun forkIn(from: Bundle?): ForkOf? {
+            val of = from?.getString(EXTRA_FORK_OF) ?: return null
+            val files = ForkFiles.entries.firstOrNull { it.name == from.getString(EXTRA_FORK_FILES) } ?: ForkFiles.Now
+            return ForkOf(of, from.getLong(EXTRA_FORK_KEEP).toUInt(), files)
+        }
     }
 }

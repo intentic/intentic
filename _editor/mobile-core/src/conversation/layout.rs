@@ -1,0 +1,341 @@
+//! What a row's drawing needs beyond the row itself, read off the rows around it as the web's transcript reads them: the
+//! turn it is in (a person's prompt to the next), whether its run is still streaming, the checklist snapshot before
+//! its own, the notices its turn's receipt counts, and the reports that arrived right after it. Worked out under the
+//! conversation's lock as a row is read, from the turn it sits in only, so a streamed frame costs one turn's scan.
+
+use crate::wire::transcript::{Role, TodoItem, TranscriptRow};
+use std::sync::atomic::{AtomicBool, AtomicI32, Ordering};
+
+/// The app's settings every row reads: "Always show steps", and the phone's offset from UTC for a row's clock.
+static STEPS: AtomicBool = AtomicBool::new(false);
+static CLOCK_OFFSET: AtomicI32 = AtomicI32::new(0);
+
+/// Sets what [`Context`] reads for every row; whether anything changed.
+pub fn settle(steps: bool, offset_minutes: i32) -> bool {
+    let steps_changed = STEPS.swap(steps, Ordering::Relaxed) != steps;
+    let clock_changed = CLOCK_OFFSET.swap(offset_minutes, Ordering::Relaxed) != offset_minutes;
+    steps_changed || clock_changed
+}
+
+/// A turn's receipt: how it went, and the notices it counts instead of drawing (noticeLayout.ts on the web).
+#[derive(Debug, Clone, Default, PartialEq)]
+pub struct Receipt {
+    /// The notices it stands for, oldest first: kept only while the receipt is open, which lists them.
+    pub notices: Vec<TranscriptRow>,
+    pub count: usize,
+    pub problems: usize,
+    pub warnings: usize,
+    /// Summed from the rows its runs ended in.
+    pub duration_ms: Option<f64>,
+    pub stopped: bool,
+    /// The latest notice saying where the work went.
+    pub land: Option<TranscriptRow>,
+    /// Its turn is still being written: the receipt says its count alone.
+    pub live: bool,
+}
+
+#[derive(Debug, Clone, Default)]
+pub struct Context {
+    /// The parts of the row a press turned from how they start (`row::PART_*`), one bit each.
+    pub open: u128,
+    /// The calls (and groups of calls) a press turned from how they start, by `steps::key`: by the call's id, so a call
+    /// keeps its state while the row's calls stream in around it.
+    pub keys: Vec<u64>,
+    /// The row is in the run still streaming.
+    pub live: bool,
+    /// Every run shows its steps rather than folding them under one line.
+    pub steps: bool,
+    pub clock_offset: i32,
+    /// Drawn elsewhere: counted on its turn's receipt, or in the group an earlier row draws.
+    pub hidden: bool,
+    /// For a checklist after the turn's first: the snapshot before it, which it is drawn against. Absent, it is drawn
+    /// in full.
+    pub previous: Option<Vec<TodoItem>>,
+    /// A checklist that moved nothing since the one before it: not drawn.
+    pub unmoved: bool,
+    /// The receipt this row carries at its foot.
+    pub receipt: Option<Receipt>,
+    /// The reports (or news) that arrived right after this one, which it draws as one block with its own.
+    pub group: Vec<TranscriptRow>,
+}
+
+impl Context {
+    pub fn is_open(&self, part: u32) -> bool {
+        part < 128 && self.open & (1u128 << part) != 0
+    }
+
+    /// Whether a press turned the call (or group) `key` from how it starts.
+    pub fn toggled(&self, key: u64) -> bool {
+        self.keys.contains(&key)
+    }
+}
+
+/// Another agent's words, a watch that fired, an answered need: something that arrived for the agent, drawn as what
+/// it is rather than as a prompt.
+pub fn is_arrival(row: &TranscriptRow) -> bool {
+    row.agent_words.is_some() || row.watch_wake.is_some()
+}
+
+fn is_report(row: &TranscriptRow) -> bool {
+    row.agent_words
+        .as_ref()
+        .is_some_and(|words| words.kind == "child")
+}
+
+fn is_news(row: &TranscriptRow) -> bool {
+    row.child_news.is_some()
+}
+
+/// Rows that share a block when they arrive back to back: reports with reports, news with news.
+fn family(row: &TranscriptRow) -> u8 {
+    if is_report(row) {
+        1
+    } else if is_news(row) {
+        2
+    } else {
+        0
+    }
+}
+
+/// A person's prompt (or one the app or sandbox composed for them): where a turn starts.
+pub fn starts_turn(row: &TranscriptRow) -> bool {
+    row.role == Role::User && !is_arrival(row) && row.need_wake.is_none() && !is_news(row)
+}
+
+/// The notice codes that report a failure: drawn in the column as what went wrong, never counted away on a receipt.
+pub const FAILURE_CODES: [&str; 11] = [
+    "retrying",
+    "retried",
+    "outageWaiting",
+    "renewing",
+    "renewalWithdrawn",
+    "reconnect",
+    "undelivered",
+    "stoppedPartway",
+    "kept",
+    "memoryHeld",
+    "failed",
+];
+
+/// The code of a sandbox notice, when it has one.
+pub fn notice_code(row: &TranscriptRow) -> Option<&str> {
+    row.notice_code.as_ref()?.get("code")?.as_str()
+}
+
+fn is_failure(row: &TranscriptRow) -> bool {
+    notice_code(row).is_some_and(|code| FAILURE_CODES.contains(&code))
+        || row
+            .agent_notice
+            .as_ref()
+            .is_some_and(|notice| notice.level == "error")
+}
+
+/// What happened to the turn's machinery (a switch, a rebase, a land): counted on the turn's receipt, not drawn where
+/// it stands. A notice another part draws whole (a need, a job, a hold), one that waits, offers a press, or reports a
+/// failure stays in the column.
+pub fn folds_into_receipt(row: &TranscriptRow) -> bool {
+    row.role == Role::Notice
+        && !row.text.trim().is_empty()
+        && row.need.is_none()
+        && row.background_job.is_none()
+        && row.notice_action.is_none()
+        && row.notice_wait.is_none()
+        && row.card().is_none()
+        && !is_arrival(row)
+        && !is_news(row)
+        && row.need_wake.is_none()
+        && !is_failure(row)
+        && notice_code(row) != Some("freshStart")
+}
+
+const LAND_CODES: [&str; 5] = [
+    "landed",
+    "landHeld",
+    "landConflict",
+    "intoParent",
+    "intoParentClash",
+];
+
+/// The row that carries a turn's receipt: its last row, where that is a folded notice or the agent's words; else the
+/// last folded notice. `None` for a turn with nothing folded.
+fn receipt_holder(rows: &[TranscriptRow], start: usize, end: usize) -> Option<usize> {
+    let last_folded = (start..end)
+        .rev()
+        .find(|&at| folds_into_receipt(&rows[at]))?;
+    let last = end.checked_sub(1)?;
+    let row = &rows[last];
+    let carries = row.role == Role::Assistant && row.card().is_none() && row.page.is_none();
+    Some(if carries { last } else { last_folded })
+}
+
+/// Where the turn holding row `index` starts and ends (exclusive).
+pub fn turn_of(rows: &[TranscriptRow], index: usize) -> (usize, usize) {
+    let start = (0..=index.min(rows.len().saturating_sub(1)))
+        .rev()
+        .find(|&at| starts_turn(&rows[at]))
+        .unwrap_or(0);
+    let end = (index + 1..rows.len())
+        .find(|&at| starts_turn(&rows[at]))
+        .unwrap_or(rows.len());
+    (start, end)
+}
+
+/// Row `index`'s context. `live_from` is the first row of the run still streaming, if one is.
+pub fn context(
+    rows: &[TranscriptRow],
+    index: usize,
+    open: u128,
+    keys: &[u64],
+    live_from: Option<usize>,
+) -> Context {
+    let mut context = Context {
+        open,
+        keys: keys.to_vec(),
+        live: live_from.is_some_and(|from| index >= from),
+        steps: STEPS.load(Ordering::Relaxed),
+        clock_offset: CLOCK_OFFSET.load(Ordering::Relaxed),
+        ..Context::default()
+    };
+    let Some(row) = rows.get(index) else {
+        return context;
+    };
+    let (start, end) = turn_of(rows, index);
+    // A report or news right after another of its family is drawn in that one's block.
+    let family = family(row);
+    if family != 0 {
+        if index > start && self::family(&rows[index - 1]) == family {
+            context.hidden = true;
+            return context;
+        }
+        context.group = rows[index + 1..end]
+            .iter()
+            .take_while(|next| self::family(next) == family)
+            .cloned()
+            .collect();
+    }
+    if row.todos.as_ref().is_some_and(|todos| !todos.is_empty()) {
+        checklist(rows, index, start, end, &mut context);
+    }
+    let holder = receipt_holder(rows, start, end);
+    if folds_into_receipt(row) && holder != Some(index) {
+        context.hidden = true;
+        return context;
+    }
+    if holder == Some(index) {
+        context.receipt = Some(receipt(rows, start, end, &context, live_from));
+    }
+    context
+}
+
+fn snapshots(
+    rows: &[TranscriptRow],
+    from: usize,
+    to: usize,
+) -> impl Iterator<Item = (usize, &Vec<TodoItem>)> {
+    (from..to).filter_map(move |at| {
+        let row = &rows[at];
+        let todos = row.todos.as_ref().filter(|todos| !todos.is_empty())?;
+        (row.role == Role::Assistant).then_some((at, todos))
+    })
+}
+
+/// Whether a snapshot moved anything since `before` (transcript.ts `changedNothing`).
+fn moved(before: &[TodoItem], after: &[TodoItem]) -> bool {
+    !super::checklist::changed_nothing(&super::checklist::delta(before, after))
+}
+
+/// The turn's first snapshot draws in full, and so does its last that moved anything; the rest draw what moved since
+/// the one before (transcript.ts `viewsOfTurn`).
+fn checklist(
+    rows: &[TranscriptRow],
+    index: usize,
+    start: usize,
+    end: usize,
+    context: &mut Context,
+) {
+    let mut previous: Option<&Vec<TodoItem>> = None;
+    let mut latest = None;
+    let mut before_this = None;
+    let mut unmoved = false;
+    for (at, todos) in snapshots(rows, start, end) {
+        let moves = previous.is_none_or(|before| moved(before, todos));
+        if at == index {
+            before_this = previous;
+            unmoved = !moves;
+        }
+        if moves {
+            latest = Some(at);
+        }
+        previous = Some(todos);
+    }
+    if latest == Some(index) {
+        return;
+    }
+    context.unmoved = unmoved;
+    context.previous = before_this.cloned();
+}
+
+fn receipt(
+    rows: &[TranscriptRow],
+    start: usize,
+    end: usize,
+    context: &Context,
+    live_from: Option<usize>,
+) -> Receipt {
+    let open = context.is_open(super::row::PART_RECEIPT);
+    let mut receipt = Receipt {
+        live: live_from.is_some_and(|from| end > from),
+        ..Receipt::default()
+    };
+    let mut duration = None::<f64>;
+    for row in &rows[start..end] {
+        if let Some(ms) = row.usage.as_ref().and_then(|usage| usage.duration_ms)
+            && row.role == Role::Assistant
+        {
+            *duration.get_or_insert(0.0) += ms;
+        }
+        if !folds_into_receipt(row) {
+            continue;
+        }
+        receipt.count += 1;
+        if row
+            .agent_notice
+            .as_ref()
+            .is_some_and(|notice| notice.level != "info")
+        {
+            receipt.warnings += 1;
+        }
+        let code = notice_code(row);
+        if code == Some("stopped") {
+            receipt.stopped = true;
+        }
+        if code.is_some_and(|code| LAND_CODES.contains(&code)) {
+            receipt.land = Some(row.clone());
+        }
+        if open {
+            receipt.notices.push(row.clone());
+        }
+    }
+    receipt.duration_ms = duration;
+    receipt
+}
+
+/// The rows whose drawing reads row `index`'s turn and so may change when a row of it does: its checklists, its
+/// receipt's notices, its last two rows (the one that carries the receipt, and the one that did before a row came),
+/// and its reports and news.
+pub fn dependents(rows: &[TranscriptRow], index: usize) -> Vec<usize> {
+    if rows.is_empty() {
+        return Vec::new();
+    }
+    let (start, end) = turn_of(rows, index.min(rows.len() - 1));
+    (start..end)
+        .filter(|&at| {
+            let row = &rows[at];
+            at != index
+                && (at + 2 >= end
+                    || folds_into_receipt(row)
+                    || family(row) != 0
+                    || row.todos.as_ref().is_some_and(|todos| !todos.is_empty()))
+        })
+        .collect()
+}

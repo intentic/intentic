@@ -1,16 +1,32 @@
 package dev.intentic.app.conversation
 
+import android.content.ActivityNotFoundException
 import android.content.Context
+import android.content.Intent
+import android.graphics.Rect
+import android.net.Uri
 import android.os.Handler
 import android.os.Looper
+import android.util.Log
 import android.view.Choreographer
+import android.view.View
 import android.view.ViewTreeObserver
+import androidx.browser.customtabs.CustomTabsIntent
 import androidx.recyclerview.widget.LinearLayoutManager
 import androidx.recyclerview.widget.RecyclerView
+import dev.intentic.app.core.Calls
 import dev.intentic.app.core.Core
+import dev.intentic.app.core.CoreStart
 import dev.intentic.app.core.EventRowsInner
+import dev.intentic.app.core.Request
+import dev.intentic.app.core.RequestFoldInner
+import dev.intentic.app.core.RequestRowSettingsInner
 import dev.intentic.app.core.RowChange
+import dev.intentic.app.core.Spans
+import dev.intentic.app.state.AppState
 import dev.intentic.app.ui.Ui
+import dev.intentic.app.web.WebActivity
+import java.util.TimeZone
 
 /**
  * The conversation's list: a RecyclerView whose count and notifications follow Event.Rows exactly, over the layouts a
@@ -29,7 +45,7 @@ class TranscriptList(
 ) {
     private val main = Handler(Looper.getMainLooper())
     private val counter = RowCount()
-    private val rows = TranscriptAdapter({ rowsFor() }, look, ui, actions)
+    private val rows = TranscriptAdapter({ rowsFor() }, look, ui, actions, ::pressed, ::keep)
     private val side = 2 * look.dp(TranscriptAdapter.SIDE)
     // Made now, at the screen's width, so the core's first rows can be laid out before the list is (early).
     @Volatile private var cache: RowCache? = RowCache(CoreRows(agent.orEmpty()), look, context.resources.displayMetrics.widthPixels - side)
@@ -47,7 +63,7 @@ class TranscriptList(
         private set
 
     val view: RecyclerView = RecyclerView(context).apply {
-        layoutManager = LinearLayoutManager(context).apply { stackFromEnd = true }
+        layoutManager = Rows(context).apply { stackFromEnd = true }
         adapter = rows
         itemAnimator = null
         setItemViewCacheSize(VIEW_CACHE)
@@ -58,6 +74,87 @@ class TranscriptList(
 
     init {
         whenDrawn()
+        // Before the conversation is asked for (the screen asks once the core is up, after this), so its first rows
+        // come in the reader's language, steps setting and time zone.
+        CoreStart.then { settle(context) }
+    }
+
+    /** What the core's rows read from this app: the language its strings are in, "Always show steps", the time zone. */
+    private fun settle(context: Context) {
+        val locale = context.resources.configuration.locales[0].toLanguageTag()
+        val steps = context.getSharedPreferences(PREFS, Context.MODE_PRIVATE).getBoolean(SHOW_STEPS, false)
+        val offset = TimeZone.getDefault().getOffset(System.currentTimeMillis()) / 60_000
+        Calls.send(Request.RowSettings(RequestRowSettingsInner(locale = locale, showSteps = steps, utcOffsetMinutes = offset)))
+    }
+
+    // A tap on a row's press (RowView): a part opened or folded, a link followed, or every run's steps shown.
+    private fun pressed(index: Int, action: Int, value: Int) {
+        val agent = agent ?: return
+        when (action) {
+            Spans.ACT_FOLD -> {
+                // The row opens downwards, as on the web: its top stays where the finger found it (see [hold]).
+                view.layoutManager?.findViewByPosition(index)?.let { holding = index to it.top }
+                Calls.send(Request.Fold(RequestFoldInner(agent = agent, index = index.toUInt(), part = value.toUInt())))
+            }
+            Spans.ACT_TARGET -> Core.rowTarget(agent, index, value)?.let(::go)
+            Spans.ACT_STEPS -> {
+                view.context.getSharedPreferences(PREFS, Context.MODE_PRIVATE).edit().putBoolean(SHOW_STEPS, value == 1).apply()
+                settle(view.context)
+            }
+        }
+    }
+
+    /**
+     * Where a row's target goes: another conversation here, a file in the web's Workspace (at its line), and any other
+     * address in a Custom Tab, or the app that takes its scheme.
+     */
+    private fun go(target: String) {
+        val context = view.context
+        when {
+            target.startsWith(AGENT) -> context.startActivity(ConversationActivity.intent(context, target.removePrefix(AGENT)))
+            target.startsWith(FILE) -> {
+                val reference = target.removePrefix(FILE)
+                val line = LINE.find(reference)
+                val path = if (line == null) reference else reference.substring(0, line.range.first)
+                val address = "/workspace/" + path.trimStart('/').split('/').joinToString("/") { Uri.encode(it) }
+                WebActivity.open(context, WebActivity.onSandbox(address, AppState.snapshot.open) + (line?.let { "#L${it.groupValues[1]}" } ?: ""))
+            }
+            else -> try {
+                val address = Uri.parse(target)
+                if (address.scheme == "http" || address.scheme == "https") {
+                    CustomTabsIntent.Builder().setShowTitle(true).build().launchUrl(context, address)
+                } else {
+                    context.startActivity(Intent(Intent.ACTION_VIEW, address).addCategory(Intent.CATEGORY_BROWSABLE))
+                }
+            } catch (error: ActivityNotFoundException) {
+                Log.w(TAG, "nothing opens ${Uri.parse(target).scheme} links")
+            }
+        }
+    }
+
+    // The row a press opened or folded, and where its top was: kept there when its new height is first drawn.
+    private var holding: Pair<Int, Int>? = null
+
+    // A row swapped for its selectable stand-in, or back: the list lays out from its end, so a stand-in of another
+    // height (a code block wraps in it) would move every row above it; its top is kept instead.
+    private fun keep(index: Int) {
+        val top = view.layoutManager?.findViewByPosition(index)?.top ?: return
+        holding = index to top
+        hold()
+    }
+
+    private fun hold() {
+        val (index, top) = holding ?: return
+        holding = null
+        view.viewTreeObserver.addOnPreDrawListener(object : ViewTreeObserver.OnPreDrawListener {
+            override fun onPreDraw(): Boolean {
+                view.viewTreeObserver.removeOnPreDrawListener(this)
+                val moved = (view.layoutManager?.findViewByPosition(index)?.top ?: return true) - top
+                if (moved == 0) return true
+                view.scrollBy(0, moved)
+                return false
+            }
+        })
     }
 
     /**
@@ -82,6 +179,7 @@ class TranscriptList(
                 framing = true
                 Choreographer.getInstance().postFrameCallback(frame)
             }
+            hold()
             return
         }
         settle()
@@ -113,6 +211,7 @@ class TranscriptList(
         // A row growing at the bottom needs no scroll: the list lays out from its end, so the rest move up. A new row
         // below the last one does.
         if (pinned && counter.count > 0) view.scrollToPosition(counter.count - 1)
+        hold()
         main.post(::askOlder)
     }
 
@@ -181,7 +280,28 @@ class TranscriptList(
         })
     }
 
+    /**
+     * The list's layout, which leaves its place alone for the row a long press made selectable: that row takes focus,
+     * and a list scrolls a focused child's whole height on screen, which for a tall row was a jump of hundreds of
+     * pixels under the finger (the native inventory's long-press jump).
+     */
+    private class Rows(context: Context) : LinearLayoutManager(context) {
+        override fun onRequestChildFocus(parent: RecyclerView, state: RecyclerView.State, child: View, focused: View?): Boolean =
+            child is SelectableRow || super.onRequestChildFocus(parent, state, child, focused)
+
+        override fun requestChildRectangleOnScreen(parent: RecyclerView, child: View, rect: Rect, immediate: Boolean, focusedChildVisible: Boolean): Boolean =
+            if (child is SelectableRow) false else super.requestChildRectangleOnScreen(parent, child, rect, immediate, focusedChildVisible)
+    }
+
     private companion object {
+        const val TAG = "Transcript"
+        const val PREFS = "transcript"
+        /** "Always show steps": the web's account-wide `ui-chat-show-tool-calls`, kept by this app per install for now. */
+        const val SHOW_STEPS = "show_steps"
+        const val AGENT = "agent:"
+        const val FILE = "file:"
+        /** A file reference's line, as `path:12` or `path:12:3`. */
+        val LINE = Regex(""":(\d+)(?::\d+)?$""")
         /** Rows laid out before the first frame: more than a phone's screen of them. */
         const val FIRST_SCREEN = 16
         const val VIEW_CACHE = 12

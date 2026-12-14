@@ -97,6 +97,16 @@ for (const path of files) {
         }
     }
 }
+// The Android app draws the web's own messages, copied by key into its strings.xml (`strings.keys`, read by its
+// scripts/strings.mjs, which refuses a key no catalog holds): each key it lists is asked for, even one the web itself
+// never calls, as a native control with no web twin may be.
+const ANDROID_KEYS = "_editor/android-app/strings.keys";
+for (const line of readFileSync(join(root, ANDROID_KEYS), "utf8").split("\n")) {
+    const key = line.trim();
+    if (key !== "" && !key.startsWith("#")) {
+        asked.add(key);
+    }
+}
 const askedDynamically = (key) => askedPrefixes.some((prefix) => prefix !== "" && key.startsWith(prefix));
 
 // Dead messages: a catalog carrying a key nobody asks for is a translation somebody will pay for twice. Only measured

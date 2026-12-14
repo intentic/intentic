@@ -1,0 +1,619 @@
+use super::*;
+use crate::conversation::layout;
+use crate::render::words::in_locale;
+use crate::render::{
+    ACT_STEPS, SPAN_DIFF, SPAN_END, SPAN_ICON, SPAN_LINK, SPAN_OUTPUT, SPAN_TONE, TONE_DANGER,
+    TONE_SUCCESS,
+};
+
+fn row(json: serde_json::Value) -> TranscriptRow {
+    serde_json::from_value(json).unwrap()
+}
+
+/// The text with each glyph's placeholder as a diamond, so a line reads the way it is drawn.
+fn shown(rendered: &Rendered) -> String {
+    rendered.text.replace('\u{FFFC}', "◇")
+}
+
+/// Row `index` drawn among `rows`, with `open` pressed open.
+fn drawn(rows: &[TranscriptRow], index: usize, open: u128) -> (i32, Rendered) {
+    let context = layout::context(rows, index, open, &[], None);
+    render(&rows[index], &context)
+}
+
+fn alone(row: TranscriptRow) -> (i32, Rendered) {
+    drawn(&[row], 0, 0)
+}
+
+fn spans_of(rendered: &Rendered, kind: i32) -> Vec<(String, i32)> {
+    let units: Vec<u16> = rendered.text.encode_utf16().collect();
+    rendered
+        .spans
+        .chunks(4)
+        .filter(|quad| quad[2] == kind)
+        .map(|quad| {
+            (
+                String::from_utf16_lossy(&units[quad[0] as usize..quad[1] as usize])
+                    .replace('\u{FFFC}', "◇"),
+                quad[3],
+            )
+        })
+        .collect()
+}
+
+fn texts_of(rendered: &Rendered, kind: i32) -> Vec<String> {
+    spans_of(rendered, kind)
+        .into_iter()
+        .map(|(text, _)| text)
+        .collect()
+}
+
+/// The presses of a row, as (what they cover, action, value).
+fn presses(rendered: &Rendered) -> Vec<(String, i32, i32)> {
+    spans_of(rendered, SPAN_PRESS)
+        .into_iter()
+        .map(|(text, arg)| (text, arg >> 16, arg & 0xFFFF))
+        .collect()
+}
+
+fn tool(json: serde_json::Value) -> serde_json::Value {
+    let mut base =
+        serde_json::json!({"id": "t", "name": "Read", "category": "read", "status": "completed"});
+    for (key, value) in json.as_object().unwrap() {
+        base[key] = value.clone();
+    }
+    base
+}
+
+#[test]
+fn draws_a_prompt_with_its_files_its_time_and_a_fold_past_a_screenful() {
+    let long = (1..=20)
+        .map(|n| format!("line {n}"))
+        .collect::<Vec<_>>()
+        .join("\n");
+    let prompt = row(serde_json::json!({
+        "role": "user", "text": long, "sentAt": 1_760_870_700_000_i64,
+        "attachments": ["uploads/shot.png", "uploads/notes.txt"],
+    }));
+    let (kind, rendered) = alone(prompt.clone());
+    assert_eq!(kind, KIND_USER);
+    let text = shown(&rendered);
+    assert!(
+        text.starts_with("◇ shot.png\n◇ notes.txt\nline 1\n"),
+        "{text}"
+    );
+    assert!(
+        text.contains("line 12 ◇") && !text.contains("line 13"),
+        "cut at twelve lines: {text}"
+    );
+    // 1760870700000 ms is 10:45 UTC.
+    assert!(text.ends_with("\n10:45"), "{text}");
+    assert_eq!(
+        rendered.targets,
+        ["file:uploads/shot.png", "file:uploads/notes.txt"]
+    );
+    assert!(presses(&rendered).contains(&("◇".into(), ACT_FOLD, PART_PROMPT as i32)));
+    let opened = drawn(&[prompt], 0, 1 << PART_PROMPT).1;
+    assert!(shown(&opened).contains("line 20 ◇"));
+}
+
+#[test]
+fn folds_thinking_and_steps_under_one_line_that_opens_to_each_call() {
+    let answer = row(serde_json::json!({
+        "role": "assistant", "text": "Done.",
+        "thinking": "First idea.\n\nNow checking the schema",
+        "tools": [
+            tool(serde_json::json!({"id": "a", "name": "Grep", "category": "search", "target": "softDelete",
+                "content": [{"type": "text", "text": "a.ts:3:x\nb.ts:9:y\nc.ts:1:z"}]})),
+            tool(serde_json::json!({"id": "b", "name": "Bash", "category": "execute", "status": "failed",
+                "target": "pnpm test", "exitCode": 2, "content": [{"type": "text", "text": "1 failed"}]})),
+        ],
+    }));
+    let (kind, rendered) = alone(answer.clone());
+    assert_eq!(kind, KIND_ASSISTANT);
+    assert_eq!(
+        shown(&rendered),
+        "◇ Show thinking and 2 steps · 1 failed\n\nDone."
+    );
+    assert_eq!(
+        presses(&rendered),
+        [(
+            "◇ Show thinking and 2 steps · 1 failed".into(),
+            ACT_FOLD,
+            PART_STEPS as i32
+        )]
+    );
+    let opened = drawn(&[answer], 0, 1 << PART_STEPS).1;
+    let text = shown(&opened);
+    assert!(
+        text.starts_with("◇ 2 steps · 1 failed\nFirst idea.\n\nNow checking the schema\n"),
+        "{text}"
+    );
+    assert!(text.contains("◇ ◇ Grep  softDelete\t3 matches\n"), "{text}");
+    // A failed command opens by itself, to its command and what it printed.
+    assert!(
+        text.contains("◇ ◇ pnpm test\texit 2\n$ pnpm test\n\n1 failed\n"),
+        "{text}"
+    );
+    assert!(text.contains("Always show steps"), "{text}");
+    assert_eq!(texts_of(&opened, SPAN_END), ["3 matches", "exit 2"]);
+    assert_eq!(texts_of(&opened, SPAN_OUTPUT), ["$ pnpm test\n\n1 failed"]);
+    assert!(
+        presses(&opened)
+            .iter()
+            .any(|(text, action, value)| text == "Always show steps"
+                && *action == ACT_STEPS
+                && *value == 1)
+    );
+    // The grep's row presses open (its part after the band's), the failed one too.
+    assert!(
+        presses(&opened)
+            .iter()
+            .any(|(_, action, value)| *action == ACT_FOLD && *value == PART_TOOLS as i32)
+    );
+}
+
+#[test]
+fn shows_every_step_when_always_show_is_on() {
+    let answer = row(serde_json::json!({
+        "role": "assistant", "text": "",
+        "tools": [tool(serde_json::json!({"target": "a.ts", "content": [{"type": "text", "text": "one\ntwo"}]}))],
+    }));
+    let context = layout::Context {
+        steps: true,
+        ..layout::Context::default()
+    };
+    let rendered = render(&answer, &context).1;
+    assert_eq!(shown(&rendered), "◇ ◇ Read  a.ts\t2 lines\n◇ Fold steps");
+}
+
+#[test]
+fn groups_a_run_of_one_call_on_one_target() {
+    let reads: Vec<serde_json::Value> = ["r1", "r2", "r3"]
+        .iter()
+        .map(|id| tool(serde_json::json!({"id": id, "target": "a.ts"})))
+        .collect();
+    let answer = row(serde_json::json!({"role": "assistant", "text": "", "tools": reads}));
+    let opened = drawn(std::slice::from_ref(&answer), 0, 1 << PART_STEPS).1;
+    let text = shown(&opened);
+    assert!(text.contains("◇ ◇ Read  a.ts\t×3\n"), "{text}");
+    assert!(
+        !text.contains("◇ ◇ Read  a.ts\n"),
+        "its members stay folded: {text}"
+    );
+    // Pressed open (a call is opened by its id, which the press's number names), its members show under it.
+    let key = steps::key_at(answer.tools.as_deref().unwrap(), 0).unwrap();
+    let context = layout::Context {
+        open: 1 << PART_STEPS,
+        keys: vec![key],
+        ..layout::Context::default()
+    };
+    let text = shown(&render(&answer, &context).1);
+    assert_eq!(text.matches("Read  a.ts").count(), 4, "{text}");
+}
+
+#[test]
+fn opens_an_edit_to_its_diff() {
+    let answer = row(serde_json::json!({
+        "role": "assistant", "text": "",
+        "tools": [tool(serde_json::json!({"name": "Edit", "category": "edit", "target": "a.ts",
+            "locations": [{"path": "src/a.ts", "line": 3}],
+            "content": [{"type": "diff", "path": "a.ts", "oldText": "keep\nold\nkeep2", "newText": "keep\nnew\nkeep2"}]}))],
+    }));
+    let key = steps::key_at(answer.tools.as_deref().unwrap(), 0).unwrap();
+    let context = layout::Context {
+        open: 1 << PART_STEPS,
+        keys: vec![key],
+        ..layout::Context::default()
+    };
+    let rendered = render(&answer, &context).1;
+    let text = shown(&rendered);
+    assert!(text.contains("◇ ◇ Edit  a.ts\t+1 −1\n"), "{text}");
+    assert_eq!(texts_of(&rendered, SPAN_DIFF), ["- old", "+ new"]);
+    assert!(rendered.targets.contains(&"file:src/a.ts:3".to_owned()));
+}
+
+#[test]
+fn draws_a_subagents_call_with_the_door_to_its_chat() {
+    let answer = row(serde_json::json!({
+        "role": "assistant", "text": "",
+        "tools": [tool(serde_json::json!({"name": "mcp__subagents__spawn", "category": "other",
+            "subagent": {"id": "cnv_child", "kind": "spawned", "status": "completed", "description": "Fix the tests"}}))],
+    }));
+    let text = shown(&drawn(std::slice::from_ref(&answer), 0, 1 << PART_STEPS).1);
+    assert!(
+        text.contains("◇ Subagent  Fix the tests  ◇ Open chat\n"),
+        "{text}"
+    );
+    let rendered = drawn(&[answer], 0, 1 << PART_STEPS).1;
+    assert!(rendered.targets.contains(&"agent:cnv_child".to_owned()));
+}
+
+fn checklist(statuses: &[&str]) -> TranscriptRow {
+    let todos: Vec<serde_json::Value> = statuses
+        .iter()
+        .enumerate()
+        .map(|(n, status)| serde_json::json!({"content": format!("Task {n}"), "status": status, "activeForm": format!("Doing {n}")}))
+        .collect();
+    row(serde_json::json!({"role": "assistant", "text": "", "todos": todos}))
+}
+
+#[test]
+fn draws_a_turns_checklist_in_full_first_and_last_and_what_moved_between() {
+    let rows = vec![
+        row(serde_json::json!({"role": "user", "text": "go"})),
+        checklist(&["in_progress", "pending", "pending"]),
+        checklist(&["completed", "in_progress", "pending"]),
+        checklist(&["completed", "in_progress", "pending"]),
+        checklist(&["completed", "completed", "in_progress"]),
+    ];
+    assert_eq!(shown(&drawn(&rows, 1, 0).1), "◇ Task 0\n◇ Task 1\n◇ Task 2");
+    let middle = drawn(&rows, 2, 0).1;
+    assert_eq!(shown(&middle), "◇ Task 0 ◇ ◇ Task 1\t0→1 of 3");
+    assert_eq!(
+        spans_of(&middle, SPAN_ICON)
+            .into_iter()
+            .map(|(_, arg)| (arg & 0xFF, arg >> 8))
+            .collect::<Vec<_>>(),
+        [
+            (glyph::CHECK_CIRCLE, TONE_SUCCESS),
+            (glyph::ARROW_RIGHT, TONE_SUBTLE),
+            (glyph::CIRCLE_FILL, crate::render::TONE_LINK)
+        ]
+    );
+    // Opened, the line shows the list as it stood.
+    assert!(
+        shown(&drawn(&rows, 2, 1 << PART_CHECKLIST).1).ends_with("\n◇ Task 0\n◇ Task 1\n◇ Task 2")
+    );
+    // A snapshot that moved nothing draws no checklist.
+    assert_eq!(shown(&drawn(&rows, 3, 0).1), "");
+    // The last one that moved draws in full again.
+    assert_eq!(shown(&drawn(&rows, 4, 0).1), "◇ Task 0\n◇ Task 1\n◇ Task 2");
+}
+
+fn notice(code: serde_json::Value, text: &str) -> TranscriptRow {
+    row(serde_json::json!({"role": "notice", "text": text, "noticeCode": code}))
+}
+
+#[test]
+fn counts_a_turns_machinery_on_its_receipt() {
+    let rows = vec![
+        row(serde_json::json!({"role": "user", "text": "go"})),
+        notice(
+            serde_json::json!({"code": "compacted"}),
+            "Context compacted to free up space.",
+        ),
+        row(
+            serde_json::json!({"role": "assistant", "text": "Done.", "usage": {"durationMs": 728_000}}),
+        ),
+        notice(
+            serde_json::json!({"code": "landed"}),
+            "Landed in your workspace.",
+        ),
+    ];
+    assert_eq!(drawn(&rows, 1, 0).0, KIND_HIDDEN);
+    // The turn's last row is the land notice: it carries the receipt, with nothing of its own.
+    let (kind, receipt) = drawn(&rows, 3, 0);
+    assert_eq!(kind, KIND_NOTICE);
+    assert_eq!(shown(&receipt), "◇ Done in 12m 8s · Landed\t2 events ◇");
+    let opened = shown(&drawn(&rows, 3, 1 << PART_RECEIPT).1);
+    assert!(
+        opened.ends_with("\n◇ Context compacted to free up space.\n◇ Landed in your workspace."),
+        "{opened}"
+    );
+    // The answer keeps its words alone.
+    assert_eq!(shown(&drawn(&rows, 2, 0).1), "Done.");
+}
+
+#[test]
+fn says_a_notice_in_the_readers_language_from_its_code() {
+    let compacted = notice(
+        serde_json::json!({"code": "compacted"}),
+        "Context compacted to free up space.",
+    );
+    let conflict = notice(
+        serde_json::json!({"code": "landConflict", "params": {"files": 5, "repos": "web"}}),
+        "5 files couldn't land in web: resolve in the agent's review.",
+    );
+    let unknown = notice(
+        serde_json::json!({"code": "somethingNew"}),
+        "Something new happened.",
+    );
+    // Each alone in its turn with an action, so it is drawn in the column rather than counted.
+    let alone_in_column = |row: TranscriptRow| {
+        let context = layout::Context::default();
+        shown(&render(&row, &context).1)
+    };
+    assert_eq!(
+        alone_in_column(compacted.clone()),
+        "◇ Context compacted to free up space."
+    );
+    in_locale("pl", || {
+        let polish = alone_in_column(conflict.clone());
+        assert!(polish.contains("5 plików"), "{polish}");
+        assert_ne!(
+            alone_in_column(compacted.clone()),
+            "◇ Context compacted to free up space."
+        );
+        assert_eq!(
+            alone_in_column(unknown.clone()),
+            "◇ Something new happened."
+        );
+    });
+}
+
+fn report(from: &str, title: &str, failed: bool, said: &str) -> TranscriptRow {
+    let sent = format!(
+        "Report from a subagent you started: `{from}` (\"{title}\") {}.\nVerification: failing — the last check it ran did not pass.\n\n{said}\n\nIts changes are in its own worktree.",
+        if failed { "failed" } else { "finished" }
+    );
+    row(serde_json::json!({
+        "role": "user", "text": sent, "openedAt": 1_760_870_700_000_i64,
+        "agentWords": {"kind": "child", "from": from, "title": title, "failed": failed, "machine": "omen", "sent": sent},
+    }))
+}
+
+#[test]
+fn draws_a_report_as_one_line_that_opens_to_its_words() {
+    let rows = vec![report(
+        "cnv_a",
+        "Lighter pnpm dev",
+        false,
+        "Cut the dev script.\n\nMore.",
+    )];
+    let (kind, rendered) = drawn(&rows, 0, 0);
+    assert_eq!(kind, KIND_BOX);
+    assert_eq!(
+        shown(&rendered),
+        "◇ Subagent report  Lighter pnpm dev\tCheck failing  10:45 ◇"
+    );
+    let opened = drawn(&rows, 0, 1 << PART_ARRIVAL).1;
+    let text = shown(&opened);
+    assert!(
+        text.contains("\nCut the dev script.\n\nMore.\nCheck failing  omen  Open its chat ◇"),
+        "{text}"
+    );
+    assert_eq!(opened.targets, ["agent:cnv_a"]);
+}
+
+#[test]
+fn draws_reports_that_arrived_back_to_back_as_one_block() {
+    let rows = vec![
+        row(serde_json::json!({"role": "user", "text": "go"})),
+        report("cnv_a", "Slice: one", false, "Did one."),
+        report("cnv_b", "Slice: two", true, "Broke two."),
+    ];
+    assert_eq!(drawn(&rows, 2, 0).0, KIND_HIDDEN);
+    let (kind, block) = drawn(&rows, 1, 0);
+    assert_eq!(kind, KIND_BOX);
+    let text = shown(&block);
+    assert!(
+        text.starts_with("◇ Subagent reports  Slice  1 finished  1 failed\t10:45\n"),
+        "{text}"
+    );
+    assert!(
+        text.contains("\n◇ one  Did one.\t10:45 ◇\n◇ two  Broke two.\t10:45 ◇"),
+        "{text}"
+    );
+    let opened = shown(&drawn(&rows, 1, 1 << (PART_MEMBERS + 1)).1);
+    assert!(opened.contains("◇ two\t10:45 ◇\nBroke two.\n"), "{opened}");
+}
+
+#[test]
+fn draws_news_of_a_subagent_and_a_watch_that_fired() {
+    let news = row(serde_json::json!({
+        "role": "user", "text": "", "openedAt": 1_760_870_700_000_i64,
+        "childNews": {"kind": "movedHere", "from": "cnv_pnpm", "title": "Lighter pnpm dev", "runner": "omen",
+            "cause": "Preparing the runner's workspace failed: disk full. Retry later.", "sent": "It moved."},
+    }));
+    let (kind, rendered) = alone(news);
+    assert_eq!(kind, KIND_BOX);
+    assert_eq!(
+        shown(&rendered),
+        "◇ Lighter pnpm dev ◇\t10:45\nMoved here from omen: disk full."
+    );
+    let watch = row(serde_json::json!({
+        "role": "user", "text": "", "openedAt": 1_760_870_700_000_i64,
+        "watchWake": {"outcome": "met", "note": "CI passes", "elapsed": "43m", "sent": "Checked: passing"},
+    }));
+    let rows = vec![watch];
+    assert_eq!(
+        shown(&drawn(&rows, 0, 0).1),
+        "◇ Watch  CI passes  fired\t10:45 ◇"
+    );
+    assert_eq!(
+        texts_of(&drawn(&rows, 0, 1 << PART_ARRIVAL).1, SPAN_OUTPUT),
+        ["Checked: passing"]
+    );
+}
+
+#[test]
+fn names_an_errand_and_an_answered_need_in_one_line() {
+    let errand =
+        row(serde_json::json!({"role": "user", "text": "Fix CI: tests", "errand": "ci-fix"}));
+    let (kind, rendered) = alone(errand);
+    assert_eq!(kind, KIND_NOTICE);
+    assert_eq!(
+        shown(&rendered),
+        "◇ ↳ Fixing a failed CI run · Sent by the sandbox, from a failed CI run ◇"
+    );
+    let unknown =
+        row(serde_json::json!({"role": "user", "text": "Hello", "errand": "future-kind"}));
+    assert_eq!(alone(unknown).0, KIND_USER);
+    let need = row(serde_json::json!({"role": "user", "text": "",
+        "needWake": {"outcome": "declined", "title": "GitHub token", "id": "n1", "sent": "…"}}));
+    let (kind, rendered) = alone(need);
+    assert_eq!(kind, KIND_NOTICE);
+    assert_eq!(shown(&rendered), "◇ GitHub token  declined");
+    assert_eq!(
+        spans_of(&rendered, SPAN_TONE).last().unwrap().1,
+        TONE_DANGER
+    );
+}
+
+#[test]
+fn says_how_a_settled_card_ended_in_its_own_word() {
+    let plan = row(serde_json::json!({"role": "assistant", "text": "",
+        "plan": {"requestId": "p", "status": "approved", "text": "# Soft deletes\n\n1. Add the column"}}));
+    let (kind, rendered) = alone(plan);
+    assert_eq!(kind, KIND_CARD);
+    assert_eq!(
+        shown(&rendered),
+        "◇ Soft deletes\tApproved\n\n1. Add the column"
+    );
+    assert_eq!(texts_of(&rendered, SPAN_TITLE), ["Soft deletes"]);
+    let permission = row(serde_json::json!({"role": "assistant", "text": "",
+        "permission": {"requestId": "q", "status": "always", "toolName": "Bash", "displayName": "run a command"}}));
+    assert_eq!(
+        shown(&alone(permission).1),
+        "◇ run a command\tAlways allowed"
+    );
+    let question = row(serde_json::json!({"role": "assistant", "text": "",
+        "question": {"requestId": "q1", "status": "pending", "questions": [{"question": "Which **one**?",
+            "options": [{"label": "A"}, {"label": "B", "description": "the other"}]}]}}));
+    assert_eq!(
+        shown(&alone(question).1),
+        "◇ Which **one**?\n\n◇ A\n◇ B — the other"
+    );
+}
+
+#[test]
+fn gives_a_question_cards_buttons_their_options() {
+    let card = card_row(&row(serde_json::json!({
+        "role": "assistant",
+        "text": "",
+        "question": {"requestId": "q1", "status": "pending", "questions": [
+            {"question": "Which?", "header": "Pick", "multiSelect": false, "options": [{"label": "A"}, {"label": "B", "description": "the other"}]},
+        ]},
+    })))
+    .unwrap();
+    assert_eq!(card.kind, CardRowKind::Question);
+    assert!(card.pending);
+    assert_eq!(
+        card.questions[0].options[1].description.as_deref(),
+        Some("the other")
+    );
+}
+
+#[test]
+fn links_go_where_the_rows_targets_say() {
+    let answer = row(serde_json::json!({"role": "assistant",
+        "text": "See [the docs](https://example.com/docs) or https://example.com/a."}));
+    let rendered = alone(answer).1;
+    assert_eq!(
+        texts_of(&rendered, SPAN_LINK),
+        ["the docs", "https://example.com/a"]
+    );
+    assert_eq!(
+        rendered.targets,
+        ["https://example.com/docs", "https://example.com/a"]
+    );
+    assert_eq!(
+        presses(&rendered),
+        [
+            ("the docs".into(), ACT_TARGET, 0),
+            ("https://example.com/a".into(), ACT_TARGET, 1)
+        ]
+    );
+    assert_eq!(target(&rendered, 1), Some("https://example.com/a"));
+}
+
+#[test]
+fn ends_an_answer_on_its_job_review_and_documents() {
+    let answer = row(serde_json::json!({
+        "role": "assistant", "text": "Wrote it.",
+        "tools": [tool(serde_json::json!({"name": "Write", "category": "edit", "target": "report.pdf",
+            "locations": [{"path": "out/report.pdf"}]}))],
+        "backgroundJob": {"id": "j", "label": "dev server", "command": "pnpm dev", "startedAt": 1_760_870_700_000_i64},
+        "review": {"id": "r", "source": "claude", "findings": [{"file": "src/a.ts", "line": 4, "summary": "Off by one", "priority": 1}]},
+    }));
+    let text = shown(&alone(answer).1);
+    assert!(
+        text.contains("◇ Code review\t1 finding\n◇ P1 Off by one\na.ts:4"),
+        "{text}"
+    );
+    assert!(
+        text.contains("◇ dev server\nBackground job · started 10:45 ◇"),
+        "{text}"
+    );
+    assert!(text.ends_with("◇ report.pdf  PDF"), "{text}");
+}
+
+#[test]
+fn draws_a_page_by_its_title() {
+    let page = row(
+        serde_json::json!({"role": "assistant", "text": "", "page": {"id": "pg1", "title": "Dashboard"}}),
+    );
+    let (kind, rendered) = alone(page.clone());
+    assert_eq!(kind, KIND_PAGE);
+    assert_eq!(rendered.text, "Dashboard");
+    assert_eq!(page_id(&page).as_deref(), Some("pg1"));
+}
+
+/// A row as the golden file holds it: its text with each glyph named, then where its presses go.
+fn golden(kind: i32, rendered: &Rendered) -> String {
+    let icons: Vec<(usize, i32)> = rendered
+        .spans
+        .chunks(4)
+        .filter(|quad| quad[2] == SPAN_ICON)
+        .map(|quad| (quad[0] as usize, quad[3] & 0xFF))
+        .collect();
+    let mut text = String::new();
+    let mut unit = 0;
+    for c in rendered.text.chars() {
+        if c == '\u{FFFC}' {
+            let name = icons
+                .iter()
+                .find(|(at, _)| *at == unit)
+                .and_then(|(_, id)| glyph::name(*id))
+                .unwrap_or("?");
+            text.push_str(&format!("[{name}]"));
+        } else {
+            text.push(c);
+        }
+        unit += c.len_utf16();
+    }
+    let kind = [
+        "user",
+        "assistant",
+        "notice",
+        "card",
+        "page",
+        "box",
+        "hidden",
+    ][kind as usize];
+    let mut said = format!("{kind}\n{text}\n");
+    if !rendered.targets.is_empty() {
+        said.push_str(&format!("→ {}\n", rendered.targets.join(" · ")));
+    }
+    said
+}
+
+/// The specimen transcript (`fixtures/specimen.json`, which the bench's PreviewConversation draws too) drawn row by row,
+/// shut and with every part opened, against `fixtures/specimen.golden`. `GOLDEN=write cargo test` writes it anew.
+#[test]
+fn draws_the_specimen_as_its_golden_file_says() {
+    let rows: Vec<TranscriptRow> =
+        serde_json::from_str(include_str!("../../../fixtures/specimen.json")).unwrap();
+    let mut drawing = String::new();
+    for index in 0..rows.len() {
+        let (kind, shut) = drawn(&rows, index, 0);
+        let (opened_kind, opened) = drawn(&rows, index, u128::MAX);
+        drawing.push_str(&format!("── {index} · {}", golden(kind, &shut)));
+        if opened != shut {
+            drawing.push_str(&format!(
+                "── {index} opened · {}",
+                golden(opened_kind, &opened)
+            ));
+        }
+    }
+    let path = concat!(env!("CARGO_MANIFEST_DIR"), "/fixtures/specimen.golden");
+    if std::env::var("GOLDEN").as_deref() == Ok("write") {
+        std::fs::write(path, &drawing).unwrap();
+    }
+    let golden = std::fs::read_to_string(path).unwrap_or_default();
+    assert!(
+        golden == drawing,
+        "the specimen draws differently from {path}; GOLDEN=write cargo test writes it"
+    );
+}

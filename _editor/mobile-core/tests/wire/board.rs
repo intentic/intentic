@@ -71,6 +71,10 @@ fn board() {
     let running = card("running");
     assert!(!running.unread() && running.status == AgentStatus::Running);
     assert!(!card("a spent allowance").unread() && card("a child that stopped").unread());
+    let marked = card("a marked child");
+    assert_eq!(marked.auto_approve, Some(agents::AutoApprove::Inherited));
+    assert_eq!(marked.checklist.as_ref().unwrap().doing, Some(1.0));
+    assert!(marked.unfinished.as_ref().unwrap().at.is_some() && marked.failure_own == Some(true));
     let lists = samples.checked::<AgentsList>("AgentsListSchema");
     assert_eq!(lists[0].1.held.len(), 1);
     samples.finish();
@@ -112,4 +116,72 @@ fn the_check_reaches_nested_rows() {
     let mut renamed = tool;
     renamed["exit_code"] = serde_json::json!(1);
     assert!(!is_valid("AttachFrameSchema", &head(renamed)));
+}
+
+/// Area 1 (board & navigation): acting on agents by id, as a card's menu and a conversation's both do.
+#[test]
+fn acting_on_agents() {
+    use intentic_mobile::wire::act::{
+        self, AgentAutoApprove, AgentIds, AgentLand, AgentReact, AgentRename, AgentSearchResult,
+        AgentStopFamily, AgentStopWatching, AgentsArchived, AgentsMoved, AutoApproved,
+        FamilyStopped, LandResult, StopAnswer,
+    };
+    let mut samples = Samples::load("board-acts.json");
+    samples.checked::<AgentIds>("AgentIdsSchema");
+    let archived = samples.checked::<AgentsArchived>("AgentsArchivedSchema");
+    assert!(
+        archived
+            .iter()
+            .any(|(_, answer)| answer.moved.is_empty() && !answer.failed.is_empty())
+    );
+    let restored = samples.checked::<AgentsMoved>("AgentsMovedSchema");
+    assert_eq!(restored[0].1.moved.len(), 1);
+    samples.checked::<AgentRename>("AgentRenameSchema");
+    samples.checked::<AgentLand>("AgentLandSchema");
+    let lands = samples.checked::<LandResult>("LandResultSchema");
+    let refused = lands.iter().find(|(_, land)| !land.landed).unwrap();
+    assert_eq!(
+        refused.1.conflicts.as_ref().unwrap()[0].paths[0].path,
+        "src/app.ts"
+    );
+    samples.checked::<AgentReact>("AgentReactSchema");
+    samples.checked::<AgentAutoApprove>("AgentAutoApproveSchema");
+    let marked = samples.decoded::<AutoApproved>("AutoApproved");
+    assert_eq!(
+        marked[0].1.agents[0].auto_approve,
+        Some(agents::AutoApprove::Own)
+    );
+    samples.checked::<AgentStopFamily>("AgentStopFamilySchema");
+    samples.checked::<FamilyStopped>("AgentFamilyStoppedSchema");
+    samples.checked::<AgentStopWatching>("AgentStopWatchingSchema");
+    let stops = samples.checked::<StopAnswer>("AgentStopAnswerSchema");
+    assert!(
+        stops
+            .iter()
+            .any(|(_, stop)| !stop.stopped && stop.stop_reason.is_some())
+    );
+    let found = samples.checked::<AgentSearchResult>("AgentSearchResultSchema");
+    assert_eq!(
+        found[0].1.matches[0].snippet.as_ref().unwrap().speaker,
+        "user"
+    );
+    samples.finish();
+    for route in [
+        act::ARCHIVE,
+        act::UNARCHIVE,
+        act::RENAME,
+        act::LAND,
+        act::REACT,
+        act::AUTO_APPROVE,
+        act::STOP_FAMILY,
+        act::STOP_WATCHING,
+        act::SEARCH,
+        act::ARCHIVED,
+    ] {
+        assert_daemon_route(route);
+    }
+    assert_eq!(
+        act::search_query("ui ", true),
+        "?query=ui%20&caseSensitive=true"
+    );
 }

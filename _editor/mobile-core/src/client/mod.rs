@@ -4,14 +4,17 @@
 
 mod act;
 mod board;
+mod chrome;
+mod composer;
 mod conversations;
 mod google;
 mod link;
 mod listed;
 mod passkey;
+mod pickers;
 mod push;
 
-use crate::bridge::{Config, Event, Outcome, Request, SandboxRow, SessionState};
+use crate::bridge::{Config, Event, Outcome, Placement, Request, SandboxRow, SessionState};
 use crate::conversation::Conversation;
 use crate::net::Auth;
 use crate::net::Http;
@@ -52,6 +55,45 @@ fn failed(error: SessionError) -> Outcome {
     Outcome::Failed {
         message: error.to_string(),
         code,
+    }
+}
+
+/// One sandbox as the switcher draws it: its tier, where it runs (the web's `placement.ts`, from what the platform
+/// lists), whether it is someone else's, and whether its machine sleeps.
+fn sandbox_row(sandbox: &SandboxSummary) -> SandboxRow {
+    let tier = sandbox.tier();
+    let owner = tier == crate::wire::session::MemberTier::Owner;
+    let hosted_state = sandbox
+        .hosted
+        .as_ref()
+        .and_then(|hosted| hosted.state.clone());
+    // Location, not ownership: a colleague's hosted sandbox is in Intentic's cloud, and the Shared pill says whose.
+    let (placement, placement_detail) = match &sandbox.hosted {
+        Some(hosted) => (
+            Placement::Cloud,
+            Some(hosted.region.clone()).filter(|region| !region.is_empty()),
+        ),
+        None if !owner => (Placement::Shared, None),
+        None => (
+            Placement::Own,
+            sandbox
+                .daemon_url
+                .as_deref()
+                .and_then(|url| reqwest::Url::parse(url).ok())
+                .and_then(|url| url.host_str().map(str::to_owned)),
+        ),
+    };
+    SandboxRow {
+        id: sandbox.id.clone(),
+        name: sandbox.name.clone(),
+        role: tier.as_str().to_owned(),
+        asleep: hosted_state.as_deref() == Some("asleep"),
+        placement,
+        placement_detail,
+        shared: !owner,
+        hosted_state,
+        // Never checked in, on a row of the reader's own (`unfinishedSandboxes`): its setup was left unfinished.
+        unfinished: owner && sandbox.last_seen_at.is_none(),
     }
 }
 
@@ -376,17 +418,77 @@ impl Client {
                 agent,
                 text,
                 attachments,
+                fork_of,
+                options,
             } => {
                 return self
-                    .send(agent, text, attachments)
+                    .send(agent, text, attachments, options, fork_of)
                     .await
                     .unwrap_or_else(failed);
             }
-            Request::Steer { agent, text } => {
-                return self.steer(agent, text).await.unwrap_or_else(failed);
+            Request::Steer {
+                agent,
+                text,
+                attachments,
+                mentions,
+            } => {
+                return self
+                    .steer(agent, text, attachments, mentions)
+                    .await
+                    .unwrap_or_else(failed);
             }
+            // Area 3, the composer: its pickers' reads (pickers.rs), an attachment and the drafts (composer.rs).
+            Request::Models => return self.models().await.unwrap_or_else(failed),
+            Request::Runners => return self.runners().await.unwrap_or_else(failed),
+            Request::Roles => return self.roles().await.unwrap_or_else(failed),
+            Request::Branches => return self.branches().await.unwrap_or_else(failed),
+            Request::FindFiles { query } => {
+                return self.find_files(&query).await.unwrap_or_else(failed);
+            }
+            Request::Commands { provider } => {
+                return self.commands(provider).await.unwrap_or_else(failed);
+            }
+            Request::Upload { file, name } => {
+                return self.upload(&file, &name).await.unwrap_or_else(failed);
+            }
+            Request::KeepDraft { agent, text } => {
+                self.keep_draft(agent.as_deref(), &text).await;
+                Ok(())
+            }
+            Request::Draft { agent } => return self.draft(agent.as_deref()).await,
+            Request::Seal => return self.seal().await.unwrap_or_else(failed),
             Request::Stop { agent } => return self.stop(agent).await.unwrap_or_else(failed),
             Request::Answer { answer } => return self.answer(answer).await.unwrap_or_else(failed),
+            // Area 1 (board & navigation).
+            Request::Archive { agents } => {
+                return self.archive(agents).await.unwrap_or_else(failed);
+            }
+            Request::Restore { agents } => {
+                return self.restore(agents).await.unwrap_or_else(failed);
+            }
+            Request::Rename { agent, title } => {
+                return self.rename(agent, title).await.unwrap_or_else(failed);
+            }
+            Request::Land { agent } => return self.land(agent).await.unwrap_or_else(failed),
+            Request::React { agent, emoji, on } => {
+                return self.react(agent, emoji, on).await.unwrap_or_else(failed);
+            }
+            Request::AutoApprove { agents, on } => {
+                return self.auto_approve(agents, on).await.unwrap_or_else(failed);
+            }
+            Request::StopFamily { agent } => {
+                return self.stop_family(agent).await.unwrap_or_else(failed);
+            }
+            Request::StopWatching { agent } => {
+                return self.stop_watching(agent).await.unwrap_or_else(failed);
+            }
+            Request::SearchAgents { query, match_case } => {
+                return self
+                    .search_agents(query, match_case)
+                    .await
+                    .unwrap_or_else(failed);
+            }
+            Request::ArchivedAgents => return self.archived_agents().await.unwrap_or_else(failed),
             Request::RegisterPush { token } => self.register_push(token).await,
             Request::PasskeyOptions { sandbox, register } => {
                 return self
@@ -410,6 +512,56 @@ impl Client {
             }
             Request::Visible { visible } => {
                 self.visible(visible).await;
+                Ok(())
+            }
+            // Area 4 (conversation chrome): chrome.rs.
+            Request::SessionFacts { .. }
+            | Request::SessionDefaults
+            | Request::SetAutoLand { .. }
+            | Request::SetProceed { .. }
+            | Request::Notify { .. }
+            | Request::Discard { .. }
+            | Request::StopJob { .. }
+            | Request::Continue { .. }
+            | Request::Asks { .. }
+            | Request::MessageActions { .. }
+            | Request::Rewind { .. }
+            | Request::FixtureAsks { .. } => return self.chrome(request).await,
+            Request::Fold { agent, index, part } => {
+                conversations::fold(self, &agent, index as usize, part);
+                Ok(())
+            }
+            Request::RowSettings {
+                locale,
+                show_steps,
+                utc_offset_minutes,
+            } => {
+                conversations::settle(self, &locale, show_steps, utc_offset_minutes);
+                Ok(())
+            }
+            Request::OpenSpecimen { agent, json } => {
+                let Ok(rows) =
+                    serde_json::from_str::<Vec<crate::wire::transcript::TranscriptRow>>(&json)
+                else {
+                    return Outcome::Failed {
+                        message: "the specimen does not read".into(),
+                        code: None,
+                    };
+                };
+                self.close_conversation(&agent);
+                let held = Arc::new(Mutex::new(Conversation::default()));
+                conversations::specimen(self, &agent, &held, rows);
+                let (runs, _) = tokio::sync::watch::channel(None);
+                if let Ok(mut open) = self.conversations.lock() {
+                    open.insert(
+                        agent,
+                        conversations::Open {
+                            rows: held,
+                            task: tokio::spawn(async {}),
+                            runs,
+                        },
+                    );
+                }
                 Ok(())
             }
             Request::OpenFixture {
@@ -586,20 +738,7 @@ impl Client {
     }
 
     fn say_sandboxes(&self, state: &State) {
-        let sandboxes = state
-            .sandboxes
-            .iter()
-            .map(|sandbox| SandboxRow {
-                id: sandbox.id.clone(),
-                name: sandbox.name.clone(),
-                role: sandbox.tier().as_str().to_owned(),
-                asleep: sandbox
-                    .hosted
-                    .as_ref()
-                    .and_then(|hosted| hosted.state.as_deref())
-                    .is_some_and(|hosted| hosted == "asleep"),
-            })
-            .collect();
+        let sandboxes = state.sandboxes.iter().map(sandbox_row).collect();
         self.emit(Event::Sandboxes {
             sandboxes,
             open: state.open.clone(),
@@ -607,10 +746,21 @@ impl Client {
     }
 
     fn say_board(&self, sandbox: &str, agents: &[AgentSummary]) {
+        let me: Option<String> = self.stored(|store| store.get(EMAIL));
         self.emit(Event::Board {
             sandbox: sandbox.to_owned(),
-            cards: board::cards(agents),
+            cards: board::cards(agents, me.as_deref()),
         });
+    }
+
+    /// Changes `sandbox`'s kept board by a write's own answer and says it, ahead of the roster the daemon publishes.
+    fn board_patched(&self, sandbox: &str, patch: impl FnOnce(&mut Vec<AgentSummary>)) {
+        let mut agents: Vec<AgentSummary> = self
+            .stored(|store| store.get_json(&board_key(sandbox)))
+            .unwrap_or_default();
+        patch(&mut agents);
+        self.stored(|store| store.put_json(&board_key(sandbox), &agents));
+        self.say_board(sandbox, &agents);
     }
 
     /// Keeps `agents` as `sandbox`'s board and says it.

@@ -59,6 +59,17 @@
             android:exported="false"
             android:configChanges="orientation|screenSize|screenLayout|smallestScreenSize|keyboardHidden"
             android:windowSoftInputMode="adjustResize" />
+        <!-- Area 3, the composer: the camera writes the photo it takes for an attachment into the app's cache through
+             this provider, the one place another app may write for it. -->
+        <provider
+            android:name="androidx.core.content.FileProvider"
+            android:authorities="${applicationId}.files"
+            android:exported="false"
+            android:grantUriPermissions="true">
+            <meta-data
+                android:name="android.support.FILE_PROVIDER_PATHS"
+                android:resource="@xml/composer_files" />
+        </provider>
         <service
             android:name=".push.NotifyService"
             android:exported="false">

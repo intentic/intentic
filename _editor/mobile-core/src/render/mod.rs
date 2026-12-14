@@ -9,6 +9,10 @@ use syntect::easy::HighlightLines;
 use syntect::highlighting::{Theme, ThemeSet};
 use syntect::parsing::SyntaxSet;
 
+#[rustfmt::skip]
+pub mod catalog;
+pub mod words;
+
 // The span kinds. The app's `Spans.kt` holds the same numbers; change both together.
 pub const SPAN_BOLD: i32 = 1;
 pub const SPAN_ITALIC: i32 = 2;
@@ -35,6 +39,52 @@ pub const SPAN_TODO: i32 = 13;
 pub const SPAN_MUTED: i32 = 14;
 /// A card's title line.
 pub const SPAN_TITLE: i32 = 15;
+/// A range a tap acts on; `arg` is `press(action, value)`: an `ACT_*` and what it acts on.
+pub const SPAN_PRESS: i32 = 16;
+/// One of the web's glyphs, drawn over the one placeholder character it covers; `arg` is `glyph | tone << 8`.
+pub const SPAN_ICON: i32 = 17;
+/// Text in one of the theme's inks; `arg` is a `TONE_*`.
+pub const SPAN_TONE: i32 = 18;
+/// Text at `arg` percent of the row's size: the web's meta tier.
+pub const SPAN_SIZE: i32 = 19;
+/// The code face, with no background: a path, a command.
+pub const SPAN_MONO: i32 = 20;
+/// The lines it covers start `arg` dp in: what a row's opened material hangs from.
+pub const SPAN_INDENT: i32 = 21;
+/// A tool's output: monospace on the theme's inset, scrolled sideways rather than wrapped, like a code block.
+pub const SPAN_OUTPUT: i32 = 22;
+/// A line of a diff; `arg` is 1 added, 2 removed.
+pub const SPAN_DIFF: i32 = 23;
+/// Text pushed to the far edge of its line, after the tab the row put before it: a tool's "3 matches".
+pub const SPAN_END: i32 = 24;
+
+// What a press does (`SPAN_PRESS`'s action). The app's `Spans.kt` holds the same numbers.
+/// Opens or folds part `value` of the row (`Request::Fold`).
+pub const ACT_FOLD: i32 = 1;
+/// Goes where the row's target `value` says (`Core.rowTarget`): a web address, `file:<path>`, `agent:<id>`.
+pub const ACT_TARGET: i32 = 2;
+/// Shows every run's steps (`value` 1), or folds them all again (0): the app's own setting, sent as `RowSettings`.
+pub const ACT_STEPS: i32 = 3;
+
+/// A press span's `arg`.
+pub const fn press(action: i32, value: i32) -> i32 {
+    (action << 16) | (value & 0xFFFF)
+}
+
+// The theme's inks (`SPAN_TONE`, and an icon's colour).
+pub const TONE_CONTENT: i32 = 0;
+pub const TONE_MUTED: i32 = 1;
+pub const TONE_SUBTLE: i32 = 2;
+pub const TONE_ACCENT: i32 = 3;
+pub const TONE_LINK: i32 = 4;
+pub const TONE_DANGER: i32 = 5;
+pub const TONE_SUCCESS: i32 = 6;
+pub const TONE_WARNING: i32 = 7;
+
+/// The web's meta tier (`text-2xs` under a `text-sm` answer): a tool line, a notice, a checklist.
+pub const META: i32 = 87;
+/// What an icon stands on: U+FFFC, which a text view draws nothing for unless a span replaces it.
+pub const GLYPH_PLACE: &str = "\u{FFFC}";
 
 const INLINE_CODE_BACKGROUND: i32 = 0x33_80_80_80_u32 as i32;
 
@@ -42,6 +92,8 @@ const INLINE_CODE_BACKGROUND: i32 = 0x33_80_80_80_u32 as i32;
 pub struct Rendered {
     pub text: String,
     pub spans: Vec<i32>,
+    /// Where the row's `ACT_TARGET` presses go, by index: empty, and unallocated, for a row with none.
+    pub targets: Vec<String>,
 }
 
 struct Highlighting {
@@ -87,6 +139,7 @@ pub struct Builder {
     utf16: usize,
     spans: Vec<i32>,
     open: Vec<(i32, usize, i32)>,
+    targets: Vec<String>,
 }
 
 impl Builder {
@@ -105,6 +158,109 @@ impl Builder {
         Rendered {
             text: self.text,
             spans: self.spans,
+            targets: self.targets,
+        }
+    }
+
+    /// Whether nothing has been written yet.
+    pub fn is_empty(&self) -> bool {
+        self.text.is_empty()
+    }
+
+    /// `piece` under one span.
+    pub fn styled(&mut self, piece: &str, kind: i32, arg: i32) {
+        let start = self.utf16;
+        self.push(piece);
+        self.span(start, self.utf16, kind, arg);
+    }
+
+    /// `piece` in a tone.
+    pub fn toned(&mut self, piece: &str, tone: i32) {
+        self.styled(piece, SPAN_TONE, tone);
+    }
+
+    /// Glyph `glyph` in `tone`, and a space after it.
+    pub fn icon(&mut self, glyph: i32, tone: i32) {
+        self.styled(GLYPH_PLACE, SPAN_ICON, glyph | (tone << 8));
+        self.push(" ");
+    }
+
+    /// A target an `ACT_TARGET` press goes to, by the index the press names.
+    pub fn target(&mut self, target: String) -> i32 {
+        self.targets.push(target);
+        (self.targets.len() - 1) as i32
+    }
+
+    /// `piece` (assembled apart, as a card's body is to measure it first) after what is here, its lines hung `indent` dp
+    /// in, its links and presses still naming its own targets.
+    pub fn append(&mut self, piece: Rendered, indent: i32) {
+        let base = self.utf16 as i32;
+        let targets = self.targets.len() as i32;
+        let start = self.utf16;
+        self.push(&piece.text);
+        for quad in piece.spans.chunks(4) {
+            let arg = match quad[2] {
+                SPAN_LINK => quad[3] + targets,
+                SPAN_PRESS if quad[3] >> 16 == ACT_TARGET => {
+                    press(ACT_TARGET, (quad[3] & 0xFFFF) + targets)
+                }
+                _ => quad[3],
+            };
+            self.spans
+                .extend_from_slice(&[quad[0] + base, quad[1] + base, quad[2], arg]);
+        }
+        self.targets.extend(piece.targets);
+        if indent > 0 {
+            self.span(start, self.utf16, SPAN_INDENT, indent);
+        }
+    }
+
+    /// Ends the line, unless the text already ends one (or is empty).
+    pub fn line(&mut self) {
+        if !self.text.is_empty() && !self.text.ends_with('\n') {
+            self.push("\n");
+        }
+    }
+
+    /// Takes back the space an icon put after itself where nothing follows it.
+    pub fn trim_space(&mut self) {
+        if self.text.ends_with(' ') {
+            self.text.pop();
+            self.utf16 -= 1;
+            let end = self.utf16 as i32;
+            for quad in self.spans.chunks_mut(4) {
+                quad[1] = quad[1].min(end);
+            }
+        }
+    }
+
+    /// Takes back a tab the row put before a far-edge phrase it then had none for.
+    pub fn trim_tab(&mut self) {
+        if self.text.ends_with('\t') {
+            self.text.pop();
+            self.utf16 -= 1;
+        }
+    }
+
+    /// Takes back the line ends the text finishes on, ending every span at the text's new end.
+    pub fn trim_newlines(&mut self) {
+        let before = self.utf16;
+        while self.text.ends_with('\n') {
+            self.text.pop();
+            self.utf16 -= 1;
+        }
+        if self.utf16 < before {
+            let end = self.utf16 as i32;
+            for quad in self.spans.chunks_mut(4) {
+                quad[1] = quad[1].min(end);
+            }
+            if self.spans.chunks(4).any(|quad| quad[1] <= quad[0]) {
+                let mut kept = Vec::with_capacity(self.spans.len());
+                for quad in self.spans.chunks(4).filter(|quad| quad[1] > quad[0]) {
+                    kept.extend_from_slice(quad);
+                }
+                self.spans = kept;
+            }
         }
     }
 
@@ -143,6 +299,29 @@ impl Builder {
             }
             self.push("\n");
         }
+    }
+}
+
+impl Builder {
+    /// `text`, with each bare web address in it a link, as the web's markdown makes one.
+    pub fn linkified(&mut self, text: &str) {
+        let mut rest = text;
+        while let Some(at) = rest.find("https://").or_else(|| rest.find("http://")) {
+            self.push(&rest[..at]);
+            let tail = &rest[at..];
+            let end = tail
+                .find(|c: char| c.is_whitespace() || matches!(c, '<' | '>' | '"' | '`'))
+                .unwrap_or(tail.len());
+            // Punctuation that ends a sentence ends the address too.
+            let address = tail[..end].trim_end_matches(['.', ',', ';', ':', '!', '?', ')', '\'']);
+            let target = self.target(address.to_owned());
+            let start = self.utf16;
+            self.push(address);
+            self.span(start, self.utf16, SPAN_LINK, target);
+            self.span(start, self.utf16, SPAN_PRESS, press(ACT_TARGET, target));
+            rest = &tail[address.len()..];
+        }
+        self.push(rest);
     }
 }
 
@@ -340,16 +519,28 @@ impl Builder {
                 Event::End(TagEnd::Strong) => builder.close(SPAN_BOLD),
                 Event::Start(Tag::Strikethrough) => builder.open(SPAN_STRIKE, 0),
                 Event::End(TagEnd::Strikethrough) => builder.close(SPAN_STRIKE),
-                Event::Start(Tag::Link { .. }) => builder.open(SPAN_LINK, 0),
-                Event::End(TagEnd::Link) => builder.close(SPAN_LINK),
+                Event::Start(Tag::Link { dest_url, .. }) => {
+                    let target = builder.target(dest_url.into_string());
+                    builder.open(SPAN_LINK, target);
+                    builder.open(SPAN_PRESS, press(ACT_TARGET, target));
+                }
+                Event::End(TagEnd::Link) => {
+                    builder.close(SPAN_PRESS);
+                    builder.close(SPAN_LINK);
+                }
                 Event::Code(text) => {
                     let start = builder.utf16;
                     builder.push(&text);
                     builder.span(start, builder.utf16, SPAN_CODE, INLINE_CODE_BACKGROUND);
                 }
-                Event::Text(text) | Event::Html(text) | Event::InlineHtml(text) => {
-                    builder.push(&text)
+                Event::Text(text) => {
+                    if builder.open.iter().any(|(kind, _, _)| *kind == SPAN_LINK) {
+                        builder.push(&text);
+                    } else {
+                        builder.linkified(&text);
+                    }
                 }
+                Event::Html(text) | Event::InlineHtml(text) => builder.push(&text),
                 Event::SoftBreak => builder.push(" "),
                 Event::HardBreak => builder.push("\n"),
                 Event::Rule => {
