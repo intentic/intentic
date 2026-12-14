@@ -47,6 +47,8 @@ pub use disk::DiskArgs;
 pub use disk::Level as DiskLevel;
 pub use moves::CopyArgs;
 pub use record::EngineRecord;
+#[cfg(windows)]
+pub use wsl::skip_welcome as skip_wsl_welcome;
 
 /// The WSL distro our engine runs in, one per Windows account.
 pub const DISTRO: &str = "intentic-engine";

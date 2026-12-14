@@ -701,6 +701,8 @@ fn import_distro(distro: &str) -> Result<(), String> {
     }
     let tarball = tarball.to_string_lossy();
     let store = store.to_string_lossy();
+    // Registering this account's first distro would open WSL's welcome window (wsl.rs `skip_welcome`).
+    wsl::skip_welcome();
     let (code, _, stderr) = wsl::run_wsl(
         &["--import", distro, &store, &tarball, "--version", "2"],
         Duration::from_secs(600),

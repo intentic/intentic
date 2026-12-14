@@ -60,6 +60,34 @@ pub fn distro_installed(name: &str) -> bool {
         .unwrap_or(false)
 }
 
+/// Where WSL keeps, per Windows account, that its "Welcome to Windows Subsystem for Linux" window has been shown.
+const WELCOME_SHOWN_KEY: &str = r"HKCU\Software\Microsoft\Windows\CurrentVersion\Lxss";
+
+/// Mark WSL's welcome window as already shown, so registering a distro does not open it. WSL's service opens
+/// `wslsettings.exe` with its tour when an account registers its first distro and `OOBEComplete` is not set under
+/// [`WELCOME_SHOWN_KEY`] (`_LaunchOOBEIfNeeded` in microsoft/WSL's LxssUserSession.cpp, 2.4 and newer). On a PC whose
+/// WSL this setup turned on, the first distro is ours (or Docker Desktop's), imported after the restart, so the window
+/// greeted the person at their first sign-in for a WSL they never asked for. Not elevated: the value is this
+/// account's, and an elevated `reg` under another administrator would write that account's instead. Best effort: the
+/// worst a failure costs is the window.
+pub fn skip_welcome() {
+    let _ = crate::docker::run_bounded(
+        "reg",
+        &[
+            "add",
+            WELCOME_SHOWN_KEY,
+            "/v",
+            "OOBEComplete",
+            "/t",
+            "REG_DWORD",
+            "/d",
+            "1",
+            "/f",
+        ],
+        Duration::from_secs(15),
+    );
+}
+
 /// `wsl.exe <args>`, bounded. wsl.exe's own messages (a distro that will not start, a service error) come as UTF-16LE,
 /// whose NULs are dropped here so they read as text. A call the WSL service timed out on never reached the distro, and
 /// is made once more (measured on rog, 2026-10-10: one `--exec` of several in a row answered

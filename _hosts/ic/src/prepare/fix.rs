@@ -733,6 +733,8 @@ fn keep_first_start_in_tray() {
 #[cfg(windows)]
 pub fn start_docker_desktop(facts: &Facts) -> Fixed {
     keep_first_start_in_tray();
+    // Its first start registers its own WSL distro, which would open WSL's welcome window (engine/wsl.rs).
+    crate::engine::skip_wsl_welcome();
     let output = shell::run(&start_docker_desktop_script(&facts.docker_desktop_path));
     if output.ok {
         return Ok(Done::Now);
