@@ -242,4 +242,6 @@
 // 2.70.0 (2026-12-14) records the manifest wording for POST /agent, model pins that can name a provider account, and
 // the `secrets` reason for scratch files left out of backups. The manifest and the agent, automations, Git and roles
 // schema digests move.
-export const extensionApiVersion = "2.70.0";
+// 2.71.0 (2026-12-14) adds optional `extension` to `AgentSummarySchema` in `@intentic/sandbox-contract/schemas/agents`.
+// It identifies the workspace extension that opened a conversation and the job it named, if any.
+export const extensionApiVersion = "2.71.0";
