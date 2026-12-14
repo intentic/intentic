@@ -116,10 +116,12 @@ jobs:
       # distinct tests that failed on main failed in exactly one run, which is a busy box rather than broken code.
       - id: graph
         # The verdict is the next step's, which fails the job on any failure it cannot clear.
+        # Test slots limit suite workers. Limit concurrent Turbo tasks too, since builds and typechecks share the host
+        # with other jobs. Omen's memory guard killed verify-core at 14.4 GiB while platform E2E was also running.
         continue-on-error: true
         run: |
           echo "CACHE_RUN_STARTED=$(date +%s%3N)" >> "$GITHUB_ENV"
-          pnpm turbo run typecheck build test $FILTERS --continue=dependencies-successful --summarize --cache-workers=4
+          pnpm turbo run typecheck build test $FILTERS --concurrency=2 --continue=dependencies-successful --summarize --cache-workers=4
         if: ${{ !cancelled() && steps.declarations.outcome == 'success' }}
         env:
           FILTERS: ${{ inputs.filters }}
