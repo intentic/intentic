@@ -376,7 +376,7 @@ onBeforeUnmount(() => {
         <!-- Soft at rest (the bar's quiet ink, regular weight), full ink under the pointer or open: the transcript is what
              the column is for, and its name only has to be findable. The chevron, shown on hover, says it opens a list;
              `pl-5` matches it and the right padding, so the words, not the button, sit on the bar's middle. With the
-             sandbox's logo before the words, the logo and its gap take that same 20px (2 + 14 + 4), and they stay there. The logo
+             sandbox's logo before the words, the logo sits 6px in, the hover wash's own inset on the right, so the wash never hugs it. The logo
              is not nudged: Public Sans puts its capitals' middle on the line box's middle (measured, same pixel row), so
              centring alone is level with the title; a 2px lift had put it above the words. -->
         <button
@@ -384,7 +384,7 @@ onBeforeUnmount(() => {
             type="button"
             data-chat-switcher
             class="chat-tab group flex h-7 min-w-0 items-center gap-1 rounded-md pr-1.5"
-            :class="[openSandbox || onThisComputer ? `pl-0.5` : `pl-5`, { 'chat-tab-on': listOpen }]"
+            :class="[openSandbox || onThisComputer ? `pl-1.5` : `pl-5`, { 'chat-tab-on': listOpen }]"
             :aria-expanded="listOpen"
             aria-haspopup="dialog"
             :aria-label="t(`chat.chatTabs.switchChatOpen`, { count: conversations.length })"
