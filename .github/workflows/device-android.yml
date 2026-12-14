@@ -61,7 +61,7 @@ jobs:
       # AGP's whole tree from Maven Central off the shared hosted-runner addresses Central rate-limits: release 1.398.1's
       # build died in 20s on "Received status code 429 from server: Too Many Requests" for every artifact (run
       # 42126994319). Keyed on everything that names a dependency or the Gradle version; a partial hit after a bump
-      # still holds most of the tree. The release job restores the same key.
+      # still holds most of the tree. The release job can restore this cache as a fallback.
       - uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
         with:
           path: |
@@ -95,14 +95,18 @@ jobs:
         with:
           distribution: temurin
           java-version: "17"
-      # The build job's cache (its comment says why): Maven Central answered this job 429 for every artifact (run 42126994319).
+      # The debug build does not resolve release lint's dependencies. A separate key lets a successful signed build
+      # save those downloads even if it started with the existing debug cache (run 49305088439).
       - uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
         with:
           path: |
             ~/.gradle/caches/modules-2
             ~/.cache/intentic-gradle
-          key: device-android-gradle-${{ runner.os }}-${{ hashFiles('_devices/android/**/*.gradle.kts', '_devices/android/gradle.properties', '_devices/android/scripts/gradle.sh') }}
-          restore-keys: device-android-gradle-${{ runner.os }}-
+          key: device-android-release-gradle-${{ runner.os }}-${{ hashFiles('_devices/android/**/*.gradle.kts', '_devices/android/gradle.properties', '_devices/android/scripts/gradle.sh') }}
+          restore-keys: |
+            device-android-release-gradle-${{ runner.os }}-
+            device-android-gradle-${{ runner.os }}-${{ hashFiles('_devices/android/**/*.gradle.kts', '_devices/android/gradle.properties', '_devices/android/scripts/gradle.sh') }}
+            device-android-gradle-${{ runner.os }}-
       # The version code must only ever grow: major, minor and patch packed into one integer (1.324.2 → 1324002).
       - name: Read the version
         id: version
@@ -139,6 +143,7 @@ jobs:
           fi
       # AGP's injected signing properties: the build script holds no signing config, so no key path is ever committed.
       - name: Build and sign the direct flavor
+        shell: bash
         env:
           STORE_PASSWORD: ${{ secrets.INTENTIC_DEVICE_KEYSTORE_PASSWORD }}
           KEY_ALIAS: ${{ secrets.INTENTIC_DEVICE_KEY_ALIAS }}
@@ -149,16 +154,29 @@ jobs:
           FCM_SENDER_ID: ${{ secrets.INTENTIC_DEVICE_FCM_SENDER_ID }}
           VERSION_NAME: ${{ steps.version.outputs.name }}
           VERSION_CODE: ${{ steps.version.outputs.code }}
-        run: >-
-          bash _devices/android/scripts/gradle.sh --no-daemon :app:assembleDirectRelease
-          -Pintentic.versionName="$VERSION_NAME"
-          -Pintentic.versionCode="$VERSION_CODE"
-          -Pintentic.fcm.apiKey="$FCM_API_KEY" -Pintentic.fcm.appId="$FCM_APP_ID"
-          -Pintentic.fcm.projectId="$FCM_PROJECT_ID" -Pintentic.fcm.senderId="$FCM_SENDER_ID"
-          -Pandroid.injected.signing.store.file="$RUNNER_TEMP/intentic-device.keystore"
-          -Pandroid.injected.signing.store.password="$STORE_PASSWORD"
-          -Pandroid.injected.signing.key.alias="$KEY_ALIAS"
-          -Pandroid.injected.signing.key.password="$KEY_PASSWORD"
+        run: |
+          log=$(mktemp "$RUNNER_TEMP/gradle-release.XXXXXX")
+          trap 'rm -f -- "$log"' EXIT
+          for delay in 30 60 0; do
+            if bash _devices/android/scripts/gradle.sh --no-daemon :app:assembleDirectRelease \
+              -Pintentic.versionName="$VERSION_NAME" \
+              -Pintentic.versionCode="$VERSION_CODE" \
+              -Pintentic.fcm.apiKey="$FCM_API_KEY" -Pintentic.fcm.appId="$FCM_APP_ID" \
+              -Pintentic.fcm.projectId="$FCM_PROJECT_ID" -Pintentic.fcm.senderId="$FCM_SENDER_ID" \
+              -Pandroid.injected.signing.store.file="$RUNNER_TEMP/intentic-device.keystore" \
+              -Pandroid.injected.signing.store.password="$STORE_PASSWORD" \
+              -Pandroid.injected.signing.key.alias="$KEY_ALIAS" \
+              -Pandroid.injected.signing.key.password="$KEY_PASSWORD" 2>&1 | tee "$log"; then
+              exit 0
+            else
+              status=$?
+            fi
+            if [ "$delay" -eq 0 ] || ! grep -Eq 'Could not (GET|HEAD).*https://repo\.maven\.apache\.org/maven2/.*Received status code 429 from server' "$log"; then
+              exit "$status"
+            fi
+            echo "::warning::Maven Central rate-limited the Android build. Retrying in ${delay}s."
+            sleep "$delay"
+          done
       - name: Stage the APK and its manifest
         env:
           VERSION: ${{ steps.version.outputs.name }}
