@@ -56,6 +56,8 @@ interface BootResult {
     readonly attributes: Map<string, string>;
     /** What replaceState was given, or undefined when the script left the URL alone. */
     readonly url: string | undefined;
+    /** What the script wrote on the browser-chrome tags, as `<tag> <attribute>`. */
+    readonly chrome: ReadonlyMap<string, string>;
 }
 
 /** What the reader's OS says. `silent` is a browser with no `matchMedia` at all, the far end of "will not say". */
@@ -76,6 +78,7 @@ interface Browser {
 const boot = (href: string, browser: Browser = {}, os: Os = `light`): BootResult => {
     const store = { ...browser.stored };
     const attributes = tagAttributes();
+    const chrome = new Map<string, string>();
     let url: string | undefined;
     const storageOver = (held: Record<string, string>) => ({
         getItem: (key: string): string | null => held[key] ?? null,
@@ -88,8 +91,11 @@ const boot = (href: string, browser: Browser = {}, os: Os = `light`): BootResult
             setAttribute: (name: string, value: string): void => void attributes.set(name, value),
             removeAttribute: (name: string): void => void attributes.delete(name),
         },
-        // The theme-color tag the script repoints; nothing here reads it back, so a miss is the whole stub.
-        querySelector: (): null => null,
+        // The theme-color and manifest tags the script repoints, as the served markup has them.
+        querySelector: (selector: string): { setAttribute: (name: string, value: string) => void } | null => {
+            const tag = selector.includes(`manifest`) ? `manifest` : selector.includes(`theme-color`) ? `theme-color` : undefined;
+            return tag === undefined ? null : { setAttribute: (name: string, value: string): void => void chrome.set(`${tag} ${name}`, value) };
+        },
         cookie: browser.cookie ?? ``,
     };
     const window = {
@@ -103,7 +109,7 @@ const boot = (href: string, browser: Browser = {}, os: Os = `light`): BootResult
     };
     // running our own checked-in script, with its globals shadowed by arguments
     new Function(`localStorage`, `document`, `window`, SCRIPT)(localStorage, document, window);
-    return { stored: store, attributes, url };
+    return { stored: store, attributes, url, chrome };
 };
 
 /** What the first frame wears: the two attributes useTheme and useSkin keep in step a module later. */
@@ -345,5 +351,28 @@ describe(`the first frame of a page the desktop app built`, () => {
         const native = boot(`https://app.intentic.dev/settings?embed=native&look=light`, { desktopLook: `sanctum` });
         expect(looks(native)).toEqual(worn(`light`, `light`));
         expect(native.stored).toEqual({});
+    });
+});
+
+// Chrome paints an installed app's Android navigation bar with the manifest's theme_color, and a manifest cannot say
+// "in the dark": the page names the dark twin when it opens dark, and leaves the served (light) one otherwise.
+describe(`the browser chrome`, () => {
+    it(`points the manifest at the dark twin only when the page opens dark`, () => {
+        const page = `https://app.intentic.dev/agents`;
+        expect(boot(page, {}, `dark`).chrome.get(`manifest href`)).toBe(`/manifest-dark.webmanifest`);
+        expect(boot(page, { stored: { [SCHEME]: `dark` } }, `light`).chrome.get(`manifest href`)).toBe(`/manifest-dark.webmanifest`);
+        expect(boot(page, {}, `light`).chrome.get(`manifest href`)).toBeUndefined();
+        expect(boot(page, { stored: { [SCHEME]: `light` } }, `dark`).chrome.get(`manifest href`)).toBeUndefined();
+    });
+
+    it(`ships a dark twin that differs from the light manifest in its colours alone`, () => {
+        // SAFETY: both files are our own checked-in JSON objects, and a parse that is not one fails the comparison below.
+        const read = (name: string): Record<string, unknown> => JSON.parse(readFileSync(resolve(import.meta.dirname, `../public`, name), `utf8`)) as Record<string, unknown>;
+        const light = read(`manifest.webmanifest`);
+        const dark = read(`manifest-dark.webmanifest`);
+        const { theme_color: _lightTheme, background_color: _lightGround, ...lightRest } = light;
+        const { theme_color: _darkTheme, background_color: _darkGround, ...darkRest } = dark;
+        expect(darkRest).toEqual(lightRest);
+        expect(html).toContain(`<meta name="theme-color" content="${String(light[`theme_color`])}" />`);
     });
 });

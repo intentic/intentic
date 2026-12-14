@@ -32,13 +32,15 @@ import { tileLabel, useSectionTiles } from "./rail/sectionTiles";
 // own pages (the terminal, the Sandbox hub, adding a capability). Drawn whole it was thirteen unlabelled tiles in a
 // column that scrolled (2026-11-23).
 //
-// Top to foot: the sandbox (its logo opens the Menu page; once there is more than one sandbox it moves to the sandbox
-// bar along the foot, PhoneSandboxBar.vue, and is not drawn twice), who else is here, the sections in their bands, More,
+// Top to foot: the sandbox (its logo opens the Menu page; once there is more than one sandbox it calls up the sandbox bar
+// along the foot instead, PhoneSandboxBar.vue, whose own tile for it opens the Menu page), who else is here, the
+// sections in their bands, More,
 // and at the very foot the account's avatar (AccountPanel.vue, the desktop's own control). No tooltips: a finger raises
 // none, so each tile's accessible name carries what its corner marks say (tileLabel).
 
-// Whether the sandbox bar below draws the open sandbox (ShellMobile.vue decides, by how many there are to go to).
-const { sandboxInBar = false } = defineProps<{ sandboxInBar?: boolean }>();
+// Whether the sandbox bar below is up, undefined when there is no bar (ShellMobile.vue decides, by how many there are to go to).
+const { barOpen } = defineProps<{ barOpen?: boolean | undefined }>();
+const emit = defineEmits<{ toggleBar: [] }>();
 
 const t = useT();
 const { user } = useAuth();
@@ -72,10 +74,10 @@ const frame = phoneRailFrame();
         :aria-label="t(`shared.menu`)"
     >
         <!-- The sandbox: its logo, the way to every sandbox and to what this one needs. -->
-        <PhoneSandboxTile v-if="!sandboxInBar" />
+        <PhoneSandboxTile :bar-open="barOpen" @toggle-bar="emit(`toggleBar`)" />
         <!-- Who else is connected right now; their names and what they are doing are on the Menu page. -->
         <PresenceAvatars :members="presenceOthers" direction="column" :size="28" />
-        <span v-if="!sandboxInBar || presenceOthers.length > 0" class="my-1 icon-rail-divider h-px bg-line" aria-hidden="true"></span>
+        <span class="my-1 icon-rail-divider h-px bg-line" aria-hidden="true"></span>
 
         <!-- The one run that can grow (a badging extension each), so the one that scrolls if it ever has to. -->
         <div class="icon-rail-nav scrollbar-none flex flex-col items-center overflow-y-auto overscroll-contain">

@@ -1,7 +1,7 @@
 <!-- THE PHONE'S SANDBOXES, along the foot of the board once there is more than one to go to: one logo each, in the reader's
-     own order (sandboxOrder.ts), where the thumb rests. The one open now is its own tile, plated (PhoneSandboxTile.vue,
-     the way to the Menu page), so the rail above starts with the sections instead of repeating it; a press on any other
-     switches to it. Each carries what waits for its reader there (Home's own count, useHomeAttention) in its upper right,
+     own order (sandboxOrder.ts), where the thumb rests, put away until called (footReveal.ts: the rail's logo, or a swipe
+     up from the board's foot). The one open now is its own tile, plated (PhoneSandboxTile.vue, the way to the Menu page);
+     a press on any other switches to it. Each carries what waits for its reader there (Home's own count, useHomeAttention) in its upper right,
      whether it is awake as a dot in its lower right (components/rail/SandboxPresenceDot.vue), and is drawn faded only when it
      cannot be reached now, as on Home and on Intentic OS's bar. With one sandbox there is nothing to switch to and no bar: its
      logo stays atop the rail (MobileRail.vue). -->

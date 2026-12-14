@@ -1,4 +1,5 @@
 {
+    "id": "/",
     "name": "intentic",
     "short_name": "intentic",
     "description": "AI-agent workspace: chat with your agent, review changes, and manage your sandbox.",

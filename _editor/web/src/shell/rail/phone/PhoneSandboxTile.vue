@@ -1,6 +1,6 @@
 <!-- THE SANDBOX OPEN NOW, ON A PHONE: its logo, the way to the Menu page (every sandbox, what this one needs, who is here).
-     Atop the phone's rail while it is the only sandbox, and in its place in the sandbox bar along the foot once there are
-     more (PhoneSandboxBar.vue), so it is drawn once, wherever the other sandboxes are. The same three corners as the
+     Atop the phone's rail, and in its place in the sandbox bar along the foot once there are more (PhoneSandboxBar.vue);
+     with a bar, the rail's one calls it up and puts it away (`barOpen`), and the bar's one opens the Menu. The same three corners as the
      desktop's switcher: what it needs from its owner (the badge), where it runs and whether it answers (the placement
      mark, inked by the connection), and work under way that ends by replacing it (the turning mark). -->
 <script setup lang="ts">
@@ -21,6 +21,10 @@ import { useWorkspaceTree } from "../../../models/workspace/tree/useWorkspaceTre
 import ViewBadgeChip from "../../../workbench/views/ViewBadgeChip.vue";
 import { RUNNING_MARK_CLASS } from "../../../workbench/views/viewBadge";
 
+// Whether the sandbox bar is up, where this tile calls it; undefined where it opens the Menu page.
+const { barOpen } = defineProps<{ barOpen?: boolean | undefined }>();
+const emit = defineEmits<{ toggleBar: [] }>();
+
 const t = useT();
 const sandbox = useSandbox();
 const { badge: attentionBadge } = useSandboxAttention();
@@ -34,17 +38,20 @@ const availability = useSandboxAvailability(hasSnapshot);
 const availabilityVisual = computed(() => sandboxAvailabilityVisual(availability.value));
 // No tooltip on a phone: the accessible name carries what the corners say.
 const label = computed(() =>
-    [sandbox.active.value?.name, t(`shared.menu`), attentionBadge.value?.tooltip, availabilityVisual.value.label, waiting.value, restarting.value]
+    [sandbox.active.value?.name, barOpen === undefined ? t(`shared.menu`) : t(`shared.sandboxes`), attentionBadge.value?.tooltip, availabilityVisual.value.label, waiting.value, restarting.value]
         .filter((part) => part !== undefined && part !== ``)
         .join(` · `),
 );
 </script>
 
 <template>
-    <RouterLink
-        :to="here(page.menu())"
+    <component
+        :is="barOpen === undefined ? RouterLink : `button`"
+        v-bind="barOpen === undefined ? { to: here(page.menu()) } : { type: `button`, 'aria-expanded': barOpen }"
         class="icon-rail-tile relative flex items-center justify-center overflow-visible rounded-xl"
+        :class="{ 'ui-row-select-on': barOpen === true }"
         :aria-label="label"
+        @click="barOpen !== undefined && emit(`toggleBar`)"
     >
         <span class="flex size-full items-center justify-center overflow-hidden rounded-xl">
             <SandboxLogo :image="sandbox.active.value?.image ?? null" :name="sandbox.active.value?.name" />
@@ -70,5 +77,5 @@ const label = computed(() =>
             spin
             :class="[RUNNING_MARK_CLASS, `icon-rail-mark pointer-events-none absolute bottom-0.5 right-0.5`]"
         />
-    </RouterLink>
+    </component>
 </template>

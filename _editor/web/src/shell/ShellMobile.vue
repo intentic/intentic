@@ -3,10 +3,11 @@ import { useHomeCommand } from "./commands/useHomeCommand";
 import { useGettingStarted } from "../features/gettingStarted/useGettingStarted";
 import { type PageBack, providePageBack, useDevice } from "@intentic/ui";
 import { useT } from "@intentic/ui/i18n";
-import { computed, ref } from "vue";
+import { computed, ref, watch } from "vue";
 import { RouterView, useRoute, useRouter } from "vue-router";
 import MobileRail from "./MobileRail.vue";
 import PhoneSandboxBar from "./rail/phone/PhoneSandboxBar.vue";
+import { useFootReveal } from "./rail/phone/footReveal";
 import { useSandbox } from "../client/sandbox/useSandbox";
 import { switchableSandboxes } from "../models/sandbox/live/roster";
 import { ownsWayBack } from "../lib/routes/phoneScreens";
@@ -39,9 +40,14 @@ const inApp = embedded();
 // The board itself, where the rail is drawn. Not its drill-downs: a conversation keeps the whole width of the screen.
 const onBoard = computed(() => isPage(route, `agents`));
 // Once there is another sandbox to go to, the sandboxes run along the board's foot (PhoneSandboxBar.vue), the open one
-// among them, and the rail above starts with the sections.
+// among them. Put away until called (footReveal.ts): by the rail's sandbox logo, or a swipe up from the board's foot.
+// Away again by the same logo, a swipe down on it, a switch, or leaving the board.
 const sandbox = useSandbox();
 const sandboxBar = computed(() => switchableSandboxes(sandbox.sandboxes.value).length > 1);
+const barOpen = ref(false);
+watch([() => route.path, sandbox.activeSandboxId], () => {
+    barOpen.value = false;
+});
 
 // Undefined on the board and a conversation under it: the board is home, and a conversation's screen carries its own
 // arrow. Otherwise steps back when history.state.back shows one exists, else falls back to the board.
@@ -72,6 +78,7 @@ providePageBack(back);
 // screen the board, where that screen's own arrow goes (AgentDetail's link to /agents, which it pushes, so this does too).
 const surface = ref<HTMLElement>();
 const page = ref<HTMLElement>();
+const bar = ref<HTMLElement>();
 const scrim = ref<HTMLElement>();
 const chip = ref<HTMLElement>();
 useEdgeBack({
@@ -85,6 +92,7 @@ useEdgeBack({
             : (back.value?.go ?? (isPage(route, `agent`) || isPage(route, `agentPage`) ? () => router.push(here(pages.agents())) : undefined)),
     route: () => route.fullPath,
 });
+useFootReveal({ surface: page, bar, available: () => onBoard.value && !inApp && sandboxBar.value, open: barOpen });
 // The getting-started checklist, started with the shell so every mark in every feature has an answer to read
 // (features/tour/tourState.ts), whichever screen a first run opens on.
 useGettingStarted();
@@ -114,7 +122,7 @@ useKeybindings();
             <div ref="page" class="relative flex min-h-0 min-w-0 flex-1 flex-col bg-canvas">
                 <div class="relative flex min-h-0 min-w-0 flex-1">
                     <!-- Outside the gate, as the desktop's rail is: a sandbox that stopped answering still has a way to another. -->
-                    <MobileRail v-if="onBoard && !inApp" :sandbox-in-bar="sandboxBar" />
+                    <MobileRail v-if="onBoard && !inApp" :bar-open="sandboxBar ? barOpen : undefined" @toggle-bar="barOpen = !barOpen" />
                     <div class="relative flex min-h-0 min-w-0 flex-1 flex-col">
                         <RouterView v-if="onHome" />
                         <SandboxGate v-else>
@@ -127,8 +135,19 @@ useKeybindings();
                         </SandboxGate>
                     </div>
                 </div>
-                <!-- Under the board, not over it: the board's floating New agent stays above the bar. -->
-                <PhoneSandboxBar v-if="onBoard && !inApp && sandboxBar" />
+                <!-- Under the board, not over it: the board's floating New agent rises with the bar. Kept mounted while away,
+                     so its counts are already read when it comes up. -->
+                <div
+                    v-if="onBoard && !inApp && sandboxBar"
+                    ref="bar"
+                    class="grid shrink-0 transition-[grid-template-rows] duration-200 motion-reduce:transition-none"
+                    :class="barOpen ? `grid-rows-[1fr]` : `grid-rows-[0fr]`"
+                    :inert="!barOpen"
+                >
+                    <div class="min-h-0 overflow-hidden">
+                        <PhoneSandboxBar />
+                    </div>
+                </div>
             </div>
         </main>
     </div>

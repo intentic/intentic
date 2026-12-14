@@ -33,7 +33,7 @@ const PRECACHE_BATCH = 6;
 
 // Not the app, whatever the mode: a navigation to one of these gets the network's answer and nothing else.
 const NOT_THE_SHELL = /^\/(?:api|assets|fonts|ext-shims|wire|\.well-known)\//;
-const NOT_THE_SHELL_FILES = new Set([`/build.json`, `/sw.js`, `/manifest.webmanifest`, `/favicon.ico`, `/favicon.svg`, `/apple-touch-icon.png`]);
+const NOT_THE_SHELL_FILES = new Set([`/build.json`, `/sw.js`, `/manifest.webmanifest`, `/manifest-dark.webmanifest`, `/favicon.ico`, `/favicon.svg`, `/apple-touch-icon.png`]);
 
 // The statuses a dead origin is served as: 500, and 502 through 599 (Cloudflare's 52x and 530). 501 is an answer.
 const fallsBack = (status) => status === 500 || (status >= 502 && status <= 599);

@@ -23,9 +23,10 @@
              for and would only sit beside intentic.dev on the brand query. Follow stays on so its links out still count. -->
         <meta name="robots" content="noindex, follow" />
         <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover, interactive-widget=resizes-content" />
-<!-- Installable PWA: standalone display. Its colours are the LIGHT canvas and cannot be anything else — a
-             manifest is one static file with no media queries, and the splash it paints is up before any script has
-             run, so it is exactly the place the rule "light unless we are told otherwise" is for. -->
+<!-- Installable PWA: standalone display. A manifest has no media queries, and Chrome paints an installed app's
+             Android navigation bar with its theme_color (its splash with background_color), so the script below points
+             this at the dark twin (manifest-dark.webmanifest, the dark rail's and canvas's colours) when the page opens
+             dark. Chrome reads it when it installs the app or refreshes it (about daily); the light one is the default. -->
         <link rel="manifest" href="/manifest.webmanifest" />
 <!-- Approximates the canvas token in each scheme at the default accent (oklch(16% 0.007 65) dark, the paper-tinted
              surface-100 light); the picked colour retints it. Repointed by the script below at the scheme it resolves,
@@ -168,9 +169,11 @@
                 var wornSkin = uiSkin === "sanctum" || uiSkin === "silver" ? uiSkin : dark ? "sanctum" : null;
                 if (wornSkin) document.documentElement.setAttribute("data-skin", wornSkin);
                 else document.documentElement.removeAttribute("data-skin");
-                // Browser chrome, last because it is the only line here that reads the document it writes to.
+                // Browser chrome, last because it is the only part here that reads the document it writes to.
                 var themeMeta = document.querySelector('meta[name="theme-color"]');
                 if (themeMeta) themeMeta.setAttribute("content", dark ? "#141210" : "#f4f1ec");
+                var manifestLink = document.querySelector('link[rel="manifest"]');
+                if (manifestLink && dark) manifestLink.setAttribute("href", "/manifest-dark.webmanifest");
             } catch (e) {}
         </script>
 <!-- Google Identity Services — browser-side sign-in for the direct-to-sandbox ID token. Fetched here only on the
