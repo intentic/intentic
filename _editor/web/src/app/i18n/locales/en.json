@@ -1177,6 +1177,7 @@
             "home": "Home conversation",
             "automation": "Automation · {source}",
             "fixer": "Fixing main's checks",
+            "extension": "Extension run · {extension}",
             "review": "Code review session",
             "test": "Test pass",
             "ask": "Fresh session on finished work",

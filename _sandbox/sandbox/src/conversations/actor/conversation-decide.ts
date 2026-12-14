@@ -69,6 +69,7 @@ export interface BeginTurn {
     // A child's answer to a spent allowance and whether finished work lands by itself, latched at opening.
     readonly postures?: { readonly limit?: LimitPolicy; readonly autoLand?: boolean };
     readonly origin?: AgentOrigin;
+    readonly extension?: PersistedAgent["identity"]["extension"]; // The extension whose backend opened it, as the door verified its token.
     readonly startIn?: string;
     readonly startedBy?: string; // Who asked for this turn, as the daemon verified it.
     readonly owner?: Pick<SessionOwner, "email" | "name">; // The member the conversation belongs to when this turn opens it.

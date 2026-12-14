@@ -63,18 +63,20 @@ export const extensionThatStarted = async (historyRoot: string, conversationId: 
 
 /**
  * At POST /agent: when the request carries an extension's token and opens a conversation that does not exist yet, records
- * that extension as the one that started it. Before the turn is started, so its run cannot settle unheard.
+ * that extension as the one that started it. Before the turn is started, so its run cannot settle unheard. Answers the
+ * extension it recorded, which the opening turn latches into the conversation's identity (the board's stack of its runs).
  */
 export const recordIfExtensionOpens = async (
     services: Pick<Services, "agents" | "config" | "extensionBackend"> & ExtensionHost,
     header: (name: string) => string | null | undefined,
     conversationId: string,
-): Promise<void> => {
+): Promise<string | undefined> => {
     if (services.agents.entry(conversationId) !== undefined) {
-        return;
+        return undefined;
     }
     const extension = await callingExtensionIdentity(services, header);
     if (extension !== undefined) {
         await recordExtensionConversation(services.config.historyRoot, conversationId, extension);
     }
+    return extension;
 };

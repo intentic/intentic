@@ -16,6 +16,7 @@ import { useTier } from "../../../../client/sandbox/useTier";
 import { useAudience } from "../../../../app/useAudience";
 import { useVocabulary } from "../../../../workbench/views/vocabulary";
 import OriginMark from "../../../../parts/fleet/OriginMark.vue";
+import ExtensionMark from "../../../../parts/fleet/ExtensionMark.vue";
 import AgentCardClock from "./AgentCardClock.vue";
 import AgentCardWhen from "./AgentCardWhen.vue";
 import { useCardClock } from "./cardClock";
@@ -672,6 +673,7 @@ const grab = (event: PointerEvent): void => {
 
                 <!-- Provenance, ahead of the model/branch line: for an agent the user didn't start, whose it is outranks what it runs on. -->
                 <OriginMark :origin="agent.origin" />
+                <ExtensionMark v-if="agent.origin === undefined" :extension="agent.extension" />
                 <WorkflowMark :workflow="agent.workflow" />
                 <ParentMark v-if="parent !== undefined" :parent="parent" :sandbox-id="agent.sandboxId" />
 

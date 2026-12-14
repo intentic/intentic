@@ -392,7 +392,7 @@ describe("the caller on /x", () => {
     // person's own bearer, is theirs and stands.
     test("POST /agent runs an extension's own turn on its job's setup, whatever it named, and a person's pick as they picked it", async () => {
         const specs = new Map<string, TurnSpec>();
-        const { app, token } = await harness({
+        const { app, token, svc } = await harness({
             async *agent (request) {
                 specs.set(request.spec.conversationId ?? "", request.spec);
                 yield { kind: "done" };
@@ -417,5 +417,9 @@ describe("the caller on /x", () => {
         expect(specs.get("on-its-own")).toMatchObject({ model: "claude-sonnet-4-6", effort: "low" });
         expect(specs.get("pressed")).toMatchObject({ model: "claude-opus-4-8", effort: "max" });
         expect(specs.get("by-bearer")).toMatchObject({ model: "claude-opus-4-8", effort: "max" });
+        // Both of the extension's openings are its runs of the job, which the board stacks by; a person's bearer is nobody's.
+        expect(svc.agents.get("on-its-own")?.extension).toEqual({ id: "acme.doors", job: "pipeline-fix" });
+        expect(svc.agents.get("pressed")?.extension).toEqual({ id: "acme.doors", job: "pipeline-fix" });
+        expect(svc.agents.get("by-bearer")?.extension).toBeUndefined();
     });
 });

@@ -1,7 +1,7 @@
 import type { AgentAttention } from "../schemas/agents.js";
 import type { AutomationApproval } from "../schemas/automations.js";
 import { goesBySelf } from "../schemas/agent-next.js";
-import { automationOf, movedAt, type StackMember, stackHeads } from "./agent-stack.js";
+import { laterRunAnswers, movedAt, runStackOf, type StackMember, stackHeads } from "./agent-stack.js";
 import { parentOf } from "./agent-starter.js";
 import {
     type AgentStanding,
@@ -48,9 +48,12 @@ export const supervisorIdOf = (agent: { readonly startedBy?: string | undefined;
 // give always calls, and any other stop calls until a later run of the same automation has moved since (`headAt`, its
 // movedAt), which is the automation's own account of whether the trouble still stands: a run that failed at 02:30 behind
 // one that went through at 02:40 is history in the tray, and one that failed behind a run failing the same way is news on
-// the card already.
-export const runCallsOwner = (run: AgentStanding & { readonly updatedAt: number }, stack: { readonly run: FleetLane; readonly headAt: number }): boolean =>
-    onlyOwnerCanAnswer(run) || (stack.run === "attention" && !heardByParent(run, stack.headAt));
+// the card already. An extension's run has no later run to answer for it (`headAt` undefined, agent-stack.ts
+// laterRunAnswers): its stop calls until somebody deals with it.
+export const runCallsOwner = (
+    run: AgentStanding & { readonly updatedAt: number },
+    stack: { readonly run: FleetLane; readonly headAt: number | undefined },
+): boolean => onlyOwnerCanAnswer(run) || (stack.run === "attention" && (stack.headAt === undefined || !heardByParent(run, stack.headAt)));
 
 export type FleetLane = "attention" | "active" | "finished";
 
@@ -139,12 +142,12 @@ export const attentionCalls = (agents: readonly CallerStanding[]): readonly { re
         return id === undefined ? undefined : byId.get(id);
     };
     // A conversation another one started rides its parent, never a stack, whether or not that parent is in this fleet.
-    const runOf = (agent: Standing): string | undefined => (parentOf(agent.startedBy) === undefined ? automationOf(agent) : undefined);
+    const runOf = (agent: Standing): string | undefined => (parentOf(agent.startedBy) === undefined ? runStackOf(agent) : undefined);
     const heads = stackHeads(agents, runOf);
-    // The latest run of this one's automation, whose card it rides; undefined for that latest run itself.
+    // The latest run of this one's stack, whose card it rides; undefined for that latest run itself.
     const headIn = (agent: Standing): Standing | undefined => {
-        const automation = runOf(agent);
-        const head = automation === undefined ? undefined : heads.get(automation);
+        const stack = runOf(agent);
+        const head = stack === undefined ? undefined : heads.get(stack);
         return head === agent ? undefined : head;
     };
     const aboveIn = (agent: Standing): Standing | undefined => parentIn(agent) ?? headIn(agent);
@@ -174,7 +177,11 @@ export const attentionCalls = (agents: readonly CallerStanding[]): readonly { re
             if (laneOf(agent) === "attention") {
                 calls.push({ id: agent.id, card: agent.id });
             }
-        } else if (parent === undefined ? runCallsOwner(agent, { run: laneOf(agent), headAt: movedAt(above) }) : callsSupervisor(agent, parent)) {
+        } else if (
+            parent === undefined
+                ? runCallsOwner(agent, { run: laneOf(agent), headAt: laterRunAnswers(agent) ? movedAt(above) : undefined })
+                : callsSupervisor(agent, parent)
+        ) {
             calls.push({ id: agent.id, card: familyOf(agent) });
         }
     }

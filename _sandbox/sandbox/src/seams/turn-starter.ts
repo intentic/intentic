@@ -1,4 +1,5 @@
 import type { Seal } from "@intentic/sandbox-contract/schemas/seal";
+import type { OpeningExtension } from "@intentic/sandbox-contract/schemas/opening-extension";
 import type { AgentEvent } from "@intentic/sandbox-contract/events/agent-events";
 import type {
     AgentHarness,
@@ -48,6 +49,9 @@ export type TurnInput = AgentTurn & {
     // a link or a control token, never from a client's word: latched into the conversation's `services`, which only grow
     // (access/principal-chain.ts).
     readonly runAs?: string;
+    // The extension whose backend opens the conversation with this turn, as the agent door resolved it from the token the
+    // request carried (agent.routes.ts), never from a client's word; latched into the conversation's identity.
+    readonly extension?: OpeningExtension;
     // Runs the door turned away before this turn sent the same words again: recorded, never seen by the model, so no
     // history for a session seeded from the record.
     readonly unseenRuns?: readonly string[];

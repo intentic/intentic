@@ -4,12 +4,19 @@
 // as a spawned child rides under its parent (agent-lanes.ts attentionCalls, and the editor's childFold.ts, which draws
 // it): the card of its latest run, with the earlier runs as rows in its tray. Which card that is, and which runs ride
 // it, is decided here once, so the board and the daemon's count of what needs the person (`agents.attention`) agree.
+//
+// ONE EXTENSION'S JOB, ONE CARD (2026-12-14). An extension's backend that starts an agent per item (a scene to read, a
+// finding to fix) filled the board the same way, every run drawn as if a person had typed it. Its runs stack the same
+// way, by the extension and the job it named, with one difference (laterRunAnswers): each run is its own item, so a
+// later one says nothing about an earlier one's failure, which keeps calling until somebody deals with it.
 
 // Enough of a conversation to say which automation's run it is and when it last moved; a FleetAgent, a roster
 // AgentSummary and a test literal all fit.
 export interface StackMember {
     readonly id: string;
     readonly origin?: { readonly automationId: string } | undefined;
+    // The extension whose backend opened it, and the job it named (AgentSummary.extension).
+    readonly extension?: { readonly id: string; readonly job?: string | undefined } | undefined;
     readonly startedAt?: number | undefined;
     readonly updatedAt: number;
 }
@@ -22,6 +29,17 @@ const MINTED = /^a-(.+)-[0-9a-z]+$/;
 // The automation whose run this conversation is, or undefined for one a person or another agent started.
 export const automationOf = (agent: Pick<StackMember, "id" | "origin">): string | undefined =>
     agent.origin?.automationId ?? MINTED.exec(agent.id)?.[1];
+
+// The stack a conversation's run rides with the others of its kind: its automation's id, or for an extension's run a key
+// naming the extension and its job that no automation id can spell. Undefined for one a person or another agent started.
+// An automation's run that an extension's press fired is the automation's.
+export const runStackOf = (agent: Pick<StackMember, "id" | "origin" | "extension">): string | undefined =>
+    automationOf(agent) ?? (agent.extension === undefined ? undefined : `\u0000extension\u0000${agent.extension.id}\u0000${agent.extension.job ?? ""}`);
+
+// Whether a later run of this one's stack answers for its stop: an automation does the same thing on every run, so one
+// that moved past an earlier failure is its account that the trouble is over (agent-lanes.ts runCallsOwner); an
+// extension's runs are each their own item, so none answers for another.
+export const laterRunAnswers = (agent: Pick<StackMember, "id" | "origin">): boolean => automationOf(agent) !== undefined;
 
 // When a run last moved, as a stack orders its runs: a running turn's start, which holds still for the turn's life so
 // two runs at work at once never trade places on every tick, else its last move.

@@ -8,6 +8,7 @@ import {
     profileOf,
     type TurnProfile,
 } from "@intentic/sandbox-contract/schemas/agent";
+import { OpeningExtensionSchema } from "@intentic/sandbox-contract/schemas/opening-extension";
 import {
     type AgentStatus,
     HomeCommitSchema,
@@ -100,6 +101,9 @@ export type Placement = z.infer<typeof PlacementSchema>;
 // review, a test pass), whose `startedBy` names that conversation as its parent.
 const IdentitySchema = z.object({
     origin: AgentOriginSchema.optional(),
+    // Added 2026-12-14, optional: the extension whose backend opened it, and the job it named (agent.routes.ts). A row
+    // written before it reads as nobody's extension run, and stands as its own card.
+    extension: OpeningExtensionSchema.optional(),
     startedBy: z.string().optional(),
     areas: z.array(z.string()).optional(),
     // Added 2026-11-22: subagent workspace-relative checkout scope, latched at its opening; absent on older records.

@@ -163,8 +163,10 @@ export const createAgentRoutes = (services: Services) => {
             const opening = await withOpeningSeal(services, context, conversationId, openingOf(services, context, conversationId, input), input.private);
             // Who is asking, from what the middleware verified on this request, never from the body.
             const speaker = speakerOf(context.identity, context.principal);
-            // An extension's backend opening a conversation hears its runs end (extension-conversations.ts).
-            await recordIfExtensionOpens(services, (name) => context.headers.get(name), conversationId);
+            // An extension's backend opening a conversation hears its runs end (extension-conversations.ts), and the
+            // conversation is latched as that extension's run of the job it named, which the board stacks by.
+            const openedBy = await recordIfExtensionOpens(services, (name) => context.headers.get(name), conversationId);
+            const extension = openedBy === undefined ? undefined : { id: openedBy, ...opt("job", input.job ?? input.runRole) };
             // A person's words reopen an archived conversation, here at their door; the engine refuses every archived one.
             await services.agents.clearArchived([conversationId]);
             // Push rides the run's own lifecycle, not this request, since a tab may be asleep.
@@ -192,6 +194,7 @@ export const createAgentRoutes = (services: Services) => {
                     ...asked,
                     ...opening,
                     ...opt("errand", errand === "land-conflict" ? errand : undefined),
+                    ...opt("extension", extension),
                     conversationId,
                     ...spokenBy(speaker),
                     ...opt("areas", areasOf(context.identity)),

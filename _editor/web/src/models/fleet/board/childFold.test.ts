@@ -353,6 +353,40 @@ describe(`an automation's runs`, () => {
     });
 });
 
+// An extension that starts an agent per item (a scene to read) opens a conversation per run; they ride the card of its
+// latest run of that job, as an automation's do, but every failure is its own item's and keeps calling.
+describe(`an extension's runs`, () => {
+    const scan = (id: string, over: Partial<FleetAgent> = {}): FleetAgent => card(id, { extension: { id: `acme.city-twin`, job: `signs` }, ...over });
+
+    it(`hang under the card of its latest run of the job, and leave a person's work and another job alone`, () => {
+        const lights = card(`l1`, { extension: { id: `acme.city-twin`, job: `lights` } });
+        const fold = folded(scan(`s1`, { updatedAt: 1_000 }), scan(`s3`, { updatedAt: 3_000 }), scan(`s2`, { updatedAt: 2_000 }), card(`mine`), lights);
+        expect(ids(fold.lanes.finished).toSorted()).toEqual([`l1`, `mine`, `s3`]);
+        expect(ids(fold.children.get(`s3`))).toEqual([`s2`, `s1`]);
+    });
+
+    it(`stand in Active as one card while several run`, () => {
+        const fold = folded(
+            scan(`s1`, { status: `running`, startedAt: 1_000 }),
+            scan(`s2`, { status: `running`, startedAt: 2_000 }),
+            scan(`s3`, { status: `running`, startedAt: 3_000 }),
+        );
+        expect(ids(fold.lanes.active)).toEqual([`s3`]);
+        expect(ids(fold.children.get(`s3`))).toEqual([`s2`, `s1`]);
+    });
+
+    it(`keep an earlier failure calling through the card however many runs went through after it`, () => {
+        const fold = folded(scan(`failed`, { status: `error`, updatedAt: 1_000 }), scan(`fine`, { updatedAt: 2_000 }), scan(`also`, { updatedAt: 3_000 }));
+        expect(ids(fold.lanes.attention)).toEqual([`also`]);
+        expect(ids(fold.calls.get(`also`))).toEqual([`failed`]);
+    });
+
+    it(`give a run with work to land its own card`, () => {
+        const fold = folded(scan(`ready`, { status: `ready`, updatedAt: 1_000 }), scan(`latest`, { updatedAt: 2_000 }));
+        expect(fold.hosts.size).toBe(0);
+    });
+});
+
 describe(`a steady fold`, () => {
     it(`keeps the last answer's lists wherever the same cards stand in the same order`, () => {
         const parent = working(`p`);

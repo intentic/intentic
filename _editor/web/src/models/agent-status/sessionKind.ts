@@ -3,6 +3,7 @@ import type { AgentSummary } from "@intentic/sandbox-contract/schemas/agents";
 import { isCiFixConversationId, LAND_FIX_PREFIX } from "@intentic/sandbox-contract/ids/conversation-ids";
 import { t } from "@intentic/ui/i18n";
 import { contextPct, originMeta } from "./agentStatus-meta";
+import { extensionNameOf } from "./extensionRuns";
 import type { OriginSource } from "./originSources";
 
 // WHAT A SESSION CARD'S TILE SAYS: what kind of session it is, in the glyph, and how full its context window is, in the
@@ -17,9 +18,9 @@ import type { OriginSource } from "./originSources";
 
 // The facts the tile reads, all of them on a summary already; a row with no agent behind it passes none.
 export type SessionFacts = Pick<AgentSummary, "id"> &
-    Partial<Pick<AgentSummary, "home" | "origin" | "startedBy" | "fresh" | "forkedFrom" | "subagents" | "modules" | "contextTokens" | "contextWindow">>;
+    Partial<Pick<AgentSummary, "home" | "origin" | "extension" | "startedBy" | "fresh" | "forkedFrom" | "subagents" | "modules" | "contextTokens" | "contextWindow">>;
 
-export type SessionKindName = `home` | `automation` | `fixer` | `review` | `test` | `ask` | `fork` | `orchestrator` | `child` | `solo`;
+export type SessionKindName = `home` | `automation` | `fixer` | `extension` | `review` | `test` | `ask` | `fork` | `orchestrator` | `child` | `solo`;
 
 export interface SessionKind {
     readonly name: SessionKindName;
@@ -38,19 +39,32 @@ const freshKinds = () =>
         ask: { icon: `comments`, label: t(`agents.sessionKind.ask`) },
     }) satisfies Record<NonNullable<AgentSummary["fresh"]>["kind"], { icon: IconName; label: string }>;
 
-// Most particular first: a home and an automation's run are what they are whoever they spawn; a session that started
-// subagents and is none of the rarer kinds is an orchestrator. Its live count of working children rides the tile as a
-// badge for any kind, so a home running three helpers says so too.
-export const sessionKind = (session: SessionFacts | undefined, listeners?: ReadonlyMap<string, OriginSource>): SessionKind => {
-    if (session?.home === true) {
+// What opened it, when that is not a person or an agent: a home, an automation's run, a fixer of main's checks, an
+// extension's run. Each is what it is whoever it spawns.
+const openerKind = (session: SessionFacts, listeners: ReadonlyMap<string, OriginSource> | undefined): SessionKind | undefined => {
+    if (session.home === true) {
         return { name: `home`, icon: `home`, label: t(`agents.sessionKind.home`) };
     }
-    if (session?.origin !== undefined) {
+    if (session.origin !== undefined) {
         const source = originMeta(session.origin, listeners);
         return { name: `automation`, icon: source.icon, label: t(`agents.sessionKind.automation`, { source: source.label }) };
     }
-    if (session !== undefined && (isCiFixConversationId(session.id) || session.id.startsWith(LAND_FIX_PREFIX))) {
+    if (isCiFixConversationId(session.id) || session.id.startsWith(LAND_FIX_PREFIX)) {
         return { name: `fixer`, icon: `pipelines`, label: t(`agents.sessionKind.fixer`) };
+    }
+    if (session.extension !== undefined) {
+        return { name: `extension`, icon: `extensions`, label: t(`agents.sessionKind.extension`, { extension: extensionNameOf(session.extension) }) };
+    }
+    return undefined;
+};
+
+// Most particular first: what opened it (openerKind); then a session that started subagents and is none of the rarer
+// kinds is an orchestrator. Its live count of working children rides the tile as a badge for any kind, so a home
+// running three helpers says so too.
+export const sessionKind = (session: SessionFacts | undefined, listeners?: ReadonlyMap<string, OriginSource>): SessionKind => {
+    const opened = session === undefined ? undefined : openerKind(session, listeners);
+    if (opened !== undefined) {
+        return opened;
     }
     if (session?.fresh !== undefined) {
         return { name: session.fresh.kind, ...freshKinds()[session.fresh.kind] };

@@ -156,6 +156,7 @@ export const conversationIdentity = (
     ...opt("titleSource", input.titleSource),
     ...opt("postures", openingPostures(input)),
     ...opt("origin", input.origin),
+    ...opt("extension", input.extension),
     // A fresh session hangs under the conversation whose work it starts from, as that one's child would; the person
     // stays its speaker and owner.
     ...opt("startedBy", input.freshOf === undefined ? input.actor : childActor(input.freshOf.conversationId)),

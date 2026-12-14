@@ -1,4 +1,4 @@
-import { automationOf, movedAt, stackHeads } from "@intentic/sandbox-contract/models/agent-stack";
+import { laterRunAnswers, movedAt, runStackOf, stackHeads } from "@intentic/sandbox-contract/models/agent-stack";
 import type { SubagentSession } from "@intentic/sandbox-contract/schemas/terminal";
 import { callsOwner, type FleetLane, laneOf, runCallsOwner, supervisorIdOf } from "../../agent-status/agentStatus-lanes";
 import { heardByParent, limited, onlyOwnerCanAnswer, unregistered } from "../../agent-status/agentStatus-standing";
@@ -9,6 +9,7 @@ import { parentOf } from "../../agent-status/ownership";
 
 // Fold spawned conversations under their visible parent; callsOwner promotes only reader-owned stops to the parent's lane.
 // Stack earlier automation runs under the latest; they call the reader until superseded, but work awaiting land keeps a separate card.
+// An extension's runs of one job stack the same way, and call until dealt with, since no later run answers for them.
 // Archiving a card files its whole stack. Runtime in-process subagents join the same tray from the roster, not as conversation cards.
 // Keep folding pure over lanes so counts, windows and ranges describe the cards actually drawn.
 
@@ -34,8 +35,9 @@ export const standsAlone = (agent: FleetAgent): boolean =>
 export interface FoldRules {
     readonly alone: (agent: FleetAgent) => boolean;
     readonly calls: (child: FleetAgent, family: { readonly child: FleetLane; readonly parent: FleetLane; readonly parentAt: number }) => boolean;
-    // The same question of an automation's earlier run, riding the card of its latest.
-    readonly runCalls: (run: FleetAgent, stack: { readonly run: FleetLane; readonly headAt: number }) => boolean;
+    // The same question of an automation's or an extension's earlier run, riding the card of its latest; `headAt` is
+    // undefined where no later run answers for an earlier one (agent-stack.ts laterRunAnswers).
+    readonly runCalls: (run: FleetAgent, stack: { readonly run: FleetLane; readonly headAt: number | undefined }) => boolean;
 }
 
 export const BOARD_RULES: FoldRules = { alone: standsAlone, calls: callsOwner, runCalls: runCallsOwner };
@@ -115,13 +117,13 @@ const liftWith = (lift: Lift, child: FleetAgent, read: { readonly lane: FleetLan
 };
 
 // The key of the card a conversation's parent wears, given every conversation on the board: a child's parent, or for an
-// automation's earlier run the latest run of it, whose card it rides. Undefined for a conversation that rides nothing. A
-// stack is keyed by the automation within its own box, since two sandboxes may name an automation alike, and a
-// conversation another one started rides its parent, never a stack.
+// automation's or an extension's earlier run the latest run of its stack, whose card it rides. Undefined for a
+// conversation that rides nothing. A stack is keyed within its own box, since two sandboxes may name an automation
+// alike, and a conversation another one started rides its parent, never a stack.
 const parentKeys = (agents: readonly FleetAgent[]): ((agent: FleetAgent) => string | undefined) => {
     const runOf = (agent: FleetAgent): string | undefined => {
-        const automation = parentOf(agent.startedBy) === undefined ? automationOf(agent) : undefined;
-        return automation === undefined ? undefined : keyOf(automation, agent.sandboxId);
+        const stack = parentOf(agent.startedBy) === undefined ? runStackOf(agent) : undefined;
+        return stack === undefined ? undefined : keyOf(stack, agent.sandboxId);
     };
     const heads = stackHeads(agents, runOf);
     return (agent) => {
@@ -139,7 +141,7 @@ const parentKeys = (agents: readonly FleetAgent[]): ((agent: FleetAgent) => stri
 // stop is heard. A child answers to its supervisor first (callsOwner): the conversation that spawned it, or the agent
 // that opened it on another's work with `freshOf` (supervisorIdOf), which may not be the parent whose card it rides. An
 // automation's earlier run answers to nobody but the reader, until a later run moved past it (runCallsOwner), measured
-// from the later run's movedAt.
+// from the later run's movedAt; an extension's, until somebody deals with it.
 const riderCall = (
     rules: FoldRules,
     agent: FleetAgent,
@@ -149,7 +151,7 @@ const riderCall = (
 ) => {
     if (parentOf(agent.startedBy) === undefined) {
         const headAt = movedAt(parent.agent);
-        return { calling: rules.runCalls(agent, { run: lane, headAt }), parentAt: headAt };
+        return { calling: rules.runCalls(agent, { run: lane, headAt: laterRunAnswers(agent) ? headAt : undefined }), parentAt: headAt };
     }
     const over = supervisor ?? parent;
     const parentAt = over.agent.updatedAt;
@@ -560,8 +562,8 @@ export const trayOf = (
     return { ...sections, folded: dealt.settled.length, open, tail, lines: drawnLines() };
 };
 
-// The riders under a card that are its automation's earlier runs rather than agents it started: whatever rides with no
-// parent of its own rides as a run of the card's stack (parentKeys).
+// The riders under a card that are its automation's or extension's earlier runs rather than agents it started: whatever
+// rides with no parent of its own rides as a run of the card's stack (parentKeys).
 export const stackedRuns = (children: readonly FleetAgent[]): readonly FleetAgent[] => children.filter((child) => parentOf(child.startedBy) === undefined);
 
 // How many agents a card started, and how many of them are still at work: what the card itself wears (ChildCount), so

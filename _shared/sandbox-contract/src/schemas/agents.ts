@@ -4,6 +4,7 @@ import { AgentNextSchema } from "./agent-next.js";
 import { AgentPressSchema } from "./agent-press.js";
 import { z } from "zod";
 import { AgentHarnessSchema, AgentOriginSchema, AgentProviderSchema, ConversationQueueSchema, ForkedFromSchema, FreshSessionSchema } from "./agent.js";
+import { OpeningExtensionSchema } from "./opening-extension.js";
 import { FROM_BRANCHES_DESCRIPTION } from "./conversation-links.js";
 import { RepoBranchSchema } from "./shared.js";
 import { LoopStateSchema } from "./loops.js";
@@ -407,6 +408,11 @@ export const AgentSummarySchema = z.object({
     // The card's provenance line when an outside message opened the conversation; absent means a person started it.
     origin: AgentOriginSchema.optional().describe(
         "Where the conversation came from when nobody typed it: a chat mention, a visitor's message, a webhook. Absent means a person started it.",
+    ),
+    // Provenance beside `origin`: an extension's backend opened it (an extension's own run), which the board stacks by
+    // extension and job as it stacks an automation's runs (models/agent-stack.ts).
+    extension: OpeningExtensionSchema.optional().describe(
+        "The workspace extension that opened this conversation with its own token, and the job it named. Absent for one a person, an automation or another agent opened.",
     ),
     // The other provenance line: who asked for the first turn directly (vs `origin`, which names the automation);
     // latched, never rewritten by a later turn.

@@ -1,6 +1,6 @@
 import type { AgentStatus } from "../schemas/agents.js";
 import { attentionCalls, attentionCards } from "./agent-lanes.js";
-import { automationOf, stackHeads } from "./agent-stack.js";
+import { automationOf, laterRunAnswers, runStackOf, stackHeads } from "./agent-stack.js";
 
 const none = { plan: false, question: false, permission: false, capability: false, credential: false, conflict: false };
 const LANDED: AgentStatus = `landed`;
@@ -82,5 +82,50 @@ describe("attentionCards over an automation's runs", () => {
             person(`helper`, { startedBy: `agent:r1`, status: `awaiting`, attention: { ...none, permission: true }, updatedAt: 150 }),
         ];
         expect(attentionCalls(fleet)).toEqual([{ id: `helper`, card: `r2` }]);
+    });
+});
+
+// One run an extension's backend opened for the job `signs`, as the agent door latches it.
+const scan = (id: string, over: Over & { job?: string } = {}) => {
+    const { job = `signs`, ...rest } = over;
+    return { id, status: LANDED, attention: none, updatedAt: 0, extension: { id: `acme.city-twin`, job }, ...rest };
+};
+
+describe("runStackOf", () => {
+    test("stacks an extension's runs by the extension and the job, apart from any automation", () => {
+        expect(runStackOf(scan(`s1`))).toBe(runStackOf(scan(`s2`)));
+        expect(runStackOf(scan(`s1`))).not.toBe(runStackOf(scan(`s3`, { job: `lights` })));
+        expect(runStackOf({ id: `x`, extension: { id: `acme.city-twin` } })).not.toBe(runStackOf(scan(`s1`)));
+        expect(runStackOf({ id: `x`, origin: { automationId: `acme.city-twin` } })).not.toBe(runStackOf({ id: `y`, extension: { id: `acme.city-twin` } }));
+    });
+
+    test("files an automation's run an extension fired under the automation", () => {
+        expect(runStackOf({ id: `x`, origin: { automationId: `nightly` }, extension: { id: `acme.city-twin` } })).toBe(`nightly`);
+        expect(runStackOf({ id: `witty-harbor-pknz` })).toBeUndefined();
+    });
+
+    test("lets only an automation's later run answer for an earlier one", () => {
+        expect(laterRunAnswers(run(`r1`))).toBe(true);
+        expect(laterRunAnswers(scan(`s1`))).toBe(false);
+    });
+});
+
+// The rail badge counts an extension's runs as the board draws them: one card, its latest run's, which every earlier
+// failure keeps calling through, since each run was its own item.
+describe("attentionCards over an extension's runs", () => {
+    const failed = { status: ERROR };
+
+    test("keeps an earlier failure calling through the latest run's card", () => {
+        const fleet = [scan(`s1`, { ...failed, updatedAt: 100 }), scan(`s2`, { ...failed, updatedAt: 200 }), scan(`s3`, { updatedAt: 300 })];
+        expect(attentionCards(fleet)).toBe(1);
+        expect(attentionCalls(fleet)).toEqual([
+            { id: `s1`, card: `s3` },
+            { id: `s2`, card: `s3` },
+        ]);
+    });
+
+    test("draws a card per job", () => {
+        const fleet = [scan(`s1`, { ...failed, updatedAt: 100 }), scan(`l1`, { ...failed, job: `lights`, updatedAt: 200 })];
+        expect(attentionCards(fleet)).toBe(2);
     });
 });

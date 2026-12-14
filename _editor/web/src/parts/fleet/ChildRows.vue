@@ -1,8 +1,8 @@
 <script setup lang="ts">
-import { automationOf } from "@intentic/sandbox-contract/models/agent-stack";
 import { useT } from "@intentic/ui/i18n";
 import { type ComponentPublicInstance, computed, inject } from "vue";
 import { agentDisplayTitle } from "../../models/agent-status/agentStatus-meta";
+import { stackNameOf } from "../../models/agent-status/extensionRuns";
 import type { FleetAgent } from "../../models/fleet/useAgents-fleet";
 import {
     FINISHED_FOLD,
@@ -57,8 +57,8 @@ const tray = computed(() => (board === undefined ? undefined : trayOf(children.v
 const title = computed(() => agentDisplayTitle(props.agent));
 // Its runs, where its Stop reaches them: another sandbox's card is that sandbox's to stop, from its own board.
 const runs = computed(() => (isRemote(props.agent) ? [] : (props.agent.scriptRuns ?? [])));
-// An automation's earlier runs are named for the automation, not as agents its latest run started.
-const automation = computed(() => (children.value.length > 0 && stackedRuns(children.value).length === children.value.length ? automationOf(props.agent) : undefined));
+// An automation's or an extension's earlier runs are named for it, not as agents its latest run started.
+const automation = computed(() => (children.value.length > 0 && stackedRuns(children.value).length === children.value.length ? stackNameOf(props.agent) : undefined));
 // Who started each rider that its card did not: a grandchild rides the card its parent rides, and must not read as the card's.
 const starters = computed(() => startersIn(children.value));
 // The tray's name claims the card started its rows only while it started every one of them.

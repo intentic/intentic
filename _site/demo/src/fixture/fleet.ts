@@ -367,6 +367,47 @@ const automationRuns = (now: number): AgentSummary[] => [
     { ...triageRun(now, 33), status: `error`, failure: `The mail server refused the connection.` },
 ];
 
+// (2026-12-14) An extension that starts an agent per item: the storefront kit (daemon/extensions/extensionList.ts) writing
+// each product's copy, pressed by Grace. Its runs ride the card of its latest one as an automation's do (sandbox-contract
+// models/agent-stack.ts): three at work, a few done, and one that failed, which keeps calling through the card since no
+// later run answers for another product's failure.
+const STOREFRONT_RUN = { id: `shopkit.storefront`, job: `product-copy` } as const;
+const copyRun = (now: number, product: string, over: Omit<Partial<AgentSummary>, `id` | `title`> & Pick<AgentSummary, `status` | `updatedAt`>): AgentSummary => {
+    const slug = product.toLowerCase().replaceAll(` `, `-`);
+    return {
+        id: `cnv_copy_${slug.replaceAll(`-`, `_`)}`,
+        extension: STOREFRONT_RUN,
+        startedBy: GRACE.email,
+        owner: { ...GRACE, since: now - minutes(30) },
+        sessionId: `ses_copy_${slug}`,
+        title: `Write product copy for ${product}`,
+        provider: `claude`,
+        harness: `claude-code`,
+        model: `claude-haiku-4-5`,
+        account: `acc_claude_demo`,
+        branch: `agent/copy-${slug}`,
+        base: `9b2d10e`,
+        attention: NO_ATTENTION,
+        turns: 1,
+        ...over,
+    };
+};
+const storefrontRuns = (now: number): AgentSummary[] => [
+    ...[`Trail Runner 2`, `Merino Crew`, `Packable Shell`].map((product, at) =>
+        copyRun(now, product, { status: `landed`, costUsd: 0.03, updatedAt: now - minutes(28 - at * 3), seenAt: now - minutes(28 - at * 3) }),
+    ),
+    copyRun(now, `Canvas Tote`, { status: `error`, failure: `The product photo would not open.`, costUsd: 0.01, updatedAt: now - minutes(17) }),
+    ...[`Wool Beanie`, `Rain Shell`, `Hiking Sock 3-Pack`].map((product, at) =>
+        copyRun(now, product, {
+            status: `running`,
+            startedAt: now - minutes(6 - at * 2),
+            updatedAt: now - 3_000,
+            costUsd: 0.01,
+            activity: { tool: `Read`, target: `products/${product.toLowerCase().replaceAll(` `, `-`)}.json` },
+        }),
+    ),
+];
+
 export const fleetRoster = (now: number): AgentSummary[] => [
     {
         id: FEATURED_AGENT_ID,
@@ -796,6 +837,7 @@ export const fleetRoster = (now: number): AgentSummary[] => [
     ...freshSessions(now),
     ...auditFamily(now),
     ...automationRuns(now),
+    ...storefrontRuns(now),
 ];
 
 // THE BUSY RECORDING'S EXTRA SESSIONS (mode.ts `busy`): the whole fleet plus a working day's worth more in Active, the

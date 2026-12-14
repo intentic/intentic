@@ -1177,6 +1177,7 @@
             "home": "Rozmowa domowa",
             "automation": "Automatyzacja · {source}",
             "fixer": "Naprawia testy na main",
+            "extension": "Uruchomienie rozszerzenia · {extension}",
             "review": "Sesja przeglądu kodu",
             "test": "Przebieg testów",
             "ask": "Nowa sesja na gotowej pracy",

@@ -1,7 +1,7 @@
-import { automationOf } from "@intentic/sandbox-contract/models/agent-stack";
 import { t } from "@intentic/ui/i18n";
 import { computed, type Ref, ref } from "vue";
 import { agentDisplayTitle } from "../../../../models/agent-status/agentStatus-meta";
+import { stackNameOf } from "../../../../models/agent-status/extensionRuns";
 import { stackedRuns } from "../../../../models/fleet/board/childFold";
 import type { FleetAgent } from "../../../../models/fleet/useAgents-fleet";
 
@@ -26,15 +26,15 @@ export interface PendingFamilyArchive {
     readonly ids: readonly string[];
     readonly title: string;
     readonly children: number;
-    // The automation whose runs these all are, when the card is its latest run's and nothing else rides it (childFold):
-    // what the dialog names instead of the latest run's own title.
+    // The automation (or extension) whose runs these all are, when the card is its latest run's and nothing else rides it
+    // (childFold): what the dialog names instead of the latest run's own title.
     readonly automation?: string | undefined;
 }
 
-// The automation a card's riders are all earlier runs of, or undefined for a card with any other agent under it.
+// The automation or extension a card's riders are all earlier runs of, or undefined for a card with any other agent under it.
 const stackOf = (card: FleetAgent, ids: readonly string[], byId: (id: string) => FleetAgent | undefined): string | undefined => {
     const riders = ids.slice(1).flatMap((id) => byId(id) ?? []);
-    return riders.length === ids.length - 1 && stackedRuns(riders).length === riders.length ? automationOf(card) : undefined;
+    return riders.length === ids.length - 1 && stackedRuns(riders).length === riders.length ? stackNameOf(card) : undefined;
 };
 
 export const useFamilyArchive = (host: FamilyArchiveHost) => {

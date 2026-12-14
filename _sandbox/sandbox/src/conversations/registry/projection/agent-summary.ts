@@ -109,6 +109,7 @@ const describe = ({ placement, identity, profile, social, sessionId, archivedAt,
     ...opt("lastActsAs", profile.actsAs),
     ...opt("sessionId", sessionId),
     ...opt("origin", identity.origin),
+    ...opt("extension", identity.extension),
     ...opt("startedBy", identity.startedBy),
     ...opt("owner", social.owner),
     // The fence it was born with, on the summary because visibleTo() filters summaries: without it every fenced reader's

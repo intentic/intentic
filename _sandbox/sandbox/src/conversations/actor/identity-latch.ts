@@ -78,6 +78,7 @@ const freshOf = (existing: Identity, turn: BeginTurn, opening: boolean): Identit
 // not move the conversation to another project. `opening` says no turn of it has run yet (an entry a booking opened).
 export const identityOf = (existing: Identity, turn: BeginTurn, entryOf: (id: string) => PersistedAgent | undefined, opening = false): Identity => ({
     ...opt("origin", existing.origin ?? turn.origin),
+    ...opt("extension", existing.extension ?? turn.extension),
     ...opt("startedBy", existing.startedBy ?? turn.startedBy),
     ...areasOfConversation(existing, turn, entryOf),
     ...opt("checkoutPaths", existing.checkoutPaths === undefined ? turn.checkoutPaths === undefined ? undefined : [...turn.checkoutPaths] : [...existing.checkoutPaths]),

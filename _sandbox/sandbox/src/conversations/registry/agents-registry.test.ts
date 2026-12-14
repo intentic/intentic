@@ -663,6 +663,17 @@ describe("agents registry", () => {
         expect(registry.get("c1")?.origin).toEqual(origin);
     });
 
+    it("records the extension that opened it and keeps it, whoever speaks next", async () => {
+        const { agents: registry, conversations } = createFleet(memoryStore(), standings(), presences());
+        await registry.init();
+        const extension = { id: "acme.city-twin", job: "signs" };
+        await beginTurn(conversations, turn({ extension }), 1_000);
+        expect(registry.get("c1")?.extension).toEqual(extension);
+        await conversations.send("c1", { kind: "settle" }, 2_000).settled;
+        await beginTurn(conversations, turn({ prompt: "read it again", extension: { id: "acme.other" } }), 3_000);
+        expect(registry.get("c1")?.extension).toEqual(extension);
+    });
+
     it("records the settings a turn ran under and keeps them for a turn that states none", async () => {
         const { agents: registry, conversations } = createFleet(memoryStore(), standings(), presences());
         await registry.init();

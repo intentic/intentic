@@ -1177,6 +1177,7 @@
             "home": "Conversation d'accueil",
             "automation": "Automatisation · {source}",
             "fixer": "Répare les vérifications de main",
+            "extension": "Exécution d’extension · {extension}",
             "review": "Session de revue de code",
             "test": "Passe de tests",
             "ask": "Nouvelle session sur un travail terminé",

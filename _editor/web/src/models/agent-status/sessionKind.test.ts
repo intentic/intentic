@@ -21,6 +21,12 @@ describe(`sessionKind`, () => {
         expect(sessionKind({ id: `a-hook-1`, origin: { automationId: `deploy`, provider: `webhook` } }).icon).toBe(`bolt`);
     });
 
+    it(`draws an extension's run with the extensions glyph, named as the Extensions tab names it`, () => {
+        const kind = sessionKind({ id: `scan-0089`, extension: { id: `acme.city-twin`, job: `signs` }, subagents: { running: 1, total: 1 } });
+        expect(kind).toMatchObject({ name: `extension`, icon: `extensions` });
+        expect(kind.label).toContain(`city-twin`);
+    });
+
     it(`names the most particular kind: a home or an automation's run stays that whoever it spawns`, () => {
         expect(sessionKind({ id: `home-abc`, home: true, subagents: { running: 2, total: 2 } }).name).toBe(`home`);
         expect(sessionKind({ id: `a-x-1`, origin: { automationId: `x`, provider: `schedule` }, subagents: { running: 0, total: 1 } }).name).toBe(

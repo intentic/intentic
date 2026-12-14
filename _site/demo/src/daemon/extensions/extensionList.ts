@@ -108,8 +108,12 @@ const STOREFRONT: Omit<ExtensionSummary, "enabled"> = {
         category: `Commerce`,
         icon: `shopping-cart`,
         engines: { intentic: `^2.0.0` },
-        permissions: { sandbox: [`GET /workspace/file`] },
-        contributes: { agent: { path: `plugin` } },
+        permissions: { sandbox: [`GET /workspace/file`], daemon: [`POST /agent`] },
+        // (2026-12-14) The job its per-product runs name, which the board's stack of them (fixture/fleet.ts) is labelled by.
+        contributes: {
+            agent: { path: `plugin` },
+            modelRoles: [{ id: `product-copy`, label: `Product copy`, explanation: `The agent that writes one product's page copy.` }],
+        },
     },
 };
 const installedFromRepos = (): Omit<ExtensionSummary, "enabled">[] => (deskEdition || freshEdition ? [] : [STOREFRONT]);
