@@ -6,7 +6,6 @@ import { chatgptRead, chatgptSend } from "./answers.js";
 import type { ChatTiming } from "./engine.js";
 import { CHAT_ID, type FakeAccount, type FakeChatgpt, type FakeOptions, fakePageAt, giveEveryElementABox, mountFakeChatgpt } from "./fake-chatgpt.testing.js";
 import type { ChatgptHost, ChatgptVoice } from "./host.js";
-import { chatgptImage } from "./image.js";
 
 // The engine on a host with no Chrome in it, shaped the way the sandbox's own browser will run it: one tab, no window
 // or tab bookkeeping, every step handed over as a function's source text and JSON arguments and evaluated in the page's
@@ -24,7 +23,6 @@ const VOICE: ChatgptVoice = {
     signedIn: "the sandbox's own browser",
     window: "its ChatGPT tab",
     sendAccess: "",
-    imageAccess: "",
     asking: "The owner can open that tab from the Browsers view.",
 };
 
@@ -154,7 +152,7 @@ test("an answer waiting on ChatGPT's own button is reported as asking, pressed b
 
 test("a refusal is a KitRefusal in the host's words, and nothing is typed on a signed-out page", async () => {
     tab.options = { signedOut: true };
-    const call = chatgptImage(host, { prompt: "A cat.", personalized: false, temporary: true }, FAST);
+    const call = chatgptSend(host, { prompt: "A cat.", mode: "image", files: [], personalized: false, temporary: true }, FAST);
     await expect(call).rejects.toBeInstanceOf(KitRefusal);
     await expect(call).rejects.toThrow(`ChatGPT is not signed in in the sandbox's browser: it shows "Log in".`);
     expect(tab.log).not.toContain("composeStep");

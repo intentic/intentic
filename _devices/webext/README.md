@@ -151,13 +151,11 @@ flowchart LR
   updates, so the worker registers them again from `chrome.storage.local`. Installed scripts are the person's: they
   stay and keep running when the sandbox that wrote them disconnects, and only its pending request is dropped.
 - **Site kits** ([`src/background/kits/`](src/background/kits/kit.ts)): one site's whole job in one tool call, where
-  the generic page tools would take an agent a snapshot, a click and a check per step. The ChatGPT kit has three:
+  the generic page tools would take an agent a snapshot, a click and a check per step. The ChatGPT kit has two:
   `chatgpt_send` (one prompt in, ChatGPT's answer out: words, images saved into the sandbox, files attached from the
-  artifacts shelf, Deep research or agent mode chosen from the composer's tools menu), `chatgpt_read` (a chat's latest
-  answer, waited for, for a job that outlived the call that sent it) and `chatgpt_image` (the same engine, done only
-  when a picture comes; the sandbox's [chatgpt](../../_extensions/chatgpt) extension makes this call itself, with its
-  `browser`, and hands the agent a job id instead of holding its turn, so several can be in flight, each in a tab of its
-  own). Each types the prompt into the composer the way a person's typing reaches a rich editor, sends
+  artifacts shelf, Deep research or agent mode chosen from the composer's tools menu, and with `mode: "image"` done
+  only when a picture comes) and `chatgpt_read` (a chat's latest answer, waited for, for a job that outlived the call
+  that sent it). Each types the prompt into the composer the way a person's typing reaches a rich editor, sends
   it, waits up to 9 minutes, and saves pictures through `saveMediaFromTab` and long answers through `saveBytes`
   ([`tools/media.ts`](src/background/tools/media.ts)). It never presses ChatGPT's own confirmation buttons (an app
   searching outside the project, agent mode's sensitive step): the answer says ChatGPT is waiting on the person.
@@ -192,6 +190,9 @@ flowchart LR
     snapshot names them, not by class names.
   - One call to this browser is capped at ten minutes, so a call waits at most 9 (`wait` shortens it) and answers that
     ChatGPT is still working; `chatgpt_read` collects the rest, never a second send.
+  - 2026-12-14: the kit's third tool, `chatgpt_image`, removed (the [chatgpt](../../_extensions/chatgpt) extension's
+    README says why; a picture for the sandbox is now the daemon's `make_image`). It saved 3.5 kB of `background.js`,
+    since the engine it began as stays for `chatgpt_send`. A browser on an older build still lists it until it updates.
   - ChatGPT's page is watched in rounds of 30 seconds from the worker rather than one long injected wait: Chrome ends a
     worker whose single call runs past five minutes, the page may be replaced mid-answer (sending moves it from `/` to
     `/c/<id>`), and each round re-checks pause and the site's grant. Inside a round the page is watched with a
@@ -256,7 +257,7 @@ flowchart LR
 - [src/popup/line-diff.ts](src/popup/line-diff.ts) — the line diff an update is reviewed as.
 - [src/background/kits/kit.ts](src/background/kits/kit.ts) — what a site kit is, its gates, and the tab it works in.
 - [src/background/kits/chatgpt/chrome-host.ts](src/background/kits/chatgpt/chrome-host.ts) — the ChatGPT kit's Chrome host: what this browser does for the kit's engine in the chatgpt extension.
-- [src/background/kits/chatgpt/chatgpt-kit.ts](src/background/kits/chatgpt/chatgpt-kit.ts) — `chatgpt_send`, `chatgpt_read` and `chatgpt_image` on this extension's tool surface.
+- [src/background/kits/chatgpt/chatgpt-kit.ts](src/background/kits/chatgpt/chatgpt-kit.ts) — `chatgpt_send` and `chatgpt_read` on this extension's tool surface.
 - [src/background/native.ts](src/background/native.ts) — the one native-messaging port to Passwords on this computer, requests correlated by id.
 - [src/background/passwords.ts](src/background/passwords.ts) — registers the passwords content script and routes capture/fill.
 - [src/content/password-capture.ts](src/content/password-capture.ts) — capture, toast, and fill UI injected on sites while Passwords is on.

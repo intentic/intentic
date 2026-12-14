@@ -22,9 +22,9 @@ const controlled = (conversationId: string) => {
     let settle: (end: DaemonJobEnd) => void = () => undefined;
     let aborted: AbortSignal | undefined;
     const job = startDaemonJob(seedOf(conversationId), {
-        command: `chatgpt_image "a fox"`,
-        description: "ChatGPT image: a fox",
-        started: "Making an image.",
+        command: `draw "a fox"`,
+        description: "Drawing: a fox",
+        started: "Drawing it.",
         run: async (signal, running) => {
             aborted = signal;
             running.say("Its turn came.");
@@ -45,8 +45,8 @@ test("a running daemon job reads as a running job, with what it said so far, and
     const { job, end } = controlled("conv-daemon-running");
     expect(backgroundJobOf(actors, "conv-daemon-running", job.id)).toBe(job);
     expect(job.session).toBe("");
-    expect(actors.state("conv-daemon-running")?.jobs?.map((each) => each.label)).toEqual(["ChatGPT image: a fox"]);
-    expect(await jobReport(actors, job)).toMatchObject({ running: true, exitCode: undefined, outputTail: "Making an image.\nIts turn came.\n" });
+    expect(actors.state("conv-daemon-running")?.jobs?.map((each) => each.label)).toEqual(["Drawing: a fox"]);
+    expect(await jobReport(actors, job)).toMatchObject({ running: true, exitCode: undefined, outputTail: "Drawing it.\nIts turn came.\n" });
     end({ ok: true, output: "Saved /work/.intentic/records/artifacts/fox.png" });
     await untilFileAppears(jobStatusPath(job), 2_000);
 });

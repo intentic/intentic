@@ -6,7 +6,7 @@ import { WORKSPACE_ROOT } from "@intentic/constants";
 import type { AgentEvent } from "@intentic/sandbox-contract/events/agent-events";
 import { z } from "zod";
 import type { SecretAccess } from "../../secrets/secret-access.js";
-import { codexAllowlistConfig, codexHooksConfig, codexListName, createCodexHookSession, patchFiles } from "./codex-hooks.js";
+import { codexAllowlistConfig, codexHooksConfig, codexListName, createCodexHookSession, listKeepsImageGeneration, patchFiles } from "./codex-hooks.js";
 import { maskScript } from "../decorators/mask-script.js";
 import { memoryFleet } from "../../conversations/registry/agents-registry.testing.js";
 import { backgroundJobOf } from "../../agent/tools/jobs/background-jobs.js";
@@ -55,6 +55,21 @@ test("no list changes nothing; a list keeps a whole server it names whole and th
     const config = codexAllowlistConfig(["Read", "Bash", "mcp__browser"], ["browser", "gate"]);
     expect(config).toEqual({ web_search: "disabled", "features.image_generation": false, "features.multi_agent": false, "tools.experimental_request_user_input.enabled": false });
     expect(codexAllowlistConfig([], ["browser"])).toMatchObject({ "features.shell_tool": false, "features.view_image": false, "mcp_servers.browser.enabled_tools": [] });
+});
+
+// A role that may make pictures keeps Codex's own way to make them; any other list keeps it off.
+test("a list naming the daemon's picture tool, by name or by its server, keeps Codex's image generation", () => {
+    for (const entry of ["mcp__images__make_image", "mcp__images", "mcp__images__*"]) {
+        const config = codexAllowlistConfig(["Read", entry], ["images"]);
+        expect(config, entry).not.toHaveProperty(["features.image_generation"]);
+        expect(listKeepsImageGeneration(["Read", entry]), entry).toBe(true);
+    }
+    expect(listKeepsImageGeneration(undefined)).toBe(true);
+    for (const list of [[], ["Read", "mcp__browser"], ["mcp__images__other"], ["mcp__images__make_image(cats)"], ["mcp__imagesx__make_image"]]) {
+        expect(codexAllowlistConfig(list, ["images"]), list.join(",")).toMatchObject({ "features.image_generation": false });
+    }
+    // Only its own tool is enabled on the server's mount, as for any server named tool by tool.
+    expect(codexAllowlistConfig(["mcp__images__make_image"], ["images"])).toMatchObject({ "mcp_servers.images.enabled_tools": ["make_image"] });
 });
 
 describe("a run's side of the gate", () => {

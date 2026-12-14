@@ -4,37 +4,34 @@ import type { ExtensionServerApi, ToolArguments, ToolCallContext, ToolDefinition
 import { KitRefusal } from "./kit/index.js";
 import {
     CHAT_TIMING,
-    CHATGPT_IMAGE_FIELDS,
     CHATGPT_READ_FIELDS,
     CHATGPT_SEND_FIELDS,
     CHATGPT_TOOL_EFFECTS,
     CHATGPT_TOOL_NAMES,
     type ChatgptHost,
     type ChatTiming,
-    chatgptImage,
     chatgptRead,
     chatgptSend,
     chatgptToolDescriptions,
 } from "./kit/chatgpt/index.js";
-import { IMAGES_AT_ONCE, inOwnerBrowser, ownerImage } from "./owner.js";
+import { inOwnerBrowser } from "./owner.js";
 import { sandboxChatgptHost, sandboxVoice, tabHold } from "./sandbox/account-host.js";
 import type { ShelfFile } from "./sandbox/shelf.js";
 import { whereOf } from "./where.js";
 
-// THE THREE TOOLS (2026-11-26, from the daemon's `browser` router and its owner's-browser door): chatgpt_send,
-// chatgpt_read and chatgpt_image on this extension's own server (`mcp__chatgpt__…`), under the names and with the
-// arguments the agent knew, plus where each runs: `account` (a sandbox account's signed-in browser, which the `browser`
-// router's tools took too) or `browser` (the person's own, where the same three were that browser's own tools).
+// THE TOOLS (2026-11-26, from the daemon's `browser` router and its owner's-browser door): chatgpt_send and
+// chatgpt_read on this extension's own server (`mcp__chatgpt__…`), under the names and with the arguments the agent
+// knew, plus where each runs: `account` (a sandbox account's signed-in browser, which the `browser` router's tools took
+// too) or `browser` (the person's own, where the same two are that browser's own tools). A third, for pictures alone,
+// was retired on 2026-12-14 for the images server's make_image (README.md says why).
 
-export type KitApi = Pick<ExtensionServerApi, "browser" | "ownerBrowser" | "jobs" | "document" | "workspaceRoot" | "log">;
+export type KitApi = Pick<ExtensionServerApi, "browser" | "ownerBrowser" | "document" | "workspaceRoot" | "log">;
 
 export interface KitDeps {
     readonly api: KitApi;
     readonly sandboxName: () => Promise<string>;
     // The kit's waits; absent is its own (CHAT_TIMING), tests shorten them.
     readonly timing?: ChatTiming;
-    // How long chatgpt_image in the person's browser waits before it answers with its job; tests shorten it.
-    readonly quickMs?: number;
 }
 
 const where = {
@@ -56,13 +53,9 @@ const where = {
 
 const SendSchema = z.object({ ...CHATGPT_SEND_FIELDS, ...where });
 const ReadSchema = z.object({ ...CHATGPT_READ_FIELDS, ...where });
-const ImageSchema = z.object({ ...CHATGPT_IMAGE_FIELDS, ...where });
 
 const IN_THEIR_BROWSER =
     "With `browser`, it runs in the person's own browser instead, where chatgpt.com must be allowed in read and act and the person is asked before any file goes.";
-const IMAGE_IN_THEIR_BROWSER =
-    `With \`browser\` (the person's own browser, chatgpt.com allowed in read and act) the call does not wait: it answers within seconds with a job id while ChatGPT works on in a tab of that browser. Collect it with the \`wait\` tool on the \`subagents\` server (mcp__subagents__wait), target the job id, or end your turn: the job's end wakes this conversation. ${IMAGES_AT_ONCE} run at once per browser and the rest queue; for a series in one look, wait for the first and pass its \`chat\` to the next. ` +
-    "In a sandbox account's browser the call holds until the image is made, one at a time.";
 
 const text = (words: string, isError = false): ToolResult => (isError ? { content: [{ type: "text", text: words }], isError: true } : { content: [{ type: "text", text: words }] });
 
@@ -119,7 +112,7 @@ const kitTool = <Schema extends z.ZodType<{ readonly account?: string | undefine
     },
 });
 
-/** The kit's three tools, served on this extension's own MCP server. */
+/** The kit's tools, served on this extension's own MCP server. */
 export const chatgptTools = (deps: KitDeps): ToolDefinition[] => {
     const described = chatgptToolDescriptions(sandboxVoice(undefined));
     // One kit call at a time per account: they share its one tab.
@@ -142,15 +135,6 @@ export const chatgptTools = (deps: KitDeps): ToolDefinition[] => {
             inSandbox: async ({ chat, wait, name }, context, account) =>
                 await inSandbox(deps, context, account, holders, async (host, timing) => await chatgptRead(host, { chat, waitSeconds: wait, name }, timing)),
             inBrowser: async (_args, context, browser, sent) => await inOwnerBrowser(deps.api, context, browser, CHATGPT_TOOL_NAMES.read, sent),
-        }),
-        kitTool({
-            name: CHATGPT_TOOL_NAMES.image,
-            description: `${described.image} ${IMAGE_IN_THEIR_BROWSER}`,
-            effect: CHATGPT_TOOL_EFFECTS.image,
-            schema: ImageSchema,
-            inSandbox: async ({ prompt, chat, name, personalized, temporary }, context, account) =>
-                await inSandbox(deps, context, account, holders, async (host, timing) => await chatgptImage(host, { prompt, chat, name, personalized, temporary }, timing)),
-            inBrowser: async ({ prompt, chat }, context, browser, sent) => await ownerImage(deps.api, context, browser, { prompt, chat, args: sent }, deps.quickMs),
         }),
     ];
 };

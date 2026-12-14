@@ -12,6 +12,7 @@ import { fakeCodexRunner } from "./codex-app-server.testing.js";
 import { memoryFleet } from "../../conversations/registry/agents-registry.testing.js";
 import type { CodexEvent, CodexFailureInfo, CodexItem, CodexRunner, CodexTurn } from "./codex-app-server.js";
 import { createCodexAgent, UNGATED_CALL, UNGATED_LIST } from "./codex-agent.js";
+import { IMAGEGEN_NOTE } from "./codex-instructions.js";
 import { LIMIT_WAIT_HANDED_OVER, LIMIT_WAIT_THROTTLED } from "./turn/limit-wait.js";
 import { SPENT_WORDS, THROTTLE_WORDS } from "../../agent/run/frames/limits/limit-cause.testing.js";
 import { RATE_LIMIT_PATIENCE_MS } from "../decorators/vendor-errors.js";
@@ -306,6 +307,8 @@ test("a hosted route names its own provider block, its window, and no OpenAI-onl
         "features.omit_skill_descriptions": false,
         project_doc_max_bytes: 0,
     });
+    // It cannot draw, so it is not told where pictures go.
+    expect(turn.instructions).toEqual({});
 });
 
 test("a native (account) turn carries no provider config: Codex uses its own credential resolution", async () => {
@@ -1501,10 +1504,11 @@ test("a turn that asked for fast speed asks Codex for its fast tier; any other a
     expect(calls[1]!.options).not.toHaveProperty("serviceTier");
 });
 
+// A turn whose image generation is on is also told where its pictures are filed (codex-instructions.ts IMAGEGEN_NOTE).
 test("the owner's instructions ride thread/start's own fields", async () => {
     const { runner, calls } = fakeCodexRunner([]);
     await collect(createTestAgent(runner), { ...request, spec: { ...request.spec, systemPrompt: "You write release notes.", systemAppend: "Be brief." } });
-    expect(calls[0]!.instructions).toEqual({ base: "You write release notes.", developer: "Be brief." });
+    expect(calls[0]!.instructions).toEqual({ base: "You write release notes.", developer: `Be brief.\n\n${IMAGEGEN_NOTE}` });
     expect(calls[0]!.config).not.toHaveProperty("developer_instructions");
     expect(calls[0]!.config).not.toHaveProperty("model_instructions_file");
 });
@@ -1764,6 +1768,25 @@ describe("hooks on the door's gate", () => {
         expect(config["features.shell_tool"]).toBeUndefined();
         expect(config["mcp_servers.browser.enabled_tools"]).toEqual(["browser_snapshot"]);
         expect(config["mcp_servers.gate.enabled_tools"]).toBeUndefined();
+        expect(config["features.image_generation"]).toBe(false);
+        expect(calls[0]!.instructions).toEqual({});
+    });
+
+    // A role that may make pictures (the daemon's `images` server) keeps Codex's own image generation, and its note.
+    test("a tool list naming the daemon's picture tool keeps Codex's image generation and says where pictures go", async () => {
+        const relay = createTurnRelay();
+        const { runner, calls } = fakeCodexRunner([]);
+        await collect(
+            createTestAgent(runner),
+            gatedRequest(relay, {
+                policy: { ...request.policy, allowedTools: ["Read", "mcp__images__make_image"] },
+                tools: { ...request.tools, remote: [GATE_MOUNT, { name: "images", url: "http://127.0.0.1:8787/mcp/images" }] },
+            }),
+        );
+        const config = calls[0]!.config ?? {};
+        expect(config).not.toHaveProperty(["features.image_generation"]);
+        expect(config["mcp_servers.images.enabled_tools"]).toEqual(["make_image"]);
+        expect(calls[0]!.instructions).toEqual({ developer: IMAGEGEN_NOTE });
     });
 });
 

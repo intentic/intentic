@@ -65,7 +65,6 @@ export const sandboxVoice = (account: string | undefined): ChatgptVoice => {
         signedIn: "a sandbox account's own signed-in browser (the one `account` names), or the person's own browser (`browser`)",
         window: "that browser's tab",
         sendAccess: `${asAccount} Files must be on your sandbox's artifacts shelf; in a sandbox browser they go to ChatGPT as browser_file_upload sends a file, without asking anyone, and in the person's own browser the person is asked first.`,
-        imageAccess: asAccount,
         asking:
             account === undefined
                 ? ""

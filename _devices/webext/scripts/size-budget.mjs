@@ -28,7 +28,10 @@ const BUDGETS = {
     // 2026-11-24: 349.7 kB (up 1.9 kB from main's 347.8) for the security fixes: a site's own cookies in both session
     // directions (tools/site-cookies.ts), offers taken only from the editor's origin (content/app-origins.ts), the
     // secret-field rule in page reads, and storage narrowed to trusted contexts. The ceiling leaves 1.8 kB.
-    "background.js": 351_500,
+    // 2026-12-14: 347.3 kB (down 3.5 kB from 350.9) with chatgpt_image retired for the daemon's make_image; the chat
+    // engine it began as stays for chatgpt_send, so only its tool, its words and its input left. The ceiling, lowered
+    // to match, leaves 1.7 kB.
+    "background.js": 349_000,
     // Injected into the editor's pages (app.intentic.dev), so it stays a few constants and a listener. 374 bytes before
     // 2026-11-24, when it gained the app-origin check.
     "pair-bridge.js": 4_000,

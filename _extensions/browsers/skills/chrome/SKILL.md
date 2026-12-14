@@ -76,11 +76,12 @@ It is the same browser their bank is open in. The habits that make this feel saf
 Use `chatgpt_send` on the `chatgpt` server (`mcp__chatgpt__chatgpt_send`, with `browser: "${id}"`) when they want
 their own ChatGPT on something: a second opinion, Deep Research, agent mode, their connected apps (Google Drive,
 Slack…), or files from the sandbox read by it. Each prompt spends their plan's allowance. When a sandbox account is
-signed in on chatgpt.com, the same three tools without `browser` (or with that account's `account`) run in the
+signed in on chatgpt.com, the same two tools without `browser` (or with that account's `account`) run in the
 sandbox's own browser with no card in front of the person: prefer those unless the person wants this browser, or
-ChatGPT needs something only it has. This browser lists `chatgpt_send`, `chatgpt_read` and `chatgpt_image` as tools of
-its own too: they do the same in one call each, but its `chatgpt_image` holds your turn until the picture is made, so
-use the `chatgpt` server's, and these only when that server is missing (its extension switched off).
+ChatGPT needs something only it has. This browser lists `chatgpt_send` and `chatgpt_read` as tools of its own too:
+they do the same, but use the `chatgpt` server's, and these only when that server is missing (its extension switched
+off). An older build of this browser's extension also lists a ChatGPT image tool of its own: leave it (pictures are
+below).
 
 - **Where it goes.** New chats go into a ChatGPT project of this sandbox's own, "Intentic · <sandbox>", made on first
   use with project-only memory: their saved memories and other chats stay out, while apps, files and every tool work,
@@ -96,28 +97,26 @@ use the `chatgpt` server's, and these only when that server is missing (its exte
   step, a sign-in to take over), the answer says so. The kit never presses those: tell the person what it is asking and
   that it is in their browser, then `chatgpt_read` once they have answered.
 
-## Generating images in their browser
+## Making images
 
-Use it when they ask, or when the image has to come from a service they pay for (their ChatGPT, Midjourney…) that
-the sandbox has no key for. Every image spends their plan's allowance. A local model or an API key the sandbox holds
-is unattended and leaves their account alone, so prefer those when the result is good enough. Before the first image,
-say how many you mean to make and where.
+**For a picture, use `make_image` on the `images` server** (`mcp__images__make_image`, listed whenever a model of the
+sandbox can draw), not this browser: one call per image, with the `prompt`, and `references` (workspace paths of
+images to edit or to follow) and a `name` when you need them. It answers within a second with a job id and draws in the sandbox, on the model set in Sandbox ▸ Agent ▸ Models
+▸ Images, spending nothing of theirs. Collect it with the `wait` tool on the `subagents` server, target the job id
+(`targets` for a set): it answers with the saved path. Or end your turn: each job's end wakes the conversation.
 
-**ChatGPT: `chatgpt_image` on the `chatgpt` server with `browser: "${id}"`, one call per image, collected with
-`wait`.** The call answers within seconds with a job id, and nothing waits on it: ChatGPT makes the image in a chat in the sandbox's own ChatGPT project (see below), in a
-tab of your own window, and several minutes is normal. Collect it with the `wait` tool on the `subagents` server,
-target the job id (`targets` for a set): it answers with the saved paths, the `chat` and whatever ChatGPT wrote, or a
-failed job with why no image came. Or end your turn: each job's end wakes the conversation. Never poll with
-`chatgpt_read` or `wait_for` while a job runs. For a set, start the images back to back: two run at once in this
-browser and the rest queue by themselves. For the same style and world, wait for the first and pass its `chat` to the
-next ones, which run one after another. Leave `personalized` off unless they ask: their memory and past chats steer the
-image (one person's game keyframe came back as a pastiche of a series they had chatted about). Read the words each job
-ends with: a refusal means rewrite the prompt, never resend it as it was; a usage limit means stop and tell them when
-it resets; a question from ChatGPT gets a short answer in the same `chat`. A prompt whose job is running, or whose end
-says it was sent or may already have gone, is never sent again: collect a slow one with `chatgpt_read`. A refusal
-that needs no wait (chatgpt.com not allowed in read and act, the browser asleep) comes back as the call's own answer,
-with no job. Without `browser` (a sandbox account's ChatGPT) `chatgpt_image` holds the call until the image is made,
-one at a time.
+Use this browser only when they want the image from a service of theirs (their own ChatGPT, Midjourney…). Every image
+there spends their plan's allowance. Before the first image, say how many you mean to make and where.
+
+**Their ChatGPT: `chatgpt_send` on the `chatgpt` server with `browser: "${id}"` and `mode: "image"`, one call per
+image, one at a time.** ChatGPT makes it in a chat in the sandbox's own ChatGPT project (above), in a tab of your own
+window, and several minutes is normal; the answer carries the saved paths, the `chat` and whatever ChatGPT wrote. When
+it says ChatGPT is still working, collect it with `chatgpt_read` and that `chat`. For the same style and world, pass the
+first answer's `chat` to the next ones. Leave `personalized` off unless they ask: their memory and past chats steer the
+image (one person's game keyframe came back as a pastiche of a series they had chatted about). Read the words each
+answer ends with: a refusal means rewrite the prompt, never resend it as it was; a usage limit means stop and tell them
+when it resets; a question from ChatGPT gets a short answer in the same `chat`. A prompt an answer says was sent, or
+may already have gone, is never sent again.
 
 **By hand, on another site or when the kit fails or is missing:**
 1. On ChatGPT, open a new chat inside the sandbox's own project ("Intentic · <sandbox>", above), whose memory is the
@@ -137,7 +136,8 @@ one at a time.
   hand-painted textures: a lantern-lit timber harbour town at blue hour beneath a lighthouse glowing amber on the
   cliff." Long, precise world descriptions flatten every style into the same image.
 - **One chat per style.** Later shots are short follow-ups in that chat: "Same style and world: low angle up the
-  cliff stair to the lighthouse, one child and a dog small on the steps for scale."
+  cliff stair to the lighthouse, one child and a dog small on the steps for scale." With `make_image`, pass the first
+  picture in `references` instead.
 - **Describe how things look, not what they are called.** A franchise's names and invented words (its magic system,
   its warrior caste) pull the model toward that franchise, even when your project uses them too. Write "glowing
   blue energy", not the term.

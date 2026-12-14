@@ -1,4 +1,4 @@
-import { providerHas, providerTraits } from "./providers/provider-traits.js";
+import { drawingLoop, providerHas, providerTraits } from "./providers/provider-traits.js";
 import { ACP, type AgentCapabilities, CLAUDE_CODE, CODEX, MUSE, OPENCODE, PI } from "./agent-runtimes.js";
 import { type LoopTerms, type NativeProvider, PROVIDER_SPECS, type ProviderAccess, type ProviderLoops, providerSpec } from "./provider-specs.js";
 import type { AgentHarness, AgentLoop, AgentProvider, PermissionMode } from "../schemas/agent.js";
@@ -178,6 +178,14 @@ export const capabilitiesOf = (provider: AgentProvider, harness: AgentHarness): 
     const loops = providerLoops(provider);
     // loopOf only answers an offered loop or the default, and a row's default is offered (provider-specs.test.ts).
     return (loops.offered[loopOf(provider, harness)] ?? loops.offered[loops.default])!.capabilities;
+};
+
+// Whether a turn or a job on this provider and harness draws pictures with a tool of its own (ProviderTraits.draws),
+// resolved as the turn is: `native` is the provider's default loop. A native Codex turn draws; Codex's models on Claude
+// Code do not, nor does another provider's model on Codex's loop (its hosted route refuses the tool).
+export const drawsNatively = (provider: AgentProvider, harness: AgentHarness): boolean => {
+    const loop = drawingLoop(provider);
+    return loop !== undefined && loopOf(provider, harness) === loop;
 };
 
 // Where the daemon's runtime health map files one pair's own answer, beside the runtime's (keyed by runtime alone): a

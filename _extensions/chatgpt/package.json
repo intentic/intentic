@@ -1,7 +1,7 @@
 {
     "name": "@intentic/ext-chatgpt",
     "version": "1.0.0",
-    "description": "The ChatGPT kit as an intentic extension: chatgpt_send, chatgpt_read and chatgpt_image in a sandbox account's signed-in browser or the owner's own, and the kit's engine the browser extension runs too",
+    "description": "The ChatGPT kit as an intentic extension: chatgpt_send and chatgpt_read in a sandbox account's signed-in browser or the owner's own, and the kit's engine the browser extension runs too",
     "license": "MIT",
     "private": true,
     "type": "module",

@@ -192,6 +192,10 @@ export interface TurnPolicy {
     // takes; the privacy shield reads it whole for that reason (privacy-shield.ts `seal`). Only a runtime whose adapter
     // declares `sealed` is handed one.
     readonly sealed?: true;
+    // A sealed request that asks for a picture (sealed-request.ts `runSealedPicture`): the one tool of its own a loop that
+    // draws keeps on (Codex's image generation, provider-traits.ts `draws`), so the model can make what it was asked for
+    // and nothing else. Read only beside `sealed`; a loop that cannot draw ignores it, and is never sent one.
+    readonly drawing?: true;
 }
 
 // What is mounted: the servers and plugins the model can call, the shell's environment and filters, and the browser stack.

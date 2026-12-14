@@ -11731,6 +11731,10 @@
                 "label": "Subagent sizing",
                 "blurb": "Whether a subagent's task reads as heavy (builds, tests) or light, when a runner's last free slots should go to the heavier work."
             },
+            "image": {
+                "label": "Images",
+                "blurb": "The model that draws a picture when an agent asks for one; only models that can make images serve it, which today is GPT through Codex."
+            },
             "workflowFix": {
                 "label": "Workflow fixes",
                 "blurb": "The agent started by Fix with agent on a failed sync, push, commit, run or build, and the one the sandbox starts by itself on a backup it could not send."

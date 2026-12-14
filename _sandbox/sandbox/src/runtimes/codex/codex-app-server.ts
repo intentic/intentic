@@ -35,6 +35,8 @@ export interface CodexThreadOptions {
     // Codex's own collaboration mode for the turn. Absent leaves the thread as it stands; a fresh app-server starts
     // in default, so only a planning phase and the execution that follows it name one.
     readonly collaborationMode?: "plan" | "default";
+    // A thread saved nowhere (thread/start's `ephemeral`): a sealed request's, which leaves no rollout behind.
+    readonly ephemeral?: boolean;
 }
 
 // The owner's standing instructions in the two fields thread/start and thread/resume take: `base` replaces Codex's
@@ -1464,7 +1466,7 @@ async function* startCodexTurn(connection: CodexAppServerConnection, turn: Codex
     };
     const threadId =
         turn.sessionId === undefined
-            ? threadIdFrom(await connection.request("thread/start", threadParams), "thread/start")
+            ? threadIdFrom(await connection.request("thread/start", { ...threadParams, ...opt("ephemeral", turn.options.ephemeral === true ? true : undefined) }), "thread/start")
             : threadIdFrom(await connection.request("thread/resume", { threadId: turn.sessionId, ...threadParams }), "thread/resume");
     if (turn.sessionId === undefined) {
         yield { type: "thread.started", thread_id: threadId };

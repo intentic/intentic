@@ -11731,6 +11731,10 @@
                 "label": "Taille des sous-agents",
                 "blurb": "Si la tâche d'un sous-agent semble lourde (builds, tests) ou légère, quand les dernières places libres d'un runner doivent aller au travail le plus lourd."
             },
+            "image": {
+                "label": "Images",
+                "blurb": "Le modèle qui dessine une image quand un agent en demande une ; seuls les modèles capables de créer des images s'en chargent, aujourd'hui GPT via Codex."
+            },
             "workflowFix": {
                 "label": "Corrections du flux de travail",
                 "blurb": "L'agent lancé par « Corriger avec un agent » après une synchronisation, un push, un commit, une exécution ou une compilation en échec. Le bac à sable le lance aussi automatiquement s'il ne peut pas envoyer une sauvegarde."

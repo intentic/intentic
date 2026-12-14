@@ -11,9 +11,9 @@ import { composeStep, inspectStep, type Judged, lastAnswerStep, modeStep, person
 
 // THE CHAT ENGINE behind every ChatGPT tool (2026-11-14): open or reopen a chat, attach files, choose a tool, send one
 // prompt, watch ChatGPT until it is done or the call's time is up, and remember the chat. What the agent is told is the
-// callers' (answers.ts for words, image.ts for pictures); what a browser does its own way is its host's (host.ts). It
-// began as chatgpt_image alone, which replaced some twenty page-tool calls an agent made by hand and failed live in
-// each of the ways the comments below name.
+// callers' (answers.ts); what a browser does its own way is its host's (host.ts). It began as a one-picture tool
+// (2026-11-12, retired 2026-12-14 for the images server's make_image), which replaced some twenty page-tool calls an
+// agent made by hand and failed live in each of the ways the comments below name.
 
 export type Mode = "chat" | "image" | "deep_research" | "agent";
 
@@ -75,13 +75,13 @@ const chatsOf = (host: ChatgptHost) =>
     );
 
 // The chat id an agent passed: one an earlier answer gave, or a chat's whole address.
-const chatIdOf = (given: string, tool: string): string => {
+const chatIdOf = (given: string): string => {
     const trimmed = given.trim();
     // The path is cut off the address by hand: `new URL` throws on a malformed one, which would not say what to pass.
     const fromUrl = /^https?:\/\//.test(trimmed) ? CHATGPT_SITE.chatPath.exec(trimmed.replace(/^https?:\/\/[^/?#]*/, ""))?.[1] : undefined;
     const id = fromUrl ?? trimmed;
     if (!/^(t-)?[A-Za-z0-9-]{6,80}$/.test(id)) {
-        throw new KitRefusal(`"${given}" is not a ChatGPT chat. Pass the \`chat\` an earlier ${tool} answer gave, or its chatgpt.com address.`);
+        throw new KitRefusal(`"${given}" is not a ChatGPT chat. Pass the \`chat\` an earlier chatgpt_send answer gave, or its chatgpt.com address.`);
     }
     return id;
 };
@@ -439,7 +439,6 @@ export const runChat = async <File>(
     request: ChatRequest,
     finish: (ran: Ran) => Promise<string>,
     timing: ChatTiming = CHAT_TIMING,
-    tool = "chatgpt_send",
 ): Promise<string> => {
     const startedAt = Date.now();
     await host.gate("act");
@@ -447,7 +446,7 @@ export const runChat = async <File>(
     // the person).
     const files = await host.collectFiles(request.files);
     const opened =
-        request.chat === undefined ? await openNew(host, request, timing) : await reopen(host, chatIdOf(request.chat, tool), request.personalized, true);
+        request.chat === undefined ? await openNew(host, request, timing) : await reopen(host, chatIdOf(request.chat), request.personalized, true);
     const progress: Progress = { sent: false };
     const capMs = Math.min(request.waitMs ?? timing.capMs, timing.capMs);
     return await inPage(
@@ -476,7 +475,7 @@ export const readChat = async (
 ): Promise<string> => {
     const startedAt = Date.now();
     await host.gate("read");
-    const opened = await reopen(host, chatIdOf(given, "chatgpt_send"), true, false);
+    const opened = await reopen(host, chatIdOf(given), true, false);
     return await inPage(
         host,
         opened,

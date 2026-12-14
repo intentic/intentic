@@ -22,6 +22,7 @@ import { contactMountsOf } from "../../../s2s/contacts/contact-mounts.js";
 import type { ContactRow } from "../../../s2s/contacts/contacts-store.js";
 import { terminalHelpServer } from "../../../terminal/terminal-help.js";
 import { createDepsServer } from "../../../workspace/deps/deps-tools.js";
+import { createImagesServer } from "../../run/images/images-tools.js";
 import { uiServer } from "../../pages/ui-server.js";
 import { devicesOnDemand, REACH_SERVER } from "../../run/harness/devices-on-demand.js";
 import { ContextPruneTurn } from "../../run/harness/prune/context-prune.js";
@@ -92,6 +93,16 @@ const CONTACT = unread<ContactRow>("contact", {
 
 // Every file under src that builds a tool server, with that server as a turn handed everything is listed it.
 const BUILT = {
+    "agent/run/images/images-tools.ts": () =>
+        sdkListed(
+            createImagesServer(
+                unread("images", {
+                    conversationId: "c",
+                    view: { agentRoot: WORKSPACE_ROOT, tree: WORKSPACE_ROOT, root: WORKSPACE_ROOT },
+                    signal,
+                }),
+            ),
+        ),
     "agent/pages/ui-server.ts": () =>
         sdkListed(
             uiServer({

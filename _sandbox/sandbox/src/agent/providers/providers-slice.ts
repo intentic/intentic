@@ -33,6 +33,7 @@ import { type BurnRates, burnRatesDocument, createBurnRates } from "../run/spend
 import { fileReadingsLog, readingsLogDocument } from "../run/spend/readings-log.js";
 import { type HarnessRequest, runAgent } from "../run/harness/claude-code-runner.js";
 import { judgeCommand, type JudgeFacts } from "../tools/command-judge.js";
+import { drawPicture, type PictureAsk, type PictureEnd } from "../run/images/picture-job.js";
 import type { AgentRequest, ContainerCredential } from "./agent-request.js";
 import type { ProviderCatalog, ProviderModule } from "./provider-module.js";
 import { providerAccountsOf, providerCatalogsOf, providerReadiness } from "./provider-registry.js";
@@ -60,6 +61,9 @@ export interface ProvidersSlice {
         input: { readonly policy: string; readonly program: string; readonly facts: JudgeFacts; readonly ladder: SetupLadder },
         signal: AbortSignal,
     ) => Promise<SafetyVerdict>;
+    // A picture drawn by a model of this sandbox that can (agent/run/images/picture-job.ts), the `images` tool's work: here
+    // beside the judge for the same reason, since it reaches most of the daemon.
+    readonly drawPicture: (ask: PictureAsk, signal: AbortSignal, say?: (line: string) => void) => Promise<PictureEnd>;
     // What each endpoint capability's server publishes, keyed by id; only the server says what it serves. Each row carries
     // its tool-call verdict where one is known.
     readonly endpointModels: EndpointCatalog;
@@ -166,6 +170,7 @@ export const createProvidersSlice = ({ historyRoot, conversations, whole, ...bui
         providerReadiness: () => providerReadiness(whole()),
         providerAccounts: (provider) => providerAccountsOf(whole(), provider),
         judgeCommand: (execution, input, signal) => judgeCommand(whole(), execution, input, signal),
+        drawPicture: (ask, signal, say) => drawPicture(whole(), ask, signal, say),
         endpointModels: endpointToolCalls.watch(createEndpointCatalog(join(built.authRoot, "endpoints"), localTolerantFetch, { onChanged: resyncTranslator })),
         endpointToolCalls,
         // The Claude Code loop over these actors, which hold the children and background commands a turn starts. A turn

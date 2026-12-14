@@ -68,8 +68,7 @@ const ARGUED_CALLS = new Map<string, (args: CallArgs) => string>([
     ["script_toggle", (args) => (args["on"] === true ? "Turned one of its scripts on" : "Turned one of its scripts off")],
     ["save_media", (args) => `Saved ${savedFrom(args)} into its sandbox`],
     [WEBEXT_UPLOAD_TOOL, (args) => `Attached “${fileName(text(args["path"]))}” from its sandbox to ${text(args["ref"])}`],
-    ["chatgpt_image", (args) => `Asked ChatGPT for an image: “${oneLine(text(args["prompt"]), 60)}”`],
-    ["chatgpt_send", (args) => `Asked ChatGPT: “${oneLine(text(args["prompt"]), 60)}”${attachedCount(args)}`],
+    ["chatgpt_send", (args) => `Asked ChatGPT${args["mode"] === "image" ? " for an image" : ""}: “${oneLine(text(args["prompt"]), 60)}”${attachedCount(args)}`],
     ["chatgpt_read", () => "Read a ChatGPT chat's latest answer"],
 ]);
 

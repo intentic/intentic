@@ -101,14 +101,14 @@ test("the owner's browser is reached only when the turn holds it", async () => {
 
 test("a job is filed in the calling conversation, its work runs with the call's grants, and its end is what the agent collects", async () => {
     const extension = await fake({ manifest: ALL_POWERS, grants: GRANTS, ownerBrowser: () => ({ content: [{ type: "text", text: "saved /artifacts/cat.png" }] }) });
-    const spec = (run: JobSpec["run"]): JobSpec => ({ command: "chatgpt_image cat", description: "a cat", started: "Making a cat.", lane: { name: "brave", key: "chat-1", most: 2 }, run });
+    const spec = (run: JobSpec["run"]): JobSpec => ({ command: "draw cat", description: "a cat", started: "Drawing a cat.", lane: { name: "brave", key: "chat-1", most: 2 }, run });
     await extension.activate(
         serving(async (api, _args, context) =>
             await api.jobs.start(
                 context,
                 spec(async (job) => {
                     job.say("sent");
-                    const saved = await api.ownerBrowser.call(job, { browser: "brave", tool: "chatgpt_image", args: { prompt: "a cat" } });
+                    const saved = await api.ownerBrowser.call(job, { browser: "brave", tool: "draw", args: { prompt: "a cat" } });
                     return { ok: true, output: saved.content.map((block) => (block.type === "text" ? block.text : "")).join("") };
                 }),
             ),
@@ -120,7 +120,7 @@ test("a job is filed in the calling conversation, its work runs with the call's 
         {
             id: "job-1",
             conversationId: "c-1",
-            command: "chatgpt_image cat",
+            command: "draw cat",
             description: "a cat",
             lane: { name: "brave", key: "chat-1", most: 2 },
             lines: ["sent"],

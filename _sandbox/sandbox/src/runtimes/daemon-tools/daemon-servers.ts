@@ -20,6 +20,7 @@ import {
     depsServerFor,
     diagnosticsServerFor,
     type HarnessServersDeps,
+    imagesServerFor,
     pagesOffered,
     secretsServerFor,
     subagentsServerFor,
@@ -217,6 +218,7 @@ export const daemonServersFor = (deps: DaemonServersDeps, turn: DaemonServersTur
         diagnostics: diagnosticsServerFor(deps, turn),
         audio: audioServerFor(deps, turn),
         camera: cameraServerFor(deps, turn),
+        images: imagesServerFor(deps, turn),
         code: codeServer(turn, relay, secrets),
         terminal: terminalServer(turn, relay),
         gate:

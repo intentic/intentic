@@ -43,8 +43,9 @@ import {
 import { persistCodexImageArtifact } from "./codex-image-artifacts.js";
 import { aboutSubagent, codexSubagentFrames, codexSubagents, subagentSpend } from "./codex-subagent-frames.js";
 import { codexInstructions, PROJECT_DOC_CONFIG } from "./codex-instructions.js";
+import { sealedConfig } from "./turn/codex-sealed.js";
 import { answerCommand, answerFileChange, answerPermissions, codexPosture, type CodexPosture, type OwnerApprovals } from "./codex-approvals.js";
-import { codexAllowlistConfig, codexHooksConfig, type CodexHookSession, createCodexHookSession, HOOK_TRUST_WARNING } from "./codex-hooks.js";
+import { codexAllowlistConfig, codexHooksConfig, type CodexHookSession, createCodexHookSession, HOOK_TRUST_WARNING, listKeepsImageGeneration } from "./codex-hooks.js";
 import { GATE_SERVER } from "../daemon-tools/policy-gate-server.js";
 import type { TurnTaint } from "../../guard/turn-taint.js";
 import { CODEX_FAST_TIER } from "./codex-model-list.js";
@@ -117,6 +118,13 @@ const codexMcpConfig = (tools: Pick<TurnTools, "remote">): Record<string, JsonVa
 
 const hostedTurn = (credential: CodexCredential): true | undefined => (credential.kind === "codex-endpoint" && credential.hosted !== undefined ? true : undefined);
 
+// Whether the model is told where its pictures are filed (codex-instructions.ts IMAGEGEN_NOTE): on a turn whose image
+// generation is on, which is off on a hosted route (codex-config.ts hostedProvider) and under a tool list that does not
+// name the daemon's picture tool (codex-hooks.ts codexAllowlistConfig). Never on a sealed request: a helper's has image
+// generation off, and a picture's is read off its frames by the daemon, never named by the model (turn/codex-sealed.ts).
+export const drawsPictures = (request: Pick<CodexRequest, "credential" | "policy">): boolean =>
+    request.policy.sealed !== true && hostedTurn(request.credential) === undefined && listKeepsImageGeneration(request.policy.allowedTools);
+
 // Codex registers this tool whenever the config table is absent, so it's set explicitly every turn: on for every turn,
 // the adapter answering the resulting card. An unattended turn's question waits for the owner like any other card.
 // From 0.177 a code-mode model (gpt-5.5, gpt-5.6-sol) gets the tool only as a deferred nested call inside `exec`, left
@@ -165,14 +173,18 @@ const codexAnswers = (questions: readonly CodexQuestion[], reply: Extract<AgentR
         }),
     );
 
-const threadOptions = (request: Pick<AgentRequest, "spec">, phase: Pick<CodexPhase, "sandboxMode" | "collaborationMode">, gated: boolean): CodexThreadOptions => {
+const threadOptions = (request: Pick<AgentRequest, "spec" | "policy">, phase: Pick<CodexPhase, "sandboxMode" | "collaborationMode">, gated: boolean): CodexThreadOptions => {
     const effort = request.spec.effort !== undefined ? reasoningEffort(request.spec.effort) : undefined;
+    // A sealed request calls nothing that could be asked about, and raises no card: read-only, never asking, and saved
+    // nowhere (its thread is ephemeral, so no rollout is left in CODEX_HOME).
+    const sealed = request.policy.sealed === true;
     return {
         workingDirectory: request.spec.cwd,
-        sandboxMode: phase.sandboxMode,
+        sandboxMode: sealed ? "read-only" : phase.sandboxMode,
         // `gated` is always true today (the command gate always enforces), so Codex asks about every command off its
         // known-safe list and every patch; `never` remains for a gate that could refuse nothing.
-        approvalPolicy: gated ? "untrusted" : "never",
+        approvalPolicy: gated && !sealed ? "untrusted" : "never",
+        ...opt("ephemeral", sealed ? true : undefined),
         ...(request.spec.model !== undefined ? { model: request.spec.model } : {}),
         ...(effort !== undefined ? { modelReasoningEffort: effort } : {}),
         // Only a turn that asked for it, and only where the route let it through (honoured.ts drops it otherwise).
@@ -1145,6 +1157,14 @@ const codexRunGate = (request: CodexRequest, guard: { readonly gate: CommandGuar
 export const UNGATED_LIST =
     "This turn carries a tool list, and nothing could hold Codex to it here (the sandbox's policy gate was not mounted), so it was not run.";
 
+// What the run's threads are configured with besides the provider block: the question tool, Codex's own AGENTS.md
+// loader switched off, and the turn's MCP servers; a sealed request has none of them, its own tools off but, for a
+// picture, the one that draws (turn/codex-sealed.ts).
+const runtimeConfigOf = (request: CodexRequest): Record<string, JsonValue> =>
+    request.policy.sealed === true
+        ? { ...PROJECT_DOC_CONFIG, ...sealedConfig(request.policy.drawing === true) }
+        : { ...QUESTION_TOOL_CONFIG, ...SKILL_CATALOG_CONFIG, ...PROJECT_DOC_CONFIG, ...codexMcpConfig(request.tools) };
+
 interface CodexAgentOptions {
     readonly codexHome: string;
     readonly runner?: CodexRunner;
@@ -1160,9 +1180,8 @@ export const createCodexAgent = (options: CodexAgentOptions) => {
         const inherited = codexEnv(activeCodexHome, request.tools.cliEnv, request.spec.conversationId);
         // Its shell's programs judged by the heavy table, as a Claude Code turn's are, installs in the install lane.
         const env = { ...inherited, ...(await vendorShellEnv(request.tools, inherited)) };
-        // The question tool, Codex's own AGENTS.md loader switched off, and the turn's MCP servers, merged under the
-        // translator provider block, not over, so a future key added to either side can't silently win.
-        const runtimeConfig = { ...QUESTION_TOOL_CONFIG, ...SKILL_CATALOG_CONFIG, ...PROJECT_DOC_CONFIG, ...codexMcpConfig(request.tools) };
+        // Merged under the translator provider block, not over, so a future key added to either side can't silently win.
+        const runtimeConfig = runtimeConfigOf(request);
         const credential = request.credential;
         const anchor = request.spec.isolation?.anchor;
         const turnBase: CodexTurnBase = {
@@ -1178,7 +1197,7 @@ export const createCodexAgent = (options: CodexAgentOptions) => {
             ...(anchor === undefined ? {} : { namespace: { pid: anchor.pid, cwd: anchor.cwd, ...opt("namespace", anchor.namespace) } }),
             ...opt("spawnDepth", request.spec.spawnDepth),
             // Owner's system prompt and the daemon's additions, as thread/start's own two fields.
-            instructions: codexInstructions(request.spec),
+            instructions: codexInstructions(request.spec, drawsPictures(request)),
         };
         // request.spec.cwd is this conversation's own checkout; the shared root would misplace an isolated turn's image.
         const imageArtifacts = { workspaceRoot: request.spec.cwd, codexHome: activeCodexHome };
@@ -1189,7 +1208,7 @@ export const createCodexAgent = (options: CodexAgentOptions) => {
                       ports: request.tools.browserPorts,
                       passkeys: request.tools.browserPasskeys ?? {},
                       accounts: request.tools.browserAccounts ?? {},
-                      ...(request.spec.conversationId === undefined ? {} : { owner: request.spec.conversationId }),
+                      ...opt("owner", request.spec.conversationId),
                   };
         // This run's one consumer of the steering queue; absent for a bench or benchmark run with no queue.
         const channel = request.spec.steering === undefined ? undefined : steeringRelay(request.spec.steering);

@@ -5,10 +5,8 @@ import {
     type ChatgptHost,
     type ChatgptVoice,
     type ChatTiming,
-    chatgptImage as image,
     chatgptRead as read,
     chatgptSend as send,
-    type ImageRequest,
     KitRefusal,
     type ReadRequest,
     type SendRequest,
@@ -42,7 +40,6 @@ export const CHROME_VOICE: ChatgptVoice = {
     window: "your own window",
     sendAccess:
         "Needs chatgpt.com allowed in read and act; call ask_access if it says so. Files must be on your sandbox's artifacts shelf, and the person is asked on the page before they go.",
-    imageAccess: "Needs chatgpt.com allowed in read and act: if it is not, it says so; call ask_access then.",
     // The tab is in the person's own browser, in front of them.
     asking: "",
 };
@@ -199,7 +196,7 @@ const chromeHost = (from: SandboxKey): ChatgptHost<Collected> => {
     };
 };
 
-// What the three tools run: the kit's engine on this browser, its refusals turned into this extension's (policy.ts), so
+// What the two tools run: the kit's engine on this browser, its refusals turned into this extension's (policy.ts), so
 // the agent reads the same words.
 const refusing = async (work: () => Promise<string>): Promise<string> => {
     try {
@@ -215,6 +212,3 @@ export const chatgptSend = async (from: SandboxKey, request: Omit<SendRequest, "
 
 export const chatgptRead = async (from: SandboxKey, request: ReadRequest, timing?: ChatTiming): Promise<string> =>
     await refusing(async () => await read(chromeHost(from), request, timing));
-
-export const chatgptImage = async (from: SandboxKey, request: ImageRequest, timing?: ChatTiming): Promise<string> =>
-    await refusing(async () => await image(chromeHost(from), request, timing));

@@ -11008,6 +11008,10 @@
                 "label": "Rozmiar subagentów",
                 "blurb": "Czy zadanie subagenta wygląda na ciężkie (buildy, testy) czy lekkie, gdy ostatnie wolne miejsca runnera mają trafić do cięższej pracy."
             },
+            "image": {
+                "label": "Obrazy",
+                "blurb": "Model, który rysuje obraz, gdy agent o niego poprosi; obsługują to tylko modele zdolne tworzyć obrazy, dziś GPT przez Codex."
+            },
             "workflowFix": {
                 "label": "Naprawy przepływu pracy",
                 "blurb": "Agent uruchamiany przez „Napraw z agentem” po nieudanej synchronizacji, pushu, commicie, uruchomieniu lub budowaniu. Sandbox uruchamia go też automatycznie, gdy nie może wysłać kopii zapasowej."

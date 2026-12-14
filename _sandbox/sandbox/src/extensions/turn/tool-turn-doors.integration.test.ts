@@ -123,11 +123,11 @@ describe("the owner's browser", () => {
         expect(ownerCalls).toHaveLength(1);
     });
 
-    // (2026-11-26) Node's fetch gives up on headers that take five minutes, and a ChatGPT image there takes nine.
+    // (2026-11-26) Node's fetch gives up on headers that take five minutes, and a ChatGPT answer there may take nine.
     test("answers its status at once and the browser's answer when it comes, a failure past that as the result's error", async () => {
         const browser = Promise.withResolvers<RpcMessage>();
         const slow = setup(async () => await browser.promise);
-        const answer = await slow.post("/extension/turn/owner-browser", "kit", { turn: slow.mint(), browser: "brave", tool: "chatgpt_image", arguments: { prompt: "A fox." } });
+        const answer = await slow.post("/extension/turn/owner-browser", "kit", { turn: slow.mint(), browser: "brave", tool: "chatgpt_send", arguments: { prompt: "A fox.", mode: "image" } });
         expect(answer.status).toBe(200);
         expect(slow.ownerCalls).toHaveLength(1);
         browser.resolve({ jsonrpc: "2.0", id: null, result: { content: [{ type: "text", text: "Made 1 image." }] } });
@@ -167,7 +167,7 @@ const framesUntil = async (answer: Response, until: (frames: readonly ExtensionJ
     return frames;
 };
 
-const JOB = { command: "chatgpt_image cat", description: "ChatGPT image: a cat", started: "Making a cat." };
+const JOB = { command: "draw cat", description: "Drawing: a cat", started: "Drawing a cat." };
 
 describe("a background job", () => {
     test("is filed in the call's conversation, begins at once, and ends with what the backend reports", async () => {

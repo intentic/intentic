@@ -34,8 +34,9 @@ test("a long wait_for is cut to 50 s under a 60 s client, with a line telling th
 // (2026-11-26) The ChatGPT kit's tools are the browser's own through this door, passed as they come: the chatgpt
 // extension (_extensions/chatgpt) is where they are fitted to a call.
 test("the ChatGPT kit's tools pass as they came, under any client", () => {
-    expect(fitToClient(call("chatgpt_image", { prompt: "a lotus" }), CURSOR)).toEqual({ kind: "as-is" });
+    expect(fitToClient(call("chatgpt_send", { prompt: "a lotus", mode: "image" }), CURSOR)).toEqual({ kind: "as-is" });
     expect(fitToClient(call("chatgpt_send", { prompt: "a report" }), CURSOR)).toEqual({ kind: "as-is" });
+    expect(fitToClient(call("chatgpt_read", { chat: "abc", wait: 540 }), CURSOR)).toEqual({ kind: "as-is" });
 });
 
 test("through the browser's endpoint: the shortened call is what the browser is asked, and the note follows its answer", async () => {
@@ -49,6 +50,6 @@ test("through the browser's endpoint: the shortened call is what the browser is 
     expect(asked[0]?.params).toMatchObject({ arguments: { seconds: 50 } });
     expect(answer?.result).toMatchObject({ content: [{ text: "the page" }, { text: expect.stringContaining("call wait_for again") }] });
     // Any other call reaches the browser as it came.
-    await endpoint({ id: "chrome" }, call("chatgpt_image", { prompt: "a lotus" }), { name: "chrome", conversationId: "c", signal, ...CURSOR });
-    expect(asked[1]?.params).toEqual({ name: "chatgpt_image", arguments: { prompt: "a lotus" } });
+    await endpoint({ id: "chrome" }, call("chatgpt_send", { prompt: "a lotus", mode: "image" }), { name: "chrome", conversationId: "c", signal, ...CURSOR });
+    expect(asked[1]?.params).toEqual({ name: "chatgpt_send", arguments: { prompt: "a lotus", mode: "image" } });
 });

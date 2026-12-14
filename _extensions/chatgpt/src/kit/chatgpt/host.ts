@@ -56,11 +56,10 @@ export interface ChatgptVoice {
     readonly snapshotTool: string;
     readonly saveTool: string;
     // Tool descriptions: whose browser it is ("the person's own signed-in browser"), where a call opens its chat
-    // ("your own window"), and what access chatgpt_send and chatgpt_image need, said the host's way.
+    // ("your own window"), and what access chatgpt_send needs, said the host's way.
     readonly signedIn: string;
     readonly window: string;
     readonly sendAccess: string;
-    readonly imageAccess: string;
     // A sentence added where ChatGPT waits on the person to press one of its buttons: how they come to see that page, or
     // "" where they already can (the extension's tab is in their own browser; the sandbox's browser is not in front of
     // anyone until the agent asks for help there).

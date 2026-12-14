@@ -1,8 +1,8 @@
 import { constants } from "node:fs";
 import { lstat, mkdir, open, realpath } from "node:fs/promises";
-import { isAbsolute, relative, resolve, sep } from "node:path";
+import { isAbsolute, join, relative, resolve, sep } from "node:path";
 import { insideRel } from "@intentic/base/contained";
-import { statePath } from "../../state-paths.js";
+import { stateRelPath } from "../../state-paths.js";
 
 const MAX_IMAGE_BYTES = 32 * 1024 * 1024;
 const PNG_SIGNATURE = Buffer.from([0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a]);
@@ -13,7 +13,11 @@ interface CodexImageResult {
     readonly saved_path?: string;
 }
 
-const codexImageOutputDir = (workspaceRoot: string): string => statePath(workspaceRoot, ".intentic/records/artifacts/", "imagegen");
+// Where a generated picture is filed under the turn's working tree, by the name Codex gave it; the turn's instructions
+// name this folder to the model (codex-instructions.ts IMAGEGEN_NOTE).
+export const CODEX_IMAGE_DIR = stateRelPath(".intentic/records/artifacts/", "imagegen");
+
+const codexImageOutputDir = (workspaceRoot: string): string => join(workspaceRoot, CODEX_IMAGE_DIR);
 
 const safeFilename = (id: string): string => {
     const safe = id

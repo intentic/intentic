@@ -201,6 +201,18 @@ export const planCodexTurn = async (
     if (!route.ok) {
         return route;
     }
+    // A sealed request (a helper's one prompt, or a picture asked of the sandbox's `images` tool) reads nothing past its
+    // prompt and the images it is handed, so nothing is mounted for it; the loop runs it with every tool of its own off
+    // but the picture one where it asked for a picture (turn/codex-sealed.ts `sealedConfig`).
+    if (context.base.policy.sealed === true) {
+        const model = route.model ?? (input.model !== undefined && input.model !== "" ? input.model : (await services.codexModels.models()).default);
+        const request: AgentRequest<CodexCredential> = {
+            ...context.base,
+            spec: { ...context.base.spec, model },
+            credential: withCodexAllowance(services, route.credential, model),
+        };
+        return armPlan(services.codexAgent, withAttachments(request, context.attachmentPaths), route.attribution);
+    }
     // A hosted route named its model already; for ChatGPT an empty model resolves the catalog default (discovery, never
     // empty), and an explicit one rides through as-is.
     const role = context.role ?? turnRole({ roles: [], actsAs: undefined, unattended: false });
@@ -279,6 +291,8 @@ const CODEX_ADAPTER: AgentAdapter<"codex", CodexAdapterDeps> = {
         requireRootAgentExecution(execution, "Codex's shared session probe");
         return services.codexThreadExists(sessionId);
     },
+    // Serves helpers too, and the pictures the `images` tool asks for: planCodexTurn and the Codex loop read `policy.sealed`.
+    sealed: true,
 };
 
 // Reads connection state from disk, never a live probe: on a core image the translator binary is absent, so a probe

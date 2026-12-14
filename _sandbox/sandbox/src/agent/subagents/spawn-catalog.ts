@@ -1,6 +1,7 @@
 import type { AccountUsage, ProviderRefusal, UsageWindow } from "@intentic/sandbox-contract/schemas/providers/plan-limits";
 import type { AgentLoop, AgentProvider } from "@intentic/sandbox-contract/schemas/agent";
 import { loopsOf, PROVIDERS } from "@intentic/sandbox-contract/models/agent-catalog";
+import { drawingLoop } from "@intentic/sandbox-contract/models/providers/provider-traits";
 import { bindingWindow, gatingWindows, SPENT_UTILIZATION, type ModelRef } from "@intentic/sandbox-contract/models/plan-pools";
 import type { Model } from "@intentic/sandbox-contract/schemas/providers/provider-oauth";
 import { NATIVE_PROVIDERS, type NativeProvider } from "@intentic/sandbox-contract/models/provider-specs";
@@ -78,6 +79,9 @@ export interface SpawnableProvider {
     readonly paidCredits?: readonly string[];
     // The loops a spawn may name as its harness, the default first; absent or one long means there is no choice.
     readonly loops?: readonly AgentLoop[];
+    // The loop on which its models make pictures with a tool of their own (contract provider-traits.ts `draws`): a
+    // child that must draw is spawned there. Absent for a provider whose models do not draw.
+    readonly draws?: AgentLoop;
     // This sandbox's agents running on the provider right now, by model; absent when none is. What a fan-out adds to.
     readonly running?: Readonly<Record<string, number>>;
     // When its allowance last ran out, and under how many of this sandbox's agents (usage/run-outs.ts): the rate beside
@@ -206,6 +210,7 @@ const spendable = (
         ...(reopensAt === undefined ? {} : { reopensAt }),
         ...(credited.length === 0 ? {} : { paidCredits: credited }),
         loops: loopsOf(provider),
+        ...opt("draws", drawingLoop(provider)),
         ...opt("running", load.running),
     };
 };
@@ -335,6 +340,9 @@ const NOT_METERED = `not metered`;
 const loopsText = (loops: readonly AgentLoop[] | undefined): string =>
     loops === undefined || loops.length < 2 ? `` : `; harness: ${loops.map((loop, index) => (index === 0 ? `${loop} (default)` : loop)).join(`, `)}`;
 
+// Which of its loops makes pictures, for a parent choosing where a child that must draw runs.
+const drawsText = (loop: AgentLoop | undefined): string => (loop === undefined ? `` : `; draws images (harness ${loop})`);
+
 // "gpt-6.1-sol ×3, gpt-6-sol": how many agents on each model, the busiest first.
 const modelCounts = (models: Readonly<Record<string, number>>): string =>
     Object.entries(models)
@@ -389,7 +397,7 @@ const providerText = (provider: SpawnableProvider, now: number, named: number): 
         return `${provider.id}: ${reason}${load}`;
     }
     const held = provider.spent === 0 ? `` : ` — ${provider.spent} more out of allowance${creditsText(provider.paidCredits)}`;
-    return `${provider.id}: ${modelsText(provider.models, now, named)}${held}${load}${loopsText(provider.loops)}`;
+    return `${provider.id}: ${modelsText(provider.models, now, named)}${held}${load}${loopsText(provider.loops)}${drawsText(provider.draws)}`;
 };
 
 // How many unmetered models are named before the rest are counted. A provider that publishes no allowance has every

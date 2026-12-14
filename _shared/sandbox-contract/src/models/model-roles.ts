@@ -109,6 +109,17 @@ export const CORE_MODEL_ROLES = [
         setup: "low",
     },
     {
+        // What draws when an agent calls the `images` tool (the daemon's agent/run/images/): only a model that makes pictures
+        // with a tool of its own (provider-traits.ts `draws`) serves it, so the setup's other models are stepped over, and a
+        // setup naming none that draws falls back to the first connected provider that does, on its default model.
+        id: "image",
+        label: "Images",
+        blurb: "The model that draws a picture when an agent asks for one; only models that can make images serve it, which today is GPT through Codex.",
+        kind: "helper",
+        icon: "image",
+        setup: "medium",
+    },
+    {
         // Started by a person's press on a failure the app cannot settle by itself (agentFix.ts in the editor): a sync that
         // conflicts, a push the remote refuses, a commit a hook refuses, a dev server that crashed, a build that failed.
         // And by the sandbox itself, once, on a backup problem an agent can settle while it runs hands-off

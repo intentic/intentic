@@ -11,7 +11,7 @@ test("the file tools read as sentences, and upload_file's ticket never reaches t
     const upload = describeCall("upload_file", { ref: "e3", path: "/shelf/chrome/frame.png", ticket: "tkt-secret" });
     expect(upload).toBe("Attached “frame.png” from its sandbox to e3");
     expect(upload).not.toContain("tkt-secret");
-    expect(describeCall("chatgpt_image", { prompt: "Watercolor storyboard frame: a fox crossing a snowy bridge at dusk.", chat: "abc" })).toMatch(
+    expect(describeCall("chatgpt_send", { prompt: "Watercolor storyboard frame: a fox crossing a snowy bridge at dusk.", mode: "image", chat: "abc" })).toMatch(
         /^Asked ChatGPT for an image: “Watercolor storyboard frame/u,
     );
     const sent = describeCall("chatgpt_send", { prompt: "Compare these two briefs.", files: ["/shelf/a.pdf", "/shelf/b.pdf"], tickets: ["tkt-secret"] });

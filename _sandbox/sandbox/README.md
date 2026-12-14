@@ -469,6 +469,18 @@ flowchart LR
   (`watching-wake.ts`), `camera.maxWatchMinutes` and `camera.keepFramesDays` from the settings, frames swept by the
   retention sweep. Measured end to end on rog over the real netd and uplink (topology, "Native capabilities a computer
   lends a sandbox").
+- (2026-12-14) Any agent turn can have a picture made by a model of this sandbox that can draw, whatever its own model,
+  with no subagent and no browser: the `images` MCP server's `make_image` (`agent/run/images/`). Which models draw is a
+  provider fact (contract `provider-traits.ts` `draws`: today Codex on its own loop, on OpenAI's route), and which of
+  them a picture goes to is the **Images** job (`image` in `CORE_MODEL_ROLES`), read as a preference: its models that
+  draw, in order, else the first provider that draws on its default model (`image-backends.ts`). A call files a
+  background job in the calling conversation and answers at once with its id, since a picture takes 20 to 120 s; three
+  draw at once per sandbox and the rest queue (`images-tools.ts`). The job asks for the picture as a sealed request with
+  the loop's own picture tool left on (`runSealedPicture`, below), at the workspace root, so the file lands in
+  `.intentic/records/artifacts/imagegen/`, shared by every checkout; its end names the file, its size, the model and
+  how long it took, or quotes the provider's refusal. The server is mounted on both paths (`harness-servers.ts`
+  `imagesServerFor`) only while the health sweep says something can draw, and never on a turn whose own loop draws (a
+  native Codex turn has its own tool), a core-tools (lean) turn or a role that may touch no files.
 - A device or desktop sync joins with a command that carries a short code, never a token
   (`peers/redeem-codes.ts`). The code is 8 characters, single-use and expires in 10 minutes. The device's script spends
   it at the public `POST /system/redeem/<code>`, which is rate-limited, and gets back what the command used to carry. Codes live
@@ -576,7 +588,9 @@ flowchart LR
   and saved session, so its prompt is everything the model reads. Its failures go through the turn's classifier into
   the records the next request's account choice reads, and a spent allowance is planned once more onto a sibling
   account. No conversation or board row is made for it; `agent/models/role-model.ts` walks the job's chain of models
-  over it. A runtime serves helpers by declaring `sealed` on its adapter (Claude Code, Cursor, OpenCode's Gemini).
+  over it. A runtime serves helpers by declaring `sealed` on its adapter (Claude Code, Cursor, OpenCode's Gemini, Codex).
+  A picture ask (`runSealedPicture`, 2026-12-14) is the same request with `policy.drawing` keeping the loop's picture
+  tool on, reference images attached and a five-minute deadline; it answers the paths of the pictures the loop filed.
   (2026-10-07) Before, each runtime had a one-shot path of its own beside its turn, and each had drifted: the privacy
   shield refused Cursor's for its runtime, a conversation's grant never reached it, and Cursor kept its own account loop.
   The walk keeps a ten-minute memo in memory of a rung that just failed (a throttle, an outage, a refused sign-in), as

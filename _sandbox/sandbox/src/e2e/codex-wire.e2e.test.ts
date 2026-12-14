@@ -9,6 +9,7 @@ import { e2eTier } from "@intentic/testing/e2e";
 import type { AgentRequest, CodexCredential, TurnPolicy, TurnSpec, TurnTools } from "../agent/providers/agent-request.js";
 import { createCodexAgent } from "../runtimes/codex/codex-agent.js";
 import { writeCodexConfig } from "../runtimes/codex/codex-config.js";
+import { IMAGEGEN_NOTE } from "../runtimes/codex/codex-instructions.js";
 import { codexBinary } from "../runtimes/codex/codex-path.js";
 import { parkedCards } from "../conversations/actor/parked-cards.js";
 import { memoryFleet } from "../conversations/registry/agents-registry.testing.js";
@@ -137,6 +138,8 @@ describe.skipIf(!tier.runs)(tier.title, () => {
             expect(new Set(model.bearers)).toEqual(new Set(["hosted-key"]));
             expect(hasTool(model.requests[0]!, "web_search")).toBe(false);
             expect(hasTool(model.requests[0]!, "image_generation")).toBe(false);
+            // Nor told where pictures it cannot make are filed.
+            expect(JSON.stringify(model.requests[0])).not.toContain(IMAGEGEN_NOTE);
         } finally {
             controller.abort();
             lease.release();
@@ -208,6 +211,8 @@ describe.skipIf(!tier.runs)(tier.title, () => {
             const request = requests[0]!;
             expect(systemInstructions(request), "an append must leave the base prompt in place").toMatch(/You are (a coding agent|Codex)/);
             expect(JSON.stringify(request), "the appended text must reach the model").toContain(APPENDED);
+            // A route whose image generation is on also says where Codex's pictures are filed (codex-instructions.ts).
+            expect(JSON.stringify(request), "the picture note must reach the model").toContain(IMAGEGEN_NOTE);
         });
 
         // The table is written every turn, so a config Codex refuses shows up here; asserting requests.length first

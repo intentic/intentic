@@ -11731,6 +11731,10 @@
                 "label": "Größe von Subagenten",
                 "blurb": "Ob die Aufgabe eines Subagenten schwer (Builds, Tests) oder leicht wirkt, wenn die letzten freien Plätze eines Runners an die schwerere Arbeit gehen sollen."
             },
+            "image": {
+                "label": "Bilder",
+                "blurb": "Das Modell, das ein Bild zeichnet, wenn ein Agent darum bittet; nur Modelle, die Bilder erstellen können, übernehmen das, heute GPT über Codex."
+            },
             "workflowFix": {
                 "label": "Workflow-Korrekturen",
                 "blurb": "Der Agent, den „Mit Agent beheben“ bei fehlgeschlagenem Sync, Push, Commit, Lauf oder Build startet. Die Sandbox startet ihn auch automatisch, wenn sie ein Backup nicht übertragen kann."

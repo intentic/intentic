@@ -175,12 +175,13 @@ on, not an instruction in the prompt. It is a default, though, and a model chose
   with the most room, as an entry naming none always did. An entry whose account is spent, failing or no longer
   connected is stepped over to the next entry. The sandbox's own jobs are helpers (**Commit messages**, **Session
   titles**, **Safety judge**, **Loop verdicts**, **Hand-off summaries**, **Spoken replies**, **New chat routing**,
-  **Subagent sizing**) and runs
+  **Subagent sizing**, **Images**) and runs
   (**Workflow fixes**, **Approvals queue**, **Extension update reviews**, **Loop iterations**). Each extension adds
   the jobs it starts runs for (`contributes.modelRoles`): **Pipeline fixes** (Pipelines), **Deployment fixes**,
   **Maintenance chores**, **Documentation runs** and **Acceptance runs**, shown while the extension is on, its
   choice kept while it is off. A helper with no models does not run; a run with no models opens on a connected
-  provider. A job's panel says what it spent over the last seven days (turns and cost), and Sandbox ▸ Usage shows
+  provider. **Images** keeps only models that can draw (today GPT through Codex, on its own loop) and, with none of
+  those on its setup, draws on the first connected one: it is what `make_image` draws with. A job's panel says what it spent over the last seven days (turns and cost), and Sandbox ▸ Usage shows
   **Cost by job**, an extension's runs under that extension.
 - What is connected at all is Sandbox ▸ Models (`/sandbox/models`): every account, subscription, model on this
   machine and endpoint the sandbox can run on, what needs a person (sign in again, verify, an admin's seat), and the

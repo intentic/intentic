@@ -6,7 +6,7 @@ import type { FoundImage } from "./page-hands.js";
 import { CHATGPT_PAGE } from "./site.js";
 
 // What the agent is told after chatgpt_send and chatgpt_read: ChatGPT's words, whatever pictures it made (saved into
-// the sandbox), and where the chat is to go on in. image.ts words chatgpt_image's own answers on the same pieces.
+// the sandbox), and where the chat is to go on in.
 
 // An answer past this many characters is saved whole as a Markdown file and only its start handed back: a Deep Research
 // report runs to tens of thousands, more than a tool answer should carry.
@@ -17,7 +17,7 @@ const size = (bytes: number): string =>
     bytes >= 1_000_000 ? `${(bytes / 1_000_000).toFixed(1)} MB` : bytes >= 1000 ? `${Math.round(bytes / 1000)} kB` : `${bytes} bytes`;
 
 // Where the chat is, and how to go on in it.
-export const where = (voice: ChatgptVoice, chat: Chat, tool: string, personalized: boolean): string => {
+const where = (voice: ChatgptVoice, chat: Chat, tool: string, personalized: boolean): string => {
     const kind =
         chat.home === "temporary"
             ? `a temporary chat, ${personalized ? "personalized" : "unpersonalized"}`
@@ -28,12 +28,12 @@ export const where = (voice: ChatgptVoice, chat: Chat, tool: string, personalize
     return `Chat: "${chat.chat}" (${kind}), in ${voice.page(chat.tabId)}, ${chat.url}. To go on in this same chat, call ${tool} with chat "${chat.chat}".${lives}`;
 };
 
-export interface SavedImage {
+interface SavedImage {
     readonly file: SavedFile;
     readonly image: FoundImage;
 }
 
-export const saveImages = async (
+const saveImages = async (
     host: ChatgptHost,
     page: number,
     images: readonly FoundImage[],
@@ -51,7 +51,7 @@ export const saveImages = async (
     return { saved, failed };
 };
 
-export const imageLines = (saved: readonly SavedImage[], failed: readonly string[]): string[] => [
+const imageLines = (saved: readonly SavedImage[], failed: readonly string[]): string[] => [
     ...saved.map(({ file, image }) => {
         const dimensions = image.width > 0 && image.height > 0 ? `, ${image.width}×${image.height}` : "";
         return `- ${file.path} (${size(file.bytes)}, ${file.mimeType}${dimensions})`;
@@ -59,13 +59,13 @@ export const imageLines = (saved: readonly SavedImage[], failed: readonly string
     ...failed.map((reason) => `- not saved: ${reason}`),
 ];
 
-export const stemOf = (chat: Chat, name: string | undefined): string => name ?? `chatgpt-${chat.chat.replace(/^t-/, "").slice(0, 8)}`;
+const stemOf = (chat: Chat, name: string | undefined): string => name ?? `chatgpt-${chat.chat.replace(/^t-/, "").slice(0, 8)}`;
 
 // The host's own sentence after another (host.ts, voice.asking), or nothing.
-export const aside = (said: string): string => (said === "" ? "" : ` ${said}`);
+const aside = (said: string): string => (said === "" ? "" : ` ${said}`);
 
 // The host's last word on a finished answer (host.ts, open), set apart by a blank line.
-export const afterword = (said: string): string[] => (said === "" ? [] : [``, said]);
+const afterword = (said: string): string[] => (said === "" ? [] : [``, said]);
 
 // ChatGPT's words: whole when short, else saved as a file and begun here. `label` heads words that are not its answer
 // yet (still working, waiting on the person).
@@ -87,9 +87,9 @@ const words = async (host: ChatgptHost, text: string, stem: string, label = "Cha
 const duration = (ms: number): string => (ms < 90_000 ? `${Math.round(ms / 1000)} s` : `${Math.round(ms / 60_000)} min`);
 
 // Whether what ChatGPT said when it failed is its usage limit.
-export const limited = (failure: string): boolean => new RegExp(CHATGPT_PAGE.limit.source, CHATGPT_PAGE.limit.flags).test(failure);
+const limited = (failure: string): boolean => new RegExp(CHATGPT_PAGE.limit.source, CHATGPT_PAGE.limit.flags).test(failure);
 
-export const UNSENT = `The prompt was typed into ChatGPT but did not send: it is still in the message box, twice pressed. Nothing was sent, so calling again is safe; if it says the same, ChatGPT changed its page: tell the owner the ChatGPT kit needs fixing.`;
+const UNSENT = `The prompt was typed into ChatGPT but did not send: it is still in the message box, twice pressed. Nothing was sent, so calling again is safe; if it says the same, ChatGPT changed its page: tell the owner the ChatGPT kit needs fixing.`;
 
 interface Described {
     readonly name?: string | undefined;

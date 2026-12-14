@@ -32,6 +32,10 @@ import { toolLoadingOf } from "../../../engines/tool-loading.js";
 import type { WatchPlacement } from "../../verification/watchers.js";
 import { opt } from "../../../opt.js";
 import { profileSettings } from "../decide/harness-profile.js";
+import { drawsNatively } from "@intentic/sandbox-contract/models/agent-catalog";
+import { conversationJobSeeds, startDaemonJob } from "../../tools/jobs/daemon/daemon-jobs.js";
+import { picturesReadyNow } from "../images/image-backends.js";
+import { createImagesServer } from "../images/images-tools.js";
 import { turnResultCharsOf } from "../decide/profile-loop.js";
 
 // The daemon's own servers a harness turn mounts in-process, the secret seam behind them, and the accounts tools. Each is
@@ -61,6 +65,7 @@ export type HarnessServersDeps = Pick<
     | "secretTickets"
     | "watching"
     | "dependencies"
+    | "drawPicture"
     | "logger"
     | "openBrowserAccount"
     | "secretRegistry"
@@ -381,6 +386,27 @@ export const cameraServerFor = (
           });
 };
 
+// Pictures drawn by a model of this sandbox that can (agent/run/images/): only while one can, judged from the runtimes' health
+// sweep so building the turn waits on nothing (`ready`); never for a turn whose own loop draws (a native Codex turn has its
+// own picture tool), nor a core-tools turn, nor a `none` card, since a picture lands in the workspace.
+export const imagesOffered = ({ input, context, role }: DaemonServerTurn, ready: () => boolean): boolean =>
+    role.powers.files !== "none" && !coreToolsOnly(context) && !drawsNatively(input.agent ?? "claude", input.harness ?? "native") && ready();
+
+export const imagesServerFor = (deps: HarnessServersDeps, turn: DaemonServerTurn, ready: () => boolean = picturesReadyNow): McpSdkServerConfigWithInstance | undefined => {
+    if (!imagesOffered(turn, ready)) {
+        return undefined;
+    }
+    const { input, context } = turn;
+    return createImagesServer({
+        conversationId: input.conversationId,
+        seed: conversationJobSeeds({ conversations: deps.conversations, agents: deps.agents, historyRoot: deps.config.historyRoot }),
+        startJob: startDaemonJob,
+        draw: deps.drawPicture,
+        view: { agentRoot: context.effectiveCwd, tree: context.localCwd, root: deps.workspace.root },
+        signal: context.base.signal,
+    });
+};
+
 // The in-process servers of a harness turn, every one named in this one literal: outside-results.test.ts reads it to
 // hold each to its classification, so a server mounted anywhere else would ship unchecked.
 export const harnessServers = (
@@ -402,6 +428,7 @@ export const harnessServers = (
     const records = diagnosticsServerFor(deps, turn);
     const sound = audioServerFor(deps, turn);
     const sight = cameraServerFor(deps, turn);
+    const pictures = imagesServerFor(deps, turn);
     return {
         ...(typist === undefined ? {} : { secrets: typist }),
         // hashlineEdits swaps the native Edit/Write (disabled in the policy) for hash-anchored file tools; a role that
@@ -413,6 +440,7 @@ export const harnessServers = (
         ...(records === undefined ? {} : { diagnostics: records }),
         ...(sound === undefined ? undefined : { audio: sound }),
         ...(sight === undefined ? undefined : { camera: sight }),
+        ...opt("images", pictures),
     };
 };
 

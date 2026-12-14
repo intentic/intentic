@@ -53,6 +53,12 @@ export interface ProviderTraits {
     readonly pasteBack: "code" | "token";
     // Its device sign-in opens with the code already filled in, so there is nothing to type.
     readonly signInCodePrefilled: boolean;
+    // The loop on which its models make pictures with a tool of their own, on the provider's own route only: Codex's
+    // built-in image generation, through the ChatGPT plan's translator or an OpenAI key. Another provider's model on that
+    // loop rides a hosted route, which refuses the tool (codex-config.ts `hostedProvider`), and the provider's models on
+    // another loop have no such tool. Absent: none of its models draws. What the sandbox's `images` tool runs a picture
+    // on, and what the subagent listing marks (`draws images`); a vendor's image model joins as a row here.
+    readonly draws?: AgentLoop;
 }
 
 const plain = {
@@ -89,6 +95,7 @@ export const PROVIDER_TRAITS = {
         destination: { hosts: ["chatgpt.com", "api.openai.com"], operator: "OpenAI", region: "US", thirdCountry: true },
         translatorSignIn: "device-or-loopback",
         opencodeWire: "openai-responses",
+        draws: "codex",
     },
     grok: {
         ...plain,
@@ -139,6 +146,12 @@ type BooleanTrait = { [K in keyof ProviderTraits]-?: ProviderTraits[K] extends b
 const providersTyped = <P>(test: (traits: ProviderTraits) => boolean): readonly ProvidersWhere<P>[] =>
     // SAFETY: the caller's `test` selects the rows `P` describes, pinned per list in provider-traits.test.ts.
     providersWhere(test) as readonly ProvidersWhere<P>[];
+
+// The loop a provider's models draw on, or undefined where none draws (any string no native provider answers to).
+export const drawingLoop = (provider: string): AgentLoop | undefined => providerTraits(provider)?.draws;
+
+// The providers whose models draw on some loop of theirs, in the table's order: what a picture falls back to.
+export const DRAWING_PROVIDERS = providersWhere((traits) => traits.draws !== undefined);
 
 // The providers whose static key may travel through the connections hub, typed by them.
 export type HubProvider = ProvidersWhere<{ readonly hubAccount: true }>;

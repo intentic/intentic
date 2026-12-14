@@ -19,8 +19,8 @@ import { CHATGPT_SAVED_REL, SHELF_REL } from "./sandbox/shelf.js";
 import { chatgptBackend } from "./server.js";
 
 // The ChatGPT kit as this extension's tools, end to end on the extension API's own fake daemon: the grants a call is
-// handed, `api.browser.call` into a sandbox account's browser, `api.ownerBrowser.call` into the person's own, and
-// `api.jobs.start` for an image there. The account's browser is a stand-in for the turn's browser router: it answers
+// handed, `api.browser.call` into a sandbox account's browser, and `api.ownerBrowser.call` into the person's own. The
+// account's browser is a stand-in for the turn's browser router: it answers
 // browser_navigate, browser_evaluate, browser_click, browser_press_key and browser_file_upload by running against jsdom
 // holding the kit's fake ChatGPT page, so a step that reached for anything outside itself, or left its helpers on the
 // page's window, is caught here, and a file goes in only through the page's file chooser, as Playwright's does.
@@ -29,7 +29,7 @@ import { chatgptBackend } from "./server.js";
 const manifest = JSON.parse(await readFile(new URL("../intentic-extension.json", import.meta.url), "utf8")) as {
     publisher: string;
     name: string;
-    permissions: { daemon: string[]; turn: ("browser" | "owner-browser" | "jobs")[] };
+    permissions: { daemon: string[]; turn: ("browser" | "owner-browser")[] };
 };
 
 const FAST: ChatTiming = { capMs: 4000, roundMs: 400, settleMs: 30, readyMs: 300, stepMs: 300, silentMs: 1000, retryMs: 5, uploadMs: 300 };
@@ -183,7 +183,7 @@ const extensions: FakeExtension[] = [];
 const start = async (options: { readonly grants?: ToolCallGrants; readonly ownerBrowser?: (call: FakeOwnerBrowserCall) => ToolResult | Promise<ToolResult> } = {}): Promise<Harness> => {
     const extension = await fakeExtensionApi({ manifest, grants: options.grants ?? HOLDS_CHATGPT, browser, ownerBrowser: options.ownerBrowser ?? (() => text("", true)) });
     extensions.push(extension);
-    await extension.activate({ activateServer: (api) => chatgptBackend(api, { sandboxName: async () => "studio", timing: FAST, quickMs: 50 }) });
+    await extension.activate({ activateServer: (api) => chatgptBackend(api, { sandboxName: async () => "studio", timing: FAST }) });
     return { extension, root: extension.api.workspaceRoot };
 };
 
@@ -215,11 +215,11 @@ afterEach(async () => {
 
 // ---- the tests ----------------------------------------------------------------------------------------------------
 
-test("the three tools keep their names and arguments, and say where they run", async () => {
+test("the two tools keep their names and arguments, and say where they run", async () => {
     const harness = await start();
     const tools = await harness.extension.tools();
-    expect(tools.map((tool) => tool.name)).toEqual(["chatgpt_send", "chatgpt_read", "chatgpt_image"]);
-    expect(tools.map((tool) => tool.effect)).toEqual(["destructive", "read", "write"]);
+    expect(tools.map((tool) => tool.name)).toEqual(["chatgpt_send", "chatgpt_read"]);
+    expect(tools.map((tool) => tool.effect)).toEqual(["destructive", "read"]);
     const send = z.object({ properties: z.record(z.string(), z.unknown()), required: z.array(z.string()) }).parse(tools[0]?.inputSchema);
     expect(Object.keys(send.properties)).toEqual(["prompt", "chat", "mode", "files", "wait", "name", "personalized", "temporary", "account", "browser"]);
     expect(send.required).toEqual(["prompt"]);
@@ -233,7 +233,7 @@ test("a turn holding no account on chatgpt.com is refused before any browser is 
     expect(said(refused)).toContain('To use ChatGPT in the person\'s own browser instead, pass `browser` "chrome"');
     const other = await call(harness, "chatgpt_read", { chat: CHAT_ID, account: "identity-1" });
     expect(said(other)).toContain("No account this turn holds is signed in on chatgpt.com");
-    const none = await call(harness, "chatgpt_image", { prompt: "A fox." }, { grants: { accounts: [], browsers: [], cards: [] } });
+    const none = await call(harness, "chatgpt_send", { prompt: "A fox." }, { grants: { accounts: [], browsers: [], cards: [] } });
     expect(said(none)).not.toContain("person's own browser");
     expect([harness.extension.browserCalls, harness.extension.ownerBrowserCalls, tab.calls]).toEqual([[], [], []]);
 });
@@ -343,11 +343,12 @@ test("a page that opens no file chooser refuses the send with nothing sent and i
 test("a picture ChatGPT made in the account's browser is fetched in the page and saved on the shelf under the kit's own directory", async () => {
     const harness = await start();
     tab.options = { replies: [{ kind: "image", src: `data:image/png;base64,${PIXEL}`, text: "Here it is." }] };
-    const answer = said(await call(harness, "chatgpt_image", { prompt: "Watercolor fox.", name: "fox" }, { conversationId: "c-1" }));
+    const answer = said(await call(harness, "chatgpt_send", { prompt: "Watercolor fox.", mode: "image", name: "fox" }, { conversationId: "c-1" }));
     const saved = join(harness.root, CHATGPT_SAVED_REL, "fox.png");
-    expect(answer).toContain(`Made 1 image with ChatGPT and saved it:\n- ${saved} (${Buffer.from(PIXEL, "base64").byteLength} bytes, image/png, 1672×941)`);
+    expect(answer).toContain(`ChatGPT made 1 image:\n- ${saved} (${Buffer.from(PIXEL, "base64").byteLength} bytes, image/png, 1672×941)`);
+    expect(answer).toContain("ChatGPT wrote:\nHere it is.");
     expect((await readFile(saved)).toString("base64")).toBe(PIXEL);
-    // A sandbox browser closes with its turn, so its image is made in the call, not as a job.
+    // It is made in the call, as every other answer is: nothing is filed as a job.
     expect(harness.extension.jobs).toEqual([]);
 });
 
@@ -363,44 +364,18 @@ test("in the person's own browser, chatgpt_send and chatgpt_read are that browse
     const sent = await call(harness, "chatgpt_send", { prompt: "Second opinion?", browser: "chrome", files: [`${SHELF_REL}/a.pdf`] }, { conversationId: "c-1" });
     expect(said(sent)).toBe(`ChatGPT answered in tab 101.\nChat: "${CHAT_ID}".`);
     await call(harness, "chatgpt_read", { chat: CHAT_ID, wait: 30, browser: "chrome" }, { conversationId: "c-1" });
+    // A picture there is the same call in image mode, answered in the call rather than filed as a job.
+    await call(harness, "chatgpt_send", { prompt: "Watercolor fox.", mode: "image", browser: "chrome" }, { conversationId: "c-1" });
     expect(asked).toEqual([
         { browser: "chrome", tool: "chatgpt_send", args: { prompt: "Second opinion?", files: [`${SHELF_REL}/a.pdf`] }, conversationId: "c-1" },
         { browser: "chrome", tool: "chatgpt_read", args: { chat: CHAT_ID, wait: 30 }, conversationId: "c-1" },
+        { browser: "chrome", tool: "chatgpt_send", args: { prompt: "Watercolor fox.", mode: "image" }, conversationId: "c-1" },
     ]);
     // A refusal the browser gives comes back as the tool's own.
     const refusing = await start({ grants: HOLDS_CHROME, ownerBrowser: () => text("chatgpt.com is not allowed in read and act.", true) });
     const refused = await call(refusing, "chatgpt_read", { chat: CHAT_ID, browser: "chrome" }, { conversationId: "c-1" });
     expect(refused).toEqual({ content: [{ type: "text", text: "chatgpt.com is not allowed in read and act." }], isError: true });
     expect([harness.extension.browserCalls, harness.extension.jobs]).toEqual([[], []]);
-});
-
-test("chatgpt_image in the person's browser is a job filed through api.jobs: answered with its id at once, its picture collected with wait", async () => {
-    const image = Promise.withResolvers<ToolResult>();
-    const harness = await start({ grants: HOLDS_CHROME, ownerBrowser: async () => await image.promise });
-    const answer = said(await call(harness, "chatgpt_image", { prompt: "Watercolor fox.", chat: `https://chatgpt.com/c/${CHAT_ID}`, browser: "chrome" }, { conversationId: "c-1" }));
-    expect(answer).toContain('Started: job "job-1". ChatGPT is making this image in the person\'s browser, and nothing here waits on it.');
-    expect(answer).toContain('target "job-1"');
-    const [job] = harness.extension.jobs;
-    expect(job).toMatchObject({
-        conversationId: "c-1",
-        command: 'chatgpt_image "Watercolor fox."',
-        description: "ChatGPT image: Watercolor fox.",
-        lane: { name: "images:chrome", key: CHAT_ID, most: 2 },
-    });
-    expect(harness.extension.ownerBrowserCalls).toEqual([{ browser: "chrome", tool: "chatgpt_image", args: { prompt: "Watercolor fox.", chat: `https://chatgpt.com/c/${CHAT_ID}` }, conversationId: "c-1" }]);
-    image.resolve(text(`Made 1 image with ChatGPT and saved it:\n- ${SHELF_REL}/chrome/fox.png`));
-    expect(await harness.extension.jobEnd("job-1")).toEqual({ ok: true, output: `Made 1 image with ChatGPT and saved it:\n- ${SHELF_REL}/chrome/fox.png` });
-    expect(harness.extension.jobs[0]?.lines[0]).toMatch(/^Its turn came at \d\d:\d\d:\d\d UTC: sent to the browser\.$/u);
-});
-
-test("an image the person's browser refuses at once is the call's own answer, and one with no conversation to wake is made in the call", async () => {
-    const refusing = await start({ grants: HOLDS_CHROME, ownerBrowser: () => text("This browser is paused.", true) });
-    const refused = await call(refusing, "chatgpt_image", { prompt: "A fox.", browser: "chrome" }, { conversationId: "c-1" });
-    expect(refused).toEqual({ content: [{ type: "text", text: "This browser is paused." }], isError: true });
-    expect(await refusing.extension.jobEnd("job-1")).toEqual({ ok: false, output: "This browser is paused." });
-    const inCall = await start({ grants: HOLDS_CHROME, ownerBrowser: () => text("Made 1 image with ChatGPT.") });
-    expect(said(await call(inCall, "chatgpt_image", { prompt: "A fox.", browser: "chrome" }))).toBe("Made 1 image with ChatGPT.");
-    expect(inCall.extension.jobs).toEqual([]);
 });
 
 // A turn on a local model is listed these tools in the JSON Schema llama.cpp reads: a tool whose schema could not be

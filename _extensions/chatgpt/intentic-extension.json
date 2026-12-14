@@ -9,7 +9,7 @@
     "server": "dist/server.js",
     "permissions": {
         "daemon": ["GET /system/presentation", "GET /info"],
-        "turn": ["browser", "owner-browser", "jobs"]
+        "turn": ["browser", "owner-browser"]
     },
     "contributes": {
         "tools": { "needs": ["browser", "owner-browser"] }

@@ -1,6 +1,7 @@
 import { HUB_ACCOUNT_PROVIDERS } from "../../schemas/connection-hub.js";
 import { NATIVE_PROVIDERS, providerSpec } from "../provider-specs.js";
-import { HUB_PROVIDERS, isModelPlaced, PROVIDER_TRAITS, providerHas, providersWhere, providerTraits } from "./provider-traits.js";
+import { drawsNatively } from "../agent-catalog.js";
+import { DRAWING_PROVIDERS, drawingLoop, HUB_PROVIDERS, isModelPlaced, PROVIDER_TRAITS, providerHas, providersWhere, providerTraits } from "./provider-traits.js";
 
 // Sorted, so a pin reads as a list and order never decides a match.
 const sorted = (providers: Iterable<string>): string[] => [...providers].toSorted();
@@ -74,4 +75,21 @@ test("a string no native provider answers to has no traits", () => {
     expect(providerHas("endpoint/acme", "firstPartyAnthropic")).toBe(false);
     expect(isModelPlaced("cursor")).toBe(true);
     expect(isModelPlaced("devin")).toBe(false);
+});
+
+// 2026-12-14: Codex's own loop is the one that draws (its built-in image generation), and only on OpenAI's own route.
+test("only Codex draws, and only on its own loop", () => {
+    expect(DRAWING_PROVIDERS).toEqual(["codex"]);
+    expect(drawingLoop("codex")).toBe("codex");
+    expect(drawingLoop("claude")).toBeUndefined();
+    expect(drawingLoop("endpoint:ollama")).toBeUndefined();
+    expect(drawsNatively("codex", "native")).toBe(true);
+    expect(drawsNatively("codex", "codex")).toBe(true);
+    // Codex's models under another loop have no image tool.
+    expect(drawsNatively("codex", "claude-code")).toBe(false);
+    expect(drawsNatively("codex", "opencode")).toBe(false);
+    // Another provider's model on Codex's loop rides a hosted route, which turns image generation off.
+    expect(drawsNatively("kimi", "codex")).toBe(false);
+    expect(drawsNatively("grok", "codex")).toBe(false);
+    expect(drawsNatively("claude", "native")).toBe(false);
 });

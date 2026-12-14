@@ -32,6 +32,10 @@ export const SEALED_SYSTEM_PROMPT = "Answer with exactly what the prompt asks fo
 // The whole call's ceiling, longer for a model asked to think; the sentence always names the fast-path figure.
 const DEADLINE_MS = 20_000;
 const THINKING_DEADLINE_MS = 90_000;
+// A picture's: Codex's image generation took 26.8 s for a square one (2026-12-14) and a large or edited one takes up to
+// two minutes, so five leaves room for the provider's own queue and for references to upload, while a request that hangs
+// still ends. Nobody waits on it the way a commit box waits on a subject: the `images` tool runs it as a background job.
+const PICTURE_DEADLINE_MS = 5 * 60_000;
 
 // How long a provider's own retry may be waited out: long enough to survive a blip, short enough not to hold a caller.
 const MAX_RETRY_WAIT_MS = 15_000;
@@ -66,6 +70,28 @@ export interface SealedAsk {
     readonly signal: AbortSignal;
 }
 
+// A picture asked of a model that draws (the `images` tool's): the same request, its loop's picture tool left on
+// (agent-request.ts `policy.drawing`), with the images it is to edit or follow handed over as the turn's attachments are.
+export interface SealedPictureAsk extends SealedAsk {
+    // Absolute paths of images, already checked to be inside the workspace; the arm turns them into image inputs.
+    readonly references?: readonly string[];
+}
+
+// What a picture ask answers: the model's own words, if any, and every picture it made, as workspace paths under the
+// execution's root (Codex files each one there, runtimes/codex/codex-image-artifacts.ts).
+export interface SealedPicture {
+    readonly text: string;
+    readonly pictures: readonly string[];
+}
+
+// What one request wants back: a one-line answer, or a picture made with its references.
+interface SealedWant {
+    readonly drawing: boolean;
+    readonly references: readonly string[];
+}
+
+const TEXT_WANT: SealedWant = { drawing: false, references: [] };
+
 // A sealed request belongs to no conversation, so classification never asks it a conversation's questions: nothing is
 // held for a resume, there is no ladder to climb. `askedAt` is when its one request went out.
 const sealedQueries = (services: Services, askedAt: number): FailureQueries => ({
@@ -82,7 +108,7 @@ const sealedQueries = (services: Services, askedAt: number): FailureQueries => (
 // command judge) is launched inside that turn's namespace, and without the isolation it would be refused outright.
 // `capMs` is the runtime's own hard cap (TurnSpec.turnCapMs), a backstop just past the request's deadline: the deadline
 // is what ends the call, and the cap is what ends a loop that did not hear it.
-const sealedContext = (services: Services, ask: SealedAsk, prompt: string, signal: AbortSignal, capMs: number): TurnContext => {
+const sealedContext = (services: Services, ask: SealedAsk, prompt: string, signal: AbortSignal, capMs: number, want: SealedWant): TurnContext => {
     const root = ask.execution.cwd;
     return {
         base: {
@@ -98,13 +124,13 @@ const sealedContext = (services: Services, ask: SealedAsk, prompt: string, signa
                 systemPrompt: SEALED_SYSTEM_PROMPT,
                 turnCapMs: capMs,
             },
-            policy: { sealed: true },
+            policy: want.drawing ? { sealed: true, drawing: true } : { sealed: true },
             tools: {},
             // No card is ever raised by a request that can call nothing; the seam is required, not used.
             hooks: { cards: services.cards },
             signal,
         },
-        attachmentPaths: [],
+        attachmentPaths: [...want.references],
         localCwd: root,
         effectiveCwd: root,
         cliEnv: {},
@@ -123,7 +149,46 @@ interface SealedRun {
 
 // How one planned run ended: the answer, or the provider's refusal, filed by then, and whether it was a spent allowance
 // (a fact about the account that served it, which another account may not share).
-type RunOutcome = { readonly answer: string } | { readonly refusal: Error; readonly spent: boolean };
+type RunOutcome = { readonly answer: SealedPicture } | { readonly refusal: Error; readonly spent: boolean };
+
+// What a run's frames said, as they come: the prose, every picture filed, and why a picture tool call failed.
+interface RunReading {
+    text: string;
+    readonly pictures: string[];
+    readonly failedPictures: string[];
+}
+
+// A tool call's update read for pictures: each image it carries filed, and a failed call's words kept for the refusal.
+const readPictures = (event: Extract<AgentEvent, { kind: "tool_call_update" }>, reading: RunReading): void => {
+    for (const content of event.content ?? []) {
+        if (content.type === "image") {
+            reading.pictures.push(content.path);
+        } else if (content.type === "text" && event.status === "failed") {
+            reading.failedPictures.push(content.text);
+        }
+    }
+};
+
+// The answer a finished run gives: its prose for a one-line ask, which must not be empty; for a picture, the pictures it
+// made, and with none its own words or the tool's failure as the refusal. Empty covers every quiet ending alike; only the
+// clock is worth naming.
+const finished = (reading: RunReading, want: SealedWant, deadline: SealedDeadline): RunOutcome => {
+    const text = reading.text.trim();
+    if (!want.drawing) {
+        if (text === "") {
+            throw deadline.unanswered();
+        }
+        return { answer: { text, pictures: [] } };
+    }
+    if (reading.pictures.length > 0) {
+        return { answer: { text, pictures: [...reading.pictures] } };
+    }
+    const said = [...reading.failedPictures, text].filter((line) => line.trim() !== "").join(" ");
+    if (said === "") {
+        throw deadline.unanswered();
+    }
+    throw new Error(`no picture was made: ${said}`);
+};
 
 // A failure frame as the turn reads it, classified and filed (a spent allowance against its account and model, a refused
 // credential against its provider) before the next plan reads those records back, and said in the provider's own words.
@@ -177,10 +242,10 @@ const runOnce = async (
     ask: SealedAsk,
     plan: ArmPlan,
     deadline: SealedDeadline,
-    attempt: { readonly signal: AbortSignal; readonly stop: () => void },
+    attempt: { readonly signal: AbortSignal; readonly stop: () => void; readonly want: SealedWant },
 ): Promise<RunOutcome> => {
     const { stop } = attempt;
-    let text = "";
+    const reading: RunReading = { text: "", pictures: [], failedPictures: [] };
     let sessionId: string | undefined;
     let answered = false;
     let early: { readonly outcome: RunOutcome } | { readonly error: Error } | undefined;
@@ -196,12 +261,9 @@ const runOnce = async (
         if (event.kind === "session") {
             sessionId = event.sessionId;
         } else if (event.kind === "delta" && event.parentToolUseId === undefined) {
-            // The first words on the wire settle what this provider and account last refused, as a turn's do.
-            if (!answered) {
-                answered = true;
-                providerAnswered(services, ask.provider, plan.account, plan.request.spec.model, askedAt);
-            }
-            text += event.text;
+            reading.text += event.text;
+        } else if (event.kind === "tool_call_update") {
+            readPictures(event, reading);
         } else if (event.kind === "provider_retry" && (event.nextAttemptAt ?? 0) - Date.now() > MAX_RETRY_WAIT_MS) {
             early = { error: new Error(`the model did not answer (retry deferred ${Math.round(((event.nextAttemptAt ?? 0) - Date.now()) / 1000)}s)`) };
         } else if (event.kind === "error") {
@@ -209,6 +271,12 @@ const runOnce = async (
             // (Devin's "weekly usage quota has been exhausted") arrives uncoded, and uncoded it was neither filed against
             // the account nor retried on a sibling, so the next turn went to the same spent account (2026-10-29).
             early = { outcome: await failure(services, codedFailure(event), { ask, plan, sessionId, answered, askedAt }) };
+        }
+        // The first words on the wire, or the first picture filed, settle what this provider and account last refused,
+        // as a turn's do.
+        if (!answered && (reading.text !== "" || reading.pictures.length > 0)) {
+            answered = true;
+            providerAnswered(services, ask.provider, plan.account, plan.request.spec.model, askedAt);
         }
         if (early !== undefined) {
             stop();
@@ -221,12 +289,7 @@ const runOnce = async (
         }
         return early.outcome;
     }
-    const answer = text.trim();
-    if (answer === "") {
-        // Empty covers every quiet ending alike; only the clock is worth naming.
-        throw deadline.unanswered();
-    }
-    return { answer };
+    return finished(reading, attempt.want, deadline);
 };
 
 // Plans and runs the request, and plans it once more after a spent allowance: the refusal filed against one account is
@@ -240,7 +303,8 @@ const answerOf = async (
     plan: (signal: AbortSignal) => Promise<TurnArmPlan>,
     request: AbortSignal,
     deadline: SealedDeadline,
-): Promise<string> => {
+    want: SealedWant,
+): Promise<SealedPicture> => {
     const refused = new Set<string>();
     let last: Error | undefined;
     for (let attempt = 0; attempt < 2; attempt += 1) {
@@ -255,7 +319,7 @@ const answerOf = async (
             break;
         }
         // one run at a time, on the account the plan just chose
-        const outcome = await runOnce(services, ask, planned, deadline, { signal, stop: () => own.abort() });
+        const outcome = await runOnce(services, ask, planned, deadline, { signal, stop: () => own.abort(), want });
         if ("answer" in outcome) {
             return outcome.answer;
         }
@@ -277,7 +341,8 @@ const withSendableEffort = async (services: Services, ask: SealedAsk): Promise<S
     return { ...ask, effort: verdict.kind === "send" ? verdict.effort : undefined };
 };
 
-export const runSealedRequest = async (services: Services, asked: SealedAsk): Promise<string> => {
+// One request, whichever it wants: planned, run and classified on one path, under the deadline that takes.
+const runSealed = async (services: Services, asked: SealedAsk, want: SealedWant): Promise<SealedPicture> => {
     assertAgentExecutionContext(asked.execution);
     const ask = await withSendableEffort(services, asked);
     const adapter = services.adapters.for(ask.provider, ask.harness);
@@ -298,8 +363,8 @@ export const runSealedRequest = async (services: Services, asked: SealedAsk): Pr
     // The caller's cancel is forwarded rather than passed through, since an answer must tear the loop down too. Covers
     // every attempt: a rung the chain is waiting on must not double its budget by being planned again.
     const abort = new AbortController();
-    const budget = sendableThinking(ask.effort, ask.thinking) === true ? THINKING_DEADLINE_MS : DEADLINE_MS;
-    const deadline = sealedDeadline(ask.signal, budget, () => abort.abort(), DEADLINE_MS);
+    const budget = want.drawing ? PICTURE_DEADLINE_MS : sendableThinking(ask.effort, ask.thinking) === true ? THINKING_DEADLINE_MS : DEADLINE_MS;
+    const deadline = sealedDeadline(ask.signal, budget, () => abort.abort(), want.drawing ? PICTURE_DEADLINE_MS : DEADLINE_MS);
     const input: RoutedAgentTurn = {
         prompt: sealed.prompt,
         agent: ask.provider,
@@ -313,8 +378,10 @@ export const runSealedRequest = async (services: Services, asked: SealedAsk): Pr
         ...opt("conversationId", ask.conversationId),
     };
     try {
-        const plan = (signal: AbortSignal): Promise<TurnArmPlan> => adapter.preflight(services, input, sealedContext(services, ask, sealed.prompt, signal, budget + SEALED_STOP_GRACE_MS), []);
-        return sealed.restore(await answerOf(services, ask, plan, abort.signal, deadline));
+        const plan = (signal: AbortSignal): Promise<TurnArmPlan> =>
+            adapter.preflight(services, input, sealedContext(services, ask, sealed.prompt, signal, budget + SEALED_STOP_GRACE_MS, want), []);
+        const answer = await answerOf(services, ask, plan, abort.signal, deadline, want);
+        return { ...answer, text: sealed.restore(answer.text) };
     } catch (error) {
         // A failure once the clock ran out is the clock's, whatever the torn-down loop threw instead.
         throw ask.signal.aborted && !deadline.expired() ? error : deadline.claim(error);
@@ -323,3 +390,14 @@ export const runSealedRequest = async (services: Services, asked: SealedAsk): Pr
         abort.abort();
     }
 };
+
+/** A helper's one prompt, answered with one string. */
+export const runSealedRequest = async (services: Services, asked: SealedAsk): Promise<string> => (await runSealed(services, asked, TEXT_WANT)).text;
+
+/**
+ * A picture asked of a model whose loop draws (provider-traits.ts `draws`): the same request with its picture tool left on
+ * and its references handed over as images, under a deadline long enough for one. Answers once a picture was made; a run
+ * that made none is refused in the model's own words, or the tool's.
+ */
+export const runSealedPicture = async (services: Services, asked: SealedPictureAsk): Promise<SealedPicture> =>
+    runSealed(services, asked, { drawing: true, references: asked.references ?? [] });

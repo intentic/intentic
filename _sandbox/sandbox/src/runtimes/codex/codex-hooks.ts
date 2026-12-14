@@ -142,11 +142,21 @@ const serverTools = (list: readonly string[], server: string): readonly string[]
     return list.flatMap((entry) => (entry.trim().startsWith(prefix) && !entry.includes("(") ? [entry.trim().slice(prefix.length)] : []));
 };
 
+// The daemon's own picture tool (the `images` server's make_image), as a tool list names it.
+const MAKE_IMAGE = "mcp__images__make_image";
+
 /**
- * What a turn carrying a tool list turns off before Codex offers it, for the tools no hook sees: its hosted search and
- * pictures, its image viewer, its question tool, its own subagents (whose threads do not reach the gate: Codex leaves
- * their MCP servers unconnected, so their hooks fail and their calls run), and every MCP tool off the list. The gate's
- * own server stays whole: its tools are the hooks' way in.
+ * Whether a turn's tool list leaves Codex's own image generation on: no list, or one that lets the daemon's picture tool
+ * run (by its name, `mcp__images` or `mcp__images__*`), since a role allowed to make pictures may make them either way.
+ * A hosted route has it off whatever the list says (codex-config.ts hostedProvider).
+ */
+export const listKeepsImageGeneration = (list: readonly string[] | undefined): boolean => list === undefined || toolAllowed(list, { name: MAKE_IMAGE });
+
+/**
+ * What a turn carrying a tool list turns off before Codex offers it, for the tools no hook sees: its hosted search, its
+ * pictures unless the list names the daemon's picture tool, its image viewer, its question tool, its own subagents
+ * (whose threads do not reach the gate: Codex leaves their MCP servers unconnected, so their hooks fail and their calls
+ * run), and every MCP tool off the list. The gate's own server stays whole: its tools are the hooks' way in.
  */
 export const codexAllowlistConfig = (list: readonly string[] | undefined, servers: readonly string[]) => {
     // Codex's own subagents are off on every turn, list or not: their threads never reach the gate, so a child ran shell
@@ -158,7 +168,10 @@ export const codexAllowlistConfig = (list: readonly string[] | undefined, server
         return config;
     }
     config["web_search"] = "disabled";
-    config["features.image_generation"] = false;
+    // Only ever turned off here, never on: a hosted route's own `false` (thread config under this layer) must hold.
+    if (!listKeepsImageGeneration(list)) {
+        config["features.image_generation"] = false;
+    }
     // Each of these is on by default and off unless the list names its tool.
     const offUnlisted = [
         ["Read", "features.view_image"],
