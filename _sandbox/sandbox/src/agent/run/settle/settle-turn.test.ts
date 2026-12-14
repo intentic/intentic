@@ -91,6 +91,7 @@ const plan = (change: Partial<SettlementPlan> = {}): SettlementPlan => ({
     skills: [],
     reach: undefined,
     snapshot: undefined,
+    timeNotice: undefined,
     ...change,
 });
 
