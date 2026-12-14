@@ -466,6 +466,14 @@ export const SPEC_GROUPS: readonly SpecGroup[] = [
             "What is currently shared, publishing a conversation, re-rendering one from how it stands now, and taking it down. As with the outbox, the page itself is the read.",
     },
     {
+        name: "shareLinks",
+        shelf: "ship",
+        label: "Shared links",
+        summary: "Share encrypted copies of files, folders and conversations",
+        description:
+            "Shared links open while the sandbox is offline. List the links, refresh their contents, change who may open them or when they expire, and revoke them.",
+    },
+    {
         name: "approvals",
         shelf: "ship",
         label: "Approvals",
