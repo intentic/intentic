@@ -543,7 +543,8 @@ flowchart LR
   place opens nothing in it yet: a sandbox's Space is Home of it marked the same way (`/home/<sandbox>?desktop=1`,
   where the app's `/?sandbox=<id>` lands on this screen, `router/shellGates.ts`, and Home's bare address goes), its
   rail over the wallpaper with no chat column; pressed from a view of another sandbox, it lands on that view of this one
-  instead (`models/sandbox/sandboxScreen.ts` `sameViewIn`); This computer's is its window's `desktop` route
+  instead (`models/sandbox/sandboxScreen.ts` `sameViewIn`), or on its Agents board when that view is an extension's this
+  one lacks (`features/extensions/ExtensionHost.vue`); This computer's is its window's `desktop` route
   (`local/LocalDesktop.vue`), where the app shows it on a bare press. The wallpaper
   (`skins/wallpapers.css`) is the system's ground: the bar is frosted glass over it and the desktop is the picture
   itself, while the rail stays its own solid material, so system and sandbox read as two layers. With the wallpaper
