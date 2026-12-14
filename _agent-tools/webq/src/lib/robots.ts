@@ -56,13 +56,13 @@ export const parseRobots = (text: string): RobotsRules => {
             current.crawlDelayS = Number.isFinite(delay) ? delay : undefined;
         }
     }
-    const named = groups.find((group) => group.agents.some((agent) => OUR_NAME.includes(agent) || agent.includes(OUR_NAME)));
-    const wildcard = groups.find((group) => group.agents.includes("*"));
-    const chosen = named ?? wildcard;
+    // Repeated matching groups are one logical group (RFC 9309 §2.2.1); wildcard rules apply only when none name webq.
+    const named = groups.filter((group) => group.agents.some((agent) => OUR_NAME.includes(agent) || agent.includes(OUR_NAME)));
+    const chosen = named.length > 0 ? named : groups.filter((group) => group.agents.includes("*"));
     return {
-        allows: chosen?.allows ?? [],
-        disallows: chosen?.disallows ?? [],
-        crawlDelayS: chosen?.crawlDelayS,
+        allows: chosen.flatMap((group) => group.allows),
+        disallows: chosen.flatMap((group) => group.disallows),
+        crawlDelayS: chosen.find((group) => group.crawlDelayS !== undefined)?.crawlDelayS,
         sitemaps,
     };
 };

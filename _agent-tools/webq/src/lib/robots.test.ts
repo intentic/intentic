@@ -28,6 +28,29 @@ describe("parseRobots", () => {
         const rules = parseRobots(["User-agent: a", "User-agent: *", "Disallow: /x"].join("\n"));
         expect(rules.disallows).toEqual(["/x"]);
     });
+
+    it("combines repeated groups naming webq", () => {
+        const rules = parseRobots(
+            [
+                "User-agent: webq",
+                "Disallow: /first",
+                "",
+                "User-agent: webq",
+                "Disallow: /second",
+                "Allow: /second/public",
+            ].join("\n"),
+        );
+        expect(rules.disallows).toEqual(["/first", "/second"]);
+        expect(rules.allows).toEqual(["/second/public"]);
+        expect(isAllowed(rules, "/second/private")).toBe(false);
+        expect(isAllowed(rules, "/second/public/page")).toBe(true);
+    });
+
+    it("combines repeated wildcard groups when no named group matches", () => {
+        const rules = parseRobots(["User-agent: *", "Disallow: /first", "", "User-agent: *", "Disallow: /second"].join("\n"));
+        expect(rules.disallows).toEqual(["/first", "/second"]);
+        expect(isAllowed(rules, "/second")).toBe(false);
+    });
 });
 
 describe("isAllowed", () => {
