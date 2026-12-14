@@ -1,5 +1,11 @@
 <script setup lang="ts">
-import { ClockTimeSchema, nightByHandUntil, type NightHours, NightHoursSchema, type NightQuestions, nightLength } from "@intentic/sandbox-contract/schemas/night-hours";
+import {
+    nightByHandUntil,
+    type NightHours,
+    NightHoursSchema,
+    type NightQuestions,
+    nightLength,
+} from "@intentic/sandbox-contract/schemas/night-hours";
 import { asZone, localZone, UTC, zoneLabel } from "@intentic/sandbox-contract/time";
 import { Button, Notice, Row, RowGroup, RowNote, SegmentedControl } from "@intentic/ui";
 import { useNow } from "@intentic/ui/async";
@@ -7,6 +13,7 @@ import { formatClock } from "@intentic/ui/format";
 import ToggleSwitch from "primevue/toggleswitch";
 import { computed } from "vue";
 import { useSandboxSettings } from "../../../../models/sandbox/useSandboxSettings";
+import NightRange from "../../../../parts/sandbox/NightRange.vue";
 import { useT } from "@intentic/ui/i18n";
 
 // THE OWNER'S NIGHT (settings `nightHours`, contract schemas/night-hours.ts). Set on purpose and off until then: while it
@@ -29,7 +36,9 @@ const zone = computed(() => asZone(settings.value?.timezone) ?? UTC);
 // switch above never reads as the whole story while one is running. Its times are instants, so on the reader's clock.
 const now = useNow(() => night.value.asleepSince !== undefined, 60_000);
 const byHandUntil = computed(() => nightByHandUntil(night.value, zone.value, now.value));
-const byHandLine = computed(() => (night.value.asleepSince === undefined ? `` : t(`sandbox.agentNightHours.byHandNote`, { since: formatClock(night.value.asleepSince) })));
+const byHandLine = computed(() =>
+    night.value.asleepSince === undefined ? `` : t(`sandbox.agentNightHours.byHandNote`, { since: formatClock(night.value.asleepSince) }),
+);
 const endByHand = (): void => {
     const { asleepSince: _ended, ...rest } = night.value;
     patch({ nightHours: rest });
@@ -43,28 +52,11 @@ const lengthLine = computed(() => {
     }
     const hours = Math.floor(minutes / 60);
     const rest = minutes % 60;
-    const length = rest === 0 ? t(`sandbox.agentNightHours.hoursOnly`, { hours }) : t(`sandbox.agentNightHours.hoursMinutes`, { hours, minutes: rest });
+    const length =
+        rest === 0 ? t(`sandbox.agentNightHours.hoursOnly`, { hours }) : t(`sandbox.agentNightHours.hoursMinutes`, { hours, minutes: rest });
     const named = zoneLabel(zone.value, localZone());
     return named === undefined ? t(`sandbox.agentNightHours.length`, { length }) : t(`sandbox.agentNightHours.lengthOn`, { length, zone: named });
 });
-
-// A cleared or half-typed field writes nothing and shows the kept time again.
-const setTime =
-    (key: `from` | `to`) =>
-    (event: Event): void => {
-        const input = event.target;
-        if (!(input instanceof HTMLInputElement)) {
-            return;
-        }
-        const time = ClockTimeSchema.safeParse(input.value);
-        if (!time.success) {
-            input.value = night.value[key];
-            return;
-        }
-        patchNight({ [key]: time.data });
-    };
-const setFrom = setTime(`from`);
-const setTo = setTime(`to`);
 
 const QUESTION_OPTIONS = computed(() => [
     { label: t(`sandbox.agentNightHours.decide`), value: `decide` },
@@ -101,27 +93,7 @@ const questionsNote = computed(() =>
         <template v-if="night.on">
             <Row icon="clock" :title="t(`sandbox.agentNightHours.hours`)" :description="lengthLine">
                 <template #control>
-                    <span class="flex items-center gap-1.5">
-                        <input
-                            type="time"
-                            step="300"
-                            :aria-label="t(`sandbox.agentNightHours.from`)"
-                            class="ui-field-box ui-field-sm w-28"
-                            :value="night.from"
-                            :disabled="settings === undefined"
-                            @change="setFrom"
-                        />
-                        <span class="text-muted" aria-hidden="true">–</span>
-                        <input
-                            type="time"
-                            step="300"
-                            :aria-label="t(`sandbox.agentNightHours.to`)"
-                            class="ui-field-box ui-field-sm w-28"
-                            :value="night.to"
-                            :disabled="settings === undefined"
-                            @change="setTo"
-                        />
-                    </span>
+                    <NightRange :hours="night" :disabled="settings === undefined" @change="patchNight" />
                 </template>
             </Row>
             <Row icon="comments" :title="t(`sandbox.agentNightHours.questions`)" :description="questionsNote">

@@ -723,7 +723,11 @@
             "decide": "Agents won't wait for your answers: they take the option they recommend and list what they decided for you.",
             "defer": "Agents won't wait for your answers: they finish what doesn't depend on one and save the question for the morning.",
             "stillAsks": "Only while nobody is at the editor. Permissions still wait for you.",
-            "hours": "Night hours",
+            "everyNight": "Every night",
+            "off": "Off",
+            "begun": "Begun",
+            "onZone": "{zone} time",
+            "allSettings": "All settings",
             "goodNight": "Good night",
             "end": "End night"
         },

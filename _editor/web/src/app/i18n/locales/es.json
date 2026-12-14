@@ -723,7 +723,11 @@
             "decide": "Los agentes no esperarán tus respuestas: eligen la opción que recomiendan y enumeran lo que decidieron por ti.",
             "defer": "Los agentes no esperarán tus respuestas: terminan lo que no depende de ellas y guardan la pregunta para la mañana.",
             "stillAsks": "Solo mientras nadie esté en el editor. Los permisos siguen esperándote.",
-            "hours": "Horas de sueño",
+            "everyNight": "Cada noche",
+            "off": "Desactivada",
+            "begun": "Empezada",
+            "onZone": "Hora de {zone}",
+            "allSettings": "Todos los ajustes",
             "goodNight": "Buenas noches",
             "end": "Terminar la noche"
         },

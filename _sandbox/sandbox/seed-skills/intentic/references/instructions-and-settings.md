@@ -205,4 +205,5 @@ window is a different thing, re-run fresh by itself on no setting.
 To go to bed early, the moon in the Agents board's header begins the night now (**Good night**), whether or not night
 hours are switched on: it lasts until the night's end time (the morning), then ends by itself. While it is night the
 moon is lit with that time ("until 07:00"); pressing it again ends a night begun there (**End night**), and the Night
-hours card shows it as its own row with the same button.
+hours card shows it as its own row with the same button. Hovering the moon names the nightly hours ("Every night
+23:00–07:00", or Off); its panel switches them on or off and moves both times in place, without a trip to settings.

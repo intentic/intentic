@@ -723,7 +723,11 @@
             "decide": "Agenten warten nicht auf deine Antworten: Sie nehmen die Option, die sie empfehlen, und listen auf, was sie für dich entschieden haben.",
             "defer": "Agenten warten nicht auf deine Antworten: Sie erledigen alles, was nicht davon abhängt, und heben die Frage für den Morgen auf.",
             "stillAsks": "Nur solange niemand im Editor ist. Berechtigungen warten weiter auf dich.",
-            "hours": "Nachtruhe",
+            "everyNight": "Jede Nacht",
+            "off": "Aus",
+            "begun": "Begonnen",
+            "onZone": "Zeit in {zone}",
+            "allSettings": "Alle Einstellungen",
             "goodNight": "Gute Nacht",
             "end": "Nacht beenden"
         },

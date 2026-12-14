@@ -723,7 +723,11 @@
             "decide": "Les agents n'attendront pas vos réponses : ils prennent l'option qu'ils recommandent et listent ce qu'ils ont décidé pour vous.",
             "defer": "Les agents n'attendront pas vos réponses : ils terminent ce qui n'en dépend pas et gardent la question pour le matin.",
             "stillAsks": "Seulement tant que personne n'est dans l'éditeur. Les autorisations vous attendent toujours.",
-            "hours": "Heures de nuit",
+            "everyNight": "Chaque nuit",
+            "off": "Désactivée",
+            "begun": "Commencée",
+            "onZone": "Heure de {zone}",
+            "allSettings": "Tous les réglages",
             "goodNight": "Bonne nuit",
             "end": "Terminer la nuit"
         },

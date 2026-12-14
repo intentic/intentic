@@ -2,7 +2,8 @@
 // that morning, and the owner's own hours, which win over a night begun inside them and which the board cannot end.
 import { NightHoursSchema } from "@intentic/sandbox-contract/schemas/night-hours";
 import { SandboxSettingsSchema } from "@intentic/sandbox-contract/schemas/settings";
-import { beginNight, boardNight, endNight } from "./boardNight";
+import { asZone, UTC } from "@intentic/sandbox-contract/time";
+import { beginNight, boardNight, endNight, nightTip } from "./boardNight";
 
 const at = (iso: string): number => Date.parse(iso);
 const settingsWith = (nightHours: Partial<ReturnType<typeof NightHoursSchema.parse>>, timezone = `UTC`) =>
@@ -43,4 +44,42 @@ test(`beginning and ending a night move only the stamp, since settings are writt
     expect(begun).toEqual({ ...hours, asleepSince: 1234 });
     expect(endNight(begun)).toEqual(hours);
     expect(`asleepSince` in endNight(begun)).toBe(false);
+});
+
+// The moon's hover card, read by someone checking when their night is: the nightly hours or that they are off, and when a
+// night begun here began. Read on a UTC reader's clock, so only a sandbox on another clock names it.
+describe(`the hover card`, () => {
+    const reader = UTC;
+    const evening = at(`2026-11-04T21:40:00Z`);
+    const labels = (tip: ReturnType<typeof nightTip>): string[] => tip.rows?.map((row) => row.label) ?? [];
+
+    test(`by day it names the nightly hours, or says they are off`, () => {
+        const off = settingsWith({});
+        expect(nightTip(boardNight(off, evening), off, reader)).toEqual({
+            title: `Good night`,
+            rows: [{ label: `Every night`, value: `Off` }],
+            note: `Agents stop waiting on you`,
+        });
+        const on = settingsWith({ on: true, from: `22:30`, to: `06:45` });
+        expect(nightTip(boardNight(on, evening), on, reader).rows).toEqual([{ label: `Every night`, value: `22:30–06:45` }]);
+    });
+
+    test(`a night begun by hand says when it began beside the nightly hours`, () => {
+        const begun = settingsWith({ asleepSince: evening });
+        const tip = nightTip(boardNight(begun, at(`2026-11-04T22:00:00Z`)), begun, reader);
+        expect(tip.title).toMatch(/^Night until /);
+        expect(labels(tip)).toEqual([`Begun`, `Every night`]);
+    });
+
+    test(`inside the nightly hours there is no night begun here to date`, () => {
+        const hours = settingsWith({ on: true });
+        expect(labels(nightTip(boardNight(hours, at(`2026-11-04T23:30:00Z`)), hours, reader))).toEqual([`Every night`]);
+    });
+
+    test(`hours on a sandbox clock other than the reader's name it`, () => {
+        const warsaw = settingsWith({ on: true }, `Europe/Warsaw`);
+        expect(nightTip(boardNight(warsaw, evening), warsaw, reader).rows?.[0]?.value).toBe(`23:00–07:00 · Europe/Warsaw`);
+        const atHome = asZone(`Europe/Warsaw`) ?? UTC;
+        expect(nightTip(boardNight(warsaw, evening), warsaw, atHome).rows?.[0]?.value).toBe(`23:00–07:00`);
+    });
 });

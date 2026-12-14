@@ -820,7 +820,11 @@
             "decide": "Agenci nie będą czekać na twoje odpowiedzi: wybiorą opcję, którą polecają, i wypiszą, co zdecydowali za ciebie.",
             "defer": "Agenci nie będą czekać na twoje odpowiedzi: dokończą to, co od nich nie zależy, a pytanie zostawią na rano.",
             "stillAsks": "Tylko gdy nikogo nie ma w edytorze. Uprawnienia nadal czekają na ciebie.",
-            "hours": "Godziny nocne",
+            "everyNight": "Co noc",
+            "off": "Wyłączone",
+            "begun": "Zaczęta",
+            "onZone": "Czas {zone}",
+            "allSettings": "Wszystkie ustawienia",
             "goodNight": "Dobranoc",
             "end": "Zakończ noc"
         },

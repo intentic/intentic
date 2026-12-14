@@ -1,6 +1,10 @@
 import { morningAfter, nightByHandUntil, type NightHours, withinNight } from "@intentic/sandbox-contract/schemas/night-hours";
 import type { SandboxSettings } from "@intentic/sandbox-contract/schemas/settings";
-import { asZone, UTC } from "@intentic/sandbox-contract/time";
+import { asZone, localZone, UTC, type Zone, zoneLabel } from "@intentic/sandbox-contract/time";
+import type { Tip } from "@intentic/ui";
+import { formatClock } from "@intentic/ui/format";
+import { t } from "@intentic/ui/i18n";
+import { nightSpanLabel } from "../../../parts/sandbox/nightRange";
 
 /* THE NIGHT THE AGENTS BOARD'S MOON SAYS (BoardNight.vue), read from settings `nightHours` on the sandbox's clock.
 
@@ -42,4 +46,24 @@ export const beginNight = (hours: NightHours, at: number): NightHours => ({ ...h
 export const endNight = (hours: NightHours): NightHours => {
     const { asleepSince: _ended, ...rest } = hours;
     return rest;
+};
+
+/** The sandbox's clock by name, where it is not the reader's own: the hours are read on it. Undefined where it is. */
+export const nightZoneName = (settings: NightSettings, reader: Zone = localZone()): string | undefined =>
+    zoneLabel(asZone(settings.timezone) ?? UTC, reader);
+
+/**
+ * What hovering the moon says, answering "when is my night?" before any press: the nightly hours (or that they are
+ * off), and, while a night begun here runs, when it began. By day it also says what a night does.
+ */
+export const nightTip = (night: BoardNight, settings: NightSettings, reader: Zone = localZone()): Tip => {
+    const hours = settings.nightHours;
+    const zone = nightZoneName(settings, reader);
+    const span = zone === undefined ? nightSpanLabel(hours) : `${nightSpanLabel(hours)} · ${zone}`;
+    const every = { label: t(`agents.boardNight.everyNight`), value: hours.on ? span : t(`agents.boardNight.off`) };
+    if (night.kind === `day`) {
+        return { title: t(`agents.boardNight.tipTitle`), rows: [every], note: t(`agents.boardNight.tipNote`) };
+    }
+    const begun = night.kind === `hand` ? [{ label: t(`agents.boardNight.begun`), value: formatClock(night.since) }] : [];
+    return { title: t(`agents.boardNight.headingNight`, { time: formatClock(night.until) }), rows: [...begun, every] };
 };
