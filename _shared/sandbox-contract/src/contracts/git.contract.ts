@@ -51,11 +51,14 @@ import { IndexRunSchema, IndexRunStartSchema } from "../schemas/git/index-run.js
 import { FileDiffSchema } from "../schemas/history.js";
 import { OkSchema } from "../schemas/shared.js";
 import { BranchLandingsQuerySchema, BranchLandingsSchema } from "../schemas/git/branch-landings.js";
+import { gitBackupContract } from "./git-backup.contract.js";
 
 // Per-repo git ops over the workspace repos; `root` is /work, others are discovered under it, and {repo} is the
 // root-relative dir, URL-encoded. Unknown {repo} throws NOT_FOUND, an escaping path throws BAD_REQUEST. `changes` is
 // the workspace-wide review set; commit/discard take optional `paths`.
 export const gitContract = {
+    // Whether the work is backed up, and the two presses about it (git-backup.contract.ts).
+    ...gitBackupContract,
     branchLandings: procedure
         .route({
             method: "GET",

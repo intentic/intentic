@@ -23,7 +23,9 @@ import { opt } from "../../opt.js";
 // Worktrees are cut from HEAD (worktrees.ts `snapshot`) and the pre-turn sync rebases onto HEAD, so a land left
 // uncommitted is invisible to every later agent. Two moments close that: right after a land, its claimed paths are
 // committed under the subject drafted for it; right before an isolated turn starts, whatever else is dirty in the
-// main tree (the owner's own edits) is committed too, so the assistant reads what its owner wrote.
+// main tree (the owner's own edits) is committed too, so the assistant reads what its owner wrote. A hands-off sandbox
+// adds two more: the owner's edits once the tree goes quiet (saves/quiet-save.ts), and a main-tree turn's work as it ends
+// (saves/main-turn-version.ts).
 
 const VERSION_BUILTIN = "version-landed";
 
@@ -40,7 +42,7 @@ const commitsItsOwnLands = (entry: Pick<PersistedAgent, "identity"> | undefined)
 
 // The subject an owner would read in `git log` when the drafting model wrote nothing (disabled, refused, or the land
 // left nothing to describe): the conversation's own title, which at least names the ask.
-const fallbackSubject = (title: string | undefined, id: string): string => `Agent: ${title ?? id}`;
+export const fallbackSubject = (title: string | undefined, id: string): string => `Agent: ${title ?? id}`;
 
 // One repo's claim: the paths this agent's landing put in its main tree that history has not absorbed yet.
 interface RepoClaim {
@@ -295,6 +297,13 @@ export const versionCommitsSettled = async (
     cap.abort();
 };
 
+// Settles once every land into these repos still owed its version commit has made it, hurrying none, so each keeps the
+// subject drafted for it; undefined when none is owed. For a save that can wait its turn (saves/quiet-save.ts).
+export const versionSettling = (services: Pick<Services, "agentWorktrees">, repos: readonly string[]): Promise<void> | undefined => {
+    const pending = repos.flatMap((repo) => [...(versioning.get(services.agentWorktrees.mainDir(repo)) ?? [])]);
+    return pending.length === 0 ? undefined : Promise.allSettled(pending.map((held) => held.settled)).then(() => undefined);
+};
+
 // Never throws and never awaited on a land's own response: a land that already succeeded must not fail on its
 // bookkeeping. Holds the repos it landed in synchronously, before anything else can land into them.
 export const settleLandingInBackground = (services: Services, id: string, land?: string): void => {
@@ -339,7 +348,7 @@ export const settlePendingVersions = (services: Services): string[] => {
 
 // Each repo's paths that lands still owing their version commit claim: left out of the remainder, or it would take
 // another conversation's work under the owner's subject and lose the trailer that names it.
-const pendingClaims = async (services: Services, repos: readonly string[]): Promise<ReadonlyMap<string, readonly string[]>> => {
+export const pendingClaims = async (services: Services, repos: readonly string[]): Promise<ReadonlyMap<string, readonly string[]>> => {
     const left = new Map<string, string[]>();
     for (const id of services.agents.ids()) {
         const entry = services.agents.entry(id);
@@ -358,7 +367,7 @@ const pendingClaims = async (services: Services, repos: readonly string[]): Prom
 const REMAINDER_SUBJECT = "Your edits";
 
 // A project folder's remainder: what file sync delivered since the last boundary, and any land not committed since.
-const folderSubject = (repo: string): string => `Your ${repo} folder as it stands`;
+export const folderSubject = (repo: string): string => `Your ${repo} folder as it stands`;
 
 type VersionDeps = Pick<Services, "agentWorktrees" | "logger">;
 
@@ -395,7 +404,7 @@ const commitRemainders = async (
 
 // Which of these repos are project folders' mirrors (git/remote/project-repo.ts). A repo that cannot be asked is left
 // out, as one the version rule does not reach is.
-const projectFolders = async (services: VersionDeps, repos: readonly string[]): Promise<string[]> => {
+export const projectFolders = async (services: VersionDeps, repos: readonly string[]): Promise<string[]> => {
     const marked = await Promise.all(
         repos.map(async (repo) => {
             try {

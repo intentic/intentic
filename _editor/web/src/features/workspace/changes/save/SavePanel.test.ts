@@ -2,6 +2,7 @@
 // while the daemon says a discard is running. Only a render can tell the sentences apart.
 import "@intentic/testing/dom";
 import type { GitChanges } from "@intentic/sandbox-contract/schemas/git/git";
+import type { BackupStatus } from "@intentic/sandbox-contract/schemas/git/backup";
 import { IconStub } from "@intentic/ui/testing";
 import { VueQueryPlugin } from "@tanstack/vue-query";
 import PrimeVue from "primevue/config";
@@ -19,8 +20,11 @@ import { fakeSandboxRpc } from "../../../../testing/sandboxRpcFake";
 const held: ((response: GitChanges) => void)[] = [];
 const changes = jest.fn(() => new Promise<GitChanges>((resolve) => held.push(resolve)));
 const discard = jest.fn(() => Promise.resolve({ ok: true as const }));
+// Whether the work is backed up: unknown (the read refused, as by a daemon without the route) unless a test answers it.
+let backedUp: BackupStatus | undefined;
+const backup = jest.fn(() => (backedUp === undefined ? Promise.reject(new Error(`no such route`)) : Promise.resolve(backedUp)));
 const realSandboxRpc = { ...actualSandboxRpc };
-jest.mock("../../../../client/sandbox/sandboxRpc", () => ({ ...realSandboxRpc, sandboxRpc: fakeSandboxRpc({ git: { changes, viewChanges: changes, discard } }) }));
+jest.mock("../../../../client/sandbox/sandboxRpc", () => ({ ...realSandboxRpc, sandboxRpc: fakeSandboxRpc({ git: { changes, viewChanges: changes, discard, backup } }) }));
 
 const { default: SavePanel } = await import("./SavePanel.vue");
 
@@ -59,6 +63,7 @@ afterEach(() => {
     workspaceView.value = {};
     registry.value = [];
     discard.mockClear();
+    backedUp = undefined;
 });
 
 const labelled = (label: string): HTMLButtonElement | undefined =>
@@ -114,4 +119,27 @@ it(`says a discard the daemon reports, after a reload, and holds Save and Delete
     expect(labelled(`Save 1 change`)?.disabled).toBe(true);
     await useChanges().discardGroups([{ repo: `root`, paths: [`build/`] }]);
     expect(discard).not.toHaveBeenCalled();
+});
+
+// A sandbox that backs up by itself says where its work stands in one line, which takes the clean line's place when it
+// says everything, and offers a problem's one press; it never offers the manual Back up press.
+it(`says the backup in one line, and a problem with its one press`, async () => {
+    const clean: GitChanges = { repos: [{ repo: `root`, branch: `main`, conflicted: [], staged: [], unstaged: [] }] };
+    const repo = { repo: `root`, branch: `main`, remote: `origin`, upstream: `origin/main`, ahead: 0, behind: 0, destination: `branch` } as const;
+    backedUp = { automatic: true, repos: [{ ...repo, state: `backed-up` }] };
+    const el = await mount();
+    await answer(clean);
+    await settle();
+    expect(el.textContent).toContain(`Everything committed and pushed`);
+    expect(el.textContent).not.toContain(`Everything is saved`);
+
+    backedUp = {
+        automatic: true,
+        repos: [{ ...repo, state: `problem`, ahead: 2, problem: { kind: `protected`, reason: `GH006: Protected branch update failed`, since: 1, at: 2 } }],
+    };
+    await queryClient.invalidateQueries({ queryKey: [`git.backup`] });
+    await settle();
+    expect(el.textContent).toContain(`main is protected: changes go through a pull request`);
+    expect([...el.querySelectorAll(`button`)].some((button) => button.textContent?.trim() === `Send as a pull request`)).toBe(true);
+    expect(el.querySelector(`[data-backup-details]`)).not.toBeNull();
 });

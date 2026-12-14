@@ -75,6 +75,7 @@ const runtimeGuidanceFacts = async (deps: RuntimeGuidanceDeps, turn: RuntimeGuid
         night: request.policy.night,
         proceed: request.policy.proceed === true,
         ...opt("posture", request.policy.posture),
+        ...opt("handsOff", request.policy.handsOff),
         browserOutputDir: browsers ? browserOutputDir(deps.workspace.root) : undefined,
         anonymousBrowser: mounted.has(ANONYMOUS_BROWSER_SERVER),
         browserAccounts: mounted.has(ROUTED_BROWSER_SERVER),

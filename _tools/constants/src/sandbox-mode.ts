@@ -3,8 +3,8 @@
 // change it later.
 //
 // - hands-on: you review and ship the work. Every setting is yours, as it always was.
-// - hands-off: the sandbox lands finished work, saves it as a version and backs it up, and owns those settings. Its
-//   editor speaks plain words to everyone who has not chosen otherwise for themselves.
+// - hands-off: the sandbox lands finished work, saves it as a version, keeps up with the remote and backs it up, and
+//   owns those settings. Its editor speaks plain words to everyone who has not chosen otherwise for themselves.
 //
 // Here, not in the sandbox contract, because the platform takes it when it provisions a machine, the site preselects
 // it, and both name it without importing the sandbox's schemas.

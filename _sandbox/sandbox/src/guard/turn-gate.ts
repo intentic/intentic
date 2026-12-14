@@ -1,6 +1,7 @@
 import type { AgentCapabilities } from "@intentic/sandbox-contract/models/agent-runtimes";
 import { type CommandJudgeMode, DEFAULT_SAFETY_POLICY } from "@intentic/sandbox-contract/policy/safety-policy";
 import { type CommandGuard, type CommandGuardOptions, createCommandGuard } from "./command-guard.js";
+import { opt } from "../opt.js";
 import { createTurnTaint, publishTurnTaint, settleTurnTaint, type TurnTaint } from "./turn-taint.js";
 
 // One place every vendor runtime mints a gate and publishes a taint bit, instead of copying it into Codex, OpenCode,
@@ -41,6 +42,8 @@ export interface TurnGateInput {
     // Whether that cwd is a copy of this conversation's own. Absent reads as the owner's shared tree, the fail-safe
     // side: a runtime that doesn't set it gets the guard rather than a hole.
     readonly ownCheckout?: boolean;
+    // The sandbox runs hands-off: with `ownCheckout`, a `git push` is refused (CommandGuardOptions.handsOff).
+    readonly handsOff?: boolean;
     readonly signal: AbortSignal;
     // Where a held command's card is parked.
     readonly cards: CommandGuardOptions["cards"];
@@ -83,6 +86,7 @@ export const createTurnGate = (turn: TurnGateInput): TurnGate => {
             outwardCommands: turn.outwardCommands,
             ...(turn.cwd === undefined ? {} : { cwd: turn.cwd }),
             ...(turn.ownCheckout === true ? { ownCheckout: true } : {}),
+            ...opt("handsOff", turn.handsOff),
             signal: turn.signal,
             cards: turn.cards,
             taint,

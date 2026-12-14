@@ -11,7 +11,9 @@ import { submodulePaths } from "../gitlinks/gitlinks.js";
 import { readOnFeed } from "../feed/checkout-feed.js";
 
 // What a stage-everything leaves out: untracked paths shaped like scratch, judged by shape since the names scratch
-// arrives under are invented fresh each time. Only untracked paths are judged; the index is somebody's decision.
+// arrives under are invented fresh each time. Only untracked paths are judged; the index is somebody's decision. An
+// untracked environment file (`.env`, `.env.local`; isEnvFileName) is left out the same way, so no save, land or backup
+// carries its passwords and keys anywhere; a tracked one is the repository's own decision.
 
 // Hidden directories projects keep on purpose; any other new hidden directory is a tool's or an agent's own.
 const KEPT_HIDDEN_DIRS = new Set([
@@ -48,6 +50,21 @@ const KEPT_HIDDEN_DIRS = new Set([
 // Files nobody means to version: logs, process ids, heap and CPU dumps, backups, merge rejects, editor swap files.
 const BYPRODUCT_EXTENSIONS = new Set([".bak", ".cpuprofile", ".heapprofile", ".heapsnapshot", ".log", ".orig", ".pid", ".rej", ".swo", ".swp", ".tmp"]);
 const BYPRODUCT_NAMES = new Set([".DS_Store", "Thumbs.db"]);
+
+// ENVIRONMENT FILES: `.env`, `.env.local`, `.env.production` and the like hold the passwords and keys a project runs
+// with, so an untracked one is left out of every save, and a new one sent to a remote holding values is held
+// (git/remote/backup/backup-secrets.ts). The templates a project commits on purpose, names without values, are work: the
+// last name segment marks one (`.env.example`, `.env.local.sample`).
+const ENV_TEMPLATE_SUFFIXES = new Set(["example", "sample", "template", "dist"]);
+
+/** Whether a file's own name (no directory) is an environment file that is not a template. */
+export const isEnvFileName = (name: string): boolean => {
+    const lower = name.toLowerCase();
+    if (lower !== ".env" && !lower.startsWith(".env.")) {
+        return false;
+    }
+    return !ENV_TEMPLATE_SUFFIXES.has(lower.split(".").at(-1) ?? "");
+};
 
 // Whether a file's own name marks it a by-product; shared with the ignored outputs, which leave the same files out.
 export const isByproductName = (name: string): boolean => BYPRODUCT_NAMES.has(name) || BYPRODUCT_EXTENSIONS.has(extname(name).toLowerCase());
@@ -97,6 +114,9 @@ const directoryReason = (path: string): ScratchReason | undefined => {
 
 const fileReason = (path: string, bytes: number, scope: ScratchScope): ScratchReason | undefined => {
     const name = nameOf(path);
+    if (isEnvFileName(name)) {
+        return "secrets";
+    }
     if (isByproductName(name)) {
         return "byproduct";
     }

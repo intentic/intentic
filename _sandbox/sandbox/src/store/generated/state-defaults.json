@@ -375,6 +375,12 @@
         "since": "2026-12-03"
       }
     ],
+    "backupDestination": [
+      {
+        "value": "branch",
+        "since": "unreleased"
+      }
+    ],
     "buildOutputIdleHours": [
       {
         "value": 6,

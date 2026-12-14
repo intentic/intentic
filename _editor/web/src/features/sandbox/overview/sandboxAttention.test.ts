@@ -5,7 +5,7 @@ import "@intentic/testing/dom";
 import { TRIAL_PROVIDER } from "@intentic/sandbox-contract/models/agent-catalog";
 import { accountsLoaded, providerAccounts, translatorAccounts } from "../../../models/providers/providerAccounts";
 import { acpProviders, endpointProviders, endpointsLoaded, trialStatus } from "../../../models/providers/providerCatalog";
-import { PUBLISH_ANCHOR } from "../access/publishAnchor";
+import { PUBLISH_ANCHOR } from "../../../models/sandbox/publishAnchor";
 import { effectScope, shallowRef } from "vue";
 import type { GpuSettings } from "@intentic/sandbox-contract/schemas/settings";
 import { UPDATE_ACTION_ANCHOR } from "../../../models/sandbox/updateAnchor";

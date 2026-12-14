@@ -23,9 +23,15 @@ import type { GuardOutcome } from "../guard/command-guard.js";
 // checkout's own branch, and clear is refused. Here it is the plain rule the prompt stated: list, show and create, which
 // leave the stack alone, go through, and nothing else does.
 //
-// Read off the words a shell would run (safety/shell-words.ts): a walk or a stash quoted as an argument, in a heredoc
-// or behind `echo` is not one, while one behind `sudo`, `nice`, `timeout`, `bash -c '…'`, `eval`, inside `( … )` or
-// `$( … )`, or after a `cd /` in the same command is.
+// A third, asked only of a turn in its own checkout while the sandbox runs hands-off (TurnPolicy.handsOff): a `git push`.
+// Such a sandbox lands, versions and backs up finished work itself, for people who never push, so a push from a
+// conversation's own branch puts work on the remote before anyone accepted it. The main tree is where a turn the sandbox
+// handed a backup problem to works, and pushes; a person's terminal never meets this gate; the git shim
+// (bin/guard-shims/git) refuses the same push to whatever reaches git past it in a turn's shell.
+//
+// Read off the words a shell would run (safety/shell-words.ts): a walk, a stash or a push quoted as an argument, in a
+// heredoc or behind `echo` is not one, while one behind `sudo`, `nice`, `timeout`, `bash -c '…'`, `eval`, inside
+// `( … )` or `$( … )`, or after a `cd /` in the same command is.
 
 const WORKTREES = `${HISTORY_ROOT}/worktrees`;
 
@@ -47,7 +53,17 @@ export type SharedHazard =
     | { readonly kind: "walk"; readonly program: string; readonly path: string; readonly resolved: string; readonly root: WalkedRoot }
     // `command` is the stash invocation as it reads (`git stash`, `git stash pop`); `action` what it does (`push` for
     // a bare `git stash` or one with only options).
-    | { readonly kind: "stash"; readonly command: string; readonly action: string };
+    | { readonly kind: "stash"; readonly command: string; readonly action: string }
+    // Only where the search was asked to look for one (HazardScope.push).
+    | { readonly kind: "push" };
+
+// What a search looks for beyond the walk and the stash every turn is refused: a `git push`, for a turn in its own
+// checkout of a hands-off sandbox.
+export interface HazardScope {
+    readonly push: boolean;
+}
+
+const EVERY_TURN: HazardScope = { push: false };
 
 const rootOf = (resolved: string): WalkedRoot | undefined => {
     if (resolved === "/") {
@@ -369,10 +385,17 @@ const GIT_VALUED: ReadonlySet<string> = new Set(["-C", "-c", "--git-dir", "--wor
 // The stash verbs that leave the stack as it is.
 const STASH_READS: ReadonlySet<string> = new Set(["list", "show", "create"]);
 
-const stashOf = (args: readonly string[]): SharedHazard | undefined => {
+// A push, but not one asking only for its help.
+const pushOf = (rest: readonly string[], scope: HazardScope): SharedHazard | undefined =>
+    scope.push && !rest.some((arg) => arg === "-h" || arg === "--help") ? { kind: "push" } : undefined;
+
+const gitHazard = (args: readonly string[], scope: HazardScope): SharedHazard | undefined => {
     let index = 0;
     for (let option = args[index]; option?.startsWith("-") === true; option = args[index]) {
         index += GIT_VALUED.has(option) ? 2 : 1;
+    }
+    if (args[index] === "push") {
+        return pushOf(args.slice(index + 1), scope);
     }
     if (args[index] !== "stash") {
         return undefined;
@@ -402,22 +425,22 @@ const walkOf = (program: string, walk: Walk, cwd: string | undefined): SharedHaz
 };
 
 // The rest of a runner's words, read for the command it runs.
-const runnersCommand = (words: readonly string[], cwd: string | undefined, piped: boolean, nesting: number): SharedHazard | undefined => {
+const runnersCommand = (words: readonly string[], cwd: string | undefined, piped: boolean, nesting: number, scope: HazardScope): SharedHazard | undefined => {
     for (let index = 0; index < words.length; index += 1) {
         const word = words[index] ?? "";
         if (/\s/.test(word)) {
-            const found = commandHazard(word, cwd, nesting + 1);
+            const found = commandHazard(word, cwd, nesting + 1, scope);
             if (found !== undefined) {
                 return found;
             }
         } else if (NAMED.has(programOf(word))) {
-            return invocationHazard(words.slice(index), cwd, piped, nesting + 1);
+            return invocationHazard(words.slice(index), cwd, piped, nesting + 1, scope);
         }
     }
     return undefined;
 };
 
-function invocationHazard(words: readonly string[], cwd: string | undefined, piped: boolean, nesting: number): SharedHazard | undefined {
+function invocationHazard(words: readonly string[], cwd: string | undefined, piped: boolean, nesting: number, scope: HazardScope): SharedHazard | undefined {
     if (nesting > NESTING_LIMIT) {
         return undefined;
     }
@@ -430,26 +453,26 @@ function invocationHazard(words: readonly string[], cwd: string | undefined, pip
     }
     // A prefix's options the tokenizer left behind when it read the prefix off (`sudo -u x …`, `nice -n 10 …`).
     if (first.startsWith("-")) {
-        return runnersCommand(words, cwd, piped, nesting);
+        return runnersCommand(words, cwd, piped, nesting, scope);
     }
     if (RUNNERS.has(program)) {
-        return runnersCommand(args, cwd, piped, nesting);
+        return runnersCommand(args, cwd, piped, nesting, scope);
     }
     if (SHELLS.has(program) || program === "su") {
         const script = program === "su" ? suScript(args) : shellScript(args);
-        return script === undefined ? undefined : commandHazard(script, cwd, nesting + 1);
+        return script === undefined ? undefined : commandHazard(script, cwd, nesting + 1, scope);
     }
     if (program === "eval") {
-        return commandHazard(args.join(" "), cwd, nesting + 1);
+        return commandHazard(args.join(" "), cwd, nesting + 1, scope);
     }
     if (program === "git") {
-        return stashOf(args);
+        return gitHazard(args, scope);
     }
     const walk = WALKERS.get(program)?.(args, piped);
     return walk === undefined ? undefined : walkOf(program, walk, cwd);
 }
 
-function commandHazard(command: string, cwd: string | undefined, nesting: number): SharedHazard | undefined {
+function commandHazard(command: string, cwd: string | undefined, nesting: number, scope: HazardScope): SharedHazard | undefined {
     if (nesting > NESTING_LIMIT) {
         return undefined;
     }
@@ -470,7 +493,7 @@ function commandHazard(command: string, cwd: string | undefined, nesting: number
         } else if (program === "popd") {
             where[top] = undefined;
         } else {
-            const found = invocationHazard(segment.words, where[top], piped, nesting);
+            const found = invocationHazard(segment.words, where[top], piped, nesting, scope);
             if (found !== undefined) {
                 return found;
             }
@@ -480,8 +503,11 @@ function commandHazard(command: string, cwd: string | undefined, nesting: number
     return undefined;
 }
 
-/** The first walk of a shared root or change to the shared stash `command` makes, run from `cwd`, else undefined. */
-export const sharedHazardOf = (command: string, cwd?: string): SharedHazard | undefined => commandHazard(command, cwd, 0);
+/**
+ * The first walk of a shared root or change to the shared stash `command` makes, run from `cwd`, else undefined; with
+ * `scope.push`, a `git push` too.
+ */
+export const sharedHazardOf = (command: string, cwd?: string, scope: HazardScope = EVERY_TURN): SharedHazard | undefined => commandHazard(command, cwd, 0, scope);
 
 const WALKED = {
     filesystem: () => "the whole filesystem",
@@ -516,11 +542,30 @@ export const stashRefusal = (hazard: Extract<SharedHazard, { kind: "stash" }>): 
         "`git stash list` and `git stash show` are fine.",
     ].join(" ");
 
-/** A refusal for a shell command that walks a shared root or changes the shared stash, else undefined. */
-export const sharedSandboxOutcome = (command: string, cwd: string | undefined): GuardOutcome | undefined => {
-    const hazard = sharedHazardOf(command, cwd);
-    if (hazard === undefined) {
-        return undefined;
+/** What a refused push is told: why, and where the backup stands instead. The git shim says the same in its own words. */
+export const HANDS_OFF_PUSH_REFUSAL = [
+    "Refused: `git push` from your own checkout. This sandbox runs hands-off and backs up by itself when your turn ends;",
+    "pushing from your branch would put work on the remote before it is accepted.",
+    "Do not look for another way to push: say it happens as your turn ends.",
+    "`backup status` shows where things stand.",
+].join(" ");
+
+const refusalOf = (hazard: SharedHazard): string => {
+    switch (hazard.kind) {
+        case "walk":
+            return walkRefusal(hazard);
+        case "stash":
+            return stashRefusal(hazard);
+        case "push":
+            return HANDS_OFF_PUSH_REFUSAL;
     }
-    return { allow: false, reason: hazard.kind === "walk" ? walkRefusal(hazard) : stashRefusal(hazard) };
+};
+
+/**
+ * A refusal for a shell command that walks a shared root or changes the shared stash, else undefined; with
+ * `scope.push` (a turn in its own checkout of a hands-off sandbox), for a `git push` too.
+ */
+export const sharedSandboxOutcome = (command: string, cwd: string | undefined, scope: HazardScope = EVERY_TURN): GuardOutcome | undefined => {
+    const hazard = sharedHazardOf(command, cwd, scope);
+    return hazard === undefined ? undefined : { allow: false, reason: refusalOf(hazard) };
 };

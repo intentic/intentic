@@ -2,6 +2,7 @@
 import { Button, Notice, Row, RowGroup, RowNote, SegmentedControl } from "@intentic/ui";
 import ToggleSwitch from "primevue/toggleswitch";
 import { useTier } from "../../../../client/sandbox/useTier";
+import { useAudience } from "../../../../app/useAudience";
 import { useSandboxMode } from "../../../../models/sandbox/mode/useSandboxMode";
 import { useSandboxSettings } from "../../../../models/sandbox/useSandboxSettings";
 import { autoLandRule, autoPushRule, autoVersionRule, NAMED_RULES } from "../../../../models/sandbox/environment/rules";
@@ -15,6 +16,7 @@ import { here, page } from "../../../../lib/routes/links";
 // up with what others pushed, and how long the agent that produced it keeps its card and checkout.
 
 const t = useT();
+const { maker } = useAudience();
 
 const { settings, patch, refusal } = useSandboxSettings();
 const { byId, upsert, remove, refusal: rulesRefusal } = useRules();
@@ -73,6 +75,22 @@ const RETENTION_OPTIONS = computed(() => [
     { label: t(`sandbox.agentFinishedWork.n1Week`), value: `7` },
     { label: t(`sandbox.words.never`), value: `0` },
 ]);
+// Where what the back-up sends goes (settings `backupDestination`). Not one of the rules a hands-off sandbox keeps, so it
+// stays a choice in both modes; hands-off also switches to a pull request by itself when a branch is protected. A
+// maker reads it as straight in or through a review, never as a branch or a pull request.
+const DESTINATIONS = computed(() =>
+    maker.value
+        ? [
+              { label: t(`sandbox.agentFinishedWork.destinationStraight`), value: `branch` },
+              { label: t(`sandbox.agentFinishedWork.destinationReview`), value: `pull-request` },
+          ]
+        : [
+              { label: t(`sandbox.agentFinishedWork.destinationBranch`), value: `branch` },
+              { label: t(`sandbox.agentFinishedWork.destinationPullRequest`), value: `pull-request` },
+          ],
+);
+const setDestination = (value: string): void => patch({ backupDestination: value === `pull-request` ? `pull-request` : `branch` });
+
 const HELD_RETENTION_OPTIONS = computed(() => [
     ...RETENTION_OPTIONS.value.slice(0, -1),
     { label: t(`sandbox.agentFinishedWork.held14Days`), value: `14` },
@@ -130,11 +148,26 @@ const HELD_RETENTION_OPTIONS = computed(() => [
             </template>
         </Row>
 
+        <!-- Beside the back-up: where what it sends goes, onto the branch or as a pull request into it. -->
+        <Row icon="send" :title="t(`sandbox.agentFinishedWork.backupDestination`)">
+            <template #control>
+                <SegmentedControl
+                    :model-value="settings?.backupDestination ?? `branch`"
+                    :options="DESTINATIONS"
+                    data-backup-destination
+                    @update:model-value="setDestination"
+                />
+            </template>
+        </Row>
+
         <!-- Under the versioner: once work is committed here, what others pushed meanwhile is merged in within minutes, so
              an agent meets a clash with it at its own land instead of the owner at their next pull. -->
         <Row icon="sync" :title="t(`sandbox.agentFinishedWork.followOrigin`)" :description="t(`sandbox.agentFinishedWork.followOriginNote`)">
             <template #control>
+                <!-- A hands-off sandbox keeps following on, as it keeps the three rules above (its note says so). -->
+                <span v-if="handsOff" class="text-xs text-muted">{{ t(`sandbox.mode.finishedWork.byItself`) }}</span>
                 <ToggleSwitch
+                    v-else
                     :model-value="settings?.followOrigin ?? true"
                     :disabled="settings === undefined"
                     @update:model-value="(value: boolean) => patch({ followOrigin: value })"

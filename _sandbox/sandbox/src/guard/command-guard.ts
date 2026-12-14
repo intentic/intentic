@@ -63,6 +63,9 @@ export interface CommandGuardOptions {
     // Whether that cwd is the conversation's OWN copy, which only an isolated turn has. Absent reads as a tree shared
     // with the owner, so a caller that doesn't know gets the guard rather than a hole.
     readonly ownCheckout?: boolean;
+    // The sandbox runs hands-off (TurnPolicy.handsOff): with `ownCheckout`, a `git push` is refused outright, since the
+    // sandbox backs up by itself once the work is accepted (safety/shared-sandbox-refusals.ts). Absent is hands-on.
+    readonly handsOff?: boolean;
     // This turn's outside-content bit (guard/turn-taint.ts), read per command rather than snapshotted.
     readonly taint: TurnTaint;
     // Asks the judge; a rejection means no rung answered. Callback-shaped, so this module knows nothing about accounts
@@ -267,6 +270,8 @@ const NOBODY_ANSWERED = `The turn ended before anyone answered the card, so this
 export const createCommandGuard = (options: CommandGuardOptions): CommandGuard => {
     // Programs the user has already said yes to this turn, keyed by exact text so a yes means only this command.
     const granted = new Set<string>();
+    // Whether a push is refused, read once: the mode and the placement are the turn's, fixed as it was planned.
+    const pushScope = { push: options.handsOff === true && options.ownCheckout === true };
     // Fact-check for secrets.access; re-read every command since a watched file's contents can change mid-turn.
     const context: CommandContext = {
         locus: SANDBOX,
@@ -427,7 +432,8 @@ export const createCommandGuard = (options: CommandGuardOptions): CommandGuard =
             const arrivedAt = Date.now();
             // A walk of a shared root or a change to the shared stash is refused before anything else is asked: it is no
             // policy's or person's call, since it costs the other conversations here (safety/shared-sandbox-refusals.ts).
-            const shared = subject.language === "bash" ? sharedSandboxOutcome(program, where?.cwd ?? options.cwd) : undefined;
+            // So is a push from a hands-off sandbox's own checkout, which would send work nobody accepted yet.
+            const shared = subject.language === "bash" ? sharedSandboxOutcome(program, where?.cwd ?? options.cwd, pushScope) : undefined;
             if (shared !== undefined) {
                 return shared;
             }

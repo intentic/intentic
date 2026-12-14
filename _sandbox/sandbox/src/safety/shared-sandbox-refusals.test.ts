@@ -1,5 +1,5 @@
 import { HISTORY_ROOT, WORKSPACE_ROOT } from "@intentic/constants";
-import { sharedHazardOf, sharedSandboxOutcome, stashRefusal, walkRefusal } from "./shared-sandbox-refusals.js";
+import { HANDS_OFF_PUSH_REFUSAL, sharedHazardOf, sharedSandboxOutcome, stashRefusal, walkRefusal } from "./shared-sandbox-refusals.js";
 
 // A walk of `/`, `/history` or a home, and a change to the shared stash, read off the words a shell would run: every
 // spelling the transcripts show and the ones a parser could miss, against the commands that only look like one.
@@ -260,6 +260,56 @@ describe("stash", () => {
             "git diff > /tmp/wip.patch",
         ]) {
             expect(sharedHazardOf(command, WORK), command).toBeUndefined();
+        }
+    });
+});
+
+// A push, looked for only in a turn's own checkout of a hands-off sandbox (HazardScope.push): every other turn pushes as
+// it always did.
+describe("push", () => {
+    const HANDS_OFF_CHECKOUT = { push: true };
+    const pushed = (command: string): boolean => sharedHazardOf(command, WORK, HANDS_OFF_CHECKOUT)?.kind === "push";
+
+    test("every push, however git is reached, where the scope asks for it", () => {
+        for (const command of [
+            "git push",
+            "git push origin agent/c1",
+            "git push -u origin HEAD",
+            "git push --force-with-lease",
+            "git -C intentic push",
+            "git -c push.default=current push",
+            "git --no-pager push origin main",
+            "sudo git push",
+            "/usr/bin/git push",
+            "git add -A && git commit -m wip && git push",
+            "(cd intentic && git push)",
+            "bash -c 'git push origin HEAD'",
+            "timeout 60 git push",
+        ]) {
+            expect(pushed(command), command).toBe(true);
+        }
+    });
+
+    test("a push only named, or asked for its help, is none", () => {
+        for (const command of ["git push -h", "git push --help", "git help push", "echo git push", "git log --grep=push", "git commit -m 'git push'", "rg 'git push' src", "git stash list"]) {
+            expect(sharedHazardOf(command, WORK, HANDS_OFF_CHECKOUT), command).toBeUndefined();
+        }
+    });
+
+    test("anywhere else, a push is no hazard at all", () => {
+        for (const scope of [undefined, { push: false }]) {
+            expect(sharedHazardOf("git push origin main", WORK, scope)).toBeUndefined();
+            expect(sharedSandboxOutcome("git push origin main", WORK, scope)).toBeUndefined();
+        }
+        // The two every turn is refused stay refused, whatever the scope.
+        expect(sharedHazardOf("git stash pop && git push", WORK, HANDS_OFF_CHECKOUT)?.kind).toBe("stash");
+    });
+
+    test("a refused push is told the sandbox backs up by itself, and where to see how it stands", () => {
+        const outcome = sharedSandboxOutcome("git push origin HEAD", WORK, HANDS_OFF_CHECKOUT);
+        expect(outcome).toEqual({ allow: false, reason: HANDS_OFF_PUSH_REFUSAL });
+        for (const said of ["backs up by itself when your turn ends", "before it is accepted", "`backup status`"]) {
+            expect(HANDS_OFF_PUSH_REFUSAL).toContain(said);
         }
     });
 });

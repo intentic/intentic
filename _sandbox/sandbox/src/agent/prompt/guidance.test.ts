@@ -298,6 +298,31 @@ test("the posture in force is named with what a queued call means and who change
 const idsOf = (facts: GuidanceFacts): string[] => guidanceParagraphs(facts).map(({ id }) => id);
 const textsOf = (facts: GuidanceFacts): ReadonlyMap<string, string> => new Map(guidanceParagraphs(facts).map(({ id, text }) => [id, text]));
 
+// Hands-off (settings `mode`): the sandbox lands, versions and backs up finished work itself, for people who never commit
+// or push. Every runtime reads the same paragraph in place of "commit only when asked"; a hands-on turn reads that line,
+// as every turn did before the mode. A boundary, so the lean form says it word for word (LEAN_CONTROLS holds a hands-off
+// turn).
+test("a hands-off sandbox's turn is told its work ships by itself and never to commit or push; a hands-on one is told to leave landing to the owner", () => {
+    for (const facts of [NOTHING_MOUNTED, OTHER_MOUNTED]) {
+        for (const handsOn of [facts, { ...facts, handsOff: false }]) {
+            const text = guidanceBlock(handsOn);
+            expect(text).toContain("The owner lands uncommitted work; commit only when asked.");
+            expect(text).not.toContain("hands-off");
+            expect(text).not.toContain("`backup status`");
+        }
+        const handsOff = guidanceBlock({ ...facts, handsOff: true });
+        expect(handsOff).not.toContain("commit only when asked");
+        expect(handsOff).toContain("This sandbox runs hands-off: when your turn ends cleanly, your work is accepted, saved as a version and backed up to its remote by itself.");
+        expect(handsOff).toContain("Never commit or push yourself, even when asked to push, publish or save: say it happens as your turn ends.");
+        expect(handsOff).toContain("Only a turn handed a backup problem to fix works on the remote itself.");
+        expect(handsOff).toContain("`backup status` says whether everything is backed up and what stopped it; `backup now` sends what is saved");
+        // In the one place the landing line stood, so the block's order and every other paragraph are unchanged.
+        expect(idsOf({ ...facts, handsOff: true })).toEqual(idsOf(facts));
+        // Stable: the mode is the sandbox's, not who is watching, so it stays in the system block.
+        expect(guidanceBlock({ ...facts, handsOff: true }, true)).toContain("This sandbox runs hands-off");
+    }
+});
+
 // Everything a turn can hold at once, unattended and with the page tools, so every gated entry would otherwise apply.
 const TOP_LEVEL: GuidanceFacts = { ...EVERYTHING_MOUNTED, unattended: true, pages: true, proceed: true };
 
@@ -495,6 +520,7 @@ const LEAN_CONTROLS: readonly GuidanceFacts[] = [
     { ...UNWATCHED_ALL, onDemand: true },
     { ...UNWATCHED_ALL, night: { questions: "defer", until: "07:00" } },
     { ...UNWATCHED_ALL, runtime: claudeCodeRuntime(false) },
+    { ...UNWATCHED_ALL, handsOff: true },
     { ...OTHER_MOUNTED, unattended: true, pages: true, proceed: true, fleetPressure: { roomy: ["omen"] } },
     { ...OTHER_MOUNTED, runtime: otherRuntime("shell", undefined, true), unattended: true },
 ];

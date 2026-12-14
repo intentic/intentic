@@ -53,9 +53,11 @@ const cleanRepo = {
     fileDiff: async () => ({}),
 } satisfies Partial<GitSlice["git"]>;
 
-// No push runs unless a suite asks: the main router only listens for one settling.
+// No push runs unless a suite asks: the main router only listens for one settling. No backup engine either: a suite
+// that drives the backup routes passes its own `backup` (git/remote/backup/backup.routes.integration.test.ts).
 export const gitSliceFake = ({ git }: GitFakeOverrides) =>
     ({
         git: unstubbed<GitSlice["git"]>("git", { ...cleanRepo, ...git }),
         pushRuns: unstubbed<GitSlice["pushRuns"]>("pushRuns", { onSettled: () => () => undefined }),
+        backup: unstubbed<GitSlice["backup"]>("backup", {}),
     }) satisfies GitSlice;

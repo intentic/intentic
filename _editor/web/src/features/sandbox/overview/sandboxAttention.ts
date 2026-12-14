@@ -15,9 +15,8 @@ import { REBUILD_ANCHOR } from "../environment/rebuildAnchor";
 import { useHostedBuild } from "../secrets/useHostedBuild";
 import { useSandboxVersion } from "../../../models/sandbox/useSandboxVersion";
 import { UPDATE_ACTION_ANCHOR } from "../../../models/sandbox/updateAnchor";
-import { useSandboxBackup } from "./backup/useSandboxBackup";
-import { PUBLISH_ANCHOR } from "../access/publishAnchor";
-import { useUnbackedWork } from "./backup/useUnbackedWork";
+import { PUBLISH_ANCHOR } from "../../../models/sandbox/publishAnchor";
+import { useWorkAtRisk } from "./backup/useWorkAtRisk";
 import { t } from "@intentic/ui/i18n";
 import { modelsHref } from "../../../lib/routes/modelsPath";
 import { here, page } from "../../../lib/routes/links";
@@ -189,10 +188,8 @@ export function useSandboxAttention() {
     const { updateAvailable, updateStaged } = useSandboxVersion();
     const { stoppedOn, heldPorts } = useSyncHealth();
     const awayComputers = useAwayComputers();
-    // The two ways this sandbox's work can exist in exactly one place: no copy on a computer of the owner's, and no
-    // repository it could be pushed to. Standing conditions with a tab that resolves them, so rows rather than events.
-    const { unbacked: noCopyOffBox } = useSandboxBackup();
-    const { unbacked: noRepoRemote } = useUnbackedWork();
+    // Where this sandbox's work exists in one place only, or a push did not get it out (useWorkAtRisk.ts).
+    const { noCopyOffBox, noRepoRemote, notBackedUp } = useWorkAtRisk();
     // People waiting on the owner's answer to what they asked for, from where they were refused: the owner's alone to
     // grant, so read and counted only on the owner's own page.
     const { requests: accessRequests } = useAccessRequests(computed(() => tier.value === `owner`));
@@ -331,7 +328,7 @@ export function useSandboxAttention() {
         return (
             diskItems(diskPressure.value)
                 .concat(gpuPausedItems(settings.value?.gpu?.pausedFor !== undefined))
-                .concat(awayItems(awayComputers.value))
+                .concat(awayItems(awayComputers.value), notBackedUp.value)
                 .concat(rows.filter((row) => row.when).map((row) => row.item))
                 // Split by whether the update is already downloaded (updateItems); then who waits on the owner's answer, and what waits for the reader.
                 .concat(updateItems(updateAvailable.value, updateStaged.value), accessRequestItems(accessRequests.value.length), messageItems(unreadThreads.value, tierAtLeast(tier.value, `maintainer`) ? contactRequests.value : 0))

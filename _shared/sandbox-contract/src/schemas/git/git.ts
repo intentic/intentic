@@ -242,9 +242,9 @@ export const GitOperationStateSchema = z.object({
 export type GitOperationState = z.infer<typeof GitOperationStateSchema>;
 // Judged by shape alone: the names scratch arrives under are made up fresh every time, so no list of names could hold.
 export const ScratchReasonSchema = z
-    .enum(["hidden", "byproduct", "checkout", "oversized", "root", "bulk"])
+    .enum(["hidden", "byproduct", "checkout", "oversized", "root", "bulk", "secrets"])
     .describe(
-        "Why it looks like scratch. A new hidden directory that is not one a project keeps on purpose (like `.github`). A log, dump, backup or editor leftover. A git checkout of its own. A new file past the size source code reaches. A new dotfile at the top of a workspace whose projects are the repositories inside it. Or a new folder holding more files, or more bytes, than any change a person writes: build output an ignore rule stopped hiding, an unpacked archive, a download.",
+        "Why it looks like scratch. A new hidden directory that is not one a project keeps on purpose (like `.github`). A log, dump, backup or editor leftover. A git checkout of its own. A new file past the size source code reaches. A new dotfile at the top of a workspace whose projects are the repositories inside it. A new folder holding more files, or more bytes, than any change a person writes: build output an ignore rule stopped hiding, an unpacked archive, a download. Or an environment file (`.env`, `.env.local`), which holds passwords and keys and so stays on this computer; a template such as `.env.example` is work.",
     );
 export type ScratchReason = z.infer<typeof ScratchReasonSchema>;
 export const ScratchPathSchema = z.object({

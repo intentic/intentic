@@ -54,13 +54,20 @@ offers to switch on the two automatic rules in steps 2 and 3 below.
    save already recorded (a gitlink) shows as a "repository" row whose **Stop tracking** takes it out, folder kept. A
    discard that is waiting on its restore point shows as "Discarding…" in every tab, and a second press joins it. With **Save a
    version of accepted work** on, this happens by itself after each land, and the owner's own edits are committed
-   before the next agent starts.
+   before the next agent starts. In a hands-off sandbox the owner's own edits (typed in the editor, uploaded, synced
+   from their desktop, written in a terminal) are also saved by themselves once the workspace has had no change for
+   about 90 seconds, under a subject naming them ("Edit index.html", "Edit 3 files in site/blog", "Your edits: 7
+   files"); never while a conversation works in the shared workspace itself, nor in a repository halted mid-merge,
+   rebase or pick, nor over a land whose own version is still being made: each waits for the next quiet moment. Such a
+   shared-workspace conversation has what its turn changed saved as the turn ends, finished, failed or stopped, under
+   its title and conversation trailer, as a land's version is.
    **Save changes** in a file's own editor is different: it writes that file to disk.
 4. **Back up / Push** sends the commits to the remote. By default it is a separate press, and the repository's own
    pre-push hook runs. CI checks what was pushed. With **Back up each saved version** on (Sandbox ▸ Agent ▸ Finishing,
    under **Save a version of accepted work**, which it needs; off by default), each version a land commits is pushed by
    itself, the same way the press pushes: the pre-push hook runs, the push shows in its terminal and on the Back up
-   panel, and a refusal reaches the feed and the owner's devices. It never forces, and it pushes only a repository whose
+   panel, and a refusal reaches the feed and the owner's devices. It passes the secret check first, as every push the
+   sandbox starts by itself does (see Hands-off, step 5); the press does not. It never forces, and it pushes only a repository whose
    branch already tracks a remote branch, so publishing a new branch stays a press. A remote that moved ahead refuses
    the push; with **Keep up with the remote** on, its commits are merged in within minutes and the next land's push goes
    through. Land automatically, Save a version and Back up together take a clean turn all the way to the remote, with a
@@ -82,6 +89,86 @@ goes through.
 If the owner's own uncommitted edits sit on the files a land needs, the card says so; committing them first
 unblocks it. **Have the agent resolve it** (plain words: **Ask the assistant to redo it**) merges in the agent's own
 worktree, and nothing reaches the workspace unless that succeeds.
+
+## Hands-off: the sandbox ships by itself
+
+A sandbox runs **hands-on** or **hands-off** (settings `mode`; "Who handles the code here?" where it is made,
+**Intentic handles the code** for hands-off; a maintainer can change it later). Hands-on is everything above: each step
+is a press, or a rule the owner switched on. Hands-off is for people who never commit or push and need not know what
+either is: the sandbox takes finished work all the way to the remote, and its editor speaks plain words to everyone who
+has not chosen otherwise for themselves.
+
+While it runs hands-off, **Land finished work automatically**, **Save a version of accepted work** and **Back up each
+saved version** stand on, whatever a save or a hand edit says; switching back to hands-on changes no rule, and what
+stood is the owner's from then on. End to end:
+
+1. **An agent's clean turn is accepted, saved and backed up.** Its work lands as above, a version is saved under the
+   subject written for it, and the version goes to the remote. A failed or stopped turn waits, as it would hands-on.
+2. **A main-tree conversation's work is saved as its turn ends**, as one version under the conversation's title.
+3. **The owner's own edits are saved** as a version after about 90 seconds with no edit, wherever they were made (an
+   editor tab, a terminal).
+4. **Every saved version is backed up.** A repository of the main tree whose branch is ahead of the remote branch it
+   tracks is pushed after about 20 seconds with no new commit, so a burst of saves goes as one push; also a minute after
+   the sandbox starts, for what waited while it was down, and at once after keeping up with the remote brought
+   something in. A branch with a remote that tracks no remote branch is published by itself, and tracks the one it made
+   from then on. **Keep up with the remote** is on: what someone else pushed is brought in within minutes, so the next
+   push goes through. Pushes never force. The **Back up** press, and `backup now`, skip the wait.
+5. **What looks like a credential is held.** An untracked environment file (`.env`, `.env.local`, `.env.production`)
+   is scratch, reason `secrets`, in every sandbox: no save or land picks it up. A template a project keeps on purpose
+   (`.env.example`, `.sample`, `.template`, `.dist`) is work, and a tracked one is the repository's own decision. Then
+   a secret check reads what each push would send: the lines added by every commit the remote has not got. One that
+   looks like it carries a password, token or key is held here and never sent, as a `secret` problem naming the file,
+   the line and what it looks like, never the value. It stays held until a person says in the Changes view that it is
+   not a secret (which lets it go up to the version it was shown on; anything a later version brings is checked again)
+   or has it taken out. Only a person can say so; no command does. The check runs before every push the sandbox starts
+   by itself and every push while hands-off, the press included; a hands-on press is not checked. It is there to catch
+   the token an agent pasted, not to audit a history: it skips lockfiles, minified bundles, source maps and test
+   snapshots, reads a file over 512 KB as binary, passes values that read as placeholders, and reads at most 500
+   commits, 8 MB of patch or 30 seconds; a push larger than that goes with what was read found clean.
+6. **When a protected branch refuses**, versions go to a review branch with a pull request into it instead (settings
+   `backupDestination`: `branch` or `pull-request`). The review branch is `intentic/<branch>` on the same remote, never
+   forced; the pull request is opened with the owner's connected GitHub or GitLab account, else its link is the host's
+   page that opens one; once it is merged, keeping up with the remote brings the work back. Hands-off switches the
+   setting by itself when the remote says a branch takes changes only through a pull request, once each time the
+   sandbox starts, so a person who switched it back is not overruled by the next refusal; the activity feed says so in
+   one line, and the held push goes at once. Hands-on never switches by itself: its problem offers the switch.
+
+Each repository's **backup status** says whether everything is on the remote: backed up, a few versions waiting a moment
+to go, going now, no remote to back up to, or a problem. A problem is said in the person's terms, with the words of
+whoever refused:
+
+| Problem | What it means | What happens |
+|---|---|---|
+| `remote-ahead` | the remote has versions this sandbox has not, and they could not be brought in by themselves | tried again on a backoff and when keeping up brings them in; handed to an agent once if a round of keeping up leaves it standing |
+| `remote-clash` | the remote's versions and the ones saved here change the same lines | handed to an agent once |
+| `hook` | the repository's own pre-push check refused what would be sent | handed to an agent once |
+| `too-large` | a file in what would be sent is over the host's size limit | handed to an agent once |
+| `other` | anything git said that none of the others reads, or no branch checked out (a detached HEAD, though not while a rebase, merge or pick is under way) | tried again on a backoff; handed to an agent once |
+| `auth` | the remote did not accept the account, or none reached it | the person is asked to connect or reconnect the account for that host |
+| `protected` | the branch takes changes only through a pull request | versions go through a pull request (step 6) |
+| `secret` | what would be sent looks like it holds a credential | held until a person decides (step 5) |
+| `unreachable` | the remote could not be reached at all (network, DNS, the host down) | tried again on a backoff |
+
+The backoff is 2 minutes, doubling to an hour. A problem that is not retried waits for something to change: a new
+version, a settings change, a press.
+
+A problem handed to an agent goes to a conversation of its own, once, and only while the sandbox runs hands-off; the
+status names it while it works. That conversation works in the shared workspace itself, where the problem is, with
+nobody watching, and sends with `backup now --repo <repo> --wait`, through the same checks every backup passes. One
+works on a repository at a time, and none starts while a land into that repository is resolving its own conflict.
+Met again after its turn ends, the problem waits for a person, in the Changes view, which offers its one fix. Once a
+backup of the repository goes, the slate is clean: the same trouble met another day is handed over again.
+
+What a turn in a hands-off sandbox is told and held to: its prompt says its work ships by itself as the turn ends, so
+it never commits or pushes, even when asked to push, publish or save. A `git push` from a conversation's own checkout is
+refused, by the command gate before it runs and by the git wrapper in its shell (`INTENTIC_SANDBOX_MODE=hands-off` is
+how the wrapper knows), since it would put work on the remote before it is accepted. The shared workspace, where a turn
+handed a backup problem works, and a person's own terminal push as ever. From any shell:
+
+- `backup status` prints each repository's state, the versions waiting, the problem's kind and reason, the conversation
+  fixing it and a pull request's link (`--json` for the daemon's answer whole).
+- `backup now [--repo <repo>] [--wait]` saves what is unsaved in the main tree and sends it without waiting for the
+  quiet moment; `--wait` follows the push it started to a verdict (at most 10 minutes) and exits 1 on a problem.
 
 ## The environment is a separate track
 

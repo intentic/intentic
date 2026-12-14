@@ -29,6 +29,10 @@ import ChangeRowName from "../../../../components/ChangeRowName.vue";
 import ProviderLogo from "../../../../parts/providers/ProviderLogo.vue";
 import AccessNote from "../../../../components/access/AccessNote.vue";
 import { useTier } from "../../../../client/sandbox/useTier";
+import { useAudience } from "../../../../app/useAudience";
+import { backupLines } from "../../../../models/changes/backup/backupWords";
+import { useBackup } from "../../../../models/changes/backup/useBackup";
+import BackupStatusLine from "../backup/BackupStatusLine.vue";
 
 // The maker's half of the Changes sidebar, over the same read the developer's ReviewPanel uses. Everything git asks a
 // developer to decide is decided here instead: there is no index (a save records the whole tree), no message to write
@@ -37,8 +41,10 @@ import { useTier } from "../../../../client/sandbox/useTier";
 //
 // It wears the developer's layout (ReviewPanel.vue) so the two read as one product: the same field on top (CommitField),
 // one bar of presses under it, then the list. The field is optional here: its placeholder is the name the save will
-// use anyway, and typing replaces it. The bar holds Save and, for a project with somewhere to back up to, Back up. The
-// list is grouped by WHO changed something, each heading folding its files and throwing them away together.
+// use anyway, and typing replaces it. The bar holds Save and, for a project with somewhere to back up to, Back up; a
+// sandbox that backs up by itself has no Back up press, and says where its work stands in a line instead
+// (BackupStatusLine). The list is grouped by WHO changed something, each heading folding its files and throwing them
+// away together.
 
 const t = useT();
 
@@ -208,14 +214,21 @@ const saveTip = computed(
         note: t(`workspace.savePanel.canGoBack`),
     }),
 );
+// WHETHER THE WORK IS BACKED UP (useBackup, backupWords.ts). A sandbox that backs up by itself says so in one status
+// line, which takes the place of the Back up press and its "not backed up yet" line; one that does not keeps the press,
+// and the line speaks only for a problem. Unknown (a daemon from before the route) keeps the press too.
+const backup = useBackup();
+const { audience } = useAudience();
+const backsUpItself = computed(() => backup.status.value?.automatic === true);
 // The bar stands whenever either press has something to do, for a member who may press them.
-const actionBar = computed(() => canShip.value && (pending.value > 0 || actions.backupRepos.value.length > 0));
+const backUpPress = computed(() => !backsUpItself.value && actions.backupRepos.value.length > 0);
+const actionBar = computed(() => canShip.value && (pending.value > 0 || backUpPress.value));
 // A clean tree heads the block, read before the press that acts on it (2026-12-04: Back up stood above it).
 const clean = computed(() => changes.loaded.value && pending.value === 0 && !changes.landing.value);
 // With nothing to save the bar's line says what Back up sends, so the press carries no count of its own.
 const restLine = computed(() => {
     const commits = actions.backupCommits.value;
-    if (pending.value > 0 || actions.backupRepos.value.length === 0 || savingNow.value || actions.backingUp.value || runLine.value !== undefined) {
+    if (pending.value > 0 || !backUpPress.value || savingNow.value || actions.backingUp.value || runLine.value !== undefined) {
         return undefined;
     }
     return commits > 0 ? t(`workspace.savePanel.versionsNotBackedUp`, { count: commits }, commits) : t(`workspace.savePanel.notBackedUpYet`);
@@ -226,6 +239,12 @@ const restLine = computed(() => {
 const strayFailures = computed(() =>
     [...changes.failures.value].filter(([scope]) => scope !== COMMIT_SCOPE).map(([repo, failure]) => ({ repo, ...failure })),
 );
+// The backup's lines; a problem a pressed push already reports above is said there alone.
+const statusLines = computed(() =>
+    backupLines(backup.status.value, audience.value, { clean: pending.value === 0, pressed: new Set(strayFailures.value.map((failure) => failure.repo)) }),
+);
+// "Everything saved and backed up" says the clean line's half too, so the two are one line then.
+const cleanLine = computed(() => clean.value && !(statusLines.value.length === 1 && statusLines.value[0]!.state === `backed-up`));
 
 // The developer's grid (ReviewPanel.vue): every leading glyph (chevron, status mark) in one 10px slot, and the trailing
 // presses one size on every row, so their columns run straight down from a heading to each file.
@@ -250,11 +269,22 @@ const ROW_ACTION = `opacity-0 transition-opacity focus-visible:opacity-100 group
         <!-- The developer's commit box, in a maker's words: the version's name, and one bar of presses inside its frame
              (CommitField). A container, so the bar thins against its own width (sidebar, phone or pop-out) rather than
              the window's. Every block down to the list stands 8px under the one above it, on the panel's 8px edge. -->
-        <div v-if="actionBar || clean" class="@container flex shrink-0 flex-col gap-2 px-2 pt-2">
+        <div v-if="actionBar || clean || statusLines.length > 0" class="@container flex shrink-0 flex-col gap-2 px-2 pt-2">
             <!-- With nothing to save, the clean line and the bar are two status rows, the press on the one it acts on. -->
-            <p v-if="clean" class="flex min-h-6.5 items-center gap-1.5 pl-1 text-xs text-muted max-md:min-h-8">
+            <p v-if="cleanLine" class="flex min-h-6.5 items-center gap-1.5 pl-1 text-xs text-muted max-md:min-h-8">
                 <span :class="LEAD"><Icon name="check" class="text-2xs text-success" /></span>{{ t(`workspace.savePanel.everythingSaved`) }}
             </p>
+            <!-- Nothing to save: where the work stands heads the block, under the clean line it continues. -->
+            <template v-if="pending === 0">
+                <BackupStatusLine
+                    v-for="line in statusLines"
+                    :key="line.repo ?? `all`"
+                    :class="cleanLine ? `-mt-1.5` : undefined"
+                    :line="line"
+                    :actionable="canShip"
+                    @back-up="actions.doBackUp()"
+                />
+            </template>
             <CommitField
                 v-if="actionBar"
                 :class="clean ? `-mt-1.5` : undefined"
@@ -300,7 +330,7 @@ const ROW_ACTION = `opacity-0 transition-opacity focus-visible:opacity-100 group
                         <!-- After Save, in the order the two happen; the push flow's own card asks before anything leaves. Its word
                              gives way first in a narrow box: the arrow and the count carry it, the hover keeps the whole of it. -->
                         <Button
-                            v-if="actions.backupRepos.value.length > 0"
+                            v-if="backUpPress"
                             size="small"
                             :tier="pending > 0 ? `boring` : `accent`"
                             thumb
@@ -320,6 +350,10 @@ const ROW_ACTION = `opacity-0 transition-opacity focus-visible:opacity-100 group
                     </div>
                 </template>
             </CommitField>
+            <!-- Something to save: Save leads, and where the saved versions stand follows it. -->
+            <template v-if="pending > 0">
+                <BackupStatusLine v-for="line in statusLines" :key="line.repo ?? `all`" :line="line" :actionable="canShip" @back-up="actions.doBackUp()" />
+            </template>
             <!-- What stops Save, in full: the one line here a maker has to act on, so it wraps rather than truncates. -->
             <p v-if="pending > 0 && blockedByConflicts" class="pl-1 text-2xs text-danger">
                 {{ t(`workspace.savePanel.twoEditsToSame`, { agent: words.agent }) }}

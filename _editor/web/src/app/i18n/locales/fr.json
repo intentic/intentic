@@ -363,6 +363,7 @@
         "agentScratchReport": {
             "byproduct": "un journal, un vidage ou une sauvegarde",
             "checkout": "un dépôt git à part, qu'aucune intégration ne peut emporter",
+            "secrets": "un fichier d'environnement contenant des mots de passe et des clés",
             "delete": "Supprimer",
             "hidden": "un nouveau dossier caché",
             "hint": "Ils restent dans la copie de cette conversation et partent avec elle. Incluez ce qui fait partie du travail, supprimez le reste.",
@@ -7318,7 +7319,12 @@
             "backUpSavedNote": "Pousser ce que chaque version enregistrée a commité vers la branche distante suivie, avec le hook pre-push du dépôt. Jamais de force, et jamais de branche que le distant n'a pas encore.",
             "n1Day": "1 jour",
             "n1Week": "1 semaine",
-            "n3Days": "3 jours"
+            "n3Days": "3 jours",
+            "backupDestination": "Où vont les sauvegardes",
+            "destinationBranch": "Directement sur la branche",
+            "destinationPullRequest": "En pull request",
+            "destinationStraight": "Directement dans le projet",
+            "destinationReview": "D'abord en relecture"
         },
         "agentCommitAuthor": {
             "group": "Auteur des commits",
@@ -9880,7 +9886,9 @@
             "diskReaped": "{bytes} de sorties de build retirés de {count} checkout terminé | {bytes} de sorties de build retirés de {count} checkouts terminés",
             "diskUsing": "{category} occupe le plus ({bytes})",
             "messagesUnread": "{count} fil de messages non lu | {count} fils de messages non lus",
-            "contactRequests": "{count} sandbox demande à devenir un contact | {count} sandboxes demandent à devenir des contacts"
+            "contactRequests": "{count} sandbox demande à devenir un contact | {count} sandboxes demandent à devenir des contacts",
+            "notBackedUp": "Non sauvegardé : {why}",
+            "notBackedUpIn": "{repo} non sauvegardé : {why}"
         },
         "sandboxBackupCard": {
             "detail": "Ce bac à sable tourne dans le cloud et rien sur cet ordinateur n'en détient une copie. La synchronisation bureau garde ici un dossier aligné sur lui, pour que le travail survive à tout ce qui peut arriver à la machine.",
@@ -13094,7 +13102,7 @@
         "mode": {
             "finishedWork": {
                 "byItself": "Automatique",
-                "note": "Ce sandbox fonctionne en automatique : il intègre, enregistre et sauvegarde le travail terminé tout seul.",
+                "note": "Ce sandbox fonctionne en automatique : il intègre, enregistre et sauvegarde le travail terminé tout seul, récupère les changements faits ailleurs et enregistre vos propres modifications après un moment de calme.",
                 "setMyself": "Régler moi-même"
             },
             "handsOff": {
@@ -13116,7 +13124,9 @@
                 "land": "Le travail terminé est intégré tout seul.",
                 "push": "Les versions enregistrées sont sauvegardées là où ce projet a un dépôt distant.",
                 "version": "Chaque travail intégré est enregistré comme version.",
-                "words": "Toute personne qui n'a pas choisi son propre vocabulaire ici voit des mots simples."
+                "words": "Toute personne qui n'a pas choisi son propre vocabulaire ici voit des mots simples.",
+                "followOrigin": "Les changements faits ailleurs sont intégrés à mesure qu'ils arrivent.",
+                "ownEdits": "Vos propres modifications sont enregistrées après un moment de calme."
             },
             "question": "Qui s'occupe du code ?"
         },
@@ -16106,7 +16116,9 @@
             "retriesWithHooks": "{verb} réessaie avec les hooks",
             "scratchLeftOut": "Tout indexer et tout committer laissent de côté {count} chemin qui semble temporaire | Tout indexer et tout committer laissent de côté {count} chemins qui semblent temporaires",
             "scratchLeftOutHint": "Ils sont exclus des commits car ils ressemblent à du contenu généré ou à des dépendances. Indexez-en un depuis sa propre ligne s'il doit être commité.",
+            "scratchLeftOutSecrets": "Les fichiers d'environnement comme .env contiennent des mots de passe et des clés : ils restent donc sur cet ordinateur.",
             "scratchTag": "temporaire",
+            "secretsTag": "secrets",
             "repositoryTag": "dépôt",
             "submoduleTag": "sous-module",
             "stopTracking": "Arrêter le suivi",
@@ -16219,6 +16231,7 @@
             "oversized": "Larger than source code gets",
             "root": "A new dotfile at the top of the workspace",
             "bulk": "Too large to save with your changes",
+            "secrets": "Mots de passe et clés, restent sur cet ordinateur",
             "size": "{files} file · {size} | {files} files · {size}",
             "delete": "Delete",
             "deleteLabel": "Delete {path}",
@@ -16703,6 +16716,66 @@
         "workspaceViewNote": {
             "readOnly": "Modification de {name}",
             "backToShared": "Revenir au partagé"
+        },
+        "backup": {
+            "theRemote": "le dépôt distant",
+            "thisBranch": "cette branche",
+            "fixTitle": "La sauvegarde a échoué dans {repo}",
+            "takeOutTitle": "Retirer l'identifiant de {repo}",
+            "maker": {
+                "backedUpAll": "Tout est enregistré et sauvegardé",
+                "backedUp": "Les versions enregistrées sont sauvegardées",
+                "waiting": "Sauvegarde dans un instant",
+                "sending": "Sauvegarde en cours…",
+                "noRemote": "Sauvegardé nulle part pour l'instant",
+                "notPublished": "Jamais sauvegardé",
+                "manual": "{count} version pas encore sauvegardée | {count} versions pas encore sauvegardées",
+                "remoteAhead": "La copie en ligne a des changements plus récents, la sauvegarde attend donc",
+                "remoteClash": "Des changements faits ailleurs entrent en conflit avec les vôtres",
+                "hook": "La vérification propre à ce projet a arrêté la sauvegarde",
+                "auth": "{host} n'a pas accepté la connexion",
+                "protected": "Ce projet n'accepte les changements qu'après une relecture",
+                "sendForReview": "Envoyer en relecture",
+                "inReview": "En attente de relecture",
+                "inReviewNumber": "En attente de relecture (#{number})",
+                "askForReview": "Demander une relecture",
+                "tooLarge": "Un fichier est trop gros pour être sauvegardé",
+                "tooLargeFile": "{path} est trop gros pour être sauvegardé",
+                "secret": "Retenu : quelque chose ici ressemble à un mot de passe ou une clé",
+                "unreachable": "Impossible de joindre l'emplacement des sauvegardes",
+                "other": "La sauvegarde n'a pas abouti"
+            },
+            "developer": {
+                "backedUpAll": "Tout est commité et poussé",
+                "backedUp": "Tous les commits sont poussés",
+                "waiting": "Push dans un instant",
+                "sending": "Push en cours…",
+                "noRemote": "Aucun dépôt distant où pousser",
+                "notPublished": "Branche non publiée",
+                "manual": "{count} commit non poussé | {count} commits non poussés",
+                "remoteAhead": "Push refusé : {upstream} a des commits que vous n'avez pas",
+                "remoteClash": "{upstream} et {branch} modifient les mêmes lignes",
+                "hook": "Le hook pre-push a refusé le push",
+                "auth": "{host} a refusé l'identifiant",
+                "protected": "{branch} est protégée : les changements passent par une pull request",
+                "tooLarge": "Un fichier dépasse la taille limite de l'hébergeur",
+                "tooLargeFile": "{path} dépasse la taille limite de l'hébergeur",
+                "secret": "Push retenu : la vérification des secrets a trouvé ce qui ressemble à un identifiant",
+                "unreachable": "Impossible de joindre {remote}",
+                "other": "Le push a échoué"
+            },
+            "fixIt": "Corriger",
+            "fixingBy": "Correction en cours par {conversation}",
+            "reconnect": "Reconnecter {host}",
+            "sendAsPullRequest": "Envoyer en pull request",
+            "notASecret": "Ce n'est pas un secret, sauvegarder",
+            "takeItOut": "Le retirer",
+            "details": "Détails",
+            "pullRequest": "Pull request #{number}",
+            "reviewBranch": "Pull request depuis {branch}",
+            "openPullRequest": "Ouvrir une pull request",
+            "bannerTitle": "Push automatique arrêté dans {repo}",
+            "setUp": "Configurer la sauvegarde"
         }
     },
     "gettingStarted": {

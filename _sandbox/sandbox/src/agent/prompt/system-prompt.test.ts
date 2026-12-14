@@ -390,6 +390,21 @@ test("a spawned child's turn is not told nobody is watching, and the on-demand a
     expect(top).not.toContain("references/sandbox-tools.md");
 });
 
+// The mode rides the request's policy (decide/honoured.ts), so the prompt sent and the one disclosed say the same.
+test("a Claude Code turn in a hands-off sandbox is told its work ships by itself, and a hands-on one to leave commits to the owner", async () => {
+    const request = (policy: { readonly unattended: boolean; readonly handsOff?: boolean }) => ({ spec: { systemPromptMode: "intentic" as const, systemPrompt: "" }, policy, tools: {} });
+    expect(promptInputOf(request({ unattended: false, handsOff: true }), false).handsOff).toBe(true);
+    expect(promptInputOf(request({ unattended: false }), false).handsOff).toBeUndefined();
+    // SAFETY: the intentic mode replaces the preset with one string (sdkSystemPrompt), never the preset's object form.
+    const handsOff = (await systemPromptOf(promptInputOf(request({ unattended: false, handsOff: true }), false))) as string;
+    expect(handsOff).toContain("This sandbox runs hands-off");
+    expect(handsOff).not.toContain("commit only when asked");
+    // SAFETY: as above, a string.
+    const handsOn = (await systemPromptOf(promptInputOf(request({ unattended: false }), false))) as string;
+    expect(handsOn).toContain("commit only when asked");
+    expect(handsOn).not.toContain("This sandbox runs hands-off");
+});
+
 // A spawned child's Claude Code turn mounts no watch server (harness-servers.ts watchServerFor), so its prompt names none.
 test("a Claude Code turn without the watch server is not told to arm one", async () => {
     const request = { spec: { systemPromptMode: "intentic" as const, systemPrompt: "" }, policy: { unattended: true }, tools: { watch: false } };

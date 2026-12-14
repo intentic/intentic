@@ -15,6 +15,7 @@ const REASONS = {
     oversized: () => t(`workspace.scratchFolder.oversized`),
     root: () => t(`workspace.scratchFolder.root`),
     bulk: () => t(`workspace.scratchFolder.bulk`),
+    secrets: () => t(`workspace.scratchFolder.secrets`),
 } satisfies Readonly<Record<ScratchReason, () => string>>;
 
 const reasonWords = (reason: ScratchReason): string => REASONS[reason]();

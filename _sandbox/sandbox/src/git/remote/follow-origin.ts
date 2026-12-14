@@ -26,7 +26,9 @@ import { whileHolds, type WhileHolds } from "../../seams/gates/while-holds.js";
    Nothing here can leave the main tree mid-merge: a conflict, an uncommitted file in the way, or a git operation in
    progress skips the repo until the next round, and says so once. It never runs under a turn working in the main tree
    (whose files would move beneath it), and takes the repo's lock, so it queues with lands and commits rather than
-   racing them. `followOrigin` off, nothing is fetched.
+   racing them. `followOrigin` off, nothing is fetched; a hands-off sandbox reads it as on (sandbox-mode.ts followsOrigin).
+   What each round met goes to the backup engine (`onRound`), which shows a clash as a problem and sends what a merge
+   left ahead of the remote.
 
    The clock runs only while there is something to follow: the setting on, and a workspace repo with a remote. Whatever
    can change either (a repo cloned or removed, a remote added, the setting switched) is told by its event (`changes`),
@@ -69,6 +71,9 @@ export interface OriginFollowDeps {
     // Calls its listener on whatever may change what there is to follow: a repo made or removed, a remote added or
     // repointed, the setting switched; answers the stop. Absent, what `start` found stands.
     readonly changes?: (listener: () => void) => () => void;
+    // Hears every round's outcomes once it is over: the backup engine (backup/backup-status.ts `followed`) reads a clash as a
+    // problem, a merge in as the moment to send, and a fetch refused for its credential as an account to connect.
+    readonly onRound?: (results: readonly RepoFollow[]) => void;
 }
 
 export interface OriginFollow {
@@ -247,6 +252,7 @@ export const createOriginFollow = (deps: OriginFollowDeps): OriginFollow => {
             // Pulled files are the owner's side of history, as a Pull press makes them.
             deps.history.notifyUserWrite();
         }
+        deps.onRound?.(results);
         return results;
     };
 

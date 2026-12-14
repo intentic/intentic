@@ -137,6 +137,38 @@ test("a new file past the size source reaches is scratch", async () => {
     expect(await scratchOf(dir, PROJECT)).toEqual([{ path: "data/dump.json", reason: "oversized", files: 1, bytes: OVERSIZED_BYTES + 1 }]);
 });
 
+test("an untracked environment file is left out of every stage-everything; a template, and a tracked one, are work", async () => {
+    const dir = await tempRepo();
+    await put(dir, ".env.production", "TRACKED=1\n");
+    await sh(dir, "add", "-A");
+    await sh(dir, "-c", "user.name=t", "-c", "user.email=t@t", "commit", "-q", "-m", "tracked env");
+    await put(dir, ".env.production", "TRACKED=2\n");
+    await put(dir, ".env", "API_KEY=abc\n");
+    await put(dir, "app/.env.local", "API_KEY=abc\n");
+    await put(dir, "services/api/.ENV", "API_KEY=abc\n");
+    await put(dir, "services/api/index.ts", "export {};\n");
+    for (const template of [".env.example", ".env.sample", ".env.template", ".env.dist"]) {
+        await put(dir, template, "API_KEY=\n");
+    }
+
+    const scratch = await scratchOf(dir, PROJECT);
+    expect(scratch.map(({ path, reason }) => [path, reason])).toEqual([
+        [".env", "secrets"],
+        ["app/.env.local", "secrets"],
+        ["services/api/.ENV", "secrets"],
+    ]);
+
+    await withScratchExcluded(scratch, (pathspecArgs) => sh(dir, "add", "-A", ...pathspecArgs));
+    expect((await sh(dir, "diff", "--cached", "--name-only")).split("\n")).toEqual([
+        ".env.dist",
+        ".env.example",
+        ".env.production",
+        ".env.sample",
+        ".env.template",
+        "services/api/index.ts",
+    ]);
+});
+
 test("staged paths are somebody's decision and ignored paths were never candidates", async () => {
     const dir = await tempRepo();
     await put(dir, ".keep/wanted.log", "yes");

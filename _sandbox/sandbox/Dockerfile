@@ -432,6 +432,7 @@ COPY --chmod=755 \
     _sandbox/sandbox/bin/capabilities \
     _sandbox/sandbox/bin/grants \
     _sandbox/sandbox/bin/guardrails \
+    _sandbox/sandbox/bin/backup \
     _sandbox/sandbox/bin/environment \
     _sandbox/sandbox/bin/environment-apps.mjs \
     _sandbox/sandbox/bin/environment-nix.mjs \

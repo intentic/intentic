@@ -331,3 +331,51 @@ test("in a conversation's own checkout, stash pop, apply and drop take only its 
     expect(shimWith(env, work, "stash", "clear").status).toBe(0);
     expect(git(work, "stash", "list")).toBe("");
 });
+
+// A hands-off sandbox backs up by itself once work is accepted, so a turn's push from its own checkout (a linked worktree
+// of a kept repo) is refused; the daemon tells a turn's shell the mode (INTENTIC_SANDBOX_MODE, turn-env.ts). The main
+// tree, where a turn handed a backup problem works, a person's terminal, which carries no mode, and a hands-on sandbox
+// push as they always did.
+test("while hands-off, a turn's push from its own checkout is refused, and the main tree, a person's terminal and a hands-on sandbox push", () => {
+    const base = realpathSync(mkdtempSync(join(tmpdir(), "guard-shim-")));
+    const gits = join(base, "gits");
+    const work = join(base, "work");
+    const remote = join(base, "remote.git");
+    mkdirSync(gits, { recursive: true });
+    mkdirSync(work, { recursive: true });
+    repoAt(work, "--separate-git-dir", join(gits, "root"));
+    execFileSync("git", ["init", "-q", "--bare", remote]);
+    git(work, "remote", "add", "origin", remote);
+    const mine = join(base, "mine");
+    git(work, "worktree", "add", "-q", mine, "-b", "agent/c1");
+    const turn = { INTENTIC_WORKSPACE_ROOT: work, INTENTIC_GITS_ROOT: gits, INTENTIC_SANDBOX_MODE: "hands-off" };
+    const onRemote = (branch: string): string => git(remote, "branch", "--list", branch);
+
+    for (const args of [["push", "origin", "agent/c1"], ["push", "-u", "origin", "HEAD"], ["-C", mine, "push", "origin", "agent/c1"]]) {
+        const run = shimWith(turn, args[0] === "-C" ? base : mine, ...args);
+        expect(run.status, args.join(" ")).toBe(1);
+        expect(run.stderr, args.join(" ")).toContain("this sandbox runs hands-off and backs up by itself when your turn ends");
+        expect(run.stderr, args.join(" ")).toContain("`backup status` shows where things stand");
+    }
+    expect(onRemote("agent/c1")).toBe("");
+
+    // The main tree pushes, mode or not.
+    expect(shimWith(turn, work, "push", "-q", "origin", "main").status).toBe(0);
+    expect(onRemote("main")).toContain("main");
+    // A person's terminal carries no mode (emptied, since the shell running this suite may be a hands-off turn's), and a
+    // hands-on sandbox's turn says hands-on.
+    for (const env of [{ ...turn, INTENTIC_SANDBOX_MODE: "" }, { ...turn, INTENTIC_SANDBOX_MODE: "hands-on" }]) {
+        if (onRemote("agent/c1") !== "") {
+            git(remote, "branch", "-D", "agent/c1");
+        }
+        expect(shimWith(env, mine, "push", "-q", "origin", "agent/c1").status).toBe(0);
+        expect(onRemote("agent/c1")).toContain("agent/c1");
+    }
+    // A repository the sandbox does not keep is git's own, whatever the mode.
+    const outside = join(base, "elsewhere");
+    mkdirSync(outside, { recursive: true });
+    repoAt(outside);
+    git(outside, "remote", "add", "origin", remote);
+    git(outside, "worktree", "add", "-q", `${outside}-copy`, "-b", "outside/c1");
+    expect(shimWith(turn, `${outside}-copy`, "push", "-q", "origin", "outside/c1").status).toBe(0);
+});

@@ -20,6 +20,8 @@ defineEmits<{ delete: [entry: ScratchPath] }>();
 
 const files = computed(() => props.scratch.filter((entry) => !isFolder(entry)));
 const folders = computed(() => props.scratch.filter(isFolder));
+// An environment file is left out for the passwords and keys it holds, not for looking generated: said in its own line.
+const secrets = computed(() => props.scratch.some((entry) => entry.reason === `secrets`));
 </script>
 
 <template>
@@ -32,6 +34,7 @@ const folders = computed(() => props.scratch.filter(isFolder));
                 </p>
                 <p v-if="files.length > 0" class="break-all font-mono text-2xs text-muted">{{ files.map((entry) => entry.path).join(`, `) }}</p>
                 <p class="text-2xs text-subtle">{{ t(`workspace.reviewPanel.scratchLeftOutHint`) }}</p>
+                <p v-if="secrets" class="text-2xs text-subtle">{{ t(`workspace.reviewPanel.scratchLeftOutSecrets`) }}</p>
             </div>
         </div>
         <div v-for="entry in folders" :key="entry.path" class="flex items-center gap-1.5">

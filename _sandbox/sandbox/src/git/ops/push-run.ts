@@ -30,6 +30,9 @@ export type PushRunDeps = Pick<Services, "logger" | "terminalRun" | "pushSender"
 
 export interface PushStartOptions {
     readonly branch?: string;
+    // Another branch of the remote to send it to, rather than the one it tracks: the backup's review branch
+    // (remote/backup/backup-review.ts). Never forced, and the branch keeps tracking what it tracked.
+    readonly onto?: string;
     // While one is already running for the repo, push once more after it settles instead of joining it: the commit that
     // asked for this push may have been made after the running one read the branch. Several asks fold into one.
     readonly again?: boolean;

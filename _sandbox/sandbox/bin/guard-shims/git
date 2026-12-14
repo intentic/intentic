@@ -12,8 +12,13 @@
 # itself, and inside the privacy sandbox, which hides the other conversations' checkouts, they look missing, so prune
 # drops their links, repair writes its own paths into them, and move or remove breaks the conversation whose checkout
 # it names. In a linked worktree of a kept repo, `stash pop`, `apply` and `drop` take only an entry made on this
-# checkout's own branch, and `stash clear` is refused: the stash is one stack in the shared git dir. Everything else,
-# and every other command, is the real git at once.
+# checkout's own branch, and `stash clear` is refused: the stash is one stack in the shared git dir. And while the
+# sandbox runs hands-off, a turn's `push` from a linked worktree of a kept repo is refused: the sandbox lands, versions
+# and backs up finished work itself, so a push from a conversation's branch would put work on the remote before it is
+# accepted. The daemon tells a turn's shell the mode (INTENTIC_SANDBOX_MODE, agent/run/harness/turn-env.ts); a person's
+# terminal never carries it, and the main tree, where a turn handed a backup problem works, pushes as ever (the command
+# gate refuses the same push first, safety/shared-sandbox-refusals.ts). Everything else, and every other command, is the
+# real git at once.
 
 # Words are split below, never globbed.
 set -f
@@ -63,6 +68,7 @@ done
 
 case $sub in
     checkout|switch|symbolic-ref|worktree|stash) ;;
+    push) [ "${INTENTIC_SANDBOX_MODE:-}" = hands-off ] || exec "$real" "$@" ;;
     *) exec "$real" "$@" ;;
 esac
 
@@ -91,6 +97,28 @@ kept() {
     esac
     return 1
 }
+
+# `push` from a conversation's own checkout of a hands-off sandbox (only a turn's shell reaches here, above): a linked
+# worktree whose common git dir the sandbox keeps, or which latched its main line. `-h` and `--help` only ask.
+if [ "$sub" = push ]; then
+    old_ifs=$IFS
+    IFS='
+'
+    for arg in $past; do
+        case $arg in
+            -h|--help) IFS=$old_ifs; exec "$real" "$@" ;;
+        esac
+    done
+    IFS=$old_ifs
+    info=$(in_repo rev-parse --path-format=absolute --git-dir --git-common-dir 2>/dev/null) || exec "$real" "$@"
+    git_dir=$(printf '%s\n' "$info" | sed -n 1p)
+    common_dir=$(printf '%s\n' "$info" | sed -n 2p)
+    [ "$git_dir" != "$common_dir" ] || exec "$real" "$@"
+    kept "$common_dir" || [ -n "$(in_repo config --get intentic.mainBranch 2>/dev/null)" ] || exec "$real" "$@"
+    echo "git: this sandbox runs hands-off and backs up by itself when your turn ends; pushing from your branch would put work on the remote before it is accepted." >&2
+    echo "git: do not look for another way to push: say it happens as your turn ends. \`backup status\` shows where things stand." >&2
+    exit 1
+fi
 
 # `stash` in a conversation's own checkout (a linked worktree of a kept repo). Every checkout shares the common git dir,
 # so `refs/stash` is ONE stack for all of them: in the shinobi-society audit (2026-11-17) agents' bare `git stash pop`

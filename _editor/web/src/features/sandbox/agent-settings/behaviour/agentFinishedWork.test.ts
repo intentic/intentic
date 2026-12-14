@@ -121,7 +121,10 @@ test(`a hands-off sandbox's rows say what it does, and taking them over is the s
     const el = mount();
     await waitFor(() => expect(el.querySelector(`[data-finished-work-hands-off]`)).not.toBeNull());
     expect(el.textContent).toContain(`By itself`);
-    expect([...el.querySelectorAll(`input[role="switch"]`)].length).toBe(1);
+    // Following the remote is kept on too, so no switch is left to snap back.
+    expect([...el.querySelectorAll(`input[role="switch"]`)].length).toBe(0);
+    // Where backups go is a choice, not a kept rule, so it stays one.
+    expect(el.querySelector(`[data-backup-destination]`)).not.toBeNull();
 
     [...el.querySelectorAll<HTMLButtonElement>(`button`)].find((button) => button.textContent?.includes(`Set these myself`))?.click();
 

@@ -6,7 +6,7 @@ import { join } from "node:path";
 import { promisify } from "node:util";
 import type { Logger } from "pino";
 import { advanceTimersByTimeAsync, SETTLES, waitFor } from "@intentic/testing/bun";
-import { createOriginFollow, type OriginFollowDeps } from "./follow-origin.js";
+import { createOriginFollow, type OriginFollowDeps, type RepoFollow } from "./follow-origin.js";
 import { fetchTracked, followTracked } from "./follow-upstream.js";
 import { trackedBranch } from "./remote.js";
 
@@ -196,7 +196,8 @@ test("a round catches every tracking repo up, checkpoints before moving, and rec
     await mkdir(join(root, "scratch"));
     await sh(join(root, "scratch"), "init", "-q", "-b", "main");
     await pushFrom(other, "a.txt", "theirs");
-    const { deps, snapshot, notifyUserWrite } = depsFor(root);
+    const heard: (readonly RepoFollow[])[] = [];
+    const { deps, snapshot, notifyUserWrite } = depsFor(root, { onRound: (round) => heard.push(round) });
 
     const results = await createOriginFollow(deps).round();
 
@@ -207,6 +208,8 @@ test("a round catches every tracking repo up, checkpoints before moving, and rec
     expect(await readFile(join(main, "a.txt"), "utf8")).toBe("theirs\n");
     expect(snapshot).toHaveBeenCalledWith("user", "before following origin/main in app");
     expect(notifyUserWrite).toHaveBeenCalledTimes(1);
+    // The backup engine hears the round as it was answered (backup/backup-status.ts `followed`).
+    expect(heard).toEqual([results]);
 });
 
 test("switched off, a round fetches nothing and moves nothing", async () => {

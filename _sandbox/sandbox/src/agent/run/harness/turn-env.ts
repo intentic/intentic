@@ -6,6 +6,7 @@ import { cliEnvOf } from "../../../capabilities/cli-env.js";
 import { agentCommitEnv } from "../../../git/attribution/commit-attribution.js";
 import { turnPathWithNix } from "../../../environment/nix/nix-profile.js";
 import { nixProfileEnv } from "../../../environment/nix/nix-profile-env.js";
+import type { SandboxMode } from "@intentic/sandbox-contract/schemas/sandbox-mode";
 
 // Where this conversation's ssh asks for signatures (broker/ssh-agent.ts): set over whatever the daemon's own environment
 // says, so a turn never reaches the owner's socket. Absent while the sandbox holds no key, so a sandbox without ssh
@@ -29,13 +30,20 @@ export const leanRustEnv = (on: boolean): Record<string, string> =>
 // cannot cache a crate compiled incrementally. Cargo reads CARGO_INCREMENTAL over a profile's `incremental`.
 export const rustIncrementalEnv = (off: boolean): Record<string, string> => (off ? { CARGO_INCREMENTAL: "0" } : {});
 
+// HOW THE SANDBOX RUNS, for what a turn's shell runs rather than what its model reads (that is TurnPolicy.handsOff). Set
+// only while it runs hands-off, so a hands-on turn's environment is what it always was. The git shim (bin/guard-shims/git)
+// reads it to refuse a `git push` from a conversation's own checkout, which would put work on the remote before it is
+// accepted; a person's terminal is not a turn and never carries it.
+export const SANDBOX_MODE_ENV = "INTENTIC_SANDBOX_MODE";
+export const sandboxModeEnv = (mode: SandboxMode): Record<string, string> => (mode === "hands-off" ? { [SANDBOX_MODE_ENV]: mode } : {});
+
 // The environment a turn's shell runs with: connected cli capabilities' variables (credential-gateway addresses for every
 // brokered card, the credential itself only for one delivered raw), extension settings env, extension bin dirs on PATH,
 // the conversation's own ssh agent socket, the ripgrep config that makes `rg` search documents, lean Rust debug info
-// when the settings ask for it, and the identity its own commits sign with. Shared by streamAgent and the watch restore
-// in agent/watchers.ts so both derive the same environment. Read live, never stored, so a rotated or revoked credential
-// is always current. `conversationId` is whose requests the gateway addresses and the ssh agent answer to: its gates,
-// its cards, its ledger rows, and whose commit identity its commits carry.
+// when the settings ask for it, the sandbox's mode when it runs hands-off, and the identity its own commits sign with.
+// Shared by streamAgent and the watch restore in agent/watchers.ts so both derive the same environment. Read live, never
+// stored, so a rotated or revoked credential is always current. `conversationId` is whose requests the gateway addresses
+// and the ssh agent answer to: its gates, its cards, its ledger rows, and whose commit identity its commits carry.
 export const turnCliEnv = async (services: Services, conversationId: string | undefined): Promise<Record<string, string>> => {
     const gateway = { sessions: services.brokerSessions, origin: services.gatewayOrigin, conversationId };
     const delivery = async (capability: string) => (await services.credentialPolicy.of(capability)).delivery ?? "gateway";
@@ -52,6 +60,7 @@ export const turnCliEnv = async (services: Services, conversationId: string | un
         ...(await documentSearchEnv(settings.documentSearch)),
         ...leanRustEnv(settings.leanRustBuilds),
         ...rustIncrementalEnv(settings.rustIncrementalOff),
+        ...sandboxModeEnv(settings.mode),
         // Who its own `git commit` signs as: the person it works for, when the owner's policy names people, else the agent.
         ...(await agentCommitEnv(services, settings.commitAttribution, conversationId)),
     };

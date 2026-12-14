@@ -24,7 +24,7 @@ import ExportBundleDialog from "./ExportBundleDialog.vue";
 import SyncCopyRow from "./SyncCopyRow.vue";
 import { useSyncStatus } from "../../../models/sandbox/devices/useSyncStatus";
 import { workspaceRepoOf } from "../overview/workspaceRepo";
-import { PUBLISH_ANCHOR } from "./publishAnchor";
+import { PUBLISH_ANCHOR } from "../../../models/sandbox/publishAnchor";
 import { useOperation } from "../../../workbench/operations/operations";
 import { useT } from "@intentic/ui/i18n";
 import ProgressMeter from "../../../components/progress/ProgressMeter.vue";

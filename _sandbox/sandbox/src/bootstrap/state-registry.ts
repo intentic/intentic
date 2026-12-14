@@ -56,6 +56,7 @@ import { dismissalsDocument } from "../capabilities/offers/dismissals-store.js";
 import { ciDocument } from "../ci/ci-store.js";
 import { composerDraftsDocument } from "../conversations/drafts/composer-drafts.js";
 import { projectDeliveriesDocument } from "../conversations/land/project-delivery.js";
+import { backupHandoversDocument } from "../conversations/land/settle/backup-handovers.js";
 import { conversationRecordDocument } from "../conversations/registry/agents-store.js";
 import { pre1308ImportStep } from "../conversations/registry/pre-1308-import.js";
 import { definitionDocument } from "../definition/definition.js";
@@ -231,13 +232,14 @@ const documentsPart1 = (): readonly DocumentSpec[] => [
     ciDocument,
     composerDraftsDocument,
     projectDeliveriesDocument,
+    backupHandoversDocument,
     conversationRecordDocument,
     definitionDocument,
     enginePolicyDocument,
-    engineStateDocument,
 ];
 
 const documentsPart2 = (): readonly DocumentSpec[] => [
+    engineStateDocument,
     runtimeInstallsDocument,
     extensionFiresDocument,
     extensionSettingsDocument,
@@ -296,10 +298,10 @@ const documentsPart2 = (): readonly DocumentSpec[] => [
     identityAttestationsDocument,
     identityDomainsDocument,
     sandboxIdentityDocument,
-    s2sOutboxDocument,
 ];
 
 const documentsPart3 = (): readonly DocumentSpec[] => [
+    s2sOutboxDocument,
     s2sThreadsDocument,
     s2sSeenIdsDocument,
     s2sImportedDocument,

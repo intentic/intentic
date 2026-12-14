@@ -207,10 +207,17 @@ export const trackedBranch = async (dir: string, git: GitRunner = defaultGit): P
 };
 
 // Push plan: the branch's own remote (not the first configured one) and `-u` only when it has no upstream yet. Shared
-// with the terminal push so remote/branch/publish is decided once.
+// with the terminal push so remote/branch/publish is decided once. `onto` sends the branch to another branch of that
+// remote instead (the backup's review branch, backup/backup-review.ts), never moving what it tracks and never forced:
+// `git push origin main:refs/heads/intentic/main`.
 export type PushPlan = { readonly ok: true; readonly args: readonly string[] } | { readonly ok: false; readonly reason: string };
 
-export const pushPlan = async (dir: string, options: { readonly branch?: string }, git: GitRunner = defaultGit): Promise<PushPlan> => {
+export interface PushPlanOptions {
+    readonly branch?: string;
+    readonly onto?: string;
+}
+
+export const pushPlan = async (dir: string, options: PushPlanOptions, git: GitRunner = defaultGit): Promise<PushPlan> => {
     const branch = options.branch ?? (await currentBranch(dir, git));
     if (branch === undefined || branch === "") {
         return { ok: false, reason: "no branch checked out" };
@@ -228,6 +235,9 @@ export const pushPlan = async (dir: string, options: { readonly branch?: string 
     }
     if (destination === undefined) {
         return { ok: false, reason: "no remote configured" };
+    }
+    if (options.onto !== undefined) {
+        return { ok: true, args: ["push", destination.remote, `${branch}:refs/heads/${options.onto}`] };
     }
     return { ok: true, args: ["push", ...(destination.tracked ? [] : ["-u"]), destination.remote, branch] };
 };

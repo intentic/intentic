@@ -189,6 +189,8 @@ export interface SdkSystemPromptInput {
     readonly proceed?: boolean;
     // The owner's guardrail posture as the turn was planned (docs/architecture/guardrails.md).
     readonly posture?: GuardrailPosture;
+    // The sandbox runs hands-off (TurnPolicy.handsOff): its landing paragraph says work ships by itself.
+    readonly handsOff?: boolean;
     // Enforced screenshot path (the browser router places every written file there), stated as fact, not convention.
     readonly browserOutputDir: string | undefined;
     // Whether an account stands behind the routed browser, so the browser sentence can name it. The `mcp__browser__`
@@ -237,7 +239,7 @@ export interface PromptRequest {
         TurnSpec,
         "model" | "systemPromptMode" | "systemPrompt" | "systemAppend" | "contextTrim" | "stablePrompt" | "guidanceOnDemand" | "guidanceLean" | "spawnDepth" | "harnessProfile"
     >;
-    readonly policy: Pick<TurnPolicy, "unattended" | "night" | "proceed" | "posture" | "toolSearch">;
+    readonly policy: Pick<TurnPolicy, "unattended" | "night" | "proceed" | "posture" | "handsOff" | "toolSearch">;
     readonly tools: Pick<
         TurnTools,
         "browserOutputDir" | "browserAccounts" | "browserPorts" | "desktop" | "diagnostics" | "audio" | "camera" | "hostDevices" | "ownBrowsers" | "ownPhones" | "fleetPressure" | "pages" | "watch"
@@ -267,6 +269,7 @@ export const promptInputOf = ({ spec, policy, tools }: PromptRequest, terminal: 
     ...opt("night", policy.night),
     ...opt("proceed", policy.proceed),
     ...opt("posture", policy.posture),
+    ...opt("handsOff", policy.handsOff),
     browserOutputDir: tools.browserOutputDir,
     browserAccounts: holdsBrowserAccounts(tools.browserAccounts),
     // Read off the ports the browser stack reserved: no port map at all says nothing either way, and reads as mounted.
@@ -298,6 +301,7 @@ export const harnessGuidanceFacts = ({
     night,
     proceed,
     posture,
+    handsOff,
     browserOutputDir,
     browserAccounts,
     anonymousBrowser,
@@ -322,6 +326,7 @@ export const harnessGuidanceFacts = ({
     night,
     ...opt("proceed", proceed),
     ...opt("posture", posture),
+    ...opt("handsOff", handsOff),
     browserOutputDir,
     browserAccounts: browserAccounts === true,
     ...opt("anonymousBrowser", anonymousBrowser),

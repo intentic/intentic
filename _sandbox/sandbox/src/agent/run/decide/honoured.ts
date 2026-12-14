@@ -309,6 +309,8 @@ export const honoured = (
             ...opt("proceed", facts.proceed === true ? true : undefined),
             // The owner's guardrail posture, which its guidance names (docs/architecture/guardrails.md).
             ...opt("posture", facts.posture),
+            // Whether the sandbox runs hands-off, which its guidance and its command gate read (TurnPolicy.handsOff).
+            ...opt("handsOff", settings.mode === "hands-off" ? true : undefined),
             // Anchored at the workspace root, not the start folder: a role may start in one repo and read a sibling.
             ...opt("roleScope", roleScopeOf(role, context.effectiveCwd)),
             ...(access.denied.length > 0 ? { disallowedTools: access.denied } : {}),

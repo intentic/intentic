@@ -22,6 +22,7 @@ import type { BootPhase } from "./boot-phase.js";
 import { syncChangeFeed } from "../hosts/sync/sync-changes.js";
 import { inBackground } from "../system/background-git.js";
 import { startWorkOverlap } from "../conversations/overlap/overlap-watch.js";
+import { startQuietSave } from "../conversations/land/saves/quiet-save.js";
 
 // Three watchers, none of which sees what the others see: files (ignores .git), repos (clones and deletions), refs.
 // Nothing polls. Each starts under its own name, so the git its reactions run is counted as that watch's
@@ -92,6 +93,8 @@ export const startChangeReactions = ({ logger, role, services, shutdown, traits 
     );
     if (role.container) {
         startShadowKeeper({ logger, services, shutdown });
+        // A hands-off sandbox saves the owner's own edits once the main tree has gone quiet (conversations/land/saves/quiet-save.ts).
+        shutdown.push(startQuietSave(services));
     }
     shutdown.push(inBackground("repo-watch", () => startRepoWatch(services.workspace.root, logger)));
     shutdown.push(inBackground("ref-watch", () => startRefWatch(services.workspace.root, subscribeRepoChanges, logger)));

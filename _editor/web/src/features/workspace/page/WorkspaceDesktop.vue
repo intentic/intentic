@@ -55,7 +55,7 @@ import { filesToEntries } from "../../../models/workspace/tree/dropEntries";
 import DirectoryChecks from "../directory-ui/DirectoryChecks.vue";
 import { useRunTargets } from "../../../models/runs/useRunTargets";
 import { runViewLink } from "../../../models/runs/runView";
-import { RouterLink, useRouter } from "vue-router";
+import { RouterLink, useRoute, useRouter } from "vue-router";
 import DirectoryRoles from "../directory-ui/DirectoryRoles.vue";
 import EditorPane from "../files/EditorPane.vue";
 import HistoryPanel from "../changes/history/HistoryPanel.vue";
@@ -117,6 +117,19 @@ const { enqueue } = useUploadQueue();
 const changes = useChanges(workspaceView);
 
 const openReview = (): void => layout.setSidebarPanel(`changes`);
+// `?panel=changes` (or history) opens that panel, as the phone's address does (WorkspaceMobile.vue): the attention list's
+// "Not backed up" row leads here. Read once and dropped, since the panel itself is a kept preference on a desktop.
+const route = useRoute();
+watch(
+    () => route.query[`panel`],
+    (asked) => {
+        if (asked === `changes` || asked === `history`) {
+            layout.setSidebarPanel(asked);
+            void router.replace({ query: { ...route.query, panel: undefined } });
+        }
+    },
+    { immediate: true },
+);
 
 // This view's bar carries the file's context, so breadcrumb and viewer ride the tab row, not their own band.
 provide(HOISTED_CONTEXT, true);

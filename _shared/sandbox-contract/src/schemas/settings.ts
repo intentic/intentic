@@ -18,6 +18,7 @@ import { LimitPolicySchema, MemoryKillPolicySchema, RetryPolicySchema, RoomPolic
 import { ZoneSchema } from "../time/zone.js";
 import { DEFAULT_SEARCH_ENGINE, RecordAgentBrowsingSchema, SearchEngineSchema } from "./browsing.js";
 import { DEFAULT_SANDBOX_MODE, SandboxModeSchema } from "./sandbox-mode.js";
+import { BackupDestinationSchema } from "./git/backup.js";
 import { voiceSetting } from "./voice.js";
 import { remoteIceServersSetting } from "./remote-access.js";
 import {
@@ -299,11 +300,10 @@ export const MemberAudienceSchema = z.object({
 export type MemberAudience = z.infer<typeof MemberAudienceSchema>;
 
 export const SandboxSettingsSchema = z.object({
-    // How this sandbox runs (sandbox-mode.ts): first, since it decides what several of the settings below are. Hands-off
-    // owns the land, version and back-up rules in `rules`, which the daemon's settings store keeps standing on every
-    // read and write while it says so; the editor's words follow it for everyone who has not chosen their own.
+    // How this sandbox runs (sandbox-mode.ts), first since it decides several settings below: hands-off owns the land,
+    // version and back-up rules in `rules` and `followOrigin`, which the settings store keeps standing while it says so.
     mode: SandboxModeSchema.default(DEFAULT_SANDBOX_MODE).describe(
-        "How this sandbox runs. hands-on: you review and ship the work, and every setting here is yours. hands-off: the sandbox lands finished work by itself, saves each landing as a version and backs that version up wherever a branch tracks a remote; those three rules stay on for as long as it runs this way, and everyone who has not chosen otherwise for themselves reads plain words instead of git's. Switching back to hands-on keeps the rules as they stand, yours to change from then on.",
+        "How this sandbox runs. hands-on: you review and ship the work, and every setting here is yours. hands-off: the sandbox lands finished work by itself, saves each landing as a version, keeps each repository up with its remote, and backs up whatever is saved: a branch ahead of its remote is sent once the repository has been quiet a moment, and a branch never sent before is published. Those rules and following the remote stay on for as long as it runs this way, and everyone who has not chosen otherwise for themselves reads plain words instead of git's. Switching back to hands-on keeps the rules as they stand, yours to change from then on.",
     ),
     // The zone every WALL-CLOCK RULE in this sandbox is meant in — an automation's cron, and anything else that says
     // "at 09:00" instead of naming an instant. It is not a display preference: nothing formats through it, and an
@@ -584,14 +584,14 @@ export const SandboxSettingsSchema = z.object({
         .describe(
             "Deprecated: whether main's CI failing is repaired without asking is the Pipelines extension's own setting now. Read only to carry a choice made here into it.",
         ),
-    // What another writer pushes reaches the main tree within minutes instead of at the owner's next pull
-    // (git/remote/follow-origin.ts), so an agent whose work clashes with it meets the clash at its own land.
-    followOrigin: z
-        .boolean()
-        .default(true)
-        .describe(
-            "Whether each workspace repo keeps up with the remote branch it tracks. Every couple of minutes it is fetched, and what arrived is brought into the main tree: a fast-forward when you have no commits of your own, else a merge commit. Only while it is quiet (no turn working in the main tree, no merge or rebase of yours open), and never half-way: a conflict, or an uncommitted file in the way, leaves the repo exactly as it was until the next try. Following never pushes; the back-up rule does that, when you switch it on. Off, nothing is fetched.",
-        ),
+    // What others push reaches the main tree in minutes (git/remote/follow-origin.ts), so a clash meets an agent at its own land.
+    followOrigin: z.boolean().default(true).describe(
+        "Whether each workspace repo keeps up with the remote branch it tracks. Every couple of minutes it is fetched, and what arrived is brought into the main tree: a fast-forward when you have no commits of your own, else a merge commit. Only while it is quiet (no turn working in the main tree, no merge or rebase of yours open), and never half-way: a conflict, or an uncommitted file in the way, leaves the repo exactly as it was until the next try, and a conflict is shown as a backup problem. Following never pushes by itself; backing up does that. Always on while the sandbox runs hands-off. Off, nothing is fetched.",
+    ),
+    // Where backups go (schemas/git/backup.ts); hands-off switches to pull-request by itself when a branch refuses a push.
+    backupDestination: BackupDestinationSchema.default("branch").describe(
+        "Where backed-up versions go. branch: straight onto the remote branch each repository tracks. pull-request: onto a review branch beside it, with a pull request into the tracked branch for somebody to review and merge; what is merged comes back by itself when the sandbox keeps up with the remote. A branch that only takes changes through a pull request needs the second.",
+    ),
     // Where heavy work runs: a runner (the same image, on one of the owner's machines) instead of this sandbox. Keyed by
     // the heavy-command rule an agent's command matched (workload/heavy-commands.ts), each naming a runner id, or "auto"
     // (OFFLOAD_ANY_RUNNER) for whichever runner has the most room while this sandbox is busy. A

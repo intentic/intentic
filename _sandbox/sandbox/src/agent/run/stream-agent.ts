@@ -28,6 +28,7 @@ import { holdToken, servedFor } from "../providers/claude/claude-relay.js";
 import { ensureComposedWorktree } from "../context/conversation-context.js";
 import { childRerunHorizonMs } from "../subagents/child-records.js";
 import { settleLandingInBackground, versionMainTree } from "../../conversations/land/version-landed.js";
+import { mainTurnVersion } from "../../conversations/land/saves/main-turn-version.js";
 import { resolveConflictNow } from "../../conversations/land/settle/resolve-conflict.js";
 import { turnStartIndex } from "../../sessions/turn-transcript.js";
 import { type ChildSupervisor, childSupervisor, isSpawnedChild, spawnDepthOf } from "../subagents/children.js";
@@ -217,13 +218,13 @@ const placementOf = (
             },
         );
     }
-    // Where the turn's work went besides its branch: installs read as it opens, its frames' half handed over as it
-    // settles, and the whole noted as it closes (turn-reach.ts).
+    // Where the turn's work went besides its branch: installs read at its open, its frames' half at its settle, all noted at close (turn-reach.ts).
     const reach = reachWatch(services, id);
     if (!conversation.isolated) {
         return mainTreePlacement(
             () => runTurn(services, input, admission, signal, undefined, steering, snapshot, reach, conversation.coldTrimBasis),
             reach,
+            mainTurnVersion(services, id),
         );
     }
     return worktreePlacement(

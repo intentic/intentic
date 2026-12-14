@@ -11,7 +11,7 @@ import { useSandboxSettings } from "../useSandboxSettings";
 // of everyone who follows the sandbox change with it, which is why a switch reads the words again.
 
 // What a switch would change, said under the pick before it is saved: each rule the sandbox would take over, in the
-// order they act, and who reads plain words. Going back to hands-on changes nothing at once, which is said as well, so
+// order they act, what it does besides them, and who reads plain words. Going back to hands-on changes nothing at once, which is said as well, so
 // the press never reads as losing something.
 const TAKES_OVER: Readonly<Record<ManagedRule, () => string>> = {
     land: () => t(`sandbox.mode.preview.land`),
@@ -28,7 +28,9 @@ export const modeSwitchLines = (from: SandboxMode, to: SandboxMode, rules: reado
     }
     const changes = handsOffChanges(rules);
     const taken = changes.length === 0 ? [t(`sandbox.mode.preview.alreadyOn`)] : changes.map((which) => TAKES_OVER[which]());
-    return [...taken, t(`sandbox.mode.preview.words`)];
+    // What hands-off does besides the rules: keeps up with what was pushed elsewhere (settings `followOrigin`, kept on),
+    // and saves the owner's own edits once they have been quiet for a moment.
+    return [...taken, t(`sandbox.mode.preview.followOrigin`), t(`sandbox.mode.preview.ownEdits`), t(`sandbox.mode.preview.words`)];
 };
 
 export function useSandboxMode() {

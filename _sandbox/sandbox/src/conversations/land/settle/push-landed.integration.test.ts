@@ -3,13 +3,15 @@ import { mkdtemp, rm, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { promisify } from "node:util";
-import type { Rule } from "@intentic/sandbox-contract/schemas/settings";
+import { type Rule, SandboxSettingsSchema } from "@intentic/sandbox-contract/schemas/settings";
 import { unstubbed } from "@intentic/testing";
 import type { Services } from "../../../composition.js";
+import { createBackup } from "../../../git/remote/backup/backup-status.js";
 import { pushLanded } from "./push-landed.js";
 
-// The back-up rule over real git (whether a branch tracks a remote is git's to say), with the push runs faked: what is
-// decided here is which repositories are pushed and how, not how a push goes (git/ops/push-run.integration.test.ts).
+// The back-up rule over real git (whether a branch tracks a remote is git's to say) and the real backup engine it goes
+// through, with the push runs faked: what is decided here is which repositories are pushed and how, not how a push goes
+// (git/ops/push-run.integration.test.ts).
 
 const exec = promisify(execFile);
 const sh = async (cwd: string, ...args: string[]): Promise<string> => (await exec("git", ["-C", cwd, ...args])).stdout.trim();
@@ -25,7 +27,14 @@ const temp = async (): Promise<string> => {
     return dir;
 };
 
-// A repo on `main` with one commit; `tracking` clones it from a bare origin, so its branch tracks `origin/main`.
+const commit = async (dir: string, body: string): Promise<void> => {
+    await writeFile(join(dir, "a.txt"), `${body}\n`);
+    await sh(dir, "add", "-A");
+    await sh(dir, "-c", "user.name=t", "-c", "user.email=t@t", "commit", "-q", "-m", body);
+};
+
+// A repo on `main` with one commit; `tracking` clones it from a bare origin, so its branch tracks `origin/main`, and
+// commits once more there, as the land's version commit the rule follows.
 const repo = async (tracking: boolean): Promise<string> => {
     const source = await temp();
     await sh(source, "init", "-q", "-b", "main");
@@ -39,6 +48,7 @@ const repo = async (tracking: boolean): Promise<string> => {
     await exec("git", ["clone", "-q", "--bare", source, origin]);
     const clone = await temp();
     await exec("git", ["clone", "-q", origin, clone]);
+    await commit(clone, "landed");
     return clone;
 };
 
@@ -51,22 +61,40 @@ interface Started {
     readonly again: boolean | undefined;
 }
 
-const services = (dirs: Readonly<Record<string, string>>) => {
+type Start = Services["pushRuns"]["start"];
+
+const services = (dirs: Readonly<Record<string, string>>, mode: "hands-on" | "hands-off" = "hands-on", failing?: string) => {
     const started: Started[] = [];
     const fired: string[] = [];
-    const fake = unstubbed<Pick<Services, "agentWorktrees" | "pushRuns" | "ruleFirings" | "logger">>("services", {
-        agentWorktrees: unstubbed<Services["agentWorktrees"]>("agentWorktrees", { mainDir: (id) => dirs[id] ?? `/missing/${id}` }),
+    const logger = unstubbed<Services["logger"]>("logger", { info: () => {}, warn: () => {}, debug: () => {} });
+    const start: Start = async (repoId, dir, options) => {
+        if (repoId === failing) {
+            throw new Error("terminal gone");
+        }
+        started.push({ repo: repoId, dir, again: options.again });
+    };
+    const backup = createBackup({
+        workspace: { root: "/unused" },
+        mainDir: (id) => dirs[id] ?? `/missing/${id}`,
+        repos: async () => Object.keys(dirs),
+        settings: async () => SandboxSettingsSchema.parse({ mode }),
         pushRuns: unstubbed<Services["pushRuns"]>("pushRuns", {
-            start: async (repoId, dir, options) => {
-                started.push({ repo: repoId, dir, again: options.again });
-            },
+            start,
+            state: (repoId) => ({ status: "idle", repo: repoId, command: "", output: "" }),
+            onSettled: () => () => {},
         }),
+        activity: unstubbed<Services["activity"]>("activity", {}),
+        logger,
+        publish: () => {},
+    });
+    const fake = unstubbed<Pick<Services, "backup" | "ruleFirings" | "logger">>("services", {
+        backup,
         ruleFirings: unstubbed<Services["ruleFirings"]>("ruleFirings", {
             stamp: async (id) => {
                 fired.push(id);
             },
         }),
-        logger: unstubbed<Services["logger"]>("logger", { info: () => {}, warn: () => {} }),
+        logger,
     });
     return { fake, started, fired };
 };
@@ -91,13 +119,23 @@ test("with it, each committed repository whose branch tracks a remote is pushed,
     expect(fired).toEqual(["auto-push", "auto-push"]);
 });
 
-// Publishing a branch the remote does not have is the owner's call, made once with Back up.
+// Publishing a branch the remote does not have is the owner's call in a hands-on sandbox, made once with Back up.
 test("a repository whose branch tracks no remote branch is left alone", async () => {
     const local = await repo(false);
     const tracked = await repo(true);
-    const { fake, started } = services({ local, tracked });
-    await pushLanded(fake, [VERSION, PUSH], ["local", "tracked"]);
+    const unpublished = await repo(true);
+    await sh(unpublished, "checkout", "-q", "-b", "feature");
+    const { fake, started } = services({ local, tracked, unpublished });
+    await pushLanded(fake, [VERSION, PUSH], ["local", "tracked", "unpublished"]);
     expect(started.map((run) => run.repo)).toEqual(["tracked"]);
+});
+
+test("hands-off, the land publishes a branch with a remote but no upstream yet", async () => {
+    const unpublished = await repo(true);
+    await sh(unpublished, "checkout", "-q", "-b", "feature");
+    const { fake, started } = services({ unpublished }, "hands-off");
+    await pushLanded(fake, [VERSION, PUSH], ["unpublished"]);
+    expect(started).toEqual([{ repo: "unpublished", dir: unpublished, again: true }]);
 });
 
 test("a rule narrowed to one repository pushes that one alone, and a switched-off rule pushes none", async () => {
@@ -115,18 +153,7 @@ test("a rule narrowed to one repository pushes that one alone, and a switched-of
 test("a push that cannot start is the log's line, and the next repository still goes", async () => {
     const app = await repo(true);
     const site = await repo(true);
-    const { fake, started } = services({ app, site });
-    const failing = {
-        ...fake,
-        pushRuns: unstubbed<Services["pushRuns"]>("pushRuns", {
-            start: async (repoId, dir, options) => {
-                if (repoId === "app") {
-                    throw new Error("terminal gone");
-                }
-                started.push({ repo: repoId, dir, again: options.again });
-            },
-        }),
-    };
-    await pushLanded(failing, [VERSION, PUSH], ["app", "site"]);
+    const { fake, started } = services({ app, site }, "hands-on", "app");
+    await pushLanded(fake, [VERSION, PUSH], ["app", "site"]);
     expect(started.map((run) => run.repo)).toEqual(["site"]);
 });

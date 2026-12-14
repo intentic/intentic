@@ -129,6 +129,19 @@ describe("a hands-off sandbox", () => {
         expect((await store.get()).rules).toEqual([]);
     });
 
+    // Its backups need the remote's work in (git/remote/backup/backup-status.ts), so following the remote stands too.
+    test("reads following the remote as on whatever the file says, and a hands-on sandbox's switch as written", async () => {
+        const { store, path } = tempStore();
+        await mkdir(dirname(path), { recursive: true });
+        const written = JSON.stringify({ mode: "hands-off", followOrigin: false });
+        await writeFile(path, written);
+        expect((await store.get()).followOrigin).toBe(true);
+        expect(await readFile(path, "utf8")).toBe(written);
+
+        await store.set({ ...DEFAULTS, mode: "hands-on", followOrigin: false });
+        expect((await store.get()).followOrigin).toBe(false);
+    });
+
     // Switching back is not a reset: what stood is the owner's from then on.
     test("switched back to hands-on, keeps the rules that stood", async () => {
         const { store } = tempStore();

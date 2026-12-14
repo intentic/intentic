@@ -66,6 +66,8 @@ const PUSHED_READS: Readonly<Record<string, readonly ProcedureName[]>> = {
     "endpoint-tool-calls": [`endpoints.toolCalls`],
     extensions: [`extensions.list`],
     "git/changes": WORKING_REVIEW,
+    // Whether the work is backed up moved (the `backup` domain): the Save panel, the review banner and the attention list.
+    "git-backup": [`git.backup`],
     // A standing yes written by a card or taken back, outside any need's answer: only the Allowed list reads them.
     grants: [`needs.grants`],
     // Local model weights moving: a download's bytes and its end (the `local-models` domain).

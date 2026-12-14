@@ -130,6 +130,10 @@ const RUNTIME_DOMAINS = [
     // page following one waits on this frame instead of asking every half second (policy/command-run.ts `changed`).
     { domain: "git-runs", invalidates: [["git-runs"]] },
 
+    // Whether the work is backed up moved (git/remote/backup/backup-status.ts): a push started or settled, versions began waiting,
+    // a problem was met, handed to an agent or cleared. The Save panel, the attention list and `backup status` read it.
+    { domain: "backup", invalidates: [["git-backup"]] },
+
     // A rebuild or a checkout's swap waiting for the agents to go idle moved on (hosts/idle/): handed to the device, let
     // through, failed, withdrawn. /environment carries it; the agents it still waits on ride the roster's own frames.
     { domain: "environment", invalidates: [["environment"]] },

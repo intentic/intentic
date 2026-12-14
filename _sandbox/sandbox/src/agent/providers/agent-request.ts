@@ -164,6 +164,10 @@ export interface TurnPolicy {
     // The owner's guardrail posture as the turn was planned (docs/architecture/guardrails.md): the prompt says which is in
     // force and what a queued call means. Words only; every gate reads the guardrails itself.
     readonly posture?: GuardrailPosture;
+    // The sandbox runs hands-off (settings `mode`) as the turn was planned: its work lands, is saved as a version and is
+    // backed up by itself. The prompt says so in place of "commit only when asked", and the command gate refuses a
+    // `git push` from the conversation's own checkout (safety/shared-sandbox-refusals.ts). Absent is hands-on.
+    readonly handsOff?: boolean;
     // Whether the role may install a missing dependency itself, read by the install-steering and deps hooks.
     readonly dependencyInstallAllowed?: boolean;
     // What the settings-hook gate found (guard/hooks/hook-approvals.ts): `held` runs the turn with every hook off; otherwise

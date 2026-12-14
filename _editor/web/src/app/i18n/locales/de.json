@@ -363,6 +363,7 @@
         "agentScratchReport": {
             "byproduct": "ein Log, ein Dump oder eine Sicherung",
             "checkout": "ein eigenes Git-Repository, das kein Landen mitnehmen kann",
+            "secrets": "eine Umgebungsdatei mit Passwörtern und Schlüsseln",
             "delete": "Löschen",
             "hidden": "ein neuer versteckter Ordner",
             "hint": "Sie bleiben in der Kopie dieser Unterhaltung und verschwinden mit ihr. Nehmen Sie auf, was zur Arbeit gehört, und löschen Sie den Rest.",
@@ -7318,7 +7319,12 @@
             "backUpSavedNote": "Was jede gespeicherte Version committet hat, auf den verfolgten Remote-Branch pushen, mit dem pre-push-Hook des Repos. Erzwingt nie etwas und veröffentlicht keinen Branch, den der Remote noch nicht hat.",
             "n1Day": "1 Tag",
             "n1Week": "1 Woche",
-            "n3Days": "3 Tage"
+            "n3Days": "3 Tage",
+            "backupDestination": "Wohin Sicherungen gehen",
+            "destinationBranch": "Direkt auf den Branch",
+            "destinationPullRequest": "Als Pull-Request",
+            "destinationStraight": "Direkt ins Projekt",
+            "destinationReview": "Erst zur Prüfung"
         },
         "agentCommitAuthor": {
             "group": "Commit-Autor",
@@ -9880,7 +9886,9 @@
             "diskReaped": "{bytes} Build-Ausgabe aus {count} fertigen Checkout entfernt | {bytes} Build-Ausgabe aus {count} fertigen Checkouts entfernt",
             "diskUsing": "{category} belegt am meisten ({bytes})",
             "messagesUnread": "{count} ungelesener Nachrichtenverlauf | {count} ungelesene Nachrichtenverläufe",
-            "contactRequests": "{count} Sandbox möchte Kontakt werden | {count} Sandboxes möchten Kontakte werden"
+            "contactRequests": "{count} Sandbox möchte Kontakt werden | {count} Sandboxes möchten Kontakte werden",
+            "notBackedUp": "Nicht gesichert: {why}",
+            "notBackedUpIn": "{repo} nicht gesichert: {why}"
         },
         "sandboxBackupCard": {
             "detail": "Diese Sandbox läuft in der Cloud, und auf diesem Computer liegt keine Kopie ihrer Dateien. Desktop-Sync hält hier einen Ordner mit ihr im Gleichschritt, damit die Arbeit alles überlebt, was der Maschine zustößt.",
@@ -13094,7 +13102,7 @@
         "mode": {
             "finishedWork": {
                 "byItself": "Automatisch",
-                "note": "Diese Sandbox läuft automatisch: Sie übernimmt, speichert und sichert fertige Arbeit von selbst.",
+                "note": "Diese Sandbox läuft automatisch: Sie übernimmt, speichert und sichert fertige Arbeit von selbst, holt anderswo gemachte Änderungen herein und speichert deine eigenen Änderungen nach einem ruhigen Moment.",
                 "setMyself": "Selbst einstellen"
             },
             "handsOff": {
@@ -13116,7 +13124,9 @@
                 "land": "Fertige Arbeit wird von selbst übernommen.",
                 "push": "Gespeicherte Versionen werden gesichert, wo dieses Projekt ein Remote hat.",
                 "version": "Jede übernommene Arbeit wird als Version gespeichert.",
-                "words": "Alle, die hier keine eigenen Begriffe gewählt haben, sehen einfache Worte."
+                "words": "Alle, die hier keine eigenen Begriffe gewählt haben, sehen einfache Worte.",
+                "followOrigin": "Anderswo gemachte Änderungen werden übernommen, sobald sie ankommen.",
+                "ownEdits": "Deine eigenen Änderungen werden nach einem ruhigen Moment gespeichert."
             },
             "question": "Wer kümmert sich um den Code?"
         },
@@ -16106,7 +16116,9 @@
             "retriesWithHooks": "{verb} wiederholt mit Hooks",
             "scratchLeftOut": "Alles stagen und alles committen lassen {count} Pfad aus, der nach Arbeitsrest aussieht | Alles stagen und alles committen lassen {count} Pfade aus, die nach Arbeitsresten aussehen",
             "scratchLeftOutHint": "Sie werden aus Commits ausgeschlossen, weil sie wie generierter oder Abhängigkeitsinhalt aussehen. Stagen Sie einen über seine eigene Zeile, wenn er committet werden soll.",
+            "scratchLeftOutSecrets": "Umgebungsdateien wie .env enthalten Passwörter und Schlüssel und bleiben deshalb auf diesem Computer.",
             "scratchTag": "Arbeitsrest",
+            "secretsTag": "Geheimnisse",
             "repositoryTag": "Repository",
             "submoduleTag": "Submodul",
             "stopTracking": "Nicht mehr verfolgen",
@@ -16219,6 +16231,7 @@
             "oversized": "Larger than source code gets",
             "root": "A new dotfile at the top of the workspace",
             "bulk": "Too large to save with your changes",
+            "secrets": "Passwörter und Schlüssel, bleiben auf diesem Computer",
             "size": "{files} file · {size} | {files} files · {size}",
             "delete": "Delete",
             "deleteLabel": "Delete {path}",
@@ -16703,6 +16716,66 @@
         "workspaceViewNote": {
             "readOnly": "{name} bearbeiten",
             "backToShared": "Zurück zum geteilten"
+        },
+        "backup": {
+            "theRemote": "das Remote",
+            "thisBranch": "dieser Branch",
+            "fixTitle": "Sicherung in {repo} fehlgeschlagen",
+            "takeOutTitle": "Zugangsdaten aus {repo} entfernen",
+            "maker": {
+                "backedUpAll": "Alles gespeichert und gesichert",
+                "backedUp": "Gespeicherte Fassungen sind gesichert",
+                "waiting": "Wird gleich gesichert",
+                "sending": "Wird gesichert…",
+                "noRemote": "Noch nirgends gesichert",
+                "notPublished": "Noch nie gesichert",
+                "manual": "{count} Fassung noch nicht gesichert | {count} Fassungen noch nicht gesichert",
+                "remoteAhead": "Die Online-Kopie hat neuere Änderungen, daher wartet die Sicherung",
+                "remoteClash": "Anderswo gemachte Änderungen kollidieren mit deinen",
+                "hook": "Die eigene Prüfung dieses Projekts hat die Sicherung gestoppt",
+                "auth": "{host} hat die Anmeldung nicht akzeptiert",
+                "protected": "Dieses Projekt übernimmt Änderungen erst, nachdem jemand sie geprüft hat",
+                "sendForReview": "Zur Prüfung senden",
+                "inReview": "Wartet auf Prüfung",
+                "inReviewNumber": "Wartet auf Prüfung (#{number})",
+                "askForReview": "Um Prüfung bitten",
+                "tooLarge": "Eine Datei ist zu groß zum Sichern",
+                "tooLargeFile": "{path} ist zu groß zum Sichern",
+                "secret": "Zurückgehalten: Hier sieht etwas wie ein Passwort oder Schlüssel aus",
+                "unreachable": "Das Sicherungsziel war nicht erreichbar",
+                "other": "Die Sicherung hat nicht geklappt"
+            },
+            "developer": {
+                "backedUpAll": "Alles committet und gepusht",
+                "backedUp": "Alle Commits sind gepusht",
+                "waiting": "Wird gleich gepusht",
+                "sending": "Wird gepusht…",
+                "noRemote": "Kein Remote zum Pushen",
+                "notPublished": "Branch nicht veröffentlicht",
+                "manual": "{count} Commit nicht gepusht | {count} Commits nicht gepusht",
+                "remoteAhead": "Push abgelehnt: {upstream} hat Commits, die du nicht hast",
+                "remoteClash": "{upstream} und {branch} ändern dieselben Zeilen",
+                "hook": "Der pre-push-Hook hat den Push abgelehnt",
+                "auth": "{host} hat die Zugangsdaten abgelehnt",
+                "protected": "{branch} ist geschützt: Änderungen laufen über einen Pull-Request",
+                "tooLarge": "Eine Datei überschreitet das Größenlimit des Hosts",
+                "tooLargeFile": "{path} überschreitet das Größenlimit des Hosts",
+                "secret": "Push zurückgehalten: Die Geheimnisprüfung hat mögliche Zugangsdaten gefunden",
+                "unreachable": "{remote} war nicht erreichbar",
+                "other": "Push fehlgeschlagen"
+            },
+            "fixIt": "Beheben",
+            "fixingBy": "Wird behoben von {conversation}",
+            "reconnect": "{host} neu verbinden",
+            "sendAsPullRequest": "Als Pull-Request senden",
+            "notASecret": "Kein Geheimnis, sichern",
+            "takeItOut": "Entfernen",
+            "details": "Details",
+            "pullRequest": "Pull-Request #{number}",
+            "reviewBranch": "Pull-Request von {branch}",
+            "openPullRequest": "Pull-Request öffnen",
+            "bannerTitle": "Automatischer Push in {repo} gestoppt",
+            "setUp": "Sicherung einrichten"
         }
     },
     "gettingStarted": {

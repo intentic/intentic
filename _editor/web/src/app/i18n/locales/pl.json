@@ -363,6 +363,7 @@
         "agentScratchReport": {
             "byproduct": "log, zrzut albo kopia zapasowa",
             "checkout": "osobne repozytorium git, którego żadne scalenie nie przeniesie",
+            "secrets": "plik środowiskowy z hasłami i kluczami",
             "delete": "Usuń",
             "hidden": "nowy ukryty folder",
             "hint": "Zostają w kopii tej rozmowy i znikają razem z nią. Dołącz to, co należy do pracy, a resztę usuń.",
@@ -6595,7 +6596,12 @@
             "backUpSavedNote": "Wypychaj to, co zatwierdziła każda zapisana wersja, do śledzonej gałęzi zdalnej, z hookiem pre-push repozytorium. Nigdy nie wymusza i nie publikuje gałęzi, której zdalne repozytorium jeszcze nie ma.",
             "n1Day": "1 dzień",
             "n1Week": "1 tydzień",
-            "n3Days": "3 dni"
+            "n3Days": "3 dni",
+            "backupDestination": "Dokąd trafiają kopie",
+            "destinationBranch": "Prosto na gałąź",
+            "destinationPullRequest": "Jako pull request",
+            "destinationStraight": "Prosto do projektu",
+            "destinationReview": "Najpierw do przejrzenia"
         },
         "agentCommitAuthor": {
             "group": "Autor commitów",
@@ -9096,7 +9102,9 @@
             "diskReaped": "usunięto {bytes} wyników budowania z {count} zakończonego checkoutu | usunięto {bytes} wyników budowania z {count} zakończonych checkoutów",
             "diskUsing": "najwięcej zajmuje {category} ({bytes})",
             "messagesUnread": "{count} nieprzeczytany wątek wiadomości | {count} nieprzeczytane wątki wiadomości | {count} nieprzeczytanych wątków wiadomości",
-            "contactRequests": "{count} sandbox prosi o dodanie do kontaktów | {count} sandboxy proszą o dodanie do kontaktów | {count} sandboxów prosi o dodanie do kontaktów"
+            "contactRequests": "{count} sandbox prosi o dodanie do kontaktów | {count} sandboxy proszą o dodanie do kontaktów | {count} sandboxów prosi o dodanie do kontaktów",
+            "notBackedUp": "Brak kopii zapasowej: {why}",
+            "notBackedUpIn": "{repo} bez kopii zapasowej: {why}"
         },
         "sandboxBackupCard": {
             "detail": "Ten sandbox działa w chmurze, a na tym komputerze nie ma kopii jego plików. Synchronizacja z pulpitem utrzymuje tutejszy folder w zgodzie z nim, więc praca przetrwa wszystko, co stanie się z maszyną.",
@@ -12371,7 +12379,7 @@
         "mode": {
             "finishedWork": {
                 "byItself": "Automatycznie",
-                "note": "Ten sandbox działa automatycznie: sam scala, zapisuje i wysyła gotową pracę.",
+                "note": "Ten sandbox działa automatycznie: sam scala, zapisuje i wysyła gotową pracę, wciąga zmiany zrobione gdzie indziej i zapisuje twoje własne zmiany po chwili spokoju.",
                 "setMyself": "Ustaw samodzielnie"
             },
             "handsOff": {
@@ -12393,7 +12401,9 @@
                 "land": "Gotowa praca trafia do projektu sama.",
                 "push": "Zapisane wersje są wysyłane wszędzie tam, gdzie ten projekt ma zdalne repozytorium.",
                 "version": "Każda przyjęta praca jest zapisywana jako wersja.",
-                "words": "Każdy, kto nie wybrał tu własnych słów, zobaczy proste."
+                "words": "Każdy, kto nie wybrał tu własnych słów, zobaczy proste.",
+                "followOrigin": "Zmiany zrobione gdzie indziej są wciągane na bieżąco.",
+                "ownEdits": "Twoje własne zmiany są zapisywane po chwili spokoju."
             },
             "question": "Kto zajmuje się kodem?"
         },
@@ -15365,7 +15375,9 @@
             "retriesWithHooks": "{verb} ponawia z hookami",
             "scratchLeftOut": "Dodanie wszystkiego i commit wszystkiego pomijają {count} ścieżkę, która wygląda na roboczą | Dodanie wszystkiego i commit wszystkiego pomijają {count} ścieżki, które wyglądają na robocze | Dodanie wszystkiego i commit wszystkiego pomijają {count} ścieżek, które wyglądają na robocze",
             "scratchLeftOutHint": "Są wyłączone z commitów, ponieważ wyglądają na wygenerowaną zawartość lub zależności. Dodaj do indeksu z własnego wiersza, jeśli powinny zostać zacommitowane.",
+            "scratchLeftOutSecrets": "Pliki środowiskowe, takie jak .env, zawierają hasła i klucze, więc zostają na tym komputerze.",
             "scratchTag": "roboczy",
+            "secretsTag": "sekrety",
             "repositoryTag": "repozytorium",
             "submoduleTag": "submoduł",
             "stopTracking": "Przestań śledzić",
@@ -15478,6 +15490,7 @@
             "oversized": "Larger than source code gets",
             "root": "A new dotfile at the top of the workspace",
             "bulk": "Too large to save with your changes",
+            "secrets": "Hasła i klucze, zostają na tym komputerze",
             "size": "{files} file · {size} | {files} files · {size}",
             "delete": "Delete",
             "deleteLabel": "Delete {path}",
@@ -15980,6 +15993,66 @@
         "workspaceViewNote": {
             "readOnly": "Edytujesz {name}",
             "backToShared": "Wróć do wspólnej"
+        },
+        "backup": {
+            "theRemote": "zdalne repozytorium",
+            "thisBranch": "ta gałąź",
+            "fixTitle": "Kopia zapasowa nie powiodła się w {repo}",
+            "takeOutTitle": "Usuń dane logowania z {repo}",
+            "maker": {
+                "backedUpAll": "Wszystko zapisane i ma kopię zapasową",
+                "backedUp": "Zapisane wersje mają kopię zapasową",
+                "waiting": "Kopia za chwilę",
+                "sending": "Tworzenie kopii zapasowej…",
+                "noRemote": "Jeszcze nigdzie bez kopii zapasowej",
+                "notPublished": "Jeszcze nigdy bez kopii zapasowej",
+                "manual": "{count} wersja jeszcze bez kopii zapasowej | {count} wersje jeszcze bez kopii zapasowej | {count} wersji jeszcze bez kopii zapasowej",
+                "remoteAhead": "Kopia online ma nowsze zmiany, więc kopia zapasowa musi poczekać",
+                "remoteClash": "Zmiany zrobione gdzie indziej kolidują z twoimi",
+                "hook": "Własne sprawdzenie tego projektu zatrzymało kopię zapasową",
+                "auth": "{host} nie przyjął logowania",
+                "protected": "Ten projekt przyjmuje zmiany dopiero po tym, jak ktoś je przejrzy",
+                "sendForReview": "Wyślij do przejrzenia",
+                "inReview": "Czeka na przejrzenie",
+                "inReviewNumber": "Czeka na przejrzenie (#{number})",
+                "askForReview": "Poproś o przejrzenie",
+                "tooLarge": "Plik jest za duży na kopię zapasową",
+                "tooLargeFile": "{path} jest za duży na kopię zapasową",
+                "secret": "Wstrzymane: coś tu wygląda na hasło lub klucz",
+                "unreachable": "Nie udało się połączyć z miejscem kopii zapasowych",
+                "other": "Kopia zapasowa się nie udała"
+            },
+            "developer": {
+                "backedUpAll": "Wszystko zacommitowane i wypchnięte",
+                "backedUp": "Wszystkie commity są wypchnięte",
+                "waiting": "Push za chwilę",
+                "sending": "Wypychanie…",
+                "noRemote": "Brak zdalnego repozytorium do wypchnięcia",
+                "notPublished": "Gałąź nieopublikowana",
+                "manual": "{count} commit niewypchnięty | {count} commity niewypchnięte | {count} commitów niewypchniętych",
+                "remoteAhead": "Push odrzucony: {upstream} ma commity, których nie masz",
+                "remoteClash": "{upstream} i {branch} zmieniają te same linie",
+                "hook": "Hook pre-push odrzucił push",
+                "auth": "{host} odrzucił dane logowania",
+                "protected": "{branch} jest chroniona: zmiany idą przez pull request",
+                "tooLarge": "Plik przekracza limit rozmiaru hosta",
+                "tooLargeFile": "{path} przekracza limit rozmiaru hosta",
+                "secret": "Push wstrzymany: sprawdzenie sekretów znalazło coś, co wygląda na dane logowania",
+                "unreachable": "Nie udało się połączyć z {remote}",
+                "other": "Push nie powiódł się"
+            },
+            "fixIt": "Napraw",
+            "fixingBy": "Naprawia: {conversation}",
+            "reconnect": "Połącz ponownie {host}",
+            "sendAsPullRequest": "Wyślij jako pull request",
+            "notASecret": "To nie sekret, zrób kopię",
+            "takeItOut": "Usuń to",
+            "details": "Szczegóły",
+            "pullRequest": "Pull request #{number}",
+            "reviewBranch": "Pull request z {branch}",
+            "openPullRequest": "Otwórz pull request",
+            "bannerTitle": "Automatyczny push zatrzymany w {repo}",
+            "setUp": "Skonfiguruj kopię zapasową"
         }
     },
     "needs": {

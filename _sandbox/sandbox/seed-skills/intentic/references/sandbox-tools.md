@@ -2,7 +2,8 @@
 
 What a turn holds besides its shell when the sandbox mounts them: two browsers, a way to drive an app built on
 Chromium like a page, a desktop of its own, a way to hand a stuck prompt to the owner, and the owner's own computers,
-browser, sound and cameras where their cards lend them. The owner's phones are said in the turn's prompt whenever they
+browser, sound and cameras where their cards lend them; and in every shell, `backup` for whether the work is on its
+remote. The owner's phones are said in the turn's prompt whenever they
 are connected, not here. Tools are named as the
 Claude Code loop lists them (`mcp__<server>__<tool>`); another loop lists the same tools under its own prefix. Where
 a turn's connected tools wait behind `ToolSearch`, each section names the query that loads them.
@@ -142,3 +143,23 @@ unasked, only for what the person asked for, set back any control you changed, a
 that is done. A camera that is not granted, or a session that stopped as `revoked`, is the owner's decision: ask for
 the switch with `capabilities request <device> --set seeCamera=on --why "…"`, and never route around it through another
 camera, a program or a screenshot.
+
+## Whether the work is backed up: `backup`
+
+`backup` answers, for every repository of the main tree, whether what is saved is on its remote, from any shell:
+
+- `backup status` (or bare `backup`): one line a repository, backed up (and when it last went), versions waiting a
+  moment to go, going now, no remote, or not backed up with the problem's kind in plain words. Under a problem: the
+  words of whoever refused, the account to reconnect, the files or what looks like a secret, the conversation the
+  sandbox handed it to (`agents show <id>`), and a pull request's link where versions go through one. `--json` prints
+  the daemon's answer whole.
+- `backup now [--repo <repo>]` saves what is unsaved in the main tree and starts sending every repository, or the one
+  named, without the quiet moment the sandbox would wait for; it answers at once. `--wait` follows it until nothing is
+  waiting or going, at most 10 minutes, and prints the verdict: exit 0 when everything named is backed up or nothing
+  more can go, 1 on a problem, 3 when still going at the deadline; 2 is an error, said on stdout.
+
+In a hands-off sandbox this is the whole of an agent's part in backing up: never `git push` from your own checkout,
+which is refused there; say the work goes as your turn ends. A conversation the sandbox handed a backup problem to
+works in the shared workspace and sends with `backup now --repo <repo> --wait`, which passes the same checks every
+backup does. Letting go of what the secret check held is a person's call, in the Changes view, and no command here
+makes it (`land-save-rebuild.md`, "Hands-off").

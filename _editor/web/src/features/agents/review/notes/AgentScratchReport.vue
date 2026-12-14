@@ -29,6 +29,7 @@ const REASONS: Readonly<Record<ScratchReason, () => string>> = {
     oversized: () => t(`agents.agentScratchReport.oversized`),
     root: () => t(`agents.agentScratchReport.root`),
     bulk: () => t(`agents.agentScratchReport.bulk`),
+    secrets: () => t(`agents.agentScratchReport.secrets`),
 };
 
 // Undefined for a checkout of its own, which the daemon does not walk.

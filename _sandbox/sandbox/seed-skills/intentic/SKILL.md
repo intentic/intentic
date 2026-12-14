@@ -24,6 +24,10 @@ What the daemon does around you:
   applied to the owner's main tree as UNCOMMITTED changes, so their own commit is the review boundary. That is
   why you commit only when asked. A patch that will not apply refuses the whole land and raises a conflict card
   naming the paths. Scratch-shaped untracked files never ride a land (`references/land-save-rebuild.md`).
+  A **hands-off** sandbox (settings `mode`, "Intentic handles the code") ships by itself instead: a clean turn's work
+  is accepted, saved as a version and backed up to its remote with no press, so there you never commit or push, even
+  when asked to, and a `git push` from your own checkout is refused. `backup status` says whether everything is on the
+  remote (`references/land-save-rebuild.md`, "Hands-off").
 - **Nothing holds your work back.** No check holds a land, a commit or a push; CI checks what the owner pushes. Run
   the checks you judge worth running, scoped to what you changed (the test files that cover it, its package's
   typecheck), never the whole repository (`pnpm test`, `pnpm typecheck`, `pnpm verify`, an unfiltered `turbo run`):
@@ -116,6 +120,7 @@ with no restart (`references/instructions-and-settings.md`).
 | a rule or preference kept for every later conversation ("from now on…", "remember…") | `instructions propose --text "…" --why "…"` (`--file <repo>` for one repository's `AGENTS.md`): a card shows the exact change and their approval writes it (under Comfort the guardrails approve it at once); never edit an `AGENTS.md` yourself to add one |
 | agents that stop asking for go-aheads (for the night, for one conversation, for the sandbox) | the guardrails' `agents.questions` (Comfort proceeds, Secure asks), or the conversation's own menu row; subagents follow the conversation that started them (`references/instructions-and-settings.md`) |
 | what waits for a person here, why a call came back queued, or no more cards (a command, a computer, where a secret goes, a proposal, an extension) | the owner's guardrails: one posture, Comfort (nothing waits for a person) or Secure, with an answer per use case and per item, set on Sandbox ▸ Guardrails by the owner alone. `guardrails` prints what each answers now and why. A queued call did not run and waits for the owner as a need: carry on or end the turn, never route around it, and when their yes wakes the conversation make exactly the same call again. Point the owner there, never around a card (`references/instructions-and-settings.md`) |
+| whether the work is on its remote, or a person asking to push, publish or back up | `backup status` (each repository: backed up, waiting a moment, going, or the problem in plain words and the conversation fixing it); `backup now [--repo <r>] [--wait]` sends what is saved without waiting for the quiet moment. In a hands-off sandbox never `git push` yourself: it backs up as your turn ends (`references/land-save-rebuild.md`) |
 | Land, Accept, Save changes, Back up, Approve, Rebuild explained, and in which order | `references/land-save-rebuild.md` |
 | what a view, panel, card or button of the editor does, or where a setting is | `references/editor.md` |
 | "needs an update" in place of the sandbox, an editor error naming a part of the app or a field ("too old for this part of the app", "doesn't provide", "didn't keep", "answered in a shape"), a blank panel, a setting that snaps back | the sandbox is likely older than the app: check the daemon's version before blaming the browser (`references/sandbox-behind-app.md`) |
@@ -162,7 +167,8 @@ connected computer's `inspect_sandbox`, a conversation's debug bundle) instead o
 
 ## Hard invariants
 
-- The owner lands and commits; you commit only when asked.
+- The owner lands and commits; you commit only when asked. In a hands-off sandbox the sandbox lands, saves and
+  backs up by itself, and you never commit or push unless it handed you a backup problem to fix.
 - A secret is a reference, never a value: not in a file, not in chat, not in a log.
 - A refused credential is somebody's decision, not an obstacle to route around: carry on without it and say
   plainly what you left undone.

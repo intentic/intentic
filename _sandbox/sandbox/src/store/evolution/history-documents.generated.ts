@@ -17,6 +17,7 @@ export const HISTORY_DOCUMENT_FILES: readonly StateFile[] = [
     { path: "automation-listener-inbox.json", portability: "carry" },
     { path: "automation-webhook-deliveries.json", portability: "carry" },
     { path: "automation-workspace-inbox.json", portability: "carry" },
+    { path: "backup-handovers.json", portability: "carry" },
     { path: "boot-failure.json", portability: "derived" },
     { path: "boot-history.json", portability: "derived" },
     { path: "burn-rates.json", portability: "carry" },

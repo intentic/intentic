@@ -65,6 +65,7 @@ import { type ActionFailure, COMMIT_SCOPE, type PressFace, useChanges } from "..
 import { operationFix, unreadableFix } from "../../../models/changes/gitFixes";
 import FixWithAgent from "../../../parts/fleet/FixWithAgent.vue";
 import GitFailureNotice from "./GitFailureNotice.vue";
+import BackupProblemNotices from "./backup/BackupProblemNotices.vue";
 import { usePushFlow } from "../../../models/changes/usePushFlow";
 import { useRepos } from "../../../models/workspace/tree/useRepos";
 import type { DiffPayload } from "@intentic/extension-api";
@@ -1289,6 +1290,8 @@ const strayFailures = computed<readonly ({ readonly repo: string } & ActionFailu
             :dismiss-label="t(`workspace.reviewPanel.dismissError`, { repo: failure.repo })"
             @dismiss="changes.dismissFailure(failure.repo)"
         />
+        <!-- A problem an automatic push met, standing while the daemon says it, with the one press it asks for. -->
+        <BackupProblemNotices :pressed="changes.failures.value" class="mx-2 mt-2" />
 
         <!-- Whose work is in the tree, one line, only when an agent landed something. Each chip stages that work and
              narrows the list to it (toggleOrigin), so it heads the list it narrows: choosing what to commit happens in

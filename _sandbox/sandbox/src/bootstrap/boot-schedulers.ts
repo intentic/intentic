@@ -53,10 +53,13 @@ import { dispatchListenerMessage } from "../automations/listeners.js";
 import { startPoolSignalsFor } from "../agent/providers/accounts/pool-signals.js";
 import { createCiPoller } from "../ci/poller.js";
 import { onCiMappingChange } from "../ci/mapping-changes.js";
+import { backupDestinationWiring } from "./backup-wiring.js";
 import { oneMoreAfter } from "../seams/gates/while-holds.js";
 import { createOriginFollow, type OriginFollowDeps } from "../git/remote/follow-origin.js";
 import { onReposOrRemotesMoved } from "../git/remote/remote-moves.js";
 import { onSettingsFileChange } from "../settings/settings-store.js";
+import { versionMainTree } from "../conversations/land/version-landed.js";
+import { type BackupHandover, startBackupHandover } from "../conversations/land/settle/backup-handover.js";
 import { autoKeepWarm, stopKeepWarm } from "../agent/run/turn/cache-keepwarm.js";
 import { clearDriftCache } from "../environment/drift.js";
 import { followLiveEnvironment } from "../environment/live/live-environment.js";
@@ -112,6 +115,29 @@ const childReportDeps = (services: BootPhase["services"], logger: BootPhase["log
     worker: (childId) => isWorker(services.conversations, childId),
 });
 
+// Each workspace repo keeps up with the remote branch it tracks, so another writer's push reaches main within minutes
+// rather than at the owner's next pull (`followOrigin` off, nothing is fetched), and whatever is saved and not yet on its
+// remote goes there (git/remote/backup/backup-status.ts): hands-off once a repository is quiet and at boot once warmed up,
+// hands-on only at the back-up rule's moment. The backup engine stops with the git slice. While hands-off, a problem an
+// agent can settle is handed to one, once (conversations/land/settle/backup-handover.ts).
+const startRemoteKeeping = ({ role, services, logger, shutdown }: Pick<BootPhase, "role" | "services" | "logger" | "shutdown">): void => {
+    const handover = role.container ? startBackupHandover(services) : undefined;
+    if (handover !== undefined) {
+        shutdown.push(handover.stop);
+    }
+    const originFollow = createOriginFollow(originFollowDeps(services, logger, handover));
+    shutdown.push(originFollow.stop);
+    if (role.container) {
+        inBackground("follow-origin", () => originFollow.start());
+        // Back up now saves the main tree first, as an isolated turn's start does (version-landed.ts).
+        services.backup.start({
+            save: (repos) => versionMainTree(services, repos),
+            settingsChanges: (listener) => onSettingsFileChange(services.sandboxSettings, listener),
+            ...backupDestinationWiring(services, logger),
+        });
+    }
+};
+
 // A wake disarmed before it fired: the land its conversation's last close skipped for it runs now, if still due.
 const landWhenWakeGoes =
     (services: BootPhase["services"]) =>
@@ -120,7 +146,7 @@ const landWhenWakeGoes =
 
 // What following the remote reads off the daemon (git/remote/follow-origin.ts): the switch, and whether a turn is
 // working in the main tree, whose files must not move under it.
-const originFollowDeps = (services: BootPhase["services"], logger: BootPhase["logger"]): OriginFollowDeps => ({
+const originFollowDeps = (services: BootPhase["services"], logger: BootPhase["logger"], handover: BackupHandover | undefined): OriginFollowDeps => ({
     workspace: services.workspace,
     enabled: async () => (await services.sandboxSettings.get()).followOrigin,
     mainTreeBusy: () =>
@@ -129,6 +155,10 @@ const originFollowDeps = (services: BootPhase["services"], logger: BootPhase["lo
     history: services.history,
     logger,
     gitEnv: services.daemonGitEnv,
+    onRound: (results) => {
+        services.backup.followed(results);
+        handover?.followed(results);
+    },
     // What can change whether there is anything to follow: a repo or a remote, and the setting.
     changes: (listener) => {
         const stops = [onReposOrRemotesMoved(listener), onSettingsFileChange(services.sandboxSettings, listener)];
@@ -460,15 +490,8 @@ export const startBootSchedulers = ({ role, services, logger, shutdown }: BootPh
 
     startCi({ role, services, shutdown });
 
-    // Each workspace repo keeps up with the remote branch it tracks, so another writer's push reaches main within
-    // minutes rather than at the owner's next pull; `followOrigin` off, nothing is fetched.
-    const originFollow = createOriginFollow(originFollowDeps(services, logger));
-    shutdown.push(originFollow.stop);
-
     startEnvironmentWatches({ role, services, shutdown });
-    if (role.container) {
-        inBackground("follow-origin", () => originFollow.start());
-    }
+    startRemoteKeeping({ role, services, logger, shutdown });
 
     shutdown.push(inBackground("runtime-health", () => startRuntimeHealth(services)));
     // Idle backstop: headroom is otherwise re-read only on a turn, refusal or screen.

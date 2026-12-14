@@ -10,6 +10,7 @@ import { abort, checkout, createBranch, createBranchAt, createTag, deleteBranch,
 import { cherryPick, drop, merge, rebase, reset, revert, undo } from "./gitRewrite";
 import type { Doors } from "../doors";
 import { branchLandings } from "./branchLandings";
+import { backupNow, backupStatus } from "./backup";
 
 // Every repo's git, simulated for the page load over one commit graph per repo (daemon/gitGraph.ts): the index moves and
 // commits of the Changes panel, the log, branches, tags, stash and undo of the history view, and fetch, pull and push
@@ -74,4 +75,11 @@ export const gitDoors = {
     // Where each repo lives online, matched against the registry for the publish path picker.
     remoteRepos: () => ({ repos: [...REMOTE_REPOS] }),
     publishFile: ({ repo, path, content, message }) => publishFile(repo, path, content, message),
+    // Whether the work is backed up, acted out per tab by `?backup=` (backup.ts).
+    backup: () => backupStatus(),
+    backupNow: () => backupNow(),
+    backupAllow: () => {
+        backupNow();
+        return { ok: true } as const;
+    },
 } satisfies Doors<`git`>;

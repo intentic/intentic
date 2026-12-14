@@ -100,6 +100,18 @@ const SEARCH_GUIDANCE =
 
 const LANDING = "The owner lands uncommitted work; commit only when asked.";
 
+// The same entry where the sandbox runs hands-off (settings `mode`, facts.handsOff): its people do not know what a commit
+// or a push is, and the sandbox lands, versions and backs up finished work itself (sandbox-contract sandbox-mode.ts). A
+// push from a conversation's own branch would put work on the remote before it is accepted, so the command gate and the
+// git shim refuse one there (safety/shared-sandbox-refusals.ts, bin/guard-shims/git); a main-tree turn the sandbox
+// handed a backup problem to (git/remote/backup-status.ts) is the one that works on the remote itself. Kept whole in the
+// lean form, like LANDING: it is a boundary.
+const HANDS_OFF_LANDING =
+    "This sandbox runs hands-off: when your turn ends cleanly, your work is accepted, saved as a version and backed up to " +
+    "its remote by itself. Never commit or push yourself, even when asked to push, publish or save: say it happens as " +
+    "your turn ends. Only a turn handed a backup problem to fix works on the remote itself. `backup status` says whether " +
+    "everything is backed up and what stopped it; `backup now` sends what is saved without waiting for the quiet moment.";
+
 // What a turn may leave in a repository. Claude Code's own preset says it ("NEVER proactively create documentation
 // files"), so it was never said here, and every other loop went without it: in the three weeks to 2026-10-26, 11 of 112
 // landed Codex conversations added reports nobody asked for (a sandbox-performance report in docs/ beside a 2,097-line
@@ -384,7 +396,7 @@ const ENTRIES: readonly GuidanceEntry[] = [
             "anyone with the link. Put something there only when the user asked to share it, never secrets, credentials, " +
             "logs or customer data, and say the link is public when you give it. A `public/` INSIDE a repo is ordinary project content.",
     },
-    { id: "landing", text: LANDING },
+    { id: "landing", text: ({ handsOff }) => (handsOff === true ? HANDS_OFF_LANDING : LANDING) },
     { id: "deliverables", text: DELIVERABLES },
     { id: "underfoot", text: UNDERFOOT },
     {

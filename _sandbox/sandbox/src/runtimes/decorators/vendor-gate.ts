@@ -32,6 +32,7 @@ export const vendorTurnGate = (
         ...opt("conversationId", spec.conversationId),
         cwd: spec.cwd,
         ...opt("ownCheckout", spec.ownCheckout),
+        ...opt("handsOff", policy.handsOff),
         signal: AbortSignal.any([signal, ended.signal]),
         cards: hooks.cards,
     });

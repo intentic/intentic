@@ -1,0 +1,242 @@
+#!/usr/bin/env node
+// The in-sandbox backup command: whether the work is on its remote, per repository of the main tree, and the press that
+// sends it now (sandbox-contract schemas/git/backup.ts, the daemon's git/remote/backup-status.ts). A hands-off sandbox
+// saves and backs up finished work by itself and refuses an agent's own `git push` from its checkout (bin/guard-shims/git,
+// safety/shared-sandbox-refusals.ts), so this is how an agent answers "is it backed up?" and "push it now" instead.
+//
+// Over loopback with the per-boot agent token (needs-cli.mjs), which reaches the status and the press and nothing else
+// of the backup: "that is not a secret" (POST /git/{repo}/backup/allow) is a person's call alone, made in the editor.
+
+import { call, die, parseArgs, refusalOf } from "./needs-cli.mjs";
+
+const COMMAND = "backup";
+
+const USAGE = `backup — whether this sandbox's work is on its remote, and the press that sends it now
+
+  backup status [--json]               every repository of the main tree: backed up, waiting a moment to go, going now,
+                                       or what stopped it, in plain words (the kind of problem, who refused and why, the
+                                       conversation fixing it), and a pull request's link where versions go through one
+  backup now [--repo <repo>] [--wait] [--json]
+                                       save what is unsaved in the main tree and send every repository, or the one named,
+                                       without waiting for the quiet moment. --wait follows it until nothing is waiting
+                                       or going (at most 10 minutes) and prints how it ended
+
+A hands-off sandbox saves and backs up finished work by itself as a turn ends: never push it yourself. A problem the
+sandbox can hand to an agent is handed over once by itself; one only a person can settle (an account to reconnect,
+something the secret check held) is theirs, in the editor's Changes view.
+Exit 0: answered (with --wait: everything named is backed up). Exit 1 (--wait): a repository has a problem.
+Exit 2: an error, on stdout. Exit 3 (--wait): still going after 10 minutes.`;
+
+const PROBLEM = {
+    "remote-ahead": "the remote has versions this sandbox has not, and they could not be brought in by themselves",
+    "remote-clash": "the remote's versions and the ones saved here change the same lines",
+    hook: "the repository's own pre-push check refused what would be sent",
+    auth: "the remote did not accept the account, or none reached it: somebody has to connect or reconnect it",
+    protected: "the branch takes changes only through a pull request",
+    "too-large": "a file in what would be sent is over the host's size limit",
+    secret: "what would be sent looks like it holds a password, token or key, so it was held here and never sent",
+    unreachable: "the remote could not be reached at all",
+    other: "git refused it",
+};
+
+const plural = (count, one, many = `${one}s`) => `${count} ${count === 1 ? one : many}`;
+
+// How long ago, in the words a person reads: what the status carries is ms epochs.
+const ago = (at) => {
+    const minutes = Math.floor((Date.now() - at) / 60_000);
+    if (minutes < 1) {
+        return "just now";
+    }
+    if (minutes < 60) {
+        return `${minutes} min ago`;
+    }
+    const hours = Math.floor(minutes / 60);
+    return hours < 48 ? `${hours} h ago` : `${Math.floor(hours / 24)} days ago`;
+};
+
+// One line for where a repository stands.
+const stateLine = (repo) => {
+    const versions = plural(repo.ahead, "version");
+    switch (repo.state) {
+        case "backed-up":
+            return repo.lastBackedUpAt === undefined ? "backed up" : `backed up, last sent ${ago(repo.lastBackedUpAt)}`;
+        case "waiting":
+            return `${versions} waiting a moment to go`;
+        case "sending":
+            return `sending ${versions} now`;
+        case "problem":
+            return `not backed up (${repo.problem?.kind ?? "problem"}): ${PROBLEM[repo.problem?.kind] ?? "it did not go"}`;
+        case "no-remote":
+            return "no remote to back up to: one has to be connected first";
+        case "not-published":
+            return `never sent to the remote, and this sandbox does not publish branches by itself (${versions} here)`;
+        case "manual":
+            return `${versions} waiting for \`backup now\`: this sandbox does not back up by itself`;
+        default:
+            return repo.state;
+    }
+};
+
+// The heading: the repository, and where its versions go.
+const heading = (repo) => {
+    const branch = repo.branch ?? "detached HEAD";
+    if (repo.upstream === undefined) {
+        return `${repo.repo} (${branch})`;
+    }
+    return repo.destination === "pull-request" ? `${repo.repo} (${branch} → a pull request into ${repo.upstream})` : `${repo.repo} (${branch} → ${repo.upstream})`;
+};
+
+// The detail under a repository's line: the problem's own words, who is on it, and the pull request.
+const details = (repo) => {
+    const lines = [];
+    const problem = repo.problem;
+    if (problem !== undefined) {
+        lines.push(`why: ${problem.reason}`);
+        if (problem.kind === "auth" && problem.host !== undefined) {
+            lines.push(`account to reconnect: ${problem.host}`);
+        }
+        if (Array.isArray(problem.paths) && problem.paths.length > 0) {
+            lines.push(`files: ${problem.paths.join(", ")}`);
+        }
+        for (const finding of problem.findings ?? []) {
+            const where = finding.line === undefined ? finding.path : `${finding.path}:${finding.line}`;
+            lines.push(`looks like a secret: ${where} (${finding.rule}${finding.commit === undefined ? "" : `, in ${finding.commit}`})`);
+        }
+        if (problem.fixing !== undefined) {
+            lines.push(`being fixed by conversation ${problem.fixing.conversation} (handed over ${ago(problem.fixing.at)}): \`agents show ${problem.fixing.conversation}\``);
+        } else if (problem.handedOver === true) {
+            lines.push("already handed to an agent once: it waits for a person now");
+        }
+        lines.push(`since ${ago(problem.since)}${problem.at === problem.since ? "" : `, last met ${ago(problem.at)}`}`);
+    }
+    if (repo.behind > 0) {
+        lines.push(`${plural(repo.behind, "version")} on the remote not here yet`);
+    }
+    const pr = repo.pullRequest;
+    if (pr !== undefined) {
+        const number = pr.number === undefined ? "" : ` #${pr.number}`;
+        lines.push(pr.opened ? `pull request${number}: ${pr.url} (${pr.branch} into ${pr.base})` : `pull request not opened yet: ${pr.url} opens one (${pr.branch} into ${pr.base})`);
+    }
+    return lines;
+};
+
+const statusText = (status) => {
+    const repos = Array.isArray(status?.repos) ? status.repos : undefined;
+    if (repos === undefined) {
+        return die(COMMAND, "unreadable answer from the daemon: expected each repository's backup state");
+    }
+    const lines = [
+        status.automatic === true
+            ? "This sandbox backs up by itself: saved versions go to the remote a moment after they are saved."
+            : "This sandbox does not back up by itself: `backup now` sends what is saved.",
+    ];
+    if (repos.length === 0) {
+        lines.push("", "No repository in the main tree.");
+    }
+    for (const repo of repos) {
+        lines.push("", `${heading(repo)}: ${stateLine(repo)}`, ...details(repo).map((line) => `    ${line}`));
+    }
+    return lines.join("\n");
+};
+
+const read = async () => {
+    const { status, text } = await call(COMMAND, "GET", "/git/backup");
+    if (status !== 200) {
+        return die(COMMAND, refusalOf(text));
+    }
+    return { text, parsed: JSON.parse(text) };
+};
+
+const showStatus = async (args) => {
+    const { flags, rest } = parseArgs(COMMAND, args, { switches: ["json"] });
+    if (rest.length > 0) {
+        return die(COMMAND, `backup status takes no arguments, and "${rest[0]}" is one\n\n${USAGE}`);
+    }
+    const { text, parsed } = await read();
+    process.stdout.write(flags.json === true ? `${text}\n` : `${statusText(parsed)}\n`);
+};
+
+// How long --wait follows the push, and how often it asks; both overridable only so a suite need not wait them out.
+const DEADLINE_MS = Number(process.env.INTENTIC_BACKUP_WAIT_MS ?? 10 * 60_000);
+const POLL_MS = Number(process.env.INTENTIC_BACKUP_POLL_MS ?? 2_000);
+const GOING = new Set(["waiting", "sending"]);
+
+const pause = (ms) => new Promise((resolve) => setTimeout(resolve, ms));
+
+// The repositories --wait answers for: the one named, else every one.
+const named = (status, repo) => (Array.isArray(status?.repos) ? status.repos : []).filter((each) => repo === undefined || each.repo === repo);
+
+const verdictOf = (repos) => {
+    const problems = repos.filter((repo) => repo.state === "problem");
+    if (problems.length > 0) {
+        return { code: 1, line: `Not backed up: ${problems.map((repo) => `${repo.repo} (${repo.problem?.kind ?? "problem"})`).join(", ")}.` };
+    }
+    const going = repos.filter((repo) => GOING.has(repo.state));
+    if (going.length > 0) {
+        const deadline = DEADLINE_MS >= 60_000 ? plural(Math.round(DEADLINE_MS / 60_000), "minute") : plural(Math.max(1, Math.ceil(DEADLINE_MS / 1000)), "second");
+        return { code: 3, line: `Still going after ${deadline}: ${going.map((repo) => repo.repo).join(", ")}. \`backup status\` says how it ends.` };
+    }
+    const elsewhere = repos.filter((repo) => repo.state !== "backed-up");
+    if (elsewhere.length > 0) {
+        return { code: 0, line: `Nothing more to send now; not on the remote: ${elsewhere.map((repo) => `${repo.repo} (${repo.state})`).join(", ")}.` };
+    }
+    return { code: 0, line: "Everything is backed up." };
+};
+
+const now = async (args) => {
+    const { flags, rest } = parseArgs(COMMAND, args, { values: ["repo"], switches: ["wait", "json"] });
+    if (rest.length > 0) {
+        return die(COMMAND, `backup now takes --repo <repo> and --wait, and "${rest[0]}" is neither\n\n${USAGE}`);
+    }
+    if (flags.repo !== undefined && flags.repo.trim() === "") {
+        return die(COMMAND, "--repo needs a repository's name");
+    }
+    const body = flags.repo === undefined ? {} : { repo: flags.repo };
+    const { status, text } = await call(COMMAND, "POST", "/git/backup", JSON.stringify(body));
+    if (status < 200 || status >= 300) {
+        return die(COMMAND, refusalOf(text));
+    }
+    let latest = JSON.parse(text);
+    if (flags.repo !== undefined && named(latest, flags.repo).length === 0) {
+        return die(COMMAND, `no repository "${flags.repo}" in the main tree: \`backup status\` names each one`);
+    }
+    if (flags.wait !== true) {
+        process.stdout.write(`${flags.json === true ? text : statusText(latest)}\n`);
+        if (flags.json !== true) {
+            process.stdout.write("\nStarted: `backup status` says how it ends, or run this with --wait.\n");
+        }
+        return;
+    }
+    const until = Date.now() + DEADLINE_MS;
+    let raw = text;
+    while (named(latest, flags.repo).some((repo) => GOING.has(repo.state)) && Date.now() < until) {
+        await pause(Math.min(POLL_MS, Math.max(0, until - Date.now())));
+        ({ text: raw, parsed: latest } = await read());
+    }
+    const verdict = verdictOf(named(latest, flags.repo));
+    process.stdout.write(flags.json === true ? `${raw}\n` : `${statusText(latest)}\n\n${verdict.line}\n`);
+    process.exit(verdict.code);
+};
+
+const main = async () => {
+    const args = process.argv.slice(2);
+    const [command, ...rest] = args;
+    if (command === "--help" || command === "-h" || command === "help") {
+        process.stdout.write(`${USAGE}\n`);
+        return process.exit(0);
+    }
+    // Bare, or with only options, it is `status`.
+    if (command === undefined || command.startsWith("--")) {
+        return showStatus(args);
+    }
+    if (command === "status") {
+        return showStatus(rest);
+    }
+    if (command === "now") {
+        return now(rest);
+    }
+    process.stdout.write(`${COMMAND}: no subcommand "${command}"\n\n${USAGE}\n`);
+    process.exit(2);
+};
+
+main().catch((error) => die(COMMAND, error?.message ?? String(error)));

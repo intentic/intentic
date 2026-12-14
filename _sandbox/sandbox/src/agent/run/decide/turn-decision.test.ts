@@ -342,6 +342,14 @@ test("a turn planned with the owner's go-ahead carries it on its policy, and one
     expect(Object.keys(decided(FACTS).context.base.policy)).not.toContain("proceed");
 });
 
+// The sandbox's mode reaches the turn's policy, which both prompt composers and every runtime's command gate read
+// (TurnPolicy.handsOff); hands-on, the policy carries nothing, which is what every turn read before the mode.
+test("a turn in a hands-off sandbox carries the mode on its policy, and one in a hands-on sandbox carries nothing", () => {
+    expect(decided({ ...FACTS, settings: SandboxSettingsSchema.parse({ mode: "hands-off" }) }).context.base.policy.handsOff).toBe(true);
+    expect(Object.keys(decided({ ...FACTS, settings: SandboxSettingsSchema.parse({ mode: "hands-on" }) }).context.base.policy)).not.toContain("handsOff");
+    expect(Object.keys(decided(FACTS).context.base.policy)).not.toContain("handsOff");
+});
+
 test("a card that drops the checks note never shows it, even where the facts carry one", () => {
     const decision = decided({ ...FACTS, roles: [QUIET], landingChecksNote: LANDING_NOTE }, turn({ actsAs: "quiet", conversationId: "c-quiet" }));
 

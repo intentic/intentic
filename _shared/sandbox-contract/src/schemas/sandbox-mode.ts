@@ -5,11 +5,16 @@ import type { Audience, Rule } from "./settings.js";
 // HOW A SANDBOX RUNS (@intentic/constants sandbox-mode.ts), as its settings carry it and as both sides act on it.
 //
 // A hands-off sandbox owns the three rules that decide what becomes of finished work: it lands, it is saved as a
-// version, and that version is backed up wherever a branch tracks a remote (a branch that tracks none is skipped by the
-// push itself, so the third rule costs nothing until there is somewhere to send it). While the sandbox runs hands-off
-// those rules stand, switched on, whatever a save or a hand edit says; the daemon's settings store applies that on
-// every read and every write, so the land, the version and the push all read the same table the Agent tab shows.
-// Switching back to hands-on changes no rule: what stood is the owner's from then on.
+// version, and that version is backed up. It also keeps each repository up with its remote (`followOrigin`), since a
+// person who never pulls would otherwise meet every other writer's push as a refused backup. While the sandbox runs
+// hands-off those rules and that switch stand, on, whatever a save or a hand edit says; the daemon's settings store
+// applies that on every read and every write, so the land, the version, the push and the follow all read the same
+// settings the Agent tab shows. Switching back to hands-on changes nothing: what stood is the owner's from then on.
+//
+// Backing up hands-off is more than the rule's push after each land (git/remote/backup/backup-status.ts): any branch ahead of
+// the one it tracks is sent once the repository has been quiet a moment, a branch with a remote but no upstream yet is
+// published, and a refusal is kept as a problem in the person's terms. Hands-on with the back-up rule keeps the rule's
+// moment, after a land's commit, and never publishes a branch by itself.
 
 export const SandboxModeSchema = z.enum(SANDBOX_MODES);
 
@@ -85,6 +90,12 @@ export const handsOffRules = <T extends readonly Rule[]>(rules: T): T | Rule[] =
     }
     return next;
 };
+
+/**
+ * Whether each repository keeps up with its remote, as a sandbox in `mode` runs it: always while hands-off, the owner's
+ * own switch otherwise. The settings store reads `followOrigin` through it, as it reads the rules through handsOffRules.
+ */
+export const followsOrigin = (mode: SandboxMode, followOrigin: boolean): boolean => mode === "hands-off" || followOrigin;
 
 /** The words a sandbox speaks to everyone who has not chosen for themselves. */
 export const audienceOfMode = (mode: SandboxMode): Audience => (mode === "hands-off" ? "maker" : "developer");

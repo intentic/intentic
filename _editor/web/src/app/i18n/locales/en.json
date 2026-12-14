@@ -363,6 +363,7 @@
         "agentScratchReport": {
             "byproduct": "a log, dump or backup",
             "checkout": "a checkout of its own, which no land can carry",
+            "secrets": "an environment file holding passwords and keys",
             "delete": "Delete",
             "hidden": "a new hidden folder",
             "hint": "They stay in this conversation's copy and go with it. Include what belongs to the work; delete the rest.",
@@ -7318,7 +7319,12 @@
             "backUpSavedNote": "Push what each saved version committed to the remote branch it tracks, running the repository's pre-push hook. Never forces, and never publishes a branch the remote does not have yet.",
             "n1Day": "1 day",
             "n1Week": "1 week",
-            "n3Days": "3 days"
+            "n3Days": "3 days",
+            "backupDestination": "Where backups go",
+            "destinationBranch": "Straight to the branch",
+            "destinationPullRequest": "As a pull request",
+            "destinationStraight": "Straight into the project",
+            "destinationReview": "Sent for review first"
         },
         "agentCommitAuthor": {
             "group": "Commit author",
@@ -9880,7 +9886,9 @@
             "diskReaped": "removed {bytes} of build output from {count} finished checkout | removed {bytes} of build output from {count} finished checkouts",
             "diskUsing": "{category} holds the most ({bytes})",
             "messagesUnread": "{count} unread message thread | {count} unread message threads",
-            "contactRequests": "{count} sandbox asks to be a contact | {count} sandboxes ask to be contacts"
+            "contactRequests": "{count} sandbox asks to be a contact | {count} sandboxes ask to be contacts",
+            "notBackedUp": "Not backed up: {why}",
+            "notBackedUpIn": "{repo} not backed up: {why}"
         },
         "sandboxBackupCard": {
             "detail": "This sandbox runs in the cloud and nothing on this computer holds a copy of its files. Desktop sync keeps a folder here in step with it, so the work survives anything that happens to the machine.",
@@ -13094,7 +13102,7 @@
         "mode": {
             "finishedWork": {
                 "byItself": "By itself",
-                "note": "This sandbox runs hands-off, so it lands, saves and backs up finished work by itself.",
+                "note": "This sandbox runs hands-off, so it lands, saves and backs up finished work by itself, brings in changes made elsewhere, and saves your own edits after a quiet moment.",
                 "setMyself": "Set these myself"
             },
             "handsOff": {
@@ -13116,7 +13124,9 @@
                 "land": "Finished work goes in by itself.",
                 "push": "Saved versions are backed up wherever this project has a remote.",
                 "version": "Each piece of work that goes in is saved as a version.",
-                "words": "Everyone who hasn't picked their own words here sees plain ones."
+                "words": "Everyone who hasn't picked their own words here sees plain ones.",
+                "followOrigin": "Changes made elsewhere are brought in as they arrive.",
+                "ownEdits": "Your own edits are saved after a quiet moment."
             },
             "question": "Who handles the code?"
         },
@@ -16106,7 +16116,9 @@
             "retriesWithHooks": "{verb} retries with hooks",
             "scratchLeftOut": "Stage all and Commit all leave out {count} path that looks like scratch | Stage all and Commit all leave out {count} paths that look like scratch",
             "scratchLeftOutHint": "They are kept out of commits because they look like generated or dependency content. Stage one from its own row if it should be committed.",
+            "scratchLeftOutSecrets": "Environment files such as .env hold passwords and keys, so they stay on this computer.",
             "scratchTag": "scratch",
+            "secretsTag": "secrets",
             "repositoryTag": "repository",
             "submoduleTag": "submodule",
             "stopTracking": "Stop tracking",
@@ -16219,6 +16231,7 @@
             "oversized": "Larger than source code gets",
             "root": "A new dotfile at the top of the workspace",
             "bulk": "Too large to save with your changes",
+            "secrets": "Passwords and keys, kept on this computer",
             "size": "{files} file · {size} | {files} files · {size}",
             "delete": "Delete",
             "deleteLabel": "Delete {path}",
@@ -16703,6 +16716,66 @@
         "workspaceViewNote": {
             "readOnly": "Editing {name}",
             "backToShared": "Back to shared"
+        },
+        "backup": {
+            "theRemote": "the remote",
+            "thisBranch": "this branch",
+            "fixTitle": "Backup failed in {repo}",
+            "takeOutTitle": "Take the credential out of {repo}",
+            "maker": {
+                "backedUpAll": "Everything saved and backed up",
+                "backedUp": "Saved versions are backed up",
+                "waiting": "Backs up in a moment",
+                "sending": "Backing up…",
+                "noRemote": "Not backed up anywhere yet",
+                "notPublished": "Never backed up yet",
+                "manual": "{count} version not backed up yet | {count} versions not backed up yet",
+                "remoteAhead": "The online copy has newer changes, so this can't back up yet",
+                "remoteClash": "Changes made elsewhere clash with yours",
+                "hook": "This project's own check stopped the backup",
+                "auth": "{host} didn't accept the sign-in",
+                "protected": "This project only takes changes after someone reviews them",
+                "sendForReview": "Send for review",
+                "inReview": "Waiting for review",
+                "inReviewNumber": "Waiting for review (#{number})",
+                "askForReview": "Ask for a review",
+                "tooLarge": "A file is too big to back up",
+                "tooLargeFile": "{path} is too big to back up",
+                "secret": "Held back: something here looks like a password or key",
+                "unreachable": "Couldn't reach where backups go",
+                "other": "The backup didn't go through"
+            },
+            "developer": {
+                "backedUpAll": "Everything committed and pushed",
+                "backedUp": "Every commit is pushed",
+                "waiting": "Pushes in a moment",
+                "sending": "Pushing…",
+                "noRemote": "No remote to push to",
+                "notPublished": "Branch not published",
+                "manual": "{count} commit not pushed | {count} commits not pushed",
+                "remoteAhead": "Push refused: {upstream} has commits you don't have",
+                "remoteClash": "{upstream} and {branch} change the same lines",
+                "hook": "The pre-push hook refused the push",
+                "auth": "{host} refused the credential",
+                "protected": "{branch} is protected: changes go through a pull request",
+                "tooLarge": "A file is over the host's size limit",
+                "tooLargeFile": "{path} is over the host's size limit",
+                "secret": "Push held: the secret check found what looks like a credential",
+                "unreachable": "Couldn't reach {remote}",
+                "other": "Push failed"
+            },
+            "fixIt": "Fix it",
+            "fixingBy": "Being fixed by {conversation}",
+            "reconnect": "Reconnect {host}",
+            "sendAsPullRequest": "Send as a pull request",
+            "notASecret": "It's not a secret, back up",
+            "takeItOut": "Take it out",
+            "details": "Details",
+            "pullRequest": "Pull request #{number}",
+            "reviewBranch": "Pull request from {branch}",
+            "openPullRequest": "Open a pull request",
+            "bannerTitle": "Automatic push stopped in {repo}",
+            "setUp": "Set up a backup"
         }
     },
     "gettingStarted": {

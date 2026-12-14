@@ -26,6 +26,7 @@ import { AGENT_GIT_AUTHOR } from "../git-identity.js";
 import { callerSigner, withRequester } from "./attribution/commit-attribution.js";
 import { gitFailureReason } from "./git.js";
 import { createPushRuns } from "./ops/push-run.js";
+import { backupRoutes } from "./remote/backup/backup.routes.js";
 import { arrivalLanding } from "./remote/project-arrival.js";
 import { gitImplementer, indexRoutes } from "./index.routes.js";
 import { createOffMainLine, mainLineRoutes } from "./main-line.routes.js";
@@ -541,11 +542,8 @@ export const routesInView = (services: Services, view?: GitView) => {
             });
             return { ok: true } as const;
         }),
-        // A push run (git/ops/push-run.ts), watched in its terminal and polled below; outside the repo lock, writing no file.
-        push: i.push.handler(async ({ input, context }) => {
-            await pushRuns.start(input.repo, await repoDir(input.repo), { ...opt("branch", input.branch), ...opt("by", context.identity) });
-            return { ok: true as const };
-        }),
+        // The Push button and Back up (remote/backup/backup.routes.ts); the push polled below.
+        ...backupRoutes(i, { services, repoDir, pushRuns, inView: view !== undefined }),
         pushState: i.pushState.handler(({ input }) => pushRuns.state(input.repo)),
         // Cancelling a settled push is harmless: the kill just finds no pid to act on.
         pushCancel: i.pushCancel.handler(({ input }) => {

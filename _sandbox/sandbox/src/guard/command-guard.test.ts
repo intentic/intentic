@@ -8,6 +8,7 @@ import { JS_TOOL_NAME } from "../seams/js-tool-names.js";
 import { RoleModelUnsetError } from "../seams/role-model-unset.js";
 import { commandGateHooks, type CommandGuardOptions, judgedOrAsked } from "./command-guard.js";
 import { MAIN_LINE_REFUSAL } from "../git/main-line-guard.js";
+import { HANDS_OFF_PUSH_REFUSAL } from "../safety/shared-sandbox-refusals.js";
 import { createTurnTaint, NO_TAINT } from "./turn-taint.js";
 import type { ClassifiedInstall } from "../environment/runtime-installs.js";
 import { PROJECT_INSTALL_RULE, type ProjectInstallGate } from "../agent/providers/project-installs.js";
@@ -1130,6 +1131,34 @@ describe("command gate: the shared checkout's main line", () => {
         const gate = harness({ judge: always("allow") });
         expect(decisionOf(await gate.run("git checkout -- src/app.ts"))).not.toBe("deny");
         expect(decisionOf(await gate.run(`echo "git checkout feature"`))).not.toBe("deny");
+    });
+});
+
+// A hands-off sandbox backs up by itself once work is accepted (TurnPolicy.handsOff), so a push from a conversation's own
+// checkout is refused before anything else is asked. The main tree, where a turn handed a backup problem works, and a
+// hands-on sandbox push as they always did.
+describe("command gate: a push in a hands-off sandbox", () => {
+    // SAFETY: the Bash hook only ever answers PreToolUse output, whose decision field is this optional string.
+    const decisionOf = (out: SyncHookJSONOutput): string | undefined => (out.hookSpecificOutput as { permissionDecision?: string } | undefined)?.permissionDecision;
+
+    test("from the conversation's own checkout it is refused outright, with no card and no judge, even with the judge off", async () => {
+        for (const judging of ["on", "off"] as const) {
+            const gate = harness({ judge: always("allow"), judging, ownCheckout: true, handsOff: true });
+            for (const command of ["git push", "git -C intentic push -u origin HEAD", "git commit -am wip && git push origin agent/c1"]) {
+                const out = await gate.run(command);
+                expect(decisionOf(out), command).toBe("deny");
+                expect(reasonOf(out)).toBe(HANDS_OFF_PUSH_REFUSAL);
+            }
+            expect(gate.events.some((event) => event.kind === "permission")).toBe(false);
+            expect(gate.seen).toEqual([]);
+        }
+    });
+
+    test("in the main tree, and in a hands-on sandbox, it goes on to the usual tiers", async () => {
+        for (const options of [{ handsOff: true }, { handsOff: true, ownCheckout: false }, { ownCheckout: true }, { ownCheckout: true, handsOff: false }]) {
+            const gate = harness({ judge: always("allow"), ...options });
+            expect(decisionOf(await gate.run("git push origin main")), JSON.stringify(options)).not.toBe("deny");
+        }
     });
 });
 

@@ -52,11 +52,16 @@ import { remoteProjectOf } from "./remote/remote-urls.js";
 import type { CommitSigner } from "../git-identity.js";
 import type { CompositionCore, Services } from "../composition.js";
 import { daemonPushRuns, type PushRuns } from "./ops/push-run.js";
+import { type Backup, daemonBackup } from "./remote/backup/backup-status.js";
+import { createSecretGate } from "./remote/backup/backup-secret-gate.js";
 
 // Git as the daemon runs it on the workspace's repositories: status, history, changes, branches and remotes.
 export interface GitSlice {
     // The main tree's pushes, shared by the Back up button and the back-up rule (conversations/land/settle/push-landed.ts).
     readonly pushRuns: PushRuns;
+    // Whether the main tree's work is backed up, and the sends that make it so (git/remote/backup/backup-status.ts): every
+    // automatic push goes through it, and so does the Push button while the sandbox runs hands-off.
+    readonly backup: Backup;
     readonly git: {
         readonly init: (dir: string, separateGitDir?: string) => Promise<void>;
         readonly status: (dir: string) => Promise<GitStatus>;
@@ -174,73 +179,83 @@ const daemonGit = async (services: Pick<Services, "daemonGitEnv">, extra: Readon
 
 // The slice as the daemon runs it: every verb is the real subprocess function, so a new one is a line here and its
 // declaration above, never a line in composition.ts.
-const createGitSlice = ({ whole }: CompositionCore): GitSlice => ({
-    pushRuns: daemonPushRuns(whole),
-    git: {
-        init: gitInit,
-        status: gitStatus,
-        listFiles: gitListFiles,
-        commitAll: gitCommitAll,
-        clone: gitClone,
-        checkout: gitCheckout,
-        // Kept per generation of the checkout (git/feed): its HEAD file, the ref it names and packed-refs all move the
-        // count. Every caller reads an installed extension's or plugin's own checkout, which the extensions list, each
-        // bundle and each capability status ask after on every read; an update's swap is a new checkout at the path,
-        // which the feed tells apart.
-        head: (dir) => readOnFeed("head-short", dir, defaultGit, () => gitHead(dir)),
-        fullHead: (dir) => readOnFeed("head-full", dir, defaultGit, () => gitFullHead(dir)),
-        // Never prompting (nobody is at a turn-start sync to answer), and through the gateway for a remote only it reaches.
-        sync: async (dir) => gitSync(dir, await daemonGit(whole(), { GIT_TERMINAL_PROMPT: "0" })),
-        changedFiles,
-        stagePaths,
-        stageAll,
-        scratchOf,
-        unstagePaths,
-        stopTracking,
-        indexEntries,
-        writeIndexEntries,
-        commitIndex,
-        commitOnly,
-        discardPaths,
-        listBranches,
-        listRemoteBranches,
-        createBranch,
-        deleteBranch,
-        remoteState,
-        fetchRemote: async (dir) => fetchRemote(dir, await daemonGit(whole())),
-        pullRemote: async (dir, author) => pullRemote(dir, author, await daemonGit(whole())),
-        remoteProjectOf: (dir) => remoteProjectOf(dir, defaultGit),
-        publishFile,
-        stagedFileDiff,
-        unstagedFileDiff,
-        conflictedFileDiff,
-        fileDiff: workingFileDiff,
-        refFileDiff,
-        commitLog,
-        operationInProgress,
-        abortOperation,
-        undoableAction,
-        undoLastAction,
-        stashList,
-        stashChanges,
-        stashPush,
-        stashApply,
-        stashDrop,
-        collectRepoDiff,
-        commitChanges,
-        commitFileDiff,
-        createBranchAt,
-        createTagAt,
-        deleteTag,
-        pushTag,
-        checkoutRef,
-        resetTo,
-        revertCommit,
-        cherryPick,
-        mergeCommit,
-        rebaseOnto,
-        dropCommit,
-    },
+const createGitSlice = ({ whole }: CompositionCore): GitSlice => {
+    const pushRuns = daemonPushRuns(whole);
+    const backup = daemonBackup(whole, pushRuns);
+    // The secret check (remote/backup/backup-secret-gate.ts): no automatic push, and no push while hands-off, sends what
+    // looks like a password, token or key. The logger is read per warning, from services finished after this is built.
+    backup.registerGate(createSecretGate({ logger: { warn: (...args: Parameters<Services["logger"]["warn"]>) => whole().logger.warn(...args) } }));
+    return {
+        pushRuns,
+        backup,
+        git: gitVerbs(whole),
+    };
+};
+
+const gitVerbs = (whole: CompositionCore["whole"]): GitSlice["git"] => ({
+    init: gitInit,
+    status: gitStatus,
+    listFiles: gitListFiles,
+    commitAll: gitCommitAll,
+    clone: gitClone,
+    checkout: gitCheckout,
+    // Kept per generation of the checkout (git/feed): its HEAD file, the ref it names and packed-refs all move the
+    // count. Every caller reads an installed extension's or plugin's own checkout, which the extensions list, each
+    // bundle and each capability status ask after on every read; an update's swap is a new checkout at the path,
+    // which the feed tells apart.
+    head: (dir) => readOnFeed("head-short", dir, defaultGit, () => gitHead(dir)),
+    fullHead: (dir) => readOnFeed("head-full", dir, defaultGit, () => gitFullHead(dir)),
+    // Never prompting (nobody is at a turn-start sync to answer), and through the gateway for a remote only it reaches.
+    sync: async (dir) => gitSync(dir, await daemonGit(whole(), { GIT_TERMINAL_PROMPT: "0" })),
+    changedFiles,
+    stagePaths,
+    stageAll,
+    scratchOf,
+    unstagePaths,
+    stopTracking,
+    indexEntries,
+    writeIndexEntries,
+    commitIndex,
+    commitOnly,
+    discardPaths,
+    listBranches,
+    listRemoteBranches,
+    createBranch,
+    deleteBranch,
+    remoteState,
+    fetchRemote: async (dir) => fetchRemote(dir, await daemonGit(whole())),
+    pullRemote: async (dir, author) => pullRemote(dir, author, await daemonGit(whole())),
+    remoteProjectOf: (dir) => remoteProjectOf(dir, defaultGit),
+    publishFile,
+    stagedFileDiff,
+    unstagedFileDiff,
+    conflictedFileDiff,
+    fileDiff: workingFileDiff,
+    refFileDiff,
+    commitLog,
+    operationInProgress,
+    abortOperation,
+    undoableAction,
+    undoLastAction,
+    stashList,
+    stashChanges,
+    stashPush,
+    stashApply,
+    stashDrop,
+    collectRepoDiff,
+    commitChanges,
+    commitFileDiff,
+    createBranchAt,
+    createTagAt,
+    deleteTag,
+    pushTag,
+    checkoutRef,
+    resetTo,
+    revertCommit,
+    cherryPick,
+    mergeCommit,
+    rebaseOnto,
+    dropCommit,
 });
 
-export const gitSlice = defineSlice<GitSlice>({ build: createGitSlice });
+export const gitSlice = defineSlice<GitSlice>({ build: createGitSlice, stop: (members) => members.backup.stop() });

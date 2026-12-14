@@ -20,6 +20,7 @@ import type { PlacedTurnEnding, TurnCloser } from "./turn-close.js";
 import { type BooksDeps, keepLandFailure, landedFrame, settleLandBooks, settleParentBooks } from "../../../conversations/land/turn-landing.js";
 import { CheckoutSpaceRefused } from "../../../system/resources/storage/checkout-space.js";
 import type { ReachWatch } from "./turn-reach.js";
+import type { MainTurnVersion } from "../../../conversations/land/saves/main-turn-version.js";
 import { composeWithChildDiskRoom } from "./child-disk-room.js";
 
 // Where a conversation's turn runs, as the one value its lifecycle is parameterized by: the runner, the main tree, or a
@@ -234,16 +235,19 @@ export const worktreeFrame = (
 };
 
 // The main tree: the body announces its own checkpoint, and there is no branch to land or books to settle. Where the
-// work went besides the tree's own repos is still read, its installs as it opens and the rest as it closes.
-export const mainTreePlacement = (body: () => AsyncIterable<AgentEvent>, reach?: ReachWatch): Placement => ({
+// work went besides the tree's own repos is still read, its installs as it opens and the rest as it closes, and in a
+// hands-off sandbox what the turn changed is committed as it closes, however it ended (land/saves/main-turn-version.ts).
+export const mainTreePlacement = (body: () => AsyncIterable<AgentEvent>, reach?: ReachWatch, version?: MainTurnVersion): Placement => ({
     // oxlint-disable-next-line require-yield -- A placement with nothing to announce hands its body over at once.
     async *open() {
         void reach?.open();
+        void version?.open();
         return body();
     },
     async *land() {},
     close: async () => {
         await reach?.close([]);
+        await version?.close();
     },
     settled: () => {},
     thrown: "agent turn failed",

@@ -111,9 +111,11 @@ export const CORE_MODEL_ROLES = [
     {
         // Started by a person's press on a failure the app cannot settle by itself (agentFix.ts in the editor): a sync that
         // conflicts, a push the remote refuses, a commit a hook refuses, a dev server that crashed, a build that failed.
+        // And by the sandbox itself, once, on a backup problem an agent can settle while it runs hands-off
+        // (the daemon's conversations/land/settle/backup-handover.ts).
         id: "workflow-fix",
         label: "Workflow fixes",
-        blurb: "The agent started by Fix with agent on a failed sync, push, commit, run or build.",
+        blurb: "The agent started by Fix with agent on a failed sync, push, commit, run or build, and the one the sandbox starts by itself on a backup it could not send.",
         kind: "run",
         icon: "wrench",
         setup: "high",

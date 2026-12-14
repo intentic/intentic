@@ -390,7 +390,7 @@ const TRAILING_STOP = /\.+$/u;
 
 // Cut on a word boundary, never mid-word or leaving dangling punctuation, or the subject reads as truncated even when
 // it technically fits.
-const clipSubject = (subject: string): string => {
+export const clipSubject = (subject: string): string => {
     if (subject.length <= MAX_SUBJECT_LENGTH) {
         return subject;
     }
