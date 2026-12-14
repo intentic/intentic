@@ -360,10 +360,9 @@ const openWarm = (event: MouseEvent): void => {
     warmAnchor.value = event.currentTarget as HTMLElement;
     warmOpen.value = true;
 };
-// A computed of its own, not a call in the template: `previewOf` reads every composer's words, and wrapping it here
-// leaves Vue comparing one string, so only the card being typed into redraws.
-const unsentWords = computed(() => previewOf(props.agent.id));
-const displayTitle = computed(() => agentDisplayTitle(props.agent, unsentWords.value));
+// Let the pencil read its own words. Only an untitled card needs them when drawing the title.
+const unsentWords = (): string | undefined => previewOf(props.agent.id);
+const displayTitle = computed(() => agentDisplayTitle(props.agent, props.agent.title === undefined ? unsentWords() : undefined));
 // The filter's term, case-folded to match its own rule unless `Aa` (matchCase) is on: the title marks it (CardTitle),
 // and the matched line names its speaker (CardEvidence).
 const needle = computed(() => (props.matchCase === true ? (props.query ?? ``) : (props.query?.toLowerCase() ?? ``)));
