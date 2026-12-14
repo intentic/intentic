@@ -5,20 +5,25 @@ import { ExtensionManifestSchema } from "@intentic/extension-manifest";
 import { type DeclaringCard, outwardActionsFrom } from "./outward-actions.js";
 
 // What Guardrails and the public-office preset offer a rule for comes from the extensions' manifests: here, every
-// extension in this repository enabled, the way a sandbox with all of them switched on reads them.
+// extension in this repository enabled, the way a sandbox with all of them switched on reads them, and the whatsapp
+// extension's, which installs from the registry since 2026-12-14 (a copy of its manifest under __fixtures__).
 
 const extensions = join(repoRoot(import.meta.url), "_extensions");
-const cards: DeclaringCard[] = readdirSync(extensions).flatMap((name) => {
+const cardsOf = (dir: string): DeclaringCard[] => {
     let text: string;
     try {
-        text = readFileSync(join(extensions, name, "intentic-extension.json"), "utf8");
+        text = readFileSync(join(dir, "intentic-extension.json"), "utf8");
     } catch {
         // allow(silent-catch): a folder with no manifest (a package's leftover node_modules) is not an extension.
         return [];
     }
     const manifest = ExtensionManifestSchema.parse(JSON.parse(text));
     return (manifest.contributes?.capabilities ?? []).map((spec) => ({ spec, extension: { id: `${manifest.publisher}.${manifest.name}` } }));
-});
+};
+const cards: DeclaringCard[] = [
+    ...readdirSync(extensions).flatMap((name) => cardsOf(join(extensions, name))),
+    ...cardsOf(join(import.meta.dirname, "..", "__fixtures__", "whatsapp-extension")),
+];
 const declared = outwardActionsFrom(cards);
 const keys = declared.offered.map((action) => action.key);
 

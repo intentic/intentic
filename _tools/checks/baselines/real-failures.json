@@ -6,7 +6,6 @@
     "_extensions/connectors/src/server/npm-registry.test.ts": 1,
     "_extensions/discord/src/cli.test.ts": 1,
     "_extensions/slack/src/server.integration.test.ts": 1,
-    "_extensions/whatsapp/src/cli.test.ts": 1,
     "_platform/api/src/admin/admin-upstream.test.ts": 1,
     "_platform/api/src/sandbox/edge-transports.test.ts": 1,
     "_platform/api/src/sandbox/hosted/fly/fly.test.ts": 1,

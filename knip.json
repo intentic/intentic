@@ -209,9 +209,6 @@
         "_extensions/telegram": {
             "entry": ["src/gateway.ts", "src/**/*.test.{ts,mts,mjs}"]
         },
-        "_extensions/whatsapp": {
-            "entry": ["src/gateway.ts", "src/**/*.test.{ts,mts,mjs}"]
-        },
         "_extensions/whatsapp-agent": {
             "entry": ["src/cli.ts", "src/gateway.ts", "src/**/*.test.{ts,mts,mjs}"]
         },

@@ -235,10 +235,10 @@ export const TOOL_PINS = [
         // below a new major, because the daemon drives Pi over its RPC protocol and a major is where that would change.
         upstream: { kind: "npm", package: "@earendil-works/pi-coding-agent" },
         withinMajor: true,
-        // One version at every site: the capability's fragment, the image pack a lean endpoint turn runs on, and the Nix
-        // flake's lockfile (_tools/scripts/engines/nix-pins.mjs), which the bumper re-resolves after writing.
+        // One version at every site: the image pack (which the acp-agents Pi card names as its `pack`, and a lean endpoint
+        // turn runs on) and the Nix flake's lockfile (_tools/scripts/engines/nix-pins.mjs), which the bumper re-resolves
+        // after writing.
         sites: [
-            site("_extensions/pi-agent/env/pi.Dockerfile", /@earendil-works\/pi-coding-agent@(\S+)$/gm, 1),
             site(pack("pi"), /@earendil-works\/pi-coding-agent@(\d+\.\d+\.\d+)/gm, 1),
             ...nixLockSites("pi", "@earendil-works/pi-coding-agent", "version"),
         ],

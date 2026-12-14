@@ -421,8 +421,21 @@ export const CapabilityContributionSchema = z
                 skill: z.string().min(1).describe("Checkout-relative SKILL.md teaching the agent to work on this phone."),
             })
             .meta({ mintsServer: true }),
-        // A preset over a core kind: no payload, just a name, a logo and a filled-in form.
-        z.object({ ...contributionBase, kind: z.literal("agent") }),
+        // A preset over a core kind: a name, a logo and a filled-in form. `pack` (2.68.0) names the feature pack holding
+        // this agent's CLI, pulled into the rebuild when this card is added and skipped where the base already bakes it.
+        // Per card, unlike `contributes.environment`, whose fragment every agent card of the extension pulls in.
+        z.object({
+            ...contributionBase,
+            kind: z.literal("agent"),
+            pack: z
+                .string()
+                .min(1)
+                .optional()
+                .describe(
+                    "A sandbox feature pack name (pi, opencode, …) holding this agent's CLI, added to the image when this card is added. An image that already bakes the pack needs no rebuild.",
+                )
+                .meta({ effect: "image" }),
+        }),
     ])
     .superRefine((spec, ctx) => {
         const secrets = new Set(spec.fields.filter((field) => field.secret === true).map((field) => field.key));

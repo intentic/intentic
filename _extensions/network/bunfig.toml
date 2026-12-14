@@ -1,3 +1,0 @@
-[test]
-preload = ["../../_tools/testing/src/bun-preload.ts"]
-pathIgnorePatterns = ["**/dist/**", "**/node_modules/**"]

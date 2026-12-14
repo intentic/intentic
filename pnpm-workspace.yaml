@@ -290,9 +290,6 @@ catalog:
     "@noble/curves": 2.2.0
     "@noble/hashes": 2.4.0
     "@noble/post-quantum": 0.6.1
-    # The Network extension's feed parser (RSS, Atom) and the canonical JSON Atlas Protocol hashes envelopes over.
-    htmlparser2: 10.1.0
-    safe-stable-stringify: 2.5.0
     "@openai/codex-sdk": 0.177.3
     "@opencode/client": 2.5.1
     "@opentelemetry/api": 1.10.0
@@ -357,9 +354,6 @@ catalog:
     "@xterm/headless": 6.0.0
     "@xterm/xterm": 6.0.0
     astro: 7.4.7
-    # The WhatsApp gateway's protocol library. Its `latest` tag is a release candidate — 7.0.0 has been in rc for
-    # the whole of the 7.x line — so the pin looks provisional but is in fact the newest published build.
-    baileys: 7.0.0-rc14
     better-auth: 1.7.12
     bun: 1.4.5
     chokidar: 6.0.0

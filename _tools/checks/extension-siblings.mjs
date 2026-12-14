@@ -5,12 +5,18 @@ import { join } from "node:path";
 import { finish } from "./lib/report.mjs";
 import { repoRoot } from "../constants/src/node.mjs";
 
-// logs, needs, scrub and windows-apps are tracked by the workspace repo; the rest are nested clones of their own extension repositories.
+// logs, needs, scrub, windows-apps, and network, repo-apps, visitor-chat and whatsapp (out of the image since 2026-12-14,
+// awaiting repositories of their own) are tracked by the workspace repo; the rest are nested clones of their own extension
+// repositories.
 const ALLOWED = new Set([
     `logs`,
     `needs`,
     `scrub`,
     `windows-apps`,
+    `network`,
+    `repo-apps`,
+    `visitor-chat`,
+    `whatsapp`,
     `intentic-saldeo`,
     `acceptance`,
     `deployments`,

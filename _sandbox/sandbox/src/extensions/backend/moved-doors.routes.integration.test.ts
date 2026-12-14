@@ -17,6 +17,8 @@ import { testConfig } from "../../env.config.testing.js";
 import { services } from "../../harness/route-services.testing.js";
 import { workspacePaths } from "../../workspace/workspace.js";
 import { createExtensionBackend, type ExtensionBackend } from "./backend-supervisor.js";
+import type { InstalledExtension } from "../../capabilities/extension-inventory/installed-extensions.js";
+import { doorExtension } from "./public-door.routes.js";
 
 // The bug intake's public paths from before it moved onto the issues extension's door (2026-11-26), as a customer's page
 // or an app built against the old SDK still calls them: each must reach the extension's own route through the door's
@@ -302,4 +304,27 @@ test("with the Visitor chat extension not on, the old paths say so where the sit
     const message = await sendOld(app, { conversationId: "c1", content: "hi" });
     expect(message.status).toBe(404);
     expect(await message.json()).toEqual({ error: "the Visitor chat is now an extension, which this sandbox does not have switched on" });
+});
+
+// (2026-12-14) Which extension a door path names: its install id, else its manifest's own id.
+const installedAs = (id: string, publisher: string, name: string): InstalledExtension => ({
+    id,
+    dir: `/x/${id}`,
+    // SAFETY: doorExtension reads only publisher and name; the rest of a manifest plays no part in these tests.
+    manifest: { publisher, name, version: "1.0.0", engines: { intentic: "^2.0.0" } } as InstalledExtension["manifest"],
+    source: "installed",
+    enabled: true,
+});
+
+test("a door path naming the manifest's id reaches a registry install, whose own id is its capability entry's", () => {
+    const install = installedAs("intentic-visitor-chat", "intentic", "visitor-chat");
+    expect(doorExtension([install], "intentic.visitor-chat")).toBe(install);
+    expect(doorExtension([install], "intentic.visitor-chat")).toBe(install);
+    expect(doorExtension([install], "intentic.issues")).toBeUndefined();
+});
+
+test("an install whose own id is the path wins over another whose manifest only names it", () => {
+    const named = installedAs("other-install", "intentic", "visitor-chat");
+    const exact = installedAs("intentic.visitor-chat", "acme", "chat");
+    expect(doorExtension([named, exact], "intentic.visitor-chat")).toBe(exact);
 });

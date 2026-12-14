@@ -55,6 +55,15 @@ beforeAll(() => {
             writeFileSync(join(dir, "dist", "server.js"), "export {};");
         }
     }
+    // The whatsapp extension installs from the registry since 2026-12-14: its manifest and skill (a copy under
+    // __fixtures__), with the gateway and the bin directory its manifest promises stubbed, as an install holds them.
+    const whatsapp = join(packagedExtensions, "whatsapp");
+    const fixture = join(import.meta.dirname, "..", "__fixtures__", "whatsapp-extension");
+    mkdirSync(join(whatsapp, "dist", "bin"), { recursive: true });
+    writeFileSync(join(whatsapp, "dist", "gateway.js"), "export {};");
+    for (const entry of readdirSync(fixture)) {
+        symlinkSync(join(fixture, entry), join(whatsapp, entry));
+    }
 });
 afterAll(() => rmSync(packagedExtensions, { recursive: true, force: true }));
 

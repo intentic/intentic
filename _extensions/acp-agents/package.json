@@ -1,7 +1,7 @@
 {
     "name": "@intentic/ext-acp-agents",
     "version": "1.0.0",
-    "description": "The ACP agents offered as chat providers (opencode/gemini/custom) as a pure-data intentic extension",
+    "description": "The coding agents offered as chat providers (opencode, gemini, pi over its own RPC, any ACP agent) as a pure-data intentic extension",
     "license": "MIT",
     "private": true,
     "type": "module"

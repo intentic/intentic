@@ -20,7 +20,7 @@ nothing of sandboxes, so a browser, the daemon, an extension or a standalone reg
 a `SuiteVerifier` (the signature suite's verify) and, to write, a `PayloadSigner`; in a sandbox the signer is
 `api.identity.sign`.
 
-The network extension's node (`_extensions/network`) is a host of this package. The daemon never imports the extension.
+The network extension's node (the workspace's `extensions/network`, which vendors a copy of this package) is a host of this package. The daemon never imports the extension.
 
 ## Encoding
 

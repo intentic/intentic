@@ -27,7 +27,7 @@
                 "autoStart": true
             }
         ],
-        "bin": "bin",
+        "bin": "dist/bin",
         "capabilities": [
             {
                 "id": "whatsapp",

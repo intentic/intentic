@@ -316,7 +316,7 @@
         "runHistoryCantUndone": "and its run history? This can't be undone.",
         "showAll": "Show all {count}",
         "takeOneOffersBelow": "Take one of the offers below, or build your own with",
-        "visitorChatOff": "The Visitor chat extension is not on in this sandbox, so its embed code cannot be shown. Switch it on under Extensions."
+        "visitorChatOff": "The Visitor chat extension is not installed or not on in this sandbox, so its embed code cannot be shown. Install it or switch it on under Extensions."
     },
     "catalog": {
         "allChannels": "all channels",

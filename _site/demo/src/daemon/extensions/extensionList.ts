@@ -19,7 +19,6 @@ const SHIPPED_MANIFESTS = import.meta.glob<ExtensionSummary["manifest"]>(
         "../../../../../_extensions/microsoft-365/intentic-extension.json",
         "../../../../../_extensions/imap/intentic-extension.json",
         "../../../../../_extensions/telegram/intentic-extension.json",
-        "../../../../../_extensions/whatsapp/intentic-extension.json",
         "../../../../../_extensions/whatsapp-agent/intentic-extension.json",
         "../../../../../_extensions/onlyoffice/intentic-extension.json",
         "../../../../../_extensions/devices/intentic-extension.json",
@@ -87,7 +86,6 @@ const CONNECTOR_EXTENSIONS: Omit<ExtensionSummary, "enabled">[] = [
     ...shipped(`microsoft-365`, `e17b9c2`),
     ...shipped(`imap`, `0a6f3d8`),
     ...shipped(`telegram`, `b94e215`),
-    ...shipped(`whatsapp`, `7c51e0a`),
     ...shipped(`whatsapp-agent`, `d83a6c2`),
     // A settings form with a choice that explains each option and a switch, as the Installed page draws them.
     ...shipped(`onlyoffice`, `2e8d5f1`),

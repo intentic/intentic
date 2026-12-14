@@ -80,7 +80,7 @@ test("a pack naming an architecture branches on the one it is building for", asy
 //   browser : the packed playwright version matches the daemon's own.
 //   codex : the packed CLI matches @openai/codex-sdk's exact dependency.
 //   opencode: the packed CLI matches @opencode/client.
-//   pi : the packed CLI is the Pi Agent capability's own pin, and at or past the floor the daemon's extension needs.
+//   pi : the packed CLI is the one the Pi card installs (its `pack`), at or past the floor the daemon's extension needs.
 test("pack pins are in lockstep with the daemon's own dependency versions", async () => {
     const pin = (content: string, pattern: RegExp): string => {
         const match = pattern.exec(content);
@@ -98,9 +98,8 @@ test("pack pins are in lockstep with the daemon's own dependency versions", asyn
     // cursor: the packed module must match the daemon's compiled-against version; it's imported, not just invoked.
     const cursor = (await readPack("cursor"))!;
     expect(pin(cursor.content, /@cursor\/sdk@(\S+) /)).toBe(version("@cursor/sdk"));
-    // pi: one Pi in the image whichever card runs it, and one new enough to mount a turn's MCP servers.
+    // pi: the one Pi in the image (the Pi card installs this pack), new enough to mount a turn's MCP servers.
     const pi = pin((await readPack("pi"))!.content, /@earendil-works\/pi-coding-agent@(\d+\.\d+\.\d+)/);
-    expect(pi).toBe(pin(readFileSync(join(repoRoot, "_extensions/pi-agent/env/pi.Dockerfile"), "utf8"), /@earendil-works\/pi-coding-agent@(\S+)$/m));
     expect(versionAtLeast(pi, PI_MCP_SINCE), `the pi pack's ${pi} is older than the extension's floor ${PI_MCP_SINCE.join(".")}`).toBe(true);
 });
 

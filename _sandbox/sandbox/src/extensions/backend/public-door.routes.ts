@@ -242,9 +242,15 @@ type Landed = {
     readonly automationId?: string;
 };
 
+// The extension a door path names: its install id, else (2026-12-14) its manifest's own publisher.name. A registry or URL
+// install's id is its capability entry's (`intentic-visitor-chat`), while what an extension hands out (a snippet a
+// customer pasted, a wake URL) names it as the manifest does (`/door/intentic.visitor-chat/…`), the id it had while baked.
+export const doorExtension = (extensions: readonly InstalledExtension[], id: string): InstalledExtension | undefined =>
+    extensions.find((each) => each.id === id) ?? extensions.find((each) => extensionIdOf(each.manifest) === id);
+
 const landed = async (services: Services, c: Context<AppEnv>): Promise<Response | Landed> => {
     const where = segmentsOf(new URL(c.req.url).pathname);
-    const extension = where === undefined ? undefined : (await cachedEnabledExtensions(services)).find((each) => each.id === where.extension);
+    const extension = where === undefined ? undefined : doorExtension(await cachedEnabledExtensions(services), where.extension);
     const routes = extension?.manifest.contributes?.publicRoutes ?? [];
     if (where === undefined || extension === undefined || routes.length === 0) {
         return json(c, { error: "no public route here" }, 404);

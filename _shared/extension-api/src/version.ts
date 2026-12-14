@@ -230,4 +230,10 @@
 // 2.67.0 (2026-12-13) adds `GitStopTrackingSchema` and `GitlinkKindSchema` to `@intentic/sandbox-contract/schemas/git/git`
 // for Stop Tracking an embedded repository (GitHub issue #69): a change row can say its path is an embedded repository's
 // gitlink. Additive. The recorded digests of `.../schemas/git/git` and `.../schemas/git/git-history` move.
-export const extensionApiVersion = "2.67.0";
+// 2.68.0 (2026-12-14) lets an agent card name the feature pack holding its CLI: `pack` on a `kind: "agent"` capability
+// contribution, pulled into the rebuild when that card is added and skipped where the base image already bakes the pack,
+// as a cli card's `pack` is. Per card, where `contributes.environment` is pulled in by every agent card of the
+// extension: the Pi card moved into acp-agents beside OpenCode and Gemini, and names the `pi` pack. Additive: a card
+// without it is unchanged, and an older host drops the field and installs nothing for it. The recorded surface's
+// manifest schema moves.
+export const extensionApiVersion = "2.68.0";

@@ -8,7 +8,7 @@ import { parse } from "yaml";
 // The workspace packages of a pnpm monorepo, read straight from the filesystem: pnpm-workspace.yaml's globs name package
 // dirs, and each dir's package.json names the package and declares its engines and dependencies. Read for dependency
 // drift and the chores rail. The package graph the Dependencies view draws is the repo-apps extension's
-// (_extensions/repo-apps/src/server), which reads the same file with a reader of its own, since an extension reaches
+// (its server/, the workspace's extensions/repo-apps since 2026-12-14), which reads the same file with a reader of its own, since an extension reaches
 // only the SDK and @intentic/base.
 
 type PackageManifest = { name?: unknown } & Record<string, unknown>;

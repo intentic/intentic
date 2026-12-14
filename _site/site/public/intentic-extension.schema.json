@@ -3414,6 +3414,12 @@
                                     "kind": {
                                         "type": "string",
                                         "const": "agent"
+                                    },
+                                    "pack": {
+                                        "description": "A sandbox feature pack name (pi, opencode, …) holding this agent's CLI, added to the image when this card is added. An image that already bakes the pack needs no rebuild.",
+                                        "effect": "image",
+                                        "type": "string",
+                                        "minLength": 1
                                     }
                                 },
                                 "required": [

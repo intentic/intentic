@@ -27,7 +27,7 @@ flowchart LR
 
 ## Adding a provider
 
-1. Pin its CLI in a pack Dockerfile, add the pack to a profile in `image-packs/profiles.json`, and teach `install-provider-clis.sh` to read that pin. If another file pins the same CLI (Pi's capability fragment in `_extensions/pi-agent`), list both sites in `_tools/scripts/tools/tool-pins.mjs`, so they move together after the soak.
+1. Pin its CLI in a pack Dockerfile, add the pack to a profile in `image-packs/profiles.json`, and teach `install-provider-clis.sh` to read that pin. A capability card that installs the CLI names that pack (`pack` on an agent card, as the Pi card in `_extensions/acp-agents` does) rather than pinning it a second time.
 2. Give its runtime a row in `src/e2e/runtime-conformance/runtimes.testing.ts` in `@intentic/sandbox`, with a driver in `drivers/` that runs one turn through the real adapter against `startFakeModel`. Every capability scenario then runs for it.
 3. For what is its own and no capability names, add `src/e2e/<provider>-wire.e2e.test.ts`: gate it with `e2eTier("<provider> wire conformance", { enabledBy: "INTENTIC_E2E_PROVIDERS" })`, and fail when the binary is missing.
 

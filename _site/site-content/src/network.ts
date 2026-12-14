@@ -2,7 +2,7 @@
 // NetworkFigure.astro draws every part). Short on purpose: each picture carries the idea, and these are its labels.
 //
 // THE SOURCE is the protocol's own page, _shared/network-protocol/README.md (intentic-network/4), and what one sandbox
-// runs today is the "intentic-network/4 node" section of _extensions/network/README.md with its "Not built yet" list.
+// runs today is the "intentic-network/4 node" section of the network extension's README (the workspace's extensions/network) with its "Not built yet" list.
 // Change a claim here only with those two in hand. The page keeps three states apart and every part says which one it
 // is in: what a sandbox's node does today, what the protocol defines that nodes do not do yet, and the roadmap.
 

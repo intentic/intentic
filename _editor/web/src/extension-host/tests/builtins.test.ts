@@ -13,7 +13,6 @@ import { extensionIdOf } from "@intentic/extension-manifest";
 import { registerExtensionMessages } from "@intentic/extension-ui/i18n";
 import { isIconName } from "@intentic/ui/icons";
 import * as activity from "@intentic/ext-activity";
-import * as network from "@intentic/ext-network";
 import * as productHealth from "@intentic/ext-product-health";
 
 // Exercises each compiled-in extension package the way loadBuiltins does: activate() against a minimal fake
@@ -212,29 +211,6 @@ describe(`ext-product-health`, () => {
         const view = activateAndCapture(productHealth);
         expect(view.detect(noRepos, [])).toEqual([]);
         expect(view.detect(noRepos, [postHogCap])).toEqual([{ key: `product-health`, title: `Product health`, icon: `usage` }]);
-    });
-});
-
-describe(`ext-network`, () => {
-    it.each([undefined, false])(`registers no view when backend availability is %s`, (available) => {
-        const { api, views } = capture({ available });
-        const context: ExtensionContext = { extensionId: `intentic.network`, subscriptions: [] };
-        network.activate(api, context);
-        expect(views).toEqual([]);
-        expect(context.subscriptions).toEqual([]);
-    });
-
-    it(`offers the feed on the rail and its configuration on the sandbox's Settings whenever its backend runs`, () => {
-        const { api, views } = capture();
-        network.activate(api, { extensionId: `intentic.network`, subscriptions: [] });
-        expect(views.map((view) => [view.id, view.surface])).toEqual([
-            [`network`, `rail`],
-            [`network-settings`, `sandbox`],
-        ]);
-        expect(views.map((view) => view.detect(noRepos, []))).toEqual([
-            [{ key: `network`, title: `Feed`, icon: `globe` }],
-            [{ key: `network`, title: `Network`, icon: `globe` }],
-        ]);
     });
 });
 

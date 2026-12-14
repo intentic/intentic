@@ -308,16 +308,16 @@ test(`only the older Pipelines manifest grants the legacy board routes`, async (
 });
 
 test(`an unlisted extension uses its manifest defaults instead of settings from another sandbox`, async () => {
-    const manifest = manifestOf(`network`);
+    const manifest = manifestOf(`onlyoffice`);
     const store = extensionSettingsStore(extensionIdOf(manifest));
     const previous = store.values.value;
     try {
-        store.values.value = { autoCurate: true };
-        expect(hostApiOf(manifest).settings.get(`autoCurate`)).toBe(true);
+        store.values.value = { autoStart: true };
+        expect(hostApiOf(manifest).settings.get(`autoStart`)).toBe(true);
 
         const fallback = hostApiOf(manifest, false).settings;
-        expect(fallback.get(`autoCurate`)).toBe(false);
-        await expect(fallback.set(`autoCurate`, true)).rejects.toThrow(`cannot be saved until the sandbox lists extension`);
+        expect(fallback.get(`autoStart`)).toBe(false);
+        await expect(fallback.set(`autoStart`, true)).rejects.toThrow(`cannot be saved until the sandbox lists extension`);
     } finally {
         store.values.value = previous;
     }

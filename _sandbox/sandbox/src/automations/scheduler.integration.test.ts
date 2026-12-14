@@ -1,6 +1,5 @@
 import { mkdtempSync } from "node:fs";
-import { copyFile, mkdir } from "node:fs/promises";
-import { repoRoot } from "@intentic/constants/node";
+import { mkdir, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import type { AgentEvent } from "@intentic/sandbox-contract/events/agent-events";
@@ -1091,11 +1090,30 @@ test("a deny refuses even an approved replay: approve-then-tighten does not exec
     expect((await services.automations.get("revoked"))?.runs[0]?.outcome).toBe("skipped");
 });
 
-// The Visitor chat as the image bakes it: its extension's own manifest, whose listener declares `strangers: "visitor"`.
+// The Visitor chat as an installed extension declares it: a `webchat` listener reached by `strangers: "visitor"`. Written
+// here since 2026-12-14, when the extension left this repository (the workspace's extensions/visitor-chat).
+const VISITOR_CHAT_MANIFEST = {
+    publisher: "intentic",
+    name: "visitor-chat",
+    version: "1.0.0",
+    engines: { intentic: "^2.54.0" },
+    contributes: {
+        listener: {
+            provider: "webchat",
+            strangers: "visitor",
+            events: [{ type: "message", label: "Messages" }],
+            automation: {
+                label: "Visitor chat",
+                channel: { label: "Visitor thread (optional)", placeholder: "every visitor" },
+                starterPrompt: "A website visitor just wrote to you through the chat widget on your site.",
+            },
+        },
+    },
+};
 const bakedVisitorChat = async (): Promise<string> => {
     const baked = mkdtempSync(join(tmpdir(), "sched-baked-"));
     await mkdir(join(baked, "visitor-chat"), { recursive: true });
-    await copyFile(join(repoRoot(import.meta.url), "_extensions/visitor-chat/intentic-extension.json"), join(baked, "visitor-chat", "intentic-extension.json"));
+    await writeFile(join(baked, "visitor-chat", "intentic-extension.json"), JSON.stringify(VISITOR_CHAT_MANIFEST));
     return baked;
 };
 

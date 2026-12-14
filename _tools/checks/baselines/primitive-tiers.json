@@ -151,7 +151,6 @@
     "_extensions/pipelines/src/server/owner-steps/owner-steps.ts": "standing raw interval, visibility read, timer race, JSON fetch or label cut when primitive-tiers took them (2026-12-04)",
     "_extensions/pipelines/src/server/runner-whereabouts.ts": "standing raw interval, visibility read, timer race, JSON fetch or label cut when primitive-tiers took them (2026-12-04)",
     "_extensions/product-health/src/server/sources.ts": "standing raw interval, visibility read, timer race, JSON fetch or label cut when primitive-tiers took them (2026-12-04)",
-    "_extensions/whatsapp/src/media.ts": 1,
     "_sandbox/agent-context/src/workspace-map.ts": 1,
     "_sandbox/sandbox/bench/handoff-arms.ts": "standing raw interval, visibility read, timer race, JSON fetch or label cut when primitive-tiers took them (2026-12-04)",
     "_sandbox/sandbox/src/account-routing/account-outbox.ts": "standing raw interval, visibility read, timer race, JSON fetch or label cut when primitive-tiers took them (2026-12-04)",

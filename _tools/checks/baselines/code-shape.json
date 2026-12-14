@@ -792,14 +792,6 @@
         "count": 37,
         "why": "standing when the check arrived (2026-10-16)"
     },
-    "_extensions/repo-apps/src/depModel.ts#flowOrder#cognitive": {
-        "count": 23,
-        "why": "standing when the check arrived (2026-10-16)"
-    },
-    "_extensions/repo-apps/src/layerModel.ts#cyclesAmong#cognitive": {
-        "count": 29,
-        "why": "standing when the check arrived (2026-10-16)"
-    },
     "_extensions/slack/src/listener.ts#createSlackListener#lines": {
         "count": 263,
         "why": "standing when the check arrived (2026-10-16)"
@@ -822,46 +814,6 @@
     },
     "_extensions/viewers/src/MediaViewer.vue#onKeyDown#cyclomatic": {
         "count": 22,
-        "why": "standing when the check arrived (2026-10-16)"
-    },
-    "_extensions/whatsapp/src/client.ts": {
-        "count": 633,
-        "why": "standing when the check arrived (2026-10-16)"
-    },
-    "_extensions/whatsapp/src/content.ts#contentOf#cognitive": {
-        "count": 26,
-        "why": "standing when the check arrived (2026-10-16)"
-    },
-    "_extensions/whatsapp/src/content.ts#contentOf#cyclomatic": {
-        "count": 30,
-        "why": "standing when the check arrived (2026-10-16)"
-    },
-    "_extensions/whatsapp/src/pairing.ts#onFrame#cognitive": {
-        "count": 21,
-        "why": "oxlint-plugin-complexity 4 corrects nested-function cognitive scoring; recalibrated against the same source with plugin 3 and 4, retaining existing allowance deltas."
-    },
-    "_extensions/whatsapp/src/store.ts#directory#cognitive": {
-        "count": 66,
-        "why": "oxlint-plugin-complexity 4 corrects nested-function cognitive scoring; recalibrated against the same source with plugin 3 and 4, retaining existing allowance deltas."
-    },
-    "_extensions/whatsapp/src/store.ts#directory#cyclomatic": {
-        "count": 36,
-        "why": "standing when the check arrived (2026-10-16)"
-    },
-    "_extensions/whatsapp/src/store.ts#openWaStore#lines": {
-        "count": 331,
-        "why": "standing when the check arrived (2026-10-16)"
-    },
-    "_extensions/whatsapp/src/store.ts#upsertContacts.<anonymous>#cognitive": {
-        "count": 41,
-        "why": "oxlint-plugin-complexity 4 corrects nested-function cognitive scoring; recalibrated against the same source with plugin 3 and 4, retaining existing allowance deltas."
-    },
-    "_extensions/whatsapp/src/sync.ts#toStored#cognitive": {
-        "count": 46,
-        "why": "oxlint-plugin-complexity 4 corrects nested-function cognitive scoring; recalibrated against the same source with plugin 3 and 4, retaining existing allowance deltas."
-    },
-    "_extensions/whatsapp/src/sync.ts#toStored#cyclomatic": {
-        "count": 39,
         "why": "standing when the check arrived (2026-10-16)"
     },
     "_platform/api/src/admin/admin-attention.ts#adminAttention#lines": {
@@ -2669,10 +2621,6 @@
     },
     "_sandbox/sandbox/src/workload/room-socket.ts#createRoomServer.<anonymous>#cognitive": {
         "count": 24,
-        "why": "oxlint-plugin-complexity 4 corrects nested-function cognitive scoring; recalibrated against the same source with plugin 3 and 4, retaining existing allowance deltas."
-    },
-    "_extensions/repo-apps/src/server/package-usage.ts#withUsage.<anonymous>#cognitive": {
-        "count": 41,
         "why": "oxlint-plugin-complexity 4 corrects nested-function cognitive scoring; recalibrated against the same source with plugin 3 and 4, retaining existing allowance deltas."
     },
     "_sandbox/sandbox/src/workspace/deps/reconcile-deps.ts#createDependencyCoordinator#lines": {

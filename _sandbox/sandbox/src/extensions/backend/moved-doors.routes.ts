@@ -14,7 +14,7 @@ import { cachedEnabledExtensions } from "../../capabilities/contributions.js";
 import type { Services } from "../../composition.js";
 import { readBoundedJson } from "../../http/bounded-body.js";
 import { defineRawRoutes } from "../../http/raw-route-server.js";
-import { createPublicDoorRoute } from "./public-door.routes.js";
+import { createPublicDoorRoute, doorExtension } from "./public-door.routes.js";
 
 // PUBLIC PATHS A FEATURE HAD BEFORE IT MOVED ONTO AN EXTENSION'S DOOR, forwarded there (2026-11-26). Each is out in the
 // field, in a customer's page or an app, where nobody re-pastes a snippet because a sandbox updated. A call is translated
@@ -65,7 +65,7 @@ const CHAT_NOT_ON = "the Visitor chat is now an extension, which this sandbox do
 const CHAT_MESSAGE_MAX = 64_000;
 
 const doorOn = async (services: Services, id: string): Promise<boolean> =>
-    (await cachedEnabledExtensions(services)).some((extension) => extension.id === id && (extension.manifest.contributes?.publicRoutes ?? []).length > 0);
+    (doorExtension(await cachedEnabledExtensions(services), id)?.manifest.contributes?.publicRoutes ?? []).length > 0;
 
 const issuesOn = (services: Services): Promise<boolean> => doorOn(services, ISSUES_EXTENSION);
 

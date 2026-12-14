@@ -60,7 +60,7 @@ const declaringExtensions = (): { name: string; invalidates: string[]; keys: Set
 test(`the scan finds extensions that declare file invalidations`, () => {
     // Zero found means the guard broke (moved dir, bad manifest), not that there's nothing to check. The exact
     // list catches both new declarations and declarations the scan stopped seeing.
-    expect(declaringExtensions().map((found) => found.name)).toEqual([`activity`, `approvals`, `automations`, `preview`, `visitor-chat`]);
+    expect(declaringExtensions().map((found) => found.name)).toEqual([`activity`, `approvals`, `automations`, `preview`]);
 });
 
 test(`every name a first-party extension invalidates is one it registers a query under`, () => {

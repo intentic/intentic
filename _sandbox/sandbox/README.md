@@ -530,10 +530,10 @@ flowchart LR
   on clean trees at main commits saw fail (`local`, read from the output filter's record under `logs/test-outcomes/`,
   output-cleaners' README) from `GET /ci/main/local` (`ci/local-main.ts`), which covers suites CI does not run.
 - The Pi capability uses its own RPC probe (`runtimes/pi/pi-probe.ts`), shared by the card's status and runtime
-  health. A missing CLI stays pending so adding the card can save its image fragment before the install rebuild;
+  health. A missing CLI stays pending so adding the card can save it before the rebuild that installs its `pack`;
   an installed Pi with no configured models asks for sign-in. The probe sends no model prompt and creates no session.
 - Pi is also a loop for `endpoint/<id>` turns (2026-12-05). The image carries the `pi` CLI (`image-packs/pi.Dockerfile`,
-  standard profile, the same pin as the capability's fragment), and an endpoint turn needs no Pi card. A lean turn on
+  standard profile, the pack the Pi card names), and an endpoint turn needs no Pi card. A lean turn on
   the default loop moves to Pi before preflight (`agent/run/decide/turn-loop.ts`) when Pi at the 0.99 floor answers
   `--version` (`piVersion`, cached per command) and the privacy shield allows Pi's route; otherwise it stays on Claude
   Code. `runtimes/pi/pi-endpoint-plan.ts` reads the card, the model's catalog row and the serving program (a llama.cpp
@@ -952,7 +952,8 @@ flowchart LR
   (`account-routing/account.routes.ts`), or answered 503 for the sender's outbox to keep. The intake's old public paths,
   out in customers' pages, are forwarded onto the extension's door with the key and proof the old SDK put in the body
   moved to where the door reads them (`extensions/backend/moved-doors.routes.ts`).
-- The Visitor chat is the built-in visitor-chat extension (2026-11-26; this daemon's `webchat/` until then): the widget,
+- The Visitor chat is the visitor-chat extension (2026-11-26, this daemon's `webchat/` until then; built in until 2026-12-14,
+  installed from the registry since): the widget,
   a chat's settings, the message with its answer streamed back and the poll for later answers are its public routes
   (`/door/intentic.visitor-chat/…`), and a message wakes its automation through the extension's own `webchat` listener,
   which declares `strangers: "visitor"`. A reply its visitor's stream did not carry (a held wake let, a person writing

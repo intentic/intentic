@@ -29,7 +29,7 @@ flowchart LR
   only when it has expired the thread and starts a fresh conversation.
 - The accent's label colour, the default orange and HTML escaping come from the same embed module as the bug
   reporter's, so the two embeds pick the same readable label for the same accent.
-- The [visitor-chat extension](../../_extensions/visitor-chat) serves the built file from its public door and answers
+- The visitor-chat extension (the workspace's `extensions/visitor-chat` since 2026-12-14) serves the built file from its public door and answers
   every call the widget makes, so the widget and its routes ship together in the image; its build copies this
   package's `dist/widget.js`, so build this one first (turbo does). The package stays outside the extension because it
   shares the contract's `embed` module with the bug reporter, which an extension may not import. A snippet pasted

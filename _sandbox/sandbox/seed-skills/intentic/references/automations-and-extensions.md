@@ -79,7 +79,8 @@ to the owner in the Approvals view. (They were called drafts, with a `drafts` sk
 **Extensions** add connectors, channels (Slack, Discord, Telegram, WhatsApp…), viewers and skills, found and installed
 on Sandbox ▸ Extensions. WhatsApp comes as two cards for two jobs: **WhatsApp Agent** (`whatsapp-agent`), WhatsApp's
 official Agents feature, is the owner's own chat with the agent and reaches nobody else; **WhatsApp number**
-(`whatsapp`), an unofficial linked device that risks a ban, is for reading and answering a number's chats and groups.
+(`whatsapp`), an unofficial linked device that risks a ban, is for reading and answering a number's chats and groups,
+and is not in the image: it is installed on purpose (since 2026-12-14).
 Someone who only wants to talk to the agent from WhatsApp wants the first.
 
 An extension installed from a registry updates itself by default. The sandbox compares it with its registry every six

@@ -51,6 +51,42 @@
                 ]
             },
             {
+                "id": "pi",
+                "kind": "agent",
+                "pack": "pi",
+                "catalog": {
+                    "name": "Pi",
+                    "description": "Run Pi with Claude, ChatGPT, and other model providers using Pi's own sign-in or API keys.",
+                    "category": "extend",
+                    "hint": "Driven over Pi's own RPC rather than ACP: sandbox tools through MCP, mid-turn steering, effort control and slash commands.",
+                    "guide": {
+                        "url": "https://pi.dev",
+                        "linkLabel": "About Pi",
+                        "steps": [
+                            "Add Pi. The standard image already carries its CLI; on one without it, rebuild from Sandbox > Environment, and until then the card shows that a rebuild is needed.",
+                            "Open Sign in on the Pi card to start Pi in the terminal. Run /login and choose your provider, or supply API keys in Environment below.",
+                            "For Claude Pro/Max, run /login anthropic and choose subscription sign-in. If the browser cannot return to this sandbox, paste the redirect URL or code into Pi when prompted.",
+                            "Claude subscription sign-in in third-party harnesses uses paid extra usage, billed per token, rather than the plan's included allowance.",
+                            "Choose the default model with /model, then exit Pi. Select Pi in the chat's model picker; it uses that model and Pi's saved sign-in."
+                        ]
+                    }
+                },
+                "fields": [
+                    { "key": "command", "label": "Command", "default": "pi" },
+                    { "key": "name", "label": "Display name", "default": "Pi", "optional": true },
+                    {
+                        "key": "env",
+                        "label": "Environment",
+                        "placeholder": "ANTHROPIC_API_KEY=…",
+                        "secret": true,
+                        "optional": true,
+                        "multiline": true,
+                        "keyValue": true
+                    },
+                    { "key": "loginCommand", "label": "Login command", "default": "pi", "optional": true }
+                ]
+            },
+            {
                 "id": "acp-agent",
                 "kind": "agent",
                 "catalog": {

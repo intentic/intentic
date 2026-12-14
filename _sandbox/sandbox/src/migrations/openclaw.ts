@@ -371,7 +371,7 @@ export const planOpenclaw = (files: Files): SourcePlan => {
             subject: `Reconnect ${channel}`,
             detail:
                 channel === "whatsapp"
-                    ? "Pair WhatsApp again from its connector: pairing state desynchronizes when copied, which is why none of it travels."
+                    ? "Install the WhatsApp extension, then pair WhatsApp again from its card: pairing state desynchronizes when copied, which is why none of it travels."
                     : `You had ${channel} wired into OpenClaw's gateway. Add the ${channel} connector from the capabilities grid${
                           secrets.has(tokenKey) ? `, its token rides along as the ${tokenKey} secret when you tick it` : ""
                       }.`,

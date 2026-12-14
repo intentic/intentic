@@ -318,12 +318,10 @@ COPY _extensions/devices /opt/extensions/devices
 COPY _extensions/browsers /opt/extensions/browsers
 COPY _extensions/phones /opt/extensions/phones
 COPY _extensions/acp-agents /opt/extensions/acp-agents
-COPY _extensions/pi-agent /opt/extensions/pi-agent
 COPY _extensions/discord/intentic-extension.json /opt/extensions/discord/
 COPY _extensions/imap/intentic-extension.json /opt/extensions/imap/
 COPY _extensions/slack/intentic-extension.json /opt/extensions/slack/
 COPY _extensions/telegram/intentic-extension.json /opt/extensions/telegram/
-COPY _extensions/whatsapp/intentic-extension.json /opt/extensions/whatsapp/
 COPY _extensions/whatsapp-agent/intentic-extension.json /opt/extensions/whatsapp-agent/
 COPY _extensions/google-workspace/intentic-extension.json /opt/extensions/google-workspace/
 COPY _extensions/microsoft-365/intentic-extension.json /opt/extensions/microsoft-365/
@@ -339,7 +337,8 @@ COPY _extensions/microsoft-365/intentic-extension.json /opt/extensions/microsoft
 # Only the INCLUDED set is here: the work loop, the windows onto engines the daemon runs regardless, and the
 # data packs above. acceptance, documentation, e-urzad, maintenance, knowledge, deployments, issues, prawo and workflows are first-party
 # too, but a sandbox is itself without them, so they are listed in the registry and installed from Extensions →
-# Browse (each is its own repository, intentic/extension-<name>); nothing of theirs is baked.
+# Browse (each is its own repository, intentic/extension-<name>); nothing of theirs is baked. network, repo-apps,
+# visitor-chat and whatsapp left this image on 2026-12-14 the same way (the workspace's extensions/<name>).
 COPY _extensions/activity/intentic-extension.json /opt/extensions/activity/
 COPY _extensions/approvals/intentic-extension.json /opt/extensions/approvals/
 COPY _extensions/automations/intentic-extension.json /opt/extensions/automations/
@@ -353,10 +352,6 @@ COPY _extensions/viewers/intentic-extension.json /opt/extensions/viewers/
 # excludes every dist. A manifest here without the dist shows as `absent` on the Extensions tab.
 COPY _extensions/onlyoffice/intentic-extension.json /opt/extensions/onlyoffice/
 COPY --from=trees extensions/onlyoffice/dist /opt/extensions/onlyoffice/dist
-# repo-apps is both in the same way: its views are compiled into the web bundle, and its dist is the backend
-# (`server.js`) that reads a monorepo's package graph and one package's layers for the Dependencies view.
-COPY _extensions/repo-apps/intentic-extension.json /opt/extensions/repo-apps/
-COPY --from=trees extensions/repo-apps/dist /opt/extensions/repo-apps/dist
 # pipelines is both too (2026-11-26, the daemon's own ci/ repair until then): its views are compiled into the web bundle,
 # and its dist is the backend (`server.js`: main's one fix agent, the board's runs, jobs graph, forget and Fix, and the
 # `main_failures` tool `agents ci` reads).
@@ -369,18 +364,9 @@ COPY --from=trees extensions/pipelines/dist /opt/extensions/pipelines/dist
 # as connectors does, since the skill and the fragment resolve against it.
 COPY _extensions/product-health /opt/extensions/product-health
 COPY --from=trees extensions/product-health/dist /opt/extensions/product-health/dist
-# network is both too (2026-11-28): its view is compiled into the web bundle, and its dist is the backend that reads the
-# owner's feeds, Bluesky, Nostr and Atlas sources into its own SQLite store.
-COPY _extensions/network /opt/extensions/network
-COPY --from=trees extensions/network/dist /opt/extensions/network/dist
 # connectors' dist is its backend (`server.js`): the npm and GitHub release watch kinds' checks. Its cards, skills and
 # image fragments come with the COPY of the whole directory above, which .dockerignore leaves the dist out of.
 COPY --from=trees extensions/connectors/dist /opt/extensions/connectors/dist
-# visitor-chat is both too (2026-11-26, the daemon's own webchat/ until then): its install panel is compiled into the web
-# bundle, and its dist is the backend (`server.js`: the widget, a chat's settings, a message streamed back and the poll),
-# its gateway process (`gateway.js`: a visitor's late replies into their outbox) and the widget itself (`widget.js`).
-COPY _extensions/visitor-chat/intentic-extension.json /opt/extensions/visitor-chat/
-COPY --from=trees extensions/visitor-chat/dist /opt/extensions/visitor-chat/dist
 # chatgpt is a backend and nothing else: its manifest, and its dist (`server.js`), the ChatGPT kit's three tools, which
 # the daemon held in its browser tools until 2026-11-26. Baked, so a sandbox whose agents use the kit keeps it.
 COPY _extensions/chatgpt/intentic-extension.json /opt/extensions/chatgpt/

@@ -51,18 +51,19 @@ test("extensions.setEnabled keeps the extension listed, switches it off, and unw
 });
 
 // (2026-11-26) A listener has no check to fail, so the automations it fires are told once, as the switch goes off, why
-// nothing reaches them: the Visitor chat's chats, built in and on, which anyone may switch off.
+// nothing reaches them: a Telegram bot's chats, built in and on, which anyone may switch off (the Visitor chat's until it
+// left the image, 2026-12-14).
 test("switching off the extension whose listener fires an automation says so on that automation", async () => {
     const workspace = workspacePaths(mkdtempSync(join(tmpdir(), "ext-quiet-")));
-    const chat = { id: "chat", trigger: { kind: "listener" as const, provider: "webchat", allowedOrigins: ["https://shop.example"] }, prompt: "Answer.", enabled: true, runs: [] };
+    const chat = { id: "chat", trigger: { kind: "listener" as const, provider: "telegram" }, prompt: "Answer.", enabled: true, runs: [] };
     const automations = memoryAutomationsStore([chat, { ...chat, id: "paused", enabled: false }]);
     const client = clientFor(createApp(services({ workspace, automations })));
 
-    await client.extensions.setEnabled({ id: "intentic.visitor-chat", enabled: false });
+    await client.extensions.setEnabled({ id: "intentic.telegram", enabled: false });
 
-    expect((await automations.get("chat"))?.runs).toMatchObject([{ outcome: "error", detail: expect.stringContaining("intentic.visitor-chat") }]);
+    expect((await automations.get("chat"))?.runs).toMatchObject([{ outcome: "error", detail: expect.stringContaining("intentic.telegram") }]);
     expect((await automations.get("paused"))?.runs).toEqual([]);
-    await client.extensions.setEnabled({ id: "intentic.visitor-chat", enabled: true });
+    await client.extensions.setEnabled({ id: "intentic.telegram", enabled: true });
     expect((await automations.get("chat"))?.runs).toHaveLength(1);
 });
 
@@ -143,8 +144,9 @@ test("a workspace extension waits for approval, then lists like any other and se
 test("the extension list carries every first-party extension, compiled-in UI ones included", async () => {
     const client = clientFor(createApp(services({ workspace: workspacePaths(mkdtempSync(join(tmpdir(), "ext-list-"))) })));
     const ids = (await client.extensions.list()).extensions.map((extension) => extension.id).toSorted();
-    // The INCLUDED set only. acceptance, deployments, documentation, e-urzad, issues, knowledge, maintenance, logs, prawo
-    // and workflows are first-party extensions in their own repositories, listed in the registry: a sandbox is itself without them.
+    // The INCLUDED set only. acceptance, deployments, documentation, e-urzad, issues, knowledge, maintenance, logs, prawo,
+    // workflows, and since 2026-12-14 network, repo-apps, visitor-chat and whatsapp are first-party extensions outside this
+    // repository, listed in the registry: a sandbox is itself without them.
     expect(ids).toEqual([
         "intentic.acp-agents",
         "intentic.activity",
@@ -159,20 +161,15 @@ test("the extension list carries every first-party extension, compiled-in UI one
         "intentic.google-workspace",
         "intentic.imap",
         "intentic.microsoft-365",
-        "intentic.network",
         "intentic.onlyoffice",
         "intentic.phones",
-        "intentic.pi-agent",
         "intentic.pipelines",
         "intentic.preview",
         "intentic.product-health",
-        "intentic.repo-apps",
         "intentic.slack",
         "intentic.social",
         "intentic.telegram",
         "intentic.viewers",
-        "intentic.visitor-chat",
-        "intentic.whatsapp",
         "intentic.whatsapp-agent",
     ]);
 });
@@ -214,7 +211,7 @@ test("usage is counted per declared route, accumulates across reports, and rides
     const workspace = workspacePaths(mkdtempSync(join(tmpdir(), "ext-usage-")));
     const client = clientFor(createApp(services({ workspace })));
     // First-party extension with a real permissions list, so the filtering manifest is a shipped one.
-    const id = "intentic.repo-apps";
+    const id = "intentic.preview";
     const declared = (await client.extensions.list()).extensions.find((extension) => extension.id === id)?.manifest.permissions?.sandbox ?? [];
     expect(declared.length).toBeGreaterThan(1);
     const [first, second] = declared as [string, string];
@@ -234,7 +231,7 @@ test("usage is counted per declared route, accumulates across reports, and rides
 test("usage the manifest no longer declares is dropped, so a removed permission cannot keep answering", async () => {
     const workspace = workspacePaths(mkdtempSync(join(tmpdir(), "ext-usage-stale-")));
     const client = clientFor(createApp(services({ workspace })));
-    const id = "intentic.repo-apps";
+    const id = "intentic.preview";
     const declared = (await client.extensions.list()).extensions.find((extension) => extension.id === id)?.manifest.permissions?.sandbox ?? [];
     const [kept] = declared as [string];
 

@@ -55,12 +55,16 @@ export const capabilityFragments = async (services: Services, capability: Capabi
 };
 
 // Baked agent extensions have no installed extension card. Adding their declared agent capability is what pulls in
-// the extension's install layer (Pi's CLI), before that command can pass its first runtime probe.
+// its install layer (Pi's CLI), before that command can pass its first runtime probe: the card's own `pack` where it
+// names one (skipped when the base bakes it), else the declaring extension's environment fragment.
 const agentFragments = async (services: Services, capability: Capability): Promise<string[]> => {
     if (capability.kind !== "agent") {
         return [];
     }
     const contribution = (await contributionRegistry(services)).get(contributionKey("agent", capability.id));
+    if (contribution?.spec.kind === "agent" && contribution.spec.pack !== undefined) {
+        return resolvePack(services, capability.id, contribution.spec.pack);
+    }
     const fragmentPath = contribution?.extension.manifest.contributes?.environment?.fragment;
     return contribution === undefined || fragmentPath === undefined
         ? []

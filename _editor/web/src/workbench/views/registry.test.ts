@@ -1,5 +1,4 @@
 import type { CapabilityFacts, Disposable, IntenticApi, ViewBadge, ViewRegistration } from "@intentic/extension-api";
-import * as apps from "@intentic/ext-repo-apps";
 import * as preview from "@intentic/ext-preview";
 import type { PanelSummary } from "@intentic/sandbox-contract/schemas/panels";
 import { ref } from "vue";
@@ -37,7 +36,6 @@ const registerApi = {
 } as unknown as IntenticApi;
 // The app's own views join the rail as main.ts hands them in.
 provideBuiltinViews(coreViews);
-apps.activate(registerApi, { extensionId: `intentic.repo-apps`, subscriptions: [] });
 preview.activate(registerApi, { extensionId: `intentic.preview`, subscriptions: [] });
 
 // Two LISTED first-party extensions (installed from the registry, not compiled in), registered here in the shape their
@@ -82,46 +80,9 @@ const panel = (over: Partial<PanelSummary> & { repo: string }): PanelSummary => 
     ...over,
 });
 
-// The extension ids that contributed an element rooted at `repo`.
-const idsFor = (repo: string, panels: PanelSummary[]): string[] =>
-    detectActivations(panels, [])
-        .filter(({ activation }) => activation.repo === repo)
-        .map(({ extension }) => extension.id);
-
-describe(`apps extension`, () => {
-    it(`surfaces a plain monorepo as an app monorepo`, () => {
-        expect(idsFor(`shop`, [panel({ repo: `shop`, monorepo: true })])).toContain(`apps`);
-    });
-});
-
-// The `apps` extension's tile for a repo, whether it claims it (monorepo) or just rides in props
-// (tests-only), keyed by the tile key (always the repo name). `idsFor` above only sees claiming tiles.
-const appsTile = (key: string, panels: PanelSummary[]) =>
-    detectActivations(panels, []).find(({ extension, activation }) => extension.id === `apps` && activation.key === key)?.activation;
+// Whether extension `id` contributed an activation keyed `key`.
 const contributes = (id: string, key: string, panels: PanelSummary[]): boolean =>
     detectActivations(panels, []).some(({ extension, activation }) => extension.id === id && activation.key === key);
-
-describe(`apps extension, merged tests view`, () => {
-    it(`a monorepo-with-tests gets ONE claiming tile (props.monorepo): no duplicate ⚡ tile`, () => {
-        const panels = [panel({ repo: `mono`, monorepo: true, tests: true, hasPanel: true })];
-        const tile = appsTile(`mono`, panels);
-        expect(tile?.repo).toBe(`mono`);
-        expect(tile?.props).toEqual({ monorepo: true });
-    });
-
-    it(`a tests-only non-monorepo repo gets a non-claiming ⚡ tile`, () => {
-        const panels = [panel({ repo: `lib`, tests: true, hasPanel: true })];
-        const tile = appsTile(`lib`, panels);
-        expect(tile?.repo).toBeUndefined();
-        expect(tile?.icon).toBe(`bolt`);
-        expect(tile?.props).toEqual({ repo: `lib`, monorepo: false });
-    });
-
-    it(`the old vitest extension id is gone`, () => {
-        const acts = detectActivations([panel({ repo: `mono`, monorepo: true, tests: true })], []);
-        expect(acts.some(({ extension }) => extension.id === `vitest`)).toBe(false);
-    });
-});
 
 // Auxiliary views add a surface beside the claiming view without replacing its fallback.
 describe(`auxiliary views`, () => {
@@ -192,7 +153,6 @@ describe(`re-activation`, () => {
 
     it(`activating an extension again replaces its views instead of stacking duplicates`, () => {
         const before = detectActivations(panels, []);
-        apps.activate(registerApi, { extensionId: `intentic.repo-apps`, subscriptions: [] });
         preview.activate(registerApi, { extensionId: `intentic.preview`, subscriptions: [] });
         expect(detectActivations(panels, []).map(({ extension }) => extension.id)).toEqual(before.map(({ extension }) => extension.id));
     });

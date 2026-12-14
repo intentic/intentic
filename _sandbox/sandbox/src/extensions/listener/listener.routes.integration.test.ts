@@ -1,5 +1,5 @@
 import { randomUUID } from "node:crypto";
-import { mkdtempSync } from "node:fs";
+import { copyFileSync, mkdirSync, mkdtempSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import type { ActivityEvent } from "@intentic/sandbox-contract/schemas/activity";
@@ -42,20 +42,20 @@ const GRANTS: Readonly<Record<string, ExtensionGrant>> = {
     "slack-token": { id: "intentic.slack", permissions: [], listener: "slack" },
     "impostor-token": { id: "evil.discord-lookalike", permissions: ["GET /listeners/*/state"], listener: "discord" },
     "plain-token": { id: "acme.tool", permissions: ["GET /listeners/*/state", "POST /listeners/*/dispatch"] },
-    // The shipped visitor-chat extension, whose `webchat` listener strangers reach.
+    // The visitor-chat extension, whose `webchat` listener strangers reach (installed, not shipped, since 2026-12-14).
     "visitor-chat-token": { id: "intentic.visitor-chat", permissions: ["GET /automations", "POST /listeners/webchat/identity"], listener: "webchat" },
 };
 
 // The listener routes touch automations/heldWakes/capabilities/activity/workspace/logger; `unstubbed` keeps the
 // fake that small. The dispatch route drives fireAutomation, so heldWakes + a payload-guard-free automation are enough.
 // The shipped _extensions tree (testConfig) is what says which extension contributes the discord card.
-const fakeServices = (root: string, appends: ActivityEvent[] = []): Services =>
+const fakeServices = (root: string, appends: ActivityEvent[] = [], config = testConfig): Services =>
     unstubbed<Services>("services", {
         // Heard by nobody: what reacts to a wake's settled run is composition's to subscribe.
         events: createDomainEvents(() => {}),
         // Real actors under a wake's detached run (turn-runs.ts): the archived check, and the run it holds while live.
         conversations: memoryFleet().conversations,
-        config: testConfig,
+        config,
         files: unstubbed<Services["files"]>("files", { read: readWorkspaceFile }),
         extensionBackend: unstubbed<Services["extensionBackend"]>("extensionBackend", { verifyExtensionToken: (presented) => GRANTS[presented] }),
         automations: fileAutomationsStore(join(root, "automations.json"), join(root, "automation-runs.json")),
@@ -412,8 +412,21 @@ test("a replayed dispatch asking for a channel answer owes the turn's words to t
 
 // (2026-11-26) Who a signed-in stranger is, for the extension whose listener strangers reach: the Visitor chat's, which the
 // daemon verified itself until the chat moved out. A team chat's gateway has no stranger to ask about.
+// The shipped discord manifest beside visitor-chat's listener, as a sandbox that installed the Visitor chat holds them.
+const withVisitorChat = (): typeof testConfig => {
+    const dir = mkdtempSync(join(tmpdir(), "listen-ext-"));
+    mkdirSync(join(dir, "discord"));
+    copyFileSync(join(testConfig.extensionsDir, "discord", "intentic-extension.json"), join(dir, "discord", "intentic-extension.json"));
+    mkdirSync(join(dir, "visitor-chat"));
+    const automation = { label: "Visitor chat", channel: { label: "Visitor thread (optional)", placeholder: "every visitor" }, starterPrompt: "A website visitor wrote to you." };
+    const listener = { provider: "webchat", strangers: "visitor", events: [{ type: "message", label: "Messages" }], automation };
+    const manifest = { publisher: "intentic", name: "visitor-chat", version: "1.0.0", engines: { intentic: "^2.54.0" }, contributes: { listener } };
+    writeFileSync(join(dir, "visitor-chat", "intentic-extension.json"), JSON.stringify(manifest));
+    return { ...testConfig, extensionsDir: dir };
+};
+
 test("identity answers only the owner of a listener strangers reach, and a token that does not verify is a 401", async () => {
-    const app = appFor(fakeServices(mkdtempSync(join(tmpdir(), "listen-route-"))), fakeWake([]));
+    const app = appFor(fakeServices(mkdtempSync(join(tmpdir(), "listen-route-")), [], withVisitorChat()), fakeWake([]));
     const ask = { kind: "google", clientId: "site-client", idToken: "not-a-jwt" };
     expect((await postJson(app, "/listeners/discord/identity", ask)).status).toBe(403);
     expect((await postJson(app, "/listeners/webchat/identity", ask, "discord-token")).status).toBe(403);
