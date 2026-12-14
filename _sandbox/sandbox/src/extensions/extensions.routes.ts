@@ -354,8 +354,7 @@ export const createExtensionsRoutes = (services: Services) => {
         }),
         checkUpdates: i.checkUpdates.handler(async () => {
             try {
-                const checkedAt = await checkExtensionUpdates(services);
-                return { ok: true, checkedAt } as const;
+                return { ok: true, checkedAt: await checkExtensionUpdates(services) } as const;
             } catch (error) {
                 if (error instanceof RegistryUnreachableError) {
                     throw new ORPCError("BAD_GATEWAY", { message: error.message });
@@ -365,7 +364,8 @@ export const createExtensionsRoutes = (services: Services) => {
         }),
         updatePreview: i.updatePreview.handler(async ({ input }) => {
             try {
-                return await previewExtensionUpdate(services, input.id, input.ref);
+                const preview = await previewExtensionUpdate(services, input.id, input.ref);
+                return { ...preview, modelRoles: [...preview.modelRoles] };
             } catch (error) {
                 throw new ORPCError("BAD_REQUEST", { message: errorMessage(error) });
             }

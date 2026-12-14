@@ -22,7 +22,13 @@ const declaredBy = (extension: string): DeclaredCommand[] => {
         card.kind === "cli" ? (card.commandActions ?? []).map((action) => ({ ...action, provider: card.id })) : [],
     );
 };
-const WHATSAPP = declaredBy("whatsapp");
+// The linked-number extension ships separately. Keep its command shapes here to exercise chat and content argument positions.
+const WHATSAPP: readonly DeclaredCommand[] = [
+    { provider: "whatsapp", action: "message.send", command: ["whatsapp", "send"], channel: { arg: 0 }, content: { arg: 1, rest: true } },
+    { provider: "whatsapp", action: "message.send", command: ["whatsapp", "send-file"], channel: { arg: 0 }, content: { arg: 1 } },
+    { provider: "whatsapp", action: "message.send", command: ["whatsapp", "reply"], channel: { arg: 0 }, content: { arg: 2, rest: true } },
+    { provider: "whatsapp", action: "reaction.add", command: ["whatsapp", "react"], channel: { arg: 0 }, content: { arg: 2 } },
+];
 
 // Only stubs activity/logger, which is all the sniffer touches; append pushes synchronously so assertions can follow
 // observe() directly.
