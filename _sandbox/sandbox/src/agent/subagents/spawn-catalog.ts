@@ -54,6 +54,10 @@ export interface SpawnableModel {
     readonly label: string;
     // Absent means nothing on file measures this model's allowance; not the same as no room.
     readonly headroom?: ModelHeadroom;
+    // Epoch ms of the last reading of its allowance, where there is no headroom because every window of that reading has
+    // closed since: metered, and unread. Kimi's read "not metered" four days after its last reading, and a fan-out of four
+    // spent its five-hour window in ten minutes (2026-12-14).
+    readonly lastReadAt?: number;
 }
 
 export interface SpawnableProvider {
@@ -142,6 +146,13 @@ const bestHeadroom = (accounts: readonly JudgedAccount[], model: ModelRef): Mode
     };
 };
 
+// When the model's allowance was last read, where no account is ready to say more and one was read for it once: every
+// window of that reading has closed since (plan-pools.ts currentWindows), so it judges unknown rather than ready.
+const lastReadOf = (accounts: readonly JudgedAccount[], model: ModelRef): number | undefined => {
+    const lapsed = accounts.filter((account) => account.state.kind === "unknown" && gatingWindows(account.facts.usage, model).length > 0);
+    return lapsed.length === 0 ? undefined : Math.max(...lapsed.map((account) => account.facts.usage?.measuredAt ?? 0));
+};
+
 // The fleet's standing beside the best figure; undefined while every account can serve.
 const standingOf = (accounts: readonly JudgedAccount[], ready: number): AccountsStanding | undefined => {
     if (ready === accounts.length) {
@@ -178,7 +189,8 @@ const spendable = (
         .filter((row) => row.capacity.kind !== "spent")
         .map((row) => {
             const headroom = bestHeadroom(judge.accounts(row.ref), row.ref);
-            return { id: row.model.id, label: row.model.label, ...(headroom === undefined ? {} : { headroom }) };
+            const lastReadAt = headroom === undefined ? lastReadOf(judge.accounts(row.ref), row.ref) : undefined;
+            return { id: row.model.id, label: row.model.label, ...(headroom === undefined ? {} : { headroom }), ...opt("lastReadAt", lastReadAt) };
         });
     const reopensAt = soonest(out.map((row) => row.capacity.reopensAt));
     const credited = [
@@ -396,10 +408,17 @@ const grouped = (rows: readonly { readonly id: string; readonly text: string }[]
     return [...groups.entries()].map(([text, ids]) => `${ids.join(`, `)} (${text})`);
 };
 
+// What a metered model's figure says: its headroom, or when its allowance was last read, every window of that reading since closed.
+const figureText = (model: SpawnableModel, now: number): string | undefined =>
+    model.headroom !== undefined ? headroomText(model.headroom, now) : model.lastReadAt === undefined ? undefined : `metered, last read ${agoWords(model.lastReadAt, now)}`;
+
 // Metered models always print their figure; unmetered ones past the cap are counted instead of named.
 const modelsText = (models: readonly SpawnableModel[], now: number, named: number): string => {
-    const metered = models.flatMap((model) => (model.headroom === undefined ? [] : [{ id: model.id, text: headroomText(model.headroom, now) }]));
-    const plain = models.filter((model) => model.headroom === undefined);
+    const metered = models.flatMap((model) => {
+        const text = figureText(model, now);
+        return text === undefined ? [] : [{ id: model.id, text }];
+    });
+    const plain = models.filter((model) => figureText(model, now) === undefined);
     const shown = [...grouped(metered), ...grouped(plain.slice(0, named).map((model) => ({ id: model.id, text: NOT_METERED })))];
     const rest = plain.length - Math.min(plain.length, named);
     // Said as what it is: more models this provider serves, none of them metered, nameable on request.
@@ -409,9 +428,10 @@ const modelsText = (models: readonly SpawnableModel[], now: number, named: numbe
 // What the figures above do NOT say: they are per account, and children started together spend the same one. Thirteen
 // Claude children were once started against an account reading "96% left" and all hit the wall together (2026-10-12),
 // and ten against "84% left" in 2026-10-20 after this sentence said so: the arithmetic is the sandbox's now, and the
-// sentence says what it does with it.
+// sentence says what it does with it. Where nothing has measured what a child costs, the count is a guess, and the
+// sandbox measures one first (budget-planner.ts, 2026-12-14).
 const SHARED_POOL =
-    "Each figure is one account's, and subagents started together spend together. The sandbox places each subagent on the account whose allowance renews first among those that can carry it, and one the accounts cannot carry through their windows waits as pending and starts by itself when room is back: spawn what the work needs, and read the budget line for how many start at once.";
+    "Each figure is one account's, and subagents started together spend together. The sandbox places each subagent on the account whose allowance renews first among those that can carry it, and one the accounts cannot carry through their windows waits as pending and starts by itself when room is back. Where nothing has measured yet what a child costs of an allowance, the first child goes alone and the rest wait as pending until a reading shows what it spent. Spawn what the work needs, and read the budget line for how many start at once.";
 
 /** Every unmetered model named rather than counted, for `agents providers --all`. */
 export interface CatalogTextOptions {
@@ -429,7 +449,7 @@ export const spawnCatalogText = (providers: readonly SpawnableProvider[], now: n
     const listing = providers.map((provider) => providerText(provider, now, named)).join(`\n`);
     // Said only where a figure is on show: with nothing metered there is no number for a fan-out to misread, and the
     // sentence would be noise on the listing a reader checks most often.
-    const metered = providers.some((provider) => provider.models.some((model) => model.headroom !== undefined));
+    const metered = providers.some((provider) => provider.models.some((model) => figureText(model, now) !== undefined));
     return metered ? `${listing}\n${SHARED_POOL}` : listing;
 };
 

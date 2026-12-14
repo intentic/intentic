@@ -82,5 +82,65 @@ export const stepAnchor = (
     return spent === undefined || spent <= 0 ? { anchor: fresh } : { anchor: fresh, tokensPerPoint: spent / moved };
 };
 
+/* A ROUTED PROVIDER'S POOL: its gateway places each request on whichever account it picks, so no turn is filed under an
+   account and the per-account interval above never meters anything (2026-12-14: Kimi, Gemini and Codex had learned
+   nothing in two months, so every child on them was priced at the Claude-calibrated prior, which read a point of
+   Kimi's five-hour window as several times cheaper than the four K3 children that emptied it in ten minutes spent). The
+   pool is learned as the planner judges it, one figure for all of its accounts (budget-planner.ts pooled): the
+   provider's whole metered spend over the points every account's window moved. */
+
+/** One account of a pool where the open interval has it: where its window stood then, and where its latest reading has it. */
+export interface PoolAccount {
+    readonly base: number;
+    readonly latest: number;
+    readonly resetsAt?: number | undefined;
+}
+
+/** A pool's open interval for one window kind: when it opened, and each account's points since. */
+export interface PoolAnchor {
+    readonly at: number;
+    readonly accounts: Readonly<Record<string, PoolAccount>>;
+}
+
+// Every account starts the next interval where its latest reading left it.
+const rebased = (anchor: PoolAnchor, at: number): PoolAnchor => ({
+    at,
+    accounts: Object.fromEntries(Object.entries(anchor.accounts).map(([id, kept]) => [id, { ...kept, base: kept.latest }])),
+});
+
+/** One reading's step of a pool: the interval the next reading steps from, and its tokens per point where it closed one. */
+export interface PoolStep {
+    readonly pool: PoolAnchor;
+    readonly tokensPerPoint?: number;
+}
+
+/**
+ * Moves a pool's interval on by one account's reading of one window: the interval's tokens per point once the pool's
+ * accounts moved MIN_POINTS between them, and the interval the next reading steps from. An account first seen joins from
+ * this reading; one whose window reopened re-anchors the pool, since what it spent before the reset is not on file.
+ * `metered` answers what the provider spent in [from, to), or undefined where the meter does not reach that far back.
+ */
+export const stepPool = (pool: PoolAnchor | undefined, account: string, point: WindowPoint, metered: (from: number, to: number) => number | undefined): PoolStep => {
+    const own: PoolAccount = { base: point.utilization, latest: point.utilization, resetsAt: point.resetsAt };
+    if (pool === undefined || point.at <= pool.at) {
+        return { pool: { at: point.at, accounts: { ...pool?.accounts, [account]: own } } };
+    }
+    const kept = pool.accounts[account];
+    if (kept === undefined) {
+        return { pool: { at: pool.at, accounts: { ...pool.accounts, [account]: own } } };
+    }
+    if (!sameWindow({ utilization: kept.latest, resetsAt: kept.resetsAt, at: pool.at }, point) || point.utilization < kept.latest) {
+        return { pool: rebased({ at: pool.at, accounts: { ...pool.accounts, [account]: own } }, point.at) };
+    }
+    const moved: PoolAnchor = { at: pool.at, accounts: { ...pool.accounts, [account]: { ...kept, latest: point.utilization, resetsAt: point.resetsAt ?? kept.resetsAt } } };
+    const points = Object.values(moved.accounts).reduce((sum, one) => sum + Math.max(0, one.latest - one.base), 0);
+    if (points < MIN_POINTS) {
+        return { pool: moved };
+    }
+    const spent = metered(pool.at, point.at);
+    // Nothing metered while the pool moved: somebody else spent it, and there is no ratio to learn from that.
+    return spent === undefined || spent <= 0 ? { pool: rebased(moved, point.at) } : { pool: rebased(moved, point.at), tokensPerPoint: spent / points };
+};
+
 // A turn shorter than this is a burst (its opening cache write, one answer), not the pace a model keeps.
 export const MIN_PACE_MS = 10 * 60_000;

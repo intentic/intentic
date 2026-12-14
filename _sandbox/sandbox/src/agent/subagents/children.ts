@@ -29,7 +29,7 @@ import { type KillCause, killNote, runtimeKilled, witnessedKillCause } from "./c
 import { ownKillOf, recentMemoryKills } from "../run/turn/holds/memory-kill.js";
 import { noteChildWork } from "./child-verification.js";
 import { type SpawnableProvider, spawnableProviders, withChildEffort } from "./spawn-catalog.js";
-import { heldResult, type Placed, releasedGate, startGate } from "./fan-out-budget.js";
+import { heldResult, moveGate, moveUndone, type Placed, releasedGate, startGate } from "./fan-out-budget.js";
 import {
     blockedMoveReporter,
     markSubagentEndingReported,
@@ -1382,6 +1382,11 @@ const moveAndFollow = async (
     moving: { readonly kid: ChildRecord; readonly childId: string; readonly to: ChildSpawnSpec; readonly message: string; readonly outside?: string },
 ): Promise<ChildActionResult> => {
     const { kid, childId, to, message, outside } = moving;
+    // Asked of the fan-out budget like a start: a move it would hold is refused, the child left where it is.
+    const refused = await moveGate(services, childId, to);
+    if (refused !== undefined) {
+        return { ok: false, message: `Not moved, and nothing spent on it: it stays on ${kid.spec.provider}/${kid.spec.model}. ${refused.charAt(0).toUpperCase()}${refused.slice(1)}.` };
+    }
     const paused = kid.paused !== undefined;
     const undo = rehomeChild(kid, to);
     let sent: ChildActionResult;
@@ -1389,11 +1394,13 @@ const moveAndFollow = async (
         sent = await followUp(services, parent, kid, childId, message, outside);
     } catch (error) {
         undo();
+        moveUndone(childId);
         throw error;
     }
     const held = paused && sent.ok ? services.conversations.state(childId)?.resume.held : undefined;
     if (!sent.ok) {
         undo();
+        moveUndone(childId);
     } else if (held !== undefined && !held.fired) {
         services.conversations.send(childId, { kind: "resume-dropped" });
     }

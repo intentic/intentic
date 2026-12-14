@@ -395,6 +395,15 @@ describe("one account's figure, spent by every child at once", () => {
         expect(text).toContain("; budget: radarsu five-hour 84% left (2 agents on it now); about 9 more opus children fit now");
     });
 
+    // Kimi's last reading was four days old and its only window had closed: listed as "not metered", it was fanned out
+    // onto four at once (2026-12-14). Read once, it is metered, and the listing says when it was last read.
+    it("says a model whose last reading has closed is metered and when it was read", () => {
+        const now = Date.UTC(2026, 11, 14, 0, 22);
+        const text = spawnCatalogText([{ id: "kimi", label: "Kimi", models: [{ id: "kimi-k3", label: "Kimi K3", lastReadAt: now - 4 * 86_400_000 }], spent: 0 }], now);
+        expect(text).toContain("kimi: kimi-k3 (metered, last read 4 days ago)");
+        expect(text).toContain("the first child goes alone and the rest wait as pending until a reading shows what it spent");
+    });
+
     // With nothing metered there is no figure to misread, and the sentence would be noise on the listing read most.
     it("says nothing of the sort where no figure is on show", () => {
         const text = spawnCatalogText([{ id: "cursor", label: "Cursor", models: [{ id: "auto", label: "Auto" }], spent: 0 }]);

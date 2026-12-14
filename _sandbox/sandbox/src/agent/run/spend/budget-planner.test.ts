@@ -3,7 +3,9 @@ import { SandboxSettingsSchema } from "@intentic/sandbox-contract/schemas/settin
 import { opt } from "../../../opt.js";
 import type { RunOut, RunOuts } from "../../../usage/run-outs.js";
 import { beginPulse, endPulse } from "../turn/turn-pulse.js";
-import { claimBudget, dropClaim, forecastBudget, pickAccount, type PlanAccount, type PlannerDeps, resetBudgetPlanner } from "./budget-planner.js";
+import { budgetHeldWords, budgetPlacedWords, forecastWords } from "./budget-words.js";
+import { claimBudget, dropClaim, forecastBudget, pickAccount, type PlanAccount, type PlannerDeps, PROBE_PATIENCE_MS, resetBudgetPlanner } from "./budget-planner.js";
+import { POOL_ACCOUNT } from "./burn-rates.js";
 
 /* 2026-10-20, 15:45: ten Opus children spawned in four minutes onto two Claude accounts that both read five-hour 84%
    left. Two agents ran on radarsu, the parent on artur. With what the sandbox had learned of a point's cost, the plan
@@ -145,7 +147,13 @@ describe("the fan-out planner", () => {
         const claudePool: RunOut = { at: NOW - 3_600_000, openedAt: NOW - 2 * 3_600_000, pool: "Claude and GPT models", kind: "google:models:claude", models: { "claude-opus-5-5": 10 } };
         const geminiPool: RunOut = { at: NOW - 60_000, openedAt: NOW - 60_000 - 100 * 3_600_000, pool: "Gemini models", kind: "google:models:gemini", models: { "gemini-3-flash": 2 } };
         const priced = async (runOuts: RunOuts) => {
-            const forecast = await forecastBudget({ ...deps(), runOuts: { read: async () => runOuts, record: async () => {} } }, { provider: "gemini", model: "gemini-3-flash", accounts: judged([pools("g1.json")], "gemini-3-flash") }, NOW);
+            // Nothing learned of the pool, so the run-out is what prices it.
+            const unlearned = { ...deps().burnRates, tokensPerPoint: () => undefined };
+            const forecast = await forecastBudget(
+                { ...deps(), burnRates: unlearned, runOuts: { read: async () => runOuts, record: async () => {} } },
+                { provider: "gemini", model: "gemini-3-flash", accounts: judged([pools("g1.json")], "gemini-3-flash") },
+                NOW,
+            );
             return forecast?.plan.accounts[0]?.windows.map((window) => [window.kind, window.tokensPerPoint]);
         };
         // A window with no length named prices a point at one per agent hour; the Gemini pool's run-out says half that.
@@ -154,5 +162,125 @@ describe("the fan-out planner", () => {
         const { kind: _kind, ...unkeyed } = geminiPool;
         expect(await priced({ gemini: unkeyed })).toEqual([["google:models:gemini", 18 * M]]);
         expect(await priced({ gemini: claudePool })).toEqual([["google:models:gemini", 9 * M]]);
+    });
+});
+
+/* 2026-12-14, 00:25: four Kimi K3 children went at once onto a five-hour window nothing had measured. Kimi's pool had
+   learned no cost per point, so each child was priced by the Claude-calibrated prior, and the four emptied the window in
+   ten minutes, every one cut off mid-task. The rule is the one a person keeps: run one, see what share it took, then
+   start as many more as that leaves room for. */
+describe("measured before multiplied", () => {
+    const K3 = "kimi-k3";
+    const KIMI_MIN = 60_000;
+    const kimi = (fiveHourUsed: number, weeklyUsed: number, at: number = NOW): ServiceFacts => ({
+        account: "kimi-a.json",
+        usage: {
+            windows: [
+                { kind: "five_hour", utilization: fiveHourUsed, resetsAt: S + 4 * 3_600, periodSeconds: 18_000, gates: "all" },
+                { kind: "seven_day", utilization: weeklyUsed, resetsAt: S + 100 * 3_600, periodSeconds: 604_800, gates: "all" },
+            ],
+            measuredAt: at,
+        },
+    });
+    // What a K3 child spends (2026-12-14's measured pace), and what the pool's points cost once a reading taught them: one
+    // child's half hour is 20 five-hour points.
+    const kimiDeps = (learned: boolean): PlannerDeps => ({
+        ...deps(),
+        burnRates: {
+            ...deps().burnRates,
+            tokensPerPoint: (provider, account, kind) =>
+                learned && provider === "kimi" && account === POOL_ACCOUNT ? (kind === "five_hour" ? 470_000 : 1_200_000) : undefined,
+            modelPace: () => ({ tokensPerHour: 18.8 * M, childHours: 0.5 }),
+        },
+    });
+    const claimKimi = (dependencies: PlannerDeps, facts: ServiceFacts, childId: string, childrenRunning: number, at: number = NOW) =>
+        claimBudget(dependencies, { provider: "kimi", model: K3, accounts: judged([facts], K3, at), childId, childrenRunning }, () => at);
+    const probeRunning = (childId: string): void =>
+        beginPulse({ conversationId: childId, turnId: `t-${childId}`, provider: "kimi", harness: "native", model: K3, startedAt: NOW });
+
+    afterEach(() => {
+        for (const id of ["sub-0", "sub-1"]) {
+            endPulse(id, `t-${id}`);
+        }
+    });
+
+    it("lets one child go to measure a pool nothing has measured, and holds its siblings until a reading teaches the figure", async () => {
+        const fresh = kimi(0, 40);
+        const claims = [];
+        for (let index = 0; index < 4; index += 1) {
+            claims.push(await claimKimi(kimiDeps(false), fresh, `sub-${String(index)}`, index));
+        }
+        expect(claims[0]).toMatchObject({ go: true, probe: true });
+        expect(claims.slice(1).map((claim) => claim.go)).toEqual([false, false, false]);
+        const held = claims[1];
+        if (held === undefined || held.go) {
+            throw new Error("the second child should wait");
+        }
+        // Asked again within a few minutes, by when a reading may have taught the figure.
+        expect(held.retryAt).toBe(NOW + 5 * KIMI_MIN);
+        expect(budgetHeldWords(held, { provider: "kimi", model: K3 })).toContain("it waits for `sub-0`, the first kimi-k3 child on kimi, to show what one costs of the allowance");
+        // A child moved onto it instead is refused, with what to wait for before moving it again.
+        expect(budgetHeldWords(held, { provider: "kimi", model: K3 }, true)).toContain("`sub-0`, the first kimi-k3 child on kimi, has not yet shown what one costs of the allowance");
+        const first = claims[0];
+        expect(first?.go === true ? budgetPlacedWords(first) : undefined).toContain("It goes first: nothing here has measured what a child costs of kimi's allowance yet");
+
+        // The probe ran and the next reading taught the pool's cost: 20 of its points went under it. Two more fit beside it
+        // in what is left past the reserve, and the fourth waits for room.
+        probeRunning("sub-0");
+        const measured = kimi(20, 44, NOW + 10 * KIMI_MIN);
+        const after = [];
+        for (let index = 1; index < 4; index += 1) {
+            after.push(await claimKimi(kimiDeps(true), measured, `sub-${String(index)}`, index, NOW + 10 * KIMI_MIN));
+        }
+        expect(after.map((claim) => claim.go)).toEqual([true, true, false]);
+        expect(after[0]).not.toHaveProperty("probe");
+    });
+
+    it("lets the next child measure once the probe ends, or once it ran past its patience with nothing learned", async () => {
+        const fresh = kimi(0, 40);
+        expect(await claimKimi(kimiDeps(false), fresh, "sub-0", 0)).toMatchObject({ go: true, probe: true });
+        expect((await claimKimi(kimiDeps(false), fresh, "sub-1", 1)).go).toBe(false);
+        dropClaim("sub-0");
+        expect(await claimKimi(kimiDeps(false), fresh, "sub-1", 0)).toMatchObject({ go: true, probe: true });
+
+        // sub-1 runs on, and its window moved too little to read: past the patience a second child goes to measure.
+        probeRunning("sub-1");
+        expect((await claimKimi(kimiDeps(false), fresh, "sub-2", 1, NOW + PROBE_PATIENCE_MS - KIMI_MIN)).go).toBe(false);
+        expect(await claimKimi(kimiDeps(false), fresh, "sub-2", 1, NOW + PROBE_PATIENCE_MS + KIMI_MIN)).toMatchObject({ go: true, probe: true });
+    });
+
+    it("says in the listing that the first child goes alone, and then who is measuring", async () => {
+        const fresh = kimi(0, 40);
+        const before = await forecastBudget(kimiDeps(false), { provider: "kimi", model: K3, accounts: judged([fresh], K3) }, NOW);
+        expect(before?.more).toBe(1);
+        expect(before === undefined ? `` : forecastWords(before, K3)).toContain("nothing here has measured what a kimi-k3 child costs of this allowance: the first you start goes alone");
+        await claimKimi(kimiDeps(false), fresh, "sub-0", 0);
+        const during = await forecastBudget(kimiDeps(false), { provider: "kimi", model: K3, accounts: judged([fresh], K3) }, NOW);
+        expect(during?.more).toBe(0);
+        expect(during === undefined ? `` : forecastWords(during, K3)).toContain("`sub-0` is measuring what a kimi-k3 child costs of it");
+    });
+
+    // Kimi's last reading on file was four days old, its only window (the weekly one) past its reset: judged unknown, it
+    // read "not metered", and nothing held the fan-out back.
+    it("judges a provider whose last reading has closed as one unread pool, measured by one child before the rest", async () => {
+        const fourDaysAgo = NOW - 4 * 24 * 3_600_000;
+        const lapsed: ServiceFacts = {
+            account: "kimi-a.json",
+            usage: { windows: [{ kind: "seven_day", utilization: 100, resetsAt: S - 3_600, periodSeconds: 604_800, gates: "all" }], measuredAt: fourDaysAgo },
+        };
+        const first = await claimKimi(kimiDeps(false), lapsed, "sub-0", 0);
+        expect(first).toMatchObject({ go: true, probe: true });
+        expect(first.go ? first.account : "held").toBeUndefined();
+        expect(first.go ? budgetPlacedWords(first) : undefined).toContain("It goes first: kimi's allowance has no current reading");
+        const second = await claimKimi(kimiDeps(false), lapsed, "sub-1", 1);
+        expect(second.go).toBe(false);
+        const forecast = await forecastBudget(kimiDeps(false), { provider: "kimi", model: K3, accounts: judged([lapsed], K3) }, NOW);
+        expect(forecast === undefined ? `` : forecastWords(forecast, K3, NOW)).toContain("kimi has no current reading of its allowance, the last taken about 4 days ago");
+
+        // Claude's accounts are placed one by one, but a pool with no reading stands in for them and places on none.
+        const claudeLapsed: ServiceFacts = { ...lapsed, account: "radarsu" };
+        const claim = await claimBudget(deps(), { provider: "claude", model: OPUS, accounts: judged([claudeLapsed]), childId: "sub-c", childrenRunning: 0 }, () => NOW);
+        expect(claim).toMatchObject({ go: true, probe: true });
+        expect(claim.go ? claim.account : "held").toBeUndefined();
     });
 });

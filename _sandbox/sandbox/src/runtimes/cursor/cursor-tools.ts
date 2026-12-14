@@ -169,7 +169,8 @@ const providersTool = (children: NonNullable<TurnHooks["children"]>): SDKCustomT
         "only thing that ever measures one of those is a turn it has already refused. Each figure is one account's, " +
         "and subagents started together spend together: the budget line says how many more children fit now, each " +
         "child is placed on the account whose allowance renews first among those that can carry it, and one that does not fit waits as pending " +
-        "and starts by itself when room is back.",
+        "and starts by itself when room is back. Where nothing has measured yet what a child costs of an allowance, the " +
+        "first child goes alone and the rest wait as pending until a reading shows what it spent.",
     inputSchema: { type: "object", properties: {}, required: [] },
     // The listing as the CLI prints it, the same words every runtime's agent reads before it fans out.
     execute: async () => spawnCatalogText(await children.providers()),

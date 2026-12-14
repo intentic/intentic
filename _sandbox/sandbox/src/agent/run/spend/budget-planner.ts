@@ -8,6 +8,7 @@ import { poolName, poolRunOut, type RunOut, type RunOuts } from "../../../usage/
 import type { JudgedAccount } from "../../../usage/serviceability/serviceability.js";
 import { runningOn, turnPulseOf } from "../turn/turn-pulse.js";
 import { type BudgetAccount, type BudgetWindow, capacity, type ChildCost, choose, leastShort, type Projection } from "./budget.js";
+import { POOL_ACCOUNT } from "./burn-rates.js";
 import { turnRate } from "./token-meter.js";
 
 /* THE FAN-OUT PLANNER: where a child goes, and whether it goes now, read off what the accounts can carry.
@@ -30,7 +31,15 @@ import { turnRate } from "./token-meter.js";
    placed the same way (pickAccount, read through agent/providers/accounts/placement.ts).
 
    Claims are made one at a time per provider: a fan-out of ten spawns in a few seconds, and each must see the ones
-   before it, or ten reads of the same figure send ten children to the same account, which is the failure this is for. */
+   before it, or ten reads of the same figure send ten children to the same account, which is the failure this is for.
+
+   Where no window an account (or a routed provider's pool) spends has a learned cost per point, the projection is the
+   prior's guess, and the account takes one child at a time, its probe (budget.ts): the rest wait as pending until a
+   reading after the probe teaches the figure (burn-wiring.ts asks the held ones again as each reading lands), the probe
+   ends, or it has run PROBE_PATIENCE_MS without a reading teaching anything, which is what a cheap child looks like.
+   A provider whose allowance was read once but has no current reading (every window past its reset) is judged the same
+   way, as one pool with no figure: on 2026-12-14 Kimi's last reading was four days old, the listing called it "not
+   metered", and four children went at once onto a five-hour window they emptied in ten minutes. */
 
 // What a turn spends an hour where nothing was learned of its model: an Opus child at extra-high effort, its helpers
 // included, measured at 6M-13M on 2026-10-20 (agent/run/spend/burn-weight.ts's unit), 9M on average.
@@ -52,6 +61,11 @@ const MEASURED_AFTER_MS = 10 * 60_000;
 const COMMITTED_FOR_MS = 15 * 60_000;
 // A pulse stamped this much before its claim is still the claimed turn's: the two clocks are read a moment apart.
 const CLOCK_SLACK_MS = 1_000;
+// How long a probe holds its account's other children back with no reading having taught a figure: past this, what it
+// spent moved the window too little to read (whole-percent readings, MIN_POINTS), and one more child may go to probe.
+export const PROBE_PATIENCE_MS = 20 * 60_000;
+// How soon a child held behind a probe asks again by itself; a reading landing asks sooner (burn-wiring.ts).
+const PROBE_RECHECK_MS = 5 * 60_000;
 
 const priorPointsPerAgentHour = (window: Pick<UsageWindow, "kind" | "label" | "periodSeconds">): number => {
     const period = windowPeriod(window);
@@ -97,6 +111,29 @@ interface Committed {
 
 // The children placed whose turns have not begun yet, by child id.
 const committed = new Map<string, Committed>();
+
+interface Probe {
+    readonly provider: string;
+    // The BudgetAccount it measures: an account's id, or the provider's for a pool.
+    readonly account: string;
+    readonly at: number;
+}
+
+// The children sent to measure an account nothing had measured, by child id, until each one's turn ends (dropClaim).
+const probes = new Map<string, Probe>();
+
+// The child still measuring this account, within its patience.
+const probeOn = (provider: string, account: string, now: number): string | undefined =>
+    [...probes].find(([, probe]) => probe.provider === provider && probe.account === account && now - probe.at < PROBE_PATIENCE_MS)?.[0];
+
+// An account whose every window is priced by the prior is unmeasured, and holds back while its probe runs.
+const probed = (provider: string, account: BudgetAccount, now: number): BudgetAccount => {
+    if (account.unreadSince === undefined && (account.windows.length === 0 || account.windows.some((window) => window.measured === true))) {
+        return account;
+    }
+    return { ...account, unmeasured: true, ...opt("probedBy", probeOn(provider, account.id, now)) };
+};
+
 // One claim at a time per provider.
 const chains = new Map<string, Promise<unknown>>();
 
@@ -144,8 +181,9 @@ const loadByAccount = (deps: Pick<PlannerDeps, "burnRates">, provider: string, n
 };
 
 // One window as the projection reads it: a window whose reset has passed has reopened, whatever its last reading said.
-const budgetWindow = (deps: Pick<PlannerDeps, "burnRates">, input: { provider: string; account: string | undefined; runOuts: RunOuts }, window: UsageWindow, now: number): BudgetWindow => {
-    const learned = input.account === undefined ? undefined : deps.burnRates.tokensPerPoint(input.provider, input.account, window.kind);
+// `learnedAs` is the account its cost per point is learned under: the account's own, or POOL_ACCOUNT for a routed pool.
+const budgetWindow = (deps: Pick<PlannerDeps, "burnRates">, input: { provider: string; learnedAs: string; runOuts: RunOuts }, window: UsageWindow, now: number): BudgetWindow => {
+    const learned = deps.burnRates.tokensPerPoint(input.provider, input.learnedAs, window.kind);
     const pointsPerAgentHour = runOutPointsPerAgentHour(window, poolRunOut(input.runOuts, input.provider, window)) ?? priorPointsPerAgentHour(window);
     const resetsInHours = window.resetsAt === undefined ? undefined : (window.resetsAt * 1000 - now) / 3_600_000;
     const reopened = resetsInHours !== undefined && resetsInHours <= 0;
@@ -156,6 +194,7 @@ const budgetWindow = (deps: Pick<PlannerDeps, "burnRates">, input: { provider: s
         leftPoints: reopened ? 100 : Math.max(0, 100 - window.utilization),
         ...opt("resetsInHours", reopened ? (period === undefined ? undefined : period.seconds / 3_600) : resetsInHours),
         tokensPerPoint: learned ?? PRIOR_TOKENS_PER_AGENT_HOUR / pointsPerAgentHour,
+        measured: learned !== undefined,
         ...opt("periodHours", period === undefined ? undefined : period.seconds / 3_600),
     };
 };
@@ -188,20 +227,32 @@ const planAccounts = async (deps: PlannerDeps, input: PlanInput, now: number = D
             return {
                 id: reading.account,
                 ...opt("label", reading.label),
-                windows: gatingWindows(reading.usage, model).map((window) => budgetWindow(deps, { provider: input.provider, account: reading.account, runOuts }, window, now)),
+                windows: gatingWindows(reading.usage, model).map((window) => budgetWindow(deps, { provider: input.provider, learnedAs: reading.account, runOuts }, window, now)),
                 loadTokensPerHour: here.tokensPerHour,
                 agents: here.agents,
                 ...opt("flapping", flapping),
             };
         });
-        return { accounts, placed, child, reserve };
+        if (accounts.length > 0) {
+            return { accounts: accounts.map((account) => probed(input.provider, account, now)), placed, child, reserve };
+        }
+    } else if (ready.length > 0) {
+        return { accounts: [probed(input.provider, pooled(deps, input, ready.map((account) => account.facts), load, runOuts, now), now)], placed, child, reserve };
     }
-    return {
-        accounts: ready.length === 0 ? [] : [pooled(deps, input, ready.map((account) => account.facts), load, runOuts, now)],
-        placed,
-        child,
-        reserve,
-    };
+    const unread = unreadPool(input, load, now);
+    return { accounts: unread === undefined ? [] : [probed(input.provider, unread, now)], placed, child, reserve };
+};
+
+// The provider's accounts as one with no figure, where none is ready but one was read for this model once and every
+// window of that reading has closed since (plan-pools.ts currentWindows): its allowance is there, and unread.
+const unreadPool = (input: PlanInput, load: ReadonlyMap<string | undefined, { tokensPerHour: number; agents: number }>, now: number): BudgetAccount | undefined => {
+    const lapsed = input.accounts.filter((account) => account.state.kind === "unknown" && gatingWindows(account.facts.usage, { id: input.model }).length > 0);
+    if (lapsed.length === 0) {
+        return undefined;
+    }
+    const readAt = Math.max(...lapsed.map((account) => account.facts.usage?.measuredAt ?? 0));
+    const all = [...load.values()].reduce((sum, here) => ({ tokensPerHour: sum.tokensPerHour + here.tokensPerHour, agents: sum.agents + here.agents }), { tokensPerHour: 0, agents: 0 });
+    return { id: input.provider, windows: [], loadTokensPerHour: all.tokensPerHour, agents: all.agents, unreadSince: readAt };
 };
 
 // A routed provider's ready accounts as one: each window's points summed across them, its reset the latest of theirs.
@@ -216,7 +267,7 @@ const pooled = (
     const byKind = new Map<string, BudgetWindow>();
     for (const reading of ready) {
         for (const window of gatingWindows(reading.usage, { id: input.model })) {
-            const one = budgetWindow(deps, { provider: input.provider, account: undefined, runOuts }, window, now);
+            const one = budgetWindow(deps, { provider: input.provider, learnedAs: POOL_ACCOUNT, runOuts }, window, now);
             const kept = byKind.get(window.kind);
             byKind.set(
                 window.kind,
@@ -236,13 +287,17 @@ const pooled = (
 
 /** What a claim answers: the child goes (on this account, where it is placed), or waits, with why and when to ask again. */
 export type BudgetClaim =
-    | { readonly go: true; readonly account?: string; readonly projection?: Projection; readonly short?: true }
+    // `probe`: it goes alone onto an account nothing has measured, and its siblings wait for what it spends.
+    | { readonly go: true; readonly account?: string; readonly projection?: Projection; readonly short?: true; readonly probe?: true }
     | { readonly go: false; readonly projections: readonly Projection[]; readonly retryAt?: number };
 
-// The soonest a window that decided a refusal reopens, epoch ms: when a held start is worth asking about again.
+// The soonest a window that decided a refusal reopens, epoch ms: when a held start is worth asking about again. One held
+// behind a probe asks again within PROBE_RECHECK_MS, by when a reading may have taught the figure or its patience run out.
 const soonestReopening = (projections: readonly Projection[], now: number): number | undefined => {
     const hours = projections.flatMap((projection) => projection.windows.filter((window) => !window.fits).flatMap((window) => (window.window.resetsInHours === undefined ? [] : [window.window.resetsInHours])));
-    return hours.length === 0 ? undefined : now + Math.max(0, Math.min(...hours)) * 3_600_000 + 60_000;
+    const reopens = hours.length === 0 ? undefined : now + Math.max(0, Math.min(...hours)) * 3_600_000 + 60_000;
+    const probing = projections.some((projection) => projection.account.probedBy !== undefined);
+    return probing ? Math.min(reopens ?? Number.POSITIVE_INFINITY, now + PROBE_RECHECK_MS) : reopens;
 };
 
 export interface ClaimInput extends PlanInput {
@@ -270,14 +325,20 @@ export const claimBudget = (deps: PlannerDeps, input: ClaimInput, now: () => num
             const projections = plan.accounts.map((account) => leastShort([account], plan.child, plan.reserve)).filter((projection) => projection !== undefined);
             return { go: false, projections, ...opt("retryAt", soonestReopening(projections, at)) };
         }
-        const account = plan.placed ? pick.account.id : undefined;
+        // A pool with no current reading stands in for the provider's accounts, and places on none of them.
+        const account = plan.placed && pick.account.unreadSince === undefined ? pick.account.id : undefined;
         committed.set(input.childId, { provider: input.provider, account, tokensPerHour: plan.child.tokensPerHour, at });
-        return { go: true, ...opt("account", account), projection: pick, ...opt("short", best === undefined ? (true as const) : undefined) };
+        const probe = pick.account.unmeasured === true;
+        if (probe) {
+            probes.set(input.childId, { provider: input.provider, account: pick.account.id, at });
+        }
+        return { go: true, ...opt("account", account), projection: pick, ...opt("short", best === undefined ? (true as const) : undefined), ...opt("probe", probe ? (true as const) : undefined) };
     });
 
-/** A claimed child that did not start after all: it no longer counts on its account. */
+/** A claimed child whose turn ended, or that did not start after all: it no longer counts on its account, nor probes it. */
 export const dropClaim = (childId: string): void => {
     committed.delete(childId);
+    probes.delete(childId);
 };
 
 /** What the provider carries for children of this model: each account's standing, and how many more fit between them. */
@@ -313,5 +374,6 @@ export const pickAccount = async (deps: PlannerDeps, input: PlanInput): Promise<
 /** Every claim forgotten: a suite's clean slate. */
 export const resetBudgetPlanner = (): void => {
     committed.clear();
+    probes.clear();
     chains.clear();
 };

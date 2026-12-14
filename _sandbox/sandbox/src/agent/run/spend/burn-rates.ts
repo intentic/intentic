@@ -1,15 +1,17 @@
 import type { AccountUsage } from "@intentic/sandbox-contract/schemas/providers/plan-limits";
+import { providerTraits } from "@intentic/sandbox-contract/models/providers/provider-traits";
 import { z } from "zod";
 import { defineDocument } from "../../../store/evolution/documents.js";
 import { openDocument } from "../../../store/open-document.js";
-import { type Anchor, averaged, MIN_PACE_MS, stepAnchor } from "./burn-learning.js";
+import { type Anchor, averaged, MIN_PACE_MS, type PoolAnchor, stepAnchor, stepPool } from "./burn-learning.js";
 import type { ReadingsLog } from "./readings-log.js";
-import { accountTokensBetween, METER_RETAIN_MS } from "./token-meter.js";
+import { accountTokensBetween, METER_RETAIN_MS, providerTokensBetween } from "./token-meter.js";
 import { opt } from "../../../opt.js";
 
 /* WHAT THIS SANDBOX HAS LEARNED OF HOW FAST ITS AGENTS SPEND, at <historyRoot>/burn-rates.json, kept across restarts
    since each figure takes a window's worth of readings to settle:
-   - per account and window: what one point of the window costs in the meter's unit (burn-learning.ts);
+   - per account and window: what one point of the window costs in the meter's unit (burn-learning.ts); for a routed
+     provider, whose turns no account is filed under, the same for its pool as a whole, under POOL_ACCOUNT;
    - per provider and model: what a turn on it spends an hour, and how long a child's turn on it runs.
    The fan-out planner (fan-out-budget.ts) projects from these, and from its priors where nothing was learned yet.
    Every reading also goes to the readings history (readings-log.ts), which is what these were learned from. */
@@ -67,6 +69,13 @@ export interface BurnRates {
 }
 
 const pointsKey = (provider: string, account: string): string => `${provider}\u0000${account}`;
+
+/** The account a routed provider's pool figure is learned and read under: the planner judges its accounts as one. */
+export const POOL_ACCOUNT = "*";
+
+// Whether the provider's children are judged as one pool of its accounts (budget-planner.ts): every provider but the one
+// whose turns the sandbox places on an account itself.
+const routedProvider = (provider: string): boolean => providerTraits(provider)?.childPlacement !== "per-account";
 const modelKey = (provider: string, model: string): string => `${provider}/${model}`;
 
 const empty = (): BurnRatesValue => ({ points: {}, models: {} });
@@ -76,10 +85,14 @@ export interface BurnRatesDeps {
     readonly log: ReadingsLog;
     // What the meter saw on an account in [from, to); the live meter by default.
     readonly metered?: (provider: string, account: string, from: number, to: number) => number;
+    // What the meter saw on the provider as a whole in [from, to), for its pool; the live meter by default.
+    readonly providerMetered?: (provider: string, from: number, to: number) => number;
+    // Whether the provider's accounts are one pool to the planner; read off its traits by default.
+    readonly pooled?: (provider: string) => boolean;
     readonly now?: () => number;
 }
 
-export const createBurnRates = ({ path, log, metered = accountTokensBetween, now = Date.now }: BurnRatesDeps): BurnRates => {
+export const createBurnRates = ({ path, log, metered = accountTokensBetween, providerMetered = providerTokensBetween, pooled = routedProvider, now = Date.now }: BurnRatesDeps): BurnRates => {
     const file = openDocument(burnRatesDocument, path, { fallback: empty });
     let value: BurnRatesValue = empty();
     // allow(silent-catch): an unreadable file starts the learning afresh; nothing it held is load-bearing.
@@ -91,6 +104,8 @@ export const createBurnRates = ({ path, log, metered = accountTokensBetween, now
     );
     // Each window's open interval, in memory: a restart opens it again from the next reading.
     const anchors = new Map<string, Anchor>();
+    // Each routed provider's open interval per window kind, in memory the same way.
+    const pools = new Map<string, PoolAnchor>();
     const save = async (): Promise<void> => {
         // allow(silent-catch): a figure that fails to persist is still held in memory and written with the next one.
         await file.update(() => value).catch(() => undefined);
@@ -99,6 +114,14 @@ export const createBurnRates = ({ path, log, metered = accountTokensBetween, now
         (provider: string, account: string) =>
         (from: number, to: number): number | undefined =>
             now() - from > METER_RETAIN_MS ? undefined : metered(provider, account, from, to);
+    const poolMeteredFor =
+        (provider: string) =>
+        (from: number, to: number): number | undefined =>
+            now() - from > METER_RETAIN_MS ? undefined : providerMetered(provider, from, to);
+    const learn = (key: string, kind: string, tokensPerPoint: number, at: number): void => {
+        const windows = { ...value.points[key], [kind]: averaged(value.points[key]?.[kind], tokensPerPoint, at) };
+        value = { ...value, points: { ...value.points, [key]: windows } };
+    };
     return {
         ready: () => loading,
         tokensPerPoint: (provider, account, windowKind) => value.points[pointsKey(provider, account)]?.[windowKind]?.value,
@@ -112,14 +135,25 @@ export const createBurnRates = ({ path, log, metered = accountTokensBetween, now
             await log.append(provider, account, usage).catch(() => false);
             let learned = false;
             const key = pointsKey(provider, account);
+            const poolKey = pointsKey(provider, POOL_ACCOUNT);
+            const routed = pooled(provider);
             for (const window of usage.windows) {
+                const point = { utilization: window.utilization, resetsAt: window.resetsAt, at: usage.measuredAt };
                 const anchorKey = `${key}\u0000${window.kind}`;
-                const step = stepAnchor(anchors.get(anchorKey), { utilization: window.utilization, resetsAt: window.resetsAt, at: usage.measuredAt }, meteredFor(provider, account));
+                const step = stepAnchor(anchors.get(anchorKey), point, meteredFor(provider, account));
                 anchors.set(anchorKey, step.anchor);
                 if (step.tokensPerPoint !== undefined) {
-                    const windows = { ...value.points[key], [window.kind]: averaged(value.points[key]?.[window.kind], step.tokensPerPoint, usage.measuredAt) };
-                    value = { ...value, points: { ...value.points, [key]: windows } };
+                    learn(key, window.kind, step.tokensPerPoint, usage.measuredAt);
                     learned = true;
+                }
+                if (routed) {
+                    const poolAnchorKey = `${poolKey}\u0000${window.kind}`;
+                    const pool = stepPool(pools.get(poolAnchorKey), account, point, poolMeteredFor(provider));
+                    pools.set(poolAnchorKey, pool.pool);
+                    if (pool.tokensPerPoint !== undefined) {
+                        learn(poolKey, window.kind, pool.tokensPerPoint, usage.measuredAt);
+                        learned = true;
+                    }
                 }
             }
             if (learned) {

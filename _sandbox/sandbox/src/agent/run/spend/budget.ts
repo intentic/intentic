@@ -8,7 +8,14 @@
  * being emptied under the child. The longest window decides, since a shorter one refills within the day wherever the child
  * goes (plan-pools.ts renewalOf, the same rule every pick reads). On 2026-11-17, with Claude's Ultra plan metering only
  * weekly windows, picking by most room kept the work on an account renewing six days out while another's 40% reset
- * unspent ten hours later. Margin decides between accounts renewing at the same moment, as it did before for all. */
+ * unspent ten hours later. Margin decides between accounts renewing at the same moment, as it did before for all.
+ *
+ * MEASURED BEFORE MULTIPLIED. An account whose every window is priced by the planner's prior, nothing here having learned
+ * what one of its points costs, carries one child beyond what already runs on it, its probe, and no second one while the
+ * probe runs: the figures it would be multiplied by are a guess. On 2026-12-14 four Kimi K3 children went at once onto a
+ * five-hour window priced by the Claude-calibrated prior and emptied it in ten minutes, every one of them cut off
+ * mid-task. A person runs one, sees what share of the allowance it took, and starts as many more as that leaves room
+ * for; the probe is that run, and the reading after it is what the rest are planned from (budget-planner.ts). */
 
 /** One window an account's model spends, as a projection reads it. */
 export interface BudgetWindow {
@@ -21,6 +28,8 @@ export interface BudgetWindow {
     readonly resetsInHours?: number | undefined;
     // What one point costs in meter units: learned for the account, or the planner's prior.
     readonly tokensPerPoint: number;
+    // Whether that figure was learned (burn-rates.ts) rather than the prior's.
+    readonly measured?: boolean | undefined;
     // How long the window runs, where its key or name says (plan-pools.ts windowPeriod): which window is the longest.
     readonly periodHours?: number | undefined;
 }
@@ -35,6 +44,14 @@ export interface BudgetAccount {
     readonly agents: number;
     // Its organisation keeps switching it off (plan-pools.ts flappingAccounts): placed after every steady account.
     readonly flapping?: boolean | undefined;
+    // Nothing here has measured what a point of any window it spends costs: it carries one child at a time, its probe.
+    readonly unmeasured?: boolean | undefined;
+    // The child measuring it, still running: no other goes on it until a reading shows what that one spent. Empty for
+    // the probe a count (`capacity`) placed on it in its head.
+    readonly probedBy?: string | undefined;
+    // No reading of its allowance is current (the last one's windows have all closed), epoch ms of that reading: the
+    // provider's ready accounts as one, with no figure to project, standing in until a reading lands.
+    readonly unreadSince?: number | undefined;
 }
 
 /** What one more child is expected to cost: its model's pace, and how long it is expected to run. */
@@ -80,7 +97,8 @@ export const project = (account: BudgetAccount, child: ChildCost, reserve: numbe
     const binding = windows.reduce<WindowProjection | undefined>((tightest, next) => (tightest === undefined || marginOf(next) < marginOf(tightest) ? next : tightest), undefined);
     return {
         account,
-        fits: windows.every((window) => window.fits),
+        // An account still being measured takes no second child, whatever its prior says.
+        fits: account.probedBy === undefined && windows.every((window) => window.fits),
         // An account no window meters carries anything as far as the figures know.
         margin: binding === undefined ? 1 : marginOf(binding),
         binding,
@@ -120,6 +138,12 @@ export const leastShort = (accounts: readonly BudgetAccount[], child: ChildCost,
         .map((account) => project(account, child, reserve))
         .reduce<Projection | undefined>((best, next) => (best === undefined || next.margin > best.margin ? next : best), undefined);
 
+// The account with one more child running on it; an unmeasured one is then being probed, and takes no other.
+const withChild = (account: BudgetAccount, child: ChildCost): BudgetAccount => {
+    const loaded: BudgetAccount = { ...account, loadTokensPerHour: account.loadTokensPerHour + child.tokensPerHour, agents: account.agents + 1 };
+    return account.unmeasured === true ? { ...loaded, probedBy: `` } : loaded;
+};
+
 // A fan-out past this is past anything a parent asks for at once; the count stops here rather than loop on a figure
 // that measures nothing.
 const MOST_COUNTED = 50;
@@ -133,9 +157,7 @@ export const capacity = (accounts: readonly BudgetAccount[], child: ChildCost, r
         if (best === undefined) {
             break;
         }
-        loaded = loaded.map((account) =>
-            account.id === best.account.id ? { ...account, loadTokensPerHour: account.loadTokensPerHour + child.tokensPerHour, agents: account.agents + 1 } : account,
-        );
+        loaded = loaded.map((account) => (account.id === best.account.id ? withChild(account, child) : account));
     }
     return count;
 };

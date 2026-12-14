@@ -20,7 +20,9 @@ export const spawnNote = (): string =>
     "together spend together, so the sandbox does the arithmetic: a provider with metered accounts carries a budget line " +
     "saying how many more children of its usual model fit through their windows now. Each child is placed on the " +
     "account whose allowance renews first among those that can carry it, and one the accounts cannot carry waits as pending and starts by itself " +
-    "as running ones end or a window reopens, so spawn what the work needs rather than what you think fits. " +
+    "as running ones end or a window reopens, so spawn what the work needs rather than what you think fits. Where " +
+    "nothing has measured yet what a child costs of an allowance, the first child goes alone and the rest wait as " +
+    "pending until a reading shows what it spent, then start as many at once as that leaves room for. " +
     "The subagent runs as its own conversation in an isolated " +
     "copy of the repos cut from your current work, on the named provider's account (claude, codex, grok, kimi, gemini, " +
     "cursor — e.g. `--provider cursor --model composer-2.5`). Its finished work comes back into your checkout, as an " +

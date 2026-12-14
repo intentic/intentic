@@ -156,6 +156,21 @@ export const accountTokensBetween = (provider: string, account: string | undefin
     return sum;
 };
 
+/**
+ * Everything metered on a provider in [from, to), whichever of its accounts (or none named) each turn ran on: what moved
+ * a routed provider's pool, whose turns the gateway places request by request so none is filed under an account.
+ */
+export const providerTokensBetween = (provider: string, from: number, to: number): number => {
+    const prefix = `${provider}\u0000`;
+    let sum = 0;
+    for (const key of buckets.keys()) {
+        if (key.startsWith(prefix)) {
+            sum += accountTokensBetween(provider, key.slice(prefix.length) || undefined, from, to);
+        }
+    }
+    return sum;
+};
+
 /** How far back the meter holds an account's buckets: a reading older than this has nothing to be learned against. */
 export const METER_RETAIN_MS = RETAIN_MS;
 

@@ -3066,6 +3066,8 @@ describe("the fan-out budget", () => {
                 providerRefusals: unstubbed<Services["providerRefusals"]>("providerRefusals", { onFile: async () => ({}) }),
                 runOuts: { read: async () => ({}), record: async () => {} },
                 burnRates: { ready: async () => {}, tokensPerPoint: () => undefined, modelPace: () => undefined, reading: async () => {}, turnEnded: async () => {} },
+                // Each claim asks for readings no older than a few minutes first; the ones above are current.
+                headroom: unstubbed<Services["headroom"]>("headroom", { refresh: async () => {} }),
             }),
             body,
         );
@@ -3086,6 +3088,8 @@ describe("the fan-out budget", () => {
         FAN_OUT.served(opus);
         const first = await spawnChild(services, parent, { prompt: "architect 1", ...opus });
         const second = await spawnChild(services, parent, { prompt: "architect 2", ...opus });
+        // Nothing learned what a point of either account costs, so the first one also measures radarsu for the rest.
+        expect(first.ok ? first.note : undefined).toContain("It goes first: nothing here has measured what a child costs of radarsu@example.com's allowance yet");
         expect(first).toMatchObject({ ok: true, note: expect.stringContaining("although no account carries it") });
         expect(second).toMatchObject({ ok: true, held: true, note: expect.stringContaining("it waits for room") });
         if (!first.ok || !second.ok) {
@@ -3097,6 +3101,33 @@ describe("the fan-out budget", () => {
         await settled(second.id);
         expect(turns.map((turn) => turn.prompt)).toEqual(["architect 1", "architect 2"]);
         expect(turns[1]?.account).toEqual(expect.any(String));
+    });
+
+    // 2026-12-14: a parent moved four children off a spent Gemini onto Kimi in five seconds, and a move never asked the
+    // budget, so all four went at once onto a window nothing had measured. A move it would hold is refused, left in place.
+    it("refuses to move a child onto a provider whose accounts cannot carry it, and leaves it where it was", async () => {
+        const turns: TurnInput[] = [];
+        const gate = Promise.withResolvers<void>();
+        const services = budgeted(async function* (input: TurnInput): AsyncGenerator<AgentEvent> {
+            turns.push(input);
+            if (turns.length === 1) {
+                await gate.promise;
+            }
+            yield { kind: "delta", text: "On it." };
+            yield { kind: "done" };
+        });
+        FAN_OUT.served(opus);
+        const first = await spawnChild(services, parent, { prompt: "architect 1", ...opus });
+        const elsewhere = await spawnChild(services, parent, { prompt: "ws3", provider: "cursor", model: "composer-2.5" });
+        if (!first.ok || !elsewhere.ok) {
+            throw new Error("not spawned");
+        }
+        await settled(elsewhere.id);
+        const moved = await sendToChild(services, parent, elsewhere.id, "Carry on.", opus);
+        expect(moved).toMatchObject({ ok: false, message: expect.stringContaining("Not moved, and nothing spent on it: it stays on cursor/composer-2.5. No claude account carries one more claude-opus-5-5 child") });
+        gate.resolve();
+        await settled(first.id);
+        expect(turns.map((turn) => turn.prompt)).toEqual(["architect 1", "ws3"]);
     });
 });
 

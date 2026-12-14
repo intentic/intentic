@@ -614,6 +614,19 @@ flowchart LR
   `model-cooldowns.json`, a Cursor account's run-out in `observed-limits.json`), each with its own horizon and settle
   rule, and every surface judged by a different subset. So the picker greyed a model the spawn listing offered, the rail
   showed an account the daemon called spent, and Sol children were spawned onto a Codex every account had refused.
+- Whether a subagent starts now or waits as pending is the fan-out planner's (`agent/run/spend/budget-planner.ts`,
+  projected by `budget.ts`, asked by `agent/subagents/fan-out-budget.ts` on readings at most five minutes old). It
+  projects each account's windows from what one point of them costs (`burn-rates.ts`: learned per account for Claude,
+  and for a routed provider's pool as a whole, since its gateway files no turn under an account) and what a child of the
+  model spends. Where nothing has learned what a point costs, that projection is a guess, so the account (or pool) takes
+  one child at a time, its probe. The siblings wait until a reading after the probe teaches the figure, the probe ends,
+  or it has run twenty minutes, and then start as many at once as the measured figure leaves room for. A child its
+  parent moves onto another provider (`send` naming one) is asked the same, and a move the budget would hold is refused,
+  the child left where it was. A provider whose
+  last reading has closed (every window past its reset) is judged the same way, as one pool with no figure, and the
+  spawn listing says it is metered and when it was last read. 2026-12-14: Kimi's newest reading was four days old, the
+  listing called it "not metered", and four children moved onto K3 at once emptied its five-hour window in ten minutes;
+  no routed provider had learned a point's cost in two months, so each was priced at the Claude-calibrated prior.
 - What a refusal leaves on record is read as narrowly as it was given (`agent/run/frames/classify-failure.ts`). An
   account its provider refuses outright, like Cursor's `[role_forbidden]` (code `account-not-entitled`), is filed against
   that account as an entitlement refusal, which blocks it for every model for a day. Placement, the spawn gate and a

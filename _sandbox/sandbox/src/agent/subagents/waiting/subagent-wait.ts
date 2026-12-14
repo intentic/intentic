@@ -284,7 +284,8 @@ const spawningTools = (deps: SubagentWaitDeps): ServerTool[] => [
             "none runs on your own and needs no call. Models known to be spent are left out, and a spawn naming one is " +
             "refused; a provider publishing no allowance reads as not metered. Each metered provider carries a budget " +
             "line: how many more children of its usual model fit now. Spawn what the work needs: one the accounts cannot " +
-            "carry waits as pending and starts by itself when room opens.",
+            "carry waits as pending and starts by itself when room opens, and where nothing has measured yet what a " +
+            "child costs of an allowance, the first goes alone and the rest wait until a reading shows what it spent.",
         {},
         async () => {
             const children = deps.children;

@@ -1,6 +1,6 @@
 import { beginPulse, endPulse, turnPulseOf } from "../turn/turn-pulse.js";
 import { weightedTokens } from "./burn-weight.js";
-import { accountTokensBetween, meterTokens, meterTurnTotal, resetTokenMeter, turnRate, turnSpend } from "./token-meter.js";
+import { accountTokensBetween, meterTokens, meterTurnTotal, providerTokensBetween, resetTokenMeter, turnRate, turnSpend } from "./token-meter.js";
 
 const T0 = Date.parse("2026-10-20T15:45:00Z");
 const MIN = 60_000;
@@ -33,6 +33,17 @@ describe("the live token meter", () => {
         expect(accountTokensBetween("claude", "radarsu", T0, T0 + 3 * MIN)).toBe(10_000);
         expect(accountTokensBetween("claude", "radarsu", T0, T0 + 2 * MIN)).toBe(5_000);
         expect(accountTokensBetween("claude", "artur", T0, T0 + 3 * MIN)).toBe(2_000);
+    });
+
+    it("sums a provider's spend whichever account each turn ran on, or none", () => {
+        start("sub-a", "t1", "radarsu");
+        beginPulse({ conversationId: "sub-k", turnId: "t3", provider: "kimi", harness: "native", model: "kimi-k3", startedAt: T0 });
+        meterTokens(turnPulseOf("sub-a"), { output: 1_000 }, T0 + MIN);
+        meterTokens(turnPulseOf("sub-k"), { output: 600 }, T0 + MIN);
+        meterTokens(turnPulseOf("sub-k"), { output: 600 }, T0 + 2 * MIN);
+        expect(providerTokensBetween("kimi", T0, T0 + 3 * MIN)).toBe(6_000);
+        expect(providerTokensBetween("claude", T0, T0 + 3 * MIN)).toBe(5_000);
+        endPulse("sub-k", "t3");
     });
 
     it("reads a running turn's rate over the last half hour of it", () => {

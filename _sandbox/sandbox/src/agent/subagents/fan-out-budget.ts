@@ -1,6 +1,6 @@
 import type { Services } from "../../composition.js";
 import { judgedAccounts } from "../../usage/serviceability/serviceability.js";
-import { type BudgetClaim, claimBudget } from "../run/spend/budget-planner.js";
+import { type BudgetClaim, claimBudget, dropClaim } from "../run/spend/budget-planner.js";
 import { budgetHeldWords, budgetPlacedWords } from "../run/spend/budget-words.js";
 import type { ChildSpawnResult, ChildSpawnSpec } from "./children.js";
 import { laneHeldNote } from "./child-words.js";
@@ -11,11 +11,19 @@ import { noteSpawnedChild } from "./subagents.js";
    and again each time the governor releases a held one. The planner (agent/run/spend/budget-planner.ts) places it on an
    account or holds it; this reads the accounts for it and puts the answer in the words its parent and its row read. */
 
-// A claim on the provider's accounts, each judged for the child's model with every other (serviceability.ts). A child its
+// How old the provider's readings may be when a child is claimed against them, and how long a claim waits for a fresher
+// one. Each endpoint's own read budget still bounds it (headroom.ts minAgeMs), so a fan-out of ten reads once.
+const CLAIM_READING_MAX_AGE_MS = 5 * 60_000;
+const CLAIM_READING_WAIT_MS = 3_000;
+
+// A claim on the provider's accounts, each judged for the child's model with every other (serviceability.ts), on readings
+// no older than CLAIM_READING_MAX_AGE_MS where the provider answers in time: a reading days old said nothing of now, and a
+// child held behind a probe is planned from the reading taken after the probe spent (budget-planner.ts). A child its
 // spec already names an account for is placed on that account alone, and kept there. A provider whose accounts read no
 // figure goes as it always did; so does a claim that fails, since a budget is advice.
 const claimFor = async (services: Services, childId: string, spec: ChildSpawnSpec): Promise<BudgetClaim> => {
     try {
+        await services.headroom.refresh({ scope: { providers: [spec.provider] }, maxAgeMs: CLAIM_READING_MAX_AGE_MS, withinMs: CLAIM_READING_WAIT_MS });
         const all = await judgedAccounts(services, spec.provider, { id: spec.model });
         const accounts = spec.account === undefined ? all : all.filter((account) => account.id === spec.account);
         if (accounts.length === 0) {
@@ -73,4 +81,28 @@ export const releasedGate = async (services: Services, childId: string, spec: Ch
 export const heldResult = (id: string, reason: string, lane: Lane): ChildSpawnResult => {
     const news = siblingNewsWords(FAN_OUT.news(lane.provider));
     return { ok: true, id, held: true, note: [laneHeldNote(id, reason), news].filter((part) => part !== undefined).join(" ") };
+};
+
+/**
+ * Whether a child its parent moves onto another provider may run its next turn there now: undefined to go, counted as
+ * running on the provider from here until that turn ends (children.ts settleChildTurn), else why not, in words for the
+ * refusal. A move never asked the budget, and a parent moving four children off a spent provider sent all four at once
+ * onto a Kimi window nothing had measured, which they emptied in ten minutes (2026-12-14). A move it would hold is not
+ * held but refused, the child left where it is, since nothing yet keeps a follow-up waiting on a lane.
+ */
+export const moveGate = async (services: Services, childId: string, spec: ChildSpawnSpec): Promise<string | undefined> => {
+    const lane: Lane = { provider: spec.provider, model: spec.model };
+    FAN_OUT.adopt(childId, lane);
+    const claim = await claimFor(services, childId, spec);
+    if (claim.go) {
+        return undefined;
+    }
+    FAN_OUT.retract(childId);
+    return budgetHeldWords(claim, lane, true);
+};
+
+/** A move the budget let go whose turn did not start after all: no longer counted on the provider, nor measuring it. */
+export const moveUndone = (childId: string): void => {
+    FAN_OUT.retract(childId);
+    dropClaim(childId);
 };

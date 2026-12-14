@@ -2,7 +2,7 @@ import { mkdtempSync, readFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import type { AccountUsage } from "@intentic/sandbox-contract/schemas/providers/plan-limits";
-import { createBurnRates } from "./burn-rates.js";
+import { createBurnRates, POOL_ACCOUNT } from "./burn-rates.js";
 import { fileReadingsLog } from "./readings-log.js";
 
 const RESET = 1_792_522_800;
@@ -45,5 +45,27 @@ describe("what the sandbox learns of how fast its agents spend", () => {
         expect(again.tokensPerPoint("claude", "radarsu", "five_hour")).toBeCloseTo(93_000_000 / 84);
         // An hour, then two minutes: 1 × 0.7 + (2 / 60) × 0.3.
         expect(again.modelPace("claude", "claude-opus-5-5")?.childHours).toBeCloseTo(0.71, 2);
+    });
+});
+
+// A routed provider's turns are filed under no account, so what its accounts' windows moved is learned for the pool, off
+// everything the provider spent; Claude, whose turns are placed on an account, keeps its figure per account alone.
+describe("what the sandbox learns of a routed provider's pool", () => {
+    it("learns the pool's cost per point from the provider's whole spend", async () => {
+        const dir = mkdtempSync(join(tmpdir(), "burn-rates-pool-"));
+        const log = fileReadingsLog(join(dir, "usage-readings.jsonl"));
+        // 1M a minute on Kimi, none of it filed under an account.
+        const providerMetered = (provider: string, from: number, to: number): number => (provider === "kimi" ? ((to - from) / MIN) * 1_000_000 : 0);
+        const rates = createBurnRates({ path: join(dir, "burn-rates.json"), log, metered: () => 0, providerMetered, now: () => T0 + 20 * MIN });
+        await rates.reading("kimi", "kimi-a.json", reading(0, 40, 0));
+        await rates.reading("kimi", "kimi-a.json", reading(20, 48, 10));
+        // 10M over 20 five-hour points and 8 weekly ones.
+        expect(rates.tokensPerPoint("kimi", POOL_ACCOUNT, "five_hour")).toBeCloseTo(500_000);
+        expect(rates.tokensPerPoint("kimi", POOL_ACCOUNT, "seven_day")).toBeCloseTo(1_250_000);
+        expect(rates.tokensPerPoint("kimi", "kimi-a.json", "five_hour")).toBeUndefined();
+
+        await rates.reading("claude", "radarsu", reading(0, 40, 0));
+        await rates.reading("claude", "radarsu", reading(20, 48, 10));
+        expect(rates.tokensPerPoint("claude", POOL_ACCOUNT, "five_hour")).toBeUndefined();
     });
 });
