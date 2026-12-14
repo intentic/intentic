@@ -117,13 +117,12 @@ interface DesktopSignIn {
 /**
  * The desktop app's sign-in end to end. The app's window (a context wearing `__INTENTIC_DESKTOP__`) asks to sign in;
  * the app opens the browser at its `/desktop-auth` page; the browser signs in and hands back `intentic://auth`; the app
- * points its window at the landing, which redeems the handoff into the window's own session. `before` runs in the app's
- * window first, for a spec about what the window was doing when sign-in was asked for; `browser` is the person's
- * browser, signed in already or not.
+ * points its window at the landing, which redeems the handoff into the window's own session. `entryPath` lets a spec
+ * open the app with a pending file handoff. `personsBrowser` is the browser the app opens for sign-in.
  */
 const signInThroughTheApp = async (
     browser: Browser,
-    options: { readonly person: Person; readonly personsBrowser: BrowserContext; readonly pressGoogle: boolean; readonly before?: (window: Page) => Promise<void> },
+    options: { readonly person: Person; readonly personsBrowser: BrowserContext; readonly pressGoogle: boolean; readonly entryPath?: string },
 ): Promise<DesktopSignIn> => {
     const { web } = stackUrls();
     const webview = await freshBrowser(browser);
@@ -132,11 +131,10 @@ const signInThroughTheApp = async (
     record(window, `app window`);
     const appHears = await listenForDeepLinks(window);
 
-    await options.before?.(window);
     // Home opens before sign-in. Its Sign in asks in a dialog over Home rather than on /login (the web's
     // features/auth/signInDialog.ts): the app has no back button, so the view stays, and the dialog's action in the app is
     // the browser hand-off.
-    await window.goto(`${web}/`);
+    await window.goto(`${web}${options.entryPath ?? `/`}`, { waitUntil: `domcontentloaded` });
     await expect(window).toHaveURL(/\/home$/u);
     expect(await signedInAs(webview)).toBeUndefined();
     await window.locator(`[data-home-no-sandbox]`).getByRole(`link`, { name: LABELS.signIn, exact: true }).click();
@@ -229,11 +227,7 @@ test(`a person who asked an agent about a file before signing in still signs in,
         person,
         personsBrowser,
         pressGoogle: true,
-        before: async (appWindow) => {
-            await appWindow.goto(`${stackUrls().web}${askAgent}`);
-            // Taken out of the address before anything else reads it, and kept for the chat.
-            await expect(appWindow).not.toHaveURL(/handoff=/u);
-        },
+        entryPath: askAgent,
     });
 
     expect(await landingOutcome(window)).toBe(`left`);
