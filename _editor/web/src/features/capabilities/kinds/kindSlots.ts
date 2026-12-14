@@ -229,7 +229,7 @@ export const KIND_SLOTS = {
             dialog: PhoneConnectDialog,
             props: (instance, { contributionOf }) => ({
                 install: installOf(contributionOf, instance, `phone`),
-                permissions: phoneGrants(instance),
+                grants: phoneGrants(instance),
                 platform: String(instance.config[`platform`] ?? `android`),
             }),
         },

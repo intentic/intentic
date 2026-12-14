@@ -10,12 +10,11 @@ import DevicePairing from "../../components/devices/DevicePairing.astro";
 <DevicePairing
     product={{ name: "Intentic Device", path: "/phone/" }}
     heading="Connect this phone"
-    hasCode="This link carries a one-time code for Intentic Device. Open it in the app to connect this phone to the sandbox that made it."
-    noCode="This page opens a pairing code in Intentic Device. Scan the QR code on your phone's card in the sandbox to get one."
+    hasCode="Open this one-time code in Intentic Device to connect the phone."
+    noCode="Scan the QR code on your phone's card in the sandbox to get a code."
     openLabel="Open in Intentic Device"
-    downloadLabel="Don't have the app? Download it"
+    downloadLabel="Download the Android app (.apk)"
     scheme="pair"
 >
-    The code works once and expires about ten minutes after it was made. If it has expired, press Connect on the phone's card
-                again for a fresh one.
+    The code works once, for about ten minutes. Expired? Press Connect on the phone's card for a new one.
 </DevicePairing>

@@ -848,9 +848,14 @@ jobs:
       tag: v${{ needs.plan.outputs.version }}
     secrets: inherit
 
+  # `!cancelled()` for the reason publish has it: without a status function the `if` is read as `success() && …`, and
+  # success() is false while any job up the chain was skipped. With WINDOWS_UNIT_LANE=off windows-verify is skipped
+  # behind publish, so from v1.437.0 to v1.449.0 this job was skipped on every release: no APK and no
+  # intentic-device.json on the Release, intentic.dev/phone/apk fell back to the releases page and the app's updater
+  # found nothing. The three results below are what this job actually needs.
   device-android-attach:
     needs: [plan, publish, device-android]
-    if: ${{ needs.publish.result == 'success' && needs.publish.outputs.released == 'true' && needs.device-android.result == 'success' }}
+    if: ${{ !cancelled() && needs.publish.result == 'success' && needs.publish.outputs.released == 'true' && needs.device-android.result == 'success' }}
     runs-on: ubuntu-latest
     timeout-minutes: 10
     permissions:

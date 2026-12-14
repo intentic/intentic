@@ -5,7 +5,7 @@
 export interface DesktopPlatform {
     /** As a person would say it, and as the button reads: "Download for Windows". */
     name: string;
-    /** The site worker's stable vanity path. Serves a locally-staged installer, else the newest release. */
+    /** The site worker's stable vanity path. Serves a locally-staged installer, else the newest release that carries it. */
     href: string;
     /** A single 24×24 fill path: the system's own mark (Simple Icons, CC0), drawn only on the download page. */
     icon: string;

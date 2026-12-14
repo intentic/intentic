@@ -77,4 +77,44 @@ describe("createReleaseResolver", () => {
             Promise.resolve(init?.method === "HEAD" ? new Response(null, { status: 404 }) : redirect("1.344.0"));
         expect(await createReleaseResolver(fetchImpl).resolveDownload((v) => `a-${v}`, "k")).toBe("https://github.com/intentic/intentic/releases/latest");
     });
+
+    // v1.437.0 to v1.449.0 shipped without the APK: /phone/apk must hand over the newest one that exists, not a page of
+    // releases that names no APK.
+    it("hands over the newest recent release that carries the asset when the newest does not", async () => {
+        const download = (version: string): string => `https://github.com/intentic/intentic/releases/download/v${version}/intentic-device-${version}.apk`;
+        const release = (version: string, assets: string[], extra: Record<string, unknown> = {}) => ({
+            tag_name: `v${version}`,
+            assets: assets.map((name) => ({ name, browser_download_url: `https://github.com/intentic/intentic/releases/download/v${version}/${name}` })),
+            ...extra,
+        });
+        const fetchImpl = (input: string, init?: RequestInit): Promise<Response> => {
+            if (init?.method === "HEAD") {
+                return Promise.resolve(new Response(null, { status: 404 }));
+            }
+            if (input.startsWith("https://api.github.com/repos/intentic/intentic/releases?")) {
+                return Promise.resolve(
+                    Response.json([
+                        release("1.449.0", ["Intentic-1.449.0-x64-setup.exe"]),
+                        release("1.448.0-rc.1", ["intentic-device-1.448.0-rc.1.apk"], { prerelease: true }),
+                        // Last release's asset under this one's tag is not this release's asset.
+                        release("1.437.0", ["intentic-device-1.436.0.apk"]),
+                        release("1.436.0", ["intentic-device-1.436.0.apk", "intentic-device.json"]),
+                        release("1.435.0", ["intentic-device-1.435.0.apk"]),
+                    ]),
+                );
+            }
+            return Promise.resolve(redirect("1.449.0"));
+        };
+        expect(await createReleaseResolver(fetchImpl).resolveDownload((v) => `intentic-device-${v}.apk`, "intentic-device.apk")).toBe(download("1.436.0"));
+    });
+
+    it("keeps the releases page when the release list cannot be read", async () => {
+        const fetchImpl = (input: string, init?: RequestInit): Promise<Response> => {
+            if (init?.method === "HEAD") {
+                return Promise.resolve(new Response(null, { status: 404 }));
+            }
+            return Promise.resolve(input.startsWith("https://api.github.com/") ? new Response("rate limited", { status: 403 }) : redirect("1.449.0"));
+        };
+        expect(await createReleaseResolver(fetchImpl).resolveDownload((v) => `a-${v}`, "k")).toBe("https://github.com/intentic/intentic/releases/latest");
+    });
 });

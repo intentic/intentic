@@ -2,6 +2,8 @@ import type { Glyph } from "./glyph.js";
 
 /** Files, tools and people. Cut corners provide character without adding interior ornament. */
 export const OBJECT_GLYPHS = {
+    // A phone's notifications, where its one-time codes arrive: the bell with the kit's cut shoulders, and its clapper.
+    bell: { outline: `M7 17V9l3-4h4l3 4v8l2 2H5Z M10 21h4` },
     box: { outline: `m12 3 9 5v9l-9 5-9-5V8Z M3 8l9 5 9-5 M12 13v9` },
     // Add a sandbox: the sandbox's own box with a plus beside it, so it never reads as the rail's other, bare +.
     "box-plus": { outline: `m9 2 7 4v7l-7 4-7-4V6Z M2 6l7 4 7-4 M9 10v7 M19 14v8 M15 18h8` },

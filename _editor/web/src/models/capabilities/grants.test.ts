@@ -1,6 +1,6 @@
 import { capabilityEffects } from "@intentic/capability-catalog";
 import { setLocale } from "@intentic/ui/i18n";
-import { grantList, grantWords } from "./grants";
+import { grantList, grantWords, phoneGrantChips } from "./grants";
 
 // Every grant effects.ts can put in a device, browser or phone effect: each switch on, then each off, so a phrase
 // behind either position of a switch is in the list.
@@ -27,6 +27,28 @@ test(`the switches produce the seventeen grants this list knows`, () => {
 test(`in English every grant reads exactly as the package spells it`, () => {
     expect(everyGrant().filter((phrase) => grantWords(phrase) !== phrase)).toEqual([]);
     expect(grantList([`run commands`, `read files`])).toBe(`run commands, read files`);
+});
+
+// The phone's pairing draws its six switches as chips found by these phrases: a phrase effects.ts rewords would leave
+// its chip dim while the switch is on.
+test(`every grant a phone's switches produce lights one of its six chips, and none lights with every switch off`, () => {
+    const phoneGrantsWith = (position: string): readonly string[] => {
+        const config = Object.fromEntries([`screen`, `control`, `files`, `write`, `notifications`, `apps`].map((key) => [key, position]));
+        const phone = capabilityEffects({ kind: `phone`, id: `phone`, config }).find((effect) => effect.kind === `own-phone`);
+        return phone !== undefined && `grants` in phone ? phone.grants : [];
+    };
+    const all = phoneGrantsWith(`on`);
+    expect(all).toHaveLength(6);
+    expect(phoneGrantChips(all).map((chip) => [chip.key, chip.on])).toEqual([
+        [`screen`, true],
+        [`control`, true],
+        [`files`, true],
+        [`write`, true],
+        [`notifications`, true],
+        [`apps`, true],
+    ]);
+    expect(phoneGrantsWith(`off`)).toEqual([]);
+    expect(phoneGrantChips([]).filter((chip) => chip.on)).toEqual([]);
 });
 
 describe(`in Polish`, () => {

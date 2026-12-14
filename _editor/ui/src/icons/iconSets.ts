@@ -30,6 +30,7 @@ export const ICONS = {
     bars: NAVIGATION_GLYPHS[`bars`],
     battery: STATUS_GLYPHS[`battery`],
     bolt: STATUS_GLYPHS[`bolt`],
+    bell: OBJECT_GLYPHS[`bell`],
     book: NAVIGATION_GLYPHS[`book`],
     box: OBJECT_GLYPHS[`box`],
     "box-plus": OBJECT_GLYPHS[`box-plus`],
