@@ -72,7 +72,13 @@ export const spanSubject = (fields: PerfFields): string | undefined => {
         return cachedSubcommand(git);
     }
     const named = fields["tool"] ?? fields["role"] ?? fields["rule"] ?? fields["frame"] ?? fields["step"];
-    return isText(named) ? named : undefined;
+    if (!isText(named)) {
+        return undefined;
+    }
+    // A check's verdict splits its subject (`lint failed`, `lint passed`), so the rollups count how often each check
+    // finds something against what it costs, which is the question that keeps or drops it.
+    const outcome = fields["outcome"];
+    return isText(outcome) ? `${named} ${outcome}` : named;
 };
 
 // One op and subject's account within the current window.

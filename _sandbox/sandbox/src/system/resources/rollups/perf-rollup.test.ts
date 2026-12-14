@@ -64,6 +64,12 @@ test("a span's subject is its route, else its git subcommand, else its tool, rol
     expect(spanSubject({ repo: "intentic" })).toBeUndefined();
 });
 
+test("a check's outcome splits its subject, so the rollups count what each check finds beside what it costs", () => {
+    expect(spanSubject({ rule: "repo-check-intentic-2", outcome: "failed" })).toBe("repo-check-intentic-2 failed");
+    expect(spanSubject({ rule: "repo-check-intentic-2", outcome: "passed" })).toBe("repo-check-intentic-2 passed");
+    expect(spanSubject({ outcome: "failed" })).toBeUndefined();
+});
+
 test("a boot mid-window writes that window from the boot on, and every window after it in full", () => {
     const time = clock(T("11:04:30.000"));
     const windows = createRollupWindows(time.now);

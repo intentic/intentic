@@ -23,7 +23,7 @@ import { allowedAt } from "./lib/allow.mjs";
 import { importsOf } from "./lib/imports.mjs";
 import { ADOPTING, ratchet } from "./lib/ratchet.mjs";
 import { finish } from "./lib/report.mjs";
-import { git, root, subjectFiles } from "./lib/repo.mjs";
+import { git, root, subjectFiles, subjectScope } from "./lib/repo.mjs";
 
 const CHECK = `daemon-sync-io`;
 const SRC = `_sandbox/sandbox/src`;
@@ -116,8 +116,12 @@ const eventLoopModules = () => {
     return reached;
 };
 
-const eventLoop = eventLoopModules();
-const files = subjectFiles(`${SRC}/**/*.ts`).filter((path) => eventLoop.has(path));
+// A per-edit run (`--paths`) on files holding no blocking call has nothing the graph could count, so it skips the walk:
+// reading every module main.ts reaches was about two thirds of a one-file run's time (measured 2026-12-14, 680 ms).
+const subjects = subjectFiles(`${SRC}/**/*.ts`);
+const quiet = subjectScope() !== undefined && subjects.every((path) => !isProduction(path) || syncCalls(readFileSync(join(root, path), `utf8`)).length === 0);
+const eventLoop = quiet ? new Set() : eventLoopModules();
+const files = subjects.filter((path) => eventLoop.has(path));
 
 const found = new Map();
 const sites = new Map();

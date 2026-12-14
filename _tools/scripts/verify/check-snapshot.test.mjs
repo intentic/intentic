@@ -7,7 +7,7 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { test } from "node:test";
 import { fileURLToPath } from "node:url";
-import { snapshotPoolOf, sweepSnapshots, withSnapshot } from "./check-snapshot.mjs";
+import { reportsAt, snapshotPoolOf, sweepSnapshots, withSnapshot } from "./check-snapshot.mjs";
 
 const SNAPSHOT = fileURLToPath(new URL("./check-snapshot.mjs", import.meta.url));
 
@@ -264,5 +264,50 @@ test("a snapshot reads the same neighbours as the checkout, and taking it back l
             rmSync(pool, { recursive: true, force: true });
         }
         rmSync(workspace, { recursive: true, force: true });
+    }
+});
+
+// What the checks said at a commit is asked of a snapshot once: a second Stop on the same base reads the kept answer,
+// and a check the first run did not ask is still asked (reportsAt's REPORTS_KEPT_MS).
+test("the base's answer is kept per commit and check, and asked again only for checks never asked", () => {
+    const root = mkdtempSync(join(tmpdir(), "check-snapshot-kept-"));
+    const run = (...args) => execFileSync("git", args, { cwd: root, encoding: "utf8" }).trim();
+    const asked = `${root}.asked`;
+    run("init", "-q", "-b", "main");
+    mkdirSync(join(root, "_tools/checks"), { recursive: true });
+    writeFileSync(
+        join(root, "_tools/checks/run.mjs"),
+        [
+            `import { appendFileSync } from "node:fs";`,
+            `const only = process.argv[process.argv.indexOf("--only") + 1].split(",");`,
+            `appendFileSync(process.env.CHECK_SNAPSHOT_ASKED, only.join(",") + "\\n");`,
+            `process.stdout.write(JSON.stringify(only.map((id) => ({ id, ok: false, measured: true, stdout: "a.ts:1  finding of " + id + "\\n", stderr: "" }))));`,
+            ``,
+        ].join("\n"),
+    );
+    writeFileSync(join(root, ".gitignore"), "node_modules\n");
+    run("add", "-A");
+    run("-c", "user.name=t", "-c", "user.email=t@t", "commit", "-q", "-m", "base");
+    mkdirSync(join(root, "node_modules"));
+    const pool = snapshotPoolOf(root);
+    const before = process.env.CHECK_SNAPSHOT_ASKED;
+    process.env.CHECK_SNAPSHOT_ASKED = asked;
+    try {
+        const first = reportsAt(root, "HEAD", ["x", "y"]);
+        const second = reportsAt(root, "HEAD", ["x", "y"]);
+        assert.deepEqual(second, first);
+        assert.equal(first.get("x").ok, false);
+        const third = reportsAt(root, "HEAD", ["y", "z"]);
+        assert.deepEqual([...third.keys()].sort(), ["y", "z"]);
+        assert.deepEqual(readFileSync(asked, "utf8").trim().split("\n"), ["x,y", "z"]);
+    } finally {
+        if (before === undefined) {
+            delete process.env.CHECK_SNAPSHOT_ASKED;
+        } else {
+            process.env.CHECK_SNAPSHOT_ASKED = before;
+        }
+        rmSync(pool, { recursive: true, force: true });
+        rmSync(root, { recursive: true, force: true });
+        rmSync(asked, { force: true });
     }
 });

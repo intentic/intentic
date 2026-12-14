@@ -38,6 +38,9 @@ export interface TurnChecks {
     readonly run: TurnCheckRunner;
     // Stamps a rule that reported something, for the date its row on the settings list shows.
     readonly onFired: (rule: Rule) => void;
+    // Told how long each check took and what it found, for the perf log: what a check costs a Stop against how often it
+    // finds something.
+    readonly onRan?: (rule: Rule, ms: number, outcome: EditCommandRun["status"]) => void;
     // Where a fault in reading the change or running a check goes: it costs the turn this one line and nothing else.
     readonly logger: Pick<Logger, "warn">;
 }
@@ -65,7 +68,9 @@ export const turnCheckReports = async (checks: TurnChecks): Promise<TurnCheckRep
         if (rule.action.kind !== "command" || !conditionHolds(rule.when, change)) {
             continue;
         }
+        const from = performance.now();
         const run = await checks.run(rule.action.command, Math.min(rule.action.timeoutMs, TURN_CHECK_CEILING_MS), rule.when?.repo);
+        checks.onRan?.(rule, performance.now() - from, run.status);
         if (run.status !== "passed") {
             checks.onFired(rule);
             reports.push({ rule, run });

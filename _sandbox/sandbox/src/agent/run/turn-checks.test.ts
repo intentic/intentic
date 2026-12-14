@@ -12,6 +12,7 @@ import {
     type TurnCheckHooks,
     TURN_CHECKS_SOURCE,
     turnCheckHooks,
+    turnCheckReports,
     type TurnChecks,
     turnChecksNote,
 } from "./turn-checks.js";
@@ -95,6 +96,24 @@ describe("turnCheckHooks", () => {
         const clean = armed();
         await stop(clean.hooks);
         expect(clean.said).toEqual([]);
+    });
+
+    it("tells the perf log each check's outcome and time, passing ones included", async () => {
+        const outcomes: string[] = [];
+        for (const status of ["passed", "failed", "error"] as const) {
+            const ran: { id: string; ms: number; outcome: string }[] = [];
+            await turnCheckReports({
+                rules: [TURN_CHECK!],
+                change: async () => CHANGED,
+                run: async () => ({ status, output: "" }),
+                onFired: () => undefined,
+                onRan: (rule, ms, outcome) => ran.push({ id: rule.id, ms, outcome }),
+                logger: { warn: jest.fn() },
+            });
+            expect(ran).toEqual([{ id: TURN_CHECK!.id, ms: expect.any(Number), outcome: status }]);
+            outcomes.push(...ran.map(({ outcome }) => outcome));
+        }
+        expect(outcomes).toEqual(["passed", "failed", "error"]);
     });
 
     it("says nothing for a check that passed, and does not run it again at a later Stop", async () => {

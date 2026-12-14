@@ -70,6 +70,8 @@ const SLOW_MS: Readonly<Record<string, number>> = {
     "workspace.search": 1_000,
     // One repository edit check (`file.edited`, .intentic/checks.json) on one file; a lint or a one-file check.
     "edit.rule": 2_000,
+    // One repository `turn` check at a turn's Stop (agent/run/turn-checks.ts): a change's verification, seconds by design.
+    "turn.check": 30_000,
 };
 
 // Interval for the ranked summary to print while anything is being measured. Counts are cumulative, so a longer cadence

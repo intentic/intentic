@@ -75,7 +75,7 @@ const editReviewersOf = (deps: HarnessHooksDeps, context: TurnContext, rules: re
         roots,
         place: (file) => (isolation?.anchor === undefined ? inWorktree(file, isolation?.plan) : file),
         onFired: (rule: Rule) => stampFiring(deps, rule),
-        onRan: (rule, ms, status) => deps.perf.record("edit.rule", ms, { rule: rule.id, status }, status === "error"),
+        onRan: (rule, ms, outcome) => deps.perf.record("edit.rule", ms, { rule: rule.id, outcome }, outcome === "error"),
     });
     // Installs live in the shared tree, outside every worktree, so they are looked up from the workspace root.
     const installed = installedCopyReviewer({
@@ -160,6 +160,7 @@ const turnChecksOf = (deps: HarnessHooksDeps, context: TurnContext, rules: reado
             },
             // A firing date on the settings list, as an edit check's; a feed row per turn would be noise.
             onFired: (rule) => stampFiring(deps, rule),
+            onRan: (rule, ms, outcome) => deps.perf.record("turn.check", ms, { rule: rule.id, outcome }, outcome === "error"),
             logger: deps.logger.child({ conversationId }),
         },
     };

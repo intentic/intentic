@@ -5,7 +5,21 @@
 // turn-findings.mjs reads the two answers against each other; nothing here interprets them.
 import { spawnSync } from "node:child_process";
 import { createHash } from "node:crypto";
-import { closeSync, existsSync, mkdirSync, mkdtempSync, openSync, readdirSync, realpathSync, rmSync, statSync, symlinkSync } from "node:fs";
+import {
+    closeSync,
+    existsSync,
+    mkdirSync,
+    mkdtempSync,
+    openSync,
+    readdirSync,
+    readFileSync,
+    realpathSync,
+    renameSync,
+    rmSync,
+    statSync,
+    symlinkSync,
+    writeFileSync,
+} from "node:fs";
 import { constants as osConstants, homedir, tmpdir } from "node:os";
 import { basename, dirname, join } from "node:path";
 import { git } from "../lib/git.mjs";
@@ -340,16 +354,75 @@ export const reportsAt = (root, rev, ids) => {
     if (ids.length === 0) {
         return undefined; // nothing askable
     }
-    return withSnapshot(root, rev, (snapshot, lent) => {
-        const verdicts = checkVerdicts(snapshot, ids);
+    const kept = keptReports(root, rev, ids);
+    const asked = ids.filter((id) => !kept.reports.has(id));
+    if (asked.length === 0) {
+        return kept.reports;
+    }
+    const fresh = withSnapshot(root, rev, (snapshot, lent) => {
+        const verdicts = checkVerdicts(snapshot, asked);
         return verdicts === undefined
             ? undefined
             : new Map(
-                  verdicts.map((verdict) => [
-                      verdict.id,
+                  verdicts.map((verdict) => {
                       // `findings` keys each line with the source it anchors to in the snapshot, read before it is removed.
-                      { ok: verdict.ok, lines: problemLines(verdict), findings: findingCounts(verdict, snapshot), blind: blindAtBase(verdict, lent) },
-                  ]),
+                      const report = { ok: verdict.ok, lines: problemLines(verdict), findings: findingCounts(verdict, snapshot), blind: blindAtBase(verdict, lent) };
+                      if (lent) {
+                          kept.keep(verdict.id, report);
+                      }
+                      return [verdict.id, report];
+                  }),
               );
     });
+    return fresh === undefined ? undefined : new Map([...kept.reports, ...fresh]);
+};
+
+/* WHAT THE CHECKS SAID AT A COMMIT, KEPT. A commit never changes and its own runner judges it, so what a check said there
+ * is the same answer for every turn standing on it: each Stop of a conversation, and every conversation on the same main
+ * commit, used to ask the base again (measured 2026-12-14: 31 s of a 107 s Stop, re-running the eight tidy checks main
+ * itself fails). Kept per commit and check, so a turn failing other checks reuses what overlaps; kept only from a
+ * snapshot that had node_modules lent and read only by a checkout that has them to lend, so a blind answer never stands
+ * in for a seeing one; in the repository's pool folder, which every checkout of it shares, for REPORTS_KEPT_MS. */
+const REPORTS_KEPT_MS = 3 * 24 * 3_600_000;
+
+const keptReports = (root, rev, ids) => {
+    const pool = snapshotPoolOf(root);
+    const commit = git(root, "rev-parse", "-q", "--verify", `${rev}^{commit}`)?.trim();
+    if (pool === undefined || commit === undefined || commit === "" || !existsSync(join(root, "node_modules"))) {
+        return { reports: new Map(), keep: () => undefined };
+    }
+    const folder = join(pool, "reports");
+    const fileOf = (id) => join(folder, commit, `${id}.json`);
+    const reports = new Map();
+    for (const id of ids) {
+        try {
+            const { ok, lines, findings, blind } = JSON.parse(readFileSync(fileOf(id), "utf8"));
+            reports.set(id, { ok, lines: new Map(lines), findings: new Map(findings), blind });
+        } catch {
+            // allow(silent-catch): an answer never kept, or one that does not read, is asked of the base again
+        }
+    }
+    const keep = (id, report) => {
+        try {
+            mkdirSync(join(folder, commit), { recursive: true });
+            const file = fileOf(id);
+            const draft = `${file}.${process.pid}.tmp`;
+            writeFileSync(draft, JSON.stringify({ ...report, lines: [...report.lines], findings: [...report.findings] }));
+            renameSync(draft, file);
+            forgetOldReports(folder);
+        } catch {
+            // allow(silent-catch): an answer that cannot be kept is asked again next time, which is what happened before
+        }
+    };
+    return { reports, keep };
+};
+
+// Commits whose answers nobody wrote for REPORTS_KEPT_MS: the main line has moved past them.
+const forgetOldReports = (folder, now = Date.now()) => {
+    for (const commit of readdirSync(folder)) {
+        const path = join(folder, commit);
+        if (now - statSync(path).mtimeMs > REPORTS_KEPT_MS) {
+            rmSync(path, { recursive: true, force: true });
+        }
+    }
 };

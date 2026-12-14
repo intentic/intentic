@@ -156,8 +156,12 @@ const subjectOf = (span: JsonObject): string | undefined => {
     if (isText(git)) {
         return gitSubcommand(git);
     }
-    const subject = span["tool"] ?? span["role"] ?? span["repo"] ?? span["frame"];
-    return isText(subject) ? subject : undefined;
+    const subject = span["tool"] ?? span["role"] ?? span["rule"] ?? span["repo"] ?? span["frame"];
+    if (!isText(subject)) {
+        return undefined;
+    }
+    const outcome = span["outcome"];
+    return isText(outcome) ? `${subject} ${outcome}` : subject;
 };
 
 export type SpanGrouping = "op" | "op+path";

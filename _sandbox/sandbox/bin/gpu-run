@@ -210,7 +210,9 @@ rendering() {
             *dzn*) vulkan="Vulkan on Mesa's Dozen ($gpu), D3D12 underneath" ;;
             *) vulkan="Vulkan still on lavapipe: the image has no Vulkan driver for this GPU (Mesa's Dozen, dzn_icd.*.json)" ;;
         esac
-        echo "through gpu-run: OpenGL on Mesa's d3d12 driver (where the image's Mesa has it), $vulkan, CUDA from $WSL_LIBS."
+        # Measured 2026-12-14 (shinobi-society, wgpu's headless renderer through gpu-run): with no /dev/dri render node,
+        # Mesa's headless EGL picks no hardware driver by itself and opened llvmpipe, d3d12 driver installed or not.
+        echo "through gpu-run: OpenGL reaches Mesa's d3d12 driver (where the image's Mesa has it) only when pinned to it (GALLIUM_DRIVER=d3d12): with no /dev/dri node, a headless EGL context left to itself still opens llvmpipe; $vulkan, CUDA from $WSL_LIBS."
     else
         echo "through gpu-run: OpenGL and Vulkan off the software pins${gpu:+ (Vulkan drivers: $gpu)}; CUDA reaches this NVIDIA GPU with or without gpu-run."
     fi
