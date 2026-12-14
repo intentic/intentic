@@ -121,6 +121,15 @@ const CHROME_CARD: CapabilityContribution = {
     install: STORE,
     skill: `skills/chrome/SKILL.md`,
 };
+const ANDROID_INSTALL = `https://example.test/intentic.apk`;
+const ANDROID_CARD: CapabilityContribution = {
+    id: `android`,
+    kind: `phone`,
+    catalog: { name: `Android phone`, category: `devices`, description: `Your Android phone.` },
+    fields: [],
+    install: ANDROID_INSTALL,
+    skill: `skills/android/SKILL.md`,
+};
 
 const scopes: EffectScope[] = [];
 afterEach(() => {
@@ -147,7 +156,7 @@ const pairing = (rosters: { hosts?: readonly HostSummary[]; browsers?: readonly 
             revoke: jest.fn<(id: string) => Promise<void>>(async () => {}),
             refresh: jest.fn(async () => {}),
         },
-        contributionOf: (kind: CapabilityKind, id: string) => (kind === CHROME_CARD.kind && id === CHROME_CARD.id ? CHROME_CARD : undefined),
+        contributionOf: (kind: CapabilityKind, id: string) => [CHROME_CARD, ANDROID_CARD].find((card) => card.kind === kind && card.id === id),
         refetch: jest.fn(),
         error: ref<NoticeModel | null>(null),
     };
@@ -309,22 +318,33 @@ it(`a Wear OS watch's Connect opens the same dialog knowing it is a watch, whose
     expect(pair.pairing.value).toMatchObject({ kind: `phone`, id: `wrist`, props: { platform: `wearos` } });
 });
 
-it(`a phone's Connect opens the phone dialog with its install link and grant, and its revoke reaches the phone roster`, async () => {
+it(`a phone's Connect opens the phone dialog with its install link and grants, and its revoke reaches the phone roster`, async () => {
     const { state, pair } = pairing();
     const pixel = connection(`pixel`, `phone`, { platform: `android`, screen: `on`, control: `on`, apps: `on`, files: `off` });
-    const ANDROID = {
+    const ANDROID: CapabilityCatalogEntry = {
         id: `android`,
         name: `Android phone`,
         kind: `phone`,
         category: `devices`,
         description: ``,
         fields: [],
-    } as unknown as CapabilityCatalogEntry;
+    };
     pair.openPairing(ANDROID, pixel);
     expect(pair.pairing.value).toEqual({
         kind: `phone`,
         id: `pixel`,
-        props: { install: ``, platform: `android`, permissions: `see the screen, tap, swipe and type in the apps you allow, open apps and links` },
+        props: {
+            install: ANDROID_INSTALL,
+            platform: `android`,
+            grants: [
+                expect.objectContaining({ key: `screen`, on: true }),
+                expect.objectContaining({ key: `control`, on: true }),
+                expect.objectContaining({ key: `files`, on: false }),
+                expect.objectContaining({ key: `write`, on: false }),
+                expect.objectContaining({ key: `notifications`, on: false }),
+                expect.objectContaining({ key: `apps`, on: true }),
+            ],
+        },
     });
     await pair.removePairedAccess(ANDROID, `pixel`);
     expect(state.phones.revoke).toHaveBeenCalledWith(`pixel`);

@@ -35,7 +35,7 @@ export interface FootRevealHost {
     readonly bar: Readonly<Ref<HTMLElement | undefined>>;
     /** Whether there is a bar to call at all (more than one sandbox, on the board). */
     readonly available: () => boolean;
-    readonly open: Readonly<Ref<boolean>>;
+    readonly open: Ref<boolean>;
 }
 
 export function useFootReveal(host: FootRevealHost): void {
