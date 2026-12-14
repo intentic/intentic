@@ -10,7 +10,7 @@ jest.mock("../device-reports.js", () => ({
     heldHostDevices: async () => [],
 }));
 jest.mock("../self-host.js", () => ({ hostRunningSelf: async () => world.host, ownSlug: () => undefined }));
-const { gpuProbeAnswer, probeDockerGpu } = await import("./docker-gpu-probe.js");
+const { gpuProbeAnswer, gpuProbeCommand, probeDockerGpu } = await import("./docker-gpu-probe.js");
 
 const services = { hostHub: { state: () => ({ facts: { shell: "/bin/bash" } }) } } as unknown as Services;
 
@@ -51,4 +51,13 @@ test("a device request that ran answers for the host, and a hosted machine is re
     expect(await probeDockerGpu(services)).toMatchObject({ checked: true, ok: false });
     stubEnv("SANDBOX_VM", "1");
     expect(await probeDockerGpu(services)).toMatchObject({ checked: true, ok: false });
+});
+
+// On a Windows host the GPU switch could never be saved: `'docker' 'run' …` is a PowerShell parse error, not a command.
+test("the probe line is a command in PowerShell as well as in sh, and the card drops PowerShell's colours", () => {
+    expect(gpuProbeCommand("img", "C:\\Program Files\\PowerShell\\7\\pwsh.exe")).toBe(
+        "& 'docker' 'run' '--rm' '--pull=never' '--network=none' '--gpus=all' '--entrypoint=nvidia-smi' 'img' '-L'",
+    );
+    expect(gpuProbeCommand("img", "/bin/bash")).toBe("docker run --rm --pull=never --network=none --gpus=all --entrypoint=nvidia-smi img -L");
+    expect(gpuProbeAnswer(false, "Exit code 1 (failed).\n\u001b[31;1mParserError: \u001b[0m").message).toContain("Exit code 1 (failed).\nParserError: ");
 });

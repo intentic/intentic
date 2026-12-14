@@ -26,6 +26,12 @@ if ! command -v docker >/dev/null 2>&1; then
     echo "error: the toolchain on PATH is Nix's, which links a bundle that starts on no user's machine, and there is no docker here to build in the ci-desktop image instead." >&2
     exit 1
 fi
+# The CLI ships in the sandbox image whether or not an engine runs: without the Docker capability there is no socket,
+# and the first `docker build` below would fail with a bare "cannot connect to the docker API".
+if ! docker info >/dev/null 2>&1; then
+    echo "error: the toolchain on PATH is Nix's, which links a bundle that starts on no user's machine, and no Docker engine answers here (docker info failed) to build in the ci-desktop image instead. In a sandbox, connect Docker: capabilities request docker." >&2
+    exit 1
+fi
 
 IMAGE=ghcr.io/intentic/ci-desktop:latest
 if ! docker image inspect "$IMAGE" >/dev/null 2>&1; then
