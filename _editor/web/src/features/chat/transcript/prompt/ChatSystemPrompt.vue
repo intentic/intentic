@@ -1,29 +1,28 @@
 <script setup lang="ts">
 import type { ConversationPrompt, PromptSection } from "@intentic/sandbox-contract/schemas/system-prompt";
 import type { TurnNote } from "@intentic/sandbox-contract/events/transcript";
-import { CopyButton, MarkdownDocument, Modal, Notice, type Tip } from "@intentic/ui";
+import { CopyButton, MarkdownDocument, Modal, Notice, type Tip, ui } from "@intentic/ui";
 import { formatCount, formatTokens, timeAgo } from "@intentic/ui/format";
 import { computed, ref } from "vue";
 import { rpcQuery } from "../../../../client/sandbox/rpcQuery";
 import { useSandboxQuery } from "../../../../client/sandbox/useSandboxQuery";
 import { useT } from "@intentic/ui/i18n";
-import ChatSpineNode from "../asides/ChatSpineNode.vue";
 
 // THE ONE PART OF A TURN THE TRANSCRIPT CANNOT SHOW. A preamble note rides the message and is drawn beside it; the
 // system prompt — this product's guidance, the role, the workspace's standing rules —
 // reaches the model and leaves no trace in the chat, so without this an arriving AGENTS.md and a dropped one look
 // alike.
 //
-// It is one figure on the spine, in the seam above the first prompt, where a later message's paperclip stands
-// (ChatNotes): all of it was said before the reader's first word. A figure and not a chip: it is looked up rarely, so it
-// takes no row of the column and keeps to the gutter's faint ink until pointed at. The context the sandbox sent with
-// that first message (the project map, the checks, the skills) is read here too, as a second group, rather than as a
-// paperclip beside this figure that says the same thing. Context added to a LATER message stays beside that message
+// It is one glyph beside the day the conversation opened on (ChatPaneTurns), the column's own "here it began": all of
+// it was said before the reader's first word. A glyph and not a chip: it is looked up rarely, so it takes no row of its
+// own and keeps to the date's faint ink until pointed at. The context the sandbox sent with that first message (the
+// project map, the checks, the skills) is read here too, as a second group, rather than as a paperclip on that message
+// that says the same thing. Context added to a LATER message stays beside that message
 // (ChatNotes): there the paperclip answers "what changed on this turn", which a list at the top could not.
 
 const props = defineProps<{
     conversationId: string;
-    // The notes the first message went out with, drawn here instead of on it (ChatMessageView).
+    // The notes the first message went out with, drawn here instead of on it (ChatPaneTurns).
     notes?: readonly TurnNote[];
 }>();
 
@@ -159,16 +158,16 @@ const shown = (text: string, title: string): string => {
 </script>
 
 <template>
-    <!-- The spine's bar, as ChatNotes stands its paperclip: no height of its own, the figure out in the left gutter. -->
-    <div class="chat-spine-bar">
-        <ChatSpineNode
-            icon="align-left"
-            :open="open"
-            :label="t(`chat.chatSystemPrompt.label`)"
-            :tip="{ title: t(`chat.chatSystemPrompt.tipTitle`), note: t(`chat.chatSystemPrompt.tipNote`) }"
-            @toggle="open = true"
-        />
-    </div>
+    <!-- In the date's own ink and size, so the day line stays one quiet line; `-my-0.5` keeps the line its height. -->
+    <button
+        type="button"
+        :class="ui.iconButton({ size: `xs`, tone: `subtle`, on: open }, `-my-0.5`)"
+        :aria-label="t(`chat.chatSystemPrompt.label`)"
+        v-tooltip.bottom="{ title: t(`chat.chatSystemPrompt.tipTitle`), note: t(`chat.chatSystemPrompt.tipNote`) }"
+        @click="open = true"
+    >
+        <Icon name="align-left" class="text-2xs" />
+    </button>
 
     <Modal v-model:open="open" size="lg" :header="t(`chat.chatSystemPrompt.title`)" :description="t(`chat.chatSystemPrompt.lede`)">
         <div class="flex flex-col gap-5">

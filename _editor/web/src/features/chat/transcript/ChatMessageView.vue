@@ -30,7 +30,6 @@ import ChatJobRow from "./ChatJobRow.vue";
 import ChatUnsentLine from "./ChatUnsentLine.vue";
 import ChatAsideLane from "./asides/ChatAsideLane.vue";
 import ChatNotes from "./asides/ChatNotes.vue";
-import ChatSystemPrompt from "./prompt/ChatSystemPrompt.vue";
 import ChatTodoList from "./ChatTodoList.vue";
 import ChatTurnAsides from "./asides/ChatTurnAsides.vue";
 import ChatTurnStatus from "./ChatTurnStatus.vue";
@@ -64,8 +63,8 @@ const props = defineProps<{
     checklistView?: ChecklistView;
     // Rows follow this live bubble, so the column's foot draws the turn's status line rather than this bubble.
     statusBelow?: boolean;
-    // A conversation's first message: the figure above it opens everything the chat was told before its first word
-    // (ChatSystemPrompt), the notes this message went out with included, so it draws no paperclip of its own.
+    // A conversation's first message: the Context glyph beside the opening day opens everything the chat was told before
+    // its first word (ChatSystemPrompt), the notes this message went out with included, so it draws no paperclip of its own.
     opening?: boolean;
     // The refusal incident this row stands for, the rows before it folded away (chatIncidents.ts).
     incident?: ChatIncident | undefined;
@@ -353,9 +352,8 @@ const sentExact = computed(() => (props.message.sentAt === undefined ? undefined
          notes, a `---`, then the user's words (turn-preamble.ts withTurnPreamble). It is a row of its own, not part of the
          bubble below, because a pinned prompt charges its whole height against reading room. `chat-notes-row`: shut, it
          is no row at all, just its paperclip in the left gutter in the seam above the message (chat.css). -->
-    <div v-if="opening || message.notes?.length" class="chat-message chat-notes-row chat-stack flex flex-col" :class="{ 'chat-doomed': doomed }">
-        <ChatSystemPrompt v-if="opening" :conversation-id="conversation.conversationId" :notes="message.notes" />
-        <ChatNotes v-else-if="message.notes" :notes="message.notes" />
+    <div v-if="message.notes?.length && !opening" class="chat-message chat-notes-row chat-stack flex flex-col" :class="{ 'chat-doomed': doomed }">
+        <ChatNotes :notes="message.notes" />
     </div>
 
     <!-- Delegated markdown controls (copy buttons, file links), since both live inside v-html. -->

@@ -21,6 +21,7 @@ import NoticeReceipt from "../../transcript/notices/NoticeReceipt.vue";
 import { useNoticeWait } from "../../transcript/notices/noticeWait";
 import { isHomeConversationId } from "@intentic/sandbox-contract/ids/conversation-ids";
 import { useAudience } from "../../../../app/useAudience";
+import ChatSystemPrompt from "../../transcript/prompt/ChatSystemPrompt.vue";
 import ChatShotViewer from "../../transcript/shots/ChatShotViewer.vue";
 import ChatTurnShots from "../../transcript/shots/ChatTurnShots.vue";
 import ChatTurnDeliverables from "../../transcript/deliverables/ChatTurnDeliverables.vue";
@@ -136,8 +137,8 @@ const whole = computed(() => budget.value >= messages.value.length);
 // message then draws its own paperclip, since `opening` follows this.
 const { maker } = useAudience();
 const showsPrompt = computed(() => !maker.value && !conversation.value.transcript.historyMore.value && whole.value && messages.value.length > 0 && !props.subagent);
-// The first message the reader sent: the figure in the seam above it reads out everything said before their first
-// word (ChatSystemPrompt), the context that message went out with included, so it draws no paperclip of its own.
+// The first message the reader sent: the Context glyph beside the opening day reads out everything said before their
+// first word (ChatSystemPrompt), the context that message went out with included, so it draws no paperclip of its own.
 const opening = computed(() => (showsPrompt.value ? messages.value.find((message) => message.role === `user`) : undefined));
 const doomed = computed(() => conversation.value.transcript.doomed.value);
 const backgroundJobs = computed(() => agentById(conversation.value.conversationId)?.jobs);
@@ -219,8 +220,16 @@ const imprint = computed(() => (quiet ? undefined : `chat.transcript:${conversat
             <!-- `index` is for the day marker below, the one row that cares about its column position, not its turn. -->
             <template v-for="(turn, index) in shownTurns" :key="turn.id">
                 <!-- The day this stretch was sent, drawn only where the date changes (dayMarks), between sections rather than inside one (a boundary, not part of a turn). -->
-                <div v-if="dayMarks.get(turn.id)" class="flex justify-center pb-0.5 text-2xs text-subtle" :class="index === 0 ? '' : 'pt-3'">
-                    {{ dayMarks.get(turn.id) }}
+                <!-- The first one also carries the Context glyph: what the chat was told before its first word, beside the day
+                     it began. Drawn only at the real top (`showsPrompt`), since mid-history it would claim a beginning that
+                     isn't on screen. -->
+                <div
+                    v-if="dayMarks.get(turn.id) || (index === 0 && showsPrompt)"
+                    class="flex items-center justify-center gap-1.5 pb-0.5 text-2xs text-subtle"
+                    :class="index === 0 ? '' : 'pt-3'"
+                >
+                    <span v-if="dayMarks.get(turn.id)">{{ dayMarks.get(turn.id) }}</span>
+                    <ChatSystemPrompt v-if="index === 0 && showsPrompt" :conversation-id="conversation.conversationId" :notes="opening?.notes" />
                 </div>
                 <!-- `chat-pin-host` carries `--chat-pin`: this turn's prompt writes its pinned height there, and anything sticky inside the turn reads it. -->
                 <!-- `chat-turn` scopes the fork marks' hover (chat.css): each lights for the rows above it, not for the whole turn. -->
