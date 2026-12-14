@@ -55,12 +55,10 @@ afterEach(() => {
     document.body.innerHTML = ``;
 });
 
-// The switch on the row that carries `title`: the innermost block holding both is the row's own line.
+// The switch on the row titled `title` (by its title alone: another row's note may name it).
 const switchBeside = (el: HTMLElement, title: string): HTMLInputElement => {
-    const holders = [...el.querySelectorAll<HTMLElement>(`div`)].filter(
-        (node) => (node.textContent ?? ``).includes(title) && node.querySelector(`input[role="switch"]`) !== null,
-    );
-    return holders.at(-1)!.querySelector<HTMLInputElement>(`input[role="switch"]`)!;
+    const row = [...el.querySelectorAll<HTMLElement>(`[data-row]`)].find((node) => node.querySelector(`[data-row-title]`)?.textContent?.trim() === title);
+    return row!.querySelector<HTMLInputElement>(`input[role="switch"]`)!;
 };
 
 // Kept as the daemon keeps it: read through the schema, answered on the next read.
@@ -73,8 +71,9 @@ const daemonHolding = (rules: Rule[], mode: SandboxSettings[`mode`] = `hands-on`
     });
 };
 
-const BACK_UP = `Back up each saved version`;
-const SAVE = `Save a version of accepted work`;
+// Nothing here chooses words, so the rows read in git's (a developer's): commit and push.
+const BACK_UP = `Push each commit`;
+const SAVE = `Commit landed work`;
 // The rules the n-th save wrote, in order.
 const written = (call: number) => set.mock.calls[call]?.[0]?.rules ?? [];
 const ruleIds = (call: number): string[] => written(call).map((rule) => rule.id);
@@ -85,6 +84,8 @@ test(`without Save a version the back-up switch is off and cannot be turned on`,
     await waitFor(() => expect(switchBeside(el, SAVE).disabled).toBe(false));
     expect(switchBeside(el, BACK_UP).disabled).toBe(true);
     expect(switchBeside(el, BACK_UP).getAttribute(`aria-checked`)).toBe(`false`);
+    // The held switch says which one frees it, in place of what it does.
+    expect(el.querySelector(`[data-back-up]`)?.textContent).toContain(`Turn on “Commit landed work” first`);
 });
 
 test(`with Save a version on, the back-up switch writes its rule`, async () => {
@@ -111,6 +112,22 @@ test(`switching Save a version off takes the back-up with it, in one save`, asyn
     expect(ruleIds(0)).toEqual([]);
     await waitFor(() => expect(switchBeside(el, BACK_UP).disabled).toBe(true));
     expect(switchBeside(el, BACK_UP).getAttribute(`aria-checked`)).toBe(`false`);
+});
+
+// The destination's description is what the picked one does, so choosing the other visibly changes the row.
+test(`picking a pull request changes what the destination row says`, async () => {
+    daemonHolding([autoVersionRule(), autoPushRule()]);
+    const el = mount();
+    const note = (): string => el.querySelector(`[data-destination-note]`)?.textContent ?? ``;
+    // Settings loaded (the switch frees), so the press is not dropped for want of a base to patch.
+    await waitFor(() => expect(switchBeside(el, BACK_UP).disabled).toBe(false));
+    expect(note()).toContain(`straight onto the branch`);
+
+    [...el.querySelectorAll<HTMLButtonElement>(`[data-backup-destination] button`)].find((button) => button.textContent?.includes(`Pull request`))?.click();
+
+    await waitFor(() => expect(set).toHaveBeenCalledTimes(1));
+    expect(set.mock.calls[0]?.[0]?.backupDestination).toBe(`pull-request`);
+    await waitFor(() => expect(note()).toContain(`with a pull request into the tracked branch`));
 });
 
 // Hands-off (settings `mode`): the sandbox keeps landing, saving and backing up on, so the three rows say so instead of

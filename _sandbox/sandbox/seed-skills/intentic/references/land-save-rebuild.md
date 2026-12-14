@@ -63,8 +63,8 @@ offers to switch on the two automatic rules in steps 2 and 3 below.
    its title and conversation trailer, as a land's version is.
    **Save changes** in a file's own editor is different: it writes that file to disk.
 4. **Back up / Push** sends the commits to the remote. By default it is a separate press, and the repository's own
-   pre-push hook runs. CI checks what was pushed. With **Back up each saved version** on (Sandbox ▸ Agent ▸ Finishing,
-   under **Save a version of accepted work**, which it needs; off by default), each version a land commits is pushed by
+   pre-push hook runs. CI checks what was pushed. With **Back up each saved version** on (**Push each commit** in git's words; Sandbox ▸ Agent ▸
+   Finishing, under **Save a version of accepted work** / **Commit landed work**, which it needs; off by default), each version a land commits is pushed by
    itself, the same way the press pushes: the pre-push hook runs, the push shows in its terminal and on the Back up
    panel, and a refusal reaches the feed and the owner's devices. It passes the secret check first, as every push the
    sandbox starts by itself does (see Hands-off, step 5); the press does not. It never forces, and it pushes only a repository whose
@@ -126,7 +126,7 @@ stood is the owner's from then on. End to end:
    snapshots, reads a file over 512 KB as binary, passes values that read as placeholders, and reads at most 500
    commits, 8 MB of patch or 30 seconds; a push larger than that goes with what was read found clean.
 6. **When a protected branch refuses**, versions go to a review branch with a pull request into it instead (settings
-   `backupDestination`: `branch` or `pull-request`). The review branch is `intentic/<branch>` on the same remote, never
+   `backupDestination`: `branch` or `pull-request`, the **Where backups go** / **Push to** row). The review branch is `intentic/<branch>` on the same remote, never
    forced; the pull request is opened with the owner's connected GitHub or GitLab account, else its link is the host's
    page that opens one; once it is merged, keeping up with the remote brings the work back. Hands-off switches the
    setting by itself when the remote says a branch takes changes only through a pull request, once each time the

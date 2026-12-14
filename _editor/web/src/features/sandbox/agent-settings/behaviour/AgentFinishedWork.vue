@@ -77,7 +77,8 @@ const RETENTION_OPTIONS = computed(() => [
 ]);
 // Where what the back-up sends goes (settings `backupDestination`). Not one of the rules a hands-off sandbox keeps, so it
 // stays a choice in both modes; hands-off also switches to a pull request by itself when a branch is protected. A
-// maker reads it as straight in or through a review, never as a branch or a pull request.
+// maker reads it as straight in or through a review, never as a branch or a pull request. The row's description says
+// what the picked one does, so pressing the other visibly changes something.
 const DESTINATIONS = computed(() =>
     maker.value
         ? [
@@ -89,6 +90,26 @@ const DESTINATIONS = computed(() =>
               { label: t(`sandbox.agentFinishedWork.destinationPullRequest`), value: `pull-request` },
           ],
 );
+const destination = computed(() => settings.value?.backupDestination ?? `branch`);
+const destinationNote = computed(() => {
+    const review = destination.value === `pull-request`;
+    if (maker.value) {
+        return t(review ? `sandbox.agentFinishedWork.destinationReviewNote` : `sandbox.agentFinishedWork.destinationStraightNote`);
+    }
+    return t(review ? `sandbox.agentFinishedWork.destinationPullRequestNote` : `sandbox.agentFinishedWork.destinationBranchNote`);
+});
+
+// A developer reads git's words for the save and the back-up (commit, push); a maker reads the plain ones. The back-up
+// switch is held while the save is off, and its description then says which switch frees it instead of what it does.
+const versionTitle = computed(() => (maker.value ? t(`sandbox.words.saveVersionAcceptedWork`) : t(`sandbox.agentFinishedWork.commitLanded`)));
+const backUpTitle = computed(() => (maker.value ? t(`sandbox.agentFinishedWork.backUpSaved`) : t(`sandbox.agentFinishedWork.pushEachCommit`)));
+const backUpNote = computed(() => {
+    if (!handsOff.value && settings.value !== undefined && !versioned.value) {
+        return t(maker.value ? `sandbox.agentFinishedWork.needsVersion` : `sandbox.agentFinishedWork.needsCommits`, { rule: versionTitle.value });
+    }
+    return maker.value ? t(`sandbox.agentFinishedWork.backUpSavedNote`) : t(`sandbox.agentFinishedWork.pushEachCommitNote`);
+});
+const destinationTitle = computed(() => (maker.value ? t(`sandbox.agentFinishedWork.backupDestination`) : t(`sandbox.agentFinishedWork.pushTo`)));
 const setDestination = (value: string): void => patch({ backupDestination: value === `pull-request` ? `pull-request` : `branch` });
 
 const HELD_RETENTION_OPTIONS = computed(() => [
@@ -128,7 +149,7 @@ const HELD_RETENTION_OPTIONS = computed(() => [
         </Row>
 
         <!-- Worktrees are cut from HEAD, so an owner who never commits would start every agent on a tree without the last one's work. -->
-        <Row icon="history" :title="t(`sandbox.words.saveVersionAcceptedWork`)" :description="t(`sandbox.agentFinishedWork.commitWhatEachLanded`)">
+        <Row icon="history" :title="versionTitle" :description="t(`sandbox.agentFinishedWork.commitWhatEachLanded`)">
             <template #control>
                 <span v-if="handsOff" class="text-xs text-muted">{{ t(`sandbox.mode.finishedWork.byItself`) }}</span>
                 <ToggleSwitch v-else :model-value="version()?.enabled ?? false" :disabled="settings === undefined" @update:model-value="setVersion" />
@@ -136,7 +157,7 @@ const HELD_RETENTION_OPTIONS = computed(() => [
         </Row>
 
         <!-- Under the versioner, and only with it on: it pushes what a land's version committed, nothing else. -->
-        <Row icon="upload" :title="t(`sandbox.agentFinishedWork.backUpSaved`)" :description="t(`sandbox.agentFinishedWork.backUpSavedNote`)">
+        <Row icon="upload" :title="backUpTitle" :description="backUpNote" data-back-up>
             <template #control>
                 <span v-if="handsOff" class="text-xs text-muted">{{ t(`sandbox.mode.finishedWork.byItself`) }}</span>
                 <ToggleSwitch
@@ -149,10 +170,10 @@ const HELD_RETENTION_OPTIONS = computed(() => [
         </Row>
 
         <!-- Beside the back-up: where what it sends goes, onto the branch or as a pull request into it. -->
-        <Row icon="send" :title="t(`sandbox.agentFinishedWork.backupDestination`)">
+        <Row icon="send" :title="destinationTitle" :description="destinationNote" data-destination-note>
             <template #control>
                 <SegmentedControl
-                    :model-value="settings?.backupDestination ?? `branch`"
+                    :model-value="destination"
                     :options="DESTINATIONS"
                     data-backup-destination
                     @update:model-value="setDestination"
