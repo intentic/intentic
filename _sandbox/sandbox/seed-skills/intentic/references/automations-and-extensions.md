@@ -98,3 +98,17 @@ in the checkout, then `extension dev <name>` so the sandbox runs it and the owne
 <name>` after a later rebuild); `extension dev <name> --off` goes back. A baked extension's source is the intentic
 repo's `_extensions/<name>`. With no checkout in the workspace, ask the owner for one: a clone made inside your
 conversation does not land. Pushing to the extension's repository publishes it: ask first.
+
+**An extension that starts agent work** (a button on its page, a queue its backend works through) starts the run
+itself with `POST /agent` on its own token. It never goes through a webhook automation whose token a person has to copy
+into it: that token is a door for outside services. Declare `"permissions": { "daemon": ["POST /agent"] }` and the job
+under `contributes.modelRoles`, then send `{ "conversationId", "prompt", "title", "isolated": true, "unattended": true,
+"job": "<its id>" }` (a new `conversationId` opens a conversation). The run uses the sandbox's own models and allowance,
+on whatever setup the owner gave that job in Sandbox ▸ Agent ▸ Models. A Node backend calls `api.daemon.json("/agent",
+…)`, or `api.daemon.asCaller(api.caller(request))` to start the run as whoever pressed. A declared process in any
+language reads `INTENTIC_DAEMON` and `INTENTIC_EXTENSION_TOKEN` from its environment and sends the token in the
+`x-intentic-extension` header. An extension that declares a daemon route waits for the owner's Approve press, even
+under Comfort guardrails. A process's preview (`preview: true`) is open to anyone with its address unless the owner
+limits previews to members (Sandbox ▸ Access ▸ Previews). A route there that starts runs therefore spends the
+sandbox's allowance for whoever finds the address. Put that button behind the backend's `/x/<id>` routes, which the
+sandbox's own sign-in guards.
