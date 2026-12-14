@@ -393,8 +393,10 @@
             0 6px 16px -6px rgb(6 4 2 / 0.6);
     }
 
-    /* Disabled buttons are flat and blank: no lip, no drop, nothing to press. */
-    [data-skin="sanctum"] .p-button:where(:not(.p-button-text, .p-button-link)):disabled:not(.p-button-loading) {
+    /* Disabled buttons are flat and blank: no lip, no drop, nothing to press. The composer's send caret beside a refused
+       send wears the same blank (chat.css), so the split still reads as one pill. */
+    [data-skin="sanctum"] .p-button:where(:not(.p-button-text, .p-button-link)):disabled:not(.p-button-loading),
+    [data-skin="sanctum"] .composer-split-main:disabled + .composer-split-caret {
         --ui-button-off-fill: #2e2a25;
         --ui-button-off-line: rgb(18 13 9 / 0.5);
         --ui-button-off-content: #968c7d;

@@ -1,5 +1,5 @@
 <script setup lang="ts">
-import { explorerColorClass, iconForEntry, Notice, type NoticeModel, ui, useDevice } from "@intentic/ui";
+import { Button, explorerColorClass, iconForEntry, Notice, type NoticeModel, ui, useDevice } from "@intentic/ui";
 import { formatBytes } from "@intentic/ui/format";
 import { useT } from "@intentic/ui/i18n";
 import { computed, nextTick, onBeforeUnmount, onMounted, ref, shallowRef, useTemplateRef, watch } from "vue";
@@ -236,8 +236,9 @@ defineExpose({ addFiles });
                     <span class="@max-sm:hidden">{{ t(`sandbox.messages.chat.newTopic`) }}</span>
                 </button>
                 <span v-if="hinted" class="ml-auto truncate pl-2 text-2xs text-subtle @max-md:hidden" data-composer-hint>{{ t(`sandbox.messages.composer.keys`) }}</span>
-                <button
+                <Button
                     type="submit"
+                    tier="accent"
                     class="composer-send shrink-0"
                     :class="hinted ? `ml-2` : `ml-auto`"
                     :disabled="!ready || sending"
@@ -246,7 +247,7 @@ defineExpose({ addFiles });
                     data-send
                 >
                     <Icon :name="sending ? `spinner` : `send`" class="text-sm" :class="sending ? `animate-spin` : ``" />
-                </button>
+                </Button>
             </div>
         </form>
     </div>

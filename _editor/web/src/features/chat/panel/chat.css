@@ -904,15 +904,6 @@
 .chat-bar .composer-ghost:hover {
     color: var(--color-content);
 }
-/* NEW CHAT IS THE BAR'S ONE PRIMARY PRESS, so it keeps a quiet primary wash at rest (tone.ts `primary`) while tuck and
-   pop-out stand back. A tint, not a fill: the composer's send is the panel's filled action and this must not outrank it. */
-.chat-bar .composer-ghost.chat-new {
-    background: var(--color-primary-tint);
-    color: var(--color-accent);
-}
-.chat-bar .composer-ghost.chat-new:hover {
-    background: color-mix(in srgb, var(--color-primary-tint), var(--color-accent) 14%);
-}
 /* Decision cards use shared surfaces and reserve their own row spacing. The inset, mark and gap are the column's own
    edge, mark box and gap (above), so a card's icon stands where a notice's glyph does and its words start on the hang. */
 .chat-card,
@@ -1368,31 +1359,18 @@ button.chat-arrival-line:focus-visible {
     background-color: var(--effort-rung-fill, color-mix(in srgb, var(--color-content) 10%, transparent));
     filter: none;
 }
+/* SEND IS THE KIT'S ACCENT BUTTON AND STOP ITS BORING ONE (ChatPane, the messages composer), so each look paints them as
+   it paints every other button, disabled, hover and press included; these rules give only the round shape. Not an orange
+   wash: that is the kit's mark for a picked or running thing (`ui-chip-on`, `composer-active`). */
 .composer-send {
-    display: inline-flex;
-    align-items: center;
-    justify-content: center;
     height: 2rem;
     width: 2rem;
+    padding: 0;
     border-radius: 9999px;
-    background: color-mix(in srgb, var(--color-primary-fill) 14%, transparent);
-    color: var(--color-primary-fill);
-    cursor: pointer;
-    transition:
-        background-color var(--motion-hover),
-        opacity var(--motion-hover);
-}
-.composer-send:hover {
-    background: color-mix(in srgb, var(--color-primary-fill) 22%, transparent);
 }
 /* Every send glyph in the icon sets is a paper plane pointing up-right. */
 .composer-send:not(.composer-stop) svg {
     translate: -1px 1px;
-}
-.composer-send:disabled {
-    background: var(--color-overlay);
-    color: var(--color-subtle);
-    cursor: default;
 }
 /* THE MOST-PRESSED CONTROL IN THE PRODUCT, and it was 32px. */
 @media (pointer: coarse) {
@@ -1432,35 +1410,22 @@ button.chat-arrival-line:focus-visible {
     padding-inline-start: 0.125rem;
 }
 /* A split send whose press is refused while its caret still opens (an upload going, an edit waiting): the caret wears the
-   press's grey, so the pair keeps reading as one pill and not as a grey stub beside a lit caret. */
-.composer-send.composer-split-main:disabled + .composer-split-caret:not(:disabled) {
-    background: var(--color-overlay);
-    color: var(--color-subtle);
+   press's disabled blank (the kit's three off variables, which a look sets for both, sanctum.css), so the pair keeps
+   reading as one pill and not as a blank stub beside a lit caret. */
+.composer-send.composer-split-main:disabled + .composer-split-caret:enabled {
+    background: var(--ui-button-off-fill);
+    background-image: none;
+    border-color: var(--ui-button-off-line);
+    color: var(--ui-button-off-content);
+    text-shadow: none;
+    box-shadow: none;
 }
-.composer-send.composer-split-main:disabled + .composer-split-caret:not(:disabled):hover {
+.composer-send.composer-split-main:disabled + .composer-split-caret:enabled:hover {
     color: var(--color-content);
-}
-/* SEND ANYWAY: the account reads blocked, and the press tries it regardless (composerIntent's sendAnyway). The warning hue
-   says the press is a gamble before the hover does; its caret wears it too. */
-.composer-send.composer-anyway,
-.composer-send.composer-anyway + .composer-split-caret {
-    background: color-mix(in srgb, var(--color-warning) 16%, transparent);
-    color: var(--color-warning);
-}
-.composer-send.composer-anyway:hover,
-.composer-send.composer-anyway + .composer-split-caret:hover {
-    background: color-mix(in srgb, var(--color-warning) 26%, transparent);
-}
-.composer-stop {
-    background: var(--color-overlay);
-    color: var(--color-content);
-}
-.composer-stop:hover {
-    background: color-mix(in srgb, var(--color-content) 12%, var(--color-overlay));
 }
 /* THE MIC AND SEND SHARE ONE SLOT IN A NARROW COMPOSER, and this is the one of the two that has stepped aside (ChatPane's
-   micShares). A rule rather than `@max-md:hidden`: the ghost and send classes set their own display unlayered, which beats
-   every utility. */
+   micShares). A rule rather than `@max-md:hidden`: the ghost class sets its own display unlayered, which beats every
+   utility. */
 @container (width < 28rem) {
     .composer-yields {
         display: none;

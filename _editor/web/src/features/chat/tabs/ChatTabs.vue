@@ -1,5 +1,5 @@
 <script setup lang="ts">
-import { ContextMenu, isOverlayTarget, SandboxLogo, SearchBar, type Tip } from "@intentic/ui";
+import { Button, ContextMenu, isOverlayTarget, SandboxLogo, SearchBar, type Tip } from "@intentic/ui";
 import { useVocabulary } from "../../../workbench/views/vocabulary";
 import { useSettled } from "@intentic/ui/async";
 import { createInlineRename } from "@intentic/ui/inline-rename";
@@ -377,8 +377,8 @@ onBeforeUnmount(() => {
              the column is for, and its name only has to be findable. The chevron, shown on hover, says it opens a list;
              `pl-5` matches it and the right padding, so the words, not the button, sit on the bar's middle. With the
              sandbox's logo before the words, the logo and its gap take that same 20px (2 + 14 + 4), and they stay there. The logo
-             is lifted 2px: centred on the line box it hung to the descenders, a 13px title's capitals sit 2px above
-             that middle, and the picture reads as level with them. -->
+             is not nudged: Public Sans puts its capitals' middle on the line box's middle (measured, same pixel row), so
+             centring alone is level with the title; a 2px lift had put it above the words. -->
         <button
             v-else
             type="button"
@@ -397,7 +397,7 @@ onBeforeUnmount(() => {
                 :size="14"
                 :image="openSandbox.image"
                 :name="openSandbox.name"
-                class="-translate-y-0.5 rounded-sm opacity-50"
+                class="rounded-sm opacity-50"
                 data-chat-sandbox-logo
             />
             <span class="min-w-0 truncate text-[0.8125rem]" v-tooltip.bottom.overflow="tabLabel(active)">{{ tabLabel(active) }}</span>
@@ -405,22 +405,25 @@ onBeforeUnmount(() => {
         </button>
         <!-- The corner: who else is in this chat (only when someone is), a new chat, then the two ways out of the way
              (folded into the bookmark, its own window). Past chats live in the switcher's sheet, not here. -->
+        <!-- NEW CHAT IS THE KIT'S ADD BUTTON (boring, filled, the plus in #icon): the corner's one plate, painted by each look.
+             Not an orange wash: that is the kit's mark for a picked or running thing, and Send is the column's accent. -->
         <div class="flex items-center justify-end gap-1">
             <PresenceAvatars
                 v-if="active.session.value !== undefined"
                 :members="viewersOfSession(active.session.value.id)"
                 :label="t(`chat.words.inChat`)"
             />
-            <button
+            <Button
                 v-if="!readOnly"
-                type="button"
-                class="composer-ghost chat-new h-7 w-7 shrink-0"
+                size="small"
+                tier="boring"
+                class="shrink-0"
                 @click="startAgent()"
                 v-tooltip.bottom="vocabulary.newAgent"
                 :aria-label="vocabulary.newAgent"
             >
-                <Icon name="plus" class="text-sm" />
-            </button>
+                <template #icon><Icon name="plus" /></template>
+            </Button>
             <!-- Not in a window of its own, which has no edge to fold into. -->
             <button
                 v-if="!floats"

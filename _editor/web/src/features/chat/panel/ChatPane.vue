@@ -2,7 +2,7 @@
 import TourMark from "../../tour/TourMark.vue";
 import { Button, FACE_SIZES, Icon, Meter, Notice, RoleFace, ResponsiveOverlay, type TooltipValue, ui, useDevice } from "@intentic/ui";
 import { useT } from "@intentic/ui/i18n";
-import { computed, provide, ref, watch } from "vue";
+import { type ComponentPublicInstance, computed, provide, ref, watch } from "vue";
 import { RouterLink, useRouter } from "vue-router";
 import { loopDesignWords } from "../models/run-settings/loopDesignWords";
 import type { Conversation } from "../../../models/conversations/session/conversation";
@@ -404,6 +404,11 @@ const hasWays = computed(() => waits.value && staged.value);
 // ways do; on an empty box the press is the strip's (continue now, or at the reopen), and the caret then books that same
 // Continue for later instead (continueLater), so a paused chat can be picked up at a time of the reader's choosing.
 const sendCaret = ref<HTMLElement>();
+// The caret is a kit Button, so its template ref is the component: the menu anchors to (and hands focus back to) its element.
+const holdSendCaret = (held: Element | ComponentPublicInstance | null): void => {
+    const element = held instanceof Element ? held : held?.$el;
+    sendCaret.value = element instanceof HTMLElement ? element : undefined;
+};
 // A booking replaces any press that opens or joins a turn, an armed edit included: never words placed as the agent's,
 // plan notes or a card's answer (composerIntent.ts bookable).
 const laterShown = computed(() => laterOffered.value && bookable.value);
@@ -893,28 +898,29 @@ const { onKeydown, onInput, composerHint } = useComposerKeys({
                                         </button>
 
                                         <!-- Stop covers the entire live turn, including parked cards and one only the card says runs (ConversationView.turnStoppable), never a resume, which runs nothing to stop; once pressed (or the turn ended any other way) the turn reads as over, and Send takes the slot back. -->
-                                        <button
+                                        <Button
                                             v-if="turnStoppable && !ending"
-                                            type="button"
-                                            class="composer-send composer-stop shrink-0 max-md:h-11 max-md:w-11"
+                                            tier="boring"
+                                            class="composer-send composer-stop shrink-0"
                                             :disabled="!reachable"
                                             @click="paneView.stop()"
                                             v-tooltip.top="stopHint"
                                             :aria-label="stopLabel"
                                         >
                                             <Icon name="stop" class="text-sm" />
-                                        </button>
+                                        </Button>
                                         <!-- Send, split: the press sends now (Enter too), the caret picks when else. A time on the press is when it
-                                             goes: a spent allowance's reopen, or a booking the words came back with. -->
+                                             goes: a spent allowance's reopen, or a booking the words came back with. Both halves are the kit's accent
+                                             Button, painted by each look (chat.css gives only the shape); Send anyway wears the warning tone. -->
                                         <div v-if="sendShown" class="flex shrink-0 items-center" :class="{ 'composer-yields': micShares && !scheduledLabel }">
-                                            <button
+                                            <Button
                                                 type="submit"
+                                                tier="accent"
+                                                :tone="anyway ? `warning` : undefined"
                                                 class="composer-send"
                                                 :class="{
                                                     'composer-scheduled': scheduledLabel,
                                                     'composer-split-main': caretShown,
-                                                    'composer-anyway': anyway,
-                                                    'max-md:h-11 max-md:w-11': !scheduledLabel,
                                                     'composer-flash': flashed === 'later',
                                                 }"
                                                 :disabled="!canSend || !reachable"
@@ -932,12 +938,14 @@ const { onKeydown, onInput, composerHint } = useComposerKeys({
                                                     <span class="max-w-32 truncate text-xs tabular-nums">{{ scheduledLabel }}</span>
                                                 </template>
                                                 <Icon v-else name="send" class="text-sm" />
-                                            </button>
-                                            <button
+                                            </Button>
+                                            <!-- allow(buttons): the caret is the send's own other half, one split press rather than a second step. -->
+                                            <Button
                                                 v-if="caretShown"
-                                                ref="sendCaret"
-                                                type="button"
-                                                class="composer-send composer-split-caret max-md:h-11"
+                                                :ref="holdSendCaret"
+                                                tier="accent"
+                                                :tone="anyway ? `warning` : undefined"
+                                                class="composer-send composer-split-caret"
                                                 :class="{ 'composer-scheduled': scheduledLabel }"
                                                 :disabled="!reachable"
                                                 @click="laterOpen = !laterOpen"
@@ -947,7 +955,7 @@ const { onKeydown, onInput, composerHint } = useComposerKeys({
                                                 :aria-label="t(`chat.sendLater.title`)"
                                             >
                                                 <Icon name="chevron-down" class="text-2xs" />
-                                            </button>
+                                            </Button>
                                         </div>
                                     </div>
                                 </div>
