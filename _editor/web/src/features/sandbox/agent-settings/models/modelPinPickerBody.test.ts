@@ -45,6 +45,28 @@ jest.mock(`../../../../models/providers/providerCatalog`, () => ({
     keyedBeside: () => undefined,
 }));
 
+// The composer's account rows, stubbed to the two presses a setup entry answers: an account, and "Any account".
+// allow(editor-module-mock): the rows read every account, reading and refusal off the network, and what they draw is PickerAccountList.test.ts's subject; this suite is about what an entry does with their two presses.
+jest.mock(`../../../chat/accounts/PickerAccounts.vue`, () => ({
+    default: defineComponent({
+        props: { account: String, anyAccount: Boolean },
+        emits: [`selectAccount`, `selectAny`, `selectCredential`],
+        setup:
+            (props, { emit }) =>
+            () =>
+                h(`div`, { class: `accounts`, "data-account": props.account ?? ``, "data-any": String(props.anyAccount) }, [
+                    h(`button`, { class: `pick-account`, onClick: () => emit(`selectAccount`, `work`) }, `work@acme.dev`),
+                    h(`button`, { class: `pick-any`, onClick: () => emit(`selectAny`) }, `Any account`),
+                ]),
+    }),
+}));
+// allow(editor-module-mock): the rows' header reads the same accounts off the network as the rows above; it says nothing this suite asks about.
+jest.mock(`../../../chat/accounts/PickerStatus.vue`, () => ({ default: defineComponent({ setup: () => () => h(`span`) }) }));
+// Whether the provider has accounts to choose between: two sign-ins, unless a case says one.
+const choosable = ref(true);
+// allow(editor-module-mock): whether there is a choice is read off the accounts the network lists; the cases set it directly.
+jest.mock(`../../../chat/accounts/pickerAccounts`, () => ({ usePickerAccounts: () => ({ choosable }) }));
+
 const { default: ModelPinPickerBody } = await import("./ModelPinPickerBody.vue");
 const { advertisedLoops } = await import("../../../../models/providers/offeredLoops");
 
@@ -78,6 +100,7 @@ afterEach(() => {
     picked.length = 0;
     unpickable = undefined;
     ticked = undefined;
+    choosable.value = true;
 });
 
 // Every labelled row the footer drew, by its label; asserted as a whole set, since what's offered is the claim under test.
@@ -257,4 +280,55 @@ test("a model another entry already holds cannot be pinned twice, but the entry'
     expect(unpickable?.({ provider: `claude`, value: `claude-opus-5` })).toBe(true);
     expect(unpickable?.({ provider: `codex`, value: `gpt-5.6` })).toBe(false);
     expect(unpickable?.({ provider: `claude`, value: `claude-haiku-4-5` })).toBe(false);
+});
+
+/* A SETUP'S ENTRY NAMES THE ACCOUNT THAT PAYS, picked in place on the composer's own account rows. */
+describe(`an entry's account`, () => {
+    const opus = { provider: `claude`, model: `claude-opus-5` };
+
+    test(`a setup's entry offers its provider's accounts, "Any account" among them, and a pick puts it on one`, async () => {
+        const host = mount({ pin: opus, knobs: true, accounts: true });
+        await nextTick();
+
+        expect(host.querySelector(`.accounts`)?.getAttribute(`data-any`)).toBe(`true`);
+        host.querySelector<HTMLButtonElement>(`.pick-account`)!.click();
+        expect(written.at(-1)).toMatchObject({ ...opus, account: `work` });
+    });
+
+    test(`"Any account" takes the named account off the entry`, async () => {
+        const host = mount({ pin: { ...opus, account: `work` }, knobs: true, accounts: true });
+        await nextTick();
+
+        expect(host.querySelector(`.accounts`)?.getAttribute(`data-account`)).toBe(`work`);
+        host.querySelector<HTMLButtonElement>(`.pick-any`)!.click();
+        expect(written.at(-1)).toEqual(expect.not.objectContaining({ account: expect.anything() }));
+        expect(written.at(-1)).toMatchObject(opus);
+    });
+
+    test(`no rows where the list names no accounts, while adding, or with one credential to choose`, async () => {
+        const roles = mount({ pin: opus, knobs: true });
+        await nextTick();
+        expect(roles.querySelector(`.accounts`)).toBeNull();
+        app?.unmount();
+
+        const adding = mount({ knobs: true, accounts: true });
+        await nextTick();
+        expect(adding.querySelector(`.accounts`)).toBeNull();
+        app?.unmount();
+
+        choosable.value = false;
+        const single = mount({ pin: opus, knobs: true, accounts: true });
+        await nextTick();
+        expect(single.querySelector(`.accounts`)).toBeNull();
+    });
+
+    test(`another model of its provider keeps the entry's account, another provider's drops it`, async () => {
+        const host = mount({ pin: { ...opus, model: `claude-sonnet-5`, account: `work` }, knobs: true, accounts: true });
+        await nextTick();
+
+        host.querySelector<HTMLButtonElement>(`.pick-claude`)!.click();
+        expect(picked.at(-1)).toMatchObject({ ...opus, account: `work` });
+        host.querySelector<HTMLButtonElement>(`.pick-codex`)!.click();
+        expect(picked.at(-1)).toEqual(expect.not.objectContaining({ account: expect.anything() }));
+    });
 });

@@ -160,6 +160,15 @@ describe("callerAtAgentDoor", () => {
         }
     });
 
+    // (2026-12-14) Nobody signed in on a sandbox without sign-in is the owner at their own machine: the turn stays the
+    // extension's, but the pick that came with the press is theirs (extension-run-routing.ts).
+    test("with no sign-in at all, a press is answered local; once sign-in is on, the same assertion is nobody's", async () => {
+        const assertion = mintCallerAssertion(here, "acme.fix", { kind: "local" }, undefined, NOW);
+        const sent = headers({ [EXTENSION_TOKEN_HEADER]: "tok-fix", [EXTENSION_CALLER_HEADER]: assertion });
+        expect(await callerAtAgentDoor(door({ auth: false }), sent, floor, NOW)).toEqual({ kind: "local" });
+        expect(await callerAtAgentDoor(door(), sent, floor, NOW)).toEqual({ kind: "none" });
+    });
+
     test("with no sign-in at all, a person's assertion is refused rather than believed", async () => {
         const assertion = mintCallerAssertion(here, "acme.fix", INTERN, ["google"], NOW);
         expect(

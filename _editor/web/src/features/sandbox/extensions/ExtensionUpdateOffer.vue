@@ -2,7 +2,7 @@
 import { extensionIdOf } from "@intentic/extension-manifest";
 import type { ExtensionSummary } from "@intentic/sandbox-contract/schemas/extension-updates";
 import { Button, Notice, StatusBadge, timeAgo, toneTint, ui } from "@intentic/ui";
-import { computed, watch } from "vue";
+import { computed, inject, watch } from "vue";
 import ActionLink from "../../../components/ActionLink.vue";
 import { startAgent } from "../../../models/fleet/agentActions";
 import { useAgents } from "../../../models/fleet/useAgents";
@@ -12,6 +12,7 @@ import { updateBrief } from "../../../models/sandbox/extensionBrief";
 import { drawerScope, extensionBusy, latestFailure } from "./extensionWork";
 import { useExtensionUpdates } from "./useExtensionUpdates";
 import ProgressMeter from "../../../components/progress/ProgressMeter.vue";
+import { AGENT_RUN_JOBS, isAgentRunsPower } from "../../../models/jobs/agentRunJobs";
 import { useT } from "@intentic/ui/i18n";
 import { here, page } from "../../../lib/routes/links";
 
@@ -77,6 +78,12 @@ const toLabel = computed(() => {
 });
 
 const added = computed(() => preview.value?.powers.added ?? []);
+// The jobs the offered version starts runs for, drawn under its agent-runs power; a daemon from before sends none, and
+// the running version's stand in.
+// allow(compat-untagged): `modelRoles` on the update preview lands 2026-12-14 in no release yet, so there is no version to tag; tag it once one carries it.
+const offeredJobs = computed(() => preview.value?.modelRoles ?? extension.manifest.contributes?.modelRoles);
+// The list those jobs are drawn in, each on the setup it will spend (filled by the sandbox hub).
+const agentRunJobs = inject(AGENT_RUN_JOBS, undefined);
 // The confirm is named for what it means: growing powers makes it an approval, not a refresh.
 const confirmLabel = computed(() => {
     if (added.value.length > 0) {
@@ -264,7 +271,16 @@ const shown = computed(
                 <template v-if="added.length > 0">
                     <p class="text-2xs font-medium text-warning">{{ t(`sandbox.extensionUpdateOffer.newPowersVersionAsks`) }}</p>
                     <ul class="flex flex-col gap-0.5">
-                        <li v-for="power in added" :key="power" class="text-2xs text-content">+ {{ power }}</li>
+                        <li v-for="power in added" :key="power" class="text-2xs text-content">
+                            + {{ power }}
+                            <component
+                                :is="agentRunJobs"
+                                v-if="agentRunJobs !== undefined && isAgentRunsPower(power)"
+                                class="pl-3"
+                                :extension="extensionIdOf(extension.manifest)"
+                                :jobs="offeredJobs"
+                            />
+                        </li>
                     </ul>
                 </template>
                 <p v-else class="text-2xs text-success">{{ t(`sandbox.extensionUpdateOffer.samePowersInstalledVersion`) }}</p>

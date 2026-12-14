@@ -18,6 +18,7 @@ import type { TurnPlan } from "../turn/turn-plan.js";
 import type { UsageFrame } from "../turn/turn-usage.js";
 import { type CommandRunLine, commandRunLines } from "../../../logs/command-runs-log.js";
 import type { HeldTurn } from "../turn/holds/held-turn.js";
+import { extensionSpentFor, jobOf, type SpentForDeps } from "./spent-for.js";
 
 // What a finished turn leaves behind, decided as data from its readings: the records a held turn is re-run from, the
 // row that closes it in the activity log, its ledger row, the re-read it owes, and what its card records of the proof it
@@ -97,6 +98,9 @@ export interface TurnEnd {
     readonly frames: Pick<TurnFrames, "readings" | "verification" | "viewing" | "reach" | "metrics" | "commands" | "skills">;
     // When the runtime was started (epoch ms): the turn's own clock, for the duration a provider did not report.
     readonly startedAt: number;
+    // The extension its spend is for (publisher.name), where one opened its conversation or declares its job
+    // (spent-for.ts); read before the plan is made, since it takes a file read the plan itself does not make.
+    readonly extension?: string | undefined;
 }
 
 // What settling reads of the plan: the stamps planning took, and the servers it mounted under a card's id.
@@ -213,6 +217,9 @@ const usageOf = (end: TurnEnd, outcome: TurnOutcome, now: number): UsageRow => {
         outcome,
         ...failureOf(failure),
         ...opt("conversationId", input.conversationId),
+        // What it ran for: its job as routing reads it (turn-routing.ts), and the extension that spent it.
+        ...opt("job", jobOf(input)),
+        ...opt("extension", end.extension),
         ...opt("turnId", end.turnId),
         ...opt("run", end.run),
         ...opt("sessionId", end.frames.readings().sessionId),
@@ -300,8 +307,9 @@ export const settleTurn = (end: TurnEnd, now: number = Date.now()): SettlementPl
     };
 };
 
-// The same plan once the turn's last shell edits are read (each scan bounded), so its proof counts every edit it made.
-export const settleProvenTurn = async (end: TurnEnd, now?: number): Promise<SettlementPlan> => {
-    await end.frames.verification.settled();
-    return settleTurn(end, now);
+// The same plan once the turn's last shell edits are read (each scan bounded), so its proof counts every edit it made, and
+// once the extension it was spent for is read.
+export const settleProvenTurn = async (services: SpentForDeps, end: TurnEnd, now?: number): Promise<SettlementPlan> => {
+    const [, extension] = await Promise.all([end.frames.verification.settled(), extensionSpentFor(services, end.input)]);
+    return settleTurn({ ...end, extension }, now);
 };

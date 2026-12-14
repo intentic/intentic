@@ -2,7 +2,7 @@
 import { extensionIdOf } from "@intentic/extension-manifest";
 import type { ExtensionSummary, PendingWorkspaceExtension } from "@intentic/sandbox-contract/schemas/extension-updates";
 import { Await, Button, type NoticeModel, Section, ui } from "@intentic/ui";
-import { computed, ref, watch } from "vue";
+import { computed, inject, ref, watch } from "vue";
 import { useRoute, useRouter } from "vue-router";
 import { type ExtensionSection, sectionsOf } from "../../extensions/extensionCategories";
 import { hostStateWord } from "../../extensions/extensionState";
@@ -18,6 +18,7 @@ import { openEntryOf } from "./extensionRoute";
 import ExtensionTile from "./ExtensionTile.vue";
 import { extensionBusy, ROWS } from "./extensionWork";
 import WaitingApprovalExplainer from "./WaitingApprovalExplainer.vue";
+import { AGENT_RUN_JOBS, isAgentRunsPower } from "../../../models/jobs/agentRunJobs";
 import { useT } from "@intentic/ui/i18n";
 
 // Every extension this sandbox has (first-party, baked, git-installed, workspace), the half of the Extensions section
@@ -55,6 +56,8 @@ const emit = defineEmits<{
 }>();
 
 const { entries, invalid, pending: waiting, unlisted, setEnabled, approve, remove, clearDev, loaded, error } = useExtensionList();
+// The jobs under a power that starts agent runs, each on the setup it will spend (filled by the sandbox hub).
+const agentRunJobs = inject(AGENT_RUN_JOBS, undefined);
 // The list query's own message, in the words of the view that asked for it.
 watch(
     () => error.value,
@@ -294,7 +297,9 @@ const confirmRemove = async (): Promise<void> => {
                                 @click="approveExtension(extension)"
                             />
                         </template>
-                        <!-- The same vocabulary and marks the update card reads out: what a yes allows, and what it no longer asks for. -->
+                        <!-- The same vocabulary and marks the update card reads out: what a yes allows, and what it no longer asks for.
+                             Starting agent runs spends the owner's subscriptions, so its jobs and the setup each runs on are
+                             under that line, to be moved before the yes. -->
                         <p v-if="extension.powers.added.length === 0" class="text-subtle">
                             {{ t(`sandbox.extensionsInstalled.asksForNothing`) }}
                         </p>
@@ -307,7 +312,17 @@ const confirmRemove = async (): Promise<void> => {
                                 }}
                             </p>
                             <ul class="flex flex-col gap-0.5">
-                                <li v-for="power in extension.powers.added" :key="power" class="text-content">+ {{ power }}</li>
+                                <li v-for="power in extension.powers.added" :key="power" class="text-content">
+                                    + {{ power }}
+                                    <component
+                                        :is="agentRunJobs"
+                                        v-if="agentRunJobs !== undefined && isAgentRunsPower(power)"
+                                        class="pl-3"
+                                        :extension="extensionIdOf(extension.manifest)"
+                                        :jobs="extension.manifest.contributes?.modelRoles"
+                                        :editable="manage"
+                                    />
+                                </li>
                             </ul>
                         </template>
                         <ul v-if="extension.powers.removed.length > 0" class="flex flex-col gap-0.5">

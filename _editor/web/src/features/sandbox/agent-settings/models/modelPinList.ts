@@ -1,5 +1,5 @@
 import type { ModelPin } from "@intentic/sandbox-contract/schemas/agent";
-import { modelPinKey } from "@intentic/sandbox-contract/models/model-pins";
+import { modelPinKey, pinnedAccount } from "@intentic/sandbox-contract/models/model-pins";
 import { computed, type ComputedRef } from "vue";
 import { pinKnobSummary } from "../../../../models/providers/pickerRunSettings";
 import { type DescribedPin, describePin } from "../../../../models/providers/modelPins";
@@ -21,10 +21,13 @@ export type PinnedEntry = DescribedPin & {
 export interface PinnedList {
     // Whether entries carry their own run settings, read by the picker to decide whether to draw knobs.
     readonly knobs: boolean;
+    // Whether an entry may name the account that pays (a setup's), read by the picker to offer the accounts.
+    readonly accounts: boolean;
     // Whether every job this list feeds is a one-shot helper, the only kind a helper-only model may be pinned to.
     readonly helperJobs: boolean;
     readonly entries: ComputedRef<readonly PinnedEntry[]>;
-    // Every entry already in the list, so the picker can offer it without letting one be pinned twice.
+    // Every entry already in the list, so the picker can offer it without letting one be pinned twice. An entry naming
+    // its account takes nothing: the same model on any account, or on another, is an entry of its own.
     readonly taken: ComputedRef<readonly string[]>;
     readonly apply: (index: number | undefined, pin: ModelPin) => void;
     readonly remove: (index: number) => void;
@@ -39,6 +42,7 @@ export function pinnedList<T>(list: {
     // What an entry says about how it runs, beside its name; only set fields are named, so defaults read as bare.
     readonly detail?: (pin: ModelPin) => string | undefined;
     readonly knobs?: boolean;
+    readonly accounts?: boolean;
     readonly helperJobs?: boolean;
 }): PinnedList {
     const entries = computed<readonly PinnedEntry[]>(() => {
@@ -64,9 +68,12 @@ export function pinnedList<T>(list: {
     });
     return {
         knobs: list.knobs === true,
+        accounts: list.accounts === true,
         helperJobs: list.helperJobs === true,
         entries,
-        taken: computed(() => entries.value.flatMap((entry) => (entry.choice === undefined ? [] : [modelPinKey(entry.choice)]))),
+        taken: computed(() =>
+            entries.value.flatMap((entry) => (entry.choice === undefined || pinnedAccount(entry.choice) !== undefined ? [] : [modelPinKey(entry.choice)])),
+        ),
         // Adding appends; re-pointing replaces the entry in place, since its position is part of what was said.
         apply: (index, pin) => {
             const stored = list.encode(pin);

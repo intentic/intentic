@@ -1,3 +1,4 @@
+import { pinnedAccount } from "@intentic/sandbox-contract/models/model-pins";
 import { type AgentTurn, type ModelPin, withRuntimeDefaults } from "@intentic/sandbox-contract/schemas/agent";
 import type { Services } from "../../../composition.js";
 import { opt } from "../../../opt.js";
@@ -19,6 +20,15 @@ const pinnedKnobs = (turn: AgentTurn, pin: ModelPin): Partial<AgentTurn> =>
         PIN_KNOBS.filter((knob) => turn[knob] === undefined && pin[knob] !== undefined && pin[knob] !== "").map((knob) => [knob, pin[knob]]),
     );
 
+// The account a setup entry names (ModelPinSchema `account`), where the turn names none: the job runs on the account its
+// owner put it on, which the ladder already found connected and not spent (run-role-model.ts). Not marked a person's
+// pick (`accountPicked`): nobody pressed for this turn, so the sandbox's own answers to an account that cannot serve
+// (spent-door.ts, a limit's move to a sibling) still apply to it.
+const pinnedAccountOf = (turn: AgentTurn, pin: ModelPin): Partial<AgentTurn> => {
+    const account = pinnedAccount(pin);
+    return turn.account !== undefined || account === undefined ? {} : { account };
+};
+
 // The pin answers for a turn nobody picked a model for, whoever is watching it: its job and `actsAs` are the only
 // things that can answer, so an ordinary chat carrying neither is left alone by that alone. Whether anyone is watching
 // (`unattended`) is a separate question and not one this pin may read.
@@ -37,8 +47,9 @@ const withRoleModel = async <T extends AgentTurn>(services: Services, turn: T): 
         const fallback = job === undefined ? undefined : await unpinnedRunProvider(services);
         return fallback === undefined ? turn : { ...turn, agent: fallback };
     }
-    // The pin's provider must travel with its model: a model id is only meaningful to the provider that vends it.
-    return { ...turn, agent: pinned.provider, model: pinned.model, ...pinnedKnobs(turn, pinned) };
+    // The pin's provider must travel with its model: a model id is only meaningful to the provider that vends it, and so
+    // must the account it names, which is only one of that provider's.
+    return { ...turn, agent: pinned.provider, model: pinned.model, ...pinnedKnobs(turn, pinned), ...pinnedAccountOf(turn, pinned) };
 };
 
 // The one preamble every door applies as a turn comes in: the role or run role has the chance to name the provider,

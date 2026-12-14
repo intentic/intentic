@@ -1,7 +1,7 @@
 import { isPresetSetup, type ModelSetup, presetPins, roleSetupId, type SetupSettings, storedSetup } from "@intentic/sandbox-contract/models/model-setups";
 import { type ModelRole, type ModelRoleSpec, PRESET_SETUPS, type PresetSetup } from "@intentic/sandbox-contract/models/model-roles";
 import type { ModelPin } from "@intentic/sandbox-contract/schemas/agent";
-import { modelPinKey, type ModelSource } from "@intentic/sandbox-contract/models/model-pins";
+import { modelPinKey, type ModelSource, pinnedAccount } from "@intentic/sandbox-contract/models/model-pins";
 
 // The Models page as data: every setup in the order the page draws it, the jobs on each, and the writes each press makes.
 // Nothing here is held between visits; it is all read off the two settings (modelSetups, roleSetups) through the
@@ -117,8 +117,9 @@ export type PinChange =
     | { readonly kind: `order`; readonly pins: readonly ModelPin[] }
     | { readonly kind: `settings`; readonly before: ModelPin; readonly after: ModelPin };
 
+// The account an entry names is one of its settings here: the same model moved onto another account is a change to say.
 const sameKnobs = (a: ModelPin, b: ModelPin): boolean =>
-    a.effort === b.effort && a.thinking === b.thinking && a.fast === b.fast && a.harness === b.harness;
+    a.effort === b.effort && a.thinking === b.thinking && a.fast === b.fast && a.harness === b.harness && pinnedAccount(a) === pinnedAccount(b);
 
 /**
  * Everything replacing `now` with `next` changes, most consequential first: which model a job runs on first, the

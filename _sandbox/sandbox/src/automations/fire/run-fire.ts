@@ -10,6 +10,7 @@ import { guard } from "../../guard/guard.js";
 import { wrapOutsideContent } from "@intentic/base/outside-text";
 import { automationPending, automationQuarantined, turnFinished } from "../../push/notifications.js";
 import { pinnedRunModel } from "../../agent/models/run-role-model.js";
+import { pinnedAccount } from "@intentic/sandbox-contract/models/model-pins";
 import { sessionFor } from "../../conversations/registry/routing.js";
 import { type AutomationRecord, consecutiveFailures } from "../automations-store.js";
 import { opt } from "../../opt.js";
@@ -481,9 +482,12 @@ export const runFire = async (
         let failure: string | undefined;
         let refusal: WakeRefusal | undefined;
         let runtimeSessionId: string | undefined;
-        // Account rides only if every rung agrees on provider, meaningless elsewhere; else the sandbox's pick decides.
+        // A rung naming its own account (ModelPinSchema `account`) runs on it, the ladder having stepped over it were it gone
+        // or spent. Else the automation's account rides only if every rung agrees on provider, meaningless elsewhere; else
+        // the sandbox's pick decides.
         const account =
-            automation.account !== undefined && (automation.models ?? []).every((rung) => rung.provider === pin.provider) ? automation.account : undefined;
+            pinnedAccount(pin) ??
+            (automation.account !== undefined && (automation.models ?? []).every((rung) => rung.provider === pin.provider) ? automation.account : undefined);
         // A thread's session resumes only on the runtime and account that minted it, judged on the rung this fire resolved to
         // (routing.ts): an automation whose ladder moved to another provider since the last message opens a fresh session
         // seeded from the record, rather than naming one the provider will not hold. A fire whose thread named no session

@@ -28,6 +28,8 @@ const readiness = async (): Promise<Record<NativeProvider, boolean>> => {
 // it (its deadline, a cancel).
 interface SealedRun {
     readonly model: string;
+    // The account the request named, where its rung named one.
+    readonly account?: string | undefined;
     readonly execution: AgentExecutionContext;
     readonly cwd: string;
     readonly stop: AbortSignal;
@@ -73,7 +75,8 @@ const adapterFor = (provider: AgentProvider, harness: AgentHarness): Adapter => 
             return {
                 ok: true,
                 request,
-                run: (spec) => framesOf(run, { model: input.model ?? ``, execution: request.execution, cwd: spec.cwd, stop: context.base.signal }),
+                run: (spec) =>
+                    framesOf(run, { model: input.model ?? ``, account: input.account, execution: request.execution, cwd: spec.cwd, stop: context.base.signal }),
             };
         },
         health: unasked.health,
@@ -335,6 +338,24 @@ test("refuses on the snapshot it was handed rather than re-reading the role's se
     expect(thrown).toBeInstanceOf(RoleModelUnsetError);
     expect((thrown as Error).message).toBe(`No model is set for this job, so it does not run. Set one in Sandbox ▸ Agent ▸ Models.`);
     expect(oneShot).not.toHaveBeenCalled();
+});
+
+// A setup entry may name the account that pays (ModelPinSchema `account`): asked on that account while it is connected,
+// stepped over to the next entry once it is gone.
+test("asks a rung naming its account on that account, and steps over one whose account is gone", async () => {
+    const ladder: SetupLadder = {
+        kind: `pins`,
+        pins: [
+            { provider: `claude`, model: `claude-opus-5`, account: `claude-gone` },
+            { provider: `claude`, model: `claude-haiku-4-5`, account: `claude-one` },
+        ],
+    };
+
+    const answer = await askRoleModel(fakeServices([]), execution, ROLE, DRAFT, signal(), { ladder });
+
+    expect(answer.choice).toEqual({ provider: `claude`, model: `claude-haiku-4-5`, account: `claude-one` });
+    expect(oneShot).toHaveBeenCalledTimes(1);
+    expect(oneShot.mock.calls[0]![0]).toMatchObject({ model: `claude-haiku-4-5`, account: `claude-one` });
 });
 
 test("says the job's accounts have gone rather than failing on a model call", async () => {

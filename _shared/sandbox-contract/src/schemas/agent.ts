@@ -479,6 +479,14 @@ export const runPickOf = (choice: {
 export const ModelPinSchema = z.object({
     provider: AgentProviderSchema.describe("Which provider serves this work."),
     model: z.string().min(1).describe("Which of its models. Both halves, because a model name only means anything to the provider that serves it."),
+    // (2026-12-14) Optional, so every list written before it reads as it did: absent is the account with the most room.
+    // A list is a ladder, so a named account that cannot serve is stepped over rather than run into (model-pins.ts).
+    account: z
+        .string()
+        .optional()
+        .describe(
+            "Which connected account of that provider pays for this work, by its daemon-minted id. Leave it out to take whichever account can serve with the most room. An entry whose account is spent, failing or no longer connected is stepped over to the next one.",
+        ),
     effort: z
         .string()
         .optional()

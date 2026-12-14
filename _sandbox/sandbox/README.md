@@ -604,7 +604,9 @@ flowchart LR
   reached the others. The editor runs the same rule on the same rows and the whole ledger (`/agent/refusals`, then each
   change pushed whole), for the rail, the picker's rows and accounts, the composer's offers, and the model a job's
   button names: the first rung of its ladder no account is spent on, as the run opens on it (the contract's
-  `openingRung`, read by `agent/models/run-role-model.ts` and the editor's `roleModel.ts`). Both judge at the
+  `openingRung`, read by `agent/models/run-role-model.ts` and the editor's `roleModel.ts`). A rung naming the account
+  that pays (a setup entry's `account`) is judged on that account alone, is dropped from the ladder once that account is
+  no longer connected (`readyChain`), and the turn it opens names it (`agent/run/turn/turn-routing.ts`). Both judge at the
   sandbox's clock, every reading taken as it stands then, so a window past its reset is lapsed on both sides alike
   (2026-11-19). The daemon also publishes each provider's picture whole, judged (`usage/serviceability/capacity-feed.ts`:
   every fact, each account's verdict, where an unnamed turn runs by `agent/providers/accounts/placement.ts`, whether the

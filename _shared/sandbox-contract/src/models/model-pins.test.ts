@@ -1,4 +1,4 @@
-import { type ModelSource, modelPinKey, openingRung, parsePinned, readyChain, rungModel } from "./model-pins.js";
+import { accountGone, type ModelSource, modelPinKey, openingRung, parsePinned, readyChain, rungAccounts, rungModel } from "./model-pins.js";
 import type { FleetCapacity } from "./plan-pools.js";
 import type { ModelPin } from "../schemas/agent.js";
 
@@ -112,5 +112,45 @@ describe("openingRung", () => {
     test("an agent with no model id asks about its provider's accounts as a whole", () => {
         expect(rungModel({ provider: `cursor`, model: `` })).toBeUndefined();
         expect(rungModel({ provider: `codex`, model: `gpt-6.1-sol` })).toEqual({ id: `gpt-6.1-sol` });
+    });
+});
+
+// An entry may name the account that pays (ModelPinSchema `account`): the ladder runs on it while it is connected and
+// can serve, and steps over it to the next entry when it is gone or spent, the way a whole provider gone is.
+describe("an entry naming its account", () => {
+    const work: ModelPin = { provider: `claude`, model: `claude-opus-5`, account: `work` };
+    const anyOpus: ModelPin = { provider: `claude`, model: `claude-opus-5` };
+    const codex: ModelPin = { provider: `codex`, model: `gpt-5.6` };
+    const connected = (...accounts: string[]): ModelSource => ({ ...CLAUDE, accounts });
+
+    test("keeps its account on the rung, and is a rung of its own beside the same model on any account", () => {
+        expect(readyChain([connected(`work`, `home`)], [work, anyOpus])).toEqual([work, anyOpus]);
+        expect(readyChain([connected(`work`)], [work, { ...work, effort: `max` }])).toEqual([work]);
+    });
+
+    test("steps over an account no longer connected, to the next entry", () => {
+        expect(readyChain([connected(`home`), CODEX], [work, codex])).toEqual([codex]);
+        expect(accountGone([connected(`home`)], work)).toBe(true);
+        expect(accountGone([connected(`work`)], work)).toBe(false);
+    });
+
+    test("judges no account where the accounts were not read, and an entry naming none by its provider alone", () => {
+        expect(readyChain([CLAUDE], [work])).toEqual([work]);
+        expect(readyChain([connected()], [anyOpus])).toEqual([anyOpus]);
+        // An empty id, which only a hand-edited file holds, names no account.
+        expect(readyChain([connected()], [{ ...anyOpus, account: `` }])).toEqual([{ ...anyOpus, account: `` }]);
+    });
+
+    test("is judged spent on its own account alone, so a spent named account opens on the next rung", () => {
+        expect(rungAccounts(anyOpus)).toBeUndefined();
+        const own = rungAccounts(work);
+        expect([`work`, `home`].filter((account) => own?.(account) ?? true)).toEqual([`work`]);
+        const spentAccounts = new Set([`work`]);
+        const capacity = (rung: ModelPin): FleetCapacity => {
+            const among = rungAccounts(rung) ?? (() => true);
+            const serving = [`work`, `home`].filter((account) => among(account) && !spentAccounts.has(account)).length;
+            return serving > 0 ? { kind: `serving`, serving, accounts: 2 } : { kind: `spent`, accounts: 1 };
+        };
+        expect(openingRung([work, anyOpus, codex], capacity)).toBe(anyOpus);
     });
 });

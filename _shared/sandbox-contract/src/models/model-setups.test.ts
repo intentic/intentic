@@ -1,8 +1,8 @@
 import type { ModelPin } from "../schemas/agent.js";
-import type { ModelSource } from "./model-pins.js";
+import { type ModelSource, readyChain } from "./model-pins.js";
 import { endpointProvider } from "./agent-catalog.js";
 import type { ModelRole } from "./model-roles.js";
-import { ladderIsEmpty, presetPins, roleLadder, rolePins, roleSetupId, setupsFromRoleLists } from "./model-setups.js";
+import { ladderIsEmpty, ModelSetupSchema, presetPins, roleLadder, rolePins, roleSetupId, setupsFromRoleLists } from "./model-setups.js";
 
 // What a job runs on is read here by the daemon and the browser alike, so the rules are pinned once: where a job starts,
 // what a preset is worked out from, and what a written setup overrides.
@@ -70,6 +70,18 @@ describe(`which setup a job runs on`, () => {
     test(`a job put on a setup of the owner's runs that setup's models`, () => {
         const settings = { modelSetups: [{ id: `setup-1`, name: `Reviews`, pins: [opus, haiku] }], roleSetups: { "commit-message": `setup-1` } };
         expect(rolePins(settings, `commit-message`, [CLAUDE])).toEqual([opus, haiku]);
+    });
+
+    test(`an entry naming the account that pays keeps it, as stored and as resolved`, () => {
+        const onWork = { ...opus, account: `acct-work` };
+        const stored = ModelSetupSchema.parse({ id: `setup-1`, name: `Reviews`, pins: [onWork, haiku] });
+        expect(stored.pins).toEqual([onWork, haiku]);
+        // A list written before entries could name one reads as it did: every entry on the account with the most room.
+        expect(ModelSetupSchema.parse({ id: `setup-1`, pins: [opus] }).pins).toEqual([opus]);
+        const settings = { modelSetups: [stored], roleSetups: { "pipeline-fix": `setup-1` } };
+        expect(readyChain([{ ...CLAUDE, accounts: [`acct-work`] }], rolePins(settings, `pipeline-fix`, [CLAUDE]))).toEqual([onWork, haiku]);
+        // Its account gone, the job opens on the next entry.
+        expect(readyChain([{ ...CLAUDE, accounts: [`acct-home`] }], rolePins(settings, `pipeline-fix`, [CLAUDE]))).toEqual([haiku]);
     });
 
     test(`a job put on a setup that is gone is on none`, () => {

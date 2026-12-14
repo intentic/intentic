@@ -25,6 +25,8 @@ const t = useT();
 
 const emit = defineEmits<{
     selectAccount: [string];
+    // The "Any account" row (`anyAccount`): the account left to the sandbox, the one with the most room when it runs.
+    selectAny: [];
     // A credential of another provider than the selection's: a key, or from a key, an account (or the subscriptions).
     selectCredential: [pick: TurnPick, account: string | undefined];
 }>();
@@ -36,6 +38,7 @@ const {
     named = true,
     accountsLocked,
     providerLocked = false,
+    anyAccount = false,
 } = defineProps<{
     provider: AgentProvider;
     // The loop the turn runs on: which accounts can serve it (a CLI loop has sign-ins of its own).
@@ -53,6 +56,10 @@ const {
     accountsLocked?: boolean;
     // A switch between a key and an account is a provider switch, which waits for a live turn to end.
     providerLocked?: boolean;
+    // A standing choice (a setup's entry) rather than a turn's: leaving the account to the sandbox is a pick of its own,
+    // drawn as a first row ticked while `account` is absent, and the ticked account is the one named, never the one a
+    // turn would be placed on now.
+    anyAccount?: boolean;
 }>();
 
 const { family, onKey, accountRows, accountCapacity, keyRows, choosable, routedRows, routedCapacity, modelName } = usePickerAccounts(
@@ -72,10 +79,12 @@ const restTip = (reason: string | undefined) => (reason === undefined ? undefine
 // Send and the account a chat's first turn names read too, so the tick can never name another account than the turn's.
 // None where it runs on none (an account gone from the list, whose turn is refused), rather than a guess.
 const serving = computed(() =>
-    onKey.value ? undefined : runServing({ provider: family.value, harness, model: model ?? ``, account, named }).account,
+    onKey.value || anyAccount ? undefined : runServing({ provider: family.value, harness, model: model ?? ``, account, named }).account,
 );
-const activeAccountId = computed(() => serving.value?.id);
+const activeAccountId = computed(() => (anyAccount ? (onKey.value ? undefined : account) : serving.value?.id));
 const autoPickedId = computed(() => (serving.value?.byAllowance === true ? serving.value.id : undefined));
+// The "Any account" row is the pick while no account is named; on a key it is the way back to the subscription's accounts.
+const anyPicked = computed(() => anyAccount && !onKey.value && account === undefined);
 
 // Two folds, one behaviour, written separately: the choosable list keeps its active row visible while
 // folded, the routed list keeps none.
@@ -175,6 +184,16 @@ const pickProvider = (target: AgentProvider): void => {
         emit(`selectCredential`, { provider: target, value: sameModelOn(target, model) }, undefined);
     }
 };
+
+// Any account: from a key, the provider's own accounts with none named; else the named account dropped.
+const pickAny = (): void => {
+    if (onKey.value) {
+        pickProvider(family.value);
+    } else {
+        emit(`selectAny`);
+    }
+    closeFold(accountsOpen, accountsQuery);
+};
 </script>
 
 <template>
@@ -212,6 +231,23 @@ const pickProvider = (target: AgentProvider): void => {
             role="group"
             :aria-label="t(`shared.account`)"
         >
+            <!-- A standing choice's first row: no account named, so each run takes the one with the most room then. Never
+                 folded away, since it is the answer most entries keep. -->
+            <button
+                v-if="anyAccount"
+                type="button"
+                :data-current="anyPicked"
+                :aria-current="anyPicked ? `true` : undefined"
+                class="ui-row-select ui-off flex w-full min-w-0 items-center gap-2 px-3 py-1.5 text-left max-md:min-h-11"
+                :class="{ 'ui-row-select-on': anyPicked }"
+                :disabled="accountsLocked || (onKey && providerLocked)"
+                @click="pickAny"
+            >
+                <span data-account-name class="max-w-[60%] shrink-0 truncate text-sm md:text-xs" :class="anyPicked ? `text-link` : `text-content`">{{
+                    t(`chat.pickerAccounts.anyAccount`)
+                }}</span>
+                <span class="min-w-0 flex-1 truncate text-2xs text-subtle">{{ t(`chat.pickerAccounts.mostRoom`) }}</span>
+            </button>
             <button
                 v-for="a in accountsShown"
                 :key="a.id"

@@ -137,7 +137,7 @@ async function* settledOnParent(
         if (ran) {
             // The branch was delivered before the stream ended: what its commands wrote is read off the mirror now.
             await mirror.close();
-            const plan = await settleProvenTurn({
+            const plan = await settleProvenTurn(services, {
                 input,
                 turnId,
                 run: run?.id,

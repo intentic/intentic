@@ -59,6 +59,11 @@ describe(`a pinned model's row`, () => {
         expect(after).toBe(before);
     });
 
+    it(`leaves a model whose entry names its account free to add again, on any account or another`, () => {
+        const list = listOf([{ ...pin(`claude`, `claude-opus-5`), account: `work` }, pin(`gemini`, `gemini-3.1-pro`)]);
+        expect(list.taken.value).toEqual([`gemini:gemini-3.1-pro`]);
+    });
+
     it(`is keyed by the model it names, each of a repeated model apart`, () => {
         const list = listOf([pin(`gemini`, `gemini-3.1-pro`), pin(`claude`, `claude-haiku-4-5`), pin(`gemini`, `gemini-3.1-pro`)]);
         expect(list.entries.value.map((entry) => entry.key)).toEqual([`gemini:gemini-3.1-pro`, `claude:claude-haiku-4-5`, `gemini:gemini-3.1-pro#1`]);

@@ -4833,7 +4833,9 @@
             "outdatedMissing": "Until it updates, the accounts below can't say whether they can take a turn (a lost sign-in or seat, a spent or benched pool), and picking one only takes effect on the next message.",
             "subscription": "Subscription",
             "apiKey": "API key",
-            "billedPerToken": "Billed per token by {vendor}"
+            "billedPerToken": "Billed per token by {vendor}",
+            "anyAccount": "Any account",
+            "mostRoom": "The one with the most room"
         },
         "pickerStatus": {
             "nextMessage": "Applies from your next message",
@@ -7455,6 +7457,7 @@
             "doesntRun": "Doesn't run",
             "chatModel": "Opens on your chat's model",
             "thenMore": "{first} +{count}",
+            "weekSpend": "This week: {count} turn · {cost} | This week: {count} turns · {cost}",
             "setups": "Model setups",
             "newSetup": "New setup",
             "setupN": "Setup {n}",
@@ -7509,6 +7512,11 @@
                 "sessionsOnChat": "Sessions open on your chat's model."
             },
             "modelsLink": "Models"
+        },
+        "agentRunJobs": {
+            "jobOn": "{job} · on {setup}",
+            "defaultModels": "the default models",
+            "noJobs": "Its runs open on the sandbox's default models."
         },
         "agentRecovery": {
             "consecutiveFailuresBeforeAutomation": "Consecutive failures before an automation is disabled",
@@ -9231,7 +9239,8 @@
             "slowerSharper": "Seconds slower, sharper",
             "thinks": "Thinks",
             "orderTip": "Fallback order",
-            "triedInOrder": "Tried in order: each one is used only when the ones above it can't answer."
+            "triedInOrder": "Tried in order: each one is used only when the ones above it can't answer.",
+            "accountGone": "Account not connected"
         },
         "modelPinPicker": {
             "addModel": "Add a model"
@@ -10429,7 +10438,9 @@
             "commandsLeftRawAt": "commands left raw at random.",
             "cost": "Cost",
             "costByAgent": "Cost by agent",
+            "chatsAndOtherWork": "Chats and other work",
             "costByModel": "Cost by model",
+            "costByJob": "Cost by job",
             "costPerSession": "Cost per session",
             "couldntReadSandboxsUsage": "Couldn't read this sandbox's usage.",
             "day": "Day",

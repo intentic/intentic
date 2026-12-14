@@ -9,6 +9,9 @@ import {
     deltaPercent,
     formatDelta,
     inWindow,
+    jobKeyOf,
+    jobLabelOf,
+    jobSpendIn,
     niceMax,
     previousWindow,
     PROVIDER_SERIES,
@@ -398,14 +401,49 @@ describe(`axis and formatting`, () => {
     });
 });
 
+describe(`cost by job`, () => {
+    const name = (job: string): string => ({ "pipeline-fix": `Pipeline fixes`, "commit-message": `Commit messages` })[job] ?? job;
+
+    it(`groups by job and the extension it was spent for, with chats and other work apart`, () => {
+        const rows = [
+            row({ job: `pipeline-fix`, extension: `intentic.pipelines`, costUsd: 3 }),
+            row({ job: `pipeline-fix`, extension: `intentic.pipelines`, costUsd: 1, day: `2026-07-21` }),
+            row({ job: `commit-message`, costUsd: 0.5 }),
+            row({ extension: `acme.audit`, costUsd: 2 }),
+            row({ costUsd: 5 }),
+        ];
+        const ranked = rankByCost(rows, jobKeyOf, (key) => jobLabelOf(key, name), `Chats and other work`, asIs);
+        expect(ranked.map((entry) => [entry.label, entry.value, entry.kind])).toEqual([
+            [`Chats and other work`, 5, `unattributed`],
+            [`Pipeline fixes · pipelines`, 4, `value`],
+            [`audit`, 2, `value`],
+            [`Commit messages`, 0.5, `value`],
+        ]);
+    });
+
+    it(`sums one job over a window, a lower bound once a turn was unpriced, and nothing for a job that never ran`, () => {
+        const rows = [
+            row({ job: `loop-iteration`, turns: 3, costUsd: 1, day: `2026-07-13` }),
+            row({ job: `loop-iteration`, turns: 2, costUsd: 0.5, day: `2026-07-20` }),
+            row({ job: `loop-iteration`, extension: `acme.loops`, turns: 1, costUsd: 0, costKnown: false, day: `2026-07-20` }),
+            row({ job: `commit-message`, costUsd: 9 }),
+        ];
+        const week = windowFor(`7d`, `2026-07-20`);
+        expect(jobSpendIn(rows, `loop-iteration`, week)).toMatchObject({ turns: 3, costUsd: 0.5, costKnown: false });
+        expect(jobSpendIn(rows, `session-title`, week)).toBeUndefined();
+    });
+});
+
 describe(`csv export`, () => {
     it(`writes a header and one line per row, blank for absent attribution`, () => {
         const lines = usageCsv([row({ account: `work`, model: `opus-5`, conversationId: `agent-1` }), row()]).split(`\n`);
         expect(lines[0]).toBe(
-            `day,provider,account,model,harness,agent,turns,inputTokens,outputTokens,cacheReadTokens,cacheCreationTokens,costUsd,durationMs`,
+            `day,provider,account,model,harness,agent,job,extension,turns,inputTokens,outputTokens,cacheReadTokens,cacheCreationTokens,costUsd,durationMs`,
         );
-        expect(lines[1]).toBe(`2026-07-20,claude,work,opus-5,native,agent-1,1,100,50,300,20,1,1000`);
-        expect(lines[2]).toBe(`2026-07-20,claude,,,native,,1,100,50,300,20,1,1000`);
+        expect(lines[1]).toBe(`2026-07-20,claude,work,opus-5,native,agent-1,,,1,100,50,300,20,1,1000`);
+        expect(lines[2]).toBe(`2026-07-20,claude,,,native,,,,1,100,50,300,20,1,1000`);
+        const [, job] = usageCsv([row({ job: `pipeline-fix`, extension: `intentic.pipelines` })]).split(`\n`);
+        expect(job).toBe(`2026-07-20,claude,,,native,,pipeline-fix,intentic.pipelines,1,100,50,300,20,1,1000`);
     });
 
     it(`quotes a field containing a comma or a quote, so a model id can't shift every later column`, () => {

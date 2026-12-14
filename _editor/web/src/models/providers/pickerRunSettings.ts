@@ -1,6 +1,7 @@
 import { providerHas } from "@intentic/sandbox-contract/models/providers/provider-traits";
 import type { AgentHarness, AgentProvider, ModelPin } from "@intentic/sandbox-contract/schemas/agent";
 import { capabilitiesOf, endpointIdOf, fastAllowed, loopLabel } from "@intentic/sandbox-contract/models/agent-catalog";
+import { pinnedAccount } from "@intentic/sandbox-contract/models/model-pins";
 import type { AgentCapabilities } from "@intentic/sandbox-contract/models/agent-runtimes";
 import { type DirectOnlySetting, directOnlySettings } from "@intentic/sandbox-contract/schemas/endpoint-reasoning";
 import { computed, type Ref } from "vue";
@@ -67,12 +68,14 @@ export const carryPinKnobs = (
     };
 };
 
-// Drops stored knobs a runtime ignores so pins and summaries cannot lie about what will run.
+// Drops stored knobs a runtime ignores so pins and summaries cannot lie about what will run. The account an entry names
+// is no knob and is kept: which account pays is the entry's own say, as its model is.
 export const honoredPinKnobs = (pin: ModelPin): ModelPin => {
     const harness = pin.harness ?? `native`;
     const capabilities = capabilitiesOf(pin.provider, harness);
     const badges = badgesFor(pin.provider, pin.model);
-    return {
+    const account = pinnedAccount(pin);
+    const honored: ModelPin = {
         provider: pin.provider,
         model: pin.model,
         ...(pin.harness !== undefined ? { harness: pin.harness } : {}),
@@ -80,6 +83,7 @@ export const honoredPinKnobs = (pin: ModelPin): ModelPin => {
         ...(thinkingOfferedFor(pin.provider) && pin.thinking !== undefined ? { thinking: pin.thinking } : {}),
         ...(pin.fast === true && fastAllowed(capabilities, pin.provider, badges) ? { fast: true } : {}),
     };
+    return account === undefined ? honored : { ...honored, account };
 };
 
 // One-line summary beside a pin row; omits knobs the run would not read. Effort is always named where the model takes

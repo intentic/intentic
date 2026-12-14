@@ -1,4 +1,4 @@
-import { type ExtensionManifest, ExtensionManifestSchema } from "./manifest.js";
+import { DAEMON_ROUTE_SENTENCES, type ExtensionManifest, ExtensionManifestSchema } from "./manifest.js";
 import { fillTemplate, walkMeaning } from "./meaning.js";
 
 // What an update asks for, mechanically. Each manifest folds to a set of POWERS, the consequential facts an owner
@@ -20,11 +20,17 @@ export const powersOf = (manifest: ExtensionManifest): Map<string, string> => {
     const powers = new Map<string, string>();
     walkMeaning(ExtensionManifestSchema, manifest, (meaning, context) => {
         if (meaning.power !== undefined) {
-            powers.set(fillTemplate(meaning.power.key, context), fillTemplate(meaning.power.sentence, context));
+            const key = fillTemplate(meaning.power.key, context);
+            powers.set(key, meaning.power.sentences?.[key] ?? fillTemplate(meaning.power.sentence, context));
         }
     });
     return powers;
 };
+
+// A sentence kept with an approval, in today's words where the schema has since given its key a sentence of its own: an
+// approval pinned before 2026-12-14 keeps "its backend calls the daemon route POST /agent" for the agent-runs power.
+const RESAID = new Map<string, string>(Object.entries(DAEMON_ROUTE_SENTENCES));
+export const powerSentenceNow = (key: string, kept: string): string => RESAID.get(key) ?? kept;
 
 // The arithmetic over two folds, for a caller that kept a fold (key to sentence) rather than the manifest it came from.
 export const diffPowerMaps = (from: ReadonlyMap<string, string>, to: ReadonlyMap<string, string>): PowersDiff => {

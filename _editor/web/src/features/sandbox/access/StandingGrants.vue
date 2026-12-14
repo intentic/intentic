@@ -4,10 +4,11 @@
      mounted; the conversation's next use runs without it. Above them, the yeses that name no conversation: policy lines
      allowed with a card's Always, approved hook sets and approved workspace extensions. -->
 <script setup lang="ts">
+import { extensionIdOf, type ModelRoleContribution } from "@intentic/extension-manifest";
 import type { ConversationGrantRevoke, GrantRevoke, OwnerGrant, StandingGrants } from "@intentic/sandbox-contract/schemas/needs";
 import { Button, type IconName, Notice, Row, RowGroup, RowNote, timeAgo } from "@intentic/ui";
 import { useT } from "@intentic/ui/i18n";
-import { computed, watch } from "vue";
+import { computed, inject, watch } from "vue";
 import { RouterLink } from "vue-router";
 import { useAuth } from "../../../client/auth/useAuth";
 import { useOperations } from "../../../workbench/operations/operations";
@@ -16,11 +17,17 @@ import { useAgents } from "../../../models/fleet/useAgents";
 import ConversationGrantsExplainer from "./explainers/ConversationGrantsExplainer.vue";
 import SandboxGrantsExplainer from "./explainers/SandboxGrantsExplainer.vue";
 import { useStandingGrants } from "./useStandingGrants";
+import { useExtensions } from "../../../models/extensions/useExtensions";
+import { AGENT_RUN_JOBS, isAgentRunsPower } from "../../../models/jobs/agentRunJobs";
 import { here, page } from "../../../lib/routes/links";
 
 const t = useT();
 
 const { conversations, ownerWide, revoke, unreadable } = useStandingGrants();
+// The approved extensions' manifests, for the jobs one approved to start agent runs declares.
+const { extensions } = useExtensions();
+// The list those jobs are drawn in, each on the setup it will spend (filled by the sandbox hub).
+const agentRunJobs = inject(AGENT_RUN_JOBS, undefined);
 const { fleet, agentById, loadArchived, archiveLoading } = useAgents();
 const { user } = useAuth();
 
@@ -34,6 +41,8 @@ interface Item {
     readonly wide?: boolean;
     // Who allowed it and when, for a yes whose row has no conversation line to say so.
     readonly note?: string;
+    // An extension approved to start agent runs: the jobs it declares, each on the setup it spends, under its row.
+    readonly runs?: { readonly extension: string; readonly jobs: readonly ModelRoleContribution[] | undefined } | undefined;
 }
 
 // The reader's own yes reads as "you": in a box with one owner every row would otherwise repeat their address.
@@ -104,12 +113,21 @@ const ownerItemOf = (grant: OwnerGrant): Item => {
             note: timeAgo(grant.at, { days: true }),
         };
     }
+    // Starting agent runs leads its powers, since it is the one that spends the owner's subscriptions, and its jobs sit
+    // under the row once the extension's manifest is read.
+    const installed = extensions.value.find((extension) => extension.id === grant.id || extensionIdOf(extension.manifest) === grant.id);
+    const powers = [...grant.powers.filter(isAgentRunsPower), ...grant.powers.filter((power) => !isAgentRunsPower(power))];
+    const runs =
+        installed !== undefined && grant.powers.some(isAgentRunsPower)
+            ? { extension: extensionIdOf(installed.manifest), jobs: installed.manifest.contributes?.modelRoles }
+            : undefined;
     return {
         grant: { kind: grant.kind, what: grant.id },
         icon: `box`,
         label: t(`needs.grants.extension`, { what: grant.id }),
+        runs,
         note: [
-            grant.powers.length === 0 ? `` : t(`needs.grants.extensionPowers`, { what: grant.powers.join(`; `) }),
+            powers.length === 0 ? `` : t(`needs.grants.extensionPowers`, { what: powers.join(`; `) }),
             timeAgo(grant.at, { days: true }),
         ]
             .filter((part) => part !== ``)
@@ -247,6 +265,9 @@ const pageOf = (conversationId: string): string => here(page.agent(conversationI
             <Row v-for="item in ownerItems" :key="keyOf(item.grant)" :icon="item.icon" :description="item.note" indent>
                 <template #title>
                     <span class="break-words">{{ item.label }}</span>
+                </template>
+                <template v-if="item.runs !== undefined && agentRunJobs !== undefined" #below>
+                    <component :is="agentRunJobs" class="text-2xs" :extension="item.runs.extension" :jobs="item.runs.jobs" />
                 </template>
                 <template #control>
                     <Button

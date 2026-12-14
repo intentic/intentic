@@ -336,6 +336,34 @@ export const rankedBars = (entries: readonly RankedEntry[]): BarItem[] =>
         muted: entry.kind !== `value`,
     }));
 
+// by job
+
+// What a row was spent on: its job and the extension it was spent for, as one key, JSON of the pair rather than a join,
+// since a job's id is whatever an extension declares. Undefined for a person's chat and other work no job ran: the bar
+// the screen names apart.
+export const jobKeyOf = (row: Pick<UsageRollupRow, "job" | "extension">): string | undefined =>
+    row.job === undefined && row.extension === undefined ? undefined : JSON.stringify([row.job ?? null, row.extension ?? null]);
+
+// An extension is named the way its tile names a built-in one: its manifest name, the part of its id after the publisher.
+const extensionName = (id: string): string => id.slice(id.indexOf(`.`) + 1);
+
+// The bar's label: the job in the page's words (`jobName`, injected like `groupOf`, since this module never reads the
+// served job list), then the extension it was spent for. An extension's conversation run on no job is the extension alone.
+export const jobLabelOf = (key: string, jobName: (job: string) => string): string => {
+    // SAFETY: a key here is only ever jobKeyOf's, the JSON of a pair each a string or null.
+    const [job, extension] = JSON.parse(key) as [string | null, string | null];
+    return [job === null ? undefined : jobName(job), extension === null ? undefined : extensionName(extension)]
+        .filter((part) => part !== undefined)
+        .join(` · `);
+};
+
+// One job's spend over a window, whichever extension it was spent for; undefined when it ran none, so a job that never
+// ran says nothing rather than a row of zeros.
+export const jobSpendIn = (rows: readonly UsageRollupRow[], job: string, window: DayWindow): UsageTotals | undefined => {
+    const ran = inWindow(rows, window).filter((row) => row.job === job);
+    return ran.length === 0 ? undefined : totalsOf(ran);
+};
+
 // axis
 
 // Rounds up to a clean top (1/2/2.5/5 x10^n); zero data still yields a positive top to draw against.
@@ -364,6 +392,8 @@ const CSV_COLUMNS = [
     `model`,
     `harness`,
     `agent`,
+    `job`,
+    `extension`,
     `turns`,
     `inputTokens`,
     `outputTokens`,
@@ -391,6 +421,8 @@ export const usageCsv = (rows: readonly UsageRollupRow[]): string =>
                 row.model,
                 row.harness,
                 row.conversationId,
+                row.job,
+                row.extension,
                 row.turns,
                 row.inputTokens,
                 row.outputTokens,

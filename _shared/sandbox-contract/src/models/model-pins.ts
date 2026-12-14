@@ -15,12 +15,23 @@ export interface ModelSource {
     // The models it can run a turn on, newest-first order not assumed. readyChain never reads it (a pin is verbatim);
     // a preset setup is worked out from it (model-setups.ts `presetPins`), so a helper-only model is left out.
     readonly models: readonly string[];
+    // Its connected accounts by id, where the caller has read them: an entry naming an account not among them is stepped
+    // over (readyChain). Absent where nobody read them, which judges no entry's account; a caller walking a list that
+    // names one reads them (the daemon's run-role-model.ts, the editor's roleModel.ts).
+    readonly accounts?: readonly string[] | undefined;
 }
 
 export interface ModelChoice {
     readonly provider: AgentProvider;
     readonly model: string;
+    // The account that pays, where the entry names one (ModelPinSchema `account`); absent is the one with the most room.
+    readonly account?: string | undefined;
 }
+
+// The account an entry names, or undefined where it leaves the account to the sandbox. An empty string, which a
+// hand-edited file can hold, names none, as an empty knob does (turn-routing.ts).
+export const pinnedAccount = (choice: Pick<ModelChoice, "account">): string | undefined =>
+    choice.account === undefined || choice.account === `` ? undefined : choice.account;
 
 // A (provider, model) pair on the wire: `${provider}:${modelId}`, the same key shape the picker mints. Used to compare
 // entries and dedupe a role list.
@@ -36,16 +47,39 @@ export const parsePinned = (pinned: string): ModelChoice | undefined => {
     return { provider: pinned.slice(0, separator), model: pinned.slice(separator + 1) };
 };
 
-// Filters pinned entries to ready providers only; there is no floor beneath a written list, so an account left unnamed
-// is never reached. Returns whole pins, not bare pairs, since effort, thinking and harness must survive with the pick.
+// One rung of a ladder: its model and the account it names. Two entries on one model are two rungs when they name
+// different accounts ("Opus on the work account, then Opus on any"), and one when they name the same.
+export const rungKey = (choice: ModelChoice): string => {
+    const account = pinnedAccount(choice);
+    return account === undefined ? modelPinKey(choice) : `${modelPinKey(choice)}\u0000${account}`;
+};
+
+// Whether an entry's account is still connected: one naming none is, and so is any while the caller read no accounts.
+const accountConnected = (source: ModelSource, choice: ModelChoice): boolean => {
+    const account = pinnedAccount(choice);
+    return account === undefined || source.accounts === undefined || source.accounts.includes(account);
+};
+
+/** Whether an entry names an account its provider no longer has, as far as `sources` read them: stepped over by readyChain. */
+export const accountGone = (sources: readonly ModelSource[], choice: ModelChoice): boolean => {
+    const source = sources.find((candidate) => candidate.provider === choice.provider);
+    return source !== undefined && !accountConnected(source, choice);
+};
+
+// Filters pinned entries to ready providers only, and an entry naming an account to one still connected; there is no
+// floor beneath a written list, so an account left unnamed is never reached. Returns whole pins, not bare pairs, since
+// the account, effort, thinking and harness must survive with the pick.
 export const readyChain = (sources: readonly ModelSource[], pinned: readonly ModelPin[]): readonly ModelPin[] => {
-    const ready = new Set(sources.filter((source) => source.ready).map((source) => source.provider));
+    const ready = new Map(sources.filter((source) => source.ready).map((source) => [source.provider, source]));
     // Taken verbatim, unvalidated: the picker's custom-id escape hatch must run exactly the id it names.
-    const requested = pinned.filter((pin) => ready.has(pin.provider));
-    // First occurrence wins, whole: two entries can name one model with different knobs, and the earlier is meant.
+    const requested = pinned.filter((pin) => {
+        const source = ready.get(pin.provider);
+        return source !== undefined && accountConnected(source, pin);
+    });
+    // First occurrence wins, whole: two entries can name one rung with different knobs, and the earlier is meant.
     const chain: ModelPin[] = [];
     for (const pin of requested) {
-        if (!chain.some((held) => modelPinKey(held) === modelPinKey(pin))) {
+        if (!chain.some((held) => rungKey(held) === rungKey(pin))) {
             chain.push(pin);
         }
     }
@@ -56,11 +90,18 @@ export const readyChain = (sources: readonly ModelSource[], pinned: readonly Mod
 // accounts as a whole.
 export const rungModel = (choice: ModelChoice): ModelRef | undefined => (choice.model === `` ? undefined : { id: choice.model });
 
-// The rung a ready chain opens on: the first whose capacity no connected account is spent on and that `steppedOver`
-// (what else the caller knows, the daemon's failing streaks) lets through, else the head, since every reading that
-// stepped one over is a snapshot that may already be stale. The daemon's run roles open on it (run-role-model.ts) and
-// the editor names it on the job's button (roleModel.ts), each over the same capacity verdict, so the button never
-// names a rung the run would step over. 2026-10-20: the editor took the head by readiness alone, and named a spent
+// The accounts a rung's capacity is judged over: its own alone where it names one, so that account spent or blocked
+// steps the rung over whatever room its siblings have; undefined (every account of the provider) where it names none.
+export const rungAccounts = (choice: ModelChoice): ((account: string) => boolean) | undefined => {
+    const account = pinnedAccount(choice);
+    return account === undefined ? undefined : (candidate) => candidate === account;
+};
+
+// The rung a ready chain opens on: the first whose capacity (over rungAccounts) no connected account is spent on and that
+// `steppedOver` (what else the caller knows, the daemon's failing streaks) lets through, else the head, since every
+// reading that stepped one over is a snapshot that may already be stale. The daemon's run roles open on it
+// (run-role-model.ts) and the editor names it on the job's button (roleModel.ts), each over the same capacity verdict,
+// so the button never names a rung the run would step over. 2026-10-20: the editor took the head by readiness alone, and named a spent
 // account's model while the run opened on the next.
 export const openingRung = <T extends ModelChoice>(
     chain: readonly T[],

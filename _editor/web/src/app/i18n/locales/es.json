@@ -4833,7 +4833,9 @@
             "outdatedMissing": "Hasta que se actualice, las cuentas de abajo no pueden indicar si pueden atender un turno (un inicio de sesión o puesto perdido, un cupo agotado o en pausa), y elegir una solo surte efecto en el siguiente mensaje.",
             "subscription": "Suscripción",
             "apiKey": "Clave de API",
-            "billedPerToken": "{vendor} la factura por token"
+            "billedPerToken": "{vendor} la factura por token",
+            "anyAccount": "Cualquier cuenta",
+            "mostRoom": "La que tenga más margen"
         },
         "pickerStatus": {
             "nextMessage": "Se aplica desde tu próximo mensaje",
@@ -7455,6 +7457,7 @@
             "doesntRun": "No se ejecuta",
             "chatModel": "Se abre con el modelo de tu chat",
             "thenMore": "{first} +{count}",
+            "weekSpend": "Esta semana: {count} turno · {cost} | Esta semana: {count} turnos · {cost}",
             "setups": "Configuraciones de modelos",
             "newSetup": "Nueva configuración",
             "setupN": "Configuración {n}",
@@ -7509,6 +7512,11 @@
                 "sessionsOnChat": "Las sesiones se abren con el modelo de tu chat."
             },
             "modelsLink": "Modelos"
+        },
+        "agentRunJobs": {
+            "jobOn": "{job} · en {setup}",
+            "defaultModels": "los modelos predeterminados",
+            "noJobs": "Sus ejecuciones se abren con los modelos predeterminados del sandbox."
         },
         "agentRecovery": {
             "consecutiveFailuresBeforeAutomation": "Fallos consecutivos antes de desactivar una automatización",
@@ -9231,7 +9239,8 @@
             "slowerSharper": "Segundos más lento, más fino",
             "thinks": "Piensa",
             "orderTip": "Orden de respaldo",
-            "triedInOrder": "Se prueban en orden: cada uno solo se usa cuando los de arriba no pueden responder."
+            "triedInOrder": "Se prueban en orden: cada uno solo se usa cuando los de arriba no pueden responder.",
+            "accountGone": "Cuenta sin conectar"
         },
         "modelPinPicker": {
             "addModel": "Añadir un modelo"
@@ -10429,7 +10438,9 @@
             "commandsLeftRawAt": "comandos dejados en crudo al azar.",
             "cost": "Coste",
             "costByAgent": "Coste por agente",
+            "chatsAndOtherWork": "Chats y otro trabajo",
             "costByModel": "Coste por modelo",
+            "costByJob": "Coste por tarea",
             "costPerSession": "Coste por sesión",
             "couldntReadSandboxsUsage": "No se pudo leer el uso de este sandbox.",
             "day": "Día",

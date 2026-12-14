@@ -72,11 +72,23 @@ interface Waiting {
 // An agent wrote this one for the support lead: a rail view of the day's orders. It reads a file, so saying yes is a
 // decision about reach, which is what the pending list is for.
 const DIGEST_NAME = `order-digest`;
+const REFUNDS_NAME = `refund-desk`;
 const seededWaiting = (): Waiting[] => {
     if (demoQuiet() || deskEdition || freshEdition) {
         return [];
     }
     const manifest = manifestOf(`acme`, DIGEST_NAME, { permissions: { sandbox: [`GET /workspace/file`] } });
+    const refunds = manifestOf(`acme`, REFUNDS_NAME, {
+        server: `server.js`,
+        permissions: { daemon: [`POST /agent`] },
+        contributes: {
+            views: [{ id: REFUNDS_NAME, label: labelOf(REFUNDS_NAME), surface: `rail` }],
+            modelRoles: [
+                { id: `refund-review`, label: `Refund reviews`, explanation: `The agent that reads a refund request and drafts the reply.` },
+                { id: `carrier-claim`, label: `Carrier claims`, explanation: `The agent that files a claim for a parcel the carrier flagged.`, setup: `low` },
+            ],
+        },
+    });
     return [
         {
             row: {
@@ -92,6 +104,28 @@ const seededWaiting = (): Waiting[] => {
                 digest: `9c4e1f7a2b8d3c6e5f0a1b2c3d4e5f60718293a4b5c6d7e8f90a1b2c3d4e5f6a`,
             },
             bundle: entryOf(DIGEST_NAME, `Yesterday: 184 orders, 6 refunds asked for, 2 parcels flagged by the carrier.`),
+        },
+        // (2026-12-14) One that starts agent runs, so the card shows what a yes spends: its jobs, each on a setup the
+        // owner can move before approving.
+        {
+            row: {
+                id: `acme.${REFUNDS_NAME}`,
+                dir: REFUNDS_NAME,
+                manifest: refunds,
+                powers: {
+                    added: [
+                        `runs a UI bundle in your browser`,
+                        `runs a backend bundle inside the daemon's extension host`,
+                        `starts agent runs on your models and subscriptions`,
+                        `a rail view "Refund Desk"`,
+                    ],
+                    removed: [],
+                    unchanged: [],
+                },
+                approvedBefore: false,
+                digest: `4b7d2e9a1c6f3e8d5a0b7c2e9f4a1d6b3c8e5f0a7d2b9c4e1f6a3d8b5c0e7f2a`,
+            },
+            bundle: entryOf(REFUNDS_NAME, `3 refund requests read and answered as drafts this morning.`),
         },
     ];
 };

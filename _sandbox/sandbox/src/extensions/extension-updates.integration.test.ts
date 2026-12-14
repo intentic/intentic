@@ -132,6 +132,8 @@ test("discover → preview → apply → revert: the whole update lifecycle over
     expect(preview).toMatchObject({ ref: author.v2, version: "1.1.0", installedVersion: "1.0.0", compatible: true });
     expect(preview.powers.added).toEqual(["its UI calls the sandbox route POST /panels/*/start"]);
     expect(preview.powers.removed).toEqual([]);
+    // It starts no agent runs, so there are no jobs to place before the update lands.
+    expect(preview.modelRoles).toEqual([]);
 
     const applied = await client.extensions.applyUpdate({ id: "demo" });
     expect(applied.ref).toBe(author.v2);

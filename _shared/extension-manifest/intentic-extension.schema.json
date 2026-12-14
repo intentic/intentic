@@ -91,7 +91,10 @@
                         "type": "string",
                         "power": {
                             "key": "daemon:${value}",
-                            "sentence": "its backend calls the daemon route ${value}"
+                            "sentence": "its backend calls the daemon route ${value}",
+                            "sentences": {
+                                "daemon:POST /agent": "starts agent runs on your models and subscriptions"
+                            }
                         }
                     }
                 },

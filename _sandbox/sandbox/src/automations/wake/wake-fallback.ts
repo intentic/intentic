@@ -1,4 +1,5 @@
 import type { AgentEvent } from "@intentic/sandbox-contract/events/agent-events";
+import { pinnedAccount } from "@intentic/sandbox-contract/models/model-pins";
 import type { ModelPin } from "@intentic/sandbox-contract/schemas/agent";
 import type { LimitPolicy } from "@intentic/sandbox-contract/schemas/turn-break";
 import type { Services } from "../../composition.js";
@@ -65,7 +66,8 @@ export const movesOnward = (refusal: WakeRefusal | undefined, now: number): bool
     refusal?.code === "rate_limit" &&
     (refusal.autoResume !== "scheduled" || (refusal.nextAt !== undefined && refusal.nextAt * 1000 - now > WAIT_FOR_RESEND_MS));
 
-const samePin = (a: ModelPin, b: ModelPin): boolean => a.provider === b.provider && a.model === b.model && (a.harness ?? "native") === (b.harness ?? "native");
+const samePin = (a: ModelPin, b: ModelPin): boolean =>
+    a.provider === b.provider && a.model === b.model && (a.harness ?? "native") === (b.harness ?? "native") && pinnedAccount(a) === pinnedAccount(b);
 
 /** The rungs after the one this wake ran on, best first. */
 export const laterRungs = (ladder: readonly ModelPin[], ran: ModelPin): readonly ModelPin[] => {
@@ -122,6 +124,8 @@ export const moveWakeOnward = async (
         harness: rung.harness ?? "native",
         model: rung.model,
         ...opt("effort", rung.effort),
+        // A rung naming its account moves onto that account, as a fire on it would have run there (run-fire.ts).
+        ...opt("account", pinnedAccount(rung)),
     });
     return run === undefined ? undefined : { rung, run: run.id };
 };

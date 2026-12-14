@@ -40,3 +40,9 @@ test("pinKnobSummary names a loop other than the provider's default, and never t
     expect(pinKnobSummary({ provider: `codex`, model: `gpt-5.6`, effort: `high`, harness: `codex` })).toBe(`High`);
     expect(pinKnobSummary({ provider: `claude`, model: `claude-opus-5-5`, harness: `claude-code` })).toBe(`default effort`);
 });
+
+// The account an entry names is no knob: whatever the runtime honours, which account pays stays the entry's say.
+test("honoredPinKnobs keeps the account an entry names", () => {
+    expect(honoredPinKnobs({ provider: `qwen-code`, model: `qwen4-max`, effort: `xhigh`, account: `work` })).toEqual({ provider: `qwen-code`, model: `qwen4-max`, account: `work` });
+    expect(honoredPinKnobs({ provider: `codex`, model: `gpt-5.6`, account: `` })).toEqual({ provider: `codex`, model: `gpt-5.6` });
+});

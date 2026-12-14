@@ -51,7 +51,10 @@ flowchart LR
   (`meaning.ts`), and read from there: the powers `diffPowers` folds a manifest into (so an update re-asks only
   when it adds one), the effects a card discloses in the capability catalog, and the capability kinds whose ids
   become `mcp__<id>__` servers in the contract's reserved-name check. A new field is either given a meaning where it
-  is defined or has none.
+  is defined or has none. A power whose general sentence hides what one value does gives that filled key a sentence of
+  its own (`sentences`, 2026-12-14): `daemon:POST /agent` reads "starts agent runs on your models and subscriptions"
+  (`AGENT_RUNS_POWER`) under the same key, so an approval of it stands, and `powerSentenceNow` re-says a sentence an
+  approval kept from before.
 - `automationTemplates` takes every field the daemon's own templates carry (a `once` or webhook trigger's fields, `tz`,
   `afterSessions`, a watch's `source`, `fireOn`, `until` and `target`), shaped loosely here and parsed by the daemon's
   own template schema when it builds the catalogue, which drops what would not save (2026-11-26).

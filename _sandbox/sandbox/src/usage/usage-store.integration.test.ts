@@ -101,6 +101,41 @@ test("the conversation is part of the key, so cost-by-agent is answerable within
     expect(dayTwo).toEqual([expect.objectContaining({ conversationId: "agent-a", costUsd: 16 })]);
 });
 
+test("a turn's job and extension are part of the key, so cost-by-job is answerable within a window", async () => {
+    const store = fileUsageStore(storePath(), () => DAY_ONE);
+    await store.record(turn({ conversationId: "fix-1", job: "pipeline-fix", extension: "intentic.pipelines", costUsd: 1 }));
+    await store.record(turn({ conversationId: "fix-1", job: "pipeline-fix", extension: "intentic.pipelines", costUsd: 2 }));
+    // The same conversation's turn with no job (a person speaking into it) is its own row, not pooled with the job's.
+    await store.record(turn({ conversationId: "fix-1", costUsd: 4 }));
+    // An extension's conversation run on no job of its own stays the extension's.
+    await store.record(turn({ conversationId: "fix-1", extension: "intentic.pipelines", costUsd: 8 }));
+    await store.record(turn({ job: "commit-message", costUsd: 16, costKnown: false }));
+
+    const rows = await store.rollup({});
+    expect(rows).toHaveLength(4);
+    expect(rows.find((row) => row.job === "pipeline-fix")).toMatchObject({ extension: "intentic.pipelines", turns: 2, costUsd: 3 });
+    expect(rows.find((row) => row.job === undefined && row.extension === undefined)).toMatchObject({ costUsd: 4 });
+    expect("job" in (rows.find((row) => row.costUsd === 4) ?? {})).toBe(false);
+    expect(rows.find((row) => row.job === undefined && row.extension === "intentic.pipelines")).toMatchObject({ costUsd: 8 });
+    expect(rows.find((row) => row.job === "commit-message")).toMatchObject({ costUsd: 16, costKnown: false });
+    expect("extension" in (rows.find((row) => row.job === "commit-message") ?? {})).toBe(false);
+});
+
+test("a line written before turns carried a job reads as the sandbox's own work, not as a broken line", async () => {
+    const path = storePath();
+    // As every row before 2026-12-14 was written: no job, no extension.
+    await appendFile(path, `${JSON.stringify({ at: DAY_ONE, day: "2026-07-20", ...turn({ conversationId: "old-1", costUsd: 2 }) })}\n`);
+    const store = fileUsageStore(path, () => DAY_ONE);
+    await store.record(turn({ conversationId: "old-1", job: "loop-iteration", costUsd: 1 }));
+
+    expect(await store.turns({})).toHaveLength(2);
+    const rows = await store.rollup({});
+    expect(rows.map((row) => [row.job, row.costUsd])).toEqual([
+        [undefined, 2],
+        ["loop-iteration", 1],
+    ]);
+});
+
 test("a corrupt line is skipped, never the ledger", async () => {
     const path = storePath();
     const store = fileUsageStore(path, () => DAY_ONE);

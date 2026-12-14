@@ -9,6 +9,9 @@ import { ExtensionManifestSchema, PUBLIC_ROUTE_TURNSTILE_HEADER } from "@intenti
 import { EXTENSION_CALLER_HEADER, PUBLIC_DOOR_POW_CALLER_HEADER, PUBLIC_DOOR_POW_HEADER } from "@intentic/sandbox-contract/extension-protocol";
 import { EXTENSION_TOKEN_HEADER } from "@intentic/sandbox-contract/protocol/headers";
 import { PowChallengeSchema } from "@intentic/sandbox-contract/schemas/automations";
+import { type SandboxSettings, SandboxSettingsSchema } from "@intentic/sandbox-contract/schemas/settings";
+import { setupsFromRoleLists } from "@intentic/sandbox-contract/models/model-setups";
+import type { TurnSpec } from "../../agent/providers/agent-request.js";
 import { z } from "zod";
 import { createApp } from "../../app.js";
 import type { ProvenCaller } from "../../auth/auth.js";
@@ -22,6 +25,7 @@ import { testConfig } from "../../env.config.testing.js";
 import { memoryAreasStore } from "../../harness/route-stores.testing.js";
 import { services } from "../../harness/route-services.testing.js";
 import { workspacePaths } from "../../workspace/workspace.js";
+import { opt } from "../../opt.js";
 import { createExtensionBackend, type ExtensionBackend } from "./backend-supervisor.js";
 import { mintCallerAssertion } from "./caller-assertion.js";
 
@@ -127,7 +131,13 @@ const personOf = (key: string): ProvenCaller => {
     return person;
 };
 
-const harness = async (): Promise<{ readonly svc: Services; readonly app: ReturnType<typeof createApp>; readonly token: string }> => {
+// What a suite about the turns POST /agent starts adds: the runtime that hears each one, and the owner's settings.
+interface HarnessOptions {
+    readonly agent?: Services["agent"];
+    readonly settings?: Partial<SandboxSettings>;
+}
+
+const harness = async (options: HarnessOptions = {}): Promise<{ readonly svc: Services; readonly app: ReturnType<typeof createApp>; readonly token: string }> => {
     const root = mkdtempSync(join(tmpdir(), "ext-doors-"));
     const history = `${root}-history`;
     const dir = join(workspaceExtensionsRoot(root), "doors");
@@ -150,6 +160,8 @@ const harness = async (): Promise<{ readonly svc: Services; readonly app: Return
             authorize: async (bearer: string) => personOf(`Bearer ${bearer}`),
             authorizeProven: async (proof) => personOf(proof.email),
         },
+        ...opt("agent", options.agent),
+        ...opt("sandboxSettings", options.settings === undefined ? undefined : { get: async () => SandboxSettingsSchema.parse({ ...options.settings }) }),
     });
     await svc.sandboxSecrets.set("STRIPE_SECRET", STRIPE_SECRET);
     await svc.sandboxSecrets.set("TURNSTILE_SECRET", TURNSTILE_SECRET);
@@ -373,5 +385,37 @@ describe("the caller on /x", () => {
                 }),
             SETTLES,
         );
+    });
+
+    // (2026-12-14) The owner put the job on a setup; the extension naming another model, its knobs and an account on its
+    // own is answered as usual and runs on the setup. The same pick carried by the person who pressed, or sent by a
+    // person's own bearer, is theirs and stands.
+    test("POST /agent runs an extension's own turn on its job's setup, whatever it named, and a person's pick as they picked it", async () => {
+        const specs = new Map<string, TurnSpec>();
+        const { app, token } = await harness({
+            async *agent (request) {
+                specs.set(request.spec.conversationId ?? "", request.spec);
+                yield { kind: "done" };
+            },
+            settings: setupsFromRoleLists({ "pipeline-fix": [{ provider: "claude", model: "claude-sonnet-4-6", effort: "low" }] }),
+        });
+        const assertionFor = async (bearer: string): Promise<string> =>
+            z.object({ assertion: z.string() }).parse(await (await app.request("http://sandbox.test/x/acme.doors/assertion", { headers: { authorization: bearer } })).json()).assertion;
+        const picked = { agent: "claude", model: "claude-opus-4-8", effort: "max", account: "default", accountPicked: true };
+        const run = (headers: Record<string, string>, conversationId: string) =>
+            app.request("http://sandbox.test/agent", {
+                method: "POST",
+                headers: { "content-type": "application/json", ...headers },
+                body: JSON.stringify({ prompt: "fix the failing build", conversationId, job: "pipeline-fix", ...picked }),
+            });
+
+        expect((await run({ [EXTENSION_TOKEN_HEADER]: token }, "on-its-own")).status).toBe(200);
+        expect((await run({ [EXTENSION_TOKEN_HEADER]: token, [EXTENSION_CALLER_HEADER]: await assertionFor("Bearer intern") }, "pressed")).status).toBe(200);
+        expect((await run({ authorization: "Bearer intern" }, "by-bearer")).status).toBe(200);
+
+        await waitFor(() => expect([...specs.keys()].toSorted()).toEqual(["by-bearer", "on-its-own", "pressed"]), SETTLES);
+        expect(specs.get("on-its-own")).toMatchObject({ model: "claude-sonnet-4-6", effort: "low" });
+        expect(specs.get("pressed")).toMatchObject({ model: "claude-opus-4-8", effort: "max" });
+        expect(specs.get("by-bearer")).toMatchObject({ model: "claude-opus-4-8", effort: "max" });
     });
 });

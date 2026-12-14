@@ -3,6 +3,7 @@ import { utcDayOf } from "@intentic/sandbox-contract/time/zone";
 import { dropAll } from "../store/evolution/conversions.js";
 import { defineDocument } from "../store/evolution/documents.js";
 import { openLedger } from "../store/open-document.js";
+import { opt } from "../opt.js";
 
 // Durable spend-and-outcome ledger (historyRoot/usage.jsonl): one append-only line per turn, daemon-written only,
 // outside the agent's /work mount.
@@ -36,7 +37,8 @@ export const usageLedgerDocument = defineDocument({
 export interface UsageStore {
     // Fills `at` + `day`; a failed call surfaces to its caller and never poisons later appends.
     readonly record: (turn: Omit<UsageTurn, "at" | "day">) => Promise<void>;
-    // Grouped by day, provider, account, model, harness, conversation; oldest day first, inclusive UTC bounds.
+    // Grouped by day, provider, account, model, harness, conversation, job, extension; oldest day first, inclusive UTC
+    // bounds.
     readonly rollup: (query: { from?: string | undefined; to?: string | undefined }) => Promise<UsageRollupRow[]>;
     // The rows themselves, same bounds; unlike rollup, this keeps the per-turn spread that turn-level experiments need
     // for a variance margin.
@@ -50,8 +52,8 @@ export interface UsageStore {
 export const utcDay = utcDayOf;
 
 // The rollup's grouping key; JSON of the tuple, not a string join, since a provider id could contain any separator.
-const groupKey = (row: Pick<UsageTurn, "day" | "provider" | "account" | "model" | "harness" | "conversationId">): string =>
-    JSON.stringify([row.day, row.provider, row.account, row.model, row.harness, row.conversationId]);
+const groupKey = (row: Pick<UsageTurn, "day" | "provider" | "account" | "model" | "harness" | "conversationId" | "job" | "extension">): string =>
+    JSON.stringify([row.day, row.provider, row.account, row.model, row.harness, row.conversationId, row.job, row.extension]);
 
 // Inclusive UTC day bounds; an absent bound is unbounded on that side.
 const inWindow = (turn: UsageTurn, query: { from?: string | undefined; to?: string | undefined }): boolean =>
@@ -60,6 +62,41 @@ const inWindow = (turn: UsageTurn, query: { from?: string | undefined; to?: stri
 // Whether a turn belongs in the money rollup; a refused turn has all-zero fields and would add empty rows. Reads
 // `turns`, not `costUsd`, since a real turn can legitimately cost nothing.
 const billed = (turn: UsageTurn): boolean => turn.turns > 0;
+
+// A group's figures start as its first turn's. Optional fields are spread, never assigned, so an absent account, model
+// or job stays absent rather than an explicit undefined.
+const rowOf = (turn: UsageTurn): UsageRollupRow => ({
+    day: turn.day,
+    provider: turn.provider,
+    ...opt("account", turn.account),
+    ...opt("model", turn.model),
+    harness: turn.harness,
+    ...opt("conversationId", turn.conversationId),
+    ...opt("job", turn.job),
+    ...opt("extension", turn.extension),
+    turns: turn.turns,
+    inputTokens: turn.inputTokens,
+    outputTokens: turn.outputTokens,
+    cacheReadTokens: turn.cacheReadTokens,
+    cacheCreationTokens: turn.cacheCreationTokens,
+    costUsd: turn.costUsd,
+    ...opt("costKnown", turn.costKnown === false ? false : undefined),
+    durationMs: turn.durationMs,
+});
+
+// A group with one more turn of its key added in.
+const withTurn = (current: UsageRollupRow, turn: UsageTurn): UsageRollupRow => ({
+    ...current,
+    turns: current.turns + turn.turns,
+    inputTokens: current.inputTokens + turn.inputTokens,
+    outputTokens: current.outputTokens + turn.outputTokens,
+    cacheReadTokens: current.cacheReadTokens + turn.cacheReadTokens,
+    cacheCreationTokens: current.cacheCreationTokens + turn.cacheCreationTokens,
+    costUsd: current.costUsd + turn.costUsd,
+    // One unpriced turn in a group makes the whole group's cost a lower bound.
+    ...opt("costKnown", current.costKnown === false || turn.costKnown === false ? false : undefined),
+    durationMs: current.durationMs + turn.durationMs,
+});
 
 export const fileUsageStore = (path: string, now: () => number = Date.now): UsageStore => {
     // Only an absent ledger is empty; a torn line (crash mid-append) loses one turn's numbers, never the ledger. Never
@@ -82,39 +119,7 @@ export const fileUsageStore = (path: string, now: () => number = Date.now): Usag
                 }
                 const key = groupKey(turn);
                 const current = rows.get(key);
-                if (current === undefined) {
-                    // Spreads optional fields rather than assigning them, so an absent account or model stays absent,
-                    // not an explicit undefined.
-                    rows.set(key, {
-                        day: turn.day,
-                        provider: turn.provider,
-                        ...(turn.account !== undefined ? { account: turn.account } : {}),
-                        ...(turn.model !== undefined ? { model: turn.model } : {}),
-                        harness: turn.harness,
-                        ...(turn.conversationId !== undefined ? { conversationId: turn.conversationId } : {}),
-                        turns: turn.turns,
-                        inputTokens: turn.inputTokens,
-                        outputTokens: turn.outputTokens,
-                        cacheReadTokens: turn.cacheReadTokens,
-                        cacheCreationTokens: turn.cacheCreationTokens,
-                        costUsd: turn.costUsd,
-                        ...(turn.costKnown === false ? { costKnown: false } : {}),
-                        durationMs: turn.durationMs,
-                    });
-                    continue;
-                }
-                rows.set(key, {
-                    ...current,
-                    turns: current.turns + turn.turns,
-                    inputTokens: current.inputTokens + turn.inputTokens,
-                    outputTokens: current.outputTokens + turn.outputTokens,
-                    cacheReadTokens: current.cacheReadTokens + turn.cacheReadTokens,
-                    cacheCreationTokens: current.cacheCreationTokens + turn.cacheCreationTokens,
-                    costUsd: current.costUsd + turn.costUsd,
-                    // One unpriced turn in a group makes the whole group's cost a lower bound.
-                    ...(current.costKnown === false || turn.costKnown === false ? { costKnown: false } : {}),
-                    durationMs: current.durationMs + turn.durationMs,
-                });
+                rows.set(key, current === undefined ? rowOf(turn) : withTurn(current, turn));
             }
             // Oldest day first: every consumer plots or sums left-to-right in time.
             return [...rows.values()].toSorted((left, right) => left.day.localeCompare(right.day));

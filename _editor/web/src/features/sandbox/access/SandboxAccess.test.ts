@@ -859,6 +859,24 @@ it(`lists the owner-wide yeses above the conversations, and takes each back by i
     ]);
 });
 
+// (2026-12-14) Starting agent runs spends the owner's subscriptions, so an extension approved for it says so first.
+it(`leads an approved extension's powers with starting agent runs`, async () => {
+    ownerWide.value = [
+        {
+            kind: `extension`,
+            id: `acme.refund-desk`,
+            powers: [`runs a backend bundle inside the daemon's extension host`, `starts agent runs on your models and subscriptions`],
+            at: Date.now() - 60_000,
+        },
+    ];
+    mount();
+    await openPart(`Allowed`);
+
+    expect(shown()).toContain(
+        `approved to: starts agent runs on your models and subscriptions; runs a backend bundle inside the daemon's extension host`,
+    );
+});
+
 it(`says which owner-wide records could not be read, and draws the list for them alone`, async () => {
     unreadable.value = [`hook-set`, `extension`];
     mount();

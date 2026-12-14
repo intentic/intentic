@@ -91,7 +91,16 @@ flowchart LR
   until then may ride as `runRole`, which an older sandbox reads too),
   and `api.models.agentRun(role)` (and the kit's `useAgentRunPick`) take its id to name the model a press will spend.
   Switched off, its jobs leave that page and the owner's choices for them are kept. The ids the core's table held for
-  the pipelines, deployments, maintenance, documentation and acceptance extensions are theirs now, unchanged.
+  the pipelines, deployments, maintenance, documentation and acceptance extensions are theirs now, unchanged. The setup
+  is binding for a run the extension starts on its own (2026-12-14): POST /agent with the extension's token drops the
+  provider, model, account, loop and model settings the body names (`agent`, `model`, `account`, `accountPicked`,
+  `harness`, `effort`, `thinking`, `fast`, `autoPicked`), so the job's setup decides, and says so in one daemon log line
+  rather than to the extension. A model a person picked in the host's picker rides only with them: forward it through
+  `api.daemon.asCaller(api.caller(request))` and it applies as their own pick would. Wherever its powers are put to the
+  owner (the approval card, an update asking for new powers, the Allowed list), `permissions.daemon: ["POST /agent"]`
+  reads "starts agent runs on your models and subscriptions" with each declared job under it on the setup it will run
+  on, which the owner can change there; with no job declared, it says its runs open on the sandbox's default models
+  (2026-12-14).
 - Three doors the core kept to its own features (2026-11-26, 2.53.0). A request through `/x/<id>` carries who is
   calling: `api.caller(request)` answers a person signed in (their tier, area ids, and the workspace `folders` those
   come to, with `reaches(path)`), a panel, a program's control token, another extension, or nobody on a sandbox without

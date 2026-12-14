@@ -125,14 +125,23 @@ export const callerOfRequest = async (
     return { caller: services.auth === undefined ? { kind: "local" } : { kind: "panel" } };
 };
 
-/** What POST /agent does with a request's caller assertion: nothing to change, a person to act as, or a refusal. */
-export type AgentDoorCaller = { readonly kind: "none" } | { readonly kind: "person"; readonly caller: ProvenCaller } | { readonly refused: string; readonly status: 401 | 403 };
+/**
+ * What POST /agent does with a request's caller assertion: nothing to change, a person to act as, or a refusal. `local`
+ * is a press on a sandbox without sign-in, the owner's own machine: the turn stays the extension's, but the pick that
+ * came with the press is the owner's (extension-run-routing.ts).
+ */
+export type AgentDoorCaller =
+    | { readonly kind: "none" }
+    | { readonly kind: "local" }
+    | { readonly kind: "person"; readonly caller: ProvenCaller }
+    | { readonly refused: string; readonly status: 401 | 403 };
 
 /**
  * At POST /agent: a caller assertion is taken only beside the extension token it was minted for, and only a person's
  * changes who the turn is for. The person's access is read from the roster now (`authorizeProven`), so someone removed
  * or re-graded since the press is held to what they hold now, and the route's own floor is asked for them. A panel's,
- * a program's or another extension's assertion leaves the turn the extension's own, as it was without one.
+ * a program's or another extension's assertion leaves the turn the extension's own, as it was without one; so does a
+ * press on a sandbox without sign-in, answered `local` while sign-in is still off.
  */
 export const callerAtAgentDoor = async (
     services: Pick<Services, "config" | "auth" | "extensionBackend">,
@@ -153,6 +162,9 @@ export const callerAtAgentDoor = async (
         return { status: 401, refused: verdict.refused };
     }
     const { caller, proof } = verdict.claim;
+    if (caller.kind === "local" && services.auth === undefined) {
+        return { kind: "local" };
+    }
     if (caller.kind !== "person") {
         return { kind: "none" };
     }

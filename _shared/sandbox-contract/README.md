@@ -257,6 +257,10 @@ is off; connecting an account fills the preset model lists without requiring a p
 held for extensions until 2026-11-26 stay recorded as they were (`EXTENSION_ROLES_BEFORE_CONTRIBUTIONS`,
 `ROLES_BEFORE_CONTRIBUTIONS`), for the editor against an older daemon and for the 2026-10-12 settings conversion. The automatic
 Low preset excludes models whose id explicitly says `slow`, while written pins stay as the owner set them.
+(2026-12-14) An entry (`ModelPinSchema`) may name the `account` that pays; absent, as in every list written before, it
+runs on the account with the most room. `readyChain` drops an entry whose account is gone wherever the caller read the
+provider's accounts (`ModelSource.accounts`), and its capacity is judged on that account alone (`rungAccounts`), so a
+named account that is spent or blocked opens the next entry instead.
 
 A plan reply's optional `feedback` holds execution instructions on approval and revision requests on rejection.
 A hand-off notice's optional `reason` explains a fallback. Tool status `interrupted` closes calls that never returned

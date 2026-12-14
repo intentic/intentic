@@ -4833,7 +4833,9 @@
             "outdatedMissing": "Tant qu'il n'est pas mis à jour, les comptes ci-dessous ne peuvent pas dire s'ils peuvent prendre un tour (connexion ou siège perdu, quota épuisé ou suspendu), et en choisir un ne prend effet qu'au message suivant.",
             "subscription": "Abonnement",
             "apiKey": "Clé API",
-            "billedPerToken": "Facturée au token par {vendor}"
+            "billedPerToken": "Facturée au token par {vendor}",
+            "anyAccount": "N'importe quel compte",
+            "mostRoom": "Celui qui a le plus de marge"
         },
         "pickerStatus": {
             "nextMessage": "S'applique à partir de votre prochain message",
@@ -7455,6 +7457,7 @@
             "doesntRun": "Ne tourne pas",
             "chatModel": "S'ouvre sur le modèle de votre chat",
             "thenMore": "{first} +{count}",
+            "weekSpend": "Cette semaine : {count} tour · {cost} | Cette semaine : {count} tours · {cost}",
             "setups": "Configurations de modèles",
             "newSetup": "Nouvelle configuration",
             "setupN": "Configuration {n}",
@@ -7509,6 +7512,11 @@
                 "sessionsOnChat": "Les sessions s'ouvrent sur le modèle de votre chat."
             },
             "modelsLink": "Modèles"
+        },
+        "agentRunJobs": {
+            "jobOn": "{job} · sur {setup}",
+            "defaultModels": "les modèles par défaut",
+            "noJobs": "Ses exécutions s'ouvrent sur les modèles par défaut de la sandbox."
         },
         "agentRecovery": {
             "consecutiveFailuresBeforeAutomation": "Échecs consécutifs avant qu'une automatisation ne soit désactivée",
@@ -9231,7 +9239,8 @@
             "slowerSharper": "Plus lent, plus fin",
             "thinks": "Réfléchit",
             "orderTip": "Ordre de repli",
-            "triedInOrder": "Essayés dans l'ordre : chacun n'est utilisé que si ceux au-dessus ne peuvent pas répondre."
+            "triedInOrder": "Essayés dans l'ordre : chacun n'est utilisé que si ceux au-dessus ne peuvent pas répondre.",
+            "accountGone": "Compte non connecté"
         },
         "modelPinPicker": {
             "addModel": "Ajouter un modèle"
@@ -10429,7 +10438,9 @@
             "commandsLeftRawAt": "commandes laissées brutes au hasard.",
             "cost": "Coût",
             "costByAgent": "Coût par agent",
+            "chatsAndOtherWork": "Discussions et autres travaux",
             "costByModel": "Coût par modèle",
+            "costByJob": "Coût par tâche",
             "costPerSession": "Coût par session",
             "couldntReadSandboxsUsage": "Impossible de lire l'usage de ce sandbox.",
             "day": "Jour",

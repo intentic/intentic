@@ -1009,7 +1009,7 @@ async function* runPreparedTurn(
         if (input.conversationId !== undefined) {
             noteKeepable(services, input.conversationId, keepableOf(services, { input, request, account, sessionId: frames.readings().sessionId, fingerprint, spawned }));
         }
-        const settlement = await settleProvenTurn({
+        const settlement = await settleProvenTurn(services, {
             ...state,
             aborted: aborted(),
             isolated: worktree !== undefined,

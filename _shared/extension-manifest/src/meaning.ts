@@ -14,6 +14,10 @@ export interface PowerMeaning {
     readonly key: string;
     // The plain sentence shown for it.
     readonly sentence: string;
+    // (2026-12-14) A sentence of its own for one filled key whose consequence the general sentence hides: "its backend
+    // calls the daemon route POST /agent" never said that the extension spends the owner's subscriptions. By the filled
+    // key, so the key (and every approval pinned to it) stays as it was; every other value keeps `sentence`.
+    readonly sentences?: Readonly<Record<string, string>>;
 }
 
 // The capability-catalog effect a field adds when it is present on a card (`@intentic/capability-catalog`, effects.ts).

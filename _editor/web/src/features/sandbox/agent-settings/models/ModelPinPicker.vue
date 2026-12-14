@@ -11,7 +11,7 @@ import { useT } from "@intentic/ui/i18n";
 const t = useT();
 
 const emit = defineEmits<{ "update:open": [boolean]; pick: [ModelPin]; configure: [ModelPin] }>();
-const { open, anchor, header, pin, current, knobs, taken, helperJobs } = defineProps<{
+const { open, anchor, header, pin, current, knobs, accounts, taken, helperJobs } = defineProps<{
     open: boolean;
     // The trigger the panel hangs off: the row being edited, or the list's own Add button.
     anchor?: HTMLElement | undefined;
@@ -23,6 +23,8 @@ const { open, anchor, header, pin, current, knobs, taken, helperJobs } = defineP
     current?: ModelPin | undefined;
     // Whether this list's entries carry their own run settings.
     knobs?: boolean;
+    // Whether this list's entries may name the account that pays (a setup's).
+    accounts?: boolean;
     // `${provider}:${model}` of every entry already in the list.
     taken?: readonly string[];
     // Whether the list feeds one-shot helper jobs only, where a helper-only model may be picked.
@@ -44,6 +46,7 @@ const { open, anchor, header, pin, current, knobs, taken, helperJobs } = defineP
             :pin="pin"
             :current="current"
             :knobs="knobs"
+            :accounts="accounts"
             :taken="taken"
             :helper-jobs="helperJobs"
             @pick="emit(`pick`, $event)"

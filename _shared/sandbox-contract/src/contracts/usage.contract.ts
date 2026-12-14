@@ -27,7 +27,8 @@ export type PlanLimitsRefreshed = z.infer<typeof PlanLimitsRefreshedSchema>;
 export type PlanLimitsHeld = PlanLimitsRefreshed["held"][number];
 
 // Durable spend ledger, read-only over the wire; rows are appended daemon-side at turn end.
-// `rollup` groups by day, provider, account and model, so every cost panel re-projects from this one answer.
+// `rollup` groups by day, provider, account, model, conversation, job and extension, so every cost panel re-projects from
+// this one answer.
 export const usageContract = {
     rollup: procedure
         .route({
@@ -35,7 +36,7 @@ export const usageContract = {
             path: "/usage/rollup",
             summary: "What was spent, grouped",
             description:
-                "The spending record over a range of days, grouped by day, provider, account and model. Everything a cost screen shows is a rearrangement of this one answer, so nothing needs a second call. Read-only: rows are written by the sandbox as turns end, which is what makes it worth trusting.",
+                "The spending record over a range of days, grouped by day, provider, account, model, conversation, job and the extension it was spent for. Everything a cost screen shows is a rearrangement of this one answer, so nothing needs a second call. Read-only: rows are written by the sandbox as turns end, which is what makes it worth trusting.",
         })
         .input(DayWindowQuerySchema)
         .output(UsageRollupSchema),

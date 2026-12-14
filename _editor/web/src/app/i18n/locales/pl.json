@@ -4833,7 +4833,9 @@
             "outdatedMissing": "Do czasu aktualizacji konta poniżej nie pokażą, czy mogą przyjąć turę (utracone logowanie lub miejsce, wyczerpana lub wstrzymana pula), a wybór konta zadziała dopiero od następnej wiadomości.",
             "subscription": "Subskrypcja",
             "apiKey": "Klucz API",
-            "billedPerToken": "Rozliczany za token przez {vendor}"
+            "billedPerToken": "Rozliczany za token przez {vendor}",
+            "anyAccount": "Dowolne konto",
+            "mostRoom": "To z największym zapasem"
         },
         "pickerStatus": {
             "nextMessage": "Obowiązuje od następnej wiadomości",
@@ -6732,6 +6734,7 @@
             "doesntRun": "Nie działa",
             "chatModel": "Otwiera się na modelu z czatu",
             "thenMore": "{first} +{count}",
+            "weekSpend": "W tym tygodniu: {count} tura · {cost} | W tym tygodniu: {count} tury · {cost} | W tym tygodniu: {count} tur · {cost}",
             "setups": "Zestawy modeli",
             "newSetup": "Nowy zestaw",
             "setupN": "Zestaw {n}",
@@ -6786,6 +6789,11 @@
                 "sessionsOnChat": "Sesje otwierają się na modelu z czatu."
             },
             "modelsLink": "Modele"
+        },
+        "agentRunJobs": {
+            "jobOn": "{job} · na {setup}",
+            "defaultModels": "domyślnych modelach",
+            "noJobs": "Jego przebiegi otwierają się na domyślnych modelach sandboxa."
         },
         "agentRecovery": {
             "consecutiveFailuresBeforeAutomation": "Kolejne niepowodzenia, zanim automatyzacja zostanie wyłączona",
@@ -8558,7 +8566,8 @@
             "slowerSharper": "Wolniej, ale trafniej",
             "thinks": "Myśli",
             "orderTip": "Kolejność zapasowa",
-            "triedInOrder": "Używane po kolei: każdy następny tylko wtedy, gdy poprzednie nie mogą odpowiedzieć."
+            "triedInOrder": "Używane po kolei: każdy następny tylko wtedy, gdy poprzednie nie mogą odpowiedzieć.",
+            "accountGone": "Konto niepołączone"
         },
         "modelPinPicker": {
             "addModel": "Dodaj model"
@@ -9688,7 +9697,9 @@
             "commandsLeftRawAt": "poleceń zostawiono losowo w surowej postaci.",
             "cost": "Koszt",
             "costByAgent": "Koszt według agenta",
+            "chatsAndOtherWork": "Czaty i inna praca",
             "costByModel": "Koszt według modelu",
+            "costByJob": "Koszt według zadania",
             "costPerSession": "Koszt sesji",
             "couldntReadSandboxsUsage": "Nie udało się odczytać zużycia tego sandboxa.",
             "day": "Dzień",

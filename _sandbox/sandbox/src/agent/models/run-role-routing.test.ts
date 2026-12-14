@@ -1,0 +1,76 @@
+import { unstubbed } from "@intentic/testing";
+import type { ModelPin } from "@intentic/sandbox-contract/schemas/agent";
+import type { ProviderRefusal } from "@intentic/sandbox-contract/schemas/providers/plan-limits";
+import { NATIVE_PROVIDERS } from "@intentic/sandbox-contract/models/provider-specs";
+import { SandboxSettingsSchema } from "@intentic/sandbox-contract/schemas/settings";
+import { pino } from "pino";
+import type { Services } from "../../composition.js";
+import { claudeLimitRefusal } from "../providers/claude/claude-usage.testing.js";
+import { routeTurn } from "../run/turn/turn-routing.js";
+
+// A job's turn names no model: its setup does, and where an entry names the account that pays (ModelPinSchema
+// `account`), the turn carries that account. An entry whose account is spent or gone is stepped over to the next.
+
+const JOB = `pipeline-fix`;
+const WORK: ModelPin = { provider: `claude`, model: `claude-opus-5-5`, effort: `high`, account: `work` };
+const ANY_SONNET: ModelPin = { provider: `claude`, model: `claude-sonnet-5` };
+
+// Claude connected with the accounts given, each refused (spent) where `spent` names it; one setup holding `pins`, the
+// job placed on it.
+const services = (pins: readonly ModelPin[], accounts: readonly string[], spent: readonly string[] = []): Services => {
+    const reopens = Math.floor(Date.now() / 1000) + 3_600;
+    const refusals: ProviderRefusal[] = spent.map((account) => claudeLimitRefusal({ account, resetsAt: reopens, at: Date.now() - 60_000 }));
+    return unstubbed<Services>(`services`, {
+        logger: pino({ level: `silent` }),
+        sandboxSettings: unstubbed<Services[`sandboxSettings`]>(`sandboxSettings`, {
+            get: async () => SandboxSettingsSchema.parse({ modelSetups: [{ id: `setup-1`, name: `Fixes`, pins }], roleSetups: { [JOB]: `setup-1` } }),
+        }),
+        // SAFETY: every native provider is named, and the readiness record holds exactly those keys.
+        providerReadiness: async () =>
+            Object.fromEntries(NATIVE_PROVIDERS.map((provider) => [provider, provider === `claude`])) as Awaited<ReturnType<Services[`providerReadiness`]>>,
+        capabilities: unstubbed<Services[`capabilities`]>(`capabilities`, { list: async () => [] }),
+        roles: unstubbed<Services[`roles`]>(`roles`, { get: async () => undefined }),
+        usage: unstubbed<Services[`usage`]>(`usage`, { turns: async () => [] }),
+        claudeStore: unstubbed<Services[`claudeStore`]>(`claudeStore`, {
+            // SAFETY: the routing reads an account's id and label alone (serviceability.ts nativeFacts); the rest is absent.
+            list: async () => accounts.map((id) => ({ id, label: `${id}@acme.dev` })) as Awaited<ReturnType<Services[`claudeStore`][`list`]>>,
+        }),
+        claudeSeats: unstubbed<Services[`claudeSeats`]>(`claudeSeats`, { read: async () => ({}) }),
+        accountUsage: unstubbed<Services[`accountUsage`]>(`accountUsage`, { read: async () => ({}) }),
+        providerRefusals: unstubbed<Services[`providerRefusals`]>(`providerRefusals`, { onFile: async () => ({ claude: refusals }) }),
+    });
+};
+
+const routed = (deps: Services) => routeTurn(deps, { prompt: `fix the pipeline`, job: JOB });
+
+test("a job on an entry naming its account runs on that account, with the entry's model and knobs", async () => {
+    const turn = await routed(services([WORK, ANY_SONNET], [`work`, `home`]));
+
+    expect(turn).toMatchObject({ agent: `claude`, model: `claude-opus-5-5`, effort: `high`, account: `work` });
+});
+
+test("an entry naming no account leaves the account to the sandbox, as before", async () => {
+    const turn = await routed(services([ANY_SONNET], [`work`, `home`]));
+
+    expect(turn).toMatchObject({ agent: `claude`, model: `claude-sonnet-5` });
+    expect(Object.hasOwn(turn, `account`)).toBe(false);
+});
+
+test("an entry whose account is spent is stepped over, though its siblings have room", async () => {
+    const turn = await routed(services([WORK, ANY_SONNET], [`work`, `home`], [`work`]));
+
+    expect(turn).toMatchObject({ agent: `claude`, model: `claude-sonnet-5` });
+    expect(Object.hasOwn(turn, `account`)).toBe(false);
+});
+
+test("an entry whose account is no longer connected is stepped over", async () => {
+    const turn = await routed(services([WORK, { ...ANY_SONNET, account: `home` }], [`home`]));
+
+    expect(turn).toMatchObject({ agent: `claude`, model: `claude-sonnet-5`, account: `home` });
+});
+
+test("a turn that names its own account keeps it", async () => {
+    const turn = await routeTurn(services([WORK], [`work`, `home`]), { prompt: `fix the pipeline`, job: JOB, account: `home` });
+
+    expect(turn).toMatchObject({ model: `claude-opus-5-5`, account: `home` });
+});

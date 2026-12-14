@@ -213,6 +213,11 @@ describe(`what replacing a list of models changes`, () => {
         expect(pinChanges([opus, haiku], [plainOpus, haiku])).toEqual([{ kind: `settings`, before: opus, after: plainOpus }]);
     });
 
+    test(`a kept model taken off the account it named is a change of its settings too`, () => {
+        const onWork: ModelPin = { ...haiku, account: `work` };
+        expect(pinChanges([onWork], [haiku])).toEqual([{ kind: `settings`, before: onWork, after: haiku }]);
+    });
+
     test(`a model is its provider and id: the same id from another provider is another model`, () => {
         const routed: ModelPin = { provider: `openrouter`, model: `claude-haiku-4-5-20251001` };
         expect(pinChanges([haiku], [routed])).toEqual([

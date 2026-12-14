@@ -172,6 +172,18 @@ describe("a finished turn", () => {
         });
     });
 
+    test("names the job it ran, any job's id winning over the closed list, and the extension it was spent for", () => {
+        const usage = (change: Partial<Omit<TurnEnd, "frames">>) => settleTurn(ended([{ kind: "usage", costUsd: 1 }], change)).usage;
+        expect(usage({ input: { ...input, job: "nightly-audit", runRole: "pipeline-fix" }, extension: "acme.audit" })).toMatchObject({
+            job: "nightly-audit",
+            extension: "acme.audit",
+        });
+        expect(usage({ input: { ...input, runRole: "loop-iteration" } })).toMatchObject({ job: "loop-iteration" });
+        // A person's turn is no job's and no extension's: the row carries neither key.
+        const person = usage({});
+        expect("job" in person || "extension" in person).toBe(false);
+    });
+
     test("that was stopped is cancelled, whatever its frames said", () => {
         const plan = settleTurn(
             ended(

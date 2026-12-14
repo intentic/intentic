@@ -189,10 +189,22 @@ export const accountsJudge = async (deps: ServiceabilityDeps, provider: AgentPro
 export const serviceability = async (deps: ServiceabilityDeps, provider: AgentProvider, account: string, model?: ModelRef, now: number = Date.now()): Promise<AccountState> =>
     (await serviceabilities(deps, provider, model, now)).find((entry) => entry.id === account)?.state ?? { kind: "unknown" };
 
-/** What a provider's accounts can serve of one model together: what every gate, listing and offer reads (fleetOf). */
-export const fleetCapacityOf = async (deps: ServiceabilityDeps, provider: AgentProvider, model: ModelRef | undefined, now: number = Date.now()): Promise<FleetCapacity> => {
+/**
+ * What a provider's accounts can serve of one model together: what every gate, listing and offer reads (fleetOf). `among`
+ * narrows it to some of them after judging them all, as AccountsJudge's does (a setup entry naming its account).
+ */
+export const fleetCapacityOf = async (
+    deps: ServiceabilityDeps,
+    provider: AgentProvider,
+    model: ModelRef | undefined,
+    now: number = Date.now(),
+    among?: (account: string) => boolean,
+): Promise<FleetCapacity> => {
     const { facts, states } = await judged(deps, provider, model, now);
-    return fleetOf(facts, states);
+    return fleetOf(
+        facts.filter((entry) => among?.(entry.account) ?? true),
+        states,
+    );
 };
 
 /* WOULD A TURN ON THIS ACCOUNT BE REFUSED FOR A SPENT ALLOWANCE, AND UNTIL WHEN? Asked by everything that sends or books

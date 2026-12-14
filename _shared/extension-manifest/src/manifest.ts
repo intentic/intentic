@@ -17,6 +17,16 @@ const permissionEntry = (): z.ZodString =>
         }
     });
 
+// (2026-12-14) The one daemon route whose power is not "its backend calls the daemon route …": POST /agent starts agent
+// runs, each on the model setup the owner put its job on (`contributes.modelRoles`) or else on the sandbox's default
+// models, paid from the owner's own subscriptions. Said as that wherever a power is put to the owner, under the route's
+// key as before, so an approval given to the old sentence still stands; the editor finds the line by its sentence to
+// show the jobs under it.
+export const AGENT_RUNS_POWER = { key: "daemon:POST /agent", sentence: "starts agent runs on your models and subscriptions" } as const;
+
+// The daemon routes said in sentences of their own, by power key (`PowerMeaning.sentences`).
+export const DAEMON_ROUTE_SENTENCES = { [AGENT_RUNS_POWER.key]: AGENT_RUNS_POWER.sentence } as const satisfies Readonly<Record<string, string>>;
+
 const ManifestShape = z.object({
     // Declared so it survives the parse instead of being silently stripped; nothing at runtime reads it.
     $schema: z.string().optional().describe("The authoring schema, for editor completion and validation. Nothing at runtime reads it."),
@@ -69,7 +79,15 @@ const ManifestShape = z.object({
                 .optional()
                 .describe("Daemon routes your UI half may call. Your own backend namespace needs no entry: its backend is your own code."),
             daemon: z
-                .array(permissionEntry().meta({ power: { key: "daemon:${value}", sentence: "its backend calls the daemon route ${value}" } }))
+                .array(
+                    permissionEntry().meta({
+                        power: {
+                            key: "daemon:${value}",
+                            sentence: "its backend calls the daemon route ${value}",
+                            sentences: DAEMON_ROUTE_SENTENCES,
+                        },
+                    }),
+                )
                 .optional()
                 .describe(
                     "Daemon routes your SERVER half may call. Separate from `sandbox` because the two halves run as different principals: the UI as the owner's session, the backend as a minted per-extension token, so a grant to one must never quietly widen the other.",

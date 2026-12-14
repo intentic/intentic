@@ -500,10 +500,19 @@ const environmentContents = (): EnvironmentContents => ({
 export const demoUsageRollup = (now: number, agentsFor: (model: string) => readonly string[] = () => []): UsageRollupRow[] => {
     const rows: UsageRollupRow[] = [];
     const shape = [
-        { provider: `claude`, account: `ada@acme.dev`, model: `claude-sonnet-5`, harness: `claude-code`, turns: 14, cost: 2.9 },
-        { provider: `claude`, account: `ada@acme.dev`, model: `claude-opus-5`, harness: `claude-code`, turns: 4, cost: 3.4 },
-        { provider: `claude`, account: `ada@acme.dev`, model: `claude-haiku-4-5-20251001`, harness: `claude-code`, turns: 9, cost: 0.28 },
-        { provider: `codex`, account: `chatgpt-ada`, model: `gpt-5.2-codex`, harness: `native`, turns: 6, cost: 1.1 },
+        { provider: `claude`, account: `ada@acme.dev`, model: `claude-sonnet-5`, harness: `claude-code`, turns: 14, cost: 2.9, spentOn: {} },
+        { provider: `claude`, account: `ada@acme.dev`, model: `claude-opus-5`, harness: `claude-code`, turns: 4, cost: 3.4, spentOn: {} },
+        // The sandbox's own helper job, and an extension's job: what Cost by job and a job's week on the Jobs page read.
+        { provider: `claude`, account: `ada@acme.dev`, model: `claude-haiku-4-5-20251001`, harness: `claude-code`, turns: 9, cost: 0.28, spentOn: { job: `commit-message` } },
+        {
+            provider: `codex`,
+            account: `chatgpt-ada`,
+            model: `gpt-5.2-codex`,
+            harness: `native`,
+            turns: 6,
+            cost: 1.1,
+            spentOn: { job: `pipeline-fix`, extension: `intentic.pipelines` },
+        },
     ];
     // A month with a weekend dip; rows are per day × provider × account × model × agent.
     for (let back = 29; back >= 0; back -= 1) {
@@ -525,6 +534,7 @@ export const demoUsageRollup = (now: number, agentsFor: (model: string) => reado
                     model: row.model,
                     harness: row.harness,
                     ...(conversationId === undefined ? {} : { conversationId }),
+                    ...row.spentOn,
                     turns,
                     inputTokens: turns * 21_400,
                     outputTokens: turns * 2_900,

@@ -51,6 +51,9 @@ export interface SealedAsk {
     readonly provider: AgentProvider;
     readonly harness: AgentHarness;
     readonly model: string;
+    // The account the pin names (a setup entry's `account`), which the arm places the request on as it would a turn
+    // naming one; absent leaves it to the arm's own pick.
+    readonly account?: string | undefined;
     // How the pin says to run it; absent means no thinking, no effort, no speed request.
     readonly effort?: string | undefined;
     readonly thinking?: boolean | undefined;
@@ -302,6 +305,7 @@ export const runSealedRequest = async (services: Services, asked: SealedAsk): Pr
         agent: ask.provider,
         harness: ask.harness,
         model: ask.model,
+        ...opt("account", ask.account),
         ...opt("effort", ask.effort),
         ...opt("thinking", ask.thinking),
         ...opt("fast", ask.fast),

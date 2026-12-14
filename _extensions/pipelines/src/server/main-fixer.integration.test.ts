@@ -307,6 +307,8 @@ test("each later run's failures go to the same agent as one message: into its li
 
     await failRun(42, ["verify-core", "lint"]);
     expect(said.map((words) => [words.turn.conversationId, words.turn.job])).toEqual([[FIXER, "pipeline-fix"]]);
+    // No model of its own: the sandbox runs an extension's own message on the job's setup (2026-12-14).
+    expect(Object.keys(said[0]!.turn).toSorted()).toEqual(["conversationId", "errand", "job", "prompt"]);
     expect(said[0]!.turn.prompt).toContain(`run 42 failed 2 jobs: "verify-core", "lint"`);
     expect(said[0]!.turn.prompt).toContain("It is a later run, at commit sha42.");
     expect(said[0]!.turn.prompt).toContain("--- what failed ---\n2 failed jobs:");

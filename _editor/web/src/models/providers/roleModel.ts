@@ -2,13 +2,13 @@ import { ladderPins, roleLadder } from "@intentic/sandbox-contract/models/model-
 import type { ModelPin } from "@intentic/sandbox-contract/schemas/agent";
 import type { ModelRole } from "@intentic/sandbox-contract/models/model-roles";
 import { NATIVE_PROVIDERS } from "@intentic/sandbox-contract/models/provider-specs";
-import { openingRung, readyChain, rungModel } from "@intentic/sandbox-contract/models/model-pins";
+import { openingRung, readyChain, rungAccounts, rungModel } from "@intentic/sandbox-contract/models/model-pins";
 import { useNow } from "@intentic/ui/async";
 import { computed, type ComputedRef } from "vue";
 import { useModelRoles } from "../jobs/useModelRoles";
 import { useSandboxSettings } from "../sandbox/useSandboxSettings";
-import { providerReady } from "./access";
-import { modelChoiceLabel } from "./modelPins";
+import { accessKnown, providerReady } from "./access";
+import { connectedAccountIds, modelChoiceLabel } from "./modelPins";
 import { demandCatalog, endpointProviders, providerModels } from "./providerCatalog";
 import { modelCapacity } from "./usageStatus";
 
@@ -20,12 +20,14 @@ import { modelCapacity } from "./usageStatus";
 // Every native provider and configured endpoint, with whether a turn on it can send and the models it can run a turn on,
 // as far as its catalog has been read: readyChain takes a pin verbatim, but a preset setup is worked out from these
 // (contract model-setups.ts), as the daemon works it out from the same catalogs. Exported so role models and the
-// settings page resolve over the same providers.
+// settings page resolve over the same providers. Its accounts once read, so an entry naming one that is gone is stepped
+// over here as the run steps over it (contract readyChain); unread, no entry's account is judged.
 export const roleSources = computed(() =>
     [...NATIVE_PROVIDERS, ...endpointProviders.value.map((endpoint) => endpoint.id)].map((provider) => ({
         provider,
         ready: providerReady(provider),
         models: (providerModels.value[provider] ?? []).filter((option) => option.helperOnly === undefined).map((option) => option.value),
+        accounts: accessKnown.value ? connectedAccountIds(provider) : undefined,
     })),
 );
 
@@ -40,9 +42,10 @@ export const readConnectedCatalogs = (): void => {
 };
 
 // The pin a ready chain opens on, judged over this browser's account rows, readings and refusals by the same verdict the
-// daemon routes by (contract openingRung over fleetCapacity), so the job's button names the model its run will use.
+// daemon routes by (contract openingRung over fleetCapacity), so the job's button names the model its run will use. An
+// entry naming its account is judged on that account alone (rungAccounts), as the run judges it.
 export const openingPin = (chain: readonly ModelPin[], now: number): ModelPin | undefined =>
-    openingRung(chain, (rung) => modelCapacity(rung.provider, rungModel(rung), now));
+    openingRung(chain, (rung) => modelCapacity(rung.provider, rungModel(rung), now, rungAccounts(rung)));
 
 export interface RoleModel {
     // Pins this job may run, in daemon try-order, minus gone accounts; empty is a real state, not an error.

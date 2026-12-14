@@ -68,7 +68,8 @@ const emit = defineEmits<{ promote: [number]; remove: [number]; edit: [number, H
                     :to="modelsPath({ provider: entry.choice.provider })"
                     class="shrink-0 text-2xs text-warning underline-offset-2 hover:underline"
                 >
-                    {{ t(`sandbox.modelPinList.notConnected`) }}
+                    <!-- An entry naming an account that is gone: the provider may well be connected, the account is not. -->
+                    {{ entry.accountGone ? t(`sandbox.modelPinList.accountGone`) : t(`sandbox.modelPinList.notConnected`) }}
                 </RouterLink>
                 <span v-else-if="!entry.ready" class="shrink-0 text-2xs text-warning">{{ t(`sandbox.modelPinList.notConnected`) }}</span>
                 <!-- A one-shot pin reasons before answering; routed ids do not show native account controls. -->

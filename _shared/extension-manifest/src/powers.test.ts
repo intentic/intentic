@@ -1,7 +1,7 @@
 import { z } from "zod";
 import { manifestJsonSchema } from "./json-schema.js";
-import { ExtensionManifestSchema } from "./manifest.js";
-import { diffPowers, powersOf } from "./powers-diff.js";
+import { AGENT_RUNS_POWER, ExtensionManifestSchema } from "./manifest.js";
+import { diffPowers, powerSentenceNow, powersOf } from "./powers-diff.js";
 
 // Every power the schema declares must COUNT: a manifest that sets the field folds to exactly one more power than the
 // same manifest without it, under the key and sentence below. The powers are the owner's approval (a workspace
@@ -328,4 +328,23 @@ test("an update that declares permissions.identity sign asks for it as a new pow
         unchanged: ["runs a backend bundle inside the daemon's extension host"],
     });
     expect(diffPowers(after, after).added).toEqual([]);
+});
+
+// (2026-12-14) Starting agent runs spends the owner's subscriptions, which "calls the daemon route POST /agent" never said:
+// that one route reads as what it does, under the key every approval of it is pinned to, and every other route keeps
+// the route sentence.
+describe("the agent-runs power", () => {
+    test("POST /agent reads as starting runs on the owner's models, under the route's own key", () => {
+        const powers = powersOf(manifest({ ...SERVER, permissions: { daemon: ["POST /agent", "GET /workspace/tree"] } }));
+        expect(powers.get("daemon:POST /agent")).toBe("starts agent runs on your models and subscriptions");
+        expect(powers.get("daemon:GET /workspace/tree")).toBe("its backend calls the daemon route GET /workspace/tree");
+        expect(AGENT_RUNS_POWER.key).toBe("daemon:POST /agent");
+    });
+
+    test("an approval kept with the old sentence reads in today's words, and any other sentence as kept", () => {
+        expect(powerSentenceNow("daemon:POST /agent", "its backend calls the daemon route POST /agent")).toBe(AGENT_RUNS_POWER.sentence);
+        expect(powerSentenceNow("daemon:GET /secrets", "its backend calls the daemon route GET /secrets")).toBe(
+            "its backend calls the daemon route GET /secrets",
+        );
+    });
 });

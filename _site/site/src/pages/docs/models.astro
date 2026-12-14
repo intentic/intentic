@@ -265,7 +265,7 @@ const others = [
         <a href="/pricing/">Pricing</a>.
     </p>
     <p>
-        <strong>Sandbox → Usage</strong> reports the durable spend ledger: a row appended when a turn ends, grouped by day, provider, account and model, with cache hit rates alongside. Rows are written daemon-side and never edited, so it records what was spent rather than estimating it. Agent cards carry their own cost, and a workflow step can be capped in dollars: the one resource you cannot recover after an unattended fan-out.
+        <strong>Sandbox → Usage</strong> reports the durable spend ledger: a row appended when a turn ends, grouped by day, provider, account, model, conversation and job, with cache hit rates alongside. A run an extension started, or one of a job an extension declares, is counted under that extension, so <strong>Cost by job</strong> shows what each extension spent beside your own chats. Rows are written daemon-side and never edited, so it records what was spent rather than estimating it. Agent cards carry their own cost, and a workflow step can be capped in dollars: the one resource you cannot recover after an unattended fan-out.
     </p>
     <p>
         When a provider refuses a turn because an allowance is spent or a plan is off, the last refusal is kept and shown beside the

@@ -3,6 +3,7 @@ import { withRuntimeDefaults } from "@intentic/sandbox-contract/schemas/agent";
 import type { Services } from "../../../../composition.js";
 import { opt } from "../../../../opt.js";
 import type { JournalledTurn } from "../../../../store/journals/turn-journal.js";
+import { extensionSpentFor, jobOf, type SpentForDeps } from "../../settle/spent-for.js";
 
 // A turn a restart cut never settled, so it never wrote its ledger row: the turns ledger (diagnostics `turns`) showed
 // nothing minutes after a restart had cut every running session (2026-10-11). The boot pass that finds it in the
@@ -17,7 +18,7 @@ export const INTERRUPTED_CODE = "interrupted";
  * Appends the ledger row of a journalled turn a restart cut, saying what became of it. Fire-and-forget: a row that
  * cannot be written costs the ledger one line, never the boot.
  */
-export const recordInterrupted = (services: Pick<Services, "usage" | "logger">, entry: JournalledTurn, fate: string, now: number): void => {
+export const recordInterrupted = (services: Pick<Services, "usage" | "logger"> & SpentForDeps, entry: JournalledTurn, fate: string, now: number): void => {
     const turn = withRuntimeDefaults(entry.turn);
     const sessionId = entry.sessionId ?? entry.turn.sessionId;
     const row = {
@@ -31,6 +32,7 @@ export const recordInterrupted = (services: Pick<Services, "usage" | "logger">, 
         errorCode: INTERRUPTED_CODE,
         errorMessage: `cut by a daemon restart; ${fate}`,
         conversationId: turn.conversationId,
+        ...opt("job", jobOf(turn)),
         ...opt("run", entry.run?.id),
         ...opt("sessionId", sessionId),
         turns: 0,
@@ -43,7 +45,7 @@ export const recordInterrupted = (services: Pick<Services, "usage" | "logger">, 
         durationMs: Math.max(0, now - entry.startedAt),
     };
     void Promise.resolve()
-        .then(() => services.usage.record(row))
+        .then(async () => services.usage.record({ ...row, ...opt("extension", await extensionSpentFor(services, turn)) }))
         .catch((error: unknown) =>
             services.logger.warn({ err: error, conversationId: turn.conversationId }, "usage: the ledger row of a turn the restart cut could not be appended"),
         );

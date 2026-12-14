@@ -6,6 +6,7 @@ import { computed, inject } from "vue";
 import { RouterLink } from "vue-router";
 import { modelLabelFor } from "../../../../models/providers/providerCatalog";
 import { JOB_STATE } from "./jobState";
+import JobWeekSpend from "./JobWeekSpend.vue";
 import { pinKnobSummary } from "./modelPinList";
 import type { SetupsView } from "./modelSetups";
 import { roleBlurb, roleLabel, setupName } from "./roleWords";
@@ -86,6 +87,7 @@ const choices = computed<readonly Choice[]>(() => [
         <div class="flex flex-col gap-0.5">
             <p class="text-sm font-medium text-content">{{ spec === undefined ? role : roleLabel(spec) }}</p>
             <p v-if="spec !== undefined" class="text-2xs text-muted">{{ roleBlurb(spec) }}</p>
+            <JobWeekSpend :role="role" />
         </div>
 
         <!-- The judge reads untrusted text, and can be switched off elsewhere: both are said where its setup is picked. -->

@@ -170,13 +170,18 @@ on, not an instruction in the prompt. It is a default, though, and a model chose
   the owner can make more. A sandbox that never placed its jobs runs every job on its suggested Low, Medium or
   High setup; once a job is placed, the assignments (`roleSetups`) stay as written, including jobs taken off a
   setup. Drag a job onto a setup, or press it and pick one; "Place on suggested setups" restores unplaced jobs to
-  their suggestions. The sandbox's own jobs are helpers (**Commit messages**, **Session titles**, **Safety judge**,
-  **Loop verdicts**, **Hand-off summaries**, **Spoken replies**, **New chat routing**, **Subagent sizing**) and runs
+  their suggestions. Each entry of a setup may name the account that pays (`account` on the entry, shown after the
+  model): press the entry and pick one of that provider's accounts, or **Any account**, which leaves it to the account
+  with the most room, as an entry naming none always did. An entry whose account is spent, failing or no longer
+  connected is stepped over to the next entry. The sandbox's own jobs are helpers (**Commit messages**, **Session
+  titles**, **Safety judge**, **Loop verdicts**, **Hand-off summaries**, **Spoken replies**, **New chat routing**,
+  **Subagent sizing**) and runs
   (**Workflow fixes**, **Approvals queue**, **Extension update reviews**, **Loop iterations**). Each extension adds
   the jobs it starts runs for (`contributes.modelRoles`): **Pipeline fixes** (Pipelines), **Deployment fixes**,
   **Maintenance chores**, **Documentation runs** and **Acceptance runs**, shown while the extension is on, its
   choice kept while it is off. A helper with no models does not run; a run with no models opens on a connected
-  provider.
+  provider. A job's panel says what it spent over the last seven days (turns and cost), and Sandbox ▸ Usage shows
+  **Cost by job**, an extension's runs under that extension.
 - What is connected at all is Sandbox ▸ Models (`/sandbox/models`): every account, subscription, model on this
   machine and endpoint the sandbox can run on, what needs a person (sign in again, verify, an admin's seat), and the
   one place a model is connected. `/connect` is an old address for it. Connecting is the owner's (a maintainer's);

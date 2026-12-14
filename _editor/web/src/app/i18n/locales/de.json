@@ -4833,7 +4833,9 @@
             "outdatedMissing": "Bis zur Aktualisierung können die Konten unten nicht anzeigen, ob sie einen Zug übernehmen können (verlorene Anmeldung oder Lizenz, aufgebrauchtes oder gesperrtes Kontingent), und eine Auswahl wirkt erst ab der nächsten Nachricht.",
             "subscription": "Abo",
             "apiKey": "API-Schlüssel",
-            "billedPerToken": "Abrechnung pro Token durch {vendor}"
+            "billedPerToken": "Abrechnung pro Token durch {vendor}",
+            "anyAccount": "Beliebiges Konto",
+            "mostRoom": "Das mit dem meisten Spielraum"
         },
         "pickerStatus": {
             "nextMessage": "Gilt ab deiner nächsten Nachricht",
@@ -7455,6 +7457,7 @@
             "doesntRun": "Läuft nicht",
             "chatModel": "Öffnet auf dem Modell Ihres Chats",
             "thenMore": "{first} +{count}",
+            "weekSpend": "Diese Woche: {count} Zug · {cost} | Diese Woche: {count} Züge · {cost}",
             "setups": "Modell-Setups",
             "newSetup": "Neues Setup",
             "setupN": "Setup {n}",
@@ -7509,6 +7512,11 @@
                 "sessionsOnChat": "Sessions öffnen auf dem Modell Ihres Chats."
             },
             "modelsLink": "Modelle"
+        },
+        "agentRunJobs": {
+            "jobOn": "{job} · auf {setup}",
+            "defaultModels": "den Standardmodellen",
+            "noJobs": "Seine Läufe öffnen auf den Standardmodellen der Sandbox."
         },
         "agentRecovery": {
             "consecutiveFailuresBeforeAutomation": "Aufeinanderfolgende Fehlschläge, bevor eine Automation abgeschaltet wird",
@@ -9231,7 +9239,8 @@
             "slowerSharper": "Sekunden langsamer, klüger",
             "thinks": "Denkt",
             "orderTip": "Ausweichreihenfolge",
-            "triedInOrder": "Der Reihe nach versucht: Jedes wird nur verwendet, wenn die darüber nicht antworten können."
+            "triedInOrder": "Der Reihe nach versucht: Jedes wird nur verwendet, wenn die darüber nicht antworten können.",
+            "accountGone": "Konto nicht verbunden"
         },
         "modelPinPicker": {
             "addModel": "Ein Modell hinzufügen"
@@ -10429,7 +10438,9 @@
             "commandsLeftRawAt": "Befehle blieben zufällig roh.",
             "cost": "Kosten",
             "costByAgent": "Kosten nach Agent",
+            "chatsAndOtherWork": "Chats und andere Arbeit",
             "costByModel": "Kosten nach Modell",
+            "costByJob": "Kosten nach Aufgabe",
             "costPerSession": "Kosten pro Sitzung",
             "couldntReadSandboxsUsage": "Die Nutzung dieser Sandbox ließ sich nicht lesen.",
             "day": "Tag",

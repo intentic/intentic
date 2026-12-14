@@ -193,3 +193,21 @@ test("steps over Cursor once every account has been refused that model, naming t
 test("an account out of another model is still asked for this one", async () => {
     await expect(spentRung(cursor({ one: [`claude-opus-5`] }), COMPOSER, NOW)).resolves.toBeUndefined();
 });
+
+// A setup entry naming its account (ModelPinSchema `account`) is judged on that account alone: spent, it is stepped over
+// however much room its siblings have, and its siblings spent never step it over.
+test("steps over a rung naming a spent Claude account while another account still has room, and names it", async () => {
+    const services = claude({ work: [weekly(100, SECONDS + 3_600)], home: [weekly(10)] }, {}, [refusedUntil(`work`, SECONDS + 3_600)]);
+
+    const spent = await spentRung(services, { ...HAIKU, account: `work` }, NOW);
+    expect(spent?.reason).toContain(`account work is out of`);
+    expect(spent?.reopensAt).toBe(SECONDS + 3_600);
+    await expect(spentRung(services, HAIKU, NOW)).resolves.toBeUndefined();
+    await expect(spentRung(services, { ...HAIKU, account: `home` }, NOW)).resolves.toBeUndefined();
+});
+
+test("steps over a rung naming a Claude account that lost its seat", async () => {
+    const spent = await spentRung(claude({ work: [weekly(10)], home: [weekly(10)] }, { work: `Claude Code is not enabled for your seat.` }), { ...HAIKU, account: `work` }, NOW);
+
+    expect(spent?.reason).toContain(`account work is out of`);
+});

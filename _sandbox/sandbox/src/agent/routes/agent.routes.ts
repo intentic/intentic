@@ -18,7 +18,8 @@ import { areasOf, runAsOf } from "../../auth/principal.js";
 import { operatorHere } from "../../auth/operator.js";
 import { speakerOf, spokenBy } from "../../seams/turn-speaker.js";
 import { recordIfExtensionOpens } from "../../extensions/runtime/extension-conversations.js";
-import { callerAtAgentDoor } from "../../extensions/backend/caller-assertion.js";
+import { type AgentDoorCaller, callerAtAgentDoor } from "../../extensions/backend/caller-assertion.js";
+import { extensionRunRouting } from "../../extensions/runtime/extension-run-routing.js";
 import { memberRefusal } from "@intentic/sandbox-contract/protocol/member-reach";
 import { turnRunOf } from "../../conversations/actor/conversation-holdings.js";
 import { runToAttach } from "./next-run.js";
@@ -104,17 +105,20 @@ const switchAnswer = (outcome: AccountSwitch): { readonly run?: string } => {
 // button: the request's own caller, or the person a caller assertion the proxy minted for that extension names
 // (extensions/backend/caller-assertion.ts), with their access as the roster has it now and this route's floor asked for
 // them. A panel, an agent or a person's own bearer cannot present one; only the extension's token, beside it, can.
-const actingContext = async (services: Services, context: OrpcContext): Promise<OrpcContext> => {
+// (2026-12-14) Answered with what the assertion came to, which decides whether the routing the body names stands
+// (extensions/runtime/extension-run-routing.ts).
+const actingContext = async (services: Services, context: OrpcContext): Promise<{ readonly context: OrpcContext; readonly acting: ActingAtDoor }> => {
     const acting = await callerAtAgentDoor(services, (name) => context.headers.get(name), (caller) => memberRefusal(caller, "POST", "/agent")?.error);
     if ("refused" in acting) {
         throw new ORPCError(acting.status === 401 ? "UNAUTHORIZED" : "FORBIDDEN", { message: acting.refused });
     }
-    if (acting.kind === "none") {
-        return context;
+    if (acting.kind !== "person") {
+        return { context, acting };
     }
     const { principal: _program, ...rest } = context;
-    return { ...rest, identity: acting.caller };
+    return { context: { ...rest, identity: acting.caller }, acting };
 };
+type ActingAtDoor = Exclude<AgentDoorCaller, { readonly refused: string }>;
 
 export const createAgentRoutes = (services: Services) => {
     const i = implement(agentContract).$context<OrpcContext>();
@@ -137,8 +141,10 @@ export const createAgentRoutes = (services: Services) => {
     return {
         // Starts the turn detached, says the words into the running one, or queues them for the next; the answer says
         // which, with the run the message is in, and the turn keeps running regardless of this request.
-        run: i.run.handler(async ({ input, context: received }) => {
-            const context = await actingContext(services, received);
+        run: i.run.handler(async ({ input: sent, context: received }) => {
+            const { context, acting } = await actingContext(services, received);
+            // An extension's own run (its token, nobody's press behind it) runs on its job's setup, whatever it named.
+            const input = extensionRunRouting(services, (name) => context.headers.get(name), acting, sent);
             if (input.conversationId === undefined) {
                 throw new ORPCError("BAD_REQUEST", { message: "conversationId required" });
             }

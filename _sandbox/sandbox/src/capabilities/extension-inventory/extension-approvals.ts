@@ -1,6 +1,6 @@
 import { createHash } from "node:crypto";
 import { join } from "node:path";
-import { diffPowerMaps, type ExtensionManifest, powersOf, type PowersDiff } from "@intentic/extension-manifest";
+import { diffPowerMaps, type ExtensionManifest, powerSentenceNow, powersOf, type PowersDiff } from "@intentic/extension-manifest";
 import { z } from "zod";
 import { publishRuntimeChange } from "../../seams/runtime-feed.js";
 import { defineDocument } from "../../store/evolution/documents.js";
@@ -118,7 +118,7 @@ export const extensionApprovals = async (historyRoot: string): Promise<(id: stri
         return {
             approved: pin?.digest === digest,
             digest,
-            powers: diffPowerMaps(new Map(Object.entries(pin?.powers ?? {})), powers),
+            powers: diffPowerMaps(new Map(Object.entries(pin?.powers ?? {}).map(([key, kept]) => [key, powerSentenceNow(key, kept)])), powers),
             approvedBefore: pin !== undefined,
         };
     };
@@ -160,8 +160,9 @@ export const forgetExtensionApproval = async (historyRoot: string, id: string): 
 };
 
 // The extensions the owner approved and that still stand, newest first, for the list where a yes is taken back (the Access
-// tab's Sandbox-wide permissions): each with the powers it was approved for, in the sentences the approval card showed. An
-// unreadable ledger approves nothing, so it reads as no extensions, and `unreadable` says why.
+// tab's Sandbox-wide permissions): each with the powers it was approved for, in the sentences the approval card showed, or
+// today's where a power has since been given words of its own (`powerSentenceNow`). An unreadable ledger approves
+// nothing, so it reads as no extensions, and `unreadable` says why.
 export const approvedExtensions = async (
     historyRoot: string,
 ): Promise<{
@@ -170,7 +171,12 @@ export const approvedExtensions = async (
 }> => {
     const { approved, unreadable } = await ledgerOf(historyRoot).read();
     const extensions = Object.entries(approved)
-        .map(([id, pin]) => ({ id, powers: Object.values(pin.powers), approvedAt: pin.approvedAt, ...opt("by", pin.by) }))
+        .map(([id, pin]) => ({
+            id,
+            powers: Object.entries(pin.powers).map(([key, kept]) => powerSentenceNow(key, kept)),
+            approvedAt: pin.approvedAt,
+            ...opt("by", pin.by),
+        }))
         .toSorted((left, right) => right.approvedAt - left.approvedAt);
     return { extensions, unreadable };
 };

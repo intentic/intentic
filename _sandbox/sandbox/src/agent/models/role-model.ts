@@ -1,6 +1,6 @@
 import { errorMessage } from "@intentic/base/errors";
 import { endpointProvider } from "@intentic/sandbox-contract/models/agent-catalog";
-import { type ModelChoice, modelPinKey, type ModelSource, readyChain } from "@intentic/sandbox-contract/models/model-pins";
+import { type ModelChoice, modelPinKey, type ModelSource, pinnedAccount, readyChain, rungKey } from "@intentic/sandbox-contract/models/model-pins";
 import type { AgentProvider, ModelPin } from "@intentic/sandbox-contract/schemas/agent";
 import type { ModelRole } from "@intentic/sandbox-contract/models/model-roles";
 import { NATIVE_PROVIDERS, type NativeProvider } from "@intentic/sandbox-contract/models/provider-specs";
@@ -9,7 +9,7 @@ import type { Services } from "../../composition.js";
 import { endpointConfigOf } from "../../endpoints/local-model.js";
 import { type DeclaredWindow, declaredWindow, helperOverflow, helperPromptRoom } from "../prompt/window/context-budget.js";
 import { type RoleAsk, readRoleAnswer, UnusableAnswerError } from "../../engines/role-answer.js";
-import { spentRung } from "./role-model-quota.js";
+import { spentRung, withNamedAccounts } from "./role-model-quota.js";
 import { RoleModelUnsetError } from "../../seams/role-model-unset.js";
 import { runSealedRequest } from "../run/sealed/sealed-request.js";
 import { SpentAllowanceError } from "../run/sealed/spent-allowance-error.js";
@@ -143,9 +143,11 @@ const remember = (key: string, reason: string, now: number): void => {
     refusals.set(key, { until: now + OTHER_REFUSED_FOR_MS, reason });
 };
 
-// What this rung last refused with, while the memo still stands; undefined means ask it (expired, or never refused).
+// What this rung last refused with, while the memo still stands; undefined means ask it (expired, or never refused). Kept
+// per rung (rungKey), so one named account's refusal holds back neither another account's entry for the same model nor
+// the entry that leaves the account to the sandbox.
 const cooling = (choice: ModelChoice, now: number): Memo | undefined => {
-    const held = refusals.get(modelPinKey(choice));
+    const held = refusals.get(rungKey(choice));
     return held !== undefined && held.until > now ? held : undefined;
 };
 
@@ -160,6 +162,7 @@ const REASON_CHARS = 300;
 const stepOf = (attempt: RoleModelAttempt): Record<string, unknown> => ({
     provider: attempt.choice.provider,
     model: attempt.choice.model,
+    ...opt("account", pinnedAccount(attempt.choice)),
     status: attempt.status,
     ...(attempt.reason === undefined ? {} : { reason: attempt.reason.slice(0, REASON_CHARS) }),
 });
@@ -188,8 +191,8 @@ const promptFor = <T>(ask: RoleAsk<T>, room: number): string => (typeof ask.prom
 
 // One rung asked as a sealed request (agent/run/sealed/sealed-request.ts), on the same arm, loop, privacy shield and
 // failure records a turn on that model would meet. Runtime is decided by the adapter table/capabilitiesOf, never here,
-// so a provider that refuses a harness always lands on its own regardless of the pin. Effort, thinking and fast ride
-// along unchanged. The issued execution context rides with it: the request runs in that admitted view or refuses.
+// so a provider that refuses a harness always lands on its own regardless of the pin. The account it names, effort,
+// thinking and fast ride along unchanged. The issued execution context rides with it: the request runs in that admitted view or refuses.
 const askRung = (
     services: Services,
     execution: AgentExecutionContext,
@@ -205,6 +208,7 @@ const askRung = (
         harness: pin.harness ?? `claude-code`,
         prompt,
         model: pin.model,
+        ...opt("account", pinnedAccount(pin)),
         ...opt("effort", pin.effort),
         ...opt("thinking", pin.thinking),
         ...opt("fast", pin.fast),
@@ -255,7 +259,7 @@ export const askRoleModel = async <T>(
     }
     const sources = await modelSources(services);
     const pinned = eligiblePins(ladderPins(ladder, sources), role, options.excludeProviders);
-    const chain = readyChain(sources, pinned);
+    const chain = readyChain(await withNamedAccounts(services, sources, pinned), pinned);
     if (chain.length === 0) {
         throw new Error(`Every model set for this job names an account this sandbox no longer has: set one in Sandbox ▸ Agent ▸ Models.`);
     }
@@ -312,7 +316,7 @@ export const askRoleModel = async <T>(
             // Every rung is timed and named as it is spent, the only way to see which model made a call slow.
             const from = Date.now();
             const spent = (): number => Date.now() - from;
-            const key = modelPinKey(choice);
+            const key = rungKey(choice);
             // Reported before the wait, not after, so a listener can show which model is currently taking the time.
             attempts.push({ choice, status: `asking`, at: from });
             tell();

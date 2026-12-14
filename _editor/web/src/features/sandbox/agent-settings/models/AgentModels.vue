@@ -397,6 +397,7 @@ const draggedName = computed(() => {
         :pin="editingPin"
         :current="editingCurrent"
         :knobs="editing?.list.knobs === true"
+        :accounts="editing?.list.accounts === true"
         :helper-jobs="editing?.list.helperJobs === true"
         :taken="editing?.list.taken.value ?? []"
         @update:open="setPickerOpen"

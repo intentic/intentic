@@ -104,10 +104,12 @@ itself with `POST /agent` on its own token. It never goes through a webhook auto
 into it: that token is a door for outside services. Declare `"permissions": { "daemon": ["POST /agent"] }` and the job
 under `contributes.modelRoles`, then send `{ "conversationId", "prompt", "title", "isolated": true, "unattended": true,
 "job": "<its id>" }` (a new `conversationId` opens a conversation). The run uses the sandbox's own models and allowance,
-on whatever setup the owner gave that job in Sandbox ▸ Agent ▸ Models. A Node backend calls `api.daemon.json("/agent",
-…)`, or `api.daemon.asCaller(api.caller(request))` to start the run as whoever pressed. A declared process in any
-language reads `INTENTIC_DAEMON` and `INTENTIC_EXTENSION_TOKEN` from its environment and sends the token in the
-`x-intentic-extension` header. An extension that declares a daemon route waits for the owner's Approve press, even
+on whatever setup the owner gave that job in Sandbox ▸ Agent ▸ Models. That setup is binding (2026-12-14): a model,
+provider, account or model setting the body names is dropped, with one line in the daemon's log and nothing said to the
+extension. A Node backend calls `api.daemon.json("/agent", …)`, or `api.daemon.asCaller(api.caller(request))` to start
+the run as whoever pressed, which is the only way the model a person picked in the run button's caret applies. A
+declared process in any language reads `INTENTIC_DAEMON` and `INTENTIC_EXTENSION_TOKEN` from its environment and sends
+the token in the `x-intentic-extension` header. An extension that declares a daemon route waits for the owner's Approve press, even
 under Comfort guardrails. A process's preview (`preview: true`) is open to anyone with its address unless the owner
 limits previews to members (Sandbox ▸ Access ▸ Previews). A route there that starts runs therefore spends the
 sandbox's allowance for whoever finds the address. Put that button behind the backend's `/x/<id>` routes, which the

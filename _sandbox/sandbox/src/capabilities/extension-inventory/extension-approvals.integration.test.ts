@@ -25,6 +25,25 @@ test("approved extensions are listed newest first with the powers they were appr
     });
 });
 
+// (2026-12-14) An approval kept the sentence it was given to; the agent-runs power has words of its own since, and the
+// list reads it in them, while the approval itself (pinned to the key) stands.
+test("an approval of POST /agent from before lists it as starting agent runs, and still approves the same manifest", async () => {
+    const history = historyRoot();
+    const runs = manifest("runs", { server: "dist/server.js", permissions: { daemon: ["POST /agent"] } });
+    await approveExtension(history, "acme.runs", runs, 100);
+    const file = join(history, "extension-approvals.json");
+    const ledger = await readFile(file, "utf8");
+    await writeFile(file, ledger.replace("starts agent runs on your models and subscriptions", "its backend calls the daemon route POST /agent"));
+
+    expect((await approvedExtensions(history)).extensions[0]?.powers).toEqual([
+        "runs a backend bundle inside the daemon's extension host",
+        "starts agent runs on your models and subscriptions",
+    ]);
+    const verdict = (await extensionApprovals(history))("acme.runs", runs);
+    expect(verdict.approved).toBe(true);
+    expect(verdict.powers.added).toEqual([]);
+});
+
 test("taking one back returns it to waiting for a yes: not approved, and not remembered as approved before", async () => {
     const history = historyRoot();
     const backend = manifest("backend", { server: "dist/server.js" });

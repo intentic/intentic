@@ -1,5 +1,6 @@
 import type { ModelRole, ModelRoleEntry } from "@intentic/sandbox-contract/models/model-roles";
-import type { InjectionKey } from "vue";
+import type { UsageRollupRow } from "@intentic/sandbox-contract/schemas/providers/usage";
+import type { InjectionKey, Ref } from "vue";
 
 // What the page knows about a job, provided once by the page rather than threaded through every setup card: what it is
 // (the served list), and what its chip says beside its name: the judge switched off under Safety, the router carrying
@@ -17,3 +18,8 @@ export interface JobState {
 }
 
 export const JOB_STATE: InjectionKey<JobState> = Symbol(`jobState`);
+
+// Where a job's week of spend is read from (JobWeekSpend.vue): the spend ledger's rollup the Usage tab reads
+// (useUsage.ts) unless a suite provides rows of its own.
+export type JobSpendRows = () => { readonly rows: Readonly<Ref<readonly UsageRollupRow[]>> };
+export const JOB_SPEND_ROWS: InjectionKey<JobSpendRows> = Symbol(`jobSpendRows`);

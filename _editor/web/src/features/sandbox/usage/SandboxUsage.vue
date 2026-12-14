@@ -20,6 +20,9 @@ import { localZone, sameClock, UTC } from "@intentic/sandbox-contract/time";
 import { computed, ref } from "vue";
 import { useRoute, useRouter } from "vue-router";
 import { useAgents } from "../../../models/fleet/useAgents";
+import { coreRoles } from "../../../models/jobs/modelRoles";
+import { useModelRoles } from "../../../models/jobs/useModelRoles";
+import { roleLabel } from "../../../models/jobs/jobWords";
 import { modelLabelFor, providerDisplayLabel, providerGroup, providerGroupLabel } from "../../../models/providers/providerCatalog";
 import { useSavings } from "./useSavings";
 import { useUsage } from "./useUsage";
@@ -36,6 +39,8 @@ import {
     deltaPercent,
     formatDelta,
     inWindow,
+    jobKeyOf,
+    jobLabelOf,
     previousWindow,
     providersIn,
     rangePresets,
@@ -160,6 +165,15 @@ const byModel = computed(() =>
 );
 const agentTitle = (id: string): string => fleet.value.find((agent) => agent.id === id)?.title ?? `${id.slice(0, 8)}…`;
 const byAgent = computed(() => rankByCost(current.value, (row) => row.conversationId, agentTitle, t(`sandbox.sandboxUsage.mainTree`), providerGroup));
+// A job in the Jobs page's words, by the list that page reads; one no longer served (its extension removed) by its id.
+const { roles } = useModelRoles();
+const jobName = (id: string): string => {
+    const role = (roles.value ?? coreRoles()).find((entry) => entry.id === id);
+    return role === undefined ? id : roleLabel(role);
+};
+const byJob = computed(() =>
+    rankByCost(current.value, jobKeyOf, (key) => jobLabelOf(key, jobName), t(`sandbox.sandboxUsage.chatsAndOtherWork`), providerGroup),
+);
 
 // savings
 
@@ -391,6 +405,12 @@ const hasSpend = computed(() => current.value.length > 0);
                         <Card>
                             <h3 class="mb-3 text-sm font-semibold text-content">{{ t(`sandbox.sandboxUsage.costByAgent`) }}</h3>
                             <BarChart v-if="byAgent.length > 0" :items="rankedBars(byAgent)" :label-width="8" grow />
+                            <p v-else :class="ui.emptyState()">{{ t(`sandbox.sandboxUsage.noUsageInRange`) }}</p>
+                        </Card>
+                        <!-- The whole row: a job's label carries the extension it was spent for, too long for half of one. -->
+                        <Card class="@2xl:col-span-2">
+                            <h3 class="mb-3 text-sm font-semibold text-content">{{ t(`sandbox.sandboxUsage.costByJob`) }}</h3>
+                            <BarChart v-if="byJob.length > 0" :items="rankedBars(byJob)" :label-width="12" grow />
                             <p v-else :class="ui.emptyState()">{{ t(`sandbox.sandboxUsage.noUsageInRange`) }}</p>
                         </Card>
                     </div>

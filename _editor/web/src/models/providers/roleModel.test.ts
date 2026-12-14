@@ -39,3 +39,18 @@ describe(`openingPin`, () => {
         expect(openingPin([], Date.now())).toBeUndefined();
     });
 });
+
+// A setup entry naming the account that pays is judged on that account alone, as the run judges it (contract
+// rungAccounts): spent, its button names the next rung, however much room its provider's other accounts have.
+describe(`openingPin, for an entry naming its account`, () => {
+    beforeEach(() => {
+        translatorAccounts.value = { ...empty, codex: [{ name: `team.json`, label: `team`, usage: reading }, { name: `home.json`, label: `home`, usage: reading }] };
+        providerRefusals.value = { codex: [{ at: 1_000, kind: `limit`, message: `try again later`, model: SOL.model, resetsAt: until, account: `team.json` }] };
+    });
+
+    it(`steps over the named account that is spent, onto the same model on any account`, () => {
+        const onTeam: ModelPin = { ...SOL, account: `team.json` };
+        expect(openingPin([onTeam, SOL], Date.now())).toBe(SOL);
+        expect(openingPin([{ ...SOL, account: `home.json` }, SOL], Date.now())).toEqual({ ...SOL, account: `home.json` });
+    });
+});

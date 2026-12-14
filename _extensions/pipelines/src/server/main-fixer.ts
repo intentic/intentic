@@ -364,18 +364,15 @@ const afterWords = async (repair: Repair, repo: string, branch: string, fixer: s
 // A refusal the daemon answered (a conversation that will not take words), told from a door that never answered.
 const AnsweredSchema = z.object({ status: z.number() });
 
-// The words said to the fix agent as one message, through POST /agent, on its own model: its profile as its card says it,
-// under this extension's job, named as the errand it is (the chat draws it as the sandbox's, not the owner's bubble).
-// Undefined when the daemon could not be reached, which is tried again with the next news.
+// The words said to the fix agent as one message, through POST /agent, under this extension's job, named as the errand it
+// is (the chat draws it as the sandbox's, not the owner's bubble). Naming no model: a run this extension starts on its own
+// runs on the setup the owner gave the job, whatever it names (2026-12-14; until then each message named the model the
+// agent's card showed). Undefined when the daemon could not be reached, which is tried again with the next news.
 const sayTo = async (repair: Repair, agent: AgentSummary, prompt: string): Promise<{ readonly delivered: string } | { readonly refused: string } | undefined> => {
     const turn: AgentRun = {
         conversationId: agent.id,
         prompt,
         errand: "ci-fix-nudge",
-        agent: agent.provider,
-        harness: agent.harness,
-        ...opt("model", agent.model),
-        ...opt("effort", agent.effort),
         job: PIPELINE_FIX,
     };
     try {

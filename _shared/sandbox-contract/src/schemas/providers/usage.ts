@@ -100,6 +100,19 @@ export const UsageTurnSchema = z.object({
     errorCode: z.string().optional().describe("The failure's code, when it had one."),
     // The failing frame's own sentence, capped at ERROR_MESSAGE_CHARS.
     errorMessage: z.string().optional().describe("What the failure said, trimmed."),
+    // What the turn was for (2026-12-14): the job it ran (`AgentTurn.job ?? runRole`, as turn-routing.ts reads it) and the
+    // extension it is spent for (the one that opened its conversation, else the one that declares its job), so the owner can
+    // see what each job and each extension spent. Absent on a turn a person started, and on every row before.
+    job: z
+        .string()
+        .optional()
+        .describe("The job the turn ran (`commit-message`, an extension's `pipeline-fix`). Absent on a turn a person started."),
+    extension: z
+        .string()
+        .optional()
+        .describe(
+            "The extension it was spent for (publisher.name): the one that opened its conversation, else the one that declares its job. Absent for the sandbox's own work.",
+        ),
     // Which conversation this turn belonged to; absent only for an internal one-shot with no conversation.
     conversationId: z
         .string()
@@ -229,8 +242,9 @@ export const UsageTurnSchema = z.object({
     autoPicked: z.boolean().optional(),
 });
 export type UsageTurn = z.infer<typeof UsageTurnSchema>;
-// Ledger grouped by day, provider, account, model, harness and conversation, one panel's worth of rows per active day.
-// Conversation is part of the key so cost-by-agent can be windowed like every other panel.
+// Ledger grouped by day, provider, account, model, harness, conversation, job and extension, one panel's worth of rows
+// per active day. Conversation is part of the key so cost-by-agent can be windowed like every other panel; job and
+// extension so cost-by-job can.
 export const UsageRollupRowSchema = z.object({
     day: z.string().describe("The day, as YYYY-MM-DD in UTC."),
     provider: z.string().describe("Which model provider."),
@@ -238,6 +252,8 @@ export const UsageRollupRowSchema = z.object({
     model: z.string().optional().describe("Which model."),
     harness: z.string().describe("Which agentic loop."),
     conversationId: z.string().optional().describe("Which conversation."),
+    job: z.string().optional().describe("Which job. Absent for turns a person started."),
+    extension: z.string().optional().describe("Which extension it was spent for (publisher.name). Absent for the sandbox's own work."),
     turns: z.number().describe("Turns in this group."),
     inputTokens: z.number().describe("Uncached input tokens, excluding cache reads and cache writes."),
     outputTokens: z.number().describe("Tokens received."),
@@ -266,7 +282,7 @@ export const UsageRollupSchema = z.object({
     rows: z
         .array(UsageRollupRowSchema)
         .describe(
-            "Spending grouped by day, provider, account, model and conversation. Everything a cost screen shows is a rearrangement of these rows, which is why there is no second call for any of it.",
+            "Spending grouped by day, provider, account, model, conversation, job and extension. Everything a cost screen shows is a rearrangement of these rows, which is why there is no second call for any of it.",
         ),
 });
 // Account picker's headroom readout, folded from the ledger all-time (not a windowed log), grouped by provider and

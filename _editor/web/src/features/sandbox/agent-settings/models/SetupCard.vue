@@ -8,7 +8,7 @@ import { JOB_STATE } from "./jobState";
 import { type PinnedList, pinKnobSummary, pinnedList } from "./modelPinList";
 import ModelPinList from "./ModelPinList.vue";
 import { modelPinKey } from "@intentic/sandbox-contract/models/model-pins";
-import { modelChoiceLabel } from "../../../../models/providers/modelPins";
+import { modelChoiceLabel, pinAccountLabel } from "../../../../models/providers/modelPins";
 import { modelLabelFor } from "../../../../models/providers/providerCatalog";
 import { shortModelLabel } from "../../../../models/providers/shortModelLabel";
 import { type PinChange, pinChanges, type SetupView } from "./modelSetups";
@@ -67,6 +67,8 @@ const list = pinnedList({
     encode: (pin) => pin,
     detail: pinKnobSummary,
     knobs: true,
+    // Each entry may name the account that pays; the picker offers them, "Any account" first.
+    accounts: true,
     // A model that cannot run a turn may sit only on a setup that feeds nothing but one-shot jobs.
     helperJobs: setup.roles.length > 0 && setup.roles.every((role) => kindOf(role) === `helper`),
 });
@@ -128,7 +130,9 @@ const nameOf = (pins: readonly ModelPin[]): ((pin: ModelPin) => string) => {
 };
 
 const changeRow = (change: PinChange, modelName: (pin: ModelPin) => string): TipRow => {
-    const how = (pin: ModelPin): string => pinKnobSummary(pin) ?? t(`sandbox.agentModels.changes.defaults`);
+    // How it runs, and on which account where it names one: the suggestion names none, so moving back is a change too.
+    const how = (pin: ModelPin): string =>
+        [pinKnobSummary(pin) ?? t(`sandbox.agentModels.changes.defaults`), pinAccountLabel(pin)].filter((part) => part !== undefined).join(` · `);
     switch (change.kind) {
         case `first`:
             return { label: t(`sandbox.agentModels.changes.first`), value: `${modelName(change.before)} → ${modelName(change.after)}` };

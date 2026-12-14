@@ -1,7 +1,7 @@
 // Extensions: installed extension-kind capabilities resolved to their manifests; extension updates: what the registry
 // check found and what the owner decided to do about it.
 import { z } from "zod";
-import { ExtensionManifestSchema } from "@intentic/extension-manifest";
+import { ExtensionManifestSchema, ModelRoleContributionSchema } from "@intentic/extension-manifest";
 import { RegistryTrustSchema } from "@intentic/registry";
 // Each extension is addressed by its capability entry id (git-installed) or its manifest's `publisher.name`
 // (image-baked, no entry), hence the dot allowed here. A rotted checkout is skipped; its capability row still shows
@@ -112,6 +112,13 @@ export const ExtensionUpdatePreviewSchema = z.object({
     powers: PowersDiffSchema.describe(
         "Exactly what the new code asks for that the running one does not. This is what approving an update is approving.",
     ),
+    // (2026-12-14) Optional: a daemon from before sends none, and the dialog then reads the running version's.
+    modelRoles: z
+        .array(ModelRoleContributionSchema)
+        .optional()
+        .describe(
+            "The jobs the new version starts agent runs for (its `contributes.modelRoles`), so the approval can show the setup each will run on and let the owner change it there.",
+        ),
 });
 // Environment fragment change that alters the composed overlay; the update is not wholly landed until rebuilt.
 export const ExtensionUpdateAppliedSchema = z.object({

@@ -1,21 +1,21 @@
 import { type AgentProvider, DEFAULT_PROVIDER, type ModelPin } from "@intentic/sandbox-contract/schemas/agent";
 import { endpointProvider } from "@intentic/sandbox-contract/models/agent-catalog";
 import type { ModelRole } from "@intentic/sandbox-contract/models/model-roles";
-import { type ModelSource, openingRung, readyChain } from "@intentic/sandbox-contract/models/model-pins";
+import { type ModelSource, openingRung, pinnedAccount, readyChain } from "@intentic/sandbox-contract/models/model-pins";
 import { NATIVE_PROVIDERS } from "@intentic/sandbox-contract/models/provider-specs";
 import { roleLadder } from "@intentic/sandbox-contract/models/model-setups";
 import type { Services } from "../../composition.js";
 import { declaredSuggestion } from "./declared-roles.js";
 import { failingStreak } from "./role-model-health.js";
 import { ladderPinsNow } from "./role-model.js";
-import { rungCapacity } from "./role-model-quota.js";
+import { rungCapacity, withNamedAccounts } from "./role-model-quota.js";
 
 // Resolves which of a `run` role's pinned models this sandbox can actually start; read once before the session starts,
-// since a refusal mid-turn cannot be replayed like the one-shot helper chain. Checks readiness and the recorded quota
-// only, the same predicate that greys a pin in the settings row.
+// since a refusal mid-turn cannot be replayed like the one-shot helper chain. Checks readiness, a named account still
+// connected, and the recorded quota only, the same predicate that greys a pin in the settings row.
 
 // No catalogs are read: pins are taken verbatim (the picker's custom-id escape hatch), so readiness is the only fact
-// needed here.
+// needed here, and the accounts of a provider an entry names one on (withNamedAccounts).
 const readinessSources = async (services: Services): Promise<ModelSource[]> => {
     const [ready, capabilities] = await Promise.all([services.providerReadiness(), services.capabilities.list()]);
     return [
@@ -41,13 +41,14 @@ export const runRoleModel = async (services: Services, role: ModelRole): Promise
     return pinnedRunModel(services, await ladderPinsNow(services, roleLadder(settings, role, suggested)));
 };
 
-// Walks any ordered ladder of pins, whoever wrote it (a role, a role, an automation); readiness and quota are
-// sandbox facts, not the caller's. An empty ladder answers undefined and the caller decides what that means.
+// Walks any ordered ladder of pins, whoever wrote it (a setup, a role, an automation); readiness, accounts and quota
+// are sandbox facts, not the caller's. An empty ladder answers undefined and the caller decides what that means. The
+// pin answered carries the account it names, for the turn to run on (turn-routing.ts).
 export const pinnedRunModel = async (services: Services, pinned: readonly ModelPin[]): Promise<ModelPin | undefined> => {
     if (pinned.length === 0) {
         return undefined;
     }
-    return headOf(services, readyChain(await readinessSources(services), pinned));
+    return headOf(services, readyChain(await withNamedAccounts(services, await readinessSources(services), pinned), pinned));
 };
 
 // What a run with no usable pin opens on. Its settings row reads "chat default", and a provider nobody connected is
@@ -73,7 +74,8 @@ export const roleRunModel = async (services: Services, actsAs: string | undefine
 };
 
 // The rung the run opens on (the contract's openingRung, which the editor names on the job's button too): the first
-// neither the capacity on file calls spent nor the turn ledger shows dying in a row, else the head.
+// neither the capacity on file calls spent nor the turn ledger shows dying in a row, else the head. A rung naming its
+// account is judged on that account alone, both ways (rungCapacity, failingStreak).
 const headOf = async (services: Services, chain: readonly ModelPin[]): Promise<ModelPin | undefined> => {
     const now = Date.now();
     const read = await Promise.all(
@@ -84,7 +86,10 @@ const headOf = async (services: Services, chain: readonly ModelPin[]): Promise<M
     for (const choice of chain.slice(0, head === undefined ? 0 : chain.indexOf(head))) {
         const streak = of(choice)?.streak;
         if (streak !== undefined) {
-            services.logger.info({ provider: choice.provider, model: choice.model, streak }, "run role: rung stepped over for a failing streak");
+            services.logger.info(
+                { provider: choice.provider, model: choice.model, account: pinnedAccount(choice), streak },
+                "run role: rung stepped over for a failing streak",
+            );
         }
     }
     return head;

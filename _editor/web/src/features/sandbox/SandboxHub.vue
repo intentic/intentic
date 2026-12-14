@@ -1,5 +1,5 @@
 <script lang="ts">
-import type { Component } from "vue";
+import { type Component, defineAsyncComponent } from "vue";
 import { lazySection } from "../../workbench/hub/lazySection";
 
 // Each section's code is a chunk of its own, fetched when the section is first drawn, so a reload of one page does not
@@ -22,6 +22,9 @@ const SandboxMessages = lazySection(`SandboxMessages`, () => import("./messages/
 const SandboxModels = lazySection(`SandboxModels`, () => import("./models/SandboxModels.vue"));
 const SandboxAgent = lazySection(`SandboxAgent`, () => import("./overview/SandboxAgent.vue"));
 const SandboxExtensions = lazySection(`SandboxExtensions`, () => import("./extensions/SandboxExtensions.vue"));
+// The jobs under an extension's power to start agent runs, with the Jobs page's own setup panel: Agent settings sit above
+// the Extensions and Access sections in the feature graph, so the hub hands it down (models/jobs/agentRunJobs.ts).
+const AgentRunJobs = defineAsyncComponent(() => import("./agent-settings/jobs/AgentRunJobs.vue"));
 
 // The same sections by slug, for the warm-up alone: the template's chain is what draws them.
 const SECTIONS = new Map<string, Component>([
@@ -47,8 +50,9 @@ const SECTIONS = new Map<string, Component>([
 <script setup lang="ts">
 import type { ViewBadge } from "@intentic/extension-api";
 import type { NavGroup } from "@intentic/ui";
-import { computed } from "vue";
+import { computed, provide } from "vue";
 import { useRoute } from "vue-router";
+import { AGENT_RUN_JOBS } from "../../models/jobs/agentRunJobs";
 import {
     GUEST_SECTION,
     isTabbedRow,
@@ -100,6 +104,8 @@ import { useT } from "@intentic/ui/i18n";
 // section of its own here, mounted by its slug.
 
 const t = useT();
+
+provide(AGENT_RUN_JOBS, AgentRunJobs);
 
 const DEFAULT = SANDBOX_DEFAULT_SECTION;
 // A role a link names (`?open=<id>`, the chat rail's Edit role), or a thread on Messages, handed to its page to land on open.
