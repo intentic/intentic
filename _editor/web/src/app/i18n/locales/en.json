@@ -3980,7 +3980,22 @@
                 "cold": "Moved from {from} to {to}: more room, and the cache had expired."
             },
             "workspaceRepaired": "This conversation's workspace copy failed to start, so it was rebuilt.",
-            "workspaceRepairedLayers": "Workspace copy rebuilt; {count} dependency layer set aside, reinstall if needed. | Workspace copy rebuilt; {count} dependency layers set aside, reinstall if needed."
+            "workspaceRepairedLayers": "Workspace copy rebuilt; {count} dependency layer set aside, reinstall if needed. | Workspace copy rebuilt; {count} dependency layers set aside, reinstall if needed.",
+            "timeSpent": {
+                "took": "Took {elapsed}",
+                "tookSplit": "Took {elapsed}: {parts}",
+                "share": "{part} {share}%",
+                "parts": {
+                    "model": "model",
+                    "provider": "provider retries",
+                    "commands": "commands",
+                    "memory": "waiting for memory",
+                    "delegated": "waiting on subagents",
+                    "person": "waiting on you",
+                    "tools": "tools",
+                    "sandbox": "sandbox"
+                }
+            }
         },
         "failure": {
             "trialSpent": "Our free usage is used up. Connect your own subscription to keep going.",
@@ -5773,6 +5788,43 @@
                 }
             },
             "ranAs": "Ran as {profile}"
+        },
+        "noticeTimeSplit": {
+            "other": "Other",
+            "parts": {
+                "model": {
+                    "name": "Model",
+                    "meaning": "thinking and writing, no tool running"
+                },
+                "provider": {
+                    "name": "Provider retries",
+                    "meaning": "waiting out overload and rate limits"
+                },
+                "commands": {
+                    "name": "Commands",
+                    "meaning": "builds, tests and scripts"
+                },
+                "memory": {
+                    "name": "Held for memory",
+                    "meaning": "heavy commands held for free memory"
+                },
+                "delegated": {
+                    "name": "Subagents",
+                    "meaning": "subagents and background jobs waited on"
+                },
+                "person": {
+                    "name": "Waiting on you",
+                    "meaning": "a question, plan or hand-off"
+                },
+                "tools": {
+                    "name": "Tools",
+                    "meaning": "files, search, browsers, computers"
+                },
+                "sandbox": {
+                    "name": "Sandbox",
+                    "meaning": "turn setup and hooks around calls"
+                }
+            }
         },
         "noticeStrip": {
             "details": "Details"

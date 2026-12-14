@@ -11,6 +11,8 @@ export interface HookTiming {
     readonly matcher: string;
     readonly at: number;
     readonly tool: string | undefined;
+    // The name its set was given (namedHooks), where it was given one.
+    readonly name?: string | undefined;
 }
 
 export type HookTimer = (event: HookEvent, ms: number, timing: HookTiming) => void;
@@ -70,7 +72,7 @@ const timed = (event: HookEvent, matcher: string, at: number, hook: HookCallback
             try {
                 return await hook(input, toolUseId, options);
             } finally {
-                record(event, performance.now() - from, { matcher, at, tool: toolOf(input) });
+                record(event, performance.now() - from, { matcher, at, tool: toolOf(input), name });
             }
         });
 };

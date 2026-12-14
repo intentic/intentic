@@ -3,6 +3,9 @@ import type { SettledTurn } from "../frames/settled-usage.js";
 import { capabilitiesOf } from "@intentic/sandbox-contract/models/agent-catalog";
 import { KeyedProviderSchema } from "@intentic/sandbox-contract/schemas/providers/provider-subscriptions";
 import type { TurnProof } from "@intentic/sandbox-contract/schemas/agents";
+import { noticeCode } from "@intentic/sandbox-contract/events/sandbox-notice";
+import type { TranscriptRow } from "@intentic/sandbox-contract/events/transcript";
+import { type TurnTime, turnTimeOf, turnTimeSentence } from "@intentic/sandbox-contract/time/turn-time";
 import type { Services } from "../../../composition.js";
 import type { TurnPlacement } from "../../../conversations/worktrees/isolation.js";
 import type { RefreshOptions } from "../../../usage/headroom.js";
@@ -19,6 +22,8 @@ import type { UsageFrame } from "../turn/turn-usage.js";
 import { type CommandRunLine, commandRunLines } from "../../../logs/command-runs-log.js";
 import type { HeldTurn } from "../turn/holds/held-turn.js";
 import { extensionSpentFor, jobOf, type SpentForDeps } from "./spent-for.js";
+import { type TurnWaits, turnWaitsSince } from "../../../seams/turn-time/turn-waits.js";
+import { liveRunOf } from "../../../conversations/actor/conversation-holdings.js";
 
 // What a finished turn leaves behind, decided as data from its readings: the records a held turn is re-run from, the
 // row that closes it in the activity log, its ledger row, the re-read it owes, and what its card records of the proof it
@@ -26,6 +31,10 @@ import { extensionSpentFor, jobOf, type SpentForDeps } from "./spent-for.js";
 
 // How much of the check that spoke the ledger keeps; a command is a line, not a script.
 const VERIFICATION_CHECK_CHARS = 200;
+
+// A turn shorter than this says nothing of where its time went in its transcript (its ledger row still does): a minute
+// of anything is not what anyone is waiting to understand.
+const TIME_NOTICE_MS = 60_000;
 
 // How fresh a reading must be before a settled turn re-reads it; a fleet costs one sweep.
 export const SETTLE_MAX_AGE_MS = 10_000;
@@ -64,6 +73,9 @@ export interface SettlementPlan {
     readonly settledUsage?: SettledTurn;
     // Its failed commands and clean runs, for the command record (logs/command-runs-log.ts); empty when it ran none.
     readonly commands: readonly CommandRunLine[];
+    // Where its wall time went, said at the foot of a long turn's transcript; undefined for a short one or none in a
+    // conversation.
+    readonly timeNotice: { readonly conversationId: string; readonly row: TranscriptRow } | undefined;
     // The skills it loaded, each once, for the Skills list's weekly count (store/skills/skill-uses.ts).
     readonly skills: readonly string[];
 }
@@ -95,9 +107,13 @@ export interface TurnEnd {
     // The servers it mounted under a card's id, which place its calls to the owner's computers and browsers; absent
     // where planning named none (a runner's turn, a turn held at the door).
     readonly peers?: Extract<TurnPlan, { readonly ok: true }>["peers"];
-    readonly frames: Pick<TurnFrames, "readings" | "verification" | "viewing" | "reach" | "metrics" | "commands" | "skills">;
+    readonly frames: Pick<TurnFrames, "readings" | "verification" | "viewing" | "reach" | "metrics" | "clock" | "commands" | "skills">;
     // When the runtime was started (epoch ms): the turn's own clock, for the duration a provider did not report.
     readonly startedAt: number;
+    // When the run began, before the sandbox prepared the turn (its worktree, its plan); absent, the runtime's start.
+    readonly preparedAt?: number | undefined;
+    // What held it that its frames cannot say: the memory gate, the sandbox's hooks (seams/turn-time/turn-waits.ts); read as it settles.
+    readonly waits?: TurnWaits | undefined;
     // The extension its spend is for (publisher.name), where one opened its conversation or declares its job
     // (spent-for.ts); read before the plan is made, since it takes a file read the plan itself does not make.
     readonly extension?: string | undefined;
@@ -204,7 +220,35 @@ export const costOf = (
 
 const counted = (value: number | undefined): number => value ?? 0;
 
-const usageOf = (end: TurnEnd, outcome: TurnOutcome, now: number): UsageRow => {
+// Where the turn's wall time went, from its calls' own moments and what the daemon saw hold it besides.
+const timeOf = (end: TurnEnd, now: number): TurnTime => {
+    const { calls, providerWaitMs } = end.frames.clock.reading();
+    const from = end.preparedAt !== undefined && end.preparedAt <= end.startedAt ? end.preparedAt : end.startedAt;
+    return turnTimeOf({
+        from,
+        runtimeAt: end.startedAt,
+        until: Math.max(now, end.startedAt),
+        calls,
+        providerWaitMs,
+        memoryWaitMs: end.waits?.memory,
+        callHooksMs: end.waits?.callHooks,
+        turnHooksMs: end.waits?.turnHooks,
+    });
+};
+
+// The row a long turn's transcript ends on: its time split, in English for agents and older apps, by code for the rest.
+const timeNoticeOf = (end: TurnEnd, time: TurnTime): SettlementPlan["timeNotice"] => {
+    const conversationId = end.input.conversationId;
+    if (conversationId === undefined || time.wallMs < TIME_NOTICE_MS || !end.frames.readings().silence.answered) {
+        return undefined;
+    }
+    return {
+        conversationId,
+        row: { role: "notice", text: turnTimeSentence(time), noticeCode: noticeCode({ code: "timeSpent", params: { ...time.parts, wallMs: time.wallMs } }) },
+    };
+};
+
+const usageOf = (end: TurnEnd, outcome: TurnOutcome, now: number, time: TurnTime): UsageRow => {
     const { input } = end;
     const { usage, failure } = end.frames.readings();
     return {
@@ -236,6 +280,7 @@ const usageOf = (end: TurnEnd, outcome: TurnOutcome, now: number): UsageRow => {
         // Marked on the turn the Auto judge picked for alone; undefined drops on the way out, so an ordinary turn
         // carries no field rather than a false one.
         autoPicked: input.autoPicked,
+        time,
     };
 };
 
@@ -283,11 +328,12 @@ export const settleTurn = (end: TurnEnd, now: number = Date.now()): SettlementPl
     const outcome = outcomeOf(end);
     const { kind: _kind, ...billed } = end.frames.readings().usage ?? { kind: "usage" };
     const routed = KeyedProviderSchema.safeParse(end.provider).success;
+    const time = timeOf(end, now);
     return {
         hold: holdOf(end),
         completion: { type: "turn.completed", ...(end.frames.readings().usage === undefined ? {} : { extra: billed }) },
         headroomRefresh: routed ? { scope: { providers: [end.provider] }, maxAgeMs: SETTLE_MAX_AGE_MS } : undefined,
-        usage: usageOf(end, outcome, now),
+        usage: usageOf(end, outcome, now, time),
         proof: proofOf(end, now),
         // Every turn's, a spawned child's too: unlike its proof, where its work went is its own card's to say.
         reach: end.input.conversationId === undefined ? undefined : end.frames.reach.reading(),
@@ -304,12 +350,17 @@ export const settleTurn = (end: TurnEnd, now: number = Date.now()): SettlementPl
             end.frames.commands.reading(),
         ),
         skills: end.frames.skills.reading(),
+        timeNotice: timeNoticeOf(end, time),
     };
 };
 
 // The same plan once the turn's last shell edits are read (each scan bounded), so its proof counts every edit it made, and
 // once the extension it was spent for is read.
-export const settleProvenTurn = async (services: SpentForDeps, end: TurnEnd, now?: number): Promise<SettlementPlan> => {
+export const settleProvenTurn = async (services: SpentForDeps & Pick<Services, "conversations">, end: TurnEnd, now?: number): Promise<SettlementPlan> => {
     const [, extension] = await Promise.all([end.frames.verification.settled(), extensionSpentFor(services, end.input)]);
-    return settleTurn({ ...end, extension }, now);
+    const { conversationId } = end.input;
+    // The live run the turn is part of began before the sandbox prepared it: its worktree, its plan.
+    const preparedAt = end.preparedAt ?? (conversationId === undefined ? undefined : liveRunOf(services.conversations, conversationId)?.startedAt);
+    const waits = conversationId === undefined ? undefined : turnWaitsSince(conversationId, preparedAt ?? end.startedAt);
+    return settleTurn({ ...end, extension, preparedAt, waits }, now);
 };

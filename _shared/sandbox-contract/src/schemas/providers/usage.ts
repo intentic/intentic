@@ -1,6 +1,7 @@
 // Durable spend ledger: per-account token and cost totals.
 import { z } from "zod";
 import { FreshStartWhySchema } from "./handoff.js";
+import { TurnTimeSchema } from "../../time/turn-time.js";
 // One rarely used capability's use in one turn, the turn's own agent's calls alone (agent-context capability-use.ts):
 // its calls, the ones that ended in error, and the ToolSearch queries that named its tools before the first of its calls
 // came back without error.
@@ -236,6 +237,9 @@ export const UsageTurnSchema = z.object({
     openingCacheCreationTokens: z.number().optional().describe("Tokens the turn's first request wrote to the provider's cache."),
     // Equal on two turns means the prefix both sent was assembled from the same parts (PromptFingerprintSchema).
     promptFingerprint: z.string().optional().describe("A short hash over the parts of the prompt a cache is keyed on; a change between two turns names why the second could not reuse the first's cache."),
+    // Where its wall time went: the model, commands, memory waits, children, a person, other tools, the sandbox itself
+    // (time/turn-time.ts). Absent on rows written before it was measured.
+    time: TurnTimeSchema.optional().describe("Where the turn's wall time went, split by what held it."),
     // This turn's model was chosen by the Auto judge reading the conversation's opening message, not picked by hand.
     // Marked on that one turn only; a later row of the same conversation naming a different model is the user
     // overruling it, which is the escalation rate this feature has to be able to answer for.

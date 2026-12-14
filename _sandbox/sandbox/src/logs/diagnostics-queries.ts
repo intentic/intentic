@@ -1,6 +1,7 @@
 import type { DiagnosticsQuery } from "@intentic/sandbox-contract/schemas/diagnostics";
 import { DIAGNOSTICS_MAX_MINUTES } from "@intentic/sandbox-contract/schemas/diagnostics";
 import type { UsageTurn } from "@intentic/sandbox-contract/schemas/providers/usage";
+import { turnTimeSentence } from "@intentic/sandbox-contract/time/turn-time";
 import { opt } from "../opt.js";
 import { logsRoot } from "../seams/logs-root.js";
 import { type FiledPostMortem, readFiledPostMortems } from "../system/boot/restarts/post-mortem.js";
@@ -108,6 +109,8 @@ const turnRow = (row: UsageTurn): string =>
         ...ranOn(row),
         costUsd: row.costUsd,
         durationMs: row.durationMs,
+        // Where its wall time went, in one line: the model, commands, memory waits, children, a person, the sandbox.
+        ...opt("time", row.time === undefined ? undefined : turnTimeSentence(row.time)),
     });
 
 const sinceOf = (now: number, minutes: number | undefined): number | undefined =>

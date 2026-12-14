@@ -3980,7 +3980,22 @@
                 "cold": "Przeniesiono z {from} na {to}: więcej miejsca, a pamięć podręczna wygasła."
             },
             "workspaceRepaired": "Kopia przestrzeni roboczej tej rozmowy nie ruszyła, więc ją odbudowano.",
-            "workspaceRepairedLayers": "Kopię odbudowano; odłożono {count} warstwę zależności, zainstaluj ponownie w razie potrzeby. | Kopię odbudowano; odłożono {count} warstwy zależności, zainstaluj ponownie w razie potrzeby. | Kopię odbudowano; odłożono {count} warstw zależności, zainstaluj ponownie w razie potrzeby."
+            "workspaceRepairedLayers": "Kopię odbudowano; odłożono {count} warstwę zależności, zainstaluj ponownie w razie potrzeby. | Kopię odbudowano; odłożono {count} warstwy zależności, zainstaluj ponownie w razie potrzeby. | Kopię odbudowano; odłożono {count} warstw zależności, zainstaluj ponownie w razie potrzeby.",
+            "timeSpent": {
+                "took": "Trwało {elapsed}",
+                "tookSplit": "Trwało {elapsed}: {parts}",
+                "share": "{part} {share}%",
+                "parts": {
+                    "model": "model",
+                    "provider": "ponowienia u dostawcy",
+                    "commands": "polecenia",
+                    "memory": "czekanie na pamięć",
+                    "delegated": "czekanie na podagentów",
+                    "person": "czekanie na Ciebie",
+                    "tools": "narzędzia",
+                    "sandbox": "sandbox"
+                }
+            }
         },
         "failure": {
             "trialSpent": "Nasz darmowy limit się wyczerpał. Podłącz własną subskrypcję, żeby kontynuować.",
@@ -5773,6 +5788,43 @@
                 }
             },
             "ranAs": "Działało jako {profile}"
+        },
+        "noticeTimeSplit": {
+            "other": "Inne",
+            "parts": {
+                "model": {
+                    "name": "Model",
+                    "meaning": "myślenie i pisanie, żadne narzędzie nie działa"
+                },
+                "provider": {
+                    "name": "Ponowienia u dostawcy",
+                    "meaning": "przeczekanie przeciążeń i limitów"
+                },
+                "commands": {
+                    "name": "Polecenia",
+                    "meaning": "kompilacje, testy i skrypty"
+                },
+                "memory": {
+                    "name": "Wstrzymane przez pamięć",
+                    "meaning": "ciężkie polecenia czekały na pamięć"
+                },
+                "delegated": {
+                    "name": "Podagenci",
+                    "meaning": "czekanie na podagentów i zadania w tle"
+                },
+                "person": {
+                    "name": "Czekanie na Ciebie",
+                    "meaning": "pytanie, plan lub przekazanie"
+                },
+                "tools": {
+                    "name": "Narzędzia",
+                    "meaning": "pliki, wyszukiwanie, przeglądarki, komputery"
+                },
+                "sandbox": {
+                    "name": "Sandbox",
+                    "meaning": "przygotowanie tury i hooki wokół wywołań"
+                }
+            }
         },
         "noticeStrip": {
             "details": "Szczegóły"

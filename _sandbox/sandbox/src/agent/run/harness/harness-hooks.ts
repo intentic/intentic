@@ -22,6 +22,7 @@ import { checkoutDirtyPaths } from "../../tools/agent-shell-edits.js";
 import type { TurnHooks } from "../../providers/agent-request.js";
 import type { TurnChange } from "../turn-checks.js";
 import { opt } from "../../../opt.js";
+import { noteTurnWait } from "../../../seams/turn-time/turn-waits.js";
 
 // What the daemon answers while a Claude Code turn runs: the checks at every edit, the repositories' `turn` checks once
 // as an isolated turn is about to stop (run/turn-checks.ts), and the ledgers they stamp. The safety judge, its log and
@@ -194,6 +195,12 @@ const dirtyFilesOf = (
     ];
 };
 
+// The hooks that may hold a call for a person (a plan to approve, a command's approval card): their time is the person's,
+// which the call's own span already counts, not the sandbox's.
+const PERSON_HOOKS: ReadonlySet<string> = new Set(["plan-approval", "command-guard"]);
+// The events that run around one call, inside its span; every other event runs around the turn itself (Stop, the prompt).
+const CALL_HOOK_EVENTS: ReadonlySet<string> = new Set(["PreToolUse", "PostToolUse", "PostToolUseFailure", "PermissionRequest"]);
+
 // Every hook a harness turn is planned with, on top of the ones the route and the planner already bound.
 export const harnessHooks = (deps: HarnessHooksDeps, context: TurnContext, fileEdited: readonly Rule[], turnEnding: readonly Rule[]): TurnHooks => ({
     ...context.base.hooks,
@@ -202,14 +209,20 @@ export const harnessHooks = (deps: HarnessHooksDeps, context: TurnContext, fileE
     dirtyFiles: dirtyFilesOf(deps, context),
     ...editReviewersOf(deps, context, fileEdited),
     ...turnChecksOf(deps, context, turnEnding),
-    // Each hook callback's time, filed under `hook.<event>`: slow ones land in perf.jsonl with the tool they held.
-    hookTimed: (event, ms, timing) =>
+    // Each hook callback's time, filed under `hook.<event>`: slow ones land in perf.jsonl with the tool they held. And
+    // noted for the turn's time split (seams/turn-time/turn-waits.ts), but for the hooks that wait on a person's answer.
+    hookTimed: (event, ms, timing) => {
         deps.perf.record(`hook.${event}`, ms, {
             matcher: timing.matcher,
             at: timing.at,
             tool: timing.tool,
             conversation: context.base.spec.conversationId,
-        }),
+        });
+        const conversationId = context.base.spec.conversationId;
+        if (conversationId !== undefined && (timing.name === undefined || !PERSON_HOOKS.has(timing.name))) {
+            noteTurnWait(conversationId, CALL_HOOK_EVENTS.has(event) ? "callHooks" : "turnHooks", ms);
+        }
+    },
     // The rebase the cards take back while the user is answering them; isolated turns only.
     ...opt("resync", context.resync),
     // The main line another conversation moves, taken in as the turn runs and checked once at its Stop.

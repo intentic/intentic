@@ -27,6 +27,22 @@ const LINE_SCHEMA =
 
 const answer = async (deps: DiagnosticsToolDeps, ask: DiagnosticsQuery) => ok(await runDiagnosticsQuery(deps, ask));
 
+// The `turns` tool's description: what each field of a ledger row says, and what to read off it.
+const TURNS_DESCRIPTION =
+    "How recent agent turns ended: which model actually ran, what it cost, for a failed one its error code and the " +
+    "provider's own sentence, and for one that ran, whether anything CHECKED the work it did. This is the durable " +
+    "record, so it answers questions about turns nobody was watching, and it is the place to look when a session " +
+    "died, a turn produced the wrong provider's error, or several conversations broke at once. " +
+    '`verification` is the part a status word cannot give you: "verified" means a check passed after the last code ' +
+    'edit and `check` names it, "unproven" means nothing ran, "failing" means the last one did not pass, "no-code" ' +
+    "means nothing a check could speak to was edited. A turn ending with `checklistOpen` above zero abandoned a plan " +
+    "it wrote itself, which is what a turn that stopped rather than finished looks like from here. `toolCalls` shows " +
+    "only when it is zero: the turn produced words and acted on nothing, the shape of a model that announced a step " +
+    "and then stopped. A turn that simply answered a question reads the same, so weigh it against what was asked. " +
+    "`time` says where its wall time went: the model thinking, provider retries, commands, commands held for memory, " +
+    "waiting on subagents or a person, other tools, and the sandbox's own work, which is how a slow turn is told " +
+    "apart as short of memory, of the provider, or held by the sandbox.";
+
 export const createDiagnosticsServer = (deps: DiagnosticsToolDeps): McpSdkServerConfigWithInstance =>
     sdk().createSdkMcpServer({
         name: "diagnostics",
@@ -57,16 +73,7 @@ export const createDiagnosticsServer = (deps: DiagnosticsToolDeps): McpSdkServer
             ),
             sdk().tool(
                 "turns",
-                "How recent agent turns ended: which model actually ran, what it cost, for a failed one its error code and the " +
-                    "provider's own sentence, and for one that ran, whether anything CHECKED the work it did. This is the durable " +
-                    "record, so it answers questions about turns nobody was watching, and it is the place to look when a session " +
-                    "died, a turn produced the wrong provider's error, or several conversations broke at once. " +
-                    '`verification` is the part a status word cannot give you: "verified" means a check passed after the last code ' +
-                    'edit and `check` names it, "unproven" means nothing ran, "failing" means the last one did not pass, "no-code" ' +
-                    "means nothing a check could speak to was edited. A turn ending with `checklistOpen` above zero abandoned a plan " +
-                    "it wrote itself, which is what a turn that stopped rather than finished looks like from here. `toolCalls` shows " +
-                    "only when it is zero: the turn produced words and acted on nothing, the shape of a model that announced a step " +
-                    "and then stopped. A turn that simply answered a question reads the same, so weigh it against what was asked.",
+                TURNS_DESCRIPTION,
                 DiagnosticsTurnsArgs,
                 async (args) => answer(deps, { query: "turns", ...args }),
                 { annotations: toolAnnotations("read") },

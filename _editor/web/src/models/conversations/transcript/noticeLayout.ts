@@ -2,6 +2,7 @@ import { sandboxNoticeOf } from "@intentic/sandbox-contract/events/sandbox-notic
 import type { HarnessProfile } from "@intentic/sandbox-contract/models/harness/harness-profile";
 import { noticeFailure, ranProfileOf } from "./sandboxNotice";
 import type { ChatMessage, ChatTurn } from "./transcript";
+import { isTimeSpent, sameTimeSpent, type TimeSpent, timeSpentOf } from "./turnTimeSplit";
 
 /* WHERE A NOTICE IS DRAWN, by what it asks of the reader (2026-11-25; the owner's pick of "Live, then receipt").
 
@@ -16,6 +17,8 @@ import type { ChatMessage, ChatTurn } from "./transcript";
      turn, stays a line of its own.
    - Everything else is what happened to the turn's machinery: it is not drawn in the column but counted on the turn's
      receipt, one quiet line at the turn's foot that opens into the list.
+   - Where a long turn's time went (a `timeSpent` row) is not one of those events: the receipt draws it as its own
+     split, and counts it nowhere (2026-12-14).
 
    Needs, background jobs, memory holds and a fresh start keep their own components, and this leaves them alone. */
 
@@ -24,6 +27,7 @@ export type NoticeTier = `arrival` | `news` | `strip` | `inline`;
 
 /** What a turn's receipt holds: its notices, oldest first, and what its one line says about them. */
 export interface TurnReceipt {
+    // The events behind its count; a row saying where the turn's time went is `time` instead.
     readonly rows: readonly ChatMessage[];
     // Failures among them: refusals something got past, retries that came through.
     readonly problems: number;
@@ -37,6 +41,8 @@ export interface TurnReceipt {
     readonly stopped: boolean;
     // The harness profile it ran on where that was not the full one (a contextTrim row's), said on the line itself.
     readonly profile: Exclude<HarnessProfile, `strong`> | undefined;
+    // Where its time went, every run of a minute or more added up (turnTimeSplit.ts); undefined for a turn none said it for.
+    readonly time: TimeSpent | undefined;
 }
 
 /** Reports, or news about subagents, that arrived back to back: drawn as one at the first. */
@@ -125,8 +131,9 @@ const tierOf = (row: ChatMessage, context: NoticeLayoutContext, ending: ChatMess
     return latest && PRESSES.has(row.noticeAction) ? `inline` : undefined;
 };
 
-const receiptOf = (turn: ChatTurn, rows: readonly ChatMessage[]): TurnReceipt => {
+const receiptOf = (turn: ChatTurn, onReceipt: readonly ChatMessage[]): TurnReceipt => {
     const durations = turn.messages.flatMap((row) => (row.role === `assistant` && row.usage?.durationMs !== undefined ? [row.usage.durationMs] : []));
+    const rows = onReceipt.filter((row) => !isTimeSpent(row));
     const land = rows.findLast((row) => LAND_CODES.has(row.noticeCode?.code ?? ``));
     return {
         rows,
@@ -136,6 +143,7 @@ const receiptOf = (turn: ChatTurn, rows: readonly ChatMessage[]): TurnReceipt =>
         durationMs: durations.length === 0 ? undefined : durations.reduce((sum, ms) => sum + ms, 0),
         stopped: rows.some((row) => sandboxNoticeOf(row)?.code === `stopped`),
         profile: rows.map(ranProfileOf).findLast((profile) => profile !== undefined),
+        time: timeSpentOf(onReceipt),
     };
 };
 
@@ -203,7 +211,8 @@ const sameReceipt = (left: TurnReceipt | undefined, right: TurnReceipt): left is
     left.warnings === right.warnings &&
     left.land === right.land &&
     left.durationMs === right.durationMs &&
-    left.stopped === right.stopped;
+    left.stopped === right.stopped &&
+    sameTimeSpent(left.time, right.time);
 
 const EMPTY: NoticeLayout = { tiers: new Map(), folded: new Set(), receipts: new Map(), groups: new Map() };
 

@@ -3980,7 +3980,22 @@
                 "cold": "Passé de {from} à {to} : plus de marge, et le cache avait expiré."
             },
             "workspaceRepaired": "La copie de l'espace de travail n'a pas démarré, elle a donc été reconstruite.",
-            "workspaceRepairedLayers": "Copie reconstruite ; {count} couche de dépendances mise de côté, réinstallez si besoin. | Copie reconstruite ; {count} couches de dépendances mises de côté, réinstallez si besoin."
+            "workspaceRepairedLayers": "Copie reconstruite ; {count} couche de dépendances mise de côté, réinstallez si besoin. | Copie reconstruite ; {count} couches de dépendances mises de côté, réinstallez si besoin.",
+            "timeSpent": {
+                "took": "A duré {elapsed}",
+                "tookSplit": "A duré {elapsed} : {parts}",
+                "share": "{part} {share} %",
+                "parts": {
+                    "model": "modèle",
+                    "provider": "nouvelles tentatives du fournisseur",
+                    "commands": "commandes",
+                    "memory": "attente de mémoire",
+                    "delegated": "attente des sous-agents",
+                    "person": "attente de ta réponse",
+                    "tools": "outils",
+                    "sandbox": "sandbox"
+                }
+            }
         },
         "failure": {
             "trialSpent": "Notre utilisation gratuite est épuisée. Connectez votre propre abonnement pour continuer.",
@@ -5773,6 +5788,43 @@
                 }
             },
             "ranAs": "Exécuté en {profile}"
+        },
+        "noticeTimeSplit": {
+            "other": "Autres",
+            "parts": {
+                "model": {
+                    "name": "Modèle",
+                    "meaning": "réfléchir et écrire, aucun outil en cours"
+                },
+                "provider": {
+                    "name": "Nouvelles tentatives du fournisseur",
+                    "meaning": "attendre la fin des surcharges et limites"
+                },
+                "commands": {
+                    "name": "Commandes",
+                    "meaning": "builds, tests et scripts"
+                },
+                "memory": {
+                    "name": "Retenu par la mémoire",
+                    "meaning": "commandes lourdes en attente de mémoire"
+                },
+                "delegated": {
+                    "name": "Sous-agents",
+                    "meaning": "attente des sous-agents et tâches de fond"
+                },
+                "person": {
+                    "name": "En attente de ta réponse",
+                    "meaning": "une question, un plan ou un passage de relais"
+                },
+                "tools": {
+                    "name": "Outils",
+                    "meaning": "fichiers, recherche, navigateurs, ordinateurs"
+                },
+                "sandbox": {
+                    "name": "Sandbox",
+                    "meaning": "préparer le tour, hooks autour des appels"
+                }
+            }
         },
         "noticeStrip": {
             "details": "Détails"

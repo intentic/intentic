@@ -18,6 +18,7 @@ import {
 import { noticeFailure } from "../../../../models/conversations/transcript/sandboxNotice";
 import { type ChatIncidents, incidentsOf } from "../../../../models/conversations/transcript/chatIncidents";
 import { type NoticeLayout, noticeLayoutOf } from "../../../../models/conversations/transcript/noticeLayout";
+import { isTimeSpent } from "../../../../models/conversations/transcript/turnTimeSplit";
 
 // The transcript as one pane draws it: turns, the live bubble, each turn's pictures and documents, fork cuts, day marks,
 // the skeleton.
@@ -64,9 +65,10 @@ export const usePaneTranscript = (pane: PaneTranscriptHost) => {
     // Whether the live turn is still writing, read off its rows as well as its stream: a failure that ended the turn is
     // the last word, however long the stream takes to close behind it, so nothing draws the turn as working under it
     // (2026-10-20: "Thinking…" stood under a usage-limit notice for two seconds, fixed in one runtime's loop only). A row
-    // drawn after the failure (a renewal's run going on) makes it working again.
+    // drawn after the failure (a renewal's run going on) makes it working again; where the turn's time went, said after
+    // everything else at its end, is not one.
     const endedOnFailure = computed(() => {
-        const last = messages.value.at(-1);
+        const last = messages.value.findLast((row) => !isTimeSpent(row));
         return last?.role === `notice` && noticeFailure(last)?.ends === true;
     });
     const streaming = computed(() => pane.streaming.value && !endedOnFailure.value);

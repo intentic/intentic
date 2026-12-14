@@ -1,5 +1,6 @@
 import { agentWordsRow, childReportPrompt } from "@intentic/sandbox-contract/events/agent-words";
 import { childNewsRow, movedHereWords } from "@intentic/sandbox-contract/events/child-news";
+import { noticeCode } from "@intentic/sandbox-contract/events/sandbox-notice";
 import { noticeLayoutOf, type NoticeLayoutContext } from "./noticeLayout";
 import { type ChatMessage, turnsOf } from "./transcript";
 
@@ -53,6 +54,14 @@ const trimmed = (id: number, params: { window?: string; base: boolean; profile?:
     noticeCode: { code: `contextTrim`, params },
 });
 
+// Where a long turn's time went, the row the daemon ends it on.
+const timeSpent = (id: number, wallMs = 1_440_000): ChatMessage => ({
+    id,
+    role: `notice`,
+    text: `Took 24m: model 72%, waiting on subagents 17%, commands 8%`,
+    noticeCode: noticeCode({ code: `timeSpent`, params: { wallMs, model: 1_040_000, delegated: 245_000, commands: 115_000, memory: 30_000, sandbox: 10_000 } }),
+});
+
 const layout = (rows: ChatMessage[], over: Partial<NoticeLayoutContext> = {}) => noticeLayoutOf(turnsOf(rows), context(over));
 
 describe(`noticeLayoutOf`, () => {
@@ -80,6 +89,20 @@ describe(`noticeLayoutOf`, () => {
         expect(gotPast.receipts.get(1)).toMatchObject({ problems: 1 });
         // Quiet rows after it do not take the ending from it.
         expect(layout([prompt(1), limit(2), switched(3)]).tiers.get(2)).toBe(`strip`);
+    });
+
+    // 2026-12-14: where a long turn's time went is the receipt's own split, never one more event behind its count.
+    it(`puts where a turn's time went on its receipt as its split, never among its events or problems`, () => {
+        const alone = layout([prompt(1), answer(2, 1_400_000), timeSpent(3)]);
+        expect([...alone.folded]).toEqual([3]);
+        expect(alone.receipts.get(1)).toMatchObject({ rows: [], problems: 0, warnings: 0, time: { wallMs: 1_440_000, parts: { model: 1_040_000, memory: 30_000 } } });
+        const landedToo = layout([prompt(1), switched(2), answer(3), landed(4), timeSpent(5)]);
+        expect(landedToo.receipts.get(1)?.rows.map((row) => row.id)).toEqual([2, 4]);
+        expect(landedToo.receipts.get(1)?.land?.id).toBe(4);
+        // Said after a failure the turn ended on, it leaves that failure the ending.
+        expect(layout([prompt(1), answer(2), limit(3), timeSpent(4)]).tiers.get(3)).toBe(`strip`);
+        // A turn none said it for has no split.
+        expect(layout([prompt(1), switched(2), answer(3)]).receipts.get(1)?.time).toBeUndefined();
     });
 
     it(`says nothing ended a turn that is still being written`, () => {
@@ -129,6 +152,10 @@ describe(`noticeLayoutOf`, () => {
         const first = layout(rows);
         const next = noticeLayoutOf(turnsOf([...rows, answer(6)]), context(), first);
         expect(next.receipts.get(1)).toBe(first.receipts.get(1));
+        // Its time said at its end is a change.
+        const timed = noticeLayoutOf(turnsOf([...rows, answer(6), timeSpent(7)]), context(), next);
+        expect(timed.receipts.get(4)).not.toBe(next.receipts.get(4));
+        expect(noticeLayoutOf(turnsOf([...rows, answer(6), timeSpent(7)]), context(), timed).receipts.get(4)).toBe(timed.receipts.get(4));
         expect(noticeLayoutOf(turnsOf([prompt(1), answer(2)]), context(), noticeLayoutOf([], context()))).toEqual(noticeLayoutOf([], context()));
     });
 });

@@ -7,15 +7,21 @@ import { useAudience } from "../../../../app/useAudience";
 import type { ChatIncident } from "../../../../models/conversations/transcript/chatIncidents";
 import type { TurnReceipt } from "../../../../models/conversations/transcript/noticeLayout";
 import type { ChatMessage } from "../../../../models/conversations/transcript/transcript";
+import { timeSpentWords } from "../../../../models/conversations/transcript/sandboxNotice";
+import { timeSlicesOf } from "../../../../models/conversations/transcript/turnTimeSplit";
 import { choiceName } from "../../../../models/harness/harnessProfile";
 import { noticePartsOf } from "./noticeParts";
 import NoticeRow from "./NoticeRow.vue";
+import { sliceFill } from "./noticeTimeLook";
+import NoticeTimeSplit from "./NoticeTimeSplit.vue";
 
 /* A TURN'S RECEIPT: how it went, in one quiet line at its foot, and what happened to its machinery behind the count
    (noticeLayout.ts). Switches, cache, re-reads, rebases, installs and the retries something got past are not lines down
    the column any more; they are here, a press away, each drawn as the event it was (NoticeRow). The line says how the
    turn ended and how long it ran, where its work went, and how many events there were, with a dot when one was a
-   problem or a warning. While the turn still runs it shows the count alone: the status line says it is working. */
+   problem or a warning. While the turn still runs it shows the count alone: the status line says it is working.
+   A turn the sandbox said where its time went (a `timeSpent` row, turnTimeSplit.ts) draws that as a thin bar after how
+   long it ran, a part per colour, and the bar opens the split in place; it is never one of the events (2026-12-14). */
 
 const props = defineProps<{
     receipt: TurnReceipt;
@@ -36,9 +42,21 @@ const ending = computed(() => {
     if (props.receipt.stopped) {
         return { icon: `stop` as const, words: t(`chat.noticeReceipt.stopped`) };
     }
-    const ms = props.receipt.durationMs;
+    // The wall time its split adds up to where the sandbox said one, so the line and the bar beside it agree.
+    const ms = props.receipt.time?.wallMs ?? props.receipt.durationMs;
     return { icon: `check-circle` as const, words: ms === undefined ? t(`chat.noticeReceipt.done`) : t(`chat.noticeReceipt.doneIn`, { elapsed: formatElapsed(ms / 1000) }) };
 });
+
+// Where its time went: a bar on the line once it ended, the split behind it, the bar's one sentence for a screen reader.
+const time = computed(() => {
+    const spent = props.receipt.time;
+    if (spent === undefined || ending.value === undefined) {
+        return undefined;
+    }
+    return { spent, said: timeSpentWords(spent), slices: timeSlicesOf(spent).map((slice) => ({ part: slice.part, ms: slice.ms, fill: sliceFill(slice) })) };
+});
+const timeOpen = ref(false);
+const timeId = useId();
 
 // Where the work went, in a word or two, in the audience's own words: "land" for a developer, "accept" for a maker.
 type LandCode = `landed` | `homeLanded` | `landHeld` | `landConflict` | `intoParent` | `intoParentClash`;
@@ -98,11 +116,29 @@ const listId = useId();
 </script>
 
 <template>
-    <div class="chat-meta flex w-full min-w-0 flex-col" data-notice-receipt>
+    <!-- A turn still running whose only row so far says where an earlier run's time went has nothing to say yet. -->
+    <div v-if="ending || count > 0" class="chat-meta flex w-full min-w-0 flex-col" data-notice-receipt>
         <div class="flex min-h-7 min-w-0 items-center gap-x-2 text-2xs text-subtle">
             <template v-if="ending">
                 <span class="chat-mark"><Icon :name="ending.icon" class="text-xs" :class="ending.icon === `stop` ? `text-subtle` : toneInk(`success`)" /></span>
-                <span class="shrink-0 text-muted tabular-nums">{{ ending.words }}</span>
+                <!-- Where its time went: how long it ran, underlined by its split, a part per colour, which opens the split.
+                     Under the words rather than beside them, so the line keeps the width its other words had. -->
+                <button
+                    v-if="time"
+                    type="button"
+                    class="relative -mx-1 flex h-6 shrink-0 cursor-pointer items-center rounded-md px-1 text-muted tabular-nums transition-colors hover:bg-overlay"
+                    :aria-expanded="timeOpen"
+                    :aria-controls="timeId"
+                    :aria-label="time.said"
+                    data-notice-receipt-time
+                    @click="timeOpen = !timeOpen"
+                >
+                    {{ ending.words }}
+                    <span class="absolute inset-x-1 bottom-0.5 flex h-0.5 gap-0.5 overflow-hidden rounded-full" aria-hidden="true">
+                        <span v-for="slice in time.slices" :key="slice.part" class="min-w-0.5" :class="slice.fill" :style="{ flex: `${slice.ms} 1 0%` }" />
+                    </span>
+                </button>
+                <span v-else class="shrink-0 text-muted tabular-nums">{{ ending.words }}</span>
             </template>
             <template v-if="land">
                 <span v-if="ending" aria-hidden="true">·</span>
@@ -115,6 +151,7 @@ const listId = useId();
             </template>
             <span class="min-w-1 flex-1" />
             <button
+                v-if="count > 0"
                 type="button"
                 class="-mr-1.5 flex h-6 shrink-0 cursor-pointer items-center gap-1.5 rounded-md px-1.5 transition-colors hover:bg-overlay hover:text-muted"
                 :aria-expanded="open"
@@ -128,7 +165,8 @@ const listId = useId();
                 <Icon name="chevron-down" class="text-2xs transition" :class="open && `rotate-180`" aria-hidden="true" />
             </button>
         </div>
-        <div v-if="open" :id="listId" class="flex flex-col pb-1" data-notice-receipt-list>
+        <NoticeTimeSplit v-if="time && timeOpen" :id="timeId" :time="time.spent" />
+        <div v-if="open && count > 0" :id="listId" class="flex flex-col pb-1" data-notice-receipt-list>
             <NoticeRow v-for="row in receipt.rows" :key="row.id" :message="row" :incident="incidents.get(row.id)" listed />
         </div>
     </div>

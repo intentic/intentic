@@ -1,6 +1,7 @@
 import { type ResumeNoticeReason, type SandboxNotice, sandboxNoticeOf } from "@intentic/sandbox-contract/events/sandbox-notice";
 import type { TranscriptRow, WatchOutcome } from "@intentic/sandbox-contract/events/transcript";
 import { HARNESS_PROFILE_SETTINGS, type HarnessProfile } from "@intentic/sandbox-contract/models/harness/harness-profile";
+import { spokenDuration, type TurnTime, type TurnTimePart, turnTimeShares } from "@intentic/sandbox-contract/time/turn-time";
 import { trialSpentCode } from "@intentic/sandbox-contract/policy/failure-codes";
 import { contextTrimWords } from "@intentic/sandbox-contract/schemas/context-trim";
 import { accountsLabel } from "@intentic/sandbox-contract/schemas/providers/switched";
@@ -266,7 +267,33 @@ const codedLine = (notice: SandboxNotice, audience: Audience, place: NoticePlace
             return installingLine(notice);
         case `accountMoved`:
             return ACCOUNT_MOVED[notice.params.why](notice.params);
+        case `timeSpent`:
+            return timeSpentWords({ wallMs: notice.params.wallMs, parts: notice.params });
     }
+};
+
+// WHERE A LONG TURN'S TIME WENT (the contract's time/turn-time.ts), said at its end: how long it took, then each part
+// that took a twentieth of it or more, largest first, as the sandbox's own sentence picks them (turnTimeSentence).
+// The receipt's split (turnTimeSplit.ts) draws the same figures, and says them in this sentence to a screen reader.
+const TIME_PART_WORDS = {
+    model: () => t(`chat.sandboxNotice.timeSpent.parts.model`),
+    provider: () => t(`chat.sandboxNotice.timeSpent.parts.provider`),
+    commands: () => t(`chat.sandboxNotice.timeSpent.parts.commands`),
+    memory: () => t(`chat.sandboxNotice.timeSpent.parts.memory`),
+    delegated: () => t(`chat.sandboxNotice.timeSpent.parts.delegated`),
+    person: () => t(`chat.sandboxNotice.timeSpent.parts.person`),
+    tools: () => t(`chat.sandboxNotice.timeSpent.parts.tools`),
+    sandbox: () => t(`chat.sandboxNotice.timeSpent.parts.sandbox`),
+} as const satisfies Readonly<Record<TurnTimePart, () => string>>;
+/** Where a turn's time went, in one line: "Took 24m: model 72%, waiting on subagents 17%, commands 8%". */
+export const timeSpentWords = ({ wallMs, parts }: Pick<TurnTime, `wallMs` | `parts`>): string => {
+    const elapsed = spokenDuration(wallMs);
+    const shares = turnTimeShares({ wallMs, parts });
+    if (shares.length === 0) {
+        return t(`chat.sandboxNotice.timeSpent.took`, { elapsed });
+    }
+    const said = shares.map(({ part, share }) => t(`chat.sandboxNotice.timeSpent.share`, { part: TIME_PART_WORDS[part](), share: Math.round(share * 100) }));
+    return t(`chat.sandboxNotice.timeSpent.tookSplit`, { elapsed, parts: said.join(`, `) });
 };
 
 const startingLine = (notice: StartingNotice, audience: Audience): string => {

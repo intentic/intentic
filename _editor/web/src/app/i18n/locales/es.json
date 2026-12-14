@@ -3980,7 +3980,22 @@
                 "cold": "Se pasó de {from} a {to}: más margen, y la caché había caducado."
             },
             "workspaceRepaired": "La copia del espacio de trabajo no arrancó, así que se reconstruyó.",
-            "workspaceRepairedLayers": "Copia reconstruida; se apartó {count} capa de dependencias, reinstala si hace falta. | Copia reconstruida; se apartaron {count} capas de dependencias, reinstala si hace falta."
+            "workspaceRepairedLayers": "Copia reconstruida; se apartó {count} capa de dependencias, reinstala si hace falta. | Copia reconstruida; se apartaron {count} capas de dependencias, reinstala si hace falta.",
+            "timeSpent": {
+                "took": "Tardó {elapsed}",
+                "tookSplit": "Tardó {elapsed}: {parts}",
+                "share": "{part} {share} %",
+                "parts": {
+                    "model": "modelo",
+                    "provider": "reintentos del proveedor",
+                    "commands": "comandos",
+                    "memory": "espera de memoria",
+                    "delegated": "espera de subagentes",
+                    "person": "espera de tu respuesta",
+                    "tools": "herramientas",
+                    "sandbox": "sandbox"
+                }
+            }
         },
         "failure": {
             "trialSpent": "Nuestro uso gratuito se ha agotado. Conecta tu propia suscripción para continuar.",
@@ -5773,6 +5788,43 @@
                 }
             },
             "ranAs": "Ejecutado en {profile}"
+        },
+        "noticeTimeSplit": {
+            "other": "Otros",
+            "parts": {
+                "model": {
+                    "name": "Modelo",
+                    "meaning": "pensar y escribir, sin herramientas en marcha"
+                },
+                "provider": {
+                    "name": "Reintentos del proveedor",
+                    "meaning": "esperar sobrecargas y límites de uso"
+                },
+                "commands": {
+                    "name": "Comandos",
+                    "meaning": "compilaciones, pruebas y scripts"
+                },
+                "memory": {
+                    "name": "Retenido por memoria",
+                    "meaning": "comandos pesados esperando memoria"
+                },
+                "delegated": {
+                    "name": "Subagentes",
+                    "meaning": "espera de subagentes y tareas en segundo plano"
+                },
+                "person": {
+                    "name": "Esperando tu respuesta",
+                    "meaning": "una pregunta, un plan o un traspaso"
+                },
+                "tools": {
+                    "name": "Herramientas",
+                    "meaning": "archivos, búsqueda, navegadores, equipos"
+                },
+                "sandbox": {
+                    "name": "Sandbox",
+                    "meaning": "preparar el turno y hooks en cada llamada"
+                }
+            }
         },
         "noticeStrip": {
             "details": "Detalles"

@@ -1,4 +1,4 @@
-import { unlink } from "node:fs/promises";
+import { readFile, unlink } from "node:fs/promises";
 import { createServer, type Server } from "node:http";
 import { errorMessage } from "@intentic/base/errors";
 import {
@@ -16,6 +16,8 @@ import {
 } from "@intentic/constants/memory-room";
 import type { Logger } from "pino";
 import type { PerfTracker } from "../system/resources/perf.js";
+import { WORKLOAD_ENV } from "../seams/workload-stamp.js";
+import { noteTurnWait } from "../seams/turn-time/turn-waits.js";
 import { LOCAL_SOCKET_SERVER } from "../http/local-socket-server.js";
 import type { Admission, BudgetSnapshot, ResourceBudget, ShortEnding } from "./resource-budget.js";
 
@@ -132,6 +134,8 @@ interface Asked {
     readonly pid: number | undefined;
     readonly under: readonly number[];
     readonly measure: (Signature & { readonly pid: number }) | undefined;
+    // The process as this daemon found it by its start, where it did: the one whose stamp says whose turn it serves.
+    readonly seen: number | undefined;
 }
 
 const askedOf = async (budget: ResourceBudget, workload: RoomWorkload, params: URLSearchParams, peaks: CommandPeaks | undefined): Promise<Asked> => {
@@ -145,7 +149,17 @@ const askedOf = async (budget: ResourceBudget, workload: RoomWorkload, params: U
     const runsAs = seen ?? pid;
     // allow(silent-catch): parents that cannot be read exclude nothing from what the command waits on
     const under = runsAs === undefined || peaks?.ancestors === undefined ? [] : await peaks.ancestors(runsAs).catch(() => []);
-    return { size, priced, pid: runsAs, under, measure: seen === undefined || signature === undefined ? undefined : { ...signature, pid: seen } };
+    return { size, priced, pid: runsAs, under, measure: seen === undefined || signature === undefined ? undefined : { ...signature, pid: seen }, seen };
+};
+
+// The conversation whose turn a process serves, by the stamp it was started with (seams/workload-stamp.ts), read off
+// procfs's NUL-separated environ, which is fixed at exec; undefined for one nothing stamped, or gone.
+const turnOwnerOf = async (pid: number): Promise<string | undefined> => {
+    // allow(silent-catch): a process that cannot be read is no turn's; its wait is only logged
+    const environ = await readFile(`/proc/${pid}/environ`, "latin1").catch(() => "");
+    const stamp = `${WORKLOAD_ENV}=`;
+    const owner = environ.split("\0").find((entry) => entry.startsWith(stamp))?.slice(stamp.length);
+    return owner === "" ? undefined : owner;
 };
 
 // How a held command's wait ended short, and what it does now: decided where the hold ended (`startsShort`).
@@ -233,6 +247,11 @@ const admitAsked = async (
         // allow(silent-catch): a run that cannot be watched is not measured; the command starts as answered
         await peaks?.watch(asked.measure.pid, asked.measure.key, asked.measure.command).catch(() => undefined);
     }
+    // The turn it held is told, for where that turn's time went (seams/turn-time/turn-waits.ts).
+    const owner = admission.waitedMs > 0 && asked.seen !== undefined ? await turnOwnerOf(asked.seen) : undefined;
+    if (owner !== undefined) {
+        noteTurnWait(owner, "memory", admission.waitedMs);
+    }
     const snapshot = await budget.snapshot();
     perf?.record("room.admit", admission.waitedMs, {
         class: workload,
@@ -243,6 +262,7 @@ const admitAsked = async (
         running: short?.ending.running,
         waitedFor,
         label: params.get("label") ?? undefined,
+        conversation: owner,
         freeBytes: snapshot.freeBytes,
         reservedBytes: snapshot.reservedBytes,
         pricedBytes: asked.priced?.bytes,

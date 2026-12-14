@@ -289,10 +289,16 @@ export interface FleetDigest {
     readonly lastNoticeAt?: number;
     readonly lastNoticeSentAt?: number;
     readonly sinceLastNotice?: number;
+    // Where the last long turn's time went (its `timeSpent` row, time/turn-time.ts), kept apart from the notice that
+    // says how it ended.
+    readonly lastTime?: string;
 }
 
+// The row a long turn ends on to say where its time went: never "how it ended", which the notices before it say.
+const timeRow = (row: TranscriptRow): boolean => row.noticeCode?.code === "timeSpent";
+
 const noticeAge = (messages: readonly TranscriptRow[]): Pick<FleetDigest, "lastNoticeAt" | "lastNoticeSentAt" | "sinceLastNotice"> => {
-    const at = messages.findLastIndex((row) => row.role === "notice" && collapse(row.text) !== "");
+    const at = messages.findLastIndex((row) => row.role === "notice" && !timeRow(row) && collapse(row.text) !== "");
     if (at === -1) {
         return {};
     }
@@ -301,12 +307,16 @@ const noticeAge = (messages: readonly TranscriptRow[]): Pick<FleetDigest, "lastN
 };
 
 const digestOf = (messages: readonly TranscriptRow[]): FleetDigest => {
-    const spoken = (role: TranscriptRow["role"]): string[] =>
-        messages.filter((row) => row.role === role).flatMap((row) => (oneLine(row.text) === "" ? [] : [oneLine(row.text, DIGEST_CHARS)]));
+    const spoken = (role: TranscriptRow["role"], keep: (row: TranscriptRow) => boolean = () => true): string[] =>
+        messages.filter((row) => row.role === role && keep(row)).flatMap((row) => (oneLine(row.text) === "" ? [] : [oneLine(row.text, DIGEST_CHARS)]));
     return {
         messages: messages.length,
         asked: spoken("user").slice(0, DIGEST_PROMPTS),
-        ...present({ lastSaid: spoken("assistant").at(-1), lastNotice: spoken("notice").at(-1) }),
+        ...present({
+            lastSaid: spoken("assistant").at(-1),
+            lastNotice: spoken("notice", (row) => !timeRow(row)).at(-1),
+            lastTime: spoken("notice", timeRow).at(-1),
+        }),
         ...noticeAge(messages),
     };
 };

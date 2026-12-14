@@ -5,6 +5,7 @@ import type { AgentEvent } from "@intentic/sandbox-contract/events/agent-events"
 import { CapabilityUseSchema } from "@intentic/sandbox-contract/schemas/providers/usage";
 import type { AgentRequest } from "../../providers/agent-request.js";
 import { createTurnFrames } from "../frames/frame-reducers.js";
+import { createTurnClock } from "@intentic/sandbox-contract/time/turn-clock";
 import type { RoutedTurn } from "../../../seams/turn-starter.js";
 import type { HeldTurn } from "../turn/holds/held-turn.js";
 import { costOf, settleTurn, type TurnEnd } from "./turn-settlement.js";
@@ -142,6 +143,8 @@ describe("a finished turn", () => {
             turnIndex: 3,
             mapArm: true,
             autoPicked: true,
+            // Its frames came before its runtime's clock started, so the whole of its nine seconds reads as the model's.
+            time: { wallMs: 9_000, parts: { model: 9_000 } },
         });
     });
 
@@ -169,7 +172,44 @@ describe("a finished turn", () => {
             turnIndex: 3,
             mapArm: true,
             autoPicked: undefined,
+            time: { wallMs: 2_500, parts: { model: 2_500 } },
         });
+    });
+
+    test("splits its wall time by what held it, and says so at the foot of a long one", () => {
+        const end = ended([], {
+            preparedAt: STARTED - 5_000,
+            waits: { memory: 20_000, callHooks: 1_000, turnHooks: 4_000 },
+        });
+        const build = { kind: "tool_call", id: "b", name: "Bash", category: "execute", status: "in_progress", target: "cargo build" } as const;
+        // The clock reads the moment each frame is folded, so each frame is folded at its own instant.
+        let instant = STARTED;
+        const frames = createTurnFrames(WORKSPACE_ROOT, undefined);
+        const clock = createTurnClock(() => instant);
+        const at = (ms: number, event: AgentEvent): void => {
+            instant = STARTED + ms;
+            frames.note(event);
+            clock.note(event);
+        };
+        at(10_000, { kind: "delta", text: "building" });
+        at(10_000, build);
+        at(70_000, { kind: "tool_call_update", id: "b", status: "completed" });
+        const plan = settleTurn({ ...end, frames: { ...frames, clock } }, STARTED + 90_000);
+        expect(plan.usage.time).toStrictEqual({
+            wallMs: 95_000,
+            parts: { model: 26_000, commands: 39_000, memory: 20_000, sandbox: 10_000 },
+            slowest: [{ name: "Bash", target: "cargo build", ms: 60_000 }],
+        });
+        expect(plan.timeNotice).toStrictEqual({
+            conversationId: "c-1",
+            row: {
+                role: "notice",
+                text: "Took 2m: commands 41%, model 27%, waiting for memory 21%, sandbox 11%",
+                noticeCode: { code: "timeSpent", params: { model: 26_000, commands: 39_000, memory: 20_000, sandbox: 10_000, wallMs: 95_000 } },
+            },
+        });
+        // A short turn says nothing in its transcript; its ledger row still splits it.
+        expect(settleTurn(ended([{ kind: "delta", text: "done" }]), STARTED + 30_000).timeNotice).toBeUndefined();
     });
 
     test("names the job it ran, any job's id winning over the closed list, and the extension it was spent for", () => {

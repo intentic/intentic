@@ -3980,7 +3980,22 @@
                 "cold": "Von {from} zu {to} gewechselt: mehr Spielraum, und der Cache war abgelaufen."
             },
             "workspaceRepaired": "Die Workspace-Kopie dieser Unterhaltung startete nicht und wurde neu aufgebaut.",
-            "workspaceRepairedLayers": "Workspace-Kopie neu aufgebaut; {count} Abhängigkeitsschicht beiseitegelegt, bei Bedarf neu installieren. | Workspace-Kopie neu aufgebaut; {count} Abhängigkeitsschichten beiseitegelegt, bei Bedarf neu installieren."
+            "workspaceRepairedLayers": "Workspace-Kopie neu aufgebaut; {count} Abhängigkeitsschicht beiseitegelegt, bei Bedarf neu installieren. | Workspace-Kopie neu aufgebaut; {count} Abhängigkeitsschichten beiseitegelegt, bei Bedarf neu installieren.",
+            "timeSpent": {
+                "took": "Dauerte {elapsed}",
+                "tookSplit": "Dauerte {elapsed}: {parts}",
+                "share": "{part} {share} %",
+                "parts": {
+                    "model": "Modell",
+                    "provider": "Wiederholungen beim Anbieter",
+                    "commands": "Befehle",
+                    "memory": "Warten auf Speicher",
+                    "delegated": "Warten auf Subagenten",
+                    "person": "Warten auf dich",
+                    "tools": "Werkzeuge",
+                    "sandbox": "Sandbox"
+                }
+            }
         },
         "failure": {
             "trialSpent": "Unser kostenloses Kontingent ist aufgebraucht. Verbinde dein eigenes Abo, um weiterzumachen.",
@@ -5773,6 +5788,43 @@
                 }
             },
             "ranAs": "Lief als {profile}"
+        },
+        "noticeTimeSplit": {
+            "other": "Sonstiges",
+            "parts": {
+                "model": {
+                    "name": "Modell",
+                    "meaning": "denken und schreiben, kein Werkzeug läuft"
+                },
+                "provider": {
+                    "name": "Wiederholungen beim Anbieter",
+                    "meaning": "Überlastung und Ratenlimits aussitzen"
+                },
+                "commands": {
+                    "name": "Befehle",
+                    "meaning": "Builds, Tests und Skripte"
+                },
+                "memory": {
+                    "name": "Wegen Speicher angehalten",
+                    "meaning": "schwere Befehle warten auf Speicher"
+                },
+                "delegated": {
+                    "name": "Subagenten",
+                    "meaning": "Warten auf Subagenten und Hintergrundjobs"
+                },
+                "person": {
+                    "name": "Warten auf dich",
+                    "meaning": "eine Frage, ein Plan oder eine Übergabe"
+                },
+                "tools": {
+                    "name": "Werkzeuge",
+                    "meaning": "Dateien, Suche, Browser, Computer"
+                },
+                "sandbox": {
+                    "name": "Sandbox",
+                    "meaning": "Zugvorbereitung und Hooks um Aufrufe"
+                }
+            }
         },
         "noticeStrip": {
             "details": "Details"

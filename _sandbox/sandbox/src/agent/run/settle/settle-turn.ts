@@ -5,6 +5,7 @@ import { readSettledUsage } from "../frames/settled-usage.js";
 import type { TurnActivity } from "../frames/frame-effects.js";
 import type { ReachFrames } from "../../verification/agent-reach.js";
 import type { SettlementPlan } from "./turn-settlement.js";
+import { liveRunOf } from "../../../conversations/actor/conversation-holdings.js";
 
 // Carries a settlement plan out in the order a turn's exit always has: the resume records first, then the rows and
 // re-reads, each fire-and-forget with its own named failure line. Nothing here runs a check or sends the turn back to
@@ -40,6 +41,10 @@ export const performSettlement = (
         turn.reach?.(plan.reach);
     }
     turn.record(plan.completion);
+    // Before the run ends, so the row lands in the transcript the receipt is drawn from.
+    if (plan.timeNotice !== undefined) {
+        liveRunOf(deps.conversations, plan.timeNotice.conversationId)?.note(plan.timeNotice.row);
+    }
     if (plan.headroomRefresh !== undefined) {
         void deps.headroom.refresh(plan.headroomRefresh);
     }

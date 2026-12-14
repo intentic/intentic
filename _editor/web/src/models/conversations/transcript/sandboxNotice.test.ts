@@ -7,9 +7,10 @@ import type { TranscriptRow } from "@intentic/sandbox-contract/events/transcript
 import { watchWakePrompt } from "@intentic/sandbox-contract/events/watch-wake";
 import { contextTrimNotice, contextTrimWords } from "@intentic/sandbox-contract/schemas/context-trim";
 import { foldTurn, userRow } from "@intentic/sandbox-contract/transcript-fold";
+import { type TurnTime, turnTimeSentence } from "@intentic/sandbox-contract/time/turn-time";
 import { accountMovedRow } from "@intentic/sandbox-contract/text/notice-rows";
 import { setLocale } from "@intentic/ui/i18n";
-import { harnessSubject, noticeFailure, noticeLine, refusalWords } from "./sandboxNotice";
+import { harnessSubject, noticeFailure, noticeLine, refusalWords, timeSpentWords } from "./sandboxNotice";
 
 // The sandbox writes its notices in English with a code beside them; the chat says them in the reader's language and
 // words. The rows here come from the sandbox's own fold and prompt readers, never typed by hand, so a sentence the
@@ -115,6 +116,14 @@ const HARNESS_LINES = {
     standard: `Ran as Standard: shorter instructions. No tool search: every tool is offered up front. Workspace rules kept.`,
 } as const;
 
+// Where a long turn's time went, as the daemon's turn-settlement.ts writes it at the turn's end.
+const timeSpentRow = (time: Pick<TurnTime, `wallMs` | `parts`>): TranscriptRow => ({
+    role: `notice`,
+    text: turnTimeSentence(time),
+    noticeCode: noticeCode({ code: `timeSpent`, params: { ...time.parts, wallMs: time.wallMs } }),
+});
+const LONG_TURN = { wallMs: 1_440_000, parts: { model: 1_040_000, delegated: 245_000, commands: 115_000, memory: 30_000, sandbox: 10_000 } };
+
 // What the daemon writes outside the fold, each as it writes it.
 const DAEMON: readonly TranscriptRow[] = [
     { role: `notice`, text: `Question dismissed.`, noticeCode: noticeCode({ code: `questionDismissed` }) },
@@ -139,6 +148,10 @@ const DAEMON: readonly TranscriptRow[] = [
     accountMovedRow({ why: `refused`, from: `Work`, to: `radarsu@gmail.com`, said: `Your organization has disabled Claude Code.` }),
     accountMovedRow({ why: `reach`, from: `Owner's`, to: `Team` }),
     accountMovedRow({ why: `cold`, from: `Work`, to: `Home` }),
+    timeSpentRow(LONG_TURN),
+    // A turn of an hour and more, every part under a twentieth but one, and one where nothing was measured apart.
+    timeSpentRow({ wallMs: 3_900_000, parts: { model: 3_800_000, provider: 60_000, person: 40_000 } }),
+    timeSpentRow({ wallMs: 75_000, parts: {} }),
 ];
 
 // A re-run's row for every reason that has one, read off the prompt the re-run was sent with.
@@ -398,6 +411,19 @@ describe(`a sandbox notice, as the chat says it`, () => {
         // Every other notice is not a failure at all.
         expect(noticeFailure(DAEMON[0]!)).toBeUndefined();
         expect(noticeFailure(UNSPOKEN[0]!)).toBeUndefined();
+    });
+
+    // Where a long turn's time went: its length, then each part of a twentieth or more, largest first, in the reader's words.
+    it(`says where a long turn's time went in Polish and German, the parts by name and share`, async () => {
+        const row = DAEMON.find((each) => each.noticeCode?.code === `timeSpent`)!;
+        expect(row.text).toBe(`Took 24m: model 72%, waiting on subagents 17%, commands 8%`);
+        await setLocale(`pl`);
+        expect(noticeLine(row, `developer`)).toBe(`Trwało 24m: model 72%, czekanie na podagentów 17%, polecenia 8%`);
+        await setLocale(`de`);
+        expect(noticeLine(row, `developer`)).toBe(`Dauerte 24m: Modell 72 %, Warten auf Subagenten 17 %, Befehle 8 %`);
+        // The receipt says the same sentence for a turn's runs added up.
+        expect(timeSpentWords({ wallMs: 120_000, parts: { commands: 90_000, memory: 30_000 } })).toBe(`Dauerte 2m: Befehle 75 %, Warten auf Speicher 25 %`);
+        await setLocale(`en`);
     });
 
     // A sandbox older than this app sends no code, and a newer one may send one this build has never heard of.

@@ -1,5 +1,6 @@
 import { z } from "zod";
 import { HarnessProfileSchema } from "../models/harness/harness-profile.js";
+import { TurnTimePartsSchema } from "../time/turn-time.js";
 
 // When the daemon rebased a conversation's branch onto the main line: as its turn opened (`turn-open`), after the person
 // answered a card it waited on (`answer`), or mid-turn between two of the agent's tool calls (`between-tools`), which the
@@ -125,6 +126,9 @@ export const SandboxNoticeSchema = z.discriminatedUnion("code", [
     // A Continue somebody scheduled, gone out by itself when its time came (the daemon's continuation.ts): `waited` how
     // long ago it was scheduled, already worded ("41h 3m"). The turn's own rows follow, whatever became of it.
     z.object({ code: z.literal("scheduledContinue"), params: z.object({ waited: z.string() }) }),
+    // Where a long turn's wall time went (time/turn-time.ts), said at its end: `wallMs` and each part that took any, in
+    // milliseconds.
+    z.object({ code: z.literal("timeSpent"), params: TurnTimePartsSchema.extend({ wallMs: count }) }),
     // How a turn a spent allowance held continued the conversation (schemas/providers/handoff.ts): `tokens` the context
     // it started from and `from` the one carrying the session whole would have re-read (both worded, "118k"); `cleared`
     // older tool outputs a trimmed copy stubbed; `model` the one that wrote a summary. `fellBack` names the hand-off that

@@ -47,7 +47,9 @@ LOOK UP — reach for these instead of searching /history by hand
   agents show <handle>                 ONE conversation, whole: what it was asked, where it got to, how it
                                        ended, its branch and worktree, its per-repo delta and whether that
                                        landed, the files it has in flight and who else is changing them, a
-                                       drift from the line it lands on, and where its record is. The HANDLE
+                                       drift from the line it lands on, where its last long turn's time
+                                       went (the model, commands, memory waits, subagents, a person, the
+                                       sandbox itself), and where its record is. The HANDLE
                                        is anything that names it — the id (\`fair-sage-ey2r\`), the branch
                                        (\`agent/fair-sage-ey2r\`), an id prefix, words from its title, its
                                        runtime session id or the first 8 hex of it, a terminal named for it
@@ -786,6 +788,9 @@ const writeRecall = (agent, answeredBy) => {
     }
     if (agent.digest.lastSaid !== undefined) {
         process.stdout.write(`last said:\n  ${agent.digest.lastSaid}\n`);
+    }
+    if (agent.digest.lastTime !== undefined) {
+        process.stdout.write(`time, last long turn:\n  ${agent.digest.lastTime}\n`);
     }
     if (agent.digest.lastNotice !== undefined) {
         // Dated by its own clock and by the turn it came in, so a refusal from five turns ago does not read as the

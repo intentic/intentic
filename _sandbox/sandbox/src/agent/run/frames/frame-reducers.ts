@@ -4,6 +4,7 @@ import { createFrameLedger, type FrameLedger, type ShellEdits } from "../../veri
 import { createReachFrameLedger, type ReachFrameLedger } from "../../verification/agent-reach.js";
 import { createViewFrameLedger, type ViewFrameLedger } from "../../verification/agent-viewing.js";
 import { createTurnMetrics, type TurnMetrics } from "@intentic/agent-context/turn-metrics";
+import { createTurnClock, type TurnClock } from "@intentic/sandbox-contract/time/turn-clock";
 import type { HeldReason, HeldTurn } from "../turn/holds/held-turn.js";
 import { sumUsage, type UsageFrame } from "../turn/turn-usage.js";
 import { type CommandRunsFold, createCommandRuns } from "./command-runs.js";
@@ -169,6 +170,8 @@ export interface TurnFrames {
     readonly reach: ReachFrameLedger;
     // What the turn did before its first edit.
     readonly metrics: TurnMetrics;
+    // When each of its own calls ran, for where its time went (the contract's time/turn-clock.ts).
+    readonly clock: TurnClock;
     // Which of its commands failed, and what ran clean (command-runs.ts).
     readonly commands: CommandRunsFold;
     // Which skills it loaded, for the Skills list's count (store/skills/skill-uses.ts).
@@ -191,6 +194,7 @@ export const createTurnFrames = (root: string, resumed: string | undefined, open
     const viewing = createViewFrameLedger();
     const reach = createReachFrameLedger(root);
     const metrics = createTurnMetrics(root);
+    const clock = createTurnClock();
     const commands = createCommandRuns();
     const skills = createSkillLoads();
     // The call ledger is runtime-neutral (it also scores Claude Code transcripts for the plugin); this is its fold over
@@ -221,6 +225,7 @@ export const createTurnFrames = (root: string, resumed: string | undefined, open
         viewing,
         reach,
         callMetrics,
+        clock,
         commands,
         skills,
     ];
@@ -257,6 +262,7 @@ export const createTurnFrames = (root: string, resumed: string | undefined, open
         viewing,
         reach,
         metrics,
+        clock,
         commands,
         skills,
     };
