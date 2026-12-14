@@ -37,7 +37,7 @@ import { receiveTaskHandoff } from "../features/chat/drafts/localTaskHandoff";
 import { noteFound } from "../lib/foundOnComputer";
 import { homeViewGuard } from "../lib/routes/homeDetour";
 import { setPageTitle } from "../shell/browser-tab/tabTitle";
-import { coldStartAtRoot, installedApp, lastRoute, rememberRoute } from "./recentRoute";
+import { coldStartAtRoot, lastRoute, rememberRoute, resumesLastPage } from "./recentRoute";
 import { afterPaint } from "../lib/afterPaint";
 import { installNavigation } from "../workbench/navigation/navigation";
 import { HOME_PATH, rootLanding, sandboxLanding } from "../lib/routes/firstScreens";
@@ -304,9 +304,9 @@ router.beforeEach((_to, from) => {
     return from === START_LOCATION || !(mobile.value || coarse.value) ? true : afterPaint().then(() => true);
 });
 
-// The installed app's cold start at "/" goes back to the page it was on, if that was recent (recentRoute.ts). Only the
+// The installed app's or the desktop app's cold start at "/" goes back to the page it was on (recentRoute.ts). Only the
 // first navigation: "/" chosen inside a running app means home.
-router.beforeEach((to, from) => (coldStartAtRoot(to, from === START_LOCATION) && installedApp() ? (lastRoute(Date.now()) ?? true) : true));
+router.beforeEach((to, from) => (coldStartAtRoot(to, from === START_LOCATION) && resumesLastPage() ? (lastRoute(Date.now()) ?? true) : true));
 // Removal receipts and links from before the account page still name the Devices board's old foot (`/devices#deleted`),
 // which needs an active sandbox; they reach recovery from anywhere.
 router.beforeEach((to) => (linkOf(to.path)?.page === `devices` && to.hash === `#deleted` ? here(page.deletedSandboxes(), to) : true));
@@ -322,7 +322,7 @@ installRouteSandbox(router);
 // the browser moves to another, a page outside the shell follows it (lib/accounts/accountBoundary.ts).
 router.afterEach((to) => noteShellRoute(to.matched[0]?.path === topPath(`root`)));
 router.afterEach((to, _from, failure) => {
-    if (failure === undefined && to.path !== topPath(`root`) && to.matched.some((match) => match.path === topPath(`root`)) && installedApp()) {
+    if (failure === undefined && to.path !== topPath(`root`) && to.matched.some((match) => match.path === topPath(`root`)) && resumesLastPage()) {
         rememberRoute(to.fullPath, Date.now());
     }
 });
