@@ -10,6 +10,8 @@ use crate::util::{bail, Fail, Result};
 
 /* The docker CLI as a subprocess — deliberately NOT a docker API crate. */
 
+mod credentials;
+
 /// When this account runs on our WSL engine, every `docker` child gets these — not the process environment
 /// (`set_var` would race prepare's download threads). Filled by `engine::adopt()` at startup and after install.
 #[derive(Clone, Debug, PartialEq, Eq)]
@@ -579,7 +581,16 @@ pub enum Shown {
 
 /// Live output to the terminal and the log; `ok` is false on a non-zero exit, and the caller decides what that ends.
 pub fn stream(args: &[&str], stdin: Option<&[u8]>, shown: Shown, log: &Log) -> Result<Streamed> {
-    let mut command = docker(args);
+    stream_command(docker(args), stdin, shown, log)
+}
+
+/// [`stream`] for a `docker` command already made, for a caller that sets more of its environment.
+fn stream_command(
+    mut command: Command,
+    stdin: Option<&[u8]>,
+    shown: Shown,
+    log: &Log,
+) -> Result<Streamed> {
     command
         // Every image's `RUN --mount=type=cache` fails the legacy builder, which a host's `DOCKER_BUILDKIT=0` would pick.
         .env("DOCKER_BUILDKIT", "1")
@@ -1246,7 +1257,7 @@ impl From<Fail> for PullStop {
 /// not there is said at once, before the first attempt as after any: a setup's own check of it can be minutes old by
 /// the time its pull starts (a download ahead of it ran in between), and three pulls at a dead engine only delay the
 /// one thing a person can do about it.
-pub fn pull(image: &str, log: &Log) -> std::result::Result<(), PullStop> {
+pub fn pull(image: &str, log: &Log) -> std::result::Result<Pulled, PullStop> {
     log.section(&format!("docker pull {image}"));
     if let Engine::Down(said) = engine(ENGINE_PROBE) {
         if let Some(stop) = engine_gone(&said) {
@@ -1297,6 +1308,27 @@ fn too_old_to_unpack(image: &str, server: &str) -> Option<PullStop> {
     })
 }
 
+/// How a pull that lets the flow go on ended.
+#[derive(Debug)]
+#[must_use = "a pull that fell back on the local copy never asked the registry what its tag names now"]
+pub enum Pulled {
+    /// The registry answered: the tag here names what it names there.
+    Fresh,
+    /// The registry could not be asked, and the copy this machine already holds stands in for it: fine to start a
+    /// sandbox on, never evidence that nothing newer exists. Carries why the pull stopped.
+    LocalCopy(PullStop),
+}
+
+impl Pulled {
+    /// Why the registry was not asked, when it was not.
+    pub fn unasked(&self) -> Option<&PullStop> {
+        match self {
+            Pulled::Fresh => None,
+            Pulled::LocalCopy(stop) => Some(stop),
+        }
+    }
+}
+
 /// The attempts [`pull`] makes, over the four things it does to the machine (pull once, look for a local copy, wait,
 /// log out of ghcr.io), so a test can count them.
 fn pull_retrying(
@@ -1305,7 +1337,7 @@ fn pull_retrying(
     exists: &dyn Fn() -> bool,
     wait: &mut dyn FnMut(u64),
     logout: &mut dyn FnMut(),
-) -> std::result::Result<(), PullStop> {
+) -> std::result::Result<Pulled, PullStop> {
     let mut cleared_login = false;
     let mut attempt = 0;
     // allow(product-polling): retry backoff after a download the network broke, PULL_ATTEMPTS at most.
@@ -1313,13 +1345,18 @@ fn pull_retrying(
         attempt += 1;
         let pulled = once()?;
         if pulled.ok {
-            return Ok(());
+            return Ok(Pulled::Fresh);
         }
         let refusal = pull_refusal(&pulled.said);
         // No local copy to fall back on is asked of an engine that is not there: it cannot answer either.
         if refusal != PullRefusal::EngineGone && exists() {
             crate::ui::warn("pull failed but the image exists locally — using the local copy.");
-            return Ok(());
+            return Ok(Pulled::LocalCopy(pull_stop(
+                image,
+                refusal,
+                &pulled.said,
+                crate::engine::stamp(),
+            )));
         }
         match refusal {
             PullRefusal::Refused if !cleared_login => {
@@ -1521,7 +1558,26 @@ fn pull_once(image: &str, log: &Log) -> Result<Streamed> {
             watch: observe_pull,
         }
     };
-    stream(&["pull", image], None, shown, log)
+    let mut command = docker(&["pull", image]);
+    // The PATH the child runs with: our engine's own CLI folder may come first (apply_engine_env).
+    let path = command
+        .get_envs()
+        .find(|(name, _)| *name == "PATH")
+        .and_then(|(_, value)| value.map(OsString::from))
+        .or_else(|| std::env::var_os("PATH"))
+        .unwrap_or_default();
+    if let Some(copy) = credentials::for_pull(&path) {
+        let said = format!(
+            "docker's config names a credential helper it cannot run here ({}), so this pull reads a copy without it ({}): the image is public and needs no login.",
+            copy.dropped.join(", "),
+            copy.dir.display()
+        );
+        log.write(format!("{said}\n").as_bytes());
+        static SAID: std::sync::Once = std::sync::Once::new();
+        SAID.call_once(|| crate::ui::note(&said));
+        command.env("DOCKER_CONFIG", &copy.dir);
+    }
+    stream_command(command, None, shown, log)
 }
 
 /// One line of a pull, to whoever is counting one: a prepare being announced, a pull ahead of the first setup.
@@ -2038,7 +2094,7 @@ mod tests {
         local_copy_asked: usize,
         waits: Vec<u64>,
         logouts: usize,
-        ended: Result<(), super::PullStop>,
+        ended: Result<super::Pulled, super::PullStop>,
     }
 
     fn scripted(said: &[&str]) -> Scripted {
@@ -2123,6 +2179,31 @@ mod tests {
         );
         assert_eq!(attempts, 1);
         assert!(ended.is_ok());
+    }
+
+    #[test]
+    fn a_local_copy_standing_in_for_a_pull_says_the_registry_was_never_asked() {
+        // rog, 2026-12-13: the copy stood in for every update's pull, and each one called the sandbox current.
+        let ended = pull_retrying(
+            IMAGE,
+            &mut || {
+                Ok(Streamed {
+                    ok: false,
+                    said: "error getting credentials - err: exec: \"docker-credential-desktop.exe\": executable file not found in $PATH, out: ``".to_string(),
+                })
+            },
+            &|| true,
+            &mut |_| panic!("no wait"),
+            &mut || panic!("no logout: the registry was never reached"),
+        );
+        let stop = ended
+            .expect("the copy here stands in")
+            .unasked()
+            .cloned()
+            .expect("and the pull says it never asked the registry");
+        assert!(stop
+            .problem()
+            .contains("could not read its own saved credentials"));
     }
 
     #[test]

@@ -466,7 +466,7 @@ fn recreate(
             }
             /* A DOWNLOAD IS ONLY AS CURRENT AS ITS CHANNEL: a release pulled back after this was prepared must not be applied from the cache. One manifest round trip; offline, the download stands. */
             if prepared && reach == Reach::Applied {
-                if let (Ok(()), Some(now)) = (
+                if let (Ok(docker::Pulled::Fresh), Some(now)) = (
                     docker::pull(&registry_image, &log),
                     docker::image_id(&registry_image),
                 ) {
@@ -488,7 +488,7 @@ fn recreate(
                 // `docker run` reuses a cached tag without re-pulling. A no-op is reported honestly, not
                 // recreated into the same image and claimed as success.
                 ui::note(&format!("pulling {registry_image}…"));
-                let _ = docker::pull(&registry_image, &log);
+                let pull = docker::pull(&registry_image, &log);
                 let pulled = docker::image_id(&registry_image);
                 if pulled.is_none() {
                     bail!(
@@ -514,6 +514,30 @@ fn recreate(
                     }
                     _ => false,
                 };
+                /* A PULL THAT NEVER REACHED THE REGISTRY SAYS NOTHING ABOUT WHAT IS NEWER: the copy here is the one the sandbox already runs, so "already current" would be a guess, and a wrong one every time a release did ship (2026-12-13: a credential helper missing in WSL failed every pull since October, and each update reported "no newer image"). */
+                let unasked = match &pull {
+                    Ok(pulled) => pulled.unasked().cloned(),
+                    Err(stop) => Some(stop.clone()),
+                };
+                if let (true, Some(stop)) = (already_current, unasked) {
+                    let headline = format!("could not ask the registry whether a newer {registry_image} exists, so the sandbox is untouched.");
+                    if auto {
+                        // The background tick tries again on its own; it must not drop a staged update or claim the sandbox is current.
+                        ui::note(&format!("{headline} {}", stop.problem()));
+                        return Ok(None);
+                    }
+                    bail!(
+                        "{}",
+                        ui::explain(
+                            &headline,
+                            Some(&stop.problem()),
+                            Some(&match stop.remedy() {
+                                "" => format!("read the log: {}", log.path.display()),
+                                remedy => format!("{remedy} The log: {}", log.path.display()),
+                            }),
+                        )
+                    );
+                }
                 if already_current {
                     /* Nothing is waiting for this sandbox, whatever the record last said. */
                     clear_staged(&slug, &container, &saved);
@@ -2081,7 +2105,7 @@ pub(crate) fn build_overlay_laid_out(
     layout: layered::Layout,
 ) -> Result<()> {
     if pull {
-        docker::pull(base, log)?;
+        let _ = docker::pull(base, log)?;
     }
     if let Err(problem) = crate::engine::ensure_build_tools() {
         bail!(

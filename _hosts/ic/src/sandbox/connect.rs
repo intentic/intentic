@@ -1196,7 +1196,7 @@ fn fetch_image(image: &str, log: &Log) -> std::result::Result<(), docker::PullSt
         "pulling-image",
         &format!("pulling sandbox image {image} (first run can take a minute)…"),
     );
-    docker::pull(image, log)
+    docker::pull(image, log).map(|_| ())
 }
 
 /// What a desktop sync that did not finish leaves undone, said in the words of whoever set it up.

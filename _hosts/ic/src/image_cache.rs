@@ -878,11 +878,11 @@ fn pull_ahead(
         *slot = None;
     }
     match pulled {
-        Ok(()) if refreshed_nothing(held, crate::docker::image_id(image).as_deref()) => {
+        Ok(_) if refreshed_nothing(held, crate::docker::image_id(image).as_deref()) => {
             say("ready", 0, 0);
             Ok(())
         }
-        Ok(()) => {
+        Ok(_) => {
             say("ready", total, total);
             crate::ui::note(&format!(
                 "pulled {image} into Docker in {}s, ahead of the first setup",
