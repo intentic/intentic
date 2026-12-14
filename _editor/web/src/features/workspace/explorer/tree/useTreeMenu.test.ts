@@ -313,6 +313,7 @@ describe(`a surface without a sandbox's seams`, () => {
                 extract: undefined,
                 openTerminal: undefined,
                 download: undefined,
+                share: undefined,
                 ask: (path) => asked.push(path),
             }),
         );

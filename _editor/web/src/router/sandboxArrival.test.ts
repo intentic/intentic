@@ -2,7 +2,7 @@ import type { SandboxSummary } from "@intentic/api-contract";
 import { ref } from "vue";
 import { createMemoryHistory, createRouter, type RouteLocationNormalized } from "vue-router";
 import { sandboxSummary } from "../testing/sandboxSummary";
-import { arriveOnSandbox, type SandboxArrivalHost } from "./sandboxArrival";
+import { type ArrivalRail, arriveOnSandbox, type SandboxArrivalHost } from "./sandboxArrival";
 
 // The desktop app opens the workspace on one sandbox with `/?sandbox=<id>`. Against a real router in the shell's own
 // shape, whose home redirects by the active sandbox: a sandbox the account lists is selected, the id leaves the address
@@ -166,7 +166,9 @@ describe(`a link naming a sandbox, in a shell whose bare address is Home`, () =>
         const select = jest.fn((id: string) => {
             active.value = id;
         });
-        const landing = jest.fn((id: string) => ({ path: rows.find((row) => row.id === id)?.tier === `guest` ? `/chat` : `/agents` }));
+        const landing = jest.fn((id: string, _rail: ArrivalRail) => ({
+            path: rows.find((row) => row.id === id)?.tier === `guest` ? `/chat` : `/agents`,
+        }));
         const sandbox: SandboxArrivalHost = { list: async () => rows, select, landing };
         const router = createRouter({
             history: createMemoryHistory(),
@@ -217,7 +219,7 @@ describe(`a link naming a sandbox, in a shell whose bare address is Home`, () =>
     // asked for that rail, and the word leaves the address with the id.
     it(`asks for the landing with the rail the link names, and drops the word`, async () => {
         const { landing, router } = homeFirst([MINE, PROJECT]);
-        landing.mockImplementation((_id: string, rail?: string) => ({ path: rail === `unrolled` ? `/home` : `/agents` }));
+        landing.mockImplementation((_id, rail) => ({ path: rail === `unrolled` ? `/home` : `/agents` }));
 
         await router.push(`/?sandbox=project&rail=unrolled&focus=a1`);
 

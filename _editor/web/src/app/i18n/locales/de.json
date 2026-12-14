@@ -11732,7 +11732,7 @@
             },
             "workflowFix": {
                 "label": "Workflow-Korrekturen",
-                "blurb": "Der Agent, den „Mit Agent beheben“ bei fehlgeschlagenem Sync, Push, Commit, Lauf oder Build startet."
+                "blurb": "Der Agent, den „Mit Agent beheben“ bei fehlgeschlagenem Sync, Push, Commit, Lauf oder Build startet. Die Sandbox startet ihn auch automatisch, wenn sie ein Backup nicht übertragen kann."
             }
         },
         "roleBounds": {

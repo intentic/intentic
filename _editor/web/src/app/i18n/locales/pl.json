@@ -11009,7 +11009,7 @@
             },
             "workflowFix": {
                 "label": "Naprawy przepływu pracy",
-                "blurb": "Agent uruchamiany przez „Napraw z agentem” po nieudanej synchronizacji, pushu, commicie, uruchomieniu lub budowaniu."
+                "blurb": "Agent uruchamiany przez „Napraw z agentem” po nieudanej synchronizacji, pushu, commicie, uruchomieniu lub budowaniu. Sandbox uruchamia go też automatycznie, gdy nie może wysłać kopii zapasowej."
             }
         },
         "roleBounds": {

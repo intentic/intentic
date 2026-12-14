@@ -239,4 +239,7 @@
 // 2.69.0 (2026-12-14) gives a view the host's Share dialog: `api.shareLinks.open({ source, title })` shares a file, folder
 // or conversation as a link that opens while the sandbox is off, and `open({ id })` changes who may open one already made.
 // The preview extension's Shared links list is its first caller. Additive. The recorded surface grows `api`.
-export const extensionApiVersion = "2.69.0";
+// 2.70.0 (2026-12-14) records the manifest wording for POST /agent, model pins that can name a provider account, and
+// the `secrets` reason for scratch files left out of backups. The manifest and the agent, automations, Git and roles
+// schema digests move.
+export const extensionApiVersion = "2.70.0";
