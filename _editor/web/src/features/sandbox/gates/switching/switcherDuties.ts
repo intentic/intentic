@@ -1,7 +1,7 @@
 import type { SandboxSummary } from "@intentic/api-contract";
 import { computed, type ComputedRef, onMounted, watch } from "vue";
 import { type Router, useRouter } from "vue-router";
-import { announceDesktopRoster, desktopApp, openThisComputer } from "../../../../app/environments/desktop";
+import { announceDesktopRoster, desktopApp } from "../../../../app/environments/desktop";
 import { localFace } from "../../../../app/environments/local";
 import { useAuth } from "../../../../client/auth/useAuth";
 import { rememberedAccount } from "../../../../client/directory/deviceDirectory";
@@ -10,6 +10,7 @@ import { hereIn, page } from "../../../../lib/routes/links";
 import { queryClient } from "../../../../lib/queryPersistence";
 import { dockedSandbox } from "../../../../models/home/dockedSandbox";
 import { masterRail } from "../../../../models/home/masterRail";
+import { goToThisComputer } from "../../../../models/home/thisComputerAway";
 import { arrangedSandboxes, sandboxOrder } from "../../../../models/home/sandboxOrder";
 import { restartWaiting } from "../../../../models/sandbox/live/sandboxRestart";
 import { GUEST_SECTION } from "../../../../models/sandbox/sandboxNav";
@@ -115,8 +116,8 @@ export function useSwitcherDuties(): SwitcherDuties {
     });
 
     // Alt+0 for this computer inside the app, Alt+1…9 for the sandboxes under it (useSwitchCommands.ts). This computer comes
-    // up with its rail as this one stands (desktop.ts `openThisComputer`).
-    useSwitchCommands(switchable, pick, inDesktopApp ? () => openThisComputer(masterRail.value ? `unrolled` : `folded`) : undefined);
+    // up with its rail as this one stands (desktop.ts `openThisComputer`), lit on this one meanwhile (thisComputerAway.ts).
+    useSwitchCommands(switchable, pick, inDesktopApp ? () => goToThisComputer(masterRail.value ? `unrolled` : `folded`) : undefined);
 
     return { placement };
 }

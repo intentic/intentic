@@ -4,7 +4,9 @@
      unrolled rail wears (features/home/HomeSandboxes.vue): This computer first, lit, being the place on screen, then the
      account's sandboxes in the order the workspace last told the app, then Add sandbox. A press on This computer folds the
      rail back onto it, as a press on the selected sandbox's tile does there; a press on a sandbox opens the workspace on
-     it through the app, as Alt+1…9 do, since this window reaches no sandbox's daemon. Its menu opens one or its settings.
+     it through the app, as Alt+1…9 do, since this window reaches no sandbox's daemon, its rail unrolled as this one is
+     (switcherPlace.ts `openFromFolder`): the sandbox lit among the others, nothing folded away. Its menu opens one or its
+     settings.
      The sections went into the bookmark at the rail's foot (LocalSectionPicker.vue).
      Until this window has had the account's own list, the tiles are the app's own record of what the workspace last
      listed (features/sandbox/gates/localRoster.ts, read before the window mounts; switcherPlace.ts `recordedUntilListed`):

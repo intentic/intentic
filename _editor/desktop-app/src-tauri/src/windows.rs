@@ -238,6 +238,12 @@ fn show_workspace_over(
         });
         return;
     }
+    // Told where to go before it is drawn, as This computer is (`show_home_at`), so the page starts on the sandbox pressed
+    // while still out of sight. _(Until 2026-12-14 it was drawn first and told after: for the frames between, the reader
+    // saw the workspace as they had left it, another sandbox lit, then its rail change under the pointer.)_
+    if let Some(path) = path {
+        tell_loaded_workspace(&face, &origin, path, &target);
+    }
     // A face whose page is still coming (a press before the first one's page was drawn, a page loaded out of sight) waits
     // for it as the one just added does; one drawn already is drawn at once.
     let replacing = frame_in_use(app) || replaced.is_some();
@@ -251,23 +257,25 @@ fn show_workspace_over(
     // The workspace coming back is the cheapest evidence this machine is awake and being used, which the six-hourly
     // timer cannot see through a night of sleep (update.rs).
     crate::update::nudge(app);
-    if let Some(path) = path {
-        // A page put up ahead of this open ([`warm_workspace`]) is at this very address already: told it again, it would
-        // route again and could flash what it has drawn. Anywhere else, the page is going elsewhere, and what it said it
-        // shows no longer holds.
-        if !WARM.lock().unwrap().must_tell(path) {
-            return;
-        }
-        // Told to the page already loaded, which routes there itself: a sandbox picked in a local window's switcher is
-        // a switch, not a reload of the whole workspace (`open_in_place`).
-        if let Err(error) = face.eval(open_in_place(&origin, path, &target)) {
-            eprintln!("the workspace could not be told where to go ({error}); loading {target}");
-            match target.parse() {
-                Ok(url) => {
-                    let _ = face.navigate(url);
-                }
-                Err(error) => eprintln!("workspace path is not a url: {target} ({error})"),
+}
+
+/// The workspace's page, already loaded, told to go to `path` (`target` in full).
+fn tell_loaded_workspace(face: &Webview, origin: &str, path: &str, target: &str) {
+    // A page put up ahead of this open ([`warm_workspace`]) is at this very address already: told it again, it would
+    // route again and could flash what it has drawn. Anywhere else, the page is going elsewhere, and what it said it
+    // shows no longer holds.
+    if !WARM.lock().unwrap().must_tell(path) {
+        return;
+    }
+    // Told to the page already loaded, which routes there itself: a sandbox picked in a local window's switcher is a
+    // switch, not a reload of the whole workspace (`open_in_place`).
+    if let Err(error) = face.eval(open_in_place(origin, path, target)) {
+        eprintln!("the workspace could not be told where to go ({error}); loading {target}");
+        match target.parse() {
+            Ok(url) => {
+                let _ = face.navigate(url);
             }
+            Err(error) => eprintln!("workspace path is not a url: {target} ({error})"),
         }
     }
 }

@@ -52,6 +52,7 @@ import { provideBuiltinViews } from "./workbench/views/registry";
 import { provideHubSources } from "./workbench/hub/useHubSearch";
 import { useHubSearchSources } from "./shell/hubSearchSources";
 import { openInPage, router } from "./router";
+import { whileAppOpens } from "./models/home/thisComputerAway";
 import { installStartHooks } from "./router/startHooks";
 import { routePatternOf } from "./router/routePattern";
 import { installNotificationTaps } from "./workbench/notifications/notificationTaps";
@@ -133,7 +134,7 @@ installComposingEnterGuard();
 // Ctrl+Enter (⌘+Enter) in any form's field submits it, a textarea's included, as Enter does in a one-line field (keys.ts).
 installModEnterSubmit();
 // Also the app's alone: a loaded workspace is taken to a sandbox picked in a local window without a reload.
-installDesktopOpener(openInPage);
+installDesktopOpener((path) => whileAppOpens(() => openInPage(path)));
 
 // Loads the SDK only after consent and the page's first idle moment (analytics.ts).
 void initAnalytics(

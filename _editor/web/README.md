@@ -522,7 +522,11 @@ flowchart LR
   that first run and finished in place, in a tile of Home's rail, in a browser and the desktop app alike. A link naming a sandbox (`/?sandbox=<id>`, the
   desktop app's, for a synced folder or a sandbox picked on a local window's rail) opens the shell inside it, on
   the screen it was last left on or its board (`sandboxEntry`), if the account lists it, and otherwise says that
-  sandbox is not on the account any more; the id leaves the address either way (`router/sandboxArrival.ts`). A desktop window on a local folder builds another table instead: `/` is
+  sandbox is not on the account any more; the id leaves the address either way (`router/sandboxArrival.ts`). Picked on
+  This computer's rail unrolled onto every sandbox, the link says so (`&rail=unrolled`) and the sandbox opens in Home's
+  frame instead, lit among the others, as a press on its tile there does. From the press on This computer until the
+  reader is back, the workspace's rail lights This computer's tile (`models/home/thisComputerAway.ts`), so the frames
+  the app shows before its open lands are the rail the reader pressed on. A desktop window on a local folder builds another table instead: `/` is
   `local/LocalShell.vue`, with `workspace/:path*` (the folder), one route per view the app adds (`device`) and
   `settings/:tab?`, the same Settings hub, open while there is an account. There it leaves out Notifications (a
   sandbox's), and Data hands deleting the account to the workspace, which knows every sandbox it must leave first. The

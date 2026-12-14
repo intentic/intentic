@@ -15,6 +15,11 @@ import type { LocationQueryRaw, RouteLocationNormalized, RouteLocationRaw } from
 // names the folder too, but only the first time this browser hears it, and only from a daemon that knows to say it;
 // the owner's first project opened on the `/work` around the folder, which read as "a sandbox in the parent of the
 // folder I was viewing" (2026-10-05). A folder name a project cannot have is ignored, as is a project with no sandbox.
+//
+// `&rail=unrolled` beside it is the rail the local window had at the press (switcherPlace.ts `openFromFolder`): a sandbox
+// picked on This computer's rail unrolled onto every sandbox lands with the workspace's rail unrolled too, that sandbox lit
+// among the others (`landing`), as a press on its tile in the workspace does. Until 2026-12-14 it landed inside the
+// sandbox, and the rail the reader had pressed on folded every other sandbox away into the cluster.
 
 export interface SandboxArrivalHost {
     readonly list: () => Promise<readonly SandboxSummary[]>;
@@ -31,10 +36,14 @@ export interface SandboxArrivalHost {
     /**
      * Where a link naming a sandbox and nothing more (`/?sandbox=<id>`) lands once that sandbox is selected: inside it,
      * since the bare address alone opens Home (lib/routes/firstScreens.ts), or on Intentic OS's screen its Space with
-     * nothing opened yet (features/home/osDesktop.ts). Absent, the bare address is replayed as it is.
+     * nothing opened yet (features/home/osDesktop.ts); in Home's frame when the link asks for the rail unrolled
+     * (`rail`). Absent, the bare address is replayed as it is.
      */
-    readonly landing?: (id: string) => ArrivalLanding;
+    readonly landing?: (id: string, rail: ArrivalRail) => ArrivalLanding;
 }
+
+/** The rail a link asks the workspace to arrive with: `unrolled` onto every sandbox, or none named. */
+export type ArrivalRail = `unrolled` | undefined;
 
 /** A landing's address, and what it adds to the link's own query (Intentic OS's `?desktop=1`). */
 export interface ArrivalLanding {
@@ -67,7 +76,8 @@ export const arriveOnSandbox = async (to: SandboxArrivalRoute, sandbox: SandboxA
         sandbox.missing?.();
     }
     const asked = to.redirectedFrom ?? to;
-    const { sandbox: _dropped, project: _scoped, ...query } = asked.query;
-    const landing = asked.path === `/` && found !== undefined && sandbox.landing !== undefined ? sandbox.landing(found.id) : { path: asked.path };
+    const { sandbox: _dropped, project: _scoped, rail: word, ...query } = asked.query;
+    const rail: ArrivalRail = word === `unrolled` ? `unrolled` : undefined;
+    const landing = asked.path === `/` && found !== undefined && sandbox.landing !== undefined ? sandbox.landing(found.id, rail) : { path: asked.path };
     return { path: landing.path, query: { ...query, ...landing.query }, hash: asked.hash };
 };

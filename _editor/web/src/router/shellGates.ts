@@ -11,9 +11,9 @@ import { platformHealth } from "../lib/platform/platformHealth";
 import { enterFromMemory } from "../features/sandbox/recovery/directMode";
 import { useSandbox } from "../client/sandbox/useSandbox";
 import { currentRoute, routeSegment, segmentOf, toHome, toTop } from "../lib/routes/links";
-import { routeChoosesSandbox, sameViewIn, sandboxEntryPath } from "../models/sandbox/sandboxScreen";
+import { homeEntryPath, routeChoosesSandbox, sameViewIn, sameViewPath, sandboxEntryPath } from "../models/sandbox/sandboxScreen";
 import { useNotifications } from "../workbench/notifications/notifications";
-import { arriveOnSandbox, type SandboxArrivalRoute } from "./sandboxArrival";
+import { type ArrivalRail, arriveOnSandbox, type SandboxArrivalRoute } from "./sandboxArrival";
 import { onOsScreen, osSpacePath } from "../features/home/osDesktop";
 import { memoryChoice, unavailable } from "./sessionGuard";
 import { readSetupRedirect } from "./setupGate";
@@ -95,7 +95,9 @@ const reportMissing = (): void =>
 // view" rather than reset it). From nowhere in a sandbox (the desktop, a Space with nothing opened yet) it opens nothing
 // in it yet: its Space, its rail over the wallpaper (features/home/osDesktop.ts). The route still on screen while this
 // guard runs is the one pressed from. One carrying more (a folder's `project`, a first task) is for the screen it
-// names, as anywhere else.
+// names, as anywhere else. One asking for the rail unrolled (a press on This computer's unrolled rail) lands in Home's
+// frame, where a press on that sandbox's tile on this rail goes (sandboxScreen.ts `sameViewPath`), so the rail keeps the
+// shape the reader pressed on.
 export const openNamedSandbox = (to: SandboxArrivalRoute): Promise<true | RouteLocationRaw> => {
     const { list, refresh, select } = useSandbox();
     const pressed = onOsScreen() && Object.keys((to.redirectedFrom ?? to).query).every((key) => key === `sandbox`);
@@ -105,7 +107,10 @@ export const openNamedSandbox = (to: SandboxArrivalRoute): Promise<true | RouteL
         const path = kept(id);
         return path === undefined ? osSpacePath(id) : { path };
     };
-    const landing = pressed ? pressedLanding : (id: string) => ({ path: sandboxEntryPath(id) });
+    const linkLanding = (id: string, rail: ArrivalRail) => ({
+        path: rail !== `unrolled` ? sandboxEntryPath(id) : from === undefined ? homeEntryPath(id) : sameViewPath(id, from),
+    });
+    const landing = pressed ? pressedLanding : linkLanding;
     return arriveOnSandbox(to, { list, refresh, select, missing: reportMissing, scope: openOnProject, landing });
 };
 

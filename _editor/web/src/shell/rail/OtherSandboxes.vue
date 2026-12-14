@@ -21,7 +21,7 @@ import Icon from "@intentic/ui/icon";
 import { useT } from "@intentic/ui/i18n";
 import { computed } from "vue";
 import { RouterLink, useRoute, useRouter } from "vue-router";
-import { desktopApp, openThisComputer } from "../../app/environments/desktop";
+import { desktopApp } from "../../app/environments/desktop";
 import TileMark from "../../components/TileMark.vue";
 import { rowPlacement } from "../../features/sandbox/overview/useSandboxPlacement";
 import { useSandbox } from "../../client/sandbox/useSandbox";
@@ -29,6 +29,7 @@ import { fadedPresence, presenceOf } from "../../client/sandbox/wake/sandboxPres
 import { recordedUntilListed, useFolderPlace } from "../../features/sandbox/gates/switcherPlace";
 import type { AttentionReading } from "../../models/home/homeFacts";
 import { localRailUnrolled } from "../../models/home/masterRail";
+import { goToThisComputer } from "../../models/home/thisComputerAway";
 import { type ClusterSlot, clusterOf, type MakingBox, type OtherBox } from "../../models/home/otherSandboxes";
 import { newSandbox, readNewSandbox, readySandboxes, seenReady } from "../../features/home/newSandbox/newSandbox";
 import { sandboxOrder } from "../../models/home/sandboxOrder";
@@ -231,7 +232,7 @@ const label = computed(() =>
             class="icon-rail-tile ui-row-select ui-row-select-horizontal flex shrink-0 items-center justify-center rounded-lg text-muted hover:text-content"
             :aria-label="t(`sandbox.sandboxSwitcher.thisComputer`)"
             v-tooltip.right="thisComputerTip"
-            @click="openThisComputer(`folded`)"
+            @click="goToThisComputer(`folded`)"
         >
             <Icon name="desktop" class="icon-rail-glyph" aria-hidden="true" />
         </button>

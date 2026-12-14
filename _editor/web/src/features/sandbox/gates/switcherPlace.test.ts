@@ -56,6 +56,7 @@ const host: LocalHost = {
 const { openWorkspacePath, recordedUntilListed, resetFolderPlace, useFolderPlace } = await import("./switcherPlace");
 const { useNotifications } = await import("../../../workbench/notifications/notifications");
 const { useRemovalDoor } = await import("./removal/useRemovalDoor");
+const { localRailUnrolled } = await import("../../../models/home/masterRail");
 
 const FACE = { daemonUrl: `http://127.0.0.1:47148`, token: `t`, id: `f1`, name: `Taxes`, path: `/home/ada/Taxes` };
 
@@ -192,6 +193,19 @@ describe(`in a local window`, () => {
         mounted.value.addSandbox();
         await nextTick();
         expect({ opened, stayed: mounted.path() }).toEqual({ opened: [`/?sandbox=sbx-work`, `/?add=sandbox`], stayed: `/` });
+        mounted.unmount();
+    });
+
+    // Picked on this window's rail unrolled onto every sandbox, the workspace comes up unrolled as well, the sandbox lit
+    // among the others (router/sandboxArrival.ts); folded, it opens inside the sandbox as before.
+    it(`asks for the workspace's rail unrolled while this window's is, and never for a sandbox's settings`, async () => {
+        const mounted = mount(() => useFolderPlace());
+        localRailUnrolled.value = true;
+        await mounted.value.openFromFolder(`sbx-work`);
+        await mounted.value.openSettingsFromFolder(`sbx-work`, `/sandbox`);
+        localRailUnrolled.value = false;
+        await mounted.value.openFromFolder(`sbx-work`);
+        expect(opened).toEqual([`/?sandbox=sbx-work&rail=unrolled`, `/sandbox?sandbox=sbx-work`, `/?sandbox=sbx-work`]);
         mounted.unmount();
     });
 

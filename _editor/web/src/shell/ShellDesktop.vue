@@ -53,6 +53,8 @@ import { type RailTile, useRailMemory } from "./rail/railMemory";
 import { type SectionTile, tileLabel, tileParts, useSectionTiles } from "./rail/sectionTiles";
 import { useRailSplit } from "./rail/railSplit";
 import { useRailMorph } from "./rail/railMorph";
+import { appOpening } from "../models/home/thisComputerAway";
+import { onScreen } from "../workbench/window/onScreen";
 import RailIcon from "./rail/RailIcon.vue";
 import RailMore from "./rail/RailMore.vue";
 import TileMark from "../components/TileMark.vue";
@@ -159,8 +161,10 @@ const railTileTip = (tile: SectionTile): TooltipValue => tileTip(tile, visitingN
 const railNav = ref<HTMLElement | null>(null);
 // ONE RAIL, FOLDED ONTO A SANDBOX OR UNROLLED ONTO ALL OF THEM (models/home/masterRail.ts). The `nav` stays and what it
 // holds changes; the change is played, each sandbox to its tile and each section into the bookmark, or back
-// (rail/railMorph.ts), so it reads as one rail rearranging rather than a second screen.
-useRailMorph(() => railNav.value, masterRail);
+// (rail/railMorph.ts), so it reads as one rail rearranging rather than a second screen. Not when the desktop app makes the
+// change (a sandbox picked on This computer's rail, models/home/thisComputerAway.ts) or makes it out of sight: the reader
+// pressed nothing on this rail, and the one they pressed on already had the shape this one takes.
+useRailMorph(() => railNav.value, masterRail, () => appOpening.value || !onScreen.value);
 
 // Only the permanent tiles and this reader's pins — the tiles that will still be there tomorrow.
 const keptOnRail = (tile: RailTile): boolean => railPolicy(tile.id) === `always` || pins.isPinned(tile.to);

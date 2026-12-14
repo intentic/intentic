@@ -201,7 +201,7 @@ describe(`a link naming a sandbox, in a shell whose bare address is Home`, () =>
 
         await router.push(`/?sandbox=shared`);
 
-        expect({ asked: landing.mock.calls, at: router.currentRoute.value.fullPath }).toEqual({ asked: [[`shared`]], at: `/chat` });
+        expect({ asked: landing.mock.calls, at: router.currentRoute.value.fullPath }).toEqual({ asked: [[`shared`, undefined]], at: `/chat` });
     });
 
     it(`adds what the landing asks of the address to the link's own query, as Intentic OS's Space does`, async () => {
@@ -211,6 +211,27 @@ describe(`a link naming a sandbox, in a shell whose bare address is Home`, () =>
         const landed = await arriveOnSandbox(router.resolve(`/?sandbox=project&focus=a1`), space);
 
         expect(landed).toEqual({ path: `/home`, query: { focus: `a1`, desktop: `1` }, hash: `` });
+    });
+
+    // A sandbox picked on This computer's rail while it is unrolled onto every sandbox (switcherPlace.ts): the landing is
+    // asked for that rail, and the word leaves the address with the id.
+    it(`asks for the landing with the rail the link names, and drops the word`, async () => {
+        const { landing, router } = homeFirst([MINE, PROJECT]);
+        landing.mockImplementation((_id: string, rail?: string) => ({ path: rail === `unrolled` ? `/home` : `/agents` }));
+
+        await router.push(`/?sandbox=project&rail=unrolled&focus=a1`);
+
+        expect({ asked: landing.mock.calls, at: router.currentRoute.value.fullPath }).toEqual({ asked: [[`project`, `unrolled`]], at: `/home?focus=a1` });
+    });
+
+    it(`reads no rail it does not know, and drops the word from any page the link names`, async () => {
+        const unknown = homeFirst([MINE, PROJECT]);
+        await unknown.router.push(`/?sandbox=project&rail=sideways`);
+        expect(unknown.landing.mock.calls).toEqual([[`project`, undefined]]);
+
+        const paged = homeFirst([MINE, PROJECT]);
+        await paged.router.push(`/workspace?sandbox=project&rail=unrolled`);
+        expect(paged.router.currentRoute.value.fullPath).toBe(`/workspace`);
     });
 
     it(`keeps any other page the link names`, async () => {

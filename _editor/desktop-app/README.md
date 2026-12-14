@@ -311,7 +311,7 @@ flowchart LR
   page's own session check stays the folder's placeholder, so a platform out of reach never holds the first paint.
 - **The workspace, opened somewhere.** A press that opens the workspace at a path (a sandbox on a local window's rail,
   deleting the account from a local window's Settings) draws the workspace face in the frame and, when its page is already loaded, tells
-  that page the path instead of loading it again (`open_in_place` in `windows.rs`): a script the app runs in the page
+  that page the path first, before drawing it, instead of loading it again (`open_in_place` in `windows.rs`): a script the app runs in the page
   calls the opener the page registered (`__INTENTIC_OPEN__`, the web's `installDesktopOpener`), which selects the
   sandbox the path names and routes there in place. A page that registered none, from another origin or still
   loading, is loaded at the address, as before the opener existed. The press comes from a window, and the workspace

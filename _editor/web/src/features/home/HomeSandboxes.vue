@@ -33,7 +33,8 @@ import { useFaceProcesses } from "../../models/processes/faceProcesses";
 import { sandboxRunOf } from "../../models/processes/processTiles";
 import { processNote } from "../../models/processes/processWords";
 import HomeNoSandbox from "./HomeNoSandbox.vue";
-import { desktopApp, openThisComputer } from "../../app/environments/desktop";
+import { desktopApp } from "../../app/environments/desktop";
+import { goToThisComputer, onThisComputer } from "../../models/home/thisComputerAway";
 import { commandShortcut } from "../../workbench/commands/useCommands";
 import NewSandboxTile from "./newSandbox/NewSandboxTile.vue";
 import { newSandbox, newSandboxPageShown, readySandboxes, seenReady } from "./newSandbox/newSandbox";
@@ -158,9 +159,10 @@ const actionNoteOf = (id: string): string => {
 // While the new sandbox's page, or a process's, stands in the chat's place, its tile is the selected one; the new
 // sandbox's dialog over the chat leaves the chat's own tile selected.
 // Around any page of a sandbox in Home's frame, the sandbox its address names is the selected one; on Home's own page
-// with none named yet, the one open.
+// with none named yet, the one open. None while the reader is on This computer, whose tile is lit then (below).
 const selected = (id: string): boolean =>
     masterRail.value &&
+    !onThisComputer.value &&
     (routeSandbox(route) ?? (route.name === `home` ? sandbox.activeSandboxId.value : undefined)) === id &&
     !newSandboxPageShown(route, newSandbox.value) &&
     processAskedBy(route) === undefined;
@@ -172,7 +174,9 @@ const labelOf = (box: SandboxSummary): string =>
 // switcher (SandboxSwitcher.vue), so the way there is where the way to every sandbox is. One press, since there is
 // nothing to select first: the app shows it in this window's place. Never dragged, its place and its Alt+0 being fixed.
 // It arrives with its own rail unrolled, This computer lit among the sandboxes as a sandbox picked here is, so the rail
-// keeps its shape across the swap and a press on the lit tile there folds it (desktop.ts `openThisComputer`).
+// keeps its shape across the swap and a press on the lit tile there folds it (desktop.ts `openThisComputer`). Lit here
+// too until the reader is back (models/home/thisComputerAway.ts): the app shows this rail again before telling it which
+// sandbox was pressed there, and in the frames between it is the rail they pressed on rather than the one they left.
 const inDesktopApp = desktopApp() !== undefined;
 const thisComputerTip = computed(() => ({
     title: t(`sandbox.sandboxSwitcher.thisComputer`),
@@ -286,10 +290,12 @@ const choose = (id: string, input: `click` | `enter`): void => {
         <button
             v-if="inDesktopApp"
             type="button"
-            class="icon-rail-tile ui-row-select ui-row-select-horizontal flex shrink-0 items-center justify-center rounded-lg text-muted hover:text-content"
+            class="icon-rail-tile ui-row-select ui-row-select-horizontal flex shrink-0 items-center justify-center rounded-lg"
+            :class="onThisComputer ? 'ui-row-select-on text-link' : 'text-muted hover:text-content'"
             :aria-label="t(`sandbox.sandboxSwitcher.thisComputer`)"
+            :aria-current="onThisComputer ? 'true' : undefined"
             v-tooltip.right="thisComputerTip"
-            @click="openThisComputer(`unrolled`)"
+            @click="goToThisComputer(`unrolled`)"
         >
             <Icon name="desktop" class="icon-rail-glyph" aria-hidden="true" />
         </button>
