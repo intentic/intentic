@@ -144,7 +144,7 @@ export interface UpdatePreview {
     readonly engines: string;
     readonly compatible: boolean;
     readonly powers: PowersDiff;
-    readonly modelRoles: readonly ModelRoleContribution[];
+    readonly modelRoles: ModelRoleContribution[];
 }
 
 // Resolves which sha/pointer an update verb targets: an explicit ref wins, else the recorded update.
@@ -194,7 +194,7 @@ export const previewExtensionUpdate = async (services: Services, id: string, ref
             engines: parsed.manifest.engines.intentic,
             compatible: satisfiesEngines(parsed.manifest.engines.intentic, extensionApiVersion),
             powers: diffPowers(installed, parsed.manifest),
-            modelRoles: parsed.manifest.contributes?.modelRoles ?? [],
+            modelRoles: [...(parsed.manifest.contributes?.modelRoles ?? [])],
         };
     } finally {
         await services.files.remove(tmp);
