@@ -1,6 +1,6 @@
 # android-app
 
-The native Android app `dev.intentic.app`: Kotlin views over the Rust core in [../mobile-core](../mobile-core), replacing the Trusted Web Activity that shipped under the same package.
+The native Android app `dev.intentic.app`: Kotlin views over the Rust core in [../mobile-core](../mobile-core), replacing the Trusted Web Activity this package started as.
 
 - **Kotlin draws; the core does everything else.** The app sends the core requests and observes its events through
   `Core` (`core/Core.kt`). Both cross as JSON in the shapes `core/Messages.kt` declares. That file is generated from the
@@ -58,8 +58,9 @@ The native Android app `dev.intentic.app`: Kotlin views over the Rust core in [.
   Android Keystore key and kept in `noBackupFilesDir`. A backup restored onto another phone carries the store but not
   the secret, so it opens signed out instead of failing.
 - **Signing.** A local release build signs with the debug key. `mobile-release.yml` injects the upload key with
-  `-Pandroid.injected.signing.*` and stamps the version code with its run number. That run number is the counter the
-  Trusted Web Activity was uploaded with, so every upload stays above it.
+  `-Pandroid.injected.signing.*` and stamps the version code with its run number plus one. Play's API cannot upload to
+  an app that has never had a build, so the first bundle (versionCode 1) went up by hand in Play Console, and the
+  offset keeps the workflow's first run above it.
 - **Passkeys and App Links rest on the web's asset links.** `app.intentic.dev/.well-known/assetlinks.json` is rendered
   by the web container from `ANDROID_APP_FINGERPRINTS`; the repository keeps no template of it. Release note: that
   variable needs the SHA-256 of every certificate that signs a build people install. That means Play's app-signing key,

@@ -68,10 +68,10 @@ jobs:
             echo "::error::the keystore in ANDROID_KEYSTORE_BASE64 cannot be opened with ANDROID_KEYSTORE_PASSWORD, or holds no key named android"
             exit 1
           fi
-      # The dispatched marketing version, and the run number as versionCode (Play refuses a repeat or a decrease).
-      # The run number is the counter the Trusted Web Activity this app replaced was uploaded with, so it is already
-      # above every build Play has seen. The injected properties win over the build's own debug signing, so no key
-      # path is ever committed.
+      # The dispatched marketing version, and the run number plus one as versionCode (Play refuses a repeat or a
+      # decrease). Play's API cannot upload to an app that has never had a build, so the first bundle (versionCode 1)
+      # went up by hand in Play Console; the offset keeps this workflow's first run above it. The injected properties
+      # win over the build's own debug signing, so no key path is ever committed.
       - name: Build and sign the bundle
         env:
           STORE_PASSWORD: ${{ secrets.ANDROID_KEYSTORE_PASSWORD }}
@@ -81,7 +81,7 @@ jobs:
         run: >-
           bash _editor/android-app/scripts/gradle.sh --no-daemon :app:bundleRelease :app:assembleRelease
           -Pintentic.versionName="$VERSION"
-          -Pintentic.versionCode="$BUILD_NUMBER"
+          -Pintentic.versionCode="$((BUILD_NUMBER + 1))"
           -Pandroid.injected.signing.store.file="$RUNNER_TEMP/upload.keystore"
           -Pandroid.injected.signing.store.password="$STORE_PASSWORD"
           -Pandroid.injected.signing.key.alias=android
