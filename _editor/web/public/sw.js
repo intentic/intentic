@@ -20,9 +20,12 @@ const ASSET_CACHE = `${OFFLINE}-assets`;
 const PRECACHE_PREFIX = `${OFFLINE}-precache-`;
 // Every route of the app is the same index.html, kept under one key.
 const SHELL_KEY = `/`;
-// A healthy origin answers a navigation in about a second, and Cloudflare gives up on a dead one after about 19 (522).
-// Past this, with a copy in hand, the copy is shown; without one the page keeps waiting on the network.
-const NAVIGATION_PATIENCE_MS = 15000;
+// A healthy origin answers a navigation in about a second. Past this, with a copy in hand, the copy is shown; without one
+// the page keeps waiting on the network. It was 15 s, long enough for Cloudflare's own 52x to arrive, and that was 15 s on
+// the system's splash screen for an installed app whose phone held a connection that had gone dead while it was closed
+// (2026-12-14): the network's answer, which still replaces the copy when it comes, never needed the page to wait for it.
+// A copy older than the deploy is the same as a tab opened before it, offered the new build by app/appUpdate.ts.
+const NAVIGATION_PATIENCE_MS = 3000;
 // Chunks kept on use across deploys, so a tab of the previous build can still load its lazy views; the oldest go first.
 const ASSET_CAP = 400;
 // Parallel fetches while precaching, so an install never queues the whole list on one connection.

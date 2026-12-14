@@ -27,8 +27,8 @@ The Worker uses the same rule as sw.js `fallsBack`. The origin has failed when:
 
 A healthy nginx answers in well under a second. Cloudflare gives up on an unreachable origin only after about 19 s
 (522) or 100 s (524), so the deadlines cover a box that hangs rather than refuses. The clock stops when the headers
-arrive, so a slow download on the visitor's side never triggers it. The service worker waits 15 s before using its own
-copy, so the Worker's copy reaches the browser first.
+arrive, so a slow download on the visitor's side never triggers it. The service worker uses its own copy after 3 s, so a
+browser that already holds one gets it first; the Worker's copy is for every browser that does not.
 
 The copy never answers a write (anything but GET or HEAD), `/wire/` (the PostHog proxy) or a request with a Range
 header. Those always get the origin's answer, failure included.

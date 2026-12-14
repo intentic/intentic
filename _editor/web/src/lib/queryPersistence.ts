@@ -208,6 +208,31 @@ const takeEarlyRead = (): Promise<PersistedClient | undefined> => {
     return read;
 };
 
+// THE READ THE FIRST SCREEN WAITS ON, BOUNDED (2026-12-14). The session guard awaits the restore before any route mounts,
+// and an IndexedDB read has no deadline of its own: another window's snapshot write holding the store, or a phone's slow
+// disk, kept the first screen waiting for as long as it took. Past this the restore is empty and the read is left to
+// land unread, so the screen draws from the network in its imprints' outlines (skeletonPersistence.ts), as a first visit
+// does, and a late read never hydrates over what the network has answered since.
+const RESTORE_BUDGET_MS = 3_000;
+const TIMED_OUT = Symbol(`timed out`);
+
+const withinRestoreBudget = async (read: Promise<PersistedClient | undefined>): Promise<PersistedClient | undefined> => {
+    let timer: ReturnType<typeof setTimeout> | undefined;
+    const deadline = new Promise<typeof TIMED_OUT>((resolve) => {
+        timer = setTimeout(() => resolve(TIMED_OUT), RESTORE_BUDGET_MS);
+    });
+    const outcome = await Promise.race([read, deadline]);
+    clearTimeout(timer);
+    if (outcome !== TIMED_OUT) {
+        return outcome;
+    }
+    reportClient(`query.restore`, `the cached workspace did not come back from disk in time`, {
+        level: `warn`,
+        fields: { budgetMs: RESTORE_BUDGET_MS },
+    });
+    return undefined;
+};
+
 // Called after auth resolves and before any route mounts, so hydration never races a fetch. `buster` combines the user
 // id and buildId(), so a different account or a new build starts from a clean cache.
 // The cache events a snapshot answers to, as the persistence library itself counts them: a query or mutation added,
@@ -263,7 +288,7 @@ export const restorePersistedQueries = async (userId: string): Promise<void> => 
             // What came back is what the disk holds: the restored queries keep these very objects until an answer
             // differs, so the reconnect's refetch of everything rewrites only what came back changed.
             restoreClient: async () => {
-                const restored = await takeEarlyRead();
+                const restored = await withinRestoreBudget(takeEarlyRead());
                 mirrored = restored === undefined ? undefined : mirrorOf(restored, idbKey());
                 return restored;
             },

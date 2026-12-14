@@ -1,6 +1,7 @@
 import "@intentic/testing/dom";
 import { readFileSync } from "node:fs";
 import { resolve } from "node:path";
+import { BOOT_FRAME_ID, dismissBootFrame } from "./lib/windows/bootFrame";
 
 // index.html has to be able to draw one frame on its own, because everything else about this app is downstream of a
 // bundle that has not arrived yet. On a cold start — a new machine, an empty HTTP cache, a webview profile being
@@ -9,9 +10,10 @@ import { resolve } from "node:path";
 
 const html = readFileSync(resolve(import.meta.dirname, `../index.html`), `utf8`);
 const main = readFileSync(resolve(import.meta.dirname, `./main.ts`), `utf8`);
+const root = readFileSync(resolve(import.meta.dirname, `./App.vue`), `utf8`);
 const page = new DOMParser().parseFromString(html, `text/html`);
 
-/** What main.ts hands to Vue. Read from the source, since the mount is what clears whatever is inside it. */
+/** What main.ts hands to Vue. Read from the source, since the mount clears whatever is inside it. */
 const mountSelector = (): string => {
     const selector = /\.mount\(\s*["'`]([^"'`]+)["'`]\s*\)/u.exec(main)?.[1];
     expect(selector, `main.ts mounts on nothing this test can find`).toEqual(expect.any(String));
@@ -19,13 +21,37 @@ const mountSelector = (): string => {
 };
 
 describe(`the boot frame`, () => {
-    // Inside the mount is the whole disposal plan: `app.mount` empties its container, so there is no teardown to
-    // forget and no frame where the mark and the app are both on screen.
-    it(`stands inside the element Vue mounts on, and names what is happening`, () => {
-        const root = page.querySelector(mountSelector());
+    // Outside the mount, because the mount comes before the first route's guards and the app draws nothing while they
+    // wait: inside it, `app.mount` took the frame down and left a bare canvas for as long as the platform took to answer.
+    it(`stands beside the element Vue mounts on, never in it, and names what is happening`, () => {
+        const frame = page.getElementById(BOOT_FRAME_ID);
 
-        expect(root?.querySelector(`.boot .boot-mark`)).not.toBeNull();
-        expect(root?.querySelector(`.boot .boot-note`)?.textContent?.trim()).not.toBe(``);
+        expect(frame?.classList.contains(`boot`)).toBe(true);
+        expect(frame?.querySelector(`.boot-mark`)).not.toBeNull();
+        expect(frame?.querySelector(`.boot-note`)?.textContent?.trim()).not.toBe(``);
+        expect(page.querySelector(mountSelector())?.childElementCount).toBe(0);
+        expect(frame?.closest(mountSelector())).toBeNull();
+    });
+
+    it(`is taken down by the root once the first route has drawn, landed or failed`, () => {
+        document.body.innerHTML = page.body.innerHTML;
+        const slow = document.querySelector(`.boot-slow`);
+
+        dismissBootFrame();
+
+        expect(document.getElementById(BOOT_FRAME_ID)).toBeNull();
+        // What the stuck-start timer asks before it speaks.
+        expect(slow?.isConnected).toBe(false);
+        expect(root).toMatch(/\.then\(\(\) => \{\s*dismissBootFrame\(\);\s*firstRouteMounted\(\);/u);
+    });
+
+    // Over the mounted app until then, so it must not take a press meant for what the app puts up in that time.
+    it(`lets every press through but its own Reload`, () => {
+        const inline = [...page.querySelectorAll(`head style`)].map((style) => style.textContent ?? ``).join(``);
+        const block = (selector: string): string => new RegExp(`(?:^|\\})\\s*${selector}\\s*\\{([^}]*)\\}`, `u`).exec(inline)?.[1] ?? ``;
+
+        expect(block(`\\.boot`)).toMatch(/pointer-events:\s*none;/u);
+        expect(block(`#boot-reload`)).toMatch(/pointer-events:\s*auto;/u);
     });
 
     it(`carries its own styles, since the stylesheet it stands in for may not have arrived`, () => {
@@ -51,9 +77,9 @@ describe(`the boot frame`, () => {
     });
 
     // A start that is merely slow must never be called broken, so the second line ships hidden and arrives late; a
-    // start that is stuck leaves the reader something to press. `isConnected` is the mount's cancellation: by the
-    // time the timer runs, a successful boot has already detached the element it asks about.
-    it(`holds back the stuck-start notice until a timer that a mount cancels`, () => {
+    // start that is stuck leaves the reader something to press. `isConnected` is the first screen's cancellation: by
+    // the time the timer runs, a successful boot has already taken down the element it asks about.
+    it(`holds back the stuck-start notice until a timer that the first screen cancels`, () => {
         const slow = page.querySelector(`.boot-slow`);
 
         expect(slow?.hasAttribute(`hidden`)).toBe(true);

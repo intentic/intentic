@@ -17,6 +17,7 @@ import SignInDialog from "./features/auth/SignInDialog.vue";
 import { askSignIn } from "./features/auth/signInDialog";
 import { desktopWorkspace } from "./app/environments/desktopWorkspace";
 import { firstRouteMounted } from "./lib/windows/firstScreenDrawn";
+import { dismissBootFrame } from "./lib/windows/bootFrame";
 import WindowControls from "./workbench/window/WindowControls.vue";
 import WorkspaceRuntime from "./shell/WorkspaceRuntime.vue";
 import LocalRuntime from "./local/LocalRuntime.vue";
@@ -44,7 +45,8 @@ const signsInInPlace = desktopWorkspace();
 
 // The first route's screen mounted, which the desktop app waits for (with what that screen still holds back) before it
 // shows a face it has just built: the root, and the bar in it, are up well before (lib/windows/firstScreenDrawn.ts). A
-// first navigation that fails draws what it draws, which is the screen then.
+// first navigation that fails draws what it draws, which is the screen then. index.html's boot frame stands until this
+// moment too (lib/windows/bootFrame.ts), since until it the mounted app has drawn nothing of its own.
 onMounted(() => {
     void router
         .isReady()
@@ -53,7 +55,10 @@ onMounted(() => {
             // allow(silent-catch): the router reports its own failed navigation; the screen is whatever it drew
             () => undefined,
         )
-        .then(firstRouteMounted);
+        .then(() => {
+            dismissBootFrame();
+            firstRouteMounted();
+        });
 });
 
 // A confirmed platform 401, server-side expiry, or another tab signing out clears the shared user ref. The

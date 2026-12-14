@@ -35,7 +35,8 @@ const SERVED_BY = { name: `x-intentic-served-by`, value: `edge-fallback` };
 // Cloudflare gives up on an unreachable one only after ~19 s (522) or 100 s (524) — the hung-box case this is for. A
 // navigation is someone staring at a blank tab, so it gets the shorter wait; an asset GET gets longer, since the page
 // asking for it already loaded from the origin, and an origin that is only slow is still the one sure to hold every
-// file of its build. The service worker waits 15 s for a navigation before its own copy, so this one answers first.
+// file of its build. The service worker answers a navigation from its own copy after 3 s, so this one is for a browser
+// that holds none.
 const NAVIGATION_DEADLINE_MS = 10_000;
 const ASSET_DEADLINE_MS = 15_000;
 

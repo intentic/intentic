@@ -10,7 +10,7 @@ import { withPrecache, type PrecacheManifest } from "../vite.offline";
 const ORIGIN = `https://app.intentic.dev`;
 const WORKER_SOURCE = readFileSync(resolve(import.meta.dirname, `../public/sw.js`), `utf8`);
 const MANIFEST: PrecacheManifest = { build: `1793020000000`, urls: [`/`, `/assets/js/env.js`, `/assets/index-a1.css`, `/assets/index-b2.js`, `/assets/Shell-c3.js`] };
-const PATIENCE_MS = 15000;
+const PATIENCE_MS = 3000;
 
 // A request as the worker reads one: a constructed Request cannot be a navigation, so the fake carries its own mode.
 class FakeRequest {

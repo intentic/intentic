@@ -1,13 +1,17 @@
 // A cache write the browser refuses (a full or disabled IndexedDB) is dropped, never an unhandled rejection.
 import type { PersistedClient } from "@tanstack/query-persist-client-core";
+import { dehydrate, QueryClient } from "@tanstack/vue-query";
 import { advanceTimersByTimeAsync, freshImport, waitFor } from "@intentic/testing/bun";
+import { buildId } from "../../app/buildEpoch";
 import { rpcKeyAt } from "../queryKeys";
 
 // Typed as idb-keyval's own `set`, so a test reads back the client it was handed.
 const set = jest.fn(async (_key: IDBValidKey, _client: PersistedClient): Promise<void> => {
     throw new DOMException(`The quota has been exceeded.`, `QuotaExceededError`);
 });
-jest.mock(`idb-keyval`, () => ({ get: async () => undefined, set, del: async () => undefined, keys: async () => [] }));
+// What the disk holds: nothing, unless a case says otherwise.
+const get = jest.fn(async (_key: IDBValidKey): Promise<PersistedClient | undefined> => undefined);
+jest.mock(`idb-keyval`, () => ({ get, set, del: async () => undefined, keys: async () => [] }));
 
 const { queryClient, restorePersistedQueries } = await import(`../queryPersistence`);
 
@@ -121,5 +125,53 @@ describe(`how often the mirror is written`, () => {
         cache.setQueryData([`roster`], { members: [`ada`, `grace`, `linus`] });
         await advanceTimersByTimeAsync(SETTLE_MS + 500);
         expect(set).toHaveBeenCalledTimes(2);
+    });
+});
+
+// The guard waits on this read before any route mounts, so it must not be able to hold the first screen for good.
+describe(`the read the first screen waits on`, () => {
+    const load = (): Promise<typeof import("../queryPersistence")> => freshImport(`../queryPersistence`, import.meta.url);
+    // RESTORE_BUDGET_MS in queryPersistence.ts.
+    const BUDGET_MS = 3_000;
+    const kept = (data: unknown): PersistedClient => {
+        const source = new QueryClient();
+        source.setQueryData([`settings`], data);
+        return { timestamp: Date.now(), buster: `user_1:${buildId()}`, clientState: dehydrate(source) };
+    };
+
+    afterEach(() => {
+        get.mockReset();
+        get.mockResolvedValue(undefined);
+        jest.useRealTimers();
+    });
+
+    it(`paints what the disk held when it answers in time`, async () => {
+        get.mockResolvedValueOnce(kept({ theme: `dark` }));
+        const { queryClient: cache, restorePersistedQueries: restore } = await load();
+        await restore(`user_1`);
+        expect(cache.getQueryData([`settings`])).toEqual({ theme: `dark` });
+    });
+
+    it(`restores nothing once the budget is spent, and a read that lands after it never hydrates`, async () => {
+        let answer: (client: PersistedClient) => void = () => undefined;
+        get.mockImplementationOnce(
+            () =>
+                new Promise<PersistedClient>((resolve) => {
+                    answer = resolve;
+                }),
+        );
+        const { queryClient: cache, restorePersistedQueries: restore } = await load();
+        jest.useFakeTimers();
+        let restored = false;
+        const restoring = restore(`user_1`).then(() => {
+            restored = true;
+        });
+        await advanceTimersByTimeAsync(BUDGET_MS - 1);
+        expect(restored).toBe(false);
+        await advanceTimersByTimeAsync(1);
+        await restoring;
+        answer(kept({ theme: `dark` }));
+        await advanceTimersByTimeAsync(0);
+        expect(cache.getQueryData([`settings`])).toBeUndefined();
     });
 });

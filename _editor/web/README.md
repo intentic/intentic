@@ -102,7 +102,7 @@ flowchart LR
   that host takes app.intentic.dev with it: Cloudflare answers 52x/530, or nothing answers. The app's service worker
   (`public/sw.js`, registered on every load of a production build by `workbench/offline/appWorker.ts`, never in the
   desktop app's own bundle) keeps a copy of the editor for that: a navigation goes to the network first and gets the
-  kept `index.html` only when the network fails, answers 500 or 502–599, or keeps it waiting 15 s. A good answer always
+  kept `index.html` only when the network fails, answers 500 or 502–599, or keeps it waiting 3 s. A good answer always
   wins and replaces the copy, so a deploy is never masked. Hashed `/assets/` are served from the cache first and kept
   on use (400 at most, oldest out first; this build's and the previous build's precache stay whole); `env.js` and
   `/ext-shims/` are asked every time and kept only for an outage. At install the worker fetches the shell, the
