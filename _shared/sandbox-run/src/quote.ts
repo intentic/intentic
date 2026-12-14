@@ -26,26 +26,31 @@ export const sqlLiteral = (value: string): string => `'${value.replaceAll("'", "
 export const sqlIdentifier = (name: string): string => `"${name.replaceAll(`"`, `""`)}"`;
 
 // Two incompatible .env dialects; pick by the reader, not the file extension:
-// - envLine, for util.parseEnv and `docker compose --env-file`: both strip a quoted value's delimiters, so it must be
-//   quoted.
+// - envLine, for the common subset of util.parseEnv and `docker compose --env-file`: both strip single and double
+//   delimiters, but Compose also interpolates dollars and has different backslash escapes. Values outside that subset
+//   are refused rather than silently changed by one reader.
 // - dockerEnvLine, for `docker run --env-file`: takes the line literally, quotes included, so it must not be quoted.
 // Using the wrong one silently corrupts the value; it is not an error.
 
-// Thrown when no delimiter is available; typed so a route can answer it as a refusal about the value rather than as a
-// server fault.
+// Thrown when no representation round-trips through both readers; typed so a route can answer it as a refusal about
+// the value rather than as a server fault.
 export class UnquotableValueError extends Error {
     constructor(readonly key: string) {
         super(
-            `${key} can't be stored: its value contains a single quote, a double quote and a backtick, and a .env value has to be wrapped in one of the three. Remove one of them.`,
+            `${key} can't be stored safely: Docker Compose and Node would read this combination of quotes, dollar signs, and backslashes differently. Change one of those characters in the value.`,
         );
         this.name = "UnquotableValueError";
     }
 }
 
-// One `KEY=value` line for a .env; picks a delimiter the value doesn't contain, since neither parser escapes inside a
-// quoted value. Single quotes come first: compose interpolates `$` inside double quotes, corrupting a bcrypt hash.
+// One `KEY=value` line in the readers' common subset. Single quotes are literal in both, except that Compose reads a
+// trailing backslash as escaping the closing quote. Double quotes are the fallback for a single quote, but only without
+// a double quote or backslash (the readers' escape rules differ) or a dollar (Compose interpolates it). Backticks are
+// data, not a Compose delimiter. Single quotes come first: Compose interpolates `$` inside double quotes.
 export const envLine = (key: string, value: string): string => {
-    const delimiter = [`'`, `"`, "`"].find((candidate) => !value.includes(candidate));
+    const single = !value.includes("'") && !value.endsWith("\\");
+    const double = !/["$\\]/.test(value);
+    const delimiter = single ? "'" : double ? '"' : undefined;
     if (delimiter === undefined) {
         throw new UnquotableValueError(key);
     }

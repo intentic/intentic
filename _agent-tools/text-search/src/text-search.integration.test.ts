@@ -55,6 +55,18 @@ test("a subtree narrows the walk and keeps the ignore files above it; a missing 
     expect(await paths({ paths: ["./app/src/"] })).toEqual(["app/src/widget.test.ts", "app/src/widget.ts"]);
     expect(await paths({ paths: ["./app/src////"] })).toEqual(["app/src/widget.test.ts", "app/src/widget.ts"]);
     expect(await paths({ paths: [`app/src${"/".repeat(100_000)}`] })).toEqual(["app/src/widget.test.ts", "app/src/widget.ts"]);
+    expect(await paths({ paths: ["app/notes.log"] })).toEqual([]);
+    expect(await paths({ paths: ["build"] })).toEqual([]);
+    // Named below an ignored folder, by a nested .gitignore, through the junk list or the shelf, or by a detour.
+    expect(await paths({ paths: ["build/bundle.js"] })).toEqual([]);
+    expect(await paths({ paths: ["app/generated"] })).toEqual([]);
+    expect(await paths({ paths: ["node_modules/pkg"] })).toEqual([]);
+    expect(await paths({ paths: ["refs/other"] })).toEqual([]);
+    expect(await paths({ paths: ["app/../build"] })).toEqual([]);
+    expect(await paths({ paths: ["app/notes.log", "app/src"] })).toEqual(["app/src/widget.test.ts", "app/src/widget.ts"]);
+    expect(await paths({ paths: ["app/notes.log"], ignored: true })).toEqual(["app/notes.log"]);
+    expect(await paths({ paths: ["app/generated"], ignored: true })).toEqual(["app/generated/out.ts"]);
+    expect(await paths({ paths: ["build"], ignored: true })).toEqual(["build/bundle.js"]);
     expect(await paths({ paths: ["nowhere"] })).toEqual([]);
     expect(await paths({ paths: [] })).toEqual([]);
 });

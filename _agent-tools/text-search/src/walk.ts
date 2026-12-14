@@ -1,7 +1,7 @@
 import { spawn } from "node:child_process";
-import { access } from "node:fs/promises";
-import { dirname, join } from "node:path";
-import { scannerPruneGlobs } from "@intentic/workspace-ignore";
+import { access, stat } from "node:fs/promises";
+import { dirname, join, posix } from "node:path";
+import { createIgnoreScope, scannerPruneGlobs } from "@intentic/workspace-ignore";
 import { DENIED_GLOBS, isStateDenied } from "./floor.js";
 import { globToRegExp } from "./glob.js";
 
@@ -69,13 +69,50 @@ export const normalized = (path: string): string => {
     return path.slice(path.startsWith("./") ? 2 : 0, end);
 };
 
+// What is at `path`: a folder, a file, or nothing.
+const kindOf = async (path: string): Promise<"dir" | "file" | undefined> => {
+    try {
+        return (await stat(path)).isDirectory() ? "dir" : "file";
+    } catch {
+        // allow(silent-catch): a missing file is the answer, not a failure.
+        return undefined;
+    }
+};
+
+// Whether a walk from the root would reach `path`, a root-relative file or folder. rg searches whatever path it
+// is handed, even one that is ignored or sits in an ignored folder, so each narrowed path is first put to the rules the
+// tree grays out by (@intentic/workspace-ignore, which the walk's prune globs are derived from), from the root down:
+// one .gitignore read per folder above it, rather than a walk of everything beside it.
+const reached = async (root: string, path: string, isDir: boolean): Promise<boolean> => {
+    const rel = posix.normalize(path);
+    if (rel === "." || rel === ".." || rel.startsWith("../") || posix.isAbsolute(rel)) {
+        return true;
+    }
+    const names = rel.split("/");
+    let scope = createIgnoreScope();
+    let at = "";
+    for (const [i, name] of names.entries()) {
+        scope = await scope.descend(join(root, at), at);
+        at = at === "" ? name : `${at}/${name}`;
+        if (scope.isIgnored(name, at, isDir || i < names.length - 1)) {
+            return false;
+        }
+    }
+    return true;
+};
+
 // Where rg is pointed: the subtrees themselves when that is exact, else the root with parents off. Narrowed paths that
-// do not exist are dropped, since rg exits 2 on one, which would read as a failed search.
+// do not exist are dropped, since rg exits 2 on one, which would read as a failed search; so are ignored ones, unless
+// ignored files were asked for, since rg would search them for being named.
 export const targetsOf = async (options: WalkScope, prefixes: readonly string[] | undefined): Promise<{ args: string[]; paths: string[] }> => {
     if (prefixes === undefined) {
         return { args: options.ignored === true ? [] : ["--no-ignore-parent"], paths: ["./"] };
     }
-    const found = await Promise.all(prefixes.map(async (path) => ((await exists(join(options.root, path))) ? path : undefined)));
+    const admitted = async (path: string): Promise<boolean> => {
+        const kind = await kindOf(join(options.root, path));
+        return kind !== undefined && (options.ignored === true || (await reached(options.root, path, kind === "dir")));
+    };
+    const found = await Promise.all(prefixes.map(async (path) => ((await admitted(path)) ? path : undefined)));
     const given = found.filter((path): path is string => path !== undefined);
     if (given.length === 0 || options.ignored === true) {
         return { args: [], paths: given };

@@ -58,7 +58,10 @@ test("the limit cuts the page and the count says how many matched", async () => 
     expect(answer.ceiling).toBe(false);
 });
 
-test("a subtree narrows the listing, and a missing one finds nothing", async () => {
+test("a subtree narrows the listing without implicitly including ignored files, and a missing one finds nothing", async () => {
     expect(await found("widget", { paths: ["docs"] })).toEqual(["docs/widgets.md"]);
+    expect(await found("notes", { paths: ["app/notes.log"] })).toEqual([]);
+    expect(await found("widget", { paths: ["node_modules/widget-lib"] })).toEqual([]);
+    expect(await found("notes", { paths: ["app/notes.log"], ignored: true })).toEqual(["app/notes.log"]);
     expect(await found("widget", { paths: ["nowhere"] })).toEqual([]);
 });

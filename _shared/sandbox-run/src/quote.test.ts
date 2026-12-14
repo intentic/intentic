@@ -43,7 +43,9 @@ test.each([
     ["a double quote", `pa"ss`],
     ["a single quote", `it's`],
     ["a backtick", "a`b"],
-    ["both straight quotes", `a"b'c`],
+    ["a single quote and a backtick", "a'b`c"],
+    ["a backslash away from the delimiter", String.raw`a\b`],
+    ["a single quote and a newline", "it's\nfine"],
     ["a dollar sign compose would expand", "$NOT_A_VAR"],
     ["a multi-line PEM key", "-----BEGIN OPENSSH PRIVATE KEY-----\nabc\n-----END OPENSSH PRIVATE KEY-----"],
     ["a newline and an equals", "l1\nK2=v2"],
@@ -60,13 +62,20 @@ test("a value cannot add a second key to the file", () => {
     expect(parseEnv(envLine("SECRET", injected))).toEqual({ SECRET: injected });
 });
 
-test("a value holding all three delimiters is refused, not silently truncated", () => {
-    // Typed, so a route can answer it as a refusal about the value rather than letting it surface as a server fault;
-    // the message names the key and what to change, since the person reading it is holding the password.
-    expect(() => envLine("SECRET", `a"b'c\`d`)).toThrow(UnquotableValueError);
-    expect(() => envLine("SECRET", `a"b'c\`d`)).toThrow(/SECRET can't be stored/);
+// Compose has no backtick delimiter, interpolates `$` inside double quotes, and treats a backslash before a closing
+// single quote as an escape; parseEnv does none of those. Values outside their common subset must be refused, since a
+// different delimiter cannot make both readers return the original secret.
+test.each([
+    ["both straight quotes", `a"b'c`],
+    ["a single quote and a dollar", "it's $SECRET"],
+    ["a single quote and a backslash", String.raw`it's \n`],
+    ["a trailing backslash", "C:\\"],
+    ["all three quote characters", `a"b'c\`d`],
+])("a value with %s is refused rather than corrupted by a different reader", (_label, value) => {
+    expect(() => envLine("SECRET", value)).toThrow(UnquotableValueError);
+    expect(() => envLine("SECRET", value)).toThrow(/SECRET can't be stored/);
     try {
-        envLine("SECRET", `a"b'c\`d`);
+        envLine("SECRET", value);
     } catch (error) {
         expect((error as UnquotableValueError).key).toBe("SECRET");
     }
@@ -82,7 +91,7 @@ test("envLine prefers the delimiter that is literal to compose as well as to par
 
 test("a .env line written BY a shell command needs both layers too", () => {
     // Both the .env delimiter and shell metacharacters at once; one call each, neither reaches the other's.
-    const value = `pa'ss$(id)`;
+    const value = `pa"ss$(id)`;
     const word = shellQuote(envLine("ADMIN_PASSWORD", value));
     expect(unquoteShell(word)).toBe(envLine("ADMIN_PASSWORD", value));
     expect(parseEnv(unquoteShell(word))).toEqual({ ADMIN_PASSWORD: value });

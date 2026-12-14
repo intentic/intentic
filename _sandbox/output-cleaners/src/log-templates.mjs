@@ -32,15 +32,20 @@ export const foldLogTemplates = (lines, values, redactText) => {
             first.fields.length > 0 &&
             (first.template.match(/(?:^|\s)[a-z]{3,}(?=\s|$)/gi) ?? []).length >= 2
         ) {
-            while (end < lines.length && !IMPORTANT.test(lines[end]) && templateAt(end).template === first.template && foldableAt(end)) {
+            while (
+                end < lines.length &&
+                !IMPORTANT.test(lines[end]) &&
+                templateAt(end).template === first.template &&
+                // A literal `<*>` has the same template with one fewer field; it cannot share the run's field ranges.
+                templateAt(end).fields.length === first.fields.length &&
+                foldableAt(end)
+            ) {
                 end++;
             }
         }
         const length = end - start;
         if (length < 4) {
-            // Too short to fold, whatever the fields do. A field missing from a later line (a line holding a literal
-            // `<*>` templates alike with one field fewer) used to throw while describing a run of two or three, and
-            // the filter answered with the raw text; kept, so the output stays the same.
+            // Too short to fold, whatever the fields do.
             if (length > 1) {
                 describeVarying(first.fields, start, end, templateAt);
             }

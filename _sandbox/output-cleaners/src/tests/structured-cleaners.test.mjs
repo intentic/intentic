@@ -83,6 +83,28 @@ test("templates: four consecutive events fold deterministically with variable ra
     expect(clean(lines, "templates", "cat worker.log").lines).toEqual(lines);
 });
 
+test("templates: a literal placeholder breaks a run without disabling folding on either side", () => {
+    const lines = [
+        "worker processed request 1",
+        "worker processed request 2",
+        "worker processed request 3",
+        "worker processed request 4",
+        "worker processed request <*>",
+        "worker processed request 5",
+        "worker processed request 6",
+        "worker processed request 7",
+        "worker processed request 8",
+    ];
+    expect(clean(lines.slice(0, 5), "templates").lines).toEqual([lines[0], "… 3 more lines like this (varying: 1..4)", lines[4]]);
+    expect(clean(lines, "templates").lines).toEqual([
+        lines[0],
+        "… 3 more lines like this (varying: 1..4)",
+        lines[4],
+        lines[5],
+        "… 3 more lines like this (varying: 5..8)",
+    ]);
+});
+
 test("templates: warnings, errors and stack frames break runs and survive repeated verbatim", () => {
     for (const message of ["error", "fatal", "panic", "failed", "exception", "traceback", "warn", "    at method", '    File "worker.py"']) {
         const lines = Array.from({ length: 8 }, (_, i) => `${message} processing request ${i}`);
